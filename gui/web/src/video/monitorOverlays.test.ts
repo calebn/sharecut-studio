@@ -1,0 +1,197 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildMonitorOverlaysFromList,
+  EMPTY_MONITOR_OVERLAY_BUNDLE,
+  extractMonitorOverlays,
+  planActiveMonitorOverlays,
+  resolveOverlaySpeakerName,
+  sanitizeOverlayText,
+} from "./monitorOverlays";
+
+describe("monitorOverlays pure adapter", () => {
+  it("fails closed on null, malformed, or overlay-free projects", () => {
+    expect(extractMonitorOverlays(null)).toEqual(EMPTY_MONITOR_OVERLAY_BUNDLE);
+    expect(extractMonitorOverlays("bad")).toEqual(EMPTY_MONITOR_OVERLAY_BUNDLE);
+    expect(
+      extractMonitorOverlays({ tracks: [], program: { overlays: "bad" } }),
+    ).toEqual(EMPTY_MONITOR_OVERLAY_BUNDLE);
+    expect(
+      planActiveMonitorOverlays({
+        bundle: EMPTY_MONITOR_OVERLAY_BUNDLE,
+        playheadSec: 2,
+        aspectRatio: "16:9",
+      }).layers,
+    ).toEqual([]);
+  });
+
+  it("resolves speaker names, sanitizes control characters, and hides host directories", () => {
+    expect(sanitizeOverlayText(" \u0007Host\u001b Name \u007f ")).toBe(
+      "Host Name",
+    );
+
+    const tracks = [
+      { id: "trk-host", label: "Host Mic", speaker: "Alice\u0007 Vega" },
+      { id: "trk-guest", label: "Guest Channel", speaker: "" },
+    ];
+    expect(resolveOverlaySpeakerName(tracks, "trk-host")).toBe("Alice Vega");
+    expect(resolveOverlaySpeakerName(tracks, "Alice Vega")).toBe("Alice Vega");
+    expect(resolveOverlaySpeakerName(tracks, "trk-guest")).toBe(
+      "Guest Channel",
+    );
+    expect(resolveOverlaySpeakerName(tracks, "unknown-ref")).toBe(
+      "unknown-ref",
+    );
+
+    const bundle = extractMonitorOverlays({
+      timeline: {
+        tracks,
+        program: {
+          overlays: [
+            {
+              id: "lt-1",
+              kind: "lower_third",
+              start: 1,
+              end: 5,
+              ref: "trk-host",
+              subtitle: "Producer",
+              z: 2,
+            },
+            {
+              id: "br-1",
+              kind: "broll",
+              start: 3,
+              end: 7,
+              ref: "src-broll",
+              z: -1,
+              fit_mode: "contain",
+            },
+            {
+              id: "bad-window",
+              kind: "still",
+              start: 5,
+              end: 5,
+              ref: "src-still",
+            },
+            {
+              id: "__proto__",
+              kind: "lower_third",
+              start: 0,
+              end: 2,
+              ref: "trk-host",
+            },
+          ],
+        },
+      },
+      sources: [
+        {
+          id: "src-broll",
+          path: "/Users/caleb.secret/media/city-aerial.mp4",
+          video: { width: 1080, height: 1920, rotation: 90 },
+        },
+      ],
+    });
+
+    expect(bundle.overlays).toHaveLength(2);
+    expect(bundle.sourceDims["src-broll"]).toEqual([1920, 1080]);
+    expect(bundle.mediaLabels["src-broll"]).toBe("city-aerial.mp4");
+
+    const lt = bundle.overlays.find((o) => o.overlayId === "lt-1");
+    expect(lt?.content.kind).toBe("lower_third");
+    if (lt?.content.kind === "lower_third") {
+      expect(lt.content.displayName).toBe("Alice Vega");
+      expect(lt.content.subtitle).toBe("Producer");
+    }
+
+    // z=-1 comes before z=2 after shifting negative z cleanly
+    const br = bundle.overlays.find((o) => o.overlayId === "br-1");
+    expect(br?.row).toBe(0);
+    expect(lt?.row).toBe(3);
+  });
+
+  it("plans aspect-aware rects, fade alpha, half-open windows, and z-order across ratios", () => {
+    const bundle = buildMonitorOverlaysFromList(
+      [
+        {
+          id: "still-top",
+          kind: "still",
+          start_sec: 2,
+          end_sec: 6,
+          ref: "img-chart",
+          z: 5,
+          fitMode: "contain",
+          fadeInSec: 1,
+          fadeOutSec: 1,
+          media_path: "C:\\secret\\charts\\q4-revenue.png",
+        },
+        {
+          id: "lt-main",
+          kind: "lower_third",
+          start_sec: 1,
+          end_sec: 5,
+          ref: "spk-1",
+          z: 1,
+          fadeInSec: 0.5,
+          fadeOutSec: 0.5,
+        },
+      ],
+      [{ id: "spk-1", speaker: "Jordan" }],
+      {
+        "img-chart": { width: 1600, height: 900 },
+      },
+    );
+
+    expect(bundle.mediaLabels["img-chart"]).toBe("q4-revenue.png");
+
+    // Half-open [start, end): active at start (1.0), half fade-in at 1.25, absent at end (6.0)
+    const atStart = planActiveMonitorOverlays({
+      bundle,
+      playheadSec: 1,
+      aspectRatio: "16:9",
+    });
+    expect(atStart.layers).toHaveLength(1);
+    expect(atStart.layers[0]?.alpha).toBe(0);
+
+    const midOverlap = planActiveMonitorOverlays({
+      bundle,
+      playheadSec: 2.5,
+      aspectRatio: "9:16",
+    });
+    expect(midOverlap.layers.map((l) => l.overlay.overlayId)).toEqual([
+      "lt-main",
+      "still-top",
+    ]);
+    expect(midOverlap.layers[0]?.zIndex).toBe(0);
+    expect(midOverlap.layers[1]?.zIndex).toBe(1);
+    expect(midOverlap.layers[0]?.alpha).toBe(1);
+    expect(midOverlap.layers[1]?.alpha).toBeCloseTo(0.5, 5);
+    // 16:9 still inside 9:16 canvas uses letterboxed contain rect strictly inside 1080x1920
+    expect(midOverlap.layers[1]?.rect.width).toBe(1080);
+    expect(midOverlap.layers[1]?.rect.height).toBeLessThan(1920);
+
+    for (const aspectRatio of ["16:9", "9:16", "1:1", "4:5"] as const) {
+      const planned = planActiveMonitorOverlays({
+        bundle,
+        playheadSec: 3.5,
+        aspectRatio,
+      });
+      expect(planned.layers).toHaveLength(2);
+      for (const layer of planned.layers) {
+        expect(layer.rect.x).toBeGreaterThanOrEqual(0);
+        expect(layer.rect.y).toBeGreaterThanOrEqual(0);
+        expect(layer.rect.x + layer.rect.width).toBeLessThanOrEqual(
+          planned.canvasWidth,
+        );
+        expect(layer.rect.y + layer.rect.height).toBeLessThanOrEqual(
+          planned.canvasHeight,
+        );
+      }
+    }
+
+    const afterEnd = planActiveMonitorOverlays({
+      bundle,
+      playheadSec: 6,
+      aspectRatio: "16:9",
+    });
+    expect(afterEnd.layers).toEqual([]);
+  });
+});

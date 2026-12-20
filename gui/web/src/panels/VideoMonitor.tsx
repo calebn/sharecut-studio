@@ -1,4 +1,10 @@
-import { type CSSProperties, type ReactNode, useCallback } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useState,
+} from "react";
 import type { VideoProxyBuildResponse } from "../api";
 import { seekTransport } from "../commands/seek";
 import {
@@ -26,9 +32,15 @@ import type {
   CompositorSlotPlan,
 } from "../video/compositorLayout";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
+import {
+  EMPTY_MONITOR_OVERLAY_BUNDLE,
+  extractMonitorOverlays,
+  type MonitorOverlayPreviewBundle,
+} from "../video/monitorOverlays";
 import { manifestTierSegments } from "../video/monitorSlotMedia";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoFilmstripBar } from "./VideoFilmstripBar";
+import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const SECTION_LABEL = "Video monitor";
@@ -158,12 +170,18 @@ export function VideoMonitorPanel({
   emptyFallback,
   onSeek,
   getPlayheadSec,
+  overlayBundle = EMPTY_MONITOR_OVERLAY_BUNDLE,
+  playheadSec,
 }: {
   readonly model: VideoMonitorModel;
   readonly emptyFallback?: ReactNode;
   readonly onSeek?: (sec: number) => void;
   readonly getPlayheadSec?: () => number;
+  readonly overlayBundle?: MonitorOverlayPreviewBundle;
+  readonly playheadSec?: number;
 }) {
+  const [showOverlays, setShowOverlays] = useState(true);
+  const hasOverlays = overlayBundle.overlays.length > 0;
   if (!model.visible) {
     if (model.error) {
       return (
@@ -242,6 +260,15 @@ export function VideoMonitorPanel({
                 </ToggleButton>
               ))}
             </SegmentedControl>
+          ) : null}
+          {hasOverlays ? (
+            <ToggleButton
+              quiet
+              pressed={showOverlays}
+              onClick={() => setShowOverlays((prev) => !prev)}
+            >
+              Overlays
+            </ToggleButton>
           ) : null}
         </div>
       </div>
@@ -327,6 +354,13 @@ export function VideoMonitorPanel({
               </div>
             );
           })}
+          {hasOverlays && showOverlays ? (
+            <ConnectedVideoMonitorOverlayLayers
+              bundle={overlayBundle}
+              aspectRatio={model.aspectRatio}
+              explicitPlayheadSec={playheadSec}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -457,6 +491,11 @@ function VideoMonitorHost({
   readonly emptyFallback?: ReactNode;
 }) {
   const isPlaying = useDaw((s) => s.isPlaying);
+  const project = useDaw((s) => s.project);
+  const overlayBundle = useMemo(
+    () => extractMonitorOverlays(project),
+    [project],
+  );
   const readPlayheadSec = useCallback(
     () => useDawStore.getState().playheadSec,
     [],
@@ -476,6 +515,7 @@ function VideoMonitorHost({
       emptyFallback={emptyFallback}
       onSeek={handleSeek}
       getPlayheadSec={readPlayheadSec}
+      overlayBundle={overlayBundle}
     />
   );
 }
