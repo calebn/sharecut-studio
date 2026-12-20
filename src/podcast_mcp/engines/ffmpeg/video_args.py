@@ -427,9 +427,10 @@ def _base_video_input_and_steps(
     if source_mode == "hold":
         seek_end = _flt(src_start + 0.5, "hold_seek_end", positive=True)
         steps = [
-            f"trim=start={base_seek.offset(src_start)}",
-            "setpts=PTS-STARTPTS",
+            "tpad=stop_mode=clone:stop_duration=2.0",
+            f"fps=fps={rate.ffmpeg_r()}:start_time={base_seek.offset(src_start)}:round=up",
             "trim=end_frame=1",
+            "setpts=PTS-STARTPTS",
             f"tpad=stop_mode=clone:stop_duration={chunk.duration_sec:.6f}",
             f"fps={rate.ffmpeg_r()}",
             f"trim=duration={chunk.duration_sec:.6f}",
