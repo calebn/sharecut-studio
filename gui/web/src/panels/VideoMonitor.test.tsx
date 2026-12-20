@@ -292,6 +292,11 @@ describe("VideoMonitor", () => {
     });
     expect(busyButton).toBeDisabled();
     expect(busyButton).toHaveAttribute("aria-busy", "true");
+    const captureButton = screen.getByRole("button", {
+      name: "Capture frame",
+    });
+    expect(captureButton).toBeDisabled();
+    expect(captureButton).toHaveAttribute("title", "Building video proxies…");
 
     resolveBuild(videoProxyBuild());
 
@@ -330,5 +335,52 @@ describe("VideoMonitor", () => {
       "title",
       "Select a camera with video media first.",
     );
+  });
+
+  it("summarizes failed and cancelled cloud-redirected proxy builds honestly", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Host" })],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(
+      videoManifest({ quick_fp: "fp-cam-a" }),
+    );
+    vi.mocked(buildVideoProxies)
+      .mockResolvedValueOnce(
+        videoProxyBuild({
+          outcomes: [],
+          built: 0,
+          cached: 0,
+          failed: 2,
+          cancelled: false,
+          redirected_for_cloud_sync: false,
+        }),
+      )
+      .mockResolvedValueOnce(
+        videoProxyBuild({
+          built: 1,
+          cached: 0,
+          failed: 0,
+          cancelled: true,
+          redirected_for_cloud_sync: true,
+        }),
+      );
+
+    renderMonitor(true);
+    await user.click(
+      await screen.findByRole("button", { name: "Build proxies" }),
+    );
+    expect(
+      await screen.findByText("Couldn't build proxies (2 items failed)."),
+    ).toHaveAttribute("role", "status");
+
+    await user.click(screen.getByRole("button", { name: "Build proxies" }));
+    expect(
+      await screen.findByText(
+        "Proxy build cancelled: 1 built, 0 cached (2 segments, 1 sprite). Stored in local cache away from cloud sync.",
+      ),
+    ).toHaveAttribute("role", "status");
   });
 });

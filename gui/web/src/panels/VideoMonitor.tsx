@@ -105,6 +105,13 @@ function proxyBuildSummary(result: VideoProxyBuildResponse): string {
   let lead: string;
   if (result.cancelled) {
     lead = `Proxy build cancelled: ${result.built} built, ${result.cached} cached (${counts})`;
+  } else if (
+    !hasReady &&
+    result.built === 0 &&
+    result.cached === 0 &&
+    result.failed > 0
+  ) {
+    lead = `Couldn't build proxies (${result.failed} ${pluralWord(result.failed, "item", "items")} failed)`;
   } else if (result.failed > 0) {
     lead = `Proxies updated: ${result.built} built, ${result.cached} cached (${counts}), ${result.failed} failed`;
   } else if (result.built === 0 && result.cached === 0 && !hasReady) {
@@ -415,9 +422,11 @@ export function VideoMonitorPanel({
             disabledReason={
               model.busy
                 ? BUSY_REASON
-                : !selectedEntry?.quickFp
-                  ? "Select a camera with video media first."
-                  : undefined
+                : model.buildingProxies
+                  ? PROXY_BUSY_REASON
+                  : !selectedEntry?.quickFp
+                    ? "Select a camera with video media first."
+                    : undefined
             }
             aria-busy={model.busy || undefined}
             onClick={() =>
