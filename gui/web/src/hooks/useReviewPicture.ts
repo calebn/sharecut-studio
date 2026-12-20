@@ -109,15 +109,34 @@ function toUserOverride(choice: SaveDataChoice): boolean | undefined {
   return undefined;
 }
 
+function pickSpanForTime<
+  T extends { readonly startSec?: number; readonly endSec?: number },
+>(items: readonly T[], tSec: number): T | null {
+  return (
+    items.find(
+      (item) =>
+        item.startSec !== undefined &&
+        item.endSec !== undefined &&
+        item.startSec <= tSec &&
+        tSec < item.endSec,
+    ) ??
+    items.find(
+      (item) =>
+        item.startSec !== undefined &&
+        item.endSec !== undefined &&
+        item.startSec <= tSec &&
+        tSec <= item.endSec,
+    ) ??
+    items[0] ??
+    null
+  );
+}
+
 function pickSegmentForTime(
   segments: readonly ContentAddressedSegment[],
   tSec: number,
 ): ContentAddressedSegment | null {
-  return (
-    segments.find((seg) => seg.startSec <= tSec && tSec <= seg.endSec) ??
-    segments[0] ??
-    null
-  );
+  return pickSpanForTime(segments, tSec);
 }
 
 function pickManifestEntryForTime(
@@ -127,24 +146,7 @@ function pickManifestEntryForTime(
 ): GuestManifestEntry | null {
   const sameTier = entries.filter((entry) => entry.tier === tier);
   const pool = sameTier.length > 0 ? sameTier : entries;
-  return (
-    pool.find(
-      (entry) =>
-        entry.startSec !== undefined &&
-        entry.endSec !== undefined &&
-        entry.startSec <= tSec &&
-        tSec < entry.endSec,
-    ) ??
-    pool.find(
-      (entry) =>
-        entry.startSec !== undefined &&
-        entry.endSec !== undefined &&
-        entry.startSec <= tSec &&
-        tSec <= entry.endSec,
-    ) ??
-    pool[0] ??
-    null
-  );
+  return pickSpanForTime(pool, tSec);
 }
 
 function pickExactTierEntryForTime(
@@ -154,24 +156,7 @@ function pickExactTierEntryForTime(
 ): GuestManifestEntry | null {
   const sameTier = entries.filter((entry) => entry.tier === tier);
   if (sameTier.length === 0) return null;
-  return (
-    sameTier.find(
-      (entry) =>
-        entry.startSec !== undefined &&
-        entry.endSec !== undefined &&
-        entry.startSec <= tSec &&
-        tSec < entry.endSec,
-    ) ??
-    sameTier.find(
-      (entry) =>
-        entry.startSec !== undefined &&
-        entry.endSec !== undefined &&
-        entry.startSec <= tSec &&
-        tSec <= entry.endSec,
-    ) ??
-    sameTier[0] ??
-    null
-  );
+  return pickSpanForTime(sameTier, tSec);
 }
 
 /**

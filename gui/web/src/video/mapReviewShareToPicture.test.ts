@@ -26,6 +26,7 @@ describe("isDeliverListenShare", () => {
   it("flags deliver_listen, listen, and capability lists lacking view", () => {
     expect(isDeliverListenShare("deliver_listen", ["view", "play"])).toBe(true);
     expect(isDeliverListenShare("listen", ["view"])).toBe(true);
+    expect(isDeliverListenShare("view", ["play", "view"], true)).toBe(true);
     expect(isDeliverListenShare("view", ["play"])).toBe(true);
     expect(isDeliverListenShare("view", [])).toBe(true);
     expect(isDeliverListenShare("view", ["play", "view"])).toBe(false);
