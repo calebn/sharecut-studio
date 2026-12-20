@@ -332,16 +332,22 @@ export function retireCaptureAndRuntime(params: {
 export async function recoverOpfsDescriptors(params: {
   readonly opfsWriter: OwnedOpfsWriter;
   readonly descriptors: readonly VideoRecoveryDescriptor[];
-  readonly isMounted: () => boolean;
+  readonly isActive: () => boolean;
 }): Promise<readonly VideoSegmentRecoveryReport[]> {
   const reports: VideoSegmentRecoveryReport[] = [];
   for (const descriptor of params.descriptors) {
-    if (!params.isMounted()) break;
-    const report = await params.opfsWriter.writer.recoverDurableSegment(
+    if (!params.isActive()) break;
+    const recoveryPromise = params.opfsWriter.writer.recoverDurableSegment(
       descriptor.segmentIndex,
       descriptor.durableLenBytes,
     );
-    reports.push(report);
+    params.opfsWriter.inFlightReads.add(recoveryPromise);
+    try {
+      const report = await recoveryPromise;
+      reports.push(report);
+    } finally {
+      params.opfsWriter.inFlightReads.delete(recoveryPromise);
+    }
   }
   return reports;
 }

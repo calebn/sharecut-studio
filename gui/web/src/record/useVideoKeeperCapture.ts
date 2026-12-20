@@ -248,6 +248,7 @@ export function useVideoKeeperCapture(
 
   const takeIndexRef = useRef(takeIndex);
   const writerKeyRef = useRef(writerKey);
+  const prevResetKeyRef = useRef(storageResetKey);
   useInsertionEffect(() => {
     takeIndexRef.current = takeIndex;
     writerKeyRef.current = writerKey;
@@ -274,8 +275,10 @@ export function useVideoKeeperCapture(
       if (!opfsEligible || opfsUnavailable) {
         return null;
       }
+      const callEpoch = epochRef.current;
+      const callWriterKey = writerKey;
       const nextEntry = await openOwnedOpfsWriterEntry({
-        writerKey,
+        writerKey: callWriterKey,
         storageBackend,
         validSessionId,
         validParticipantId,
@@ -288,11 +291,20 @@ export function useVideoKeeperCapture(
       });
       if (!nextEntry) return null;
       if (
-        ownedOpfsWriterRef.current &&
-        ownedOpfsWriterRef.current.key !== writerKey &&
-        ownedOpfsWriterRef.current !== runtimeOwnedWriterRef.current
+        !mountedRef.current ||
+        epochRef.current !== callEpoch ||
+        writerKeyRef.current !== callWriterKey
       ) {
-        retireOwnedVideoWriter(ownedOpfsWriterRef.current);
+        retireOwnedVideoWriter(nextEntry);
+        return null;
+      }
+      const winner = ownedOpfsWriterRef.current;
+      if (winner && winner.key === callWriterKey) {
+        retireOwnedVideoWriter(nextEntry);
+        return winner;
+      }
+      if (winner && winner !== runtimeOwnedWriterRef.current) {
+        retireOwnedVideoWriter(winner);
       }
       ownedOpfsWriterRef.current = nextEntry;
       return nextEntry;
@@ -358,6 +370,7 @@ export function useVideoKeeperCapture(
     recordingEpochRef.current += 1;
     releaseAudioGate();
     resetTakeUploads();
+    fallbackWriterRef.current = null;
     takeProgressRef.current = {
       takeIndex: takeIndexRef.current,
       nextSegmentIndex: 0,
@@ -407,16 +420,21 @@ export function useVideoKeeperCapture(
   }, [enabled, online, audioUploadActive, syncAudioGate, teardownActive]);
 
   useEffect(() => {
+    const changed = prevResetKeyRef.current !== storageResetKey;
+    prevResetKeyRef.current = storageResetKey;
     if (!enabled) return;
+    if (changed) {
+      resetTakeUploads();
+      fallbackWriterRef.current = null;
+    }
     const owned = ownedOpfsWriterRef.current;
     if (owned && owned.key !== writerKey) {
-      resetTakeUploads();
       ownedOpfsWriterRef.current = null;
       if (owned !== runtimeOwnedWriterRef.current) {
         retireOwnedVideoWriter(owned);
       }
     }
-  }, [enabled, writerKey, resetTakeUploads]);
+  }, [enabled, storageResetKey, writerKey, resetTakeUploads]);
 
   const setAudioUploadActive = useCallback(
     (active: boolean) => {
@@ -681,14 +699,25 @@ export function useVideoKeeperCapture(
       if (writer !== undefined) {
         return [];
       }
+      const callEpoch = epochRef.current;
+      const callWriterKey = writerKeyRef.current;
       const opfsWriter = await ensureOwnedOpfsWriter();
-      if (!opfsWriter || !mountedRef.current) {
+      if (
+        !opfsWriter ||
+        !mountedRef.current ||
+        epochRef.current !== callEpoch ||
+        writerKeyRef.current !== callWriterKey
+      ) {
         return [];
       }
       return recoverOpfsDescriptors({
         opfsWriter,
         descriptors,
-        isMounted: () => mountedRef.current,
+        isActive: () =>
+          mountedRef.current &&
+          epochRef.current === callEpoch &&
+          writerKeyRef.current === callWriterKey &&
+          ownedOpfsWriterRef.current === opfsWriter,
       });
     },
     [enabled, writer, ensureOwnedOpfsWriter],
