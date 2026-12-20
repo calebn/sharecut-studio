@@ -95,6 +95,8 @@ the host's fix toast gains **Add to word list** when `suggest` says yes; it is n
 automatically, and an Editor on a review link never sees the offer. The Added toast's Undo
 removes the word. Undoing the fix afterwards offers **Remove from word list** and leaves the
 word in place until pressed. The list applies at the next cleanup; existing words are unchanged.
+Prepare's Help the transcriber lists the words and removes them; a removed word can be offered
+again when you fix it again.
 
 - **Storage.** Rows live in the `learned_replacements` key of
   `transcript_context.yaml` (`id`, `match`, `replace`, `match_type`, `added_at`),

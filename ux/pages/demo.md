@@ -59,6 +59,7 @@ The text field and **Apply** fit in the initial sheet, including at 320×568.
 Scroll for Suppress, Ignore, timing, and Play. **End index** still supports
 phrase correction.
 When the fix is a name, the toast offers **Add to word list**.
+In Prepare, Help the transcriber lists those words under **Word list**, with Remove and Undo.
 
 ## Screenshots — host
 
