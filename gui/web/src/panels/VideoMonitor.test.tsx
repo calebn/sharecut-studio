@@ -11,6 +11,7 @@ import {
   buildVideoProxies,
   fetchVideoCameras,
   fetchVideoManifest,
+  fetchVideoOverlays,
   fetchVideoStill,
   type VideoManifestResponse,
   type VideoProxyBuildResponse,
@@ -18,7 +19,7 @@ import {
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   videoCamera,
@@ -34,6 +35,7 @@ vi.mock("../api", async (importOriginal) => ({
   buildVideoProxies: vi.fn(),
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
+  fetchVideoOverlays: vi.fn(),
   fetchVideoStill: vi.fn(),
 }));
 
@@ -382,5 +384,67 @@ describe("VideoMonitor", () => {
         "Proxy build cancelled: 1 built, 0 cached (2 segments, 1 sprite). Stored in local cache away from cloud sync.",
       ),
     ).toHaveAttribute("role", "status");
+  });
+
+  it("hydrates live host overlays from GET /api/video/overlays and supports Reframe jump", async () => {
+    const user = userEvent.setup();
+    useDawStore.getState().hydrate(
+      PROJECT_PATH,
+      minimalProject({
+        tracks: [
+          sampleTrack({
+            id: "trk-guest",
+            label: "Guest Mic",
+            speaker: "Jordan",
+          }),
+        ],
+      }),
+    );
+    useDawStore.setState({ guestMode: null, playheadSec: 2, isPlaying: false });
+
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Host Cam" }),
+        videoCamera({
+          camera_id: "cam-b",
+          label: "Guest Cam",
+          media: [videoCameraMedia({ quick_fp: "fp-cam-b" })],
+        }),
+      ],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+    vi.mocked(fetchVideoOverlays).mockResolvedValue({
+      visible: true,
+      overlays: [
+        {
+          id: "ov-live-lt",
+          kind: "lower_third",
+          start_sec: 1,
+          end_sec: 5,
+          duration_sec: 4,
+          ref: "trk-guest",
+          z: 0,
+        },
+      ],
+    });
+
+    const onOpenReframe = vi.fn();
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoMonitor initialCameraId="cam-b" onOpenReframe={onOpenReframe} />
+      </ModelsContext.Provider>,
+    );
+
+    const viewport = await screen.findByRole("region", {
+      name: "Compositor viewport",
+    });
+    await waitFor(() => {
+      expect(viewport).toHaveTextContent("Jordan");
+    });
+
+    await user.click(screen.getByRole("button", { name: "Reframe" }));
+    expect(onOpenReframe).toHaveBeenCalledWith("cam-b");
+    await expectNoA11yViolations(container);
   });
 });

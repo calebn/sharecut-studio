@@ -300,4 +300,51 @@ describe("VideoProgramPanel", () => {
     );
     expect(onOpenReframe).toHaveBeenCalledWith("shot-auto-2", "cam-2");
   });
+
+  it("renders Open Monitor when onOpenMonitor is provided and forwards active shot cameraId", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-1",
+          label: "Host",
+          follows_track_id: "t-host",
+          media: [videoCameraMedia({ synced: true })],
+        }),
+        videoCamera({
+          camera_id: "cam-2",
+          label: "Guest",
+          follows_track_id: "t-guest",
+          media: [videoCameraMedia({ media_id: "m2", synced: true })],
+        }),
+      ],
+    });
+    const onOpenMonitor = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <main>
+          <VideoProgramPanel onOpenMonitor={onOpenMonitor} />
+        </main>
+      </ModelsContext.Provider>,
+    );
+
+    const panel = await screen.findByRole("region", {
+      name: "Program director",
+    });
+    await user.click(
+      await within(panel).findByRole("button", { name: "Direct the show" }),
+    );
+    const shotsGroup = within(panel).getByRole("group", {
+      name: "Program shots",
+    });
+    const shotButtons = within(shotsGroup).getAllByRole("button");
+    await user.click(shotButtons[1]!);
+
+    await user.click(
+      within(panel).getByRole("button", { name: "Open Monitor" }),
+    );
+    expect(onOpenMonitor).toHaveBeenCalledWith("cam-2");
+  });
 });

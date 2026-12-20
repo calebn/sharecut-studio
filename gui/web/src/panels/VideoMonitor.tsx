@@ -2,7 +2,6 @@ import {
   type CSSProperties,
   type ReactNode,
   useCallback,
-  useMemo,
   useState,
 } from "react";
 import type { VideoProxyBuildResponse } from "../api";
@@ -14,6 +13,7 @@ import {
   useVideoMonitor,
   type VideoMonitorModel,
 } from "../hooks/useVideoMonitor";
+import { useVideoMonitorOverlays } from "../hooks/useVideoMonitorOverlays";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
@@ -34,7 +34,6 @@ import type {
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
 import {
   EMPTY_MONITOR_OVERLAY_BUNDLE,
-  extractMonitorOverlays,
   type MonitorOverlayPreviewBundle,
 } from "../video/monitorOverlays";
 import { manifestTierSegments } from "../video/monitorSlotMedia";
@@ -170,6 +169,7 @@ export function VideoMonitorPanel({
   emptyFallback,
   onSeek,
   getPlayheadSec,
+  onOpenReframe,
   overlayBundle = EMPTY_MONITOR_OVERLAY_BUNDLE,
   playheadSec,
 }: {
@@ -177,6 +177,7 @@ export function VideoMonitorPanel({
   readonly emptyFallback?: ReactNode;
   readonly onSeek?: (sec: number) => void;
   readonly getPlayheadSec?: () => number;
+  readonly onOpenReframe?: (cameraId: string) => void;
   readonly overlayBundle?: MonitorOverlayPreviewBundle;
   readonly playheadSec?: number;
 }) {
@@ -269,6 +270,20 @@ export function VideoMonitorPanel({
             >
               Overlays
             </ToggleButton>
+          ) : null}
+          {onOpenReframe ? (
+            <Button
+              disabledReason={
+                !selectedEntry ? "Select a camera first." : undefined
+              }
+              onClick={() => {
+                if (selectedEntry) {
+                  onOpenReframe(selectedEntry.camera.camera_id);
+                }
+              }}
+            >
+              Reframe
+            </Button>
           ) : null}
         </div>
       </div>
@@ -486,16 +501,18 @@ export function VideoMonitorPanel({
 function VideoMonitorHost({
   projectPath,
   emptyFallback,
+  initialCameraId,
+  onSelectCamera,
+  onOpenReframe,
 }: {
   readonly projectPath: string;
   readonly emptyFallback?: ReactNode;
+  readonly initialCameraId?: string | null;
+  readonly onSelectCamera?: (cameraId: string) => void;
+  readonly onOpenReframe?: (cameraId: string) => void;
 }) {
   const isPlaying = useDaw((s) => s.isPlaying);
   const project = useDaw((s) => s.project);
-  const overlayBundle = useMemo(
-    () => extractMonitorOverlays(project),
-    [project],
-  );
   const readPlayheadSec = useCallback(
     () => useDawStore.getState().playheadSec,
     [],
@@ -505,6 +522,14 @@ function VideoMonitorHost({
     projectPath,
     getPlayheadSec: readPlayheadSec,
     mode: isPlaying ? "playing" : "paused",
+    initialCameraId,
+    onSelectCamera,
+  });
+  const overlayBundle = useVideoMonitorOverlays({
+    enabled: true,
+    projectPath,
+    project,
+    reloadEpoch: model.reloadEpoch,
   });
   const handleSeek = useCallback((sec: number) => {
     void seekTransport(sec, null);
@@ -515,6 +540,7 @@ function VideoMonitorHost({
       emptyFallback={emptyFallback}
       onSeek={handleSeek}
       getPlayheadSec={readPlayheadSec}
+      onOpenReframe={onOpenReframe}
       overlayBundle={overlayBundle}
     />
   );
@@ -526,11 +552,23 @@ function VideoMonitorHost({
  */
 export function VideoMonitor({
   emptyFallback,
+  initialCameraId,
+  onSelectCamera,
+  onOpenReframe,
 }: {
   readonly emptyFallback?: ReactNode;
+  readonly initialCameraId?: string | null;
+  readonly onSelectCamera?: (cameraId: string) => void;
+  readonly onOpenReframe?: (cameraId: string) => void;
 } = {}) {
   const hostPath = useHostVideoProjectPath();
   return hostPath !== null ? (
-    <VideoMonitorHost projectPath={hostPath} emptyFallback={emptyFallback} />
+    <VideoMonitorHost
+      projectPath={hostPath}
+      emptyFallback={emptyFallback}
+      initialCameraId={initialCameraId}
+      onSelectCamera={onSelectCamera}
+      onOpenReframe={onOpenReframe}
+    />
   ) : null;
 }
