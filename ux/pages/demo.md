@@ -60,6 +60,7 @@ Scroll for Suppress, Ignore, timing, and Play. **End index** still supports
 phrase correction.
 When the fix is a name, the toast offers **Add to word list**.
 In Prepare, Help the transcriber lists those words under **Word list**, with Remove and Undo.
+**Apply to transcript** fixes the words already in the transcript in one undoable step.
 
 ## Screenshots — host
 
