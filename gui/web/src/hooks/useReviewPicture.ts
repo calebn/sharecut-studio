@@ -1,0 +1,395 @@
+import { useMemo, useState } from "react";
+import { useDawStore } from "../state/dawStore";
+import { errorMessage } from "../utils/apiError";
+import { readLocal, removeLocal, writeLocal } from "../utils/storage";
+import type {
+  AvailableVideoTiers,
+  MonitorDeviceClass,
+  MonitorInteractionMode,
+} from "../video/frameSourceTiers";
+import {
+  buildCommentFrameAttachment,
+  type CommentFrameAttachment,
+  type ContentAddressedSegment,
+  type EgressBudgetInput,
+  evaluateEgressBudget,
+  type GuestManifestEntry,
+  type PinnedReviewVersion,
+  type RawGuestVideoManifest,
+  type ReviewManifestSourceResolution,
+  type ReviewPicturePolicy,
+  type ReviewVideoTierSelection,
+  resolveReviewManifestSource,
+  resolveReviewPicturePolicy,
+  type SanitizedGuestVideoManifest,
+  sanitizeGuestVideoManifest,
+  selectReviewVideoTier,
+  type VersionedReviewManifest,
+} from "../video/reviewPicture";
+
+export type SaveDataChoice = "auto" | "save_data" | "show_picture";
+
+export type UseReviewPictureOptions = {
+  readonly videoEnabled: boolean;
+  readonly pictureEnabled: boolean;
+  readonly rawManifest: RawGuestVideoManifest | null;
+  readonly pinnedVersion?: PinnedReviewVersion;
+  readonly versionedManifests?: Readonly<{
+    readonly frozenManifest?: VersionedReviewManifest;
+    readonly liveManifest?: VersionedReviewManifest;
+  }>;
+  readonly bandwidthMbps?: number;
+  readonly egressBudget?: EgressBudgetInput;
+  readonly deviceClass?: MonitorDeviceClass;
+  readonly interactionMode?: MonitorInteractionMode;
+  readonly networkSaveData?: boolean;
+  readonly effectiveType?: string;
+  readonly metered?: boolean;
+  readonly egressExhausted?: boolean;
+  readonly storageKeyScope?: string;
+  readonly cameraId?: string;
+  readonly previousVideoTier?: "proxy_360p" | "proxy_540p";
+  readonly online?: boolean;
+};
+
+export type ReviewPictureModel = {
+  readonly visible: boolean;
+  readonly error: string | null;
+  readonly saveDataChoice: SaveDataChoice;
+  readonly sanitizedManifest: SanitizedGuestVideoManifest | null;
+  readonly manifestResolution: ReviewManifestSourceResolution | null;
+  readonly policy: ReviewPicturePolicy;
+  readonly tierSelection: ReviewVideoTierSelection;
+  readonly activeEntry: GuestManifestEntry | null;
+  readonly pinnedUnavailable: boolean;
+  readonly lastAttachment: CommentFrameAttachment | null;
+  readonly setSaveDataChoice: (choice: SaveDataChoice) => void;
+  readonly attachFrameAnchor: (tSec?: number) => CommentFrameAttachment | null;
+  readonly clearAttachmentError: () => void;
+};
+
+const STORAGE_PREFIX = "sharecut:review-picture:save-data:";
+
+const EMPTY_TIERS: AvailableVideoTiers = {
+  proxy360p: false,
+  proxy540p: false,
+  proxy1080pLocal: false,
+  fullResStill: false,
+  spriteScrub: false,
+};
+
+function ownGet<T>(
+  map: Readonly<Record<string, T>>,
+  key: string,
+): T | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
+function readStoredChoice(storageKey: string): SaveDataChoice {
+  if (!storageKey) return "auto";
+  const raw = readLocal(storageKey);
+  if (raw === "save_data" || raw === "show_picture") return raw;
+  return "auto";
+}
+
+function persistChoice(storageKey: string, choice: SaveDataChoice): void {
+  if (!storageKey) return;
+  if (choice === "auto") {
+    removeLocal(storageKey);
+    return;
+  }
+  writeLocal(storageKey, choice);
+}
+
+function toUserOverride(choice: SaveDataChoice): boolean | undefined {
+  if (choice === "save_data") return true;
+  if (choice === "show_picture") return false;
+  return undefined;
+}
+
+function pickSegmentForTime(
+  segments: readonly ContentAddressedSegment[],
+  tSec: number,
+): ContentAddressedSegment | null {
+  return (
+    segments.find((seg) => seg.startSec <= tSec && tSec <= seg.endSec) ??
+    segments[0] ??
+    null
+  );
+}
+
+function pickManifestEntryForTime(
+  entries: readonly GuestManifestEntry[],
+  tier: string,
+  tSec: number,
+): GuestManifestEntry | null {
+  const sameTier = entries.filter((entry) => entry.tier === tier);
+  const pool = sameTier.length > 0 ? sameTier : entries;
+  return (
+    pool.find(
+      (entry) =>
+        entry.startSec !== undefined &&
+        entry.endSec !== undefined &&
+        entry.startSec <= tSec &&
+        tSec <= entry.endSec,
+    ) ??
+    pool[0] ??
+    null
+  );
+}
+
+/**
+ * Review-with-Picture controller hook (`VID-17` Slice 1):
+ * strictly enforces `PODCAST_VIDEO` & audio-only sovereignty, unconditionally
+ * sanitizes guest manifests (blocking raw 4K & host paths), pins frozen
+ * `ReviewMixVersion` cuts without live fallback, manages adaptive 360p/540p
+ * & Save-Data egress tiers, persists overrides via `storage.ts`, and builds
+ * sanitized comment frame anchors without subscribing to `playheadSec`.
+ */
+export function useReviewPicture(
+  options: UseReviewPictureOptions,
+): ReviewPictureModel {
+  const {
+    videoEnabled,
+    pictureEnabled,
+    rawManifest,
+    pinnedVersion,
+    versionedManifests,
+    bandwidthMbps,
+    egressBudget,
+    deviceClass = "desktop",
+    interactionMode = "playing",
+    networkSaveData,
+    effectiveType,
+    metered,
+    egressExhausted,
+    storageKeyScope = "",
+    cameraId = "cam-primary",
+    previousVideoTier,
+    online = true,
+  } = options;
+
+  const scopeKey = storageKeyScope.trim();
+  const storageKey = scopeKey ? `${STORAGE_PREFIX}${scopeKey}` : "";
+
+  const [overrideByScope, setOverrideByScope] = useState<
+    Readonly<Record<string, SaveDataChoice>>
+  >({});
+  const [attachmentByScope, setAttachmentByScope] = useState<
+    Readonly<Record<string, CommentFrameAttachment>>
+  >({});
+  const [errorByScope, setErrorByScope] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
+
+  const saveDataChoice: SaveDataChoice =
+    ownGet(overrideByScope, scopeKey) ?? readStoredChoice(storageKey);
+
+  const setSaveDataChoice = (choice: SaveDataChoice) => {
+    setOverrideByScope((prev) => ({ ...prev, [scopeKey]: choice }));
+    persistChoice(storageKey, choice);
+  };
+
+  const sanitization = useMemo<{
+    readonly manifest: SanitizedGuestVideoManifest | null;
+    readonly error: string | null;
+  }>(() => {
+    if (!videoEnabled || !pictureEnabled || rawManifest === null) {
+      return { manifest: null, error: null };
+    }
+    try {
+      return {
+        manifest: sanitizeGuestVideoManifest(rawManifest),
+        error: null,
+      };
+    } catch (failure: unknown) {
+      return {
+        manifest: null,
+        error: errorMessage(failure, "Review video manifest is unreadable."),
+      };
+    }
+  }, [pictureEnabled, rawManifest, videoEnabled]);
+
+  const sanitizedManifest = sanitization.manifest;
+  const visible =
+    videoEnabled &&
+    pictureEnabled &&
+    sanitizedManifest !== null &&
+    sanitizedManifest.entries.length > 0;
+
+  const manifestResolution =
+    useMemo<ReviewManifestSourceResolution | null>(() => {
+      if (!visible || (!pinnedVersion && !versionedManifests)) {
+        return null;
+      }
+      try {
+        return resolveReviewManifestSource({
+          pinned: Boolean(pinnedVersion),
+          pinnedVersion,
+          frozenManifest: versionedManifests?.frozenManifest,
+          liveManifest: versionedManifests?.liveManifest,
+        });
+      } catch (failure: unknown) {
+        return {
+          ok: false,
+          mode: pinnedVersion ? "frozen" : "live",
+          errorCode: pinnedVersion
+            ? "frozen_review_view_unavailable"
+            : "live_manifest_unavailable",
+          reason: errorMessage(failure, "Pinned review cut unavailable."),
+          segments: [],
+          usedLiveFallback: false,
+        };
+      }
+    }, [pinnedVersion, versionedManifests, visible]);
+
+  const pinnedUnavailable =
+    Boolean(pinnedVersion) &&
+    manifestResolution !== null &&
+    !manifestResolution.ok;
+
+  const userSaveDataOverride = toUserOverride(saveDataChoice);
+  const budgetExhausted = useMemo(() => {
+    if (egressExhausted) return true;
+    if (!egressBudget) return false;
+    try {
+      return !evaluateEgressBudget(egressBudget).allowed;
+    } catch {
+      return true;
+    }
+  }, [egressBudget, egressExhausted]);
+
+  const policy = resolveReviewPicturePolicy({
+    pictureEnabled: visible && !pinnedUnavailable,
+    userSaveDataOverride,
+    networkSaveData,
+    effectiveType,
+    metered,
+    egressExhausted: budgetExhausted,
+  });
+
+  const tierSelection = selectReviewVideoTier({
+    pictureEnabled: visible && !pinnedUnavailable,
+    userSaveDataOverride,
+    networkSaveData,
+    effectiveType,
+    metered,
+    egressExhausted: budgetExhausted,
+    mode: interactionMode,
+    deviceClass,
+    hasCameraMedia: (sanitizedManifest?.entries.length ?? 0) > 0,
+    online,
+    availableTiers: sanitizedManifest?.availableTiers ?? EMPTY_TIERS,
+    downlinkMbps: bandwidthMbps,
+    previousVideoTier,
+    egressBudget,
+  });
+
+  const activeEntry: GuestManifestEntry | null =
+    !visible ||
+    !sanitizedManifest ||
+    pinnedUnavailable ||
+    tierSelection.tier === "none" ||
+    tierSelection.tier === "no_camera_slate" ||
+    tierSelection.tier === "offline_slate"
+      ? null
+      : pickManifestEntryForTime(
+          sanitizedManifest.entries,
+          tierSelection.tier,
+          0,
+        );
+
+  const attachFrameAnchor = (tSec?: number): CommentFrameAttachment | null => {
+    if (!visible || !sanitizedManifest) {
+      setErrorByScope((prev) => ({
+        ...prev,
+        [scopeKey]: "Picture is unavailable for this review.",
+      }));
+      return null;
+    }
+    if (pinnedUnavailable) {
+      setErrorByScope((prev) => ({
+        ...prev,
+        [scopeKey]: "Pinned review cut is unavailable.",
+      }));
+      return null;
+    }
+    const candidateSec =
+      tSec !== undefined ? tSec : useDawStore.getState().playheadSec;
+    const safeSec =
+      Number.isFinite(candidateSec) && candidateSec >= 0 ? candidateSec : 0;
+
+    const stillEntry =
+      pickManifestEntryForTime(
+        sanitizedManifest.entries,
+        "full_res_still",
+        safeSec,
+      ) ??
+      activeEntry ??
+      sanitizedManifest.entries[0] ??
+      null;
+
+    const matchedSeg =
+      manifestResolution?.ok && manifestResolution.segments.length > 0
+        ? pickSegmentForTime(manifestResolution.segments, safeSec)
+        : null;
+    const segmentHash =
+      matchedSeg?.hash ?? stillEntry?.segmentHash ?? "segment-0";
+    const manifestVersion = manifestResolution?.ok
+      ? manifestResolution.manifestVersion
+      : sanitizedManifest.manifestVersion;
+
+    if (!stillEntry) {
+      setErrorByScope((prev) => ({
+        ...prev,
+        [scopeKey]: "No safe guest frame is available.",
+      }));
+      return null;
+    }
+
+    try {
+      const attachment = buildCommentFrameAttachment({
+        timelineSec: safeSec,
+        sourceSec: safeSec,
+        cameraId,
+        manifestVersion,
+        thumbnailStillKey: stillEntry.uri,
+        segmentHash,
+      });
+      setAttachmentByScope((prev) => ({ ...prev, [scopeKey]: attachment }));
+      setErrorByScope((prev) => ({ ...prev, [scopeKey]: null }));
+      return attachment;
+    } catch (failure: unknown) {
+      setErrorByScope((prev) => ({
+        ...prev,
+        [scopeKey]: errorMessage(failure, "Couldn't attach frame to comment."),
+      }));
+      return null;
+    }
+  };
+
+  const clearAttachmentError = () => {
+    setErrorByScope((prev) => ({ ...prev, [scopeKey]: null }));
+  };
+
+  const activeError =
+    sanitization.error ?? ownGet(errorByScope, scopeKey) ?? null;
+
+  return {
+    visible,
+    error: activeError,
+    saveDataChoice,
+    sanitizedManifest,
+    manifestResolution,
+    policy,
+    tierSelection,
+    activeEntry,
+    pinnedUnavailable,
+    lastAttachment: visible
+      ? (ownGet(attachmentByScope, scopeKey) ?? null)
+      : null,
+    setSaveDataChoice,
+    attachFrameAnchor,
+    clearAttachmentError,
+  };
+}
