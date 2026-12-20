@@ -101,6 +101,20 @@ export interface AutoReframeResponse {
   applied: boolean;
 }
 
+export interface BackgroundUploadStepResponse {
+  action:
+    | "upload_next_part"
+    | "refresh_presign_urls"
+    | "wait_for_network"
+    | "wait_for_unmetered_network"
+    | "complete_multipart";
+  next_part_number?: number | null;
+  remaining_parts: number;
+  presign_remaining_sec: number;
+  continue_while_suspended: boolean;
+  reason: string;
+}
+
 export interface BleedRegion {
   kind: "late_gate" | "bleed_mute:off_speaker";
   actual_source: SourceSpan;
@@ -1735,6 +1749,11 @@ export interface IceServerResponse {
   credential?: string | null;
 }
 
+export interface IdleTimerDecisionResponse {
+  disable_idle_timer: boolean;
+  reason: string;
+}
+
 /** Wire payload for ``DELETE /api/import/inbox/{inbox_id}``. */
 export interface ImportInboxDropResponse {
   dropped: string;
@@ -1806,6 +1825,17 @@ export interface InsertAnchorWire {
   source_sec: number | null;
   side: "before" | "after" | null;
   offset_s: number;
+}
+
+export interface IosPrivacyAuditResponse {
+  valid: boolean;
+  info_plist_relpath?: string | null;
+  privacy_manifest_relpath?: string | null;
+  missing_keys: Array<string>;
+  invalid_keys: Array<string>;
+  missing_categories: Array<string>;
+  invalid_categories: Array<string>;
+  issues: Array<string>;
 }
 
 /** Outcome of saving or importing a show kit. */
@@ -2023,6 +2053,34 @@ export interface MultipartSessionQuotaResponse {
   used_bytes: number;
   candidate_bytes: number;
   remaining_bytes?: number | null;
+}
+
+export interface NativeCaptureBackendResponse {
+  visible?: boolean;
+  platform_name?: string;
+  host_family?: "ios" | "macos" | "windows" | "linux" | null;
+  backend?:
+    | "avfoundation_cmaf"
+    | "media_foundation_sink"
+    | "ffmpeg_v4l2"
+    | null;
+  container_format?: string;
+  fragment_duration_sec?: number;
+  supports_background_urlsession?: boolean;
+  supports_idle_timer?: boolean;
+  requires_thermal_monitoring?: boolean;
+  required_privacy_keys?: Array<string>;
+}
+
+export interface NativeCaptureSessionDecisionResponse {
+  participant_id: string;
+  thermal: ThermalPolicyDecisionResponse;
+  idle_timer: IdleTimerDecisionResponse;
+  background_upload: BackgroundUploadStepResponse;
+  audio_protected: boolean;
+  video_active: boolean;
+  flush_required_now: boolean;
+  disable_idle_timer: boolean;
 }
 
 export interface NoShow {
@@ -3920,6 +3978,34 @@ export interface TakeTrackWire {
   segments: number;
 }
 
+export interface ThermalPolicyDecisionResponse {
+  current_rung:
+    | "4k30"
+    | "1080p60"
+    | "1080p30"
+    | "720p30"
+    | "360p30"
+    | "audio-only";
+  target_rung:
+    | "4k30"
+    | "1080p60"
+    | "1080p30"
+    | "720p30"
+    | "360p30"
+    | "audio-only";
+  thermal_state: "nominal" | "fair" | "serious" | "critical";
+  stop_video: boolean;
+  keep_audio: boolean;
+  flush_fragment_now: boolean;
+  flush_durable_before_stop: boolean;
+  notice_code:
+    | "thermal_ok"
+    | "thermal_serious_stepped_down"
+    | "thermal_serious_floor"
+    | "thermal_critical_video_stopped_audio_kept";
+  user_message: string;
+}
+
 /** Review feedback anchored to the session/timeline clock (and source recordings). */
 export interface TimelineComment {
   id: string;
@@ -4626,6 +4712,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/video/cameras/{camera_id}/segments/continuity": CameraContinuityAuditResponse;
   readonly "GET /api/video/export/readiness": VideoExportReadinessResponse;
   readonly "GET /api/video/manifest/{quick_fp}": VideoManifestResponse;
+  readonly "GET /api/video/native-capture/backend": NativeCaptureBackendResponse;
   readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
   readonly "GET /api/video/overlays": OverlayListResponse;
   readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
@@ -4773,6 +4860,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/export/social-clip": SocialVideoClipPlanResponse;
   readonly "POST /api/video/multipart/bucket/evaluate": RecordingBucketEvaluationResponse;
   readonly "POST /api/video/multipart/plan": RecordingMultipartPlanResponse;
+  readonly "POST /api/video/native-capture/ios-privacy/audit": IosPrivacyAuditResponse;
+  readonly "POST /api/video/native-capture/session/evaluate": NativeCaptureSessionDecisionResponse;
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;

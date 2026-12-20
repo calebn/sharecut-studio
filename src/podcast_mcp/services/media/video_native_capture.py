@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import plistlib
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
@@ -17,7 +18,12 @@ from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
 
+DEFAULT_PRESIGN_TTL_SEC: int = _eng.BACKGROUND_PRESIGN_TTL_SEC
+DEFAULT_PRESIGN_REFRESH_LEAD_SEC: int = _eng.PRESIGN_REFRESH_LEAD_SEC
+_MAX_PRIVACY_MANIFEST_BYTES: int = 1024 * 1024
 _PLIST_SUFFIXES = frozenset({".plist", ".xcprivacy"})
+_ALLOWED_MANIFEST_SUFFIXES = frozenset({".json", ".plist", ".xcprivacy"})
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _HOST_FAMILIES: dict[str, _eng.NativeHostFamily] = {
     "ios": "ios",
     "macos": "macos",
@@ -28,6 +34,23 @@ _HOST_FAMILIES: dict[str, _eng.NativeHostFamily] = {
 
 def _err(msg: str, code: str = "invalid_arguments") -> CodedValueError:
     return CodedValueError(msg, code=code)
+
+
+def _validate_identifier(value: object, name: str) -> str:
+    if not isinstance(value, str):
+        raise _err(f"{name} must be a clean non-empty string.")
+    trimmed = value.strip()
+    if (
+        not trimmed
+        or trimmed != value
+        or _CTRL_RE.search(value) is not None
+        or "/" in value
+        or "\\" in value
+        or ".." in value
+        or value.lower().startswith("file:")
+    ):
+        raise _err(f"{name} must be a clean identifier without controls or paths.")
+    return trimmed
 
 
 class _DictResult:
@@ -185,13 +208,11 @@ def evaluate_native_capture_session(
     """Evaluate audio-sovereign thermal step-down, idle timer, and background upload policy."""
     if not isinstance(request, NativeCaptureSessionRequest):
         raise _err("request must be a NativeCaptureSessionRequest.")
-    if not isinstance(request.participant_id, str) or not request.participant_id.strip():
-        raise _err("participant_id must be a clean non-empty string.")
+    pid = _validate_identifier(request.participant_id, "participant_id")
     if not isinstance(request.is_capturing_video, bool):
         raise _err("is_capturing_video must be a bool.")
     if not isinstance(request.is_finalizing_flush, bool):
         raise _err("is_finalizing_flush must be a bool.")
-    pid = request.participant_id.strip()
 
     thermal = _eng.evaluate_thermal_policy(
         current_rung=request.current_rung,
@@ -235,15 +256,19 @@ def _parse_contract_bytes(raw: bytes, suffix: str, label: str) -> Mapping[str, A
     if suffix in _PLIST_SUFFIXES:
         try:
             loaded = plistlib.loads(raw)
-        except (plistlib.InvalidFileException, ExpatError, ValueError) as exc:
+        except (
+            plistlib.InvalidFileException,
+            ExpatError,
+            ValueError,
+            IndexError,
+            AttributeError,
+        ) as exc:
             raise _err(f"{label} is not a valid plist file.") from exc
-    elif suffix == ".json":
+    else:
         try:
             loaded = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise _err(f"{label} is not a valid JSON file.") from exc
-    else:
-        raise _err(f"{label} must be a .json, .plist, or .xcprivacy file.")
     if not isinstance(loaded, Mapping):
         raise _err(f"{label} root must be a mapping.")
     return loaded
@@ -266,11 +291,44 @@ def _load_contract_input(
         return mapping_arg, None
     assert path_arg is not None
     resolved = _resolve_contained_path(ws_root, path_arg, label=f"{label}_path")
+    suffix = resolved.suffix.lower()
+    if suffix not in _ALLOWED_MANIFEST_SUFFIXES:
+        raise _err(f"{label} must be a .json, .plist, or .xcprivacy file.")
     if not resolved.is_file():
         raise _err(f"{label} file is absent on disk.", "missing_media")
+    if resolved.stat().st_size > _MAX_PRIVACY_MANIFEST_BYTES:
+        raise _err(f"{label} exceeds maximum size of {_MAX_PRIVACY_MANIFEST_BYTES} bytes.")
     rel = resolved.relative_to(ws_root).as_posix()
-    parsed = _parse_contract_bytes(resolved.read_bytes(), resolved.suffix.lower(), label)
+    parsed = _parse_contract_bytes(resolved.read_bytes(), suffix, label)
     return parsed, rel
+
+
+def _validate_privacy_manifest_identifiers(
+    privacy_manifest: Mapping[str, Any],
+    cfg: IosPrivacyAuditSpec,
+) -> None:
+    if isinstance(cfg.required_info_keys, Sequence) and not isinstance(
+        cfg.required_info_keys, (str, bytes, bytearray)
+    ):
+        for key in cfg.required_info_keys:
+            _validate_identifier(key, "required_info_keys entry")
+    if isinstance(cfg.required_categories, Sequence) and not isinstance(
+        cfg.required_categories, (str, bytes, bytearray)
+    ):
+        for cat in cfg.required_categories:
+            _validate_identifier(cat, "required_categories entry")
+    raw_cats = privacy_manifest.get("categories")
+    if isinstance(raw_cats, Mapping):
+        for cat in raw_cats:
+            if isinstance(cat, str):
+                _validate_identifier(cat, "privacy category")
+    raw_types = privacy_manifest.get("NSPrivacyAccessedAPITypes")
+    if isinstance(raw_types, Sequence) and not isinstance(raw_types, (str, bytes, bytearray)):
+        for item in raw_types:
+            if isinstance(item, Mapping):
+                api_type = item.get("NSPrivacyAccessedAPIType")
+                if isinstance(api_type, str):
+                    _validate_identifier(api_type, "privacy category")
 
 
 def audit_ios_privacy_manifest(
@@ -299,6 +357,7 @@ def audit_ios_privacy_manifest(
         mapping_arg=privacy_manifest,
         label="privacy_manifest",
     )
+    _validate_privacy_manifest_identifiers(priv_map, cfg)
     validation = _eng.validate_ios_privacy_contract(
         info_map,
         priv_map,

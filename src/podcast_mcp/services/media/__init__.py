@@ -225,6 +225,21 @@ if TYPE_CHECKING:
         plan_recording_multipart_upload,
         verify_and_assemble_streamed_download,
     )
+    from podcast_mcp.services.media.video_native_capture import (
+        DEFAULT_PRESIGN_REFRESH_LEAD_SEC,
+        DEFAULT_PRESIGN_TTL_SEC,
+        BackgroundUploadStepResult,
+        IdleTimerDecisionResult,
+        IosPrivacyAuditResult,
+        IosPrivacyAuditSpec,
+        NativeCaptureBackendResult,
+        NativeCaptureSessionDecision,
+        NativeCaptureSessionRequest,
+        ThermalPolicyDecisionResult,
+        audit_ios_privacy_manifest,
+        evaluate_native_capture_session,
+        inspect_native_capture_backend,
+    )
     from podcast_mcp.services.media.video_overlays import (
         BrandTemplate,
         OverlayAddOptions,
@@ -308,6 +323,8 @@ if TYPE_CHECKING:
 __all__ = [
     "ABORT_MPU_DAYS",
     "ADMIN_FILENAME",
+    "DEFAULT_PRESIGN_REFRESH_LEAD_SEC",
+    "DEFAULT_PRESIGN_TTL_SEC",
     "EXPIRE_REC_UPLOADS_RULE_ID",
     "PINNED_OPENH264_DIGESTS",
     "PROFILES_FILENAME",
@@ -316,6 +333,7 @@ __all__ = [
     "SECRETS_FILENAME",
     "AdminCredentials",
     "AutoReframeResult",
+    "BackgroundUploadStepResult",
     "BounceRequest",
     "BounceService",
     "BrandTemplate",
@@ -354,14 +372,20 @@ __all__ = [
     "GlossaryNotLearnableError",
     "GlossaryRemoveResult",
     "GlossarySuggestion",
+    "IdleTimerDecisionResult",
     "ImportVideoCameraResult",
     "ImportedCameraMediaResult",
     "IngestService",
+    "IosPrivacyAuditResult",
+    "IosPrivacyAuditSpec",
     "LandVideoSegmentResult",
     "MultipartPartPlanResult",
     "MultipartRecordingKeySpec",
     "MultipartSessionQuotaResult",
     "MultipartUploadRequest",
+    "NativeCaptureBackendResult",
+    "NativeCaptureSessionDecision",
+    "NativeCaptureSessionRequest",
     "OpenH264HttpResponse",
     "OpenH264PinnedDigest",
     "OpenH264Service",
@@ -413,6 +437,7 @@ __all__ = [
     "SyncCameraResult",
     "SyncEvidence",
     "SyncResult",
+    "ThermalPolicyDecisionResult",
     "TimelineCut",
     "TimelineInsert",
     "TranscriptChangedSinceReviewError",
@@ -444,6 +469,7 @@ __all__ = [
     "apply_director_params",
     "apply_program_mode",
     "audit_camera_segment_continuity",
+    "audit_ios_privacy_manifest",
     "auto_reframe_camera",
     "cached_guest_cors",
     "cached_guest_put_cors",
@@ -467,6 +493,7 @@ __all__ = [
     "ensure_audio_in_workspace",
     "ensure_proxy_manifest",
     "ensure_track_proxy",
+    "evaluate_native_capture_session",
     "evaluate_recording_bucket",
     "evaluate_segment_reclaim",
     "export_aaf_session",
@@ -479,6 +506,7 @@ __all__ = [
     "gui_media_max_bytes",
     "import_folder_report_to_dict",
     "import_video_camera",
+    "inspect_native_capture_backend",
     "land_video_segment",
     "list_profiles",
     "list_project_overlays",
@@ -685,101 +713,71 @@ _MODULE_BY_NAME = {
     "OpenH264ServiceStatus": "openh264",
     "OpenH264Transport": "openh264",
     "detect_openh264_platform": "openh264",
-    "VideoExportReadinessResult": "video_export",
-    "VideoHandoffExportResult": "video_export",
-    "ProjectChunkExportPlanResult": "video_export",
-    "SocialVideoClipPlanResult": "video_export",
-    "check_video_export_readiness": "video_export",
-    "export_video_handoff": "video_export",
-    "plan_project_video_export": "video_export",
-    "plan_project_social_clip": "video_export",
-    "ImportedCameraMediaResult": "video_ingest",
-    "ImportVideoCameraResult": "video_ingest",
-    "RelinkVideoMediaResult": "video_ingest",
-    "SyncCameraResult": "video_ingest",
-    "SyncEvidence": "video_ingest",
-    "VideoImportOptions": "video_ingest",
-    "import_video_camera": "video_ingest",
-    "relink_camera_media": "video_ingest",
-    "sync_camera_to_track": "video_ingest",
-    "BrandTemplate": "video_overlays",
-    "TimelineCut": "video_overlays",
-    "TimelineInsert": "video_overlays",
-    "OverlayAddOptions": "video_overlays",
-    "OverlayUpdateSpec": "video_overlays",
-    "OverlayPlanOptions": "video_overlays",
-    "OverlayEntryView": "video_overlays",
-    "OverlayListResult": "video_overlays",
-    "OverlayMutationResult": "video_overlays",
-    "OverlayLayoutItemView": "video_overlays",
-    "OverlayLayoutPlanResult": "video_overlays",
-    "OverlayRippleResult": "video_overlays",
-    "list_project_overlays": "video_overlays",
-    "add_project_overlay": "video_overlays",
-    "update_project_overlay": "video_overlays",
-    "remove_project_overlay": "video_overlays",
-    "plan_project_overlay_layout": "video_overlays",
-    "ripple_project_overlays": "video_overlays",
-    "CacheEvictionResult": "video_proxies",
-    "CameraVideoSource": "video_proxies",
-    "ProxyBuildResult": "video_proxies",
-    "ProxyJobOutcome": "video_proxies",
-    "StillExtractResult": "video_proxies",
-    "VideoProxyService": "video_proxies",
-    "VideoProxyStorageStatus": "video_proxies",
-    "project_camera_quick_fps": "video_proxies",
-    "project_has_cameras": "video_proxies",
-    "resolve_project_camera_source": "video_proxies",
-    "ProgramEditOutcome": "video_program",
-    "ProgramMode": "video_program",
-    "apply_director_params": "video_program",
-    "apply_program_mode": "video_program",
-    "AutoReframeResult": "video_reframe",
-    "CaptionsConfigResult": "video_reframe",
-    "FaceDetection": "video_reframe",
-    "FaceLandmarks": "video_reframe",
-    "Point2D": "video_reframe",
-    "ReframeConfig": "video_reframe",
-    "ReframeUpdateResult": "video_reframe",
-    "RenderedCaptionsResult": "video_reframe",
-    "SampledFrameDetections": "video_reframe",
-    "auto_reframe_camera": "video_reframe",
-    "configure_program_captions": "video_reframe",
-    "render_project_captions": "video_reframe",
-    "set_camera_reframe": "video_reframe",
-    "set_shot_reframe": "video_reframe",
-    "CameraContinuityAuditResult": "video_segment_landing",
-    "LandVideoSegmentResult": "video_segment_landing",
-    "SegmentContinuitySpanResult": "video_segment_landing",
-    "SegmentLedgerAnchor": "video_segment_landing",
-    "SegmentReclaimEvaluationResult": "video_segment_landing",
-    "SegmentReclaimRequest": "video_segment_landing",
-    "SegmentTransportResult": "video_segment_landing",
-    "VideoSegmentSpec": "video_segment_landing",
-    "audit_camera_segment_continuity": "video_segment_landing",
-    "evaluate_segment_reclaim": "video_segment_landing",
-    "land_video_segment": "video_segment_landing",
-    "select_segment_landing_transport": "video_segment_landing",
-    "BucketEvaluationRequest": "video_multipart",
-    "BucketLifecycleRuleSummary": "video_multipart",
-    "BucketPartLimits": "video_multipart",
-    "CompleteMultipartPartResult": "video_multipart",
-    "DownloadPauseSnapshotResult": "video_multipart",
-    "MultipartPartPlanResult": "video_multipart",
-    "MultipartRecordingKeySpec": "video_multipart",
-    "MultipartSessionQuotaResult": "video_multipart",
-    "MultipartUploadRequest": "video_multipart",
-    "RangeChunkFetcher": "video_multipart",
-    "RangeChunkResponse": "video_multipart",
-    "RecordingBucketEvaluationResult": "video_multipart",
-    "RecordingMultipartPlanResult": "video_multipart",
-    "StreamedDownloadServiceResult": "video_multipart",
-    "StreamedDownloadSpec": "video_multipart",
-    "UploadedPartRecord": "video_multipart",
-    "evaluate_recording_bucket": "video_multipart",
-    "plan_recording_multipart_upload": "video_multipart",
-    "verify_and_assemble_streamed_download": "video_multipart",
 }
+
+for _mod, _syms in (
+    (
+        "video_export",
+        "VideoExportReadinessResult VideoHandoffExportResult ProjectChunkExportPlanResult "
+        "SocialVideoClipPlanResult check_video_export_readiness export_video_handoff "
+        "plan_project_video_export plan_project_social_clip",
+    ),
+    (
+        "video_ingest",
+        "ImportedCameraMediaResult ImportVideoCameraResult RelinkVideoMediaResult "
+        "SyncCameraResult SyncEvidence VideoImportOptions import_video_camera "
+        "relink_camera_media sync_camera_to_track",
+    ),
+    (
+        "video_overlays",
+        "BrandTemplate TimelineCut TimelineInsert OverlayAddOptions OverlayUpdateSpec "
+        "OverlayPlanOptions OverlayEntryView OverlayListResult OverlayMutationResult "
+        "OverlayLayoutItemView OverlayLayoutPlanResult OverlayRippleResult list_project_overlays "
+        "add_project_overlay update_project_overlay remove_project_overlay "
+        "plan_project_overlay_layout ripple_project_overlays",
+    ),
+    (
+        "video_proxies",
+        "CacheEvictionResult CameraVideoSource ProxyBuildResult ProxyJobOutcome "
+        "StillExtractResult VideoProxyService VideoProxyStorageStatus project_camera_quick_fps "
+        "project_has_cameras resolve_project_camera_source",
+    ),
+    ("video_program", "ProgramEditOutcome ProgramMode apply_director_params apply_program_mode"),
+    (
+        "video_reframe",
+        "AutoReframeResult CaptionsConfigResult FaceDetection FaceLandmarks Point2D "
+        "ReframeConfig ReframeUpdateResult RenderedCaptionsResult SampledFrameDetections "
+        "auto_reframe_camera configure_program_captions render_project_captions "
+        "set_camera_reframe set_shot_reframe",
+    ),
+    (
+        "video_segment_landing",
+        "CameraContinuityAuditResult LandVideoSegmentResult SegmentContinuitySpanResult "
+        "SegmentLedgerAnchor SegmentReclaimEvaluationResult SegmentReclaimRequest "
+        "SegmentTransportResult VideoSegmentSpec audit_camera_segment_continuity "
+        "evaluate_segment_reclaim land_video_segment select_segment_landing_transport",
+    ),
+    (
+        "video_multipart",
+        "BucketEvaluationRequest BucketLifecycleRuleSummary BucketPartLimits "
+        "CompleteMultipartPartResult DownloadPauseSnapshotResult MultipartPartPlanResult "
+        "MultipartRecordingKeySpec MultipartSessionQuotaResult MultipartUploadRequest "
+        "RangeChunkFetcher RangeChunkResponse RecordingBucketEvaluationResult "
+        "RecordingMultipartPlanResult StreamedDownloadServiceResult StreamedDownloadSpec "
+        "UploadedPartRecord evaluate_recording_bucket plan_recording_multipart_upload "
+        "verify_and_assemble_streamed_download",
+    ),
+    (
+        "video_native_capture",
+        "DEFAULT_PRESIGN_REFRESH_LEAD_SEC DEFAULT_PRESIGN_TTL_SEC BackgroundUploadStepResult "
+        "IdleTimerDecisionResult IosPrivacyAuditResult IosPrivacyAuditSpec "
+        "NativeCaptureBackendResult NativeCaptureSessionDecision NativeCaptureSessionRequest "
+        "ThermalPolicyDecisionResult audit_ios_privacy_manifest "
+        "evaluate_native_capture_session inspect_native_capture_backend",
+    ),
+):
+    for _sym in _syms.split():
+        _MODULE_BY_NAME[_sym] = _mod
 
 
 def __getattr__(name: str) -> object:

@@ -1626,6 +1626,24 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_native_capture:video_native_capture_backend_get",
+      "method": "GET",
+      "path": "/api/video/native-capture/backend"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_native_capture:video_native_capture_ios_privacy_audit_post",
+      "method": "POST",
+      "path": "/api/video/native-capture/ios-privacy/audit"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_native_capture:video_native_capture_session_evaluate_post",
+      "method": "POST",
+      "path": "/api/video/native-capture/session/evaluate"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_openh264:openh264_disable",
       "method": "POST",
       "path": "/api/video/openh264/disable"

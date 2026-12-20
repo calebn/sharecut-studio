@@ -58,6 +58,7 @@ from podcast_mcp.gui.routes import (
     video_export,
     video_ingest,
     video_multipart,
+    video_native_capture,
     video_openh264,
     video_overlays,
     video_proxies,
@@ -426,6 +427,7 @@ def create_app(
     app.include_router(video_export.router, dependencies=[Depends(host_gate)])
     app.include_router(video_ingest.router, dependencies=[Depends(host_gate)])
     app.include_router(video_multipart.router, dependencies=[Depends(host_gate)])
+    app.include_router(video_native_capture.router, dependencies=[Depends(host_gate)])
     app.include_router(video_openh264.router, dependencies=[Depends(host_gate)])
     app.include_router(video_overlays.router, dependencies=[Depends(host_gate)])
     app.include_router(video_proxies.router, dependencies=[Depends(host_gate)])
