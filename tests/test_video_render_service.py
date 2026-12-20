@@ -30,9 +30,10 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.episode import TrackRole
-from podcast_mcp.models.video import ProgramOutput, SyncStep
+from podcast_mcp.models.video import FrameBox, Overlay, ProgramOutput, SyncStep
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_render_captions as vcap
+from podcast_mcp.services.media import _video_render_overlays as vov
 from podcast_mcp.services.media import _video_render_sources as vsrc
 from podcast_mcp.services.media import video_export as ve
 from podcast_mcp.services.media import video_render as svc
@@ -2168,3 +2169,356 @@ def test_real_ffmpeg_hold_and_slate_render(tmp_path: Path) -> None:
     v_stream = next(st for st in info["streams"] if st["codec_type"] == "video")
     assert int(v_stream["nb_frames"]) == 45
     assert 1.4 <= float(info["format"]["duration"]) <= 1.65
+
+
+def test_video_render_overlay_resolution_gating_and_cache_invalidation(tmp_path: Path) -> None:
+    ws_dir = tmp_path / "ep_ov_unit"
+    ws = _setup_video_ws(ws_dir, duration_sec=2.0)
+    broll_file = ws_dir / "raw" / "broll_clip.mp4"
+    still_file = ws_dir / "raw" / "logo_still.png"
+    broll_file.write_bytes(b"fake-broll-bytes-v1")
+    still_file.write_bytes(b"fake-still-bytes-v1")
+
+    ws.project.sources.extend(
+        [
+            SourceRecording(
+                id="src_broll",
+                label="B-roll",
+                path="raw/broll_clip.mp4",
+                duration_sec=1.5,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=1.5
+                ),
+            ),
+            SourceRecording(
+                id="src_still",
+                label="Still PNG",
+                path="raw/logo_still.png",
+                duration_sec=0.0,
+            ),
+        ]
+    )
+    ws.project.timeline.program.overlays = [
+        Overlay(id="lt_1", kind="lower_third", start=0.0, end=2.0, ref="host", z=5),
+        Overlay(id="st_1", kind="still", start=1.2, end=1.8, ref="src_still", z=2),
+        Overlay(
+            id="br_1",
+            kind="broll",
+            start=0.2,
+            end=1.4,
+            ref="src_broll",
+            z=1,
+            framing={"16:9": FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.2)},
+        ),
+    ]
+    save_project(ws.project, ws.path)
+
+    preset = _vp.VIDEO_EXPORT_PRESETS["youtube_1080p"]
+    avail = _vp.resolve_preset_availability(preset, _HW_PROBE, fps=30)
+
+    # 1. Resolution filters out lower_third and orders (z=1 broll) before (z=2 still)
+    resolved = vov.resolve_project_render_overlays(ws, ws_dir, preset=preset, availability=avail)
+    assert [r.overlay_input.overlay.overlay_id for r in resolved] == ["br_1", "st_1"]
+    assert resolved[0].overlay_input.rect.width == 1920
+    assert resolved[0].overlay_input.rect.height == 1080
+
+    # Empty slice overlay preserves base hash verbatim
+    assert vov.chunk_overlay_cache_key("base123", ()) == "base123"
+    assert vov.overlays_for_slices(resolved, ()) == ()
+    assert vov.overlays_for_range(resolved, 0.0, 0.15) == ()
+
+    # 2. Social clip window clipping shifts broll source_start_sec while keeping still == 0.0
+    win_ov = vov.resolve_project_render_overlays(
+        ws, ws_dir, preset=preset, availability=avail, window=(0.5, 1.5)
+    )
+    assert [r.overlay_input.overlay.overlay_id for r in win_ov] == ["br_1", "st_1"]
+    assert win_ov[0].overlay_input.overlay.start_sec == pytest.approx(0.5)
+    assert win_ov[0].overlay_input.overlay.end_sec == pytest.approx(1.4)
+    assert win_ov[0].overlay_input.overlay.content.source_start_sec == pytest.approx(0.3)
+    assert win_ov[1].overlay_input.overlay.start_sec == pytest.approx(1.2)
+    assert win_ov[1].overlay_input.overlay.end_sec == pytest.approx(1.5)
+    assert win_ov[1].overlay_input.overlay.content.source_start_sec == pytest.approx(0.0)
+
+    # 3. Render video wires -loop 1 still & MediaSeek broll, hits cache cleanly, invalidates on edits
+    calls: list[list[str]] = []
+    r1 = svc.render_project_video(
+        ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg"
+    )
+    assert r1.chunks_rendered == 1 and r1.cache_hits == 0 and len(calls) == 2
+    assert str(broll_file.resolve()) in calls[0]
+    assert "-loop" in calls[0] and str(still_file.resolve()) in calls[0]
+
+    r2 = svc.render_project_video(
+        ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg"
+    )
+    assert r2.chunks_rendered == 0 and r2.cache_hits == 1 and len(calls) == 3
+
+    # Replacing overlay bytes invalidates cache cleanly
+    still_file.write_bytes(b"fake-still-bytes-modified-v2")
+    r3 = svc.render_project_video(
+        ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg"
+    )
+    assert r3.chunks_rendered == 1 and r3.cache_hits == 0 and len(calls) == 5
+
+    # Updating timing or framing invalidates cache cleanly too
+    ws.project.timeline.program.overlays[2].framing = {
+        "16:9": FrameBox(aspect="16:9", cx=0.3, cy=0.5, zoom=1.6)
+    }
+    save_project(ws.project, ws.path)
+    r4 = svc.render_project_video(
+        ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg"
+    )
+    assert r4.chunks_rendered == 1 and r4.cache_hits == 0
+
+    # Social clip render also includes active overlays cleanly
+    clip_calls: list[list[str]] = []
+    svc.render_project_social_clip(
+        ws,
+        clip_id="ov_social",
+        start_sec=0.5,
+        end_sec=1.5,
+        options=svc.SocialClipRenderOptions(preset_id="social_vertical", burn_captions=False),
+        probe=_HW_PROBE,
+        runner=_fake_runner(clip_calls),
+        ffmpeg_bin="ffmpeg",
+    )
+    assert len(clip_calls) == 2  # chunk + mux
+    assert str(broll_file.resolve()) in clip_calls[0]
+    assert str(still_file.resolve()) in clip_calls[0]
+
+    # 4. Containment & missing-media failure modes fail closed with CodedValueError
+    ws.project.timeline.program.overlays = [
+        Overlay(id="bad_ref", kind="broll", start=0.0, end=0.5, ref="missing_src", z=0)
+    ]
+    with pytest.raises(CodedValueError) as err_missing_src:
+        vov.resolve_project_render_overlays(ws, ws_dir, preset=preset, availability=avail)
+    assert err_missing_src.value.code == "missing_media"
+
+    ws.project.sources.append(SourceRecording(id="dir_src", path="raw"))
+    ws.project.timeline.program.overlays = [
+        Overlay(id="dir_ov", kind="still", start=0.0, end=0.5, ref="dir_src", z=0)
+    ]
+    with pytest.raises(CodedValueError) as err_dir:
+        vov.resolve_project_render_overlays(ws, ws_dir, preset=preset, availability=avail)
+    assert err_dir.value.code == "invalid_path"
+
+    ws.project.sources.append(SourceRecording(id="absent_src", path="raw/absent_file.mp4"))
+    ws.project.timeline.program.overlays = [
+        Overlay(id="absent_ov", kind="broll", start=0.0, end=0.5, ref="absent_src", z=0)
+    ]
+    with pytest.raises(CodedValueError) as err_absent:
+        vov.resolve_project_render_overlays(ws, ws_dir, preset=preset, availability=avail)
+    assert err_absent.value.code == "missing_media"
+
+    ws.project.sources.append(SourceRecording(id="esc_src", path="../../etc/passwd"))
+    ws.project.timeline.program.overlays = [
+        Overlay(id="esc_ov", kind="broll", start=0.0, end=0.5, ref="esc_src", z=0)
+    ]
+    with pytest.raises(CodedValueError) as err_esc:
+        vov.resolve_project_render_overlays(ws, ws_dir, preset=preset, availability=avail)
+    assert err_esc.value.code == "invalid_path"
+
+
+def test_real_ffmpeg_project_broll_and_still_overlays(tmp_path: Path) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+
+    ws_dir = tmp_path / "ep_live_overlays"
+    ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
+    cam_a = ws_dir / "raw" / "cam_a.mp4"
+    broll_mp4 = ws_dir / "raw" / "broll_red.mp4"
+    still_png = ws_dir / "raw" / "still_green.png"
+    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav.parent.mkdir(parents=True, exist_ok=True)
+    enc = live_probe.encoder or "libopenh264"
+
+    for out_p, color in ((cam_a, "blue"), (broll_mp4, "red")):
+        subprocess.run(
+            [
+                eng.ffmpeg,
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={color}:s=320x240:r=30:d=1.0",
+                "-c:v",
+                enc,
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "15",
+                str(out_p),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=160x120:d=1",
+            "-frames:v",
+            "1",
+            str(still_png),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.1",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            str(master_wav),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    ws.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam A",
+        path="raw/cam_a.mp4",
+        duration_sec=1.0,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=1.0
+        ),
+    )
+    ws.project.sources.extend(
+        [
+            SourceRecording(
+                id="src_broll",
+                label="B-roll Red",
+                path="raw/broll_red.mp4",
+                duration_sec=1.0,
+                channels=2,
+                sample_rate=48_000,
+                video=VideoStreamInfo(
+                    codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=1.0
+                ),
+            ),
+            SourceRecording(id="src_still", label="Green Still", path="raw/still_green.png"),
+        ]
+    )
+    ws.project.timeline.program.overlays = [
+        Overlay(id="ov_lt", kind="lower_third", start=0.0, end=1.0, ref="host", z=3),
+        Overlay(id="ov_broll", kind="broll", start=0.2, end=0.5, ref="src_broll", z=1),
+        Overlay(id="ov_still", kind="still", start=0.6, end=0.9, ref="src_still", z=2),
+    ]
+    save_project(ws.project, ws.path)
+
+    ep_res = svc.render_project_video(
+        ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
+    )
+    ep_out = ws_dir / ep_res.output_relpath
+    clip_res = svc.render_project_social_clip(
+        ws,
+        clip_id="live_ov_clip",
+        start_sec=0.2,
+        end_sec=0.8,
+        options=svc.SocialClipRenderOptions(preset_id="social_vertical", burn_captions=False),
+        ffmpeg_bin=eng.ffmpeg,
+    )
+    clip_out = ws_dir / clip_res.video_relpath
+
+    for out_file, lo, hi, expected_frames in (
+        (ep_out, 0.9, 1.2, 30),
+        (clip_out, 0.5, 0.75, 18),
+    ):
+        info = json.loads(
+            subprocess.check_output(
+                [
+                    eng.ffprobe,
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=codec_type,nb_frames:format=duration",
+                    "-of",
+                    "json",
+                    str(out_file),
+                ],
+                text=True,
+                timeout=30,
+            )
+        )
+        assert {st["codec_type"] for st in info["streams"]} == {"video", "audio"}
+        v_stream = next(st for st in info["streams"] if st["codec_type"] == "video")
+        assert int(v_stream["nb_frames"]) == expected_frames
+        assert lo <= float(info["format"]["duration"]) <= hi
+
+    def _center_rgb(video_path: Path, at_sec: float, w: int, h: int) -> tuple[int, int, int]:
+        raw = subprocess.check_output(
+            [
+                eng.ffmpeg,
+                "-v",
+                "error",
+                "-ss",
+                f"{at_sec:.3f}",
+                "-i",
+                str(video_path),
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-",
+            ],
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+        idx = ((h // 2) * w + (w // 2)) * 3
+        return raw[idx], raw[idx + 1], raw[idx + 2]
+
+    r_base, g_base, b_base = _center_rgb(ep_out, 0.05, 1920, 1080)
+    r_broll, g_broll, b_broll = _center_rgb(ep_out, 0.35, 1920, 1080)
+    r_still, g_still, b_still = _center_rgb(ep_out, 0.75, 1920, 1080)
+    assert b_base > 200 and r_base < 30 and g_base < 30
+    assert r_broll > 200 and b_broll < 30 and g_broll < 30
+    assert g_still > 100 and r_still < 30 and b_still < 30
+
+    # Re-rendering unchanged overlays hits chunk cache, then updating PNG invalidates cache
+    re_res = svc.render_project_video(
+        ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
+    )
+    assert re_res.chunks_rendered == 0 and re_res.cache_hits == 1
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=yellow:s=160x120:d=1",
+            "-frames:v",
+            "1",
+            str(still_png),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    mod_res = svc.render_project_video(
+        ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
+    )
+    assert mod_res.chunks_rendered == 1 and mod_res.cache_hits == 0
