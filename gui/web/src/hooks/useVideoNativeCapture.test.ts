@@ -202,4 +202,40 @@ describe("useVideoNativeCapture", () => {
     expect(result.current.visible).toBe(false);
     expect(result.current.error).toBeNull();
   });
+
+  it("keeps visible mounted without unmounting while switching platform override", async () => {
+    let resolveSecond: ((r: Response) => void) | undefined;
+    const secondPromise = new Promise<Response>((res) => {
+      resolveSecond = res;
+    });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(mockJson(IOS_BACKEND))
+      .mockImplementationOnce(() => secondPromise);
+
+    const { result } = renderHook(() =>
+      useVideoNativeCapture({ enabled: true, projectPath: "/tmp/ep1.json" }),
+    );
+    await waitFor(() => {
+      expect(result.current.visible).toBe(true);
+    });
+
+    act(() => {
+      result.current.setHostFamilyOverride("windows");
+    });
+    expect(result.current.visible).toBe(true);
+    expect(result.current.loading).toBe(true);
+
+    resolveSecond?.(
+      mockJson({
+        ...IOS_BACKEND,
+        platform_name: "windows",
+        host_family: "windows",
+        backend: "media_foundation_sink",
+      }),
+    );
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    expect(result.current.backend?.host_family).toBe("windows");
+  });
 });
