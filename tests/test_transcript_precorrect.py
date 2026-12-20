@@ -2165,7 +2165,7 @@ def test_plan_skips_suppressed_words_skip_spans_and_preserved_tokens() -> None:
         skip_spans=[SkipSpan(start_sec=words[1].start, end_sec=words[1].start + 0.1)],
     )
     plan = plan_glossary_fixes(p, ctx, only_learned=True)
-    assert [item["word_index"] for item in plan.transcripts[0].words] == [2, 3]
+    assert [item["word_index"] for item in plan.transcripts[0].word_fixes] == [2, 3]
     preserved = plan_glossary_fixes(
         p, _learned_ctx(_learned_row("wazoo", "Wazzu"), preserve_tokens=["wazoo"])
     )
@@ -2183,7 +2183,7 @@ def test_an_ignored_word_is_skipped_by_word_and_phrase_rules_and_counted_the_sam
         _learned_row("wazoo", "Wazzu"), _learned_row("pie torch", "PyTorch", "homophone")
     )
     plan = plan_glossary_fixes(p, ctx, only_learned=True)
-    assert [item["word_index"] for item in plan.transcripts[0].words] == [1]
+    assert [item["word_index"] for item in plan.transcripts[0].word_fixes] == [1]
     assert plan.transcripts[0].phrases == []
     assert count_glossary_hits(p, ctx, word_rule) == 1
     assert count_glossary_hits(p, ctx, phrase_rule) == 0
