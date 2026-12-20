@@ -84,7 +84,7 @@ def count_glossary_hits(
 @dataclass
 class TranscriptFixes:
     transcript: Transcript
-    words: list[dict[str, Any]] = field(default_factory=list)
+    word_fixes: list[dict[str, Any]] = field(default_factory=list)
     phrases: list[dict[str, Any]] = field(default_factory=list)
     bleed_words: list[dict[str, Any]] = field(default_factory=list)
     bleed_phrases: list[dict[str, Any]] = field(default_factory=list)
@@ -92,7 +92,7 @@ class TranscriptFixes:
 
     @property
     def count(self) -> int:
-        return len(self.words) + len(self.phrases)
+        return len(self.word_fixes) + len(self.phrases)
 
     @property
     def bleed_count(self) -> int:
@@ -102,7 +102,7 @@ class TranscriptFixes:
         tr = self.transcript
         ident = {"track_id": tr.track_id, "source_id": tr.source_id}
         return [
-            *({**ident, "kind": "word", **item} for item in self.words),
+            *({**ident, "kind": "word", **item} for item in self.word_fixes),
             *({**ident, "kind": "phrase", **item} for item in self.phrases),
         ]
 
@@ -136,7 +136,7 @@ def _plan_token(plan: GlossaryPlan) -> str:
     entries = []
     for fixes in plan.transcripts:
         tr = fixes.transcript
-        for item in (*fixes.words, *fixes.phrases, *fixes.bleed_words, *fixes.bleed_phrases):
+        for item in (*fixes.word_fixes, *fixes.phrases, *fixes.bleed_words, *fixes.bleed_phrases):
             first, last = _bounds(item)
             before = " ".join(w.text for w in tr.words[first : last + 1])
             entry = [tr.track_id, tr.source_id or "", first, last, before, item["text"]]
@@ -175,7 +175,7 @@ def plan_transcript(
                 continue
             fixes.hits.append((hit, rule))
             if rule.match_type == "word":
-                fixes.words.append(
+                fixes.word_fixes.append(
                     {
                         "word_index": hit.start,
                         "text": hit.replacement,
@@ -322,7 +322,7 @@ def apply_glossary_plan(plan: GlossaryPlan) -> None:
         twin_words, twin_phrases = _bleed_corrections(fixes)
         apply_corrections_to_transcript(
             fixes.transcript,
-            words=[*fixes.words, *twin_words],
+            words=[*fixes.word_fixes, *twin_words],
             phrases=[*fixes.phrases, *twin_phrases],
             keep_evidence=True,
         )

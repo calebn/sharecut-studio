@@ -737,6 +737,7 @@ CASES: dict[str, Case] = {
         roles=DIALOGUE,
     ),
     "ApproveEdits": Case(lambda r, t: {"ids": _pending(r)}, _stage_cut, roles=STAGED_CUT_ROLES),
+    "ApplyWordList": Case(lambda r, t: {"dry_run": False}, roles=DIALOGUE),
     "ApproveSocialClips": _once(lambda r, t: {"ids": [_first_social_clip(r)]}, _add_social_clip),
     "ClearExtractedRoomToneBed": Case(lambda r, t: {"track_id": t.track}, _bed, roles=DIALOGUE),
     "ClearFeedField": _once(
@@ -1185,6 +1186,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "StripSilence": Cannot(PLACEMENT, DIALOGUE),
     "ApplyDucking": Cannot("the player applies volume envelopes over the artifacts", NON_DIALOGUE),
     "AddTrack": Cannot("a new track has no media and no clips, so no artifact reads it"),
+    "ApplyWordList": Cannot(WORD_TEXT),
     "CorrectTranscriptWord": Cannot(WORD_TEXT),
     "SaveSnapshot": Cannot(SNAPSHOT_ONLY),
     "RenameSnapshot": Cannot(SNAPSHOT_ONLY),
