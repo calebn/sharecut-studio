@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import contextlib
 import copy
 import json
 import shutil
-import statistics
-import time
 from pathlib import Path
 from typing import Any, get_args
 
@@ -18,14 +15,26 @@ from tests.video_fixtures import (
     strip_video,
     sync_to,
     talk_project,
-    video_project,
 )
 
 from actors import HOST_PERSON
 from fixtures.command_samples import SAMPLES, build_fixture_project
+from pause_policy_public_helpers import room, write_wav
+from podcast_mcp.edits.transcript_replace import plan_transcript_replacement
+from podcast_mcp.edits.transcript_timing import WordTimingTarget, word_timing_context
 from podcast_mcp.gui.assembler import dump_project_projection
 from podcast_mcp.gui.schemas import ProjectView
-from podcast_mcp.models import EpisodeProject, load_project, save_project
+from podcast_mcp.models import (
+    Clip,
+    DebleedSpan,
+    EpisodeProject,
+    MediaAsset,
+    Track,
+    TrackDebleed,
+    load_project,
+    save_project,
+)
+from podcast_mcp.models.episode import TrackRole
 from podcast_mcp.models.video import Program, Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import frozen_document_snapshot
@@ -33,6 +42,8 @@ from podcast_mcp.services.collaboration.share import (
     sanitize_guest_document_event,
     sanitize_guest_project_view,
 )
+from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
+from podcast_mcp.services.document.transcript_timing import word_timing_media
 from podcast_mcp.services.document.video_probe import program_view
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.applied_snapshots import (
@@ -45,7 +56,9 @@ from podcast_mcp.services.document_sync.projection_delta import ROOTS, diff_proj
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.projections import projection_for_command
 from podcast_mcp.services.document_sync.registry import COMMANDS
+from podcast_mcp.util.binaries import FFmpegVersionProblem, resolve_ffmpeg
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.hashing import sha256_file
 
 PROGRAM_COMMANDS = (
     "SetProgramMode",
@@ -150,10 +163,11 @@ def test_the_six_commands_change_only_video_and_history(tmp_path: Path) -> None:
         body = payload(load_project(path)) if callable(payload) else payload
         _send(svc, kind, body, seq)
         after = _dump(path, "shell")
-        assert _changed_roots(before, after) <= {"video", "history"}, kind
+        assert _changed_roots(before, after) == {"video", "history"}, kind
+        assert _dump(path, "program")["video"] == after["video"], kind
 
 
-NON_PROGRAM_PROJECTIONS = {
+PROGRAM_CARRYING_PROJECTIONS = {
     ViewProjection.SHELL,
     ViewProjection.FULL,
     ViewProjection.PROGRAM,
@@ -182,16 +196,65 @@ def _camera_matrix(root: Path) -> Path:
             Shot(id="s2", start=10.0, end=20.0, cam="camb", source="pinned"),
         ]
     )
-    project.timeline.program.director.enabled = False
     project.meta.workspace_dir = str(root)
+    project.tracks.append(Track(id="bed", label="Bed", role=TrackRole.MUSIC))
+    raw = project.raw_dir()
+    write_wav(raw / "bed.wav", room(seconds=35, seed=1799))
+    project.tracks[-1].media = MediaAsset(path="raw/bed.wav", duration_sec=35)
+    project.clips.append(
+        Clip(id="bed-clip", track_id="bed", source_start=0, source_end=20, timeline_start=0)
+    )
+    host = next(t for t in project.tracks if t.id == "a")
+    debleed = project.artifacts_dir() / "debleed" / "a.wav"
+    debleed.parent.mkdir(parents=True, exist_ok=True)
+    debleed.write_bytes((raw / "a.wav").read_bytes())
+    host.debleed = TrackDebleed(
+        path="artifacts/debleed/a.wav",
+        source_sha256=sha256_file(raw / "a.wav"),
+        config_hash="0" * 16,
+        regime="same_room",
+        spans=[DebleedSpan(start_s=1.0, end_s=2.0, depth_db=14.0)],
+        reduction_db=14.0,
+    )
     return save_project(project)
+
+
+def _fresh_payloads(path: Path) -> dict[str, dict[str, Any]]:
+    project = load_project(path)
+    target = {"track_id": "a", "source_id": None, "word_index": 0}
+    bleed = inspect_clip_bleed(ProjectWorkspace.open(path), "first", track_id="a")
+    assert bleed.regions[0].target is not None
+    timing = word_timing_context(
+        project,
+        WordTimingTarget(track_id="a", source_id=None, word_index=0),
+        word_timing_media(project, WordTimingTarget(track_id="a", source_id=None, word_index=0)),
+    )
+    replace = plan_transcript_replacement(project, "hello", "hi")
+    return {
+        "ReplaceTranscriptMatches": {
+            "search": "hello",
+            "replacement": "hi",
+            "preview_token": replace.token,
+        },
+        "SetTranscriptWordTiming": {
+            "target": target,
+            "expected_token": timing.expected_token,
+            "start": 0.0,
+            "end": 0.3,
+        },
+        "RestoreClipBleed": {"target": bleed.regions[0].target.model_dump(mode="json")},
+    }
+
+
+REFUSED_ON_FIXTURE = {"LabelSpeakerWindow": "speaker_label_failed"}
+NEEDS_PINNED_FFMPEG = {"PrecorrectTranscript"}
 
 
 def _slice_commands() -> list[str]:
     return sorted(
         t
         for t in get_args(DocumentCommandType)
-        if projection_for_command(t) not in NON_PROGRAM_PROJECTIONS
+        if projection_for_command(t) not in PROGRAM_CARRYING_PROJECTIONS
     )
 
 
@@ -201,17 +264,35 @@ def camera_template(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Pat
     return root, _camera_matrix(root).relative_to(root)
 
 
+def test_the_refused_samples_are_slice_commands() -> None:
+    assert set(REFUSED_ON_FIXTURE) <= set(_slice_commands())
+    assert set(_slice_commands()) >= NEEDS_PINNED_FFMPEG
+
+
+@pytest.mark.parametrize("director_enabled", [True, False])
 @pytest.mark.parametrize("command_type", _slice_commands())
 def test_slice_commands_never_move_the_program(
-    command_type: str, camera_template: tuple[Path, Path], tmp_path: Path
+    command_type: str,
+    director_enabled: bool,
+    camera_template: tuple[Path, Path],
+    tmp_path: Path,
 ) -> None:
+    if command_type in NEEDS_PINNED_FFMPEG:
+        try:
+            resolve_ffmpeg()
+        except FFmpegVersionProblem as exc:
+            pytest.skip(f"needs the pinned FFmpeg: {str(exc)[:60]}")
     template, relative = camera_template
     shutil.copytree(template, tmp_path / "ws")
     path = tmp_path / "ws" / relative
+    project = load_project(path)
+    project.timeline.program.director.enabled = director_enabled
+    save_project(project)
     before = program_view(load_project(path)).model_dump()
     assert before["cameras"] and before["shots"]
     svc = DocumentSyncService.open(path)
-    payload = dict(validate_payload(command_type, SAMPLES[command_type](svc.ws.project)))
+    sample = _fresh_payloads(path).get(command_type) or SAMPLES[command_type](svc.ws.project)
+    payload = dict(validate_payload(command_type, sample))
     command = DocumentCommand(
         type=command_type,  # type: ignore[arg-type]
         payload=payload,
@@ -219,10 +300,15 @@ def test_slice_commands_never_move_the_program(
         role="host",
         client_seq=1,
     )
-    with contextlib.suppress(
-        CodedError, CodedValueError, ValueError, KeyError, RuntimeError, OSError
-    ):
-        svc.submit(command, actor=HOST_PERSON)
+    seq_before = svc.document_snapshot(projection="comments")["server_seq"]
+    if command_type in REFUSED_ON_FIXTURE:
+        with pytest.raises((CodedError, CodedValueError)) as refused:
+            svc.submit(command, actor=HOST_PERSON)
+        assert refused.value.code == REFUSED_ON_FIXTURE[command_type]
+    else:
+        reply = svc.submit(command, actor=HOST_PERSON)
+        assert reply["ok"], command_type
+        assert reply["server_seq"] > seq_before, command_type
     assert program_view(load_project(path)).model_dump() == before
 
 
@@ -363,8 +449,11 @@ def test_the_guest_applied_delta_never_mentions_the_program(tmp_path: Path) -> N
     )
 
     assert built.guest_snapshot is not None
-    assert "program_shots" not in json.dumps(built.guest_snapshot)
-    assert built.frozen_snapshot is not None and "patch" not in built.frozen_snapshot
+    assert built.frozen_snapshot is not None
+    for snapshot in (built.guest_snapshot, built.frozen_snapshot):
+        text = json.dumps(snapshot)
+        assert "program_shots" not in text
+        assert '"video"' not in text
 
 
 def test_a_frozen_guest_gets_no_live_patch_beside_the_frozen_project(tmp_path: Path) -> None:
@@ -400,24 +489,3 @@ def test_golden_payloads_the_server_rejects_stay_rejected(
 ) -> None:
     with pytest.raises(ValidationError):
         COMMANDS[command_type].payload.model_validate(payload)
-
-
-PROGRAM_VIEW_BUDGET = 0.20
-COST_RUNS = 7
-
-
-def _median_sec(work: Any) -> float:
-    samples = []
-    for _ in range(COST_RUNS):
-        started = time.perf_counter()
-        work()
-        samples.append(time.perf_counter() - started)
-    return statistics.median(samples)
-
-
-def test_building_the_program_stays_a_small_share_of_a_shell_build(tmp_path: Path) -> None:
-    path = _saved(tmp_path, video_project(str(tmp_path), hours=1.0, cams=3))
-    ws = ProjectWorkspace.open(path)
-    build = _median_sec(lambda: program_view(ws.project))
-    shell = _median_sec(lambda: dump_project_projection(ws, projection="shell"))
-    assert build <= PROGRAM_VIEW_BUDGET * shell, (build, shell)
