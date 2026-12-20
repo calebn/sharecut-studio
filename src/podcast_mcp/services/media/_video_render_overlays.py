@@ -63,8 +63,43 @@ def _probe_jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
     return None
 
 
+def _probe_webp_dimensions(data: bytes) -> tuple[int, int] | None:
+    """Extract canvas width/height from a RIFF WebP header (VP8 / VP8L / VP8X)."""
+    if len(data) < 20 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    riff_size = struct.unpack_from("<I", data, 4)[0]
+    if riff_size < 12:
+        return None
+    chunk_id = data[12:16]
+    chunk_size = struct.unpack_from("<I", data, 16)[0]
+    if chunk_size + 12 > riff_size:
+        return None
+    if chunk_id == b"VP8 ":
+        if chunk_size < 10 or len(data) < 30:
+            return None
+        if (data[20] & 0x01) != 0 or data[23:26] != b"\x9d\x01\x2a":
+            return None
+        w = struct.unpack_from("<H", data, 26)[0] & 0x3FFF
+        h = struct.unpack_from("<H", data, 28)[0] & 0x3FFF
+        return (w, h) if w > 0 and h > 0 else None
+    if chunk_id == b"VP8L":
+        if chunk_size < 5 or len(data) < 25 or data[20] != 0x2F:
+            return None
+        bits = struct.unpack_from("<I", data, 21)[0]
+        w = (bits & 0x3FFF) + 1
+        h = ((bits >> 14) & 0x3FFF) + 1
+        return (w, h)
+    if chunk_id == b"VP8X":
+        if chunk_size < 10 or len(data) < 30:
+            return None
+        w = int.from_bytes(data[24:27], "little") + 1
+        h = int.from_bytes(data[27:30], "little") + 1
+        return (w, h)
+    return None
+
+
 def _probe_image_dimensions(path: Path) -> tuple[int, int] | None:
-    """Inspect common raster still headers (PNG/GIF/BMP/JPEG) without external dependencies."""
+    """Inspect common raster still headers (PNG/GIF/BMP/JPEG/WebP) without external deps."""
     try:
         with path.open("rb") as handle:
             head = handle.read(65_536)
@@ -82,6 +117,8 @@ def _probe_image_dimensions(path: Path) -> tuple[int, int] | None:
         return (w, h) if w > 0 and h > 0 else None
     if head.startswith(b"\xff\xd8"):
         return _probe_jpeg_dimensions(head)
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return _probe_webp_dimensions(head)
     return None
 
 

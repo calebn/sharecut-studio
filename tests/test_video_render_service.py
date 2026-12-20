@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import subprocess
 from collections.abc import Sequence
 from dataclasses import replace
@@ -3224,3 +3225,110 @@ def test_real_ffmpeg_lower_third_ass_render(tmp_path: Path) -> None:
         ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
     )
     assert res.bytes_written > 0 and res.chunks_rendered == 1
+
+
+def _webp_vp8(
+    w: int, h: int, *, keyframe: bool = True, start_code: bytes = b"\x9d\x01\x2a"
+) -> bytes:
+    tag = (0 if keyframe else 1).to_bytes(3, "little")
+    payload = tag + start_code + struct.pack("<HH", w & 0x3FFF, h & 0x3FFF)
+    return (
+        b"RIFF"
+        + struct.pack("<I", 12 + len(payload))
+        + b"WEBP"
+        + b"VP8 "
+        + struct.pack("<I", len(payload))
+        + payload
+    )
+
+
+def _webp_vp8l(w: int, h: int, *, sig: int = 0x2F) -> bytes:
+    bits = ((w - 1) & 0x3FFF) | (((h - 1) & 0x3FFF) << 14)
+    payload = bytes([sig]) + struct.pack("<I", bits)
+    return (
+        b"RIFF"
+        + struct.pack("<I", 12 + len(payload))
+        + b"WEBP"
+        + b"VP8L"
+        + struct.pack("<I", len(payload))
+        + payload
+    )
+
+
+def _webp_vp8x(w: int, h: int) -> bytes:
+    payload = b"\x10\x00\x00\x00" + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little")
+    return (
+        b"RIFF"
+        + struct.pack("<I", 12 + len(payload))
+        + b"WEBP"
+        + b"VP8X"
+        + struct.pack("<I", len(payload))
+        + payload
+    )
+
+
+def test_webp_header_probing_and_cross_aspect_still_crop(tmp_path: Path) -> None:
+    vp8_p = tmp_path / "lossy.webp"
+    vp8l_p = tmp_path / "lossless.webp"
+    vp8x_p = tmp_path / "extended.webp"
+    vp8_p.write_bytes(_webp_vp8(1920, 1080))
+    vp8l_p.write_bytes(_webp_vp8l(1280, 720))
+    vp8x_p.write_bytes(_webp_vp8x(3840, 2160))
+
+    assert vov._probe_image_dimensions(vp8_p) == (1920, 1080)
+    assert vov._probe_image_dimensions(vp8l_p) == (1280, 720)
+    assert vov._probe_image_dimensions(vp8x_p) == (3840, 2160)
+
+    bad_headers = [
+        b"RIFF\x10\x00\x00\x00WEBPVP8 ",
+        _webp_vp8(1920, 1080)[:24],
+        _webp_vp8(1920, 1080, keyframe=False),
+        _webp_vp8(1920, 1080, start_code=b"\x00\x01\x2a"),
+        _webp_vp8(0, 1080),
+        _webp_vp8(1920, 0),
+        _webp_vp8l(1280, 720, sig=0x2E),
+        b"RIFF"
+        + struct.pack("<I", 8)
+        + b"WEBP"
+        + b"VP8L"
+        + struct.pack("<I", 5)
+        + b"\x2f\x00\x00\x00\x00",
+        b"RIFF" + struct.pack("<I", 12) + b"WEBP" + b"ANIM" + struct.pack("<I", 2) + b"\x00\x00",
+    ]
+    for i, blob in enumerate(bad_headers):
+        bad_p = tmp_path / f"bad_{i}.webp"
+        bad_p.write_bytes(blob)
+        assert vov._probe_image_dimensions(bad_p) is None, i
+
+    ws_dir = tmp_path / "ep_webp_overlay"
+    ws = _setup_video_ws(ws_dir, duration_sec=2.0, with_video_file=False, with_master_audio=False)
+    ov_dir = ws_dir / "overlays"
+    ov_dir.mkdir(parents=True, exist_ok=True)
+    ov_file = ov_dir / "slide.webp"
+    ov_file.write_bytes(_webp_vp8(1920, 1080))
+    ws.project.sources.append(
+        SourceRecording(id="src_webp", label="Slide WebP", path="overlays/slide.webp")
+    )
+    ws.project.timeline.program.overlays = [
+        Overlay(id="ov_w1", kind="still", start=0.0, end=2.0, ref="src_webp", z=1),
+        Overlay(
+            id="ov_w2",
+            kind="still",
+            start=0.0,
+            end=2.0,
+            ref="src_webp",
+            z=2,
+            framing={"9:16": FrameBox(aspect="9:16", cx=0.5, cy=0.5, zoom=1.5)},
+        ),
+    ]
+    save_project(ws.project, ws.path)
+    preset_vert = _vp.VIDEO_EXPORT_PRESETS["social_vertical"]
+    avail = _vp.resolve_preset_availability(preset_vert, _HW_PROBE)
+    resolved = vov.resolve_project_render_overlays(
+        ws, ws_dir, preset=preset_vert, availability=avail, window=(0.0, 2.0)
+    )
+    assert len(resolved) == 2
+    crop_cover = resolved[0].overlay_input.crop
+    crop_zoom = resolved[1].overlay_input.crop
+    assert crop_cover is not None and crop_cover.width == 608 and crop_cover.height == 1080
+    assert crop_zoom is not None and crop_zoom.width == 404 and crop_zoom.height == 720

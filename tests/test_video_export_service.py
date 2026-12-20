@@ -862,3 +862,65 @@ class TestPlanProjectSocialClip:
         with pytest.raises(CodedValueError) as exc_none:
             plan_project_social_clip(ws, clip_id="ok1", start_sec=0.0, end_sec=10.0)
         assert exc_none.value.code == "no_encoder"
+
+
+def test_plan_subplan_hash_tracks_shot_also_normalization_and_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda: HW_PROBE)
+    ws = _make_workspace(tmp_path / "ep_also", duration_sec=20.0, with_shots=False)
+    for idx in range(3, 6):
+        cam_id = f"cam{idx}"
+        src_id = f"src_{cam_id}"
+        ws.project.sources.append(
+            SourceRecording(
+                id=src_id,
+                path=f"raw/video/{cam_id}.mp4",
+                duration_sec=20.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=20.0
+                ),
+            )
+        )
+        track_id = ws.project.timeline.cameras[0].follows_track_id
+        ws.project.timeline.cameras.append(
+            Camera(
+                id=cam_id,
+                label=cam_id,
+                follows_track_id=track_id,
+                media=[CameraMedia(id=f"cm_{idx}", source_id=src_id)],
+            )
+        )
+
+    def _plan_with(also: list[str]) -> tuple[str, str, str]:
+        ws.project.timeline.program.shots = [
+            Shot(id="s1", start=0.0, end=20.0, cam="cam1", also=also)
+        ]
+        proj_plan = plan_project_video_export(ws, probe=HW_PROBE)
+        clip_plan = plan_project_social_clip(ws, clip_id="c1", start_sec=0.0, end_sec=15.0)
+        return (
+            proj_plan.chunks[0].shot_spans[0].layout,
+            proj_plan.render_plan.entries[0].chunk_hash,
+            str(clip_plan.plan.sidecar["subplan_hash"]),
+        )
+
+    lay_single, h_single, c_single = _plan_with([])
+    assert lay_single == "single"
+    assert _plan_with(["", "   ", "cam1"]) == ("single", h_single, c_single)
+
+    lay_b, h_b, c_b = _plan_with(["cam2"])
+    lay_c, h_c, c_c = _plan_with(["cam3"])
+    assert lay_b == "split:cam2"
+    assert lay_c == "split:cam3"
+    assert len({h_single, h_b, h_c}) == 3
+    assert len({c_single, c_b, c_c}) == 3
+
+    lay_bc, h_bc, _ = _plan_with(["cam2", "cam3"])
+    lay_cb, h_cb, _ = _plan_with(["cam3", "cam2"])
+    assert (lay_bc, lay_cb) == ("split:cam2,cam3", "split:cam3,cam2")
+    assert h_bc != h_cb
+
+    lay_cap3, h_cap3, _ = _plan_with(["cam2", "cam3", "cam4"])
+    lay_cap5, h_cap5, _ = _plan_with(["cam2", "cam2", "cam3", "cam4", "cam5"])
+    assert lay_cap3 == "split:cam2,cam3,cam4"
+    assert (lay_cap5, h_cap5) == (lay_cap3, h_cap3)
