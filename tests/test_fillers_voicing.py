@@ -136,11 +136,11 @@ def test_voiced_runs_quantize_to_the_frame_grid_and_skip_breath() -> None:
     _voice(samples, 0.2, 1.25)
     _breath(samples, 2.0, 2.3)
     runs = voiced_runs(_cache(samples).waveform, 0.0, 4.0, floor_db=-42.0)
-    assert runs == [(pytest.approx(0.19), pytest.approx(1.26))]
+    assert runs == [(pytest.approx(0.181), pytest.approx(1.269))]
     assert run_straddling(runs, 1.0) == runs[0]
     assert run_straddling(runs, 1.25) is None
     assert run_straddling(runs, 0.2) is None
-    assert voiced_sec_inside(runs, 1.0, 3.0) == pytest.approx(0.26)
+    assert voiced_sec_inside(runs, 1.0, 3.0) == pytest.approx(0.269)
     assert voiced_sec_inside(runs, 2.0, 3.0) == 0.0
 
 
@@ -148,9 +148,10 @@ def test_voiced_runs_ignore_the_window_placement_and_digital_silence() -> None:
     samples = np.zeros(3 * RATE, dtype=np.float32)
     _voice(samples, 1.0, 1.5)
     cache = _cache(samples).waveform
-    assert voiced_runs(cache, 0.937, 2.2, floor_db=-42.0) == voiced_runs(
-        cache, 0.5, 3.0, floor_db=-42.0
-    )
+    narrow = voiced_runs(cache, 0.937, 2.2, floor_db=-42.0)
+    wide = voiced_runs(cache, 0.5, 3.0, floor_db=-42.0)
+    assert len(narrow) == len(wide) == 1
+    assert narrow[0] == pytest.approx(wide[0], abs=1e-9)
     assert voiced_runs(cache, 1.6, 3.0, floor_db=-42.0) == []
 
 
@@ -623,7 +624,7 @@ def test_voice_before_a_filler_word_start_moves_the_cut_to_its_onset(tmp_path: P
     # The "um" voices from 0.30 s, 200 ms before its word start (#1061).
     assert um.reason == "filler:um"
     assert um.review_required is False
-    assert um.start == pytest.approx(0.28, abs=0.005)
+    assert um.start == pytest.approx(0.271, abs=0.002)
     assert um.end == pytest.approx(0.7074375, abs=0.005)
     assert uh.reason == "filler:uh"
     assert uh.review_required is False

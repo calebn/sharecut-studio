@@ -265,7 +265,7 @@ def test_completed_structural_policy_is_the_only_veto(tmp_path, monkeypatch, pre
                 cut_application,
                 "room_tone_pad",
                 lambda *args, **kwargs: dataclasses.replace(
-                    plan := planned(*args, **kwargs), at_time=plan.at_time + 3.0
+                    plan := planned(*args, **kwargs), at_time=plan.at_time + 2.5
                 ),
             )
         else:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
@@ -260,6 +261,10 @@ def _apply_and_coalesce_cuts(
     return working.edit_decisions, this_run
 
 
+def _speaker_workers(speaker_context: Any) -> int:
+    return min(8, cpu_budget()) if speaker_context is not None and speaker_context.profiles else 1
+
+
 def propose_tighten_edits(
     project: EpisodeProject,
     defaults: dict[str, Any],
@@ -285,7 +290,7 @@ def propose_tighten_edits(
 
     # Share path resolutions, recording stats, and file decodes across gather, analysis,
     # and the working-copy apply/coalesce (only working.edit_decisions mutates; #2364).
-    with batch_scope():
+    with batch_scope(), ExitStack() as cleanup:
         pin_ignored_word_regions(project)
         timeline = SessionTimeline(project, frozen=True)
         acoustic_cfg = AcousticGapConfig.from_tighten(cfg.get("tighten"))
@@ -369,13 +374,12 @@ def propose_tighten_edits(
         # The automatic count is cpu_budget, not the pool default of cpu_budget + 2: the
         # extra threads only oversubscribe the ONNX session's own intra-op threads, and on a
         # 1-2 core machine they buy nothing.
-        analysis_workers = configured_workers or (
-            min(8, cpu_budget()) if speaker_context is not None and speaker_context.profiles else 1
-        )
+        analysis_workers = configured_workers or _speaker_workers(speaker_context)
         word_indexes = _word_indexes(project, candidates)
         session_air = SessionAir(
             project, audio_caches=audio_caches, word_indexes=word_indexes, timeline=timeline
         )
+        cleanup.callback(session_air.release)
         # Built here on the caller's thread (a pool worker would wait on the project lock
         # that ``mutate`` holds, #1471) and shared with the apply below, whose
         # cut-speech assessment would otherwise re-read each window from disk (#2364).

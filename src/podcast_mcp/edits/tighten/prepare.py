@@ -361,7 +361,7 @@ def _prepare_candidate(
         )
         acoustic = bool(tighten.get("breath_handling", {}).get("enabled", True))
         observation_span = (held.lo, held.hi)
-        observation = air.pause_observation(*observation_span, acoustic=acoustic)
+        observation = air.pause_observation(*observation_span, acoustic=acoustic, proposing=True)
         if isinstance(observation, PauseAirSkip):
             return CutRejected(observation.value)
         original = cut_placement.original_pause_support(

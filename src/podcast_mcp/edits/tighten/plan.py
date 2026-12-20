@@ -21,7 +21,8 @@ from podcast_mcp.edits.tighten_reasons import (
     ACOUSTIC_FILLER_REASON,
 )
 from podcast_mcp.edits.voiced_runs import (
-    HOP_SEC,
+    FRAME_SEC,
+    LEVEL_HOP_SEC,
 )
 from podcast_mcp.edits.word_onset import (
     OnsetKind,
@@ -288,7 +289,12 @@ def _between_kept_voices(
         if ends is not None and ends > before.end:
             # A word cut's own onset edge sits at the start of a quiet frame (#1061),
             # one hop before the voiced-run edge ``voice_end`` reports.
-            start = max(start, ends + cut_safety.VOICE_EDGE_PAD_SEC if wordless else ends - HOP_SEC)
+            start = max(
+                start,
+                ends + cut_safety.VOICE_EDGE_PAD_SEC
+                if wordless
+                else ends - FRAME_SEC + LEVEL_HOP_SEC,
+            )
     next_burst = plan.next_burst
     if after is not None:
         floor = start if wordless else max(start, candidate.end)

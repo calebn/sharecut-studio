@@ -54,15 +54,17 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
+from typing import NamedTuple
 
 import numpy as np
 
 from podcast_mcp.edits.acoustic_laugh import BURST_DIP_DB, burst_count
 from podcast_mcp.edits.audio_cache import TrackAudioCache
-from podcast_mcp.edits.voiced_runs import FRAME_SEC, HEARD_APART_DEPTH_DB, HOP_SEC
+from podcast_mcp.edits.voiced_runs import FRAME_SEC, HEARD_APART_DEPTH_DB, HOP_SEC, LEVEL_HOP_SEC
+from podcast_mcp.engines.pcm_cache import FrameLevels
 from podcast_mcp.engines.session_timeline import word_source_span
 from podcast_mcp.models import Transcript, TranscriptWord
-from podcast_mcp.util.dsp import frame_band_db, frame_rms_db, is_valley, valley_basins
+from podcast_mcp.util.dsp import frame_band_db, is_valley, valley_basins
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import SourceSec
 
@@ -101,6 +103,7 @@ _FOOT_DB = 0.5
 _FILLER_TAIL_SEC = 0.15
 # Frames read past ``end`` so a rise there can still confirm a dip before it.
 _CONFIRM_SEC = 0.06
+_SAME_INSTANT_SAMPLES = 2.0
 
 
 class OnsetKind(Enum):
@@ -122,16 +125,16 @@ def _voice_breaks(
     """Frames where a voice breaks: under ``quiet_db``, or the bottom of a ``depth_db``
     dip no louder than ``valley_max_db``."""
     breaks = levels < quiet_db
-    for k in np.flatnonzero(~breaks & (levels <= valley_max_db)):
+    bottoms = np.zeros(levels.size, dtype=bool)
+    bottoms[1:-1] = (levels[1:-1] <= levels[:-2]) & (levels[1:-1] <= levels[2:])
+    for k in np.flatnonzero(bottoms & ~breaks & (levels <= valley_max_db)):
         breaks[k] = is_valley(levels, int(k), depth_db)
     return breaks
 
 
-def _frames(cache: TrackAudioCache, t0: float, t1: float) -> np.ndarray:
-    sr = int(cache.waveform.sample_rate)
-    return frame_rms_db(
-        cache.window(t0, t1), max(1, round(sr * FRAME_SEC)), max(1, round(sr * HOP_SEC))
-    )
+def _frames(cache: TrackAudioCache, anchor: float, t0: float, t1: float) -> FrameLevels:
+    """The level frames from ``t0`` to ``t1``, started every :data:`LEVEL_HOP_SEC` from ``anchor``."""
+    return cache.waveform.frame_levels(anchor, t0, t1, frame_sec=FRAME_SEC, hop_sec=LEVEL_HOP_SEC)
 
 
 def _walk_breaks(
@@ -170,17 +173,15 @@ def voice_onset(
     between two syllables, "uh-huh"), so the walk alone cannot tell the two apart: the
     caller asks only for a span that is one sustained sound (:func:`is_one_hum`).
     """
-    t0 = math.floor(max(0.0, floor) / HOP_SEC) * HOP_SEC
-    levels = _frames(cache, t0, word_start + _VALLEY_FLANK_SEC + FRAME_SEC)
-    breaks = _walk_breaks(cache, levels, heard_apart=heard_apart)
-    k = min(levels.size - 1, math.floor((word_start - t0) / HOP_SEC + 1e-9))
+    frames = _frames(cache, word_start, floor, word_start + _VALLEY_FLANK_SEC + FRAME_SEC)
+    breaks = _walk_breaks(cache, frames.levels, heard_apart=heard_apart)
+    k = min(frames.levels.size - 1, frames.index(word_start))
     if k < 0 or breaks[k]:
         return word_start
-    while k > 0 and not breaks[k - 1]:
-        k -= 1
-    if k == 0:
+    earlier = np.flatnonzero(breaks[:k])
+    if earlier.size == 0:
         return None
-    onset = t0 + k * HOP_SEC
+    onset = frames.time(int(earlier[-1]) + 1)
     # The onset frame holds the voice somewhere in its 20 ms; only a frame wholly
     # before the word start shows the voice began earlier.
     return onset if onset + FRAME_SEC <= word_start + 1e-9 else word_start
@@ -193,11 +194,9 @@ def edge_in_valley(cache: TrackAudioCache, start: float, edge: float, word_start
     ``word_start``; the valley's lower half is :func:`~podcast_mcp.util.dsp.valley_basins`,
     the stretch the voiced-edge check leaves out of both runs.
     """
-    t0 = math.floor(max(0.0, start) / HOP_SEC) * HOP_SEC
-    basin = valley_basins(
-        _frames(cache, t0, word_start + _VALLEY_FLANK_SEC + FRAME_SEC), HEARD_APART_DEPTH_DB
-    )
-    k = math.floor((edge - t0) / HOP_SEC + 1e-9)
+    frames = _frames(cache, word_start, start, word_start + _VALLEY_FLANK_SEC + FRAME_SEC)
+    basin = valley_basins(frames.levels, HEARD_APART_DEPTH_DB)
+    k = frames.index(edge)
     return 0 <= k < basin.size and bool(basin[k])
 
 
@@ -387,7 +386,7 @@ def is_one_hum(cache: TrackAudioCache, start: float, end: float) -> bool:
     than the frames it holds there. Both measures are dB differences inside the span, so
     they are the same at every recording level and for every speaker.
     """
-    levels = _frames(cache, start, end)
+    levels = _frames(cache, start, start, end).levels
     if burst_count(levels) != 1:
         return False
     peak_region = np.flatnonzero(levels >= levels.max() - BURST_DIP_DB)
@@ -396,17 +395,18 @@ def is_one_hum(cache: TrackAudioCache, start: float, end: float) -> bool:
 
 def _frames_from_word_end(
     cache: TrackAudioCache, word_end: float, ceiling: float
-) -> tuple[np.ndarray, int, int, float]:
-    """Frames from ``_VALLEY_FLANK_SEC`` before a word end to ``ceiling``.
+) -> tuple[FrameLevels, int, int]:
+    """Frames from ``_VALLEY_FLANK_SEC`` before a word end to ``ceiling``, one starting on the word end.
 
-    Returns the levels, the index of the frame holding the word end, the index past
-    the last frame that starts before ``ceiling``, and that first frame's start.
+    Returns them, the index of the frame that starts on the word end, and the index past
+    the last frame that starts before ``ceiling``.
     """
-    t0 = math.floor(max(0.0, word_end) / HOP_SEC + 1e-9) * HOP_SEC
-    back = min(round(_VALLEY_FLANK_SEC / HOP_SEC), math.floor(t0 / HOP_SEC + 1e-9))
-    levels = _frames(cache, t0 - back * HOP_SEC, max(t0, ceiling) + FRAME_SEC)
-    last = min(levels.size, back + math.ceil((ceiling - t0) / HOP_SEC - 1e-9))
-    return levels, back, last, t0
+    frames = _frames(
+        cache, word_end, word_end - _VALLEY_FLANK_SEC, max(word_end, ceiling) + FRAME_SEC
+    )
+    first = frames.index(word_end)
+    reach = max(0, math.ceil((ceiling - word_end) / frames.hop_sec - 1e-9))
+    return frames, first, min(frames.levels.size, first + reach)
 
 
 def voice_end(cache: TrackAudioCache, word_end: float, ceiling: float) -> float | None:
@@ -414,24 +414,18 @@ def voice_end(cache: TrackAudioCache, word_end: float, ceiling: float) -> float 
 
     The mirror of :func:`voice_onset`. The walk stops at the first frame where the
     voice breaks; the voice ends with the frame before it, where a voiced run's edge
-    would sit. ``word_end`` comes back when the voice ends at or before the word end,
-    or inside the frame holding it. ``None`` means the voice never breaks before
-    ``ceiling``: it runs on through everything up to there.
+    would sit. ``word_end`` comes back when the voice ends at or before the word end:
+    the frame that starts on it is already quiet. ``None`` means the voice never breaks
+    before ``ceiling``: it runs on through everything up to there.
     """
-    levels, k, last, t0 = _frames_from_word_end(cache, word_end, ceiling)
-    breaks = _walk_breaks(cache, levels)
-    first = k
-    if last <= first or breaks[first]:
+    frames, first, last = _frames_from_word_end(cache, word_end, ceiling)
+    breaks = _walk_breaks(cache, frames.levels)
+    if last <= first or first < 0 or first >= breaks.size or breaks[first]:
         return word_end
-    while k + 1 < last and not breaks[k + 1]:
-        k += 1
-    if k + 1 >= last:
+    broken = np.flatnonzero(breaks[first + 1 : last])
+    if broken.size == 0:
         return None
-    tail = t0 + (k - first) * HOP_SEC
-    # The voice ends with its last audible frame, as a voiced run does. That frame
-    # holds the voice somewhere in its 20 ms; only a frame wholly after the word end
-    # shows the voice ran on.
-    return tail + FRAME_SEC if tail >= word_end - 1e-9 else word_end
+    return frames.time(first + int(broken[0])) + FRAME_SEC
 
 
 def voice_separates(cache: TrackAudioCache, word_end: float, end: float) -> bool:
@@ -444,34 +438,151 @@ def voice_separates(cache: TrackAudioCache, word_end: float, end: float) -> bool
     -12 dBFS with no such dip: that span is the kept "well," itself, and a cut there
     clips it.
     """
-    levels, first, last, _ = _frames_from_word_end(cache, word_end, end)
+    frames, first, last = _frames_from_word_end(cache, word_end, end)
     breaks = _voice_breaks(
-        levels, cache.profile.voice_floor_db, valley_max_db=math.inf, depth_db=HEARD_APART_DEPTH_DB
+        frames.levels,
+        cache.profile.voice_floor_db,
+        valley_max_db=math.inf,
+        depth_db=HEARD_APART_DEPTH_DB,
     )
     return bool(breaks[first:last].any())
+
+
+def _covering(frames: FrameLevels, at: float) -> range:
+    """The frames whose 20 ms hold the instant ``at``."""
+    last = frames.index(at)
+    return range(max(0, last - round(FRAME_SEC / frames.hop_sec) + 1), last + 1)
+
+
+def _end_walk(
+    cache: TrackAudioCache, word_end: float, ceiling: float, grid: float
+) -> tuple[float, float] | None:
+    frames = _frames(cache, grid, word_end - FRAME_SEC, max(word_end, ceiling) + FRAME_SEC)
+    breaks = _walk_breaks(cache, frames.levels)
+    held = [k for k in _covering(frames, word_end) if k < breaks.size and not breaks[k]]
+    if not held:
+        return word_end, word_end
+    last = min(breaks.size, frames.index(max(word_end, ceiling)) + 1)
+    broken = np.flatnonzero(breaks[held[-1] + 1 : last])
+    if broken.size == 0:
+        return None
+    release = frames.time(held[-1] + 1 + int(broken[0]))
+    plain = max(word_end, release + FRAME_SEC - frames.hop_sec)
+    same = abs(release - word_end) <= _SAME_INSTANT_SAMPLES / cache.waveform.sample_rate
+    return (word_end if same else plain), plain
+
+
+def settled_voice_onset(
+    cache: TrackAudioCache, word_start: float, floor: float, grid: float
+) -> float | None:
+    """Where a word's voice begins, read so a few milliseconds of transcript time cannot move it.
+
+    :func:`voice_onset` starts its walk at the one frame that begins on the word start, so
+    a word start a few milliseconds later can read a voiced frame where the earlier one read
+    a quiet one, and the onset jumps by a frame. This walks back from the earliest voiced
+    frame holding the word start, on the grid laid from ``grid``, a point of the audio, and
+    reports where that frame's voiced run begins, as :func:`voice_onset` does for a word
+    starting a frame or more after it. The frame before it is wholly quiet, so the voice
+    begins in the last hop of that frame: when the word start is within a couple of samples
+    of that, the word start is reported. The word start is also reported when no voiced frame
+    holds it, that is while the voice begins more than a frame after it. ``None`` means the
+    voice runs back unbroken to ``floor``.
+    """
+    frames = _frames(cache, grid, floor, word_start + FRAME_SEC)
+    breaks = _walk_breaks(cache, frames.levels)
+    held = [k for k in _covering(frames, word_start) if k < breaks.size and not breaks[k]]
+    if not held:
+        return word_start
+    earlier = np.flatnonzero(breaks[: held[0]])
+    if earlier.size == 0:
+        return None
+    first = frames.time(int(earlier[-1]) + 1)
+    if (
+        abs(first + FRAME_SEC - frames.hop_sec - word_start)
+        <= _SAME_INSTANT_SAMPLES / cache.waveform.sample_rate
+    ):
+        return word_start
+    return first
+
+
+def settled_voice_end(
+    cache: TrackAudioCache, word_end: float, ceiling: float, grid: float
+) -> float | None:
+    """Where a kept word's voice ends, read so a few milliseconds of transcript time cannot move it.
+
+    The mirror of :func:`settled_voice_onset`: the walk forward starts from the latest voiced
+    frame holding the word end. The release is where the last voiced frame ends, as
+    :func:`voice_end` reports it, and never earlier than the word end; the word end itself
+    when the voice ends within a couple of samples of it. ``None`` means the voice runs on
+    unbroken to ``ceiling``.
+    """
+    walk = _end_walk(cache, word_end, ceiling, grid)
+    return None if walk is None else walk[0]
+
+
+class VoiceEdges(NamedTuple):
+    """A word's settled onset and release, and the release guard the quiet after the word is
+    read from: the release, or the end of the voiced frame the voice stops in when the word
+    end is within a couple of samples of where that frame's successor starts, because the
+    smoothed levels have not settled below the word end itself."""
+
+    onset: float | None
+    release: float | None
+    release_guard: float | None
+
+
+def settled_voice_edges(
+    cache: TrackAudioCache,
+    grid: float,
+    floor: float,
+    ceiling: float | None,
+    start: float,
+    end: float,
+) -> VoiceEdges:
+    """:func:`settled_voice_onset` at ``start`` and :func:`settled_voice_end` at ``end``, walking
+    no further than ``floor``, the end of the word before, and ``ceiling``, the start of the
+    word after (the end of the recording when ``None``)."""
+    if ceiling is None:
+        ceiling = cache.waveform.samples.size / int(cache.waveform.sample_rate)
+    release = _end_walk(cache, end, ceiling, grid) or (None, None)
+    return VoiceEdges(settled_voice_onset(cache, start, floor, grid), *release)
 
 
 def next_onset(cache: TrackAudioCache, filler_end: float, end: float) -> Onset | None:
     """Where new sound begins after a filler, if it begins before ``end``.
 
     ``filler_end`` is the filler's word-time end. Quiet is the track's voice floor.
-    Times are frame starts on the absolute 10 ms grid, so the returned onset is never
-    later than the sound it marks.
+    Times are frame starts on a :data:`HOP_SEC` lattice anchored at ``filler_end``, so
+    the returned onset is never later than the sound it marks and does not depend on
+    where the recording starts. A rise is confirmed when the sound is still audible a
+    frame (two lattice steps, 20 ms) after it; a high-band jump out of a level that has not
+    dipped also needs the level not to have fallen by :data:`_FALL_DB` by then, since one
+    that has is the filler's own tail stopping with a click, not a new sound.
     """
     quiet_db = cache.profile.voice_floor_db
     burst_floor_db = quiet_db - _BURST_FLOOR_UNDER_VOICE_FLOOR_DB
-    sr = int(cache.waveform.sample_rate)
-    frame = max(1, round(sr * FRAME_SEC))
-    hop = max(1, round(sr * HOP_SEC))
-    t0 = math.floor(max(0.0, filler_end - _FILLER_TAIL_SEC) / HOP_SEC) * HOP_SEC
-    samples = cache.window(t0, end + _CONFIRM_SEC + FRAME_SEC)
-    levels = frame_rms_db(samples, frame, hop)
-    bands = frame_band_db(samples, sr, frame, hop, lo_hz=_HIGH_BAND_HZ)
+    frames = _frames(
+        cache, filler_end, filler_end - _FILLER_TAIL_SEC, end + _CONFIRM_SEC + FRAME_SEC
+    )
+    if frames.levels.size == 0:
+        return None
+    step = max(1, round(HOP_SEC / frames.hop_sec))
+    phase = frames.index(filler_end) % step
+    levels = frames.levels[phase::step]
+    bands = frame_band_db(
+        frames.samples,
+        int(cache.waveform.sample_rate),
+        frames.frame,
+        frames.hop,
+        lo_hz=_HIGH_BAND_HZ,
+    )[phase::step]
     if levels.size == 0:
         return None
 
+    confirm = max(1, round(FRAME_SEC / HOP_SEC))
+
     def at(k: int) -> float:
-        return t0 + k * hop / sr
+        return frames.time(phase + k * step)
 
     def onset_at(k: int, foot: int) -> Onset | None:
         if at(foot) >= end:
@@ -479,7 +590,7 @@ def next_onset(cache: TrackAudioCache, filler_end: float, end: float) -> Onset |
         jumps = (bands[j] - bands[j - 1] >= _BURST_KIND_DB for j in (k, k - 1) if j >= 1)
         return Onset(at(foot), OnsetKind.BURST if any(jumps) else OnsetKind.GRADUAL)
 
-    tail = max(1, round((filler_end - t0) / HOP_SEC) + 1)
+    tail = min(levels.size, max(1, (frames.index(filler_end) - phase) // step + 1))
     first = peak_k = int(np.argmax(levels[:tail]))
     dip_level = dip_band = math.inf
     quiet_band: float | None = None
@@ -493,7 +604,8 @@ def next_onset(cache: TrackAudioCache, filler_end: float, end: float) -> Onset |
         if level < quiet_db:
             quiet_band = band
             continue
-        if level >= levels[peak_k]:
+        climbing = dip_level <= levels[peak_k] - _FALL_DB and level >= dip_level + _RISE_DB
+        if level >= levels[peak_k] and not climbing:
             peak_k = k
             dip_level, dip_band = level, band
             continue
@@ -501,7 +613,8 @@ def next_onset(cache: TrackAudioCache, filler_end: float, end: float) -> Onset |
         dipped = dip_level <= levels[peak_k] - _FALL_DB
         rose = (dipped and level >= dip_level + _RISE_DB) or band >= dip_band + _BURST_DB
         # A new sound goes on; the click of voice stopping dead falls quiet next frame.
-        if rose and k + 1 < levels.size and levels[k + 1] >= quiet_db:
+        goes_on = k + confirm < levels.size and levels[k + confirm] >= quiet_db
+        if rose and goes_on and (dipped or levels[k + confirm] > level - _FALL_DB):
             foot = k
             while foot - 1 > peak_k and levels[foot - 1] <= levels[foot] - _FOOT_DB:
                 foot -= 1
