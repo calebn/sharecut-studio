@@ -1,0 +1,256 @@
+"""Tests for pure FFmpeg multi-camera composite tile layout & argv builder (VID-11, #6269)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from podcast_mcp.engines.ffmpeg.video_args import (
+    ChunkOverlayInput,
+    ChunkRenderOptions,
+)
+from podcast_mcp.engines.ffmpeg.video_composite_args import (
+    CompositeTileInput,
+    CompositeTileRect,
+    build_composite_chunk_render_args,
+    compute_composite_tile_rects,
+)
+from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, degraded_none_probe
+from podcast_mcp.engines.video_export_presets import (
+    VIDEO_EXPORT_PRESETS,
+    plan_export_chunks,
+    resolve_preset_availability,
+)
+from podcast_mcp.engines.video_overlays import MediaOverlayContent, OverlayRect, VideoOverlay
+from podcast_mcp.engines.video_reframe import PixelCrop
+from podcast_mcp.util.coded_error import CodedValueError
+
+
+def _hw_probe(encoder: str = "h264_videotoolbox") -> VideoEncoderProbe:
+    return VideoEncoderProbe("hw", encoder, "ok", (encoder,), (), "a" * 64)
+
+
+def _assert_non_overlapping_even(
+    rects: tuple[CompositeTileRect, ...], canvas_w: int, canvas_h: int
+) -> None:
+    for r in rects:
+        assert r.x >= 0 and r.y >= 0
+        assert r.x % 2 == 0 and r.y % 2 == 0
+        assert r.width % 2 == 0 and r.height % 2 == 0
+        assert r.x + r.width <= canvas_w and r.y + r.height <= canvas_h
+    for i, a in enumerate(rects):
+        for b in rects[i + 1 :]:
+            disjoint = (
+                a.x + a.width <= b.x
+                or b.x + b.width <= a.x
+                or a.y + a.height <= b.y
+                or b.y + b.height <= a.y
+            )
+            assert disjoint
+
+
+def test_compute_composite_tile_rects_layouts_and_guards() -> None:
+    # 2-up landscape (side-by-side) and square (side-by-side) vs vertical (top/bottom)
+    r2_land = compute_composite_tile_rects(2, 1920, 1080)
+    assert r2_land == (
+        CompositeTileRect(0, 0, 960, 1080),
+        CompositeTileRect(960, 0, 960, 1080),
+    )
+    _assert_non_overlapping_even(r2_land, 1920, 1080)
+
+    r2_sq = compute_composite_tile_rects(2, 1080, 1080)
+    assert r2_sq == (
+        CompositeTileRect(0, 0, 540, 1080),
+        CompositeTileRect(540, 0, 540, 1080),
+    )
+    _assert_non_overlapping_even(r2_sq, 1080, 1080)
+
+    r2_vert = compute_composite_tile_rects(2, 1080, 1920)
+    assert r2_vert == (
+        CompositeTileRect(0, 0, 1080, 960),
+        CompositeTileRect(0, 960, 1080, 960),
+    )
+    _assert_non_overlapping_even(r2_vert, 1080, 1920)
+
+    # 3-up landscape & portrait
+    r3_land = compute_composite_tile_rects(3, 1920, 1080)
+    assert len(r3_land) == 3
+    assert r3_land[0] == CompositeTileRect(0, 0, 960, 540)
+    assert r3_land[1] == CompositeTileRect(960, 0, 960, 540)
+    assert r3_land[2] == CompositeTileRect(480, 540, 960, 540)
+    _assert_non_overlapping_even(r3_land, 1920, 1080)
+
+    r3_vert = compute_composite_tile_rects(3, 1080, 1920)
+    assert len(r3_vert) == 3
+    assert r3_vert[2] == CompositeTileRect(0, 960, 1080, 960)
+    _assert_non_overlapping_even(r3_vert, 1080, 1920)
+
+    # 4-up 2x2 grid
+    r4 = compute_composite_tile_rects(4, 1920, 1080)
+    assert r4 == (
+        CompositeTileRect(0, 0, 960, 540),
+        CompositeTileRect(960, 0, 960, 540),
+        CompositeTileRect(0, 540, 960, 540),
+        CompositeTileRect(960, 540, 960, 540),
+    )
+    _assert_non_overlapping_even(r4, 1920, 1080)
+
+    for bad_call in (
+        lambda: compute_composite_tile_rects(1, 1920, 1080),
+        lambda: compute_composite_tile_rects(5, 1920, 1080),
+        lambda: compute_composite_tile_rects(2, 2, 1080),
+        lambda: CompositeTileRect(1, 0, 100, 100),
+        lambda: CompositeTileRect(0, 0, 101, 100),
+    ):
+        with pytest.raises(CodedValueError):
+            bad_call()
+
+
+def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None:
+    probe = _hw_probe()
+    preset = VIDEO_EXPORT_PRESETS["youtube_1080p"]
+    avail = resolve_preset_availability(preset, probe, fps=30)
+    chunk = plan_export_chunks(1.0, chunk_duration_sec=1.0, fps=30).chunks[0]
+    ov = VideoOverlay(
+        overlay_id="ov_b",
+        kind="broll",
+        row=0,
+        start_sec=0.2,
+        end_sec=0.8,
+        content=MediaOverlayContent(asset_id="src_ov", source_start_sec=0.0),
+    )
+    # 3-up mixing play + cross-aspect source_dims (triggers crop), hold, slate, overlay & ASS
+    tiles = (
+        CompositeTileInput(
+            camera_id="cam_a",
+            source_path="raw/cam_a.mp4",
+            source_start_sec=0.0,
+            source_mode="play",
+            source_dims=(1920, 1080),
+        ),
+        CompositeTileInput(
+            camera_id="cam_b",
+            source_path="raw/cam_b.mp4",
+            source_start_sec=4.5,
+            source_mode="hold",
+            crop=PixelCrop(100, 0, 720, 540),
+        ),
+        CompositeTileInput(
+            camera_id="cam_c",
+            source_path=None,
+            source_start_sec=None,
+            source_mode="slate",
+        ),
+    )
+    argv = build_composite_chunk_render_args(
+        tiles,
+        "cache/comp.mp4",
+        preset=preset,
+        availability=avail,
+        chunk=chunk,
+        probe=probe,
+        options=ChunkRenderOptions(
+            fps=30,
+            subtitles_ass_path="export/caps.ass",
+            overlays=(ChunkOverlayInput(ov, "raw/broll.mp4", OverlayRect(0, 0, 1920, 1080)),),
+        ),
+    )
+    fc = argv[argv.index("-filter_complex") + 1]
+    assert "[0:v]setsar=1[v0]" in fc
+    # Tile 1 (1920x1080 -> 960x540 -> 16:9 matches! No crop needed for 960x540)
+    assert "[1:v]trim=start=0.000000:duration=1.000000,setpts=PTS-STARTPTS,scale=960:540" in fc
+    assert "[v0][tile1]overlay=x=0:y=0:shortest=0[comp1]" in fc
+    # Tile 2 explicit crop + tpad EOF-safe hold at 4.5s
+    assert "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=0.500000:round=up" in fc
+    assert "crop=720:540:100:0,scale=960:540:flags=lanczos,setsar=1[tile2]" in fc
+    assert "[comp1][tile2]overlay=x=960:y=0:shortest=0[comp2]" in fc
+    # Tile 3 black slate tile centered on bottom row
+    assert "[3:v]setsar=1[tile3]" in fc
+    assert "[comp2][tile3]overlay=x=480:y=540:shortest=0[comp3]" in fc
+    assert "overlay=x=0:y=0:enable='between(t,0.200000,0.800000)'[vc4]" in fc
+    assert "[vc4]ass=filename=export/caps.ass[vout]" in fc
+    assert argv[argv.index("-map") + 1] == "[vout]"
+    assert argv[argv.index("-frames:v") + 1] == "30"
+
+    # Cross-aspect 2-up triggers automatic cover crop on 16:9 source in 960x1080 half-tile
+    argv_2up = build_composite_chunk_render_args(
+        (
+            CompositeTileInput("cam_a", "raw/cam_a.mp4", 0.0, "play", source_dims=(1920, 1080)),
+            CompositeTileInput("cam_b", "raw/cam_b.mp4", 0.0, "play", source_dims=(1080, 1920)),
+        ),
+        "cache/c2.mp4",
+        preset=preset,
+        availability=avail,
+        chunk=chunk,
+        probe=probe,
+    )
+    fc_2up = argv_2up[argv_2up.index("-filter_complex") + 1]
+    assert "crop=960:1080:480:0,scale=960:1080:flags=lanczos" in fc_2up
+    assert "crop=1080:1216:0:352,scale=960:1080:flags=lanczos" in fc_2up
+
+
+def test_composite_input_validation_errors() -> None:
+    probe = _hw_probe()
+    preset = VIDEO_EXPORT_PRESETS["youtube_1080p"]
+    avail = resolve_preset_availability(preset, probe, fps=30)
+    chunk = plan_export_chunks(1.0, chunk_duration_sec=1.0, fps=30).chunks[0]
+    t_ok = CompositeTileInput("cam_a", "raw/cam_a.mp4", 0.0)
+    bad_mode: Any = "bad"
+    bad_crop: Any = "bad_crop"
+
+    t_slate_with_path = CompositeTileInput(
+        "cam_c", "raw/cam_c.mp4", None, "slate", source_dims=(640, 480)
+    )
+    assert t_slate_with_path.source_path == "raw/cam_c.mp4"
+    bad_tiles: Any = "not-a-seq"
+    bad_item: Any = ["not-a-tile"]
+    bad_dims: Any = (1920,)
+    for bad_fn in (
+        lambda: CompositeTileInput("", "raw/a.mp4"),
+        lambda: CompositeTileInput("cam_a", "raw/a.mp4", source_mode=bad_mode),
+        lambda: CompositeTileInput("cam_a", None, source_mode="play"),
+        lambda: CompositeTileInput("cam_a", "raw/a.mp4", crop=bad_crop),
+        lambda: CompositeTileInput("cam_a", "raw/a.mp4", source_dims=(1, 1080)),
+        lambda: CompositeTileInput("cam_a", "raw/a.mp4", source_dims=bad_dims),
+        lambda: build_composite_chunk_render_args(
+            bad_tiles, "c.mp4", preset=preset, availability=avail, chunk=chunk, probe=probe
+        ),
+        lambda: build_composite_chunk_render_args(
+            [t_ok, bad_item[0]],
+            "c.mp4",
+            preset=preset,
+            availability=avail,
+            chunk=chunk,
+            probe=probe,
+        ),
+        lambda: build_composite_chunk_render_args(
+            [t_ok], "c.mp4", preset=preset, availability=avail, chunk=chunk, probe=probe
+        ),
+        lambda: build_composite_chunk_render_args(
+            [t_ok, t_ok, t_ok, t_ok, t_ok],
+            "c.mp4",
+            preset=preset,
+            availability=avail,
+            chunk=chunk,
+            probe=probe,
+        ),
+        lambda: build_composite_chunk_render_args(
+            [t_ok, t_ok],
+            "c.mp4",
+            preset=VIDEO_EXPORT_PRESETS["youtube_4k"],
+            availability=avail,
+            chunk=chunk,
+            probe=probe,
+        ),
+        lambda: build_composite_chunk_render_args(
+            [t_ok, t_ok],
+            "c.mp4",
+            preset=preset,
+            availability=resolve_preset_availability(preset, degraded_none_probe(), fps=30),
+            chunk=chunk,
+            probe=probe,
+        ),
+    ):
+        with pytest.raises(CodedValueError):
+            bad_fn()

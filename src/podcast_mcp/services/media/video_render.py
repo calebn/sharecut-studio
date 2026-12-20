@@ -20,6 +20,10 @@ from podcast_mcp.engines.ffmpeg.video_args import (
     build_mux_master_args,
     ffmpeg_args_digest,
 )
+from podcast_mcp.engines.ffmpeg.video_composite_args import (
+    CompositeTileInput,
+    build_composite_chunk_render_args,
+)
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
@@ -341,19 +345,39 @@ class VideoRenderService:
                 hevc_legal_cleared=target.allow_hevc,
                 ffmpeg_bin=self._bin(),
             )
-            return _run_ffmpeg_to_dest(
-                self._runner,
-                lambda t: build_chunk_render_args(
+
+            def _build_args(dest_path: Path) -> tuple[str, ...]:
+                if sl.tiles:
+                    tile_inputs = tuple(
+                        CompositeTileInput(
+                            camera_id=t.camera_id,
+                            source_path=None if t.source_mode == "slate" else t.src_file,
+                            source_start_sec=t.source_start_sec,
+                            source_mode=t.source_mode,
+                            source_dims=t.source_dims,
+                        )
+                        for t in sl.tiles
+                    )
+                    return build_composite_chunk_render_args(
+                        tile_inputs,
+                        dest_path,
+                        preset=target.preset,
+                        availability=target.avail,
+                        chunk=sl.chunk,
+                        probe=target.probe,
+                        options=ro,
+                    )
+                return build_chunk_render_args(
                     sl.src_file,
-                    t,
+                    dest_path,
                     preset=target.preset,
                     availability=target.avail,
                     chunk=sl.chunk,
                     probe=target.probe,
                     options=ro,
-                ),
-                dest,
-            )
+                )
+
+            return _run_ffmpeg_to_dest(self._runner, _build_args, dest)
         finally:
             if ass_path is not None:
                 with contextlib.suppress(OSError):

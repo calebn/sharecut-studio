@@ -2539,3 +2539,384 @@ def test_real_ffmpeg_project_broll_and_still_overlays(tmp_path: Path) -> None:
         ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
     )
     assert mod_res.chunks_rendered == 1 and mod_res.cache_hits == 0
+
+
+def test_video_render_multicam_shot_also_split_grid_and_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
+    ws_dir = tmp_path / "ep_multicam_unit"
+    ws = _setup_video_ws(ws_dir, duration_sec=2.0)
+    cam_b_path = ws_dir / "raw" / "cam_b.mp4"
+    cam_c_path = ws_dir / "raw" / "cam_c.mp4"
+    cam_b_path.write_bytes(b"fake-cam-b")
+    cam_c_path.write_bytes(b"fake-cam-c")
+    ws.project.sources.extend(
+        [
+            SourceRecording(
+                id="src_cam_b",
+                label="Cam B",
+                path="raw/cam_b.mp4",
+                duration_sec=1.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=1.0
+                ),
+            ),
+            SourceRecording(
+                id="src_cam_c",
+                label="Cam C",
+                path="raw/cam_c.mp4",
+                duration_sec=2.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=2.0
+                ),
+            ),
+        ]
+    )
+    ws.project.timeline.cameras.extend(
+        [
+            Camera(
+                id="cam_b",
+                label="Cam B",
+                follows_track_id="t1",
+                media=[
+                    CameraMedia(
+                        id="mc_b",
+                        source_id="src_cam_b",
+                        sync=[
+                            CameraSync(
+                                id="sb",
+                                lead_source_id="audio_host",
+                                offset_sec=0.0,
+                                method="timecode",
+                                confidence=5.0,
+                                confirmed=True,
+                            )
+                        ],
+                    )
+                ],
+            ),
+            Camera(
+                id="cam_c",
+                label="Cam C",
+                follows_track_id="t1",
+                media=[
+                    CameraMedia(
+                        id="mc_c",
+                        source_id="src_cam_c",
+                        sync=[
+                            CameraSync(
+                                id="sc",
+                                lead_source_id="audio_host",
+                                offset_sec=0.0,
+                                method="timecode",
+                                confidence=5.0,
+                                confirmed=True,
+                            )
+                        ],
+                    )
+                ],
+            ),
+        ]
+    )
+    # Shot 1: [0, 1] single camera (also repeats cam_a -> deduped to 1-up!),
+    # Shot 2: [1, 2] 3-up with cam_b past EOF -> cam_b falls to slate while cam_a & cam_c play!
+    ws.project.timeline.program.shots = [
+        Shot(id="sh_s1", start=0.0, end=1.0, cam="cam_a", also=["cam_a"]),
+        Shot(id="sh_s2", start=1.0, end=2.0, cam="cam_a", also=["cam_b", "cam_c", "cam_b"]),
+    ]
+    save_project(ws.project, ws.path)
+
+    plan = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=_HW_PROBE)
+    sources = vsrc.resolve_camera_sources(ws, ws_dir)
+    slices = vsrc.resolve_chunk_shot_slices(
+        ws.project,
+        sources,
+        SessionTimeline(ws.project),
+        plan.chunks[0],
+        plan.render_plan.entries[0],
+    )
+    assert len(slices) == 2
+    assert slices[0].tiles == ()
+    assert [t.camera_id for t in slices[1].tiles] == ["cam_a", "cam_b", "cam_c"]
+    assert [t.source_mode for t in slices[1].tiles] == ["play", "slate", "play"]
+    assert sum(sl.chunk.frame_count for sl in slices) == 60
+
+    calls: list[list[str]] = []
+    res = svc.render_project_video(
+        ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg"
+    )
+    assert res.chunks_rendered == 1
+    assert (
+        "[comp2][tile3]overlay=x=480:y=540:shortest=0[comp3]"
+        in (calls[1][calls[1].index("-filter_complex") + 1])
+    )
+
+    # Social clip on portrait preset renders 2-up stacked layout cleanly
+    ws.project.timeline.program.shots[1].also = ["cam_c"]
+    save_project(ws.project, ws.path)
+    social_calls: list[list[str]] = []
+    svc.render_project_social_clip(
+        ws,
+        clip_id="multicam_vert",
+        start_sec=1.0,
+        end_sec=2.0,
+        options=svc.SocialClipRenderOptions(preset_id="social_vertical", burn_captions=False),
+        probe=_HW_PROBE,
+        runner=_fake_runner(social_calls),
+        ffmpeg_bin="ffmpeg",
+    )
+    assert (
+        "overlay=x=0:y=960:shortest=0[comp2]"
+        in (social_calls[0][social_calls[0].index("-filter_complex") + 1])
+    )
+
+    # Mid-shot co-camera EOF splits cleanly inside Shot.also, coalesces continuous tiles, and caps at 4 cameras
+    ws.project.sources[2] = SourceRecording(
+        id="src_cam_b",
+        label="Cam B",
+        path="raw/cam_b.mp4",
+        duration_sec=1.5,
+        video=VideoStreamInfo(
+            codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=1.5
+        ),
+    )
+    ws.project.timeline.program.shots = [
+        Shot(
+            id="sh_mid",
+            start=0.0,
+            end=2.0,
+            cam="cam_a",
+            also=["cam_b", "cam_c", "cam_b"],
+        )
+    ]
+    save_project(ws.project, ws.path)
+    mid_plan = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=_HW_PROBE)
+    mid_slices = vsrc.resolve_chunk_shot_slices(
+        ws.project,
+        sources,
+        SessionTimeline(ws.project),
+        mid_plan.chunks[0],
+        mid_plan.render_plan.entries[0],
+    )
+    assert len(mid_slices) == 2
+    assert len(mid_slices[0].tiles) == 3
+    assert [t.source_mode for t in mid_slices[0].tiles] == ["play", "play", "play"]
+    assert [t.source_mode for t in mid_slices[1].tiles] == ["play", "slate", "play"]
+
+    # Window splitting by Shot.also + cap at 4 unique cameras + coalescing continuity
+    ws.project.timeline.program.shots = [
+        Shot(id="sh_a", start=0.0, end=1.0, cam="cam_a", also=[]),
+        Shot(
+            id="sh_b",
+            start=1.0,
+            end=2.0,
+            cam="cam_a",
+            also=["cam_b", "cam_c", "cam_d", "cam_e"],
+        ),
+    ]
+    split_win = vsrc._split_windows_by_shot_also(ws.project, [("cam_a", None, 0.0, 2.0)])
+    assert split_win == [
+        (("cam_a",), None, 0.0, 1.0),
+        (("cam_a", "cam_b", "cam_c", "cam_d"), None, 1.0, 2.0),
+    ]
+    t_base = mid_slices[0].tiles
+    c_a = mid_slices[0].chunk
+    c_b = replace(
+        c_a,
+        index=1,
+        start_frame=c_a.end_frame,
+        end_frame=c_a.end_frame + 15,
+        frame_count=15,
+        start_sec=c_a.end_sec,
+        end_sec=c_a.end_sec + 0.5,
+        duration_sec=0.5,
+    )
+    cont_tiles = tuple(
+        replace(t, source_start_sec=(t.source_start_sec or 0.0) + c_a.duration_sec) for t in t_base
+    )
+    assert vsrc._slices_continuous(
+        replace(mid_slices[0], chunk=c_a), replace(mid_slices[0], chunk=c_b, tiles=cont_tiles)
+    )
+    assert not vsrc._slices_continuous(mid_slices[0], replace(mid_slices[0], tiles=()))
+    assert not vsrc._slices_continuous(mid_slices[0], mid_slices[1])
+    assert vsrc._tile_continuous(
+        replace(t_base[1], source_mode="slate", source_start_sec=None),
+        replace(t_base[1], source_mode="slate", source_start_sec=None),
+        0.5,
+    )
+    assert vsrc._tile_continuous(
+        replace(t_base[0], source_mode="hold", source_start_sec=0.4),
+        replace(t_base[0], source_mode="hold", source_start_sec=0.4),
+        0.5,
+    )
+
+
+def test_real_ffmpeg_2up_split_screen_shot_also(tmp_path: Path) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+
+    ws_dir = tmp_path / "ep_live_2up"
+    ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
+    cam_a = ws_dir / "raw" / "cam_a.mp4"
+    cam_b = ws_dir / "raw" / "cam_b.mp4"
+    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav.parent.mkdir(parents=True, exist_ok=True)
+    enc = live_probe.encoder or "libopenh264"
+
+    for out_p, color in ((cam_a, "red"), (cam_b, "blue")):
+        subprocess.run(
+            [
+                eng.ffmpeg,
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={color}:s=320x240:r=30:d=1.0",
+                "-c:v",
+                enc,
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "15",
+                str(out_p),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.1",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            str(master_wav),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    ws.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam A Red",
+        path="raw/cam_a.mp4",
+        duration_sec=1.0,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=1.0
+        ),
+    )
+    ws.project.sources.append(
+        SourceRecording(
+            id="src_cam_b",
+            label="Cam B Blue",
+            path="raw/cam_b.mp4",
+            duration_sec=1.0,
+            channels=2,
+            sample_rate=48_000,
+            video=VideoStreamInfo(
+                codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=1.0
+            ),
+        )
+    )
+    ws.project.timeline.cameras.append(
+        Camera(
+            id="cam_b",
+            label="Cam B",
+            follows_track_id="t1",
+            media=[
+                CameraMedia(
+                    id="live_mc_b",
+                    source_id="src_cam_b",
+                    sync=[
+                        CameraSync(
+                            id="live_sb",
+                            lead_source_id="audio_host",
+                            offset_sec=0.0,
+                            method="timecode",
+                            confidence=5.0,
+                            confirmed=True,
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+    ws.project.timeline.program.shots = [
+        Shot(id="sh_live_2up", start=0.0, end=1.0, cam="cam_a", also=["cam_b"])
+    ]
+    save_project(ws.project, ws.path)
+
+    res = svc.render_project_video(
+        ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
+    )
+    out_mp4 = ws_dir / res.output_relpath
+    info = json.loads(
+        subprocess.check_output(
+            [
+                eng.ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,width,height,nb_frames:format=duration",
+                "-of",
+                "json",
+                str(out_mp4),
+            ],
+            text=True,
+            timeout=30,
+        )
+    )
+    assert {st["codec_type"] for st in info["streams"]} == {"video", "audio"}
+    v_stream = next(st for st in info["streams"] if st["codec_type"] == "video")
+    assert (v_stream["width"], v_stream["height"], int(v_stream["nb_frames"])) == (1920, 1080, 30)
+    assert 0.9 <= float(info["format"]["duration"]) <= 1.2
+
+    raw_rgb = subprocess.check_output(
+        [
+            eng.ffmpeg,
+            "-v",
+            "error",
+            "-ss",
+            "0.5",
+            "-i",
+            str(out_mp4),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ],
+        stderr=subprocess.DEVNULL,
+        timeout=30,
+    )
+    left_idx = (540 * 1920 + 480) * 3
+    right_idx = (540 * 1920 + 1440) * 3
+    rl, gl, bl = raw_rgb[left_idx : left_idx + 3]
+    rr, gr, br = raw_rgb[right_idx : right_idx + 3]
+    assert rl > 200 and gl < 30 and bl < 30
+    assert br > 200 and rr < 30 and gr < 30
+
+    # Removing Shot.also invalidates chunk cache cleanly and switches back to full-frame red
+    ws.project.timeline.program.shots[0].also = []
+    save_project(ws.project, ws.path)
+    single_res = svc.render_project_video(
+        ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
+    )
+    assert single_res.chunks_rendered == 1 and single_res.cache_hits == 0
