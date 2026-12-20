@@ -71,10 +71,10 @@ function actionForReframeButton(
 function buttonDisabledReason(
   btn: CompactReframeButton,
   busy: boolean,
-  hasActiveCamera: boolean,
+  hasSyncedCamera: boolean,
 ): string | undefined {
   if (busy) return BUSY_REASON;
-  if (!hasActiveCamera) return "Select a camera first.";
+  if (!hasSyncedCamera) return "Wait for camera sync to finish.";
   if (btn.disabled) return "Already at framing limit.";
   return undefined;
 }
@@ -87,6 +87,9 @@ export function PhoneVideoControlsView({
   const activeCameraLabel = model.activeCamera
     ? model.activeCamera.label.trim() || model.activeCamera.camera_id
     : "None";
+  const hasSyncedActiveCamera =
+    model.activeCamera !== null &&
+    model.activeCamera.media.some((media) => media.synced);
 
   return (
     <section
@@ -200,7 +203,7 @@ export function PhoneVideoControlsView({
             const disabledReason = buttonDisabledReason(
               btn,
               model.busy,
-              model.activeCameraId !== null,
+              hasSyncedActiveCamera,
             );
             const isToggle = btn.kind === "aspect" || btn.kind === "auto_frame";
             return isToggle ? (
