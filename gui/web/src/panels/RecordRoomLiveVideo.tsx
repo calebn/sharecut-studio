@@ -35,14 +35,14 @@ export function RecordRoomLiveVideo({
   online = true,
   viewerWidth = "desktop",
   people,
-  headingLevel = 3,
+  headingLevel = 2,
   videoEnabled,
   bootstrapCapabilities,
   bootstrapVideoEnabled,
 }: RecordRoomLiveVideoProps) {
   const modelsVideo = useModels().video;
   const effectiveVideoEnabled =
-    videoEnabled ?? (modelsVideo || bootstrapVideoEnabled === true);
+    videoEnabled ?? bootstrapVideoEnabled ?? modelsVideo;
   const roomCapabilityVideo = roomHasVideoCapability(
     bootstrapCapabilities ?? snapshot?.capabilities,
     snapshot?.video_enabled,

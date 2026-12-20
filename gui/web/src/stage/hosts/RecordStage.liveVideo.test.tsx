@@ -114,6 +114,7 @@ function Harness({ video }: { readonly video: boolean }) {
   return (
     <ModelsContext.Provider value={models(video)}>
       <HostRoomProvider value={room}>
+        <h1 className="sr-only">Episode</h1>
         <main>
           <FrameAlerts>
             <RecordStage />
@@ -142,11 +143,13 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     useRecordHostStore.setState({ snapshot: null });
     window.localStorage.clear();
   });
 
-  it("renders zero live video UI when PODCAST_VIDEO or room video capability is off", async () => {
+  it("renders zero live video UI and zero video storage reads when PODCAST_VIDEO or room video capability is off", async () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem");
     useRecordHostStore.getState().setSnapshot(
       recordSnapshot({
         session_id: "host-room-1",
@@ -167,16 +170,21 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
       }),
     );
 
-    const { rerender } = render(<Harness video={false} />);
+    const { unmount } = render(<Harness video={false} />);
     await screen.findByText("Ava");
     expect(
       screen.queryByRole("region", { name: "Live room video" }),
     ).toBeNull();
-    expect(window.localStorage.length).toBe(0);
+    expect(
+      getItemSpy.mock.calls.filter(([k]) =>
+        String(k).startsWith("sharecut:record-live-video-mode:"),
+      ),
+    ).toEqual([]);
+    unmount();
 
-    useRecordHostStore.getState().setSnapshot(
-      recordSnapshot({
-        session_id: "host-room-1",
+    useRecordHostStore.setState({
+      snapshot: recordSnapshot({
+        session_id: "host-room-1b",
         state: "recording",
         capabilities: ["join", "monitor", "comment"],
         participants: [
@@ -192,12 +200,17 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
           }),
         ],
       }),
-    );
-    rerender(<Harness video={true} />);
+    });
+    render(<Harness video={true} />);
+    await screen.findByText("Ava");
     expect(
       screen.queryByRole("region", { name: "Live room video" }),
     ).toBeNull();
-    expect(window.localStorage.length).toBe(0);
+    expect(
+      getItemSpy.mock.calls.filter(([k]) =>
+        String(k).startsWith("sharecut:record-live-video-mode:"),
+      ),
+    ).toEqual([]);
   });
 
   it("mounts RecordLiveVideoPanel for host room with PODCAST_VIDEO + video capability and passes axe", async () => {

@@ -126,7 +126,10 @@ class LiveVideoSocket {
   close() {}
 }
 
-function stubRoom(bootstrap: Record<string, unknown>) {
+function stubRoom(
+  bootstrap: Record<string, unknown>,
+  snapshotOverride: Record<string, unknown> = BASE_SNAPSHOT,
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -145,6 +148,32 @@ function stubRoom(bootstrap: Record<string, unknown>) {
   const ctor = Object.assign(
     vi.fn(function () {
       const ws = new LiveVideoSocket();
+      const origSend = ws.send.bind(ws);
+      ws.send = (data: string) => {
+        const msg = JSON.parse(data) as { command_type?: string };
+        if (msg.command_type !== "Join") return;
+        if (snapshotOverride === BASE_SNAPSHOT) {
+          origSend(data);
+          return;
+        }
+        queueMicrotask(() => {
+          ws.onmessage?.({
+            data: JSON.stringify({
+              plane: "record",
+              type: "Echo",
+              participant_id: "p_g",
+              lease: "lease-1",
+            }),
+          });
+          ws.onmessage?.({
+            data: JSON.stringify({
+              plane: "record",
+              type: "Snapshot",
+              snapshot: snapshotOverride,
+            }),
+          });
+        });
+      };
       queueMicrotask(() => ws.onopen?.());
       return ws;
     }),
@@ -160,12 +189,20 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     window.localStorage.clear();
   });
 
-  it("renders zero live video UI when room capability or PODCAST_VIDEO is off", async () => {
-    stubRoom(BASE_BOOTSTRAP);
+  it("renders zero live video UI and performs zero video storage reads when capability or PODCAST_VIDEO is off", async () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem");
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+
+    // Even if snapshot carries video_enabled: true, missing "video" in bootstrap.capabilities blocks video.
+    stubRoom(
+      { ...BASE_BOOTSTRAP, video_enabled: true },
+      { ...BASE_SNAPSHOT, video_enabled: true },
+    );
     const { unmount } = render(
       <GuestRoomApp token="guest-tok-cap-off" videoEnabled={true} />,
     );
@@ -174,8 +211,13 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
       screen.queryByRole("region", { name: "Live room video" }),
     ).toBeNull();
     expect(
-      Object.keys(window.localStorage).filter((k) =>
-        k.startsWith("sharecut:record-live-video-mode:"),
+      getItemSpy.mock.calls.filter(([k]) =>
+        String(k).startsWith("sharecut:record-live-video-mode:"),
+      ),
+    ).toEqual([]);
+    expect(
+      setItemSpy.mock.calls.filter(([k]) =>
+        String(k).startsWith("sharecut:record-live-video-mode:"),
       ),
     ).toEqual([]);
     unmount();
@@ -185,14 +227,14 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
       capabilities: ["join", "monitor", "comment", "video"],
       video_enabled: false,
     });
-    render(<GuestRoomApp token="guest-tok-flag-off" videoEnabled={false} />);
+    render(<GuestRoomApp token="guest-tok-flag-off" />);
     await screen.findByText("Shot of Truth");
     expect(
       screen.queryByRole("region", { name: "Live room video" }),
     ).toBeNull();
     expect(
-      Object.keys(window.localStorage).filter((k) =>
-        k.startsWith("sharecut:record-live-video-mode:"),
+      getItemSpy.mock.calls.filter(([k]) =>
+        String(k).startsWith("sharecut:record-live-video-mode:"),
       ),
     ).toEqual([]);
   });
