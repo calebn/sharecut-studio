@@ -4,10 +4,9 @@ import {
   type VideoWorkspaceModel,
   type VideoWorkspaceTabId,
 } from "../hooks/useVideoWorkspace";
-import { useModels } from "../models";
-import { useDaw } from "../state/useDaw";
 import { Button } from "../ui";
 import { Tab, TabList } from "../ui/Tabs";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoExportPanel } from "./VideoExportPanel";
 import { VideoIngestPanel } from "./VideoIngestPanel";
 import { VideoMonitor } from "./VideoMonitor";
@@ -138,22 +137,11 @@ export function VideoWorkspacePanel({
   initialTab,
   renderPanel,
 }: VideoWorkspacePanelProps) {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const hasProject = useDaw((s) => s.project !== null);
-  const projectPath = useDaw((s) => s.projectPath);
-  const cleanPath = projectPath.trim();
-  const hostActive =
-    video &&
-    guestMode === null &&
-    hasProject &&
-    cleanPath !== "" &&
-    !cleanPath.startsWith("share:") &&
-    !cleanPath.startsWith("record:");
+  const hostPath = useHostVideoProjectPath();
 
-  return hostActive ? (
+  return hostPath !== null ? (
     <VideoWorkspacePanelHost
-      projectPath={cleanPath}
+      projectPath={hostPath}
       initialTab={initialTab}
       renderPanel={renderPanel}
     />

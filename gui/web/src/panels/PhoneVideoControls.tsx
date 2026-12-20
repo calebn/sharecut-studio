@@ -3,8 +3,6 @@ import {
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
 } from "../hooks/usePhoneVideoControls";
-import { useModels } from "../models";
-import { useDaw } from "../state/useDaw";
 import {
   Button,
   InlineError,
@@ -23,6 +21,7 @@ import type {
   CompactReframeButton,
   PanDirection,
 } from "../video/phoneEditControls";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Phone video controls";
 
@@ -293,21 +292,10 @@ export function PhoneVideoControls({
 }: {
   readonly emptyFallback?: ReactNode;
 } = {}) {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const hasProject = useDaw((s) => s.project !== null);
-  const projectPath = useDaw((s) => s.projectPath);
-  const cleanPath = projectPath.trim();
-  const hostActive =
-    video &&
-    guestMode === null &&
-    hasProject &&
-    cleanPath !== "" &&
-    !cleanPath.startsWith("share:") &&
-    !cleanPath.startsWith("record:");
-  return hostActive ? (
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
     <PhoneVideoControlsHost
-      projectPath={cleanPath}
+      projectPath={hostPath}
       emptyFallback={emptyFallback}
     />
   ) : null;

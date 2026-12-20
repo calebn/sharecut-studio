@@ -1,10 +1,9 @@
 import { useRef, useState } from "react";
 import { useViewportClass } from "../hooks/useViewportClass";
-import { useModels } from "../models";
-import { useDaw } from "../state/useDaw";
 import { Sheet } from "../system/Sheet";
 import { Button, SegmentedControl, ToggleButton } from "../ui";
 import { PhoneVideoControls } from "./PhoneVideoControls";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoWorkspacePanel } from "./VideoWorkspacePanel";
 
 const VIDEO_STUDIO_LABEL = "Video studio";
@@ -65,9 +64,9 @@ function VideoStudioHostContent() {
                 <PhoneVideoControls
                   emptyFallback={
                     <div className="video-workspace-empty">
-                      <h4 className="video-workspace-empty-title">
+                      <h3 className="video-workspace-empty-title">
                         No video cameras yet
-                      </h4>
+                      </h3>
                       <p className="video-workspace-empty-copy">
                         Open Workspace to add or link a camera.
                       </p>
@@ -98,18 +97,6 @@ function VideoStudioHostContent() {
  * disabled, for guests, on Home, or when no host episode is open.
  */
 export function VideoStudioHost() {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const hasProject = useDaw((s) => s.project !== null);
-  const projectPath = useDaw((s) => s.projectPath);
-  const cleanPath = projectPath.trim();
-  const hostActive =
-    video &&
-    guestMode === null &&
-    hasProject &&
-    cleanPath !== "" &&
-    !cleanPath.startsWith("share:") &&
-    !cleanPath.startsWith("record:");
-
-  return hostActive ? <VideoStudioHostContent /> : null;
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? <VideoStudioHostContent /> : null;
 }

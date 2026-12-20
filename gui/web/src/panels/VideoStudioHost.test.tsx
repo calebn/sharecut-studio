@@ -169,6 +169,7 @@ describe("VideoStudioHost", () => {
       await waitFor(() => {
         expect(screen.getByText("No video cameras yet")).toBeInTheDocument();
       });
+      await expectNoA11yViolations(document.body);
 
       await userEvent.click(
         screen.getByRole("button", { name: "Open Workspace" }),
