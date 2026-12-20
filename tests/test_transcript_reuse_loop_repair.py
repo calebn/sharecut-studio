@@ -177,6 +177,55 @@ def test_a_deliberate_word_inside_a_loop_leaves_an_unflagged_transcript_alone(
     assert "looped" not in summary
 
 
+def test_an_older_files_unknown_word_outside_the_loop_does_not_stop_the_repair(
+    minimal_project, sample_wav, tmp_workspace
+):
+    words = _words()
+    words[5].text_source = "unknown"
+    proj = _project(minimal_project, sample_wav, tmp_workspace, words)
+    summary, loops = _run(proj)
+    assert len(proj.transcripts[0].words) == CLEAN
+    assert len(loops) == 1
+    assert loops[0]["dropped"] == LOOPED
+    assert "looped" in summary
+    assert proj.transcripts[0].words[5].text_source == "unknown"
+
+
+@pytest.mark.parametrize("source", ["person", "agent"])
+def test_a_person_or_agent_word_outside_the_loop_still_leaves_the_transcript_alone(
+    minimal_project, sample_wav, tmp_workspace, caplog, source
+):
+    words = _words()
+    words[5].text_source = source
+    proj = _project(minimal_project, sample_wav, tmp_workspace, words)
+    with caplog.at_level(logging.WARNING):
+        summary, loops = _run(proj)
+    assert len(proj.transcripts[0].words) == CLEAN + LOOPED
+    assert loops == []
+    assert "looped" not in summary
+    assert sum("kept a loop in" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_a_2_24_file_with_one_full_confidence_word_still_loses_its_stored_loop(
+    minimal_project, sample_wav, tmp_workspace
+):
+    words = _words()
+    words[5].confidence = 1.0
+    _project(minimal_project, sample_wav, tmp_workspace, words)
+    path = minimal_project
+    document = json.loads(path.read_text("utf-8"))
+    document["version"] = "2.24"
+    for transcript in document["transcripts"]["per_track"]:
+        for word in transcript["words"]:
+            word.pop("text_source", None)
+    path.write_text(json.dumps(document), encoding="utf-8")
+    proj = load_project(minimal_project)
+    assert proj.transcripts[0].words[5].text_source == "unknown"
+    _, loops = _run(proj)
+    assert len(proj.transcripts[0].words) == CLEAN
+    assert loops[0]["dropped"] == LOOPED
+
+
 def test_a_clean_transcript_is_a_no_op(minimal_project, sample_wav, tmp_workspace):
     proj = _project(minimal_project, sample_wav, tmp_workspace, _clean_words())
     revision = words_revision()
