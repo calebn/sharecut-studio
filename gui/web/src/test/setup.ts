@@ -9,6 +9,7 @@ import { resetHostReach } from "../state/hostReach";
 import { resetLiveApprovalSync } from "../state/liveApprovalSync";
 import { resetLiveReviewSync } from "../state/liveReviewSync";
 import { resetPublishKeyForTests } from "../state/publishKey";
+import { resetReviewPictureSync } from "../state/reviewPictureSync";
 import { resetFeedbackRepeatForTests } from "../state/uiSlice";
 import { resetBarFocusCarryForTests } from "../system/useBarFocusRescue";
 import { resetWaveformQualityTierForTests } from "../waveform/qualityTier";
@@ -71,6 +72,7 @@ afterEach(() => {
   resetHostReach();
   resetLiveApprovalSync();
   resetLiveReviewSync();
+  resetReviewPictureSync();
   resetLoadingClockForTests();
   resetQuestions();
   resetFeedbackRepeatForTests();

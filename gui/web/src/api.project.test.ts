@@ -8,6 +8,7 @@ import {
   revealProject,
   reviewVersionAtBootstrap,
 } from "./api";
+import { readGuestReviewPictureSeed } from "./state/reviewPictureSync";
 
 describe("project API facade", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -197,6 +198,64 @@ describe("project API facade", () => {
     const controller = new AbortController();
     await loadReviewBootstrap("tok", controller.signal);
     expect(fetchSpy.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+  });
+
+  it("seeds and clears reviewPictureSync from review bootstrap and version status refreshes", async () => {
+    const pic = {
+      enabled: true,
+      deliver_listen: false,
+      cameraId: "cam-a",
+      manifest: {
+        manifestVersion: "mv-boot",
+        entries: [
+          {
+            tier: "proxy_360p",
+            uri: "/api/review/tok-pic/picture/fp1/proxies/360p/seg_00000.mp4",
+            segmentIndex: 0,
+            segmentHash: "h0",
+            bytes: 120_000,
+            startSec: 0,
+            endSec: 10,
+          },
+        ],
+      },
+    };
+    let nextBody: Record<string, unknown> = {
+      capabilities: ["view"],
+      meta: {},
+      video_enabled: true,
+      review_version: { id: "v1", label: "Cut 1" },
+      review_picture: pic,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () => new Response(JSON.stringify(nextBody), { status: 200 }),
+      ),
+    );
+
+    await loadReviewBootstrap("tok-pic");
+    expect(readGuestReviewPictureSeed("share:tok-pic")).toEqual(pic);
+    expect(readGuestReviewPictureSeed("share:tok-other")).toBeNull();
+
+    // Missing review_picture in a version-status response preserves existing seed;
+    // explicit null clears it.
+    nextBody = {
+      capabilities: ["view"],
+      meta: {},
+      review_version: { id: "v1", label: "Cut 1" },
+    };
+    await loadReviewVersionStatus("tok-pic");
+    expect(readGuestReviewPictureSeed("share:tok-pic")).toEqual(pic);
+
+    nextBody = {
+      capabilities: ["view"],
+      meta: {},
+      review_version: { id: "v1", label: "Cut 1" },
+      review_picture: null,
+    };
+    await loadReviewBootstrap("tok-pic");
+    expect(readGuestReviewPictureSeed("share:tok-pic")).toBeNull();
   });
 
   it("routes a share project through the guest endpoint", async () => {
