@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -220,9 +220,11 @@ describe("GuestDeliver Editor layout and files", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.queryByText("Next")).toBeNull();
-    expect(useDawStore.getState().guestExportGate).toEqual({
-      canStart: false,
-      reason: "The host has not turned on exports from share links.",
+    await waitFor(() => {
+      expect(useDawStore.getState().guestExportGate).toEqual({
+        canStart: false,
+        reason: "The host has not turned on exports from share links.",
+      });
     });
   });
 
@@ -421,14 +423,20 @@ describe("GuestDeliver export", () => {
     });
     expect(listed.start).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
-    expect(useDawStore.getState().chrome.exportRequested).toBe(false);
-    expect(useDawStore.getState().guestExportGate).toEqual({
-      canStart: false,
-      reason: "The host has not turned on exports from share links.",
+    await waitFor(() => {
+      expect(useDawStore.getState().chrome.exportRequested).toBe(false);
+    });
+    await waitFor(() => {
+      expect(useDawStore.getState().guestExportGate).toEqual({
+        canStart: false,
+        reason: "The host has not turned on exports from share links.",
+      });
     });
 
     view.unmount();
-    expect(useDawStore.getState().guestExportGate).toBeNull();
+    await waitFor(() => {
+      expect(useDawStore.getState().guestExportGate).toBeNull();
+    });
   });
 
   it("uses Then: when guestRender is false and calls setDeliverSkip when Editor skips empty Chapters", async () => {
