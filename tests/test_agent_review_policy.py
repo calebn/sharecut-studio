@@ -837,3 +837,31 @@ def test_an_agent_may_undo_a_host_approved_replay_of_its_own_held_command(
     assert load_project(svc.ws.path).clips[0].gain_db == -4.0
     assert _undo(svc) == "ran"
     assert load_project(svc.ws.path).clips[0].gain_db == 0.0
+
+
+@pytest.mark.parametrize("review", ["required", "off"])
+def test_the_own_only_rows_hold_a_foreign_target_at_required_and_refuse_it_at_off(
+    cell: Callable[[AgentReview], DocumentSyncService], review: AgentReview
+) -> None:
+    svc = cell(review)
+    theirs = _host_applied_cut(svc)
+    host(svc, "SaveSnapshot", name="theirs")
+    snapshot = _snapshot_id(svc, "theirs")
+    log = [r.id for r in svc.ws.project.editorial.edit_log]
+    attempts = {
+        "RestoreAppliedEdit": {"ids": [theirs]},
+        "RenameSnapshot": {"snapshot_id": snapshot, "name": "taken"},
+        "DeleteSnapshot": {"snapshot_id": snapshot},
+    }
+    for command_type, override in attempts.items():
+        before = len(held_items(svc))
+        outcome = _agent(svc, command_type, **override)
+        if review == "off":
+            assert outcome == "refused:actor_not_permitted", command_type
+            assert len(held_items(svc)) == before
+        else:
+            assert outcome == "ran", command_type
+            assert len(held_items(svc)) == before + 1
+    after = load_project(svc.ws.path)
+    assert [r.id for r in after.editorial.edit_log] == log
+    assert _snapshot_id(svc, "theirs") == snapshot

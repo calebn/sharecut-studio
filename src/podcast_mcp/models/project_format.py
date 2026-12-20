@@ -12,6 +12,7 @@ from typing import IO, TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, SerializerFunctionWrapHandler, TypeAdapter
 
 from podcast_mcp.models.inline_json import dump_indented, timeline_video_fields
+from podcast_mcp.models.omitted_fields import omit_unset
 from podcast_mcp.models.project_steps import agent_suggestions_to_agent_reason
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.atomic_file import atomic_write
@@ -478,15 +479,7 @@ def serialize_edit_triage(
     record: EditDecision | AppliedEditRecord, handler: SerializerFunctionWrapHandler
 ) -> dict[str, Any]:
     data: dict[str, Any] = handler(record)
-    for name in [
-        "triage_rationale",
-        "triage_source",
-        "command_proposal",
-        "queued_under",
-        "applied_by",
-    ]:
-        if getattr(record, name, False) is None:
-            data.pop(name, None)
+    omit_unset(record, data)
     return data
 
 
