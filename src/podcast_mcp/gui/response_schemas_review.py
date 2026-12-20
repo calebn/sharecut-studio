@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler, RootModel, model_serializer
 from pydantic.json_schema import JsonSchemaValue
-from pydantic_core import CoreSchema
+
+if TYPE_CHECKING:
+    from pydantic_core import CoreSchema
 
 from podcast_mcp.gui.response_schemas import (
     BoundaryContext,
@@ -122,7 +124,7 @@ class _DropNoneReviewModel(BaseModel):
     ) -> JsonSchemaValue:
         _ = cls
         stripped = {k: v for k, v in core_schema.items() if k != "serialization"}
-        return super().__get_pydantic_json_schema__(cast(CoreSchema, stripped), handler)
+        return super().__get_pydantic_json_schema__(cast("CoreSchema", stripped), handler)
 
 
 class GuestReviewPictureManifestEntryResponse(_DropNoneReviewModel):
