@@ -13,6 +13,7 @@ import { VideoMonitor } from "./VideoMonitor";
 import { VideoMultipartPanel } from "./VideoMultipartPanel";
 import { VideoNativeCapturePanel } from "./VideoNativeCapturePanel";
 import { VideoOverlaysPanel } from "./VideoOverlaysPanel";
+import { VideoProgramPanel } from "./VideoProgramPanel";
 import { VideoReframePanel } from "./VideoReframePanel";
 import { VideoSegmentLandingPanel } from "./VideoSegmentLandingPanel";
 
@@ -50,6 +51,8 @@ function renderDefaultPanel(
       );
     case "cameras":
       return <VideoIngestPanel />;
+    case "program":
+      return <VideoProgramPanel />;
     case "reframe":
       return <VideoReframePanel />;
     case "overlays":

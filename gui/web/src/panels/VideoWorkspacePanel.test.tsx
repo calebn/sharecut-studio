@@ -147,6 +147,12 @@ describe("VideoWorkspacePanel", () => {
       screen.getByRole("tabpanel", { name: "Reframe" }),
     ).toBeInTheDocument();
 
+    await userEvent.click(screen.getByRole("tab", { name: "Program" }));
+    expect(screen.getByTestId("panel-program")).toBeInTheDocument();
+    expect(
+      screen.getByRole("tabpanel", { name: "Program" }),
+    ).toBeInTheDocument();
+
     await expectNoA11yViolations(container);
   });
 

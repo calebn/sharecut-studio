@@ -179,6 +179,8 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "stages/edit/FixTextField.tsx",
   // The Find bar: Enter and Down step to the next hit, Shift+Enter and Up to the previous one, Mod+Shift+Enter cuts them all, and Escape closes the bar from any control in it.
   "stages/edit/FindBar.tsx",
+  // Digit 1-9, Alt+1-9, W, G, and Escape inside focused Program director drive local live-switching/pin transitions via resolveProgramSwitchKey without grabbing global window keydown.
+  "panels/VideoProgramPanel.tsx",
   "commands/governance.test.ts",
 ]);
 
