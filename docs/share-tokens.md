@@ -1223,7 +1223,7 @@ submitted payload as an audit record and never reads `by` or `author` from it as
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
-`join_label_tool`, `storage_set_mode_tool` with `apply=true` (a dry run stays open) and the
+`join_label_tool`, `storage_set_mode_tool` and `storage_release_tool` with `apply=true` (a dry run stays open) and the
 `channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an agent call is
 refused. That refused list (including show creation) covers MCP tools only until PR 10: the CLI
 writers that take `PODCAST_ACTOR=agent` (`podcast feed set show NewShow`,
@@ -1264,9 +1264,10 @@ room and storage sync: `pipeline_run`, `render_final`, `render_preview`, `export
 `record_guests_see_notes_tool`, `record_target_tool`, `record_marker_tool`,
 `record_land_tool`, `record_discard_take_tool`, `record_assign_track_tool`,
 `storage_sync_tool` and `storage_restore_tool`. `storage_sync_tool` is an outward upload of
-the audio originals that writes only its ledger under `artifacts/`, and `storage_restore_tool`
-puts back originals this computer lacks without touching the project file, so both are jobs
-and not document edits.
+the audio originals that writes its ledger under `artifacts/` (and, to re-adopt a freed original,
+the project's `storage.remote` record), and `storage_restore_tool` puts back originals this
+computer lacks and clears `released` on the record of a freed one, so both are jobs and not
+document edits. The record is a fact about the bucket, not an edit, and neither tool deletes a file.
 The CLI acts as the host person unless `PODCAST_ACTOR` is set (PR 10). A named
 agent slug is asserted by the client, so one agent can withdraw another
 agent's pending items and never a host's or a guest's; this is accepted.

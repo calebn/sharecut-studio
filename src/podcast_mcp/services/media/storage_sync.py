@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import mimetypes
+import os
 import re
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
@@ -24,10 +25,13 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ObjectStoreConfig
 from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
+from podcast_mcp.models.episode import SourceRecording
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
+from podcast_mcp.models.video import RemoteCopy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_modes import status_of
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_record import record_release, released_paths
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
@@ -43,7 +47,7 @@ SHA256_METADATA = "sha256"
 _HASH_CHUNK = 1024 * 1024
 _SAFE_SUFFIX = re.compile(r"\.[a-z0-9]{1,8}")
 
-SyncAction = Literal["uploaded", "already_stored", "verified", "failed", "pending"]
+SyncAction = Literal["uploaded", "already_stored", "verified", "failed", "pending", "missing_local"]
 
 
 class SyncState(StrEnum):
@@ -92,6 +96,7 @@ class SyncResultWire(TypedDict):
     verified: int
     failed: int
     pending: int
+    missing_local: int
     skipped_video: list[str]
     warnings: list[str]
     items: list[SyncItem]
@@ -150,6 +155,7 @@ class SyncResult:
             "verified": self._count("verified"),
             "failed": self._count("failed"),
             "pending": self._count("pending"),
+            "missing_local": self._count("missing_local"),
             "skipped_video": list(self.skipped_video),
             "warnings": list(self.warnings),
             "items": list(self.items),
@@ -280,6 +286,68 @@ def _matches(head: ObjectHead, size: int | None, sha256: str | None) -> bool:
     return sha256 is not None and head.size == size and head.metadata.get(SHA256_METADATA) == sha256
 
 
+def adopt_missing_copies(
+    project_path: str,
+    project: EpisodeProject,
+    profile: str,
+    entries: Mapping[str, LedgerEntry],
+    client: Callable[[], SyncStore],
+    profiles: ByoProfileStore,
+) -> set[str]:
+    """Record the bucket copy of each absent original the ledger holds ``stored`` but the project does not.
+
+    Undo to a snapshot taken before the sources existed, then redo, brings a source back with no
+    ``storage.remote``. A fresh HEAD must show the ledger's size and sha256 before the copy is
+    recorded (released, as it is not on this computer); any doubt leaves the project as it is.
+    """
+    by_path: dict[str, list[SourceRecording]] = {}
+    for source in project.sources:
+        by_path.setdefault(source.path, []).append(source)
+    ws: ProjectWorkspace | None = None
+    adopted: set[str] = set()
+    for path, sources in by_path.items():
+        entry = entries.get(path)
+        if (
+            entry is None
+            or entry.state is not SyncState.STORED
+            or entry.profile != profile
+            or entry.key is None
+            or entry.sha256 is None
+            or entry.size_bytes is None
+            or any(s.video is not None for s in sources)
+            or any(
+                s.storage is not None and (s.storage.remote or s.storage.mode == "reference")
+                for s in sources
+            )
+        ):
+            continue
+        try:
+            local = resolve_under_workspace(project, path)
+        except ValueError:
+            continue
+        if os.path.lexists(local):
+            continue
+        try:
+            head = client().head_object(entry.key)
+            if head is None or not _matches(head, entry.size_bytes, entry.sha256):
+                continue
+            ws = ws or ProjectWorkspace.open(project_path, adopt=True)
+            copy = RemoteCopy(
+                profile=profile,
+                key=entry.key,
+                sha256=entry.sha256,
+                size_bytes=entry.size_bytes,
+                verified_at=now_iso(),
+                released=True,
+            )
+            record_release(ws, path, copy, profiles)
+        except Exception as exc:
+            log.warning("storage could not re-adopt a freed original: %s", type(exc).__name__)
+            continue
+        adopted.add(path)
+    return adopted
+
+
 class _Run:
     def __init__(
         self,
@@ -341,6 +409,11 @@ class _Run:
         try:
             before = file_stamp(original.abs_path).content
             sha256, size = sha256_of(original.abs_path)
+        except FileNotFoundError:
+            stored = self.entries.get(original.path)
+            if stored is not None and stored.state is SyncState.STORED:
+                return self._item(stored, "missing_local")
+            return self.fail(base, "storage_sync_source_missing")
         except OSError:
             return self.fail(base, "storage_sync_source_missing")
         key = remote_key(self.project, sha256, original.path)
@@ -413,7 +486,8 @@ def sync_project(
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
     bucket that this computer can use. ``verify_only`` re-checks files already stored and uploads
-    nothing. A failed file is recorded and the rest continue; run it again to retry.
+    nothing, and so does a freed original (``release-local``) that is not on this computer. A
+    failed file is recorded and the rest continue; run it again to retry.
     """
     store = profiles or ByoProfileStore()
     project = ProjectWorkspace.open(project_path, adopt=False).project
@@ -421,8 +495,16 @@ def sync_project(
     originals, skipped_video = local_originals(project)
     client = (client_factory or ObjectStoreClient)(config)
     run = _Run(project, name, client, progress)
+    freed = released_paths(project)
+    if not verify_only:
+        freed |= adopt_missing_copies(
+            project_path, project, name, run.entries, lambda: client, store
+        )
     for original in originals:
-        (run.verify if verify_only else run.sync)(original)
+        gone = original.path in freed and (
+            original.abs_path is None or not original.abs_path.exists()
+        )
+        (run.verify if verify_only or gone else run.sync)(original)
     return SyncResult(name, verify_only, run.items, skipped_video, run.warnings)
 
 
@@ -437,6 +519,7 @@ __all__ = [
     "SyncResultWire",
     "SyncState",
     "SyncStore",
+    "adopt_missing_copies",
     "byo_target",
     "ledger_path",
     "local_originals",

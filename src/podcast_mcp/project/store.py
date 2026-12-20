@@ -302,8 +302,21 @@ def _normalize_track_dict(track: Any) -> Any:
     return normalized
 
 
+_BUCKET_ONLY_STORAGE_KEYS = frozenset({"mode", "sha256", "size_bytes"})
+
+
+def _without_remote_copy(source: Any) -> Any:
+    storage = source.get("storage") if isinstance(source, dict) else None
+    if not isinstance(storage, dict) or storage.get("remote") is None:
+        return source
+    kept = {k: v for k, v in storage.items() if k != "remote" and v is not None}
+    if kept.get("mode") == "copy" and kept.keys() <= _BUCKET_ONLY_STORAGE_KEYS:
+        return {k: v for k, v in source.items() if k != "storage"}
+    return {**source, "storage": kept}
+
+
 def _normalize_snapshot_dict(raw: dict[str, Any]) -> dict[str, Any]:
-    """Strip non-undoable fields (pipeline step, review versions, local proxy cache) without mutating ``raw``."""
+    """Strip non-undoable fields (pipeline step, review versions, local proxy cache, bucket copies) without mutating ``raw``."""
     state = dict(raw)
     state.pop("render_last_completed_step", None)
     review = state.get("review")
@@ -311,6 +324,9 @@ def _normalize_snapshot_dict(raw: dict[str, Any]) -> dict[str, Any]:
         state["review"] = {
             k: v for k, v in review.items() if k not in ("versions", "active_version_id")
         }
+    sources = state.get("sources")
+    if isinstance(sources, list):
+        state["sources"] = [_without_remote_copy(source) for source in sources]
     timeline = state.get("timeline")
     if isinstance(timeline, dict) and isinstance(timeline.get("tracks"), list):
         state["timeline"] = {

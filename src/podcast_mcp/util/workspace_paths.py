@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import EpisodeProject, SourceRecording
 from podcast_mcp.util.batch_scope import scoped
+from podcast_mcp.util.coded_error import CodedFileNotFoundError
 
 
 def resolve_within(root: Path, stored: str, *, base: Path | None = None) -> Path:
@@ -66,3 +67,15 @@ def workspace_relpath(project: EpisodeProject, path: Path) -> str:
         return str(path.expanduser().resolve().relative_to(ws)).replace("\\", "/")
     except ValueError:
         return str(path)
+
+
+def missing_source_error(source: SourceRecording, owner: str, path: Path) -> FileNotFoundError:
+    """The error for a source file that is not on disk: coded when ``release-local`` freed it."""
+    remote = None if source.storage is None else source.storage.remote
+    if remote is not None and remote.released:
+        return CodedFileNotFoundError(
+            f"{owner} source {source.id!r} was freed from this computer and lives only in your "
+            "bucket. Restore the original with: podcast storage restore-local PROJECT",
+            code="source_released",
+        )
+    return FileNotFoundError(f"{owner} source {source.id!r} is missing: {path}")

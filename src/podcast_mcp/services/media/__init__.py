@@ -146,6 +146,7 @@ if TYPE_CHECKING:
         parse_target,
         plan_storage,
         read_status,
+        remove_profile,
         set_mode,
         status_of,
     )
@@ -157,10 +158,8 @@ if TYPE_CHECKING:
         ByoProfileError,
         ByoProfileStore,
     )
-    from podcast_mcp.services.media.storage_restore import (
-        RestoreResult,
-        restore_local,
-    )
+    from podcast_mcp.services.media.storage_release import ReleaseResult, release_local
+    from podcast_mcp.services.media.storage_restore import RestoreResult, restore_local
     from podcast_mcp.services.media.storage_sync import (
         StorageSyncError,
         SyncResult,
@@ -420,6 +419,7 @@ __all__ = [
     "RecordingMultipartPlanResult",
     "ReframeConfig",
     "ReframeUpdateResult",
+    "ReleaseResult",
     "RelinkVideoMediaResult",
     "RenderedCaptionsResult",
     "RestoreResult",
@@ -544,7 +544,9 @@ __all__ = [
     "proxy_manifest_payload",
     "publish_staged_items",
     "read_status",
+    "release_local",
     "relink_camera_media",
+    "remove_profile",
     "remove_project_overlay",
     "render_project_captions",
     "render_range_audio",
@@ -588,6 +590,7 @@ _MODULE_BY_NAME = {
     "parse_target": "storage_modes",
     "plan_storage": "storage_modes",
     "read_status": "storage_modes",
+    "remove_profile": "storage_modes",
     "set_mode": "storage_modes",
     "status_of": "storage_modes",
     "PROFILES_FILENAME": "storage_profiles",
@@ -596,6 +599,8 @@ _MODULE_BY_NAME = {
     "ByoProfile": "storage_profiles",
     "ByoProfileError": "storage_profiles",
     "ByoProfileStore": "storage_profiles",
+    "ReleaseResult": "storage_release",
+    "release_local": "storage_release",
     "RestoreResult": "storage_restore",
     "restore_local": "storage_restore",
     "StorageSyncError": "storage_sync",

@@ -17,6 +17,8 @@ from podcast_mcp.services.media import (
     parse_mode,
     parse_target,
     read_status,
+    release_local,
+    remove_profile,
     restore_local,
     set_mode,
     sync_project,
@@ -93,7 +95,8 @@ def sync_cmd(
     else:
         typer.echo(
             f"Uploaded {wire['uploaded']}, already stored {wire['already_stored']}, "
-            f"verified {wire['verified']}, failed {wire['failed']}, pending {wire['pending']}."
+            f"verified {wire['verified']}, failed {wire['failed']}, pending {wire['pending']}, "
+            f"not on this computer {wire['missing_local']}."
         )
         for item in wire["items"]:
             if item["error"]:
@@ -132,6 +135,44 @@ def restore_local_cmd(
         for warning in wire["warnings"]:
             typer.echo(f"Warning: {warning}")
     if wire["failures"]:
+        raise typer.Exit(1)
+
+
+@storage_app.command("release-local")
+def release_local_cmd(
+    project: str = _PROJECT,
+    apply: bool = typer.Option(False, "--apply", help="Free the space; without it, only show it"),
+    source: list[str] = typer.Option(
+        [], "--source", help="Only this source path (repeatable); default is every source"
+    ),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Free up space: delete originals whose verified copy is in your bucket.
+
+    A dry run unless --apply. A source is freed only after its bucket copy is checked again now
+    and the local file matches it byte for byte. Freed originals need `storage restore-local`
+    before you play, export, share or transcribe them. Exits 1 if a file with --apply is skipped.
+    """
+    result = release_local(project, sources=source or None, apply=apply)
+    wire = result.wire()
+    if as_json:
+        typer.echo(_json(wire))
+    else:
+        for item in wire["items"]:
+            line = f"{item['path']}: {item['status']}"
+            if item["bytes"]:
+                line += f" ({item['bytes']} bytes)"
+            typer.echo(f"{line} [{item['error']}]" if item["error"] else line)
+        if apply:
+            typer.echo(f"Freed {wire['bytes_freed']} bytes from {wire['released']} file(s).")
+        else:
+            typer.echo(
+                f"Would free {wire['bytes_to_free']} bytes from {wire['would_release']} file(s). "
+                "Run again with --apply to free them."
+            )
+        for warning in wire["warnings"]:
+            typer.echo(f"Warning: {warning}")
+    if result.failed_run:
         raise typer.Exit(1)
 
 
@@ -201,8 +242,12 @@ def byo_check_cmd(
 
 @byo_app.command("remove")
 def byo_remove_cmd(name: str = typer.Argument(..., metavar="NAME")) -> None:
-    """Forget a bucket profile and its key. Projects that name it open as Local."""
-    if not ByoProfileStore().remove(name):
+    """Forget a bucket profile and its key. Projects that name it open as Local.
+
+    Refused while a project has originals freed to its bucket, or one that cannot be reached or
+    read (restore them first).
+    """
+    if not remove_profile(name):
         typer.echo(f"There is no profile named {name}.", err=True)
         raise typer.Exit(1)
     typer.echo(f"Removed profile {name}.")

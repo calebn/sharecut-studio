@@ -5,8 +5,10 @@ is restorable when the sync ledger says it is ``stored`` or its ``storage.remote
 copy. A local file that already has the recorded sha256 and size is left alone. A local file with
 other bytes is never overwritten: the user may have edited it. A missing file is downloaded to a
 staged file beside it, checked against the recorded sha256 and size, and only then hard-linked
-into place, which fails if anything appeared there meanwhile. Nothing here deletes a local original, releases one, or writes the project file or the
-sync ledger.
+into place, which fails if anything appeared there meanwhile. Nothing here deletes a local original
+or writes the sync ledger. The one project write is clearing ``storage.remote.released`` for a
+freed source once its file is verified back on this computer (restored, or already there after a
+crash between release's record and its delete); the bucket record stays.
 """
 
 from __future__ import annotations
@@ -25,12 +27,14 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import MediaStorage
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_record import clear_released, released_paths
 from podcast_mcp.services.media.storage_sync import (
     SHA256_METADATA,
     ClientFactory,
     LedgerEntry,
     SyncState,
     SyncStore,
+    adopt_missing_copies,
     byo_target,
     ledger_path,
     read_ledger,
@@ -67,6 +71,7 @@ PROFILE_MISMATCH = "storage_restore_profile_mismatch"
 OUTSIDE_WORKSPACE = "storage_restore_source_outside_workspace"
 NOT_SYNCED = "storage_restore_not_synced"
 PUBLISH_UNSUPPORTED = "storage_restore_publish_unsupported"
+RECORD_FAILED = "storage_restore_record_failed"
 
 
 class RestoreItem(TypedDict):
@@ -297,13 +302,19 @@ def restore_local(
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
     bucket that this computer can use. ``verify_only`` reports what would be restored and writes
-    nothing. A failed file is reported and the rest continue; run it again to retry.
+    nothing. A failed file is reported and the rest continue; run it again to retry. A freed
+    source verified back on this computer is recorded as no longer released.
     """
     store = profiles or ByoProfileStore()
     project = ProjectWorkspace.open(project_path, adopt=False).project
     name, config = byo_target(project.storage, store, features)
     entries, warnings = read_ledger(ledger_path(project))
     run = _Run(project, name, client_factory or ObjectStoreClient, config, verify_only)
+    if not verify_only and adopt_missing_copies(
+        project_path, project, name, entries, run.client, store
+    ):
+        project = ProjectWorkspace.open(project_path, adopt=False).project
+        run.project = project
     seen: set[str] = set()
     for source in project.sources:
         if source.path in seen:
@@ -311,7 +322,30 @@ def restore_local(
         seen.add(source.path)
         reference = source.storage is not None and source.storage.mode == "reference"
         run.visit(source.path, reference, _target_of(source.path, source.storage, entries))
-    return RestoreResult(name, verify_only, run.items, warnings)
+    items = run.items if verify_only else _record_present(project_path, project, run.items, store)
+    return RestoreResult(name, verify_only, items, warnings)
+
+
+def _record_present(
+    project_path: str, project: EpisodeProject, items: list[RestoreItem], profiles: ByoProfileStore
+) -> list[RestoreItem]:
+    freed = released_paths(project)
+    back = {
+        i["path"] for i in items if i["status"] in ("restored", "present") and i["path"] in freed
+    }
+    if not back:
+        return items
+    try:
+        clear_released(ProjectWorkspace.open(project_path, adopt=True), back, profiles)
+    except Exception as exc:
+        log.warning("storage restore could not update the project record: %s", type(exc).__name__)
+        return [
+            RestoreItem(path=i["path"], status="failed", key=i["key"], error=RECORD_FAILED)
+            if i["path"] in back
+            else i
+            for i in items
+        ]
+    return items
 
 
 __all__ = [
