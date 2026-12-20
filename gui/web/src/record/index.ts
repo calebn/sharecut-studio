@@ -1,6 +1,30 @@
 // The editor's only door into record/: its store, wire, host room and helpers.
 
 export { clippingGate } from "./alertGates";
+export {
+  CAMERA_BUSY_COPY,
+  CAMERA_DENIED_COPY,
+  CAMERA_DESKTOP_DENIED_COPY,
+  CAMERA_DESKTOP_PROMPTING_COPY,
+  CAMERA_ERROR_COPY,
+  CAMERA_GRANT_HINT_COPY,
+  CAMERA_LINUX_DESKTOP_DENIED_COPY,
+  CAMERA_LOST_COPY,
+  CAMERA_PROMPT_SLOW_MS,
+  CAMERA_PROMPTING_COPY,
+  CAMERA_UNAVAILABLE_COPY,
+  type CameraDeviceOption,
+  type CameraPermissionStatus,
+  type CameraPermissionsNavigator,
+  cameraGrantFailed,
+  cameraPermissionsQuery,
+  cameraVideoConstraints,
+  copyForCameraStatus,
+  enumerateCameraDevices,
+  selectedCameraMissing,
+  statusFromCameraError,
+  stopCameraTracks,
+} from "./cameraPermission";
 export { recordingClockMs } from "./clock";
 export {
   deviceMic,
@@ -145,6 +169,11 @@ export {
   type SessionTarget,
 } from "./types";
 export { UploadStatus } from "./UploadStatus";
+export {
+  type UseCameraPermissionOptions,
+  type UseCameraPermissionResult,
+  useCameraPermission,
+} from "./useCameraPermission";
 export { useEndRoom } from "./useEndRoom";
 export { useGoneGuestNotices } from "./useGoneGuestNotices";
 export { useHostRecordRecovery } from "./useHostRecordRecovery";
@@ -174,3 +203,22 @@ export {
   useHostRosterAnnouncer,
   useLookingInAnnouncer,
 } from "./useRosterAnnouncer";
+export {
+  type UseVideoKeeperCaptureOptions,
+  type UseVideoKeeperCaptureResult,
+  useVideoKeeperCapture,
+  type VideoKeeperStatus,
+} from "./useVideoKeeperCapture";
+export {
+  acquireScreenWakeLock,
+  type BatteryManagerLike,
+  defaultBrowserVideoAdapter,
+  estimateVideoBytesForTake,
+  MP4_MEDIARECORDER_CANDIDATES,
+  probeVideoPreflight,
+  type VideoPreflightBrowserAdapter,
+  type VideoPreflightOptions,
+  type VideoPreflightReport,
+  type WakeLockAdapter,
+  type WakeLockSentinelLike,
+} from "./videoPreflight";
