@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from fractions import Fraction
 from typing import Any, Literal
 
+from podcast_mcp.models.video import VideoStreamInfo
 from podcast_mcp.util.coded_error import CodedValueError
 
 RotationDegrees = Literal[0, 90, 180, 270]
@@ -644,4 +645,45 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
         camera_tags=extract_camera_tags(video_stream, fmt=fmt),
         audio_streams=audio_streams,
         has_sync_audio=has_sync_audio,
+    )
+
+
+_HDR_WIRE: dict[str, Literal["hlg", "pq", "dv"]] = {
+    "hlg": "hlg",
+    "hdr10_pq": "pq",
+    "dolby_vision": "dv",
+}
+
+
+def video_stream_info_from_probe(meta: VideoProbeMetadata) -> VideoStreamInfo:
+    """Convert parsed FFprobe metadata into the project ``VideoStreamInfo`` model."""
+    fps = Fraction(meta.frame_rate.nominal_fps).limit_denominator(1001)
+    if fps.numerator <= 0 or fps.denominator <= 0:
+        raise CodedValueError(
+            f"Video frame rate {meta.frame_rate.nominal_fps!r} is not supported.",
+            code=_INVALID_ARGS,
+        )
+    color = {
+        key: value
+        for key, value in (
+            ("transfer", meta.color.color_transfer),
+            ("primaries", meta.color.color_primaries),
+            ("space", meta.color.color_space),
+        )
+        if value
+    }
+    return VideoStreamInfo(
+        codec=meta.codec_name,
+        width=meta.coded_width,
+        height=meta.coded_height,
+        fps_num=fps.numerator,
+        fps_den=fps.denominator,
+        vfr=meta.frame_rate.is_vfr,
+        rotation=meta.rotation_deg,
+        duration_sec=meta.duration_sec or 0.0,
+        start_pts_sec=meta.start_time_sec or 0.0,
+        pix_fmt=meta.color.pix_fmt,
+        hdr=_HDR_WIRE.get(meta.color.hdr_kind),
+        color=color or None,
+        timecode=meta.timecode.value if meta.timecode is not None else None,
     )
