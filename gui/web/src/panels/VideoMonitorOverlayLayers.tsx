@@ -1,5 +1,5 @@
-import type { CSSProperties } from "react";
-import { useDaw } from "../state/useDaw";
+import { type CSSProperties, useCallback, useSyncExternalStore } from "react";
+import { useDawStore } from "../state/dawStore";
 import { Pill } from "../ui";
 import type { AspectRatio } from "../video/compositorLayout";
 import {
@@ -127,10 +127,57 @@ export function VideoMonitorOverlayLayers({
   );
 }
 
+function noopSubscribe(): () => void {
+  return () => undefined;
+}
+
+function overlayPlanSignature(
+  bundle: MonitorOverlayPreviewBundle,
+  aspectRatio: AspectRatio,
+  playheadSec: number,
+  canvasWidth: number | undefined,
+  canvasHeight: number | undefined,
+): string {
+  const plan = planActiveMonitorOverlays({
+    bundle,
+    playheadSec,
+    aspectRatio,
+    canvasWidth,
+    canvasHeight,
+  });
+  if (plan.layers.length === 0) return "";
+  return plan.layers
+    .map(
+      (layer) =>
+        `${layer.overlay.overlayId}:${layer.rect.x},${layer.rect.y},${layer.rect.width},${layer.rect.height}:${layer.alpha.toFixed(3)}:${String(layer.zIndex)}`,
+    )
+    .join("|");
+}
+
 function LivePlayheadOverlayLayers(
   props: Omit<VideoMonitorOverlayLayersProps, "playheadSec">,
 ) {
-  const playheadSec = useDaw((s) => s.playheadSec);
+  const { bundle, aspectRatio, canvasWidth, canvasHeight } = props;
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      bundle.overlays.length > 0
+        ? useDawStore.subscribe(onStoreChange)
+        : noopSubscribe(),
+    [bundle.overlays.length],
+  );
+  const getSnapshot = useCallback(
+    () =>
+      overlayPlanSignature(
+        bundle,
+        aspectRatio,
+        useDawStore.getState().playheadSec,
+        canvasWidth,
+        canvasHeight,
+      ),
+    [aspectRatio, bundle, canvasHeight, canvasWidth],
+  );
+  useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const playheadSec = useDawStore.getState().playheadSec;
   return <VideoMonitorOverlayLayers {...props} playheadSec={playheadSec} />;
 }
 
