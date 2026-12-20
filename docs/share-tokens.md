@@ -1315,7 +1315,7 @@ project lock, and reruns the command once if it changed (`agent_review_changed` 
 `ProposeTighten` and `ProposeSocialClips` stay held at the default, because a rerun drops the
 host's retimed hits and retitled candidates; the host who wants them applied at once switches
 the setting to `off`. A rule that applies them only when a run would replace nothing is a later
-change.
+change ([#6321](https://github.com/calebn/sharecut-studio/issues/6321)).
 
 Known limits, accepted: no MCP tool changes the value, but the CLI acts as the host person unless `PODCAST_ACTOR` names an agent, so an agent that shells out without that variable can run `podcast episode set-agent-review`; the skills tell agents never to run it. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer` ([daw-editing.md](daw-editing.md), owner credential). Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Detecting a coding agent's shell is PR 10. Studio's notice of a change (7d) reacts to any adopted change of the value, not only to a `SetAgentReview` row.
 
