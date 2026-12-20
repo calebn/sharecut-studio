@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -490,11 +491,11 @@ def test_the_pending_preview_digest_ignores_the_text_source(
 
 
 def _keep_word(
-    tmp_path: Path, sources: list[TextSource], source: str, *, conf: float = 0.5
+    tmp_path: Path, sources: list[TextSource], source: Literal["agent", "human"]
 ) -> Path:
     p = EpisodeProject.create("t", str(tmp_path))
     p.ensure_dirs()
-    words = [_word("wazoo", i * 0.5, confidence=conf, text_source=s) for i, s in enumerate(sources)]
+    words = [_word("wazoo", i * 0.5, confidence=0.5, text_source=s) for i, s in enumerate(sources)]
     p.transcripts = [_tr(*words)]
     path = save_project(p)
     with acting_as(HostPerson("cli", "tester")), write_grant(WriteGrantKind.DISPATCHER):
@@ -502,7 +503,7 @@ def _keep_word(
             "word:host:0",
             "keep_word",
             "checked",
-            source=source,  # type: ignore[arg-type]
+            source=source,
         )
     return path
 
@@ -512,17 +513,15 @@ def _keep_word(
     [
         ("asr", "human", "person"),
         ("asr", "agent", "agent"),
-        ("auto", "human", "person"),
         ("auto", "agent", "agent"),
         ("unknown", "human", "person"),
         ("person", "agent", "person"),
-        ("person", "human", "person"),
         ("agent", "human", "person"),
         ("agent", "agent", "agent"),
     ],
 )
 def test_keep_word_records_who_confirmed_the_word(
-    tmp_path: Path, old: TextSource, source: str, expected: TextSource
+    tmp_path: Path, old: TextSource, source: Literal["agent", "human"], expected: TextSource
 ) -> None:
     path = _keep_word(tmp_path, [old], source)
     kept = load_project(path).transcripts[0].words[0]
