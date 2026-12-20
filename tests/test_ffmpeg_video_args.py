@@ -472,14 +472,17 @@ class TestChunkRenderMuxAndDigest:
         hold_fc = hold_argv[hold_argv.index("-filter_complex") + 1]
         assert hold_argv[hold_argv.index("-ss") + 1] == "12.000000"
         assert hold_argv[hold_argv.index("-t") + 1] == "1.000000"
-        assert "trim=start=0.500000,setpts=PTS-STARTPTS,trim=end_frame=1" in hold_fc
+        assert (
+            "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=0.500000:round=up,"
+            "trim=end_frame=1,setpts=PTS-STARTPTS"
+        ) in hold_fc
         assert "tpad=stop_mode=clone:stop_duration=0.500000,fps=30,trim=duration=0.500000" in (
             hold_fc
         )
         assert "crop=1440:1080:240:0,scale=1080:1920:flags=lanczos,setsar=1[vbase]" in hold_fc
         assert "overlay=x=0:y=0:enable='between(t,0.000000,0.500000)'" in hold_fc
 
-        # Sub-1s hold uses output-seek trim without -ss
+        # Sub-1s hold uses output-seek start_time without -ss
         hold_early_argv = build_chunk_render_args(
             "media/master_cam.mov",
             "staging/chunk_hold_early.mp4",
@@ -492,9 +495,9 @@ class TestChunkRenderMuxAndDigest:
         assert "-ss" not in hold_early_argv
         assert hold_early_argv[hold_early_argv.index("-t") + 1] == "1.450000"
         assert (
-            "trim=start=0.950000,setpts=PTS-STARTPTS,trim=end_frame=1"
-            in hold_early_argv[hold_early_argv.index("-filter_complex") + 1]
-        )
+            "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=0.950000:round=up,"
+            "trim=end_frame=1,setpts=PTS-STARTPTS"
+        ) in hold_early_argv[hold_early_argv.index("-filter_complex") + 1]
 
         # Slate synthesizes black via lavfi without reading any source file
         slate_argv = build_chunk_render_args(

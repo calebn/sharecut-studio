@@ -2021,7 +2021,7 @@ def test_video_render_hold_and_hole_slate_slices(tmp_path: Path) -> None:
     calls: list[list[str]] = []
     svc.render_project_video(ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg")
     hold_fc = calls[1][calls[1].index("-filter_complex") + 1]
-    assert "tpad=stop_mode=clone" in hold_fc
+    assert "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=" in hold_fc
     assert calls[3][calls[3].index("-i") + 1] == "color=c=black:s=1920x1080:r=30:d=0.600000"
 
     # Unsynced HoleSpan falls back to play instead of synthesizing black slate
@@ -2117,20 +2117,32 @@ def test_real_ffmpeg_hold_and_slate_render(tmp_path: Path) -> None:
             id="c_live_2",
             source_id="audio_host",
             track_id="t1",
-            source_start=1.0,
-            source_end=1.1,
-            timeline_start=0.6,
+            source_start=0.6,
+            source_end=0.8,
+            timeline_start=0.5,
         ),
         Clip(
             id="c_live_3",
             source_id="audio_host",
             track_id="t1",
             source_start=2.0,
-            source_end=2.6,
-            timeline_start=0.9,
+            source_end=2.5,
+            timeline_start=1.0,
         ),
     ]
     save_project(ws.project, ws.path)
+
+    live_sources = vsrc.resolve_camera_sources(ws, ws_dir)
+    live_plan = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=live_probe)
+    live_slices = vsrc.resolve_chunk_shot_slices(
+        ws.project,
+        live_sources,
+        SessionTimeline(ws.project),
+        live_plan.chunks[0],
+        live_plan.render_plan.entries[0],
+    )
+    assert [sl.source_mode for sl in live_slices] == ["play", "hold", "play", "hold", "slate"]
+    assert live_slices[3].source_start_sec == pytest.approx(0.8)
 
     res = svc.render_project_video(
         ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
