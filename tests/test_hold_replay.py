@@ -388,6 +388,7 @@ def test_the_held_list_of_a_settled_replay_joins_the_report(
 _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "ApplyAutoEdits": "needs the transcript refine pass",
     "ApplyDucking": "the fixture has no music track",
+    "ApplyWordList": "the fixture has no word list",
     "ClearExtractedRoomToneBed": "changes nothing on the fixture",
     "CutRange": "needs the transcript refine pass",
     "DeleteSnapshot": "changes nothing on the fixture",
