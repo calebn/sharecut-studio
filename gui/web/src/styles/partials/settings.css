@@ -43,6 +43,12 @@
   min-block-size: var(--control-height);
 }
 
+@media (pointer: coarse) {
+  .settings-sheet-switch {
+    min-block-size: var(--touch-min);
+  }
+}
+
 .settings-sheet-waiting {
   display: flex;
   flex-wrap: wrap;
