@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal
+from typing import Any, Literal
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.video_args import (
@@ -753,12 +753,7 @@ class VideoProxyService:
             )
         if not stat.S_ISREG(info.st_mode):
             raise _invalid(f"cached video asset is not a regular file: {key}")
-        return CachedVideoAsset(
-            path=asset_path,
-            media_type=media_type,
-            asset_key=key,
-            size_bytes=info.st_size,
-        )
+        return CachedVideoAsset(asset_path, media_type, key, info.st_size)
 
     def resolve_guest_review_picture_asset(self, quick_fp: str, asset_key: str) -> CachedVideoAsset:
         """Resolve a guest-safe (360p/540p proxy or still) asset inside ``{quick_fp}`` cache."""
@@ -769,8 +764,34 @@ class VideoProxyService:
         if bucket is None:
             raise _invalid(f"asset_key must target a derived video bucket: {key!r}")
         if bucket not in _GUEST_REVIEW_PICTURE_BUCKETS:
-            raise CodedValueError(
-                f"asset_key is not available for guest review picture: {key!r}",
-                code="forbidden",
-            )
+            raise CodedValueError(f"asset not allowed for guest: {key!r}", code="forbidden")
         return self.resolve_cached_video_asset(fp, key)
+
+    def build_guest_review_picture(
+        self,
+        project: EpisodeProject,
+        *,
+        token: str,
+        video_enabled: bool,
+        deliver_listen: bool,
+        capabilities: Sequence[str] | None,
+        guest_mode: str | None,
+        frozen_review: bool,
+        review_version_id: str | None = None,
+        review_version_label: str | None = None,
+    ) -> Mapping[str, Any] | None:
+        """Assemble sanitized guest Review Picture payload via ``video_review_picture``."""
+        from podcast_mcp.services.media import video_review_picture as _vrp
+
+        return _vrp.build_project_guest_review_picture(
+            project,
+            self.cache_location(),
+            token,
+            video_enabled,
+            deliver_listen,
+            capabilities,
+            guest_mode,
+            frozen_review,
+            review_version_id,
+            review_version_label,
+        )

@@ -1525,6 +1525,8 @@ export interface GuestReviewMetaResponse {
   name?: string | null;
 }
 
+export type GuestReviewPictureResponse = Record<string, unknown>;
+
 /** Sanitized review mix version metadata (excludes ``object_store_*`` fields). */
 export interface GuestReviewVersionResponse {
   id: string;
@@ -3298,6 +3300,7 @@ export interface ReviewProjectViewResponse {
   tracks: Array<TrackView>;
   capabilities: Array<string>;
   live_approval?: GuestLiveApprovalResponse | null;
+  review_picture?: GuestReviewPictureResponse | null;
 }
 
 export interface RollBoundaryEdit {

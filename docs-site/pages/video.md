@@ -28,7 +28,7 @@ When `PODCAST_VIDEO` is unset or off:
 
 ## Host Video HTTP API
 
-All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/…`; guest review receives `video_enabled` and `review_picture` inside `GET /api/review/{token}/project` via `video_review_picture.py`). Nine FastAPI routers require `host_gate` (host header/session token); `video_proxies.media_router` uses `media_host_gate` (header or `token` query parameter via `MEDIA_QUERY`) so `<video>` and `<img>` elements can stream byte ranges directly.
+All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/…`; guest review receives `video_enabled` and—when `PODCAST_VIDEO=1`, `view`-capable non-Listen, and cached 360p/540p proxies or stills exist—sanitized `review_picture` pointing to `GET`/`HEAD /api/review/{token}/picture/{quick_fp}/{asset_path:path}` inside `GET /api/review/{token}/project` via `VideoProxyService.build_guest_review_picture` and `video_review_picture.py`). Nine FastAPI routers require `host_gate` (host header/session token); `video_proxies.media_router` uses `media_host_gate` (header or `token` query parameter via `MEDIA_QUERY`) so `<video>` and `<img>` elements can stream byte ranges directly.
 
 ### Ingest & cameras
 

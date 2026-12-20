@@ -232,3 +232,115 @@ def test_review_picture_requires_view_cap_and_cameras(
     no_view = client.get(f"/api/review/{token}/picture/{FP_A}/proxies/360p/seg_00000.mp4")
     assert no_view.status_code == 403
     assert no_view.headers.get("x-sharecut-error-code") == "share_capability_required"
+
+
+def test_review_project_populates_sanitized_review_picture_and_fetches_every_uri(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import json
+
+    from podcast_mcp.services.collaboration import share_project_view
+    from podcast_mcp.services.collaboration.review_versions import (
+        TIMELINE_SNAPSHOT_FORMAT,
+        TIMELINE_SNAPSHOT_NAME,
+        review_artifacts_dir,
+    )
+
+    ws = _seed_camera_episode(minimal_project, sample_wav, with_camera=True)
+    cache_root = _populate_cache(ws)
+    ver = ReviewService(ws).publish(label="Picture v1")
+    snap_dir = review_artifacts_dir(ws.project) / str(ver["id"])
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    (snap_dir / TIMELINE_SNAPSHOT_NAME).write_text(
+        json.dumps({"format": TIMELINE_SNAPSHOT_FORMAT, "view": {"timeline_duration_sec": 10.0}})
+    )
+
+    live_share = ShareService(ws).create(review_version_id=ver["id"], follow_latest=True)
+    frozen_share = ShareService(ws).create(review_version_id=ver["id"], follow_latest=False)
+    listen_share = create_listen_share(ws.project, review_version_id=ver["id"])
+    no_view_share = ShareService(ws).create(
+        review_version_id=ver["id"], capabilities=[CAP_PLAY], follow_latest=True
+    )
+    client = TestClient(create_app(static_dir=_dist(tmp_path)))
+
+    # 1. PODCAST_VIDEO=0 omits review_picture.
+    monkeypatch.delenv("PODCAST_VIDEO", raising=False)
+    off_res = client.get(f"/api/review/{live_share['token']}/project")
+    assert off_res.status_code == 200
+    assert off_res.json()["video_enabled"] is False
+    assert off_res.json()["review_picture"] is None
+    assert "review_picture" not in share_project_view(live_share["token"])
+
+    # 2. PODCAST_VIDEO=1: Deliver Listen and missing-view links still omit review_picture.
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    listen_res = client.get(f"/api/review/{listen_share['token']}/project")
+    assert listen_res.status_code == 200
+    assert listen_res.json()["review_picture"] is None
+    assert "review_picture" not in share_project_view(listen_share["token"])
+
+    no_view_res = client.get(f"/api/review/{no_view_share['token']}/project")
+    assert no_view_res.status_code == 200
+    assert no_view_res.json()["review_picture"] is None
+
+    # 3. Live review share emits ONLY 360p/540p/stills and every URI returns real 200 + 206 bytes.
+    live_res = client.get(f"/api/review/{live_share['token']}/project")
+    assert live_res.status_code == 200
+    pic = live_res.json()["review_picture"]
+    assert pic is not None
+    assert pic["enabled"] is True
+    assert pic["deliver_listen"] is False
+    assert pic["cameraId"] == "cam_a"
+    assert "pinnedVersion" not in pic
+    assert "egressBudget" not in pic
+    assert "frozenManifest" not in pic["versionedManifests"]
+    entries = pic["manifest"]["entries"]
+    tiers = {e["tier"] for e in entries}
+    assert tiers == {"proxy_360p", "proxy_540p", "full_res_still"}
+    assert str(cache_root) not in str(pic)
+    assert str(ws.path.parent) not in str(pic)
+    for entry in entries:
+        uri = entry["uri"]
+        assert "1080p" not in uri and "sprites" not in uri and "part-" not in uri
+        assert uri.startswith(f"/api/review/{live_share['token']}/picture/{FP_A}/")
+        full = client.get(uri)
+        assert full.status_code == 200
+        assert len(full.content) == entry["bytes"]
+        ranged = client.get(uri, headers={"Range": "bytes=0-3"})
+        assert ranged.status_code == 206
+        assert ranged.content == full.content[:4]
+
+    # 4. Pinned/frozen review share emits pinnedVersion + frozenManifest cleanly.
+    frozen_res = client.get(f"/api/review/{frozen_share['token']}/project")
+    assert frozen_res.status_code == 200
+    frozen_body = frozen_res.json()
+    assert frozen_body["frozen_review_view"] is True
+    fpic = frozen_body["review_picture"]
+    assert fpic["pinnedVersion"]["versionId"] == ver["id"]
+    assert fpic["pinnedVersion"]["manifestVersion"] == fpic["manifest"]["manifestVersion"]
+    assert "frozenManifest" in fpic["versionedManifests"]
+    assert "liveManifest" not in fpic["versionedManifests"]
+    for entry in fpic["manifest"]["entries"]:
+        assert client.get(entry["uri"]).status_code == 200
+
+
+def test_review_project_omits_review_picture_on_audio_only_episode(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    ws = _seed_camera_episode(minimal_project, sample_wav, with_camera=False)
+    ver = ReviewService(ws).publish(label="Audio Only")
+    token = ShareService(ws).create(review_version_id=ver["id"])["token"]
+    client = TestClient(create_app(static_dir=_dist(tmp_path)))
+
+    res = client.get(f"/api/review/{token}/project")
+    assert res.status_code == 200
+    assert res.json()["video_enabled"] is True
+    assert res.json()["review_picture"] is None

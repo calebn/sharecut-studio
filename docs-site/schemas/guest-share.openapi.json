@@ -8771,6 +8771,10 @@
         "title": "GuestReviewMetaResponse",
         "type": "object"
       },
+      "GuestReviewPictureResponse": {
+        "additionalProperties": true,
+        "type": "object"
+      },
       "GuestReviewVersionResponse": {
         "description": "Sanitized review mix version metadata (excludes ``object_store_*`` fields).",
         "properties": {
@@ -15701,6 +15705,16 @@
           "reads_transcript_words": {
             "title": "Reads Transcript Words",
             "type": "boolean"
+          },
+          "review_picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestReviewPictureResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "review_version": {
             "$ref": "#/components/schemas/GuestReviewVersionResponse"

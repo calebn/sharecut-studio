@@ -88,6 +88,7 @@ for `1`, `true`, `yes` or `on` in any case, and off when it is unset, blank or
 any other value. `GET /api/bootstrap/status` reports it as `host.video`,
 `GET /api/review/{token}/project` and live `GET /api/rec/{token}/bootstrap`
 (`RecordBootstrapLiveResponse`; omitted in recovery mode) report `video_enabled`,
+with `GET /api/review/{token}/project` omitting `review_picture` unless `PODCAST_VIDEO` is on, a camera has cached 360p/540p/still assets, and the share is non-Listen with `view`,
 and the web app reads `host.video` through `useModels().video`. When disabled, read-only status `GET` endpoints
 (`/api/video/cameras`, `/api/video/storage`, `/api/video/overlays`,
 `/api/video/export/readiness`, `/api/video/cameras/{camera_id}/segments/continuity`,
@@ -702,7 +703,7 @@ master mux), `_video_render_sources.py`, `_video_render_overlays.py`,
 - **Desktop Studio (`VideoStudioHost.tsx`, `VideoWorkspacePanel.tsx`):** 9 workspace tabs (`VIDEO_WORKSPACE_TABS` in `useVideoWorkspace.ts`: `monitor`, `cameras`, `program`, `reframe`, `overlays`, `export`, `segments`, `multipart`, `capture`), live `<video>` / `<img>` monitor (`gui/web/src/panels/VideoMonitorSlotMedia.tsx` + `gui/web/src/panels/videoElementSync.ts`), and `VideoFilmstripBar.tsx`.
 - **Phone Edit (`PhoneVideoControls.tsx`):** `Off` / `Mini` / `Full` monitor modes, `Collapsed` / `Half` / `Expanded` detents, and compact reframe controls.
 - **Record Room (`RecordRoomLiveVideo.tsx`, `gui/web/src/record/keeper/videoCapabilities.ts`):** deny-by-default camera toggle plus K2/K3/K4 browser keeper preflight.
-- **Guest Review with Picture (`GuestReviewPicture.tsx`, `ReviewPictureView.tsx`):** renders live `<video>` (`proxy_360p` / `proxy_540p`) and `<img data-media-kind="still">` (`full_res_still`) synced via `attachVideoElementClockSync`, omits Deliver Listen (`isDeliverListenShare`), surfaces pinned manifest state on frozen versions, and attaches/removes frame anchors (`onAttachFrame`) on timeline comments.
+- **Guest Review with Picture (`GuestReviewPicture.tsx`, `ReviewPictureView.tsx`, `GET /api/review/{token}/project`, `GET`/`HEAD /api/review/{token}/picture/{quick_fp}/{asset_path:path}`):** populates `review_picture` on `ReviewProjectViewResponse` via `VideoProxyService.build_guest_review_picture`, renders live `<video>` (`proxy_360p` / `proxy_540p`) and `<img data-media-kind="still">` (`full_res_still`) synced via `attachVideoElementClockSync`, omits Deliver Listen (`isDeliverListenShare`), surfaces pinned manifest state on frozen versions, and attaches/removes frame anchors (`onAttachFrame`) on timeline comments.
 - **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `frameSourceTiers`, `lipSyncCalibration`, `mapReviewShareToPicture`, `monitorSlotMedia`, `phoneEditControls`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
