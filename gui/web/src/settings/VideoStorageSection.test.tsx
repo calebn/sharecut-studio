@@ -1,0 +1,320 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  evictVideoStorage,
+  fetchActiveVideoQuickFps,
+  fetchVideoStorage,
+} from "../api";
+import { type ModelsApi, ModelsContext } from "../models/useModels";
+import { useDawStore } from "../state/dawStore";
+import { expectNoA11yViolations } from "../test/a11y";
+import { deferred } from "../test/deferred";
+import { minimalProject } from "../test/fixtures";
+import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import {
+  videoEvictionResult,
+  videoStorageStatus,
+} from "../test/videoStorageFixtures";
+import { ApiError } from "../utils/apiError";
+import { VideoStorageSection } from "./VideoStorageSection";
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  fetchVideoStorage: vi.fn(),
+  fetchActiveVideoQuickFps: vi.fn(),
+  evictVideoStorage: vi.fn(),
+}));
+
+const PROJECT_PATH = "/Users/ada/Episodes/ep-12/episode.sharecut";
+const GB = 1024 * 1024 * 1024;
+const MB = 1024 * 1024;
+
+function models(video: boolean): ModelsApi {
+  return {
+    ...modelsApi({ status: modelStatus(registryRows()) }),
+    video,
+  };
+}
+
+function setHostProject() {
+  useDawStore.getState().hydrate(PROJECT_PATH, minimalProject());
+  useDawStore.setState({ guestMode: null });
+}
+
+function renderSection(video = true) {
+  return render(
+    <ModelsContext.Provider value={models(video)}>
+      <VideoStorageSection />
+    </ModelsContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  useDawStore.setState({ project: null, projectPath: "", guestMode: null });
+});
+
+describe("VideoStorageSection", () => {
+  it("renders nothing and issues zero requests while video is off", async () => {
+    setHostProject();
+    const { container } = renderSection(false);
+    await Promise.resolve();
+    expect(container).toBeEmptyDOMElement();
+    expect(fetchVideoStorage).not.toHaveBeenCalled();
+    expect(fetchActiveVideoQuickFps).not.toHaveBeenCalled();
+  });
+
+  it("renders nothing and issues zero requests on Home (no open project)", async () => {
+    const { container } = renderSection(true);
+    await Promise.resolve();
+    expect(container).toBeEmptyDOMElement();
+    expect(fetchVideoStorage).not.toHaveBeenCalled();
+  });
+
+  it("renders nothing and issues zero requests for a review guest", async () => {
+    setHostProject();
+    useDawStore.setState({
+      projectPath: "share:ep-token",
+      guestMode: "viewer",
+    });
+    const { container } = renderSection(true);
+    await Promise.resolve();
+    expect(container).toBeEmptyDOMElement();
+    expect(fetchVideoStorage).not.toHaveBeenCalled();
+  });
+
+  it("renders nothing when the host reports visible=false (audio-only episode)", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue({ visible: false });
+    const { container } = renderSection(true);
+    await waitFor(() => expect(fetchVideoStorage).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(container).toBeEmptyDOMElement();
+    expect(fetchActiveVideoQuickFps).not.toHaveBeenCalled();
+  });
+
+  it("shows usage bar, per-kind breakdown, and passes axe checks", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue(videoStorageStatus());
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["active-cam-fp"]);
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+
+    expect(within(section).getByText("2.0 GB of 20.0 GB")).toBeInTheDocument();
+    expect(within(section).getByText("Within budget")).toBeInTheDocument();
+
+    const bar = within(section).getByRole("progressbar", {
+      name: "Video cache usage",
+    });
+    expect(bar).toHaveAttribute("aria-valuenow", "10");
+
+    expect(within(section).getByText("540p edit proxies")).toBeInTheDocument();
+    expect(within(section).getByText("900.0 MB")).toBeInTheDocument();
+    expect(within(section).getByText("360p proxies")).toBeInTheDocument();
+    expect(within(section).getByText("300.0 MB")).toBeInTheDocument();
+    expect(
+      within(section).getByText("1080p local proxies"),
+    ).toBeInTheDocument();
+    expect(within(section).getByText("600.0 MB")).toBeInTheDocument();
+    expect(within(section).getByText("Scrubbing sprites")).toBeInTheDocument();
+    expect(within(section).getByText("120.0 MB")).toBeInTheDocument();
+    expect(within(section).getByText("Frame stills")).toBeInTheDocument();
+    expect(within(section).getByText("128.0 MB")).toBeInTheDocument();
+    expect(within(section).getByText("Pinned (active)")).toBeInTheDocument();
+    expect(within(section).getByText("548.0 MB")).toBeInTheDocument();
+    expect(within(section).getByText("Reclaimable")).toBeInTheDocument();
+    expect(within(section).getByText("1.5 GB")).toBeInTheDocument();
+    expect(
+      within(section).queryByText(/Kept on this computer/),
+    ).not.toBeInTheDocument();
+
+    expect(
+      within(section).getByRole("button", { name: "Clear unused cache" }),
+    ).toBeEnabled();
+
+    await expectNoA11yViolations(section);
+  });
+
+  it("explains cloud-sync local cache redirection when redirected_for_cloud_sync is true", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue(
+      videoStorageStatus({
+        redirected_for_cloud_sync: true,
+        cloud_sync_provider: "dropbox",
+      }),
+    );
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["active-cam-fp"]);
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+
+    expect(
+      within(section).getByText(/Kept on this computer\./),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByText(/Your project is in Dropbox/),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(section);
+  });
+
+  it("shows over-budget and low-disk-space states", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue(
+      videoStorageStatus({
+        total_used_bytes: 21 * GB,
+        over_budget: true,
+        volume_free_bytes: 1 * GB,
+      }),
+    );
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue([]);
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+
+    expect(within(section).getByText("Low disk space")).toBeInTheDocument();
+    expect(
+      within(section).getByRole("progressbar", { name: "Video cache usage" }),
+    ).toHaveAttribute("data-status", "disk_critical");
+  });
+
+  it("disables Clear unused cache when reclaimable_bytes is 0", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue(
+      videoStorageStatus({
+        total_used_bytes: 548 * MB,
+        reclaimable_bytes: 0,
+      }),
+    );
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["active-cam-fp"]);
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+    const button = within(section).getByRole("button", {
+      name: "Clear unused cache",
+    });
+
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "No unused video cache to clear.");
+  });
+
+  it("clears unused cache with active_quick_fps pinned, refreshes usage, and announces result", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    const after = videoStorageStatus({
+      total_used_bytes: 548 * MB,
+      reclaimable_bytes: 0,
+    });
+    const pendingEvict = deferred<ReturnType<typeof videoEvictionResult>>();
+
+    vi.mocked(fetchVideoStorage)
+      .mockResolvedValueOnce(videoStorageStatus())
+      .mockResolvedValueOnce(after);
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["active-cam-fp"]);
+    vi.mocked(evictVideoStorage).mockReturnValueOnce(pendingEvict.promise);
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+    await waitFor(() =>
+      expect(fetchActiveVideoQuickFps).toHaveBeenCalledTimes(1),
+    );
+
+    const button = within(section).getByRole("button", {
+      name: "Clear unused cache",
+    });
+    await user.click(button);
+
+    await waitFor(() =>
+      expect(evictVideoStorage).toHaveBeenCalledWith({
+        projectPath: PROJECT_PATH,
+        targetBytes: 0,
+        activeQuickFps: ["active-cam-fp"],
+      }),
+    );
+    expect(section).toHaveAttribute("aria-busy", "true");
+    expect(
+      within(section).getByRole("button", { name: "Clearing unused cache…" }),
+    ).toBeDisabled();
+
+    pendingEvict.resolve(videoEvictionResult());
+
+    await waitFor(() =>
+      expect(within(section).getByRole("status")).toHaveTextContent(
+        "Cleared 1.5 GB of unused video cache.",
+      ),
+    );
+    expect(section).not.toHaveAttribute("aria-busy");
+    expect(
+      within(section).getByRole("button", { name: "Clear unused cache" }),
+    ).toBeDisabled();
+  });
+
+  it("shows an inline error when clearing fails and keeps previous state", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue(videoStorageStatus());
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["active-cam-fp"]);
+    vi.mocked(evictVideoStorage).mockRejectedValue(
+      new ApiError("Video editing is disabled", "video_disabled", 403),
+    );
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+    await waitFor(() =>
+      expect(fetchActiveVideoQuickFps).toHaveBeenCalledTimes(1),
+    );
+
+    const button = within(section).getByRole("button", {
+      name: "Clear unused cache",
+    });
+    await user.click(button);
+
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "Video editing is disabled",
+    );
+    expect(button).toBeEnabled();
+    expect(within(section).getByText("2.0 GB of 20.0 GB")).toBeInTheDocument();
+  });
+
+  it("shows an inline error when initial status load fails", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockRejectedValue(
+      new ApiError("Could not read cache stats", "storage_error", 500),
+    );
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "Could not read cache stats",
+    );
+    expect(
+      within(section).queryByRole("button", { name: "Clear unused cache" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("refuses eviction and shows inline error if camera lookup fails during cleanup", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue(videoStorageStatus());
+    vi.mocked(fetchActiveVideoQuickFps)
+      .mockResolvedValueOnce(["active-cam-fp"])
+      .mockRejectedValueOnce(new Error("Camera check failed."));
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+    await waitFor(() =>
+      expect(fetchActiveVideoQuickFps).toHaveBeenCalledTimes(1),
+    );
+
+    const button = within(section).getByRole("button", {
+      name: "Clear unused cache",
+    });
+    await user.click(button);
+
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "Camera check failed.",
+    );
+    expect(evictVideoStorage).not.toHaveBeenCalled();
+  });
+});

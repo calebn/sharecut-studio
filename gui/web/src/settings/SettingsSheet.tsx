@@ -67,6 +67,8 @@ export type SettingsSheetProps = {
   pointers?: SettingsPointers;
   /** The video encoder opt-in; the host passes it, and it renders nothing when video is off. */
   openH264?: ReactNode;
+  /** Host-only video cache usage and cleanup; renders nothing for audio-only episodes or guests. */
+  videoStorage?: ReactNode;
   onOpenModels: () => void;
   onOpenSegments: () => void;
   /** Inside a project only. */
@@ -213,6 +215,7 @@ export function SettingsSheet({
   joinFadeLimit,
   pointers,
   openH264,
+  videoStorage,
   onOpenModels,
   onOpenSegments,
   onOpenShortcuts,
@@ -302,6 +305,7 @@ export function SettingsSheet({
         {joinFadeLimit ? <JoinFadeLimitRow {...joinFadeLimit} /> : null}
         {pointers ? <PointersRow {...pointers} /> : null}
         {openH264}
+        {videoStorage}
         <div className="settings-sheet-nav-list">
           <NavRow
             icon="cloud-download"

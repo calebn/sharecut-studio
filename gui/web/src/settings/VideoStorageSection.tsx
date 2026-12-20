@@ -1,0 +1,265 @@
+import { type RefObject, useEffect, useId, useRef } from "react";
+import { useModels } from "../models";
+import { useDaw } from "../state/useDaw";
+import { Button, InlineError, Pill, type PillTone } from "../ui";
+import { BUSY_REASON } from "../ui/disabledReason";
+import {
+  APPROACHING_CAP_RATIO,
+  CLOUD_SYNC_PROVIDERS,
+  type CloudSyncProvider,
+  computeVideoCacheBudget,
+  describeVideoCacheLocation,
+  formatStorageBytes,
+  type VideoStorageStatus,
+} from "../video/videoStorageModel";
+import { useVideoStorage } from "./useVideoStorage";
+
+const SECTION_LABEL = "Video cache";
+const NOTHING_TO_CLEAR_REASON = "No unused video cache to clear.";
+const SAFE_CACHE_NOTE =
+  "Original camera files, exports, and active proxies stay untouched.";
+
+function nonNeg(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : 0;
+}
+
+function normalizeCloudSyncProvider(
+  raw: string | null | undefined,
+): CloudSyncProvider | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  for (const candidate of CLOUD_SYNC_PROVIDERS) {
+    if (candidate === trimmed) return candidate;
+  }
+  return "other";
+}
+
+function budgetBadge(status: VideoStorageStatus): {
+  label: string;
+  tone: PillTone;
+} {
+  if (status === "disk_critical") {
+    return { label: "Low disk space", tone: "warning" };
+  }
+  if (status === "over_cap") {
+    return { label: "Over budget", tone: "warning" };
+  }
+  if (status === "approaching_cap") {
+    return { label: "Near budget", tone: "warning" };
+  }
+  return { label: "Within budget", tone: "ok" };
+}
+
+function evictionNotice(bytesFreed: number): string {
+  return bytesFreed > 0
+    ? `Cleared ${formatStorageBytes(bytesFreed)} of unused video cache.`
+    : "No unused video cache was cleared.";
+}
+
+/** A disabled button drops focus to the page; give it back once cleanup ends. */
+function useRestoreButtonFocus(
+  working: boolean,
+  target: RefObject<HTMLButtonElement | null>,
+) {
+  const was = useRef(false);
+  useEffect(() => {
+    const wasWorking = was.current;
+    was.current = working;
+    if (!wasWorking || working) return;
+    const active = document.activeElement;
+    if (
+      !active ||
+      active === document.body ||
+      active.closest(".dialog-close")
+    ) {
+      target.current?.focus();
+    }
+  }, [working, target]);
+}
+
+function VideoStoragePanel({ projectPath }: { projectPath: string }) {
+  const { status, busy, lastEviction, error, reclaim } = useVideoStorage(
+    true,
+    projectPath,
+  );
+  const helpId = useId();
+  const clearRef = useRef<HTMLButtonElement>(null);
+  useRestoreButtonFocus(busy, clearRef);
+
+  if (status === null && error === null) return null;
+  if (status !== null && !status.visible) return null;
+
+  const usedBytes = status ? nonNeg(status.total_used_bytes) : 0;
+  const reclaimableBytes = status ? nonNeg(status.reclaimable_bytes) : 0;
+  const pinnedBytes = status ? nonNeg(status.pinned_bytes) : 0;
+  const rawTotal = status ? nonNeg(status.volume_total_bytes) : 0;
+  const rawFree = status ? nonNeg(status.volume_free_bytes) : 0;
+  const volumeTotalBytes = Math.max(rawTotal, rawFree);
+  const volumeFreeBytes = Math.min(rawFree, volumeTotalBytes);
+
+  const computedBudget = status
+    ? computeVideoCacheBudget({
+        volumeTotalBytes,
+        volumeFreeBytes,
+        cacheUsedBytes: usedBytes,
+      })
+    : null;
+
+  const explicitBudget = status ? nonNeg(status.budget_bytes) : 0;
+  const effectiveBudgetBytes =
+    explicitBudget > 0
+      ? explicitBudget
+      : (computedBudget?.effectiveBudgetBytes ?? 0);
+
+  let budgetStatus: VideoStorageStatus = "ok";
+  if (computedBudget?.status === "disk_critical") {
+    budgetStatus = "disk_critical";
+  } else if (
+    status?.over_budget === true ||
+    (effectiveBudgetBytes > 0 && usedBytes > effectiveBudgetBytes)
+  ) {
+    budgetStatus = "over_cap";
+  } else if (
+    computedBudget?.status === "approaching_cap" ||
+    (effectiveBudgetBytes > 0 &&
+      usedBytes / effectiveBudgetBytes >= APPROACHING_CAP_RATIO)
+  ) {
+    budgetStatus = "approaching_cap";
+  }
+
+  const usagePct =
+    effectiveBudgetBytes > 0
+      ? Math.min(100, Math.round((usedBytes / effectiveBudgetBytes) * 100))
+      : usedBytes > 0
+        ? 100
+        : 0;
+
+  const badge = budgetBadge(budgetStatus);
+  const usageText =
+    effectiveBudgetBytes > 0
+      ? `${formatStorageBytes(usedBytes)} of ${formatStorageBytes(effectiveBudgetBytes)}`
+      : formatStorageBytes(usedBytes);
+
+  const location = status?.redirected_for_cloud_sync
+    ? describeVideoCacheLocation({
+        redirected: true,
+        projectInCloudSync: true,
+        cloudProvider: normalizeCloudSyncProvider(status.cloud_sync_provider),
+        cacheDisplayPath: "Local cache",
+      })
+    : null;
+
+  const otherBytes = status ? nonNeg(status.other_bytes) : 0;
+  const breakdownRows = status
+    ? [
+        {
+          label: "540p edit proxies",
+          bytes: nonNeg(status.proxies_540p_bytes),
+        },
+        { label: "360p proxies", bytes: nonNeg(status.proxies_360p_bytes) },
+        {
+          label: "1080p local proxies",
+          bytes: nonNeg(status.proxies_1080p_bytes),
+        },
+        { label: "Scrubbing sprites", bytes: nonNeg(status.sprites_bytes) },
+        { label: "Frame stills", bytes: nonNeg(status.stills_bytes) },
+        ...(otherBytes > 0
+          ? [{ label: "Other cache", bytes: otherBytes }]
+          : []),
+        { label: "Pinned (active)", bytes: pinnedBytes },
+        { label: "Reclaimable", bytes: reclaimableBytes },
+      ]
+    : [];
+
+  const clearDisabledReason = busy
+    ? BUSY_REASON
+    : reclaimableBytes === 0
+      ? NOTHING_TO_CLEAR_REASON
+      : undefined;
+
+  return (
+    <section
+      className="settings-sheet-section settings-sheet-video-storage"
+      aria-label={SECTION_LABEL}
+      aria-busy={busy || undefined}
+    >
+      <h3 className="settings-sheet-label">{SECTION_LABEL}</h3>
+      {status ? (
+        <>
+          <div className="settings-sheet-storage-summary">
+            <span>{usageText}</span>
+            <Pill tone={badge.tone}>{badge.label}</Pill>
+          </div>
+          <span
+            className="settings-sheet-storage-bar"
+            data-status={budgetStatus}
+            role="progressbar"
+            aria-label="Video cache usage"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={usagePct}
+            aria-valuetext={usageText}
+          >
+            <span
+              className="settings-sheet-storage-fill"
+              style={{ inlineSize: `${usagePct}%` }}
+            />
+          </span>
+          {location ? (
+            <p className="settings-sheet-help">
+              <strong>{location.title}.</strong> {location.explanation}
+            </p>
+          ) : null}
+          <dl className="settings-sheet-storage-list">
+            {breakdownRows.map((row) => (
+              <div key={row.label} className="settings-sheet-storage-row">
+                <dt>{row.label}</dt>
+                <dd>{formatStorageBytes(row.bytes)}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="settings-sheet-actions">
+            <Button
+              ref={clearRef}
+              disabledReason={clearDisabledReason}
+              aria-busy={busy || undefined}
+              aria-describedby={helpId}
+              onClick={() => void reclaim()}
+            >
+              {busy ? "Clearing unused cache…" : "Clear unused cache"}
+            </Button>
+          </div>
+          <p id={helpId} className="settings-sheet-help">
+            {SAFE_CACHE_NOTE}
+          </p>
+          {lastEviction ? (
+            <p className="settings-sheet-help" role="status">
+              {evictionNotice(lastEviction.bytes_freed)}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      <InlineError message={error} />
+    </section>
+  );
+}
+
+/**
+ * Settings → Video cache: host-only video proxy storage breakdown and cleanup.
+ * Renders nothing for guests, on Home, when video is off, or on audio-only episodes.
+ */
+export function VideoStorageSection() {
+  const video = useModels().video;
+  const guestMode = useDaw((s) => s.guestMode);
+  const project = useDaw((s) => s.project);
+  const projectPath = useDaw((s) => s.projectPath);
+  return video &&
+    guestMode === null &&
+    project !== null &&
+    projectPath !== "" ? (
+    <VideoStoragePanel projectPath={projectPath} />
+  ) : null;
+}
