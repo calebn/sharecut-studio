@@ -1,0 +1,609 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  fetchVideoCameras,
+  fetchVideoManifest,
+  fetchVideoStill,
+  type VideoCameraResponse,
+  type VideoManifestResponse,
+  type VideoStillResponse,
+} from "../api";
+import { errorMessage, isAbortError } from "../utils/apiError";
+import { readLocal, writeLocal } from "../utils/storage";
+import {
+  ASPECT_RATIOS,
+  type AspectRatio,
+  type CompositorCameraInput,
+  type CompositorFramePlan,
+  type CompositorLayoutKind,
+  planCompositorFrame,
+} from "../video/compositorLayout";
+import {
+  type AvailableVideoTiers,
+  type FrameSourceTierDecision,
+  type MonitorDeviceClass,
+  type MonitorInteractionMode,
+  selectFrameSourceTier,
+} from "../video/frameSourceTiers";
+import {
+  audioClockToVideoTargetSec,
+  clampLipOffsetMs,
+} from "../video/lipSyncCalibration";
+import { useProjectMutation } from "./useProjectMutation";
+
+export const MIN_MONITOR_LIP_OFFSET_MS = -150;
+export const MAX_MONITOR_LIP_OFFSET_MS = 150;
+
+const ASPECT_STORAGE_KEY = "sharecut:videoMonitor:aspectRatio";
+const LAYOUT_STORAGE_KEY = "sharecut:videoMonitor:layout";
+const LIP_OFFSET_STORAGE_PREFIX = "sharecut:videoMonitor:lipOffsetMs:";
+const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
+const CANVAS_SCALE = 40;
+
+const VALID_ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:5"] as const;
+const MONITOR_LAYOUTS: readonly CompositorLayoutKind[] = [
+  "single",
+  "split_2up",
+  "grid_3up",
+  "grid_4up",
+  "pip",
+];
+
+type MonitorSnapshot = {
+  readonly projectPath: string;
+  readonly visible: boolean;
+  readonly cameras: readonly VideoCameraResponse[];
+  readonly manifests: Readonly<Record<string, VideoManifestResponse>>;
+  readonly stills: Readonly<Record<string, VideoStillResponse>>;
+};
+
+export type CameraMonitorState = {
+  readonly camera: VideoCameraResponse;
+  readonly quickFp: string | null;
+  readonly manifest: VideoManifestResponse | null;
+  readonly still: VideoStillResponse | null;
+  readonly tierDecision: FrameSourceTierDecision;
+};
+
+export type UseVideoMonitorOptions = {
+  readonly enabled: boolean;
+  readonly projectPath: string;
+  readonly playheadSec?: number;
+  readonly getPlayheadSec?: () => number;
+  readonly mode?: MonitorInteractionMode;
+  readonly deviceClass?: MonitorDeviceClass;
+  readonly isTunnelOrShare?: boolean;
+  readonly hostLocal1080pOptIn?: boolean;
+  readonly online?: boolean;
+};
+
+export type VideoMonitorModel = {
+  readonly visible: boolean;
+  readonly loading: boolean;
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly cameras: readonly CameraMonitorState[];
+  readonly selectedCameraId: string | null;
+  readonly aspectRatio: AspectRatio;
+  readonly layout: CompositorLayoutKind;
+  readonly framePlan: CompositorFramePlan;
+  readonly lipOffsetMs: number;
+  readonly targetVideoSec: number;
+  readonly setSelectedCameraId: (cameraId: string) => void;
+  readonly setAspectRatio: (ratio: AspectRatio) => void;
+  readonly setLayout: (layout: CompositorLayoutKind) => void;
+  readonly nudgeLipOffset: (deltaMs: number) => void;
+  readonly resetLipOffset: () => void;
+  readonly captureStill: (quickFp?: string) => Promise<void>;
+  readonly refresh: () => Promise<void>;
+};
+
+function primaryQuickFp(camera: VideoCameraResponse): string | null {
+  for (const item of camera.media) {
+    if (typeof item.quick_fp === "string") {
+      const clean = item.quick_fp.trim();
+      if (clean.length > 0) return clean;
+    }
+  }
+  return null;
+}
+
+function primaryMediaDimensions(camera: VideoCameraResponse): {
+  width: number;
+  height: number;
+} {
+  for (const item of camera.media) {
+    if (
+      typeof item.width === "number" &&
+      Number.isFinite(item.width) &&
+      item.width > 0 &&
+      typeof item.height === "number" &&
+      Number.isFinite(item.height) &&
+      item.height > 0
+    ) {
+      return { width: item.width, height: item.height };
+    }
+  }
+  return { width: 16, height: 9 };
+}
+
+function availableTiersFor(
+  manifest: VideoManifestResponse | null,
+  hasMedia: boolean,
+): AvailableVideoTiers {
+  if (!manifest) {
+    return {
+      proxy360p: false,
+      proxy540p: false,
+      proxy1080pLocal: false,
+      fullResStill: hasMedia,
+      spriteScrub: false,
+    };
+  }
+  return {
+    proxy360p: (manifest.tiers["360p"]?.length ?? 0) > 0,
+    proxy540p: (manifest.tiers["540p"]?.length ?? 0) > 0,
+    proxy1080pLocal: (manifest.tiers["1080p_local"]?.length ?? 0) > 0,
+    fullResStill: hasMedia || manifest.stills.length > 0,
+    spriteScrub: manifest.sprites.length > 0,
+  };
+}
+
+function readStoredAspectRatio(): AspectRatio {
+  const raw = readLocal(ASPECT_STORAGE_KEY);
+  for (const candidate of VALID_ASPECT_RATIOS) {
+    if (raw === candidate) return candidate;
+  }
+  return "16:9";
+}
+
+function readStoredLayout(): CompositorLayoutKind {
+  const raw = readLocal(LAYOUT_STORAGE_KEY);
+  for (const candidate of MONITOR_LAYOUTS) {
+    if (raw === candidate) return candidate;
+  }
+  return "single";
+}
+
+function clampMonitorLipOffsetMs(value: number): number {
+  const clamped = clampLipOffsetMs(value);
+  return Math.max(
+    MIN_MONITOR_LIP_OFFSET_MS,
+    Math.min(MAX_MONITOR_LIP_OFFSET_MS, Math.round(clamped)),
+  );
+}
+
+function readStoredLipOffset(projectPath: string): number {
+  const clean = projectPath.trim();
+  if (!clean) return 0;
+  const raw = readLocal(`${LIP_OFFSET_STORAGE_PREFIX}${clean}`);
+  if (raw === null) return 0;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 0;
+  return clampMonitorLipOffsetMs(parsed);
+}
+
+async function loadMonitorSnapshot(
+  projectPath: string,
+  signal: AbortSignal,
+): Promise<MonitorSnapshot> {
+  const camResp = await fetchVideoCameras(projectPath, signal);
+  if (!camResp.visible || camResp.cameras.length === 0) {
+    return {
+      projectPath,
+      visible: false,
+      cameras: [],
+      manifests: {},
+      stills: {},
+    };
+  }
+
+  const fps = new Set<string>();
+  for (const cam of camResp.cameras) {
+    const fp = primaryQuickFp(cam);
+    if (fp) fps.add(fp);
+  }
+
+  const manifests: Record<string, VideoManifestResponse> = {};
+  const results = await Promise.allSettled(
+    [...fps].map(async (fp) => ({
+      fp,
+      manifest: await fetchVideoManifest(projectPath, fp, signal),
+    })),
+  );
+  if (signal.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  for (const outcome of results) {
+    if (outcome.status === "fulfilled") {
+      manifests[outcome.value.fp] = outcome.value.manifest;
+    } else if (isAbortError(outcome.reason)) {
+      throw outcome.reason;
+    }
+  }
+
+  return {
+    projectPath,
+    visible: true,
+    cameras: camResp.cameras,
+    manifests,
+    stills: {},
+  };
+}
+
+/**
+ * Host-only video monitor state: loads project cameras and per-camera
+ * manifests when enabled, resolves active frame-source tiers, computes the
+ * compositor layout plan, and persists monitor preferences via `storage.ts`.
+ */
+export function useVideoMonitor(
+  options: UseVideoMonitorOptions,
+): VideoMonitorModel {
+  const {
+    enabled,
+    projectPath,
+    playheadSec = 0,
+    getPlayheadSec,
+    mode = "paused",
+    deviceClass = "desktop",
+    isTunnelOrShare = false,
+    hostLocal1080pOptIn = false,
+    online = true,
+  } = options;
+
+  const [snapshot, setSnapshot] = useState<MonitorSnapshot | null>(null);
+  const [errorOwner, setErrorOwner] = useState<string | null>(null);
+  const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [aspectRatio, setAspectRatioState] = useState<AspectRatio>(
+    readStoredAspectRatio,
+  );
+  const [layout, setLayoutState] =
+    useState<CompositorLayoutKind>(readStoredLayout);
+  const [selectedCameraByPath, setSelectedCameraByPath] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  const [lipOffsetByPath, setLipOffsetByPath] = useState<
+    Readonly<Record<string, number>>
+  >({});
+
+  const {
+    run: runMutation,
+    setError,
+    error,
+  } = useProjectMutation("video-monitor");
+
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+  const loadControllerRef = useRef<AbortController | null>(null);
+  const stillControllerRef = useRef<AbortController | null>(null);
+  const projectPathRef = useRef(projectPath);
+  const active = enabled && projectPath.trim() !== "";
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestIdRef.current += 1;
+      loadControllerRef.current?.abort();
+      loadControllerRef.current = null;
+      stillControllerRef.current?.abort();
+      stillControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    projectPathRef.current = projectPath;
+    stillControllerRef.current?.abort();
+    stillControllerRef.current = null;
+    if (!active) {
+      requestIdRef.current += 1;
+      loadControllerRef.current?.abort();
+      loadControllerRef.current = null;
+      return;
+    }
+    loadControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
+    requestIdRef.current += 1;
+    const requestId = requestIdRef.current;
+
+    const isCurrent = () =>
+      mountedRef.current &&
+      requestIdRef.current === requestId &&
+      !controller.signal.aborted;
+
+    loadMonitorSnapshot(projectPath, controller.signal)
+      .then(
+        (loaded) => {
+          if (!isCurrent()) return;
+          setSnapshot((prev) => ({
+            ...loaded,
+            stills: prev?.projectPath === projectPath ? prev.stills : {},
+          }));
+          setErrorOwner(null);
+          setError(null);
+        },
+        (failure: unknown) => {
+          if (!isCurrent() || isAbortError(failure)) return;
+          setErrorOwner(projectPath);
+          setError(errorMessage(failure, LOAD_FAILED));
+        },
+      )
+      .finally(() => {
+        if (loadControllerRef.current === controller) {
+          loadControllerRef.current = null;
+        }
+      });
+
+    return () => {
+      requestIdRef.current += 1;
+      controller.abort();
+      if (loadControllerRef.current === controller) {
+        loadControllerRef.current = null;
+      }
+    };
+  }, [active, projectPath, setError]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    if (!active) return;
+    loadControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
+    requestIdRef.current += 1;
+    const requestId = requestIdRef.current;
+
+    const isCurrent = () =>
+      mountedRef.current &&
+      requestIdRef.current === requestId &&
+      !controller.signal.aborted;
+
+    try {
+      const loaded = await loadMonitorSnapshot(projectPath, controller.signal);
+      if (!isCurrent()) return;
+      setSnapshot((prev) => ({
+        ...loaded,
+        stills: prev?.projectPath === projectPath ? prev.stills : {},
+      }));
+      setErrorOwner(null);
+      setError(null);
+    } catch (failure: unknown) {
+      if (!isCurrent() || isAbortError(failure)) return;
+      setErrorOwner(projectPath);
+      setError(errorMessage(failure, LOAD_FAILED));
+    } finally {
+      if (loadControllerRef.current === controller) {
+        loadControllerRef.current = null;
+      }
+    }
+  }, [active, projectPath, setError]);
+
+  const scoped =
+    active && snapshot?.projectPath === projectPath ? snapshot : null;
+  const loading = active && scoped === null && errorOwner !== projectPath;
+
+  const cameraStates = useMemo<readonly CameraMonitorState[]>(() => {
+    if (!scoped || !scoped.visible) return [];
+    return scoped.cameras.map((camera) => {
+      const quickFp = primaryQuickFp(camera);
+      const manifest = quickFp ? (scoped.manifests[quickFp] ?? null) : null;
+      const still = quickFp ? (scoped.stills[quickFp] ?? null) : null;
+      const tierDecision = selectFrameSourceTier({
+        mode,
+        deviceClass,
+        isTunnelOrShare,
+        hasCameraMedia: quickFp !== null,
+        online,
+        hostLocal1080pOptIn,
+        availableTiers: availableTiersFor(manifest, quickFp !== null),
+      });
+      return { camera, quickFp, manifest, still, tierDecision };
+    });
+  }, [scoped, mode, deviceClass, isTunnelOrShare, online, hostLocal1080pOptIn]);
+
+  const selectedCameraId = useMemo(() => {
+    if (cameraStates.length === 0) return null;
+    const picked = selectedCameraByPath[projectPath];
+    if (picked && cameraStates.some((c) => c.camera.camera_id === picked)) {
+      return picked;
+    }
+    return cameraStates[0]?.camera.camera_id ?? null;
+  }, [cameraStates, projectPath, selectedCameraByPath]);
+
+  const effectiveLayout: CompositorLayoutKind =
+    cameraStates.length <= 1 && layout !== "single" && layout !== "wide"
+      ? "single"
+      : layout;
+
+  const orderedCameras = useMemo(() => {
+    if (!selectedCameraId) return cameraStates;
+    const activeCam = cameraStates.find(
+      (c) => c.camera.camera_id === selectedCameraId,
+    );
+    if (!activeCam) return cameraStates;
+    return [
+      activeCam,
+      ...cameraStates.filter((c) => c.camera.camera_id !== selectedCameraId),
+    ];
+  }, [cameraStates, selectedCameraId]);
+
+  const framePlan = useMemo<CompositorFramePlan>(() => {
+    const spec = ASPECT_RATIOS[aspectRatio];
+    const compositorCameras: CompositorCameraInput[] = orderedCameras.map(
+      (entry) => {
+        if (entry.tierDecision.tier === "no_camera_slate") {
+          return {
+            cameraId: entry.camera.camera_id,
+            slate: "no_camera",
+          };
+        }
+        if (entry.tierDecision.tier === "offline_slate") {
+          return {
+            cameraId: entry.camera.camera_id,
+            slate: "offline",
+          };
+        }
+        const dims = primaryMediaDimensions(entry.camera);
+        return {
+          cameraId: entry.camera.camera_id,
+          sourceWidth: dims.width,
+          sourceHeight: dims.height,
+          fit: "cover",
+        };
+      },
+    );
+    return planCompositorFrame({
+      layout: effectiveLayout,
+      aspectRatio,
+      canvasWidth: spec.widthRatio * CANVAS_SCALE,
+      canvasHeight: spec.heightRatio * CANVAS_SCALE,
+      cameras: compositorCameras,
+      gutterPx:
+        effectiveLayout === "single" || effectiveLayout === "wide" ? 0 : 8,
+    });
+  }, [aspectRatio, effectiveLayout, orderedCameras]);
+
+  const lipOffsetMs = useMemo(() => {
+    if (!active) return 0;
+    const mem = lipOffsetByPath[projectPath];
+    if (mem !== undefined) return mem;
+    return readStoredLipOffset(projectPath);
+  }, [active, lipOffsetByPath, projectPath]);
+
+  const safePlayhead = Number.isFinite(playheadSec)
+    ? Math.max(0, playheadSec)
+    : 0;
+  const targetVideoSec = Math.max(
+    0,
+    audioClockToVideoTargetSec(safePlayhead, lipOffsetMs),
+  );
+
+  const setSelectedCameraId = useCallback(
+    (cameraId: string) => {
+      if (!active) return;
+      setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: cameraId }));
+    },
+    [active, projectPath],
+  );
+
+  const setAspectRatio = useCallback((next: AspectRatio) => {
+    setAspectRatioState(next);
+    writeLocal(ASPECT_STORAGE_KEY, next);
+  }, []);
+
+  const setLayout = useCallback((next: CompositorLayoutKind) => {
+    setLayoutState(next);
+    writeLocal(LAYOUT_STORAGE_KEY, next);
+  }, []);
+
+  const updateLipOffset = useCallback(
+    (nextMs: number) => {
+      if (!active) return;
+      const clamped = clampMonitorLipOffsetMs(nextMs);
+      setLipOffsetByPath((prev) => ({ ...prev, [projectPath]: clamped }));
+      writeLocal(
+        `${LIP_OFFSET_STORAGE_PREFIX}${projectPath.trim()}`,
+        String(clamped),
+      );
+    },
+    [active, projectPath],
+  );
+
+  const nudgeLipOffset = useCallback(
+    (deltaMs: number) => {
+      if (!Number.isFinite(deltaMs)) return;
+      updateLipOffset(lipOffsetMs + deltaMs);
+    },
+    [lipOffsetMs, updateLipOffset],
+  );
+
+  const resetLipOffset = useCallback(() => {
+    updateLipOffset(0);
+  }, [updateLipOffset]);
+
+  const captureStill = useCallback(
+    async (explicitQuickFp?: string): Promise<void> => {
+      if (!active || stillControllerRef.current !== null) return;
+      const targetCam =
+        cameraStates.find((c) => c.camera.camera_id === selectedCameraId) ??
+        cameraStates[0];
+      const fp = explicitQuickFp ?? targetCam?.quickFp ?? null;
+      if (!fp) return;
+
+      const controller = new AbortController();
+      stillControllerRef.current = controller;
+      setBusyPath(projectPath);
+      const targetPath = projectPath;
+      const livePlayhead = getPlayheadSec ? getPlayheadSec() : playheadSec;
+      const safeSec = Number.isFinite(livePlayhead)
+        ? Math.max(0, livePlayhead)
+        : 0;
+      const sec = Math.max(0, audioClockToVideoTargetSec(safeSec, lipOffsetMs));
+      try {
+        const outcome = await runMutation(async () => {
+          const still = await fetchVideoStill(
+            targetPath,
+            fp,
+            sec,
+            controller.signal,
+          );
+          if (
+            mountedRef.current &&
+            !controller.signal.aborted &&
+            projectPathRef.current === targetPath
+          ) {
+            setSnapshot((prev) =>
+              prev && prev.projectPath === targetPath
+                ? { ...prev, stills: { ...prev.stills, [fp]: still } }
+                : prev,
+            );
+          }
+          return still;
+        });
+        if (
+          mountedRef.current &&
+          !controller.signal.aborted &&
+          projectPathRef.current === targetPath
+        ) {
+          setErrorOwner(outcome === undefined ? targetPath : null);
+        }
+      } finally {
+        if (stillControllerRef.current === controller) {
+          stillControllerRef.current = null;
+        }
+        if (mountedRef.current) {
+          setBusyPath((prev) => (prev === targetPath ? null : prev));
+        }
+      }
+    },
+    [
+      active,
+      cameraStates,
+      getPlayheadSec,
+      lipOffsetMs,
+      playheadSec,
+      projectPath,
+      runMutation,
+      selectedCameraId,
+    ],
+  );
+
+  return {
+    visible: Boolean(scoped?.visible),
+    loading,
+    busy: active && busyPath === projectPath,
+    error: active && errorOwner === projectPath ? error : null,
+    cameras: cameraStates,
+    selectedCameraId,
+    aspectRatio,
+    layout: effectiveLayout,
+    framePlan,
+    lipOffsetMs,
+    targetVideoSec,
+    setSelectedCameraId,
+    setAspectRatio,
+    setLayout,
+    nudgeLipOffset,
+    resetLipOffset,
+    captureStill,
+    refresh,
+  };
+}

@@ -463,6 +463,23 @@ export {
   replaceTranscriptMatches,
 } from "./api/transcriptReplace";
 export type {
+  VideoCameraMediaResponse,
+  VideoCameraResponse,
+  VideoCameraSyncSummaryResponse,
+  VideoCamerasResponse,
+  VideoCamerasSnapshot,
+  VideoManifestResponse,
+  VideoManifestSegmentResponse,
+  VideoManifestSpriteResponse,
+  VideoManifestStillResponse,
+  VideoStillResponse,
+} from "./api/videoMonitor";
+export {
+  fetchVideoCameras,
+  fetchVideoManifest,
+  fetchVideoStill,
+} from "./api/videoMonitor";
+export type {
   EvictVideoStorageOptions,
   VideoCacheEvictionResponse,
   VideoProxyStorageResponse,
