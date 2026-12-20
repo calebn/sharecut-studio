@@ -405,11 +405,25 @@ def export_video_handoff(
     return VideoHandoffExportResult(hfmt, str(out), rel, dig, *counts, spec.duration_sec)
 
 
+def resolve_frame_box(
+    framing: Mapping[Aspect, FrameBox] | None,
+    aspect: str,
+    fallback: FrameBox | None = None,
+) -> FrameBox | None:
+    """Resolve active ``FrameBox`` for *aspect* (mapping portrait ``4:5`` to ``9:16``/``1:1``)."""
+    if framing:
+        targets = (aspect, "9:16", "1:1") if aspect == "4:5" else (aspect,)
+        for target in targets:
+            box = next((b for k, b in framing.items() if k == target), None)
+            if box is not None:
+                return box
+    return fallback
+
+
 def _framing_key(
     framing: Mapping[Aspect, FrameBox] | None, aspect: str, fb: FrameBox | None = None
 ) -> str:
-    box = next((b for k, b in framing.items() if k == aspect), None) if framing else None
-    c = box or fb
+    c = resolve_frame_box(framing, aspect, fb)
     return "" if c is None else f"{c.aspect}:{c.cx:.4f}:{c.cy:.4f}:{c.zoom:.4f}"
 
 
@@ -451,8 +465,24 @@ def _build_window_chunk(
         sid = cam.media[0].source_id if cam.media else cam.id
         fk = _framing_key(sh.framing, preset.aspect, cam.framing_default)
         ordered = normalize_shot_cameras(cam.id, sh.also)
-        lay = "split:" + ",".join(ordered[1:]) if len(ordered) > 1 else "single"
-        spans.append(_vo.ChunkShotSpan(sid, max(s0, sh.start), min(s1, sh.end), cam.id, lay, fk))
+        if len(ordered) > 1:
+            lay = "split:" + ",".join(ordered[1:])
+            co_parts = []
+            for cid in ordered[1:]:
+                co_cam = cams.get(cid)
+                co_fk = (
+                    "slate"
+                    if co_cam is None
+                    else _framing_key(None, preset.aspect, co_cam.framing_default)
+                )
+                co_parts.append(f"{cid}={co_fk}")
+            crop_key = f"{fk};" + ";".join(co_parts)
+        else:
+            lay = "single"
+            crop_key = fk
+        spans.append(
+            _vo.ChunkShotSpan(sid, max(s0, sh.start), min(s1, sh.end), cam.id, lay, crop_key)
+        )
     if not spans:
         sid = first.media[0].source_id if first.media else first.id
         fk = _framing_key(None, preset.aspect, first.framing_default)

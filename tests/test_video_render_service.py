@@ -3332,3 +3332,410 @@ def test_webp_header_probing_and_cross_aspect_still_crop(tmp_path: Path) -> None
     crop_zoom = resolved[1].overlay_input.crop
     assert crop_cover is not None and crop_cover.width == 608 and crop_cover.height == 1080
     assert crop_zoom is not None and crop_zoom.width == 404 and crop_zoom.height == 720
+
+
+def test_composite_tile_framing_default_shot_framing_cache_and_rotated_dims(
+    tmp_path: Path,
+) -> None:
+    ws_dir = tmp_path / "ep_comp_framing"
+    ws = _setup_video_ws(ws_dir, duration_sec=2.0, with_video_file=False, with_master_audio=False)
+    for cname in ("cam_a", "cam_b", "cam_c", "cam_d"):
+        (ws_dir / "raw" / f"{cname}.mp4").write_bytes(b"fake")
+    ws.project.sources.extend(
+        [
+            SourceRecording(
+                id="src_cam_b",
+                path="raw/cam_b.mp4",
+                duration_sec=2.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=2.0
+                ),
+            ),
+            SourceRecording(
+                id="src_cam_c",
+                path="raw/cam_c.mp4",
+                duration_sec=2.0,
+                video=VideoStreamInfo(
+                    codec="h264",
+                    width=1920,
+                    height=1080,
+                    rotation=90,
+                    fps_num=30,
+                    fps_den=1,
+                    duration_sec=2.0,
+                ),
+            ),
+            SourceRecording(
+                id="src_cam_d",
+                path="raw/cam_d.mp4",
+                duration_sec=2.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=2.0
+                ),
+            ),
+        ]
+    )
+    ws.project.timeline.tracks.extend(
+        [
+            Track(id="t_b", label="B"),
+            Track(id="t_c", label="C"),
+            Track(id="t_d", label="D"),
+        ]
+    )
+    ws.project.timeline.clips.extend(
+        [
+            Clip(id="c_b", track_id="t_b", source_start=0.0, source_end=2.0, timeline_start=0.0),
+        ]
+    )
+    ws.project.timeline.cameras[0].framing_default = FrameBox(
+        aspect="16:9", cx=0.9, cy=0.5, zoom=1.0
+    )
+    ws.project.timeline.cameras.extend(
+        [
+            Camera(
+                id="cam_b",
+                label="B",
+                follows_track_id="t1",
+                framing_default=FrameBox(aspect="16:9", cx=0.2, cy=0.5, zoom=2.0),
+                media=[
+                    CameraMedia(
+                        id="cm_b",
+                        source_id="src_cam_b",
+                        sync=[
+                            CameraSync(
+                                id="sync_b",
+                                lead_source_id="audio_host",
+                                offset_sec=0.0,
+                                method="timecode",
+                                confidence=5.0,
+                                confirmed=True,
+                            )
+                        ],
+                    )
+                ],
+            ),
+            Camera(
+                id="cam_c",
+                label="C",
+                follows_track_id="t1",
+                framing_default=FrameBox(aspect="16:9", cx=0.5, cy=0.2, zoom=1.0),
+                media=[
+                    CameraMedia(
+                        id="cm_c",
+                        source_id="src_cam_c",
+                        sync=[
+                            CameraSync(
+                                id="sync_c",
+                                lead_source_id="audio_host",
+                                offset_sec=0.0,
+                                method="timecode",
+                                confidence=5.0,
+                                confirmed=True,
+                            )
+                        ],
+                    )
+                ],
+            ),
+            Camera(
+                id="cam_d",
+                label="D",
+                follows_track_id="t1",
+                media=[
+                    CameraMedia(
+                        id="cm_d",
+                        source_id="src_cam_d",
+                        sync=[
+                            CameraSync(
+                                id="sync_d",
+                                lead_source_id="audio_host",
+                                offset_sec=0.0,
+                                method="timecode",
+                                confidence=5.0,
+                                confirmed=True,
+                            )
+                        ],
+                    )
+                ],
+            ),
+        ]
+    )
+    # 2-up landscape: Shot.framing overrides cam_a default; cam_b uses its framing_default
+    ws.project.timeline.program.shots = [
+        Shot(
+            id="s1",
+            start=0.0,
+            end=1.0,
+            cam="cam_a",
+            also=["cam_b"],
+            framing={"16:9": FrameBox(aspect="16:9", cx=0.1, cy=0.5, zoom=1.0)},
+        ),
+        Shot(
+            id="s2",
+            start=1.0,
+            end=2.0,
+            cam="cam_a",
+            also=["cam_b"],
+            framing={"16:9": FrameBox(aspect="16:9", cx=0.8, cy=0.5, zoom=1.0)},
+        ),
+    ]
+    save_project(ws.project, ws.path)
+    plan = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=_HW_PROBE)
+    srcs = vsrc.resolve_camera_sources(ws, ws_dir)
+    tl = SessionTimeline(ws.project)
+    sl_land = vsrc.resolve_chunk_shot_slices(
+        ws.project, srcs, tl, plan.chunks[0], plan.render_plan.entries[0]
+    )
+    assert len(sl_land) == 2
+    assert sl_land[0].tiles[0].crop is not None and sl_land[0].tiles[0].crop.x == 0
+    assert sl_land[1].tiles[0].crop is not None and sl_land[1].tiles[0].crop.x > 0
+    assert sl_land[0].tiles[1].crop is not None and sl_land[0].tiles[1].crop.width == 480
+
+    # Changing co-camera framing_default invalidates chunk_sync_cache_key.
+    k_before = vsrc.chunk_sync_cache_key(plan.render_plan.entries[0].chunk_hash, sl_land)
+    ws.project.timeline.cameras[1].framing_default = FrameBox(
+        aspect="16:9", cx=0.8, cy=0.5, zoom=2.0
+    )
+    sl_right = vsrc.resolve_chunk_shot_slices(
+        ws.project, srcs, tl, plan.chunks[0], plan.render_plan.entries[0]
+    )
+    k_after = vsrc.chunk_sync_cache_key(plan.render_plan.entries[0].chunk_hash, sl_right)
+    assert k_before != k_after
+    assert sl_right[0].tiles[1].crop is not None
+    assert sl_right[0].tiles[1].crop.x > sl_land[0].tiles[1].crop.x
+
+    # 3-up with unknown co-camera produces slate tile with crop=None.
+    ws.project.timeline.program.shots = [
+        Shot(id="s3", start=0.0, end=2.0, cam="cam_a", also=["cam_b", "cam_ghost"])
+    ]
+    save_project(ws.project, ws.path)
+    p_3up = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=_HW_PROBE)
+    sl_3up = vsrc.resolve_chunk_shot_slices(
+        ws.project, srcs, tl, p_3up.chunks[0], p_3up.render_plan.entries[0]
+    )
+    assert len(sl_3up[0].tiles) == 3
+    assert sl_3up[0].tiles[2].source_mode == "slate" and sl_3up[0].tiles[2].crop is None
+
+    # 2-up portrait with rotated 90deg cam_c (effective 1080x1920 in 1080x960 tile -> cy=0.2 pans top).
+    ws.project.timeline.program.shots = [
+        Shot(id="s2p", start=0.0, end=2.0, cam="cam_a", also=["cam_c"])
+    ]
+    save_project(ws.project, ws.path)
+    p_vert2 = ve.plan_project_video_export(ws, preset_id="social_vertical", probe=_HW_PROBE)
+    sl_2up_port = vsrc.resolve_chunk_shot_slices(
+        ws.project,
+        srcs,
+        tl,
+        p_vert2.chunks[0],
+        p_vert2.render_plan.entries[0],
+        canvas=(1080, 1920, "9:16"),
+    )
+    assert sl_2up_port[0].tiles[1].source_dims == (1080, 1920)
+    assert sl_2up_port[0].tiles[1].crop == vsrc.PixelCrop(0, 0, 1080, 960)
+
+    # 4-up portrait: 9:16 cam_c (zoom=1.0) matches 540x960 tile (crop=None); cam_b (zoom=2.0) crops.
+    ws.project.timeline.program.shots = [
+        Shot(id="s4", start=0.0, end=2.0, cam="cam_a", also=["cam_b", "cam_c", "cam_d"])
+    ]
+    save_project(ws.project, ws.path)
+    p_vert = ve.plan_project_video_export(ws, preset_id="social_vertical", probe=_HW_PROBE)
+    sl_4up = vsrc.resolve_chunk_shot_slices(
+        ws.project,
+        srcs,
+        tl,
+        p_vert.chunks[0],
+        p_vert.render_plan.entries[0],
+        canvas=(1080, 1920, "9:16"),
+    )
+    assert len(sl_4up[0].tiles) == 4
+    assert sl_4up[0].tiles[1].crop is not None
+    assert sl_4up[0].tiles[2].crop is None
+    assert sl_4up[0].tiles[3].crop is None
+
+    # Render invocation forwards resolved tile crop into build_composite_chunk_render_args filtergraph.
+    calls: list[list[str]] = []
+    svc.render_project_video(
+        ws,
+        options=svc.VideoRenderOptions(preset_id="youtube_1080p", require_master_audio=False),
+        probe=_HW_PROBE,
+        runner=_fake_runner(calls),
+        ffmpeg_bin="ffmpeg",
+    )
+    fc = next(c[c.index("-filter_complex") + 1] for c in calls if "-filter_complex" in c)
+    assert "crop=960:540:960:270" in fc
+
+
+def test_real_ffmpeg_composite_co_camera_framing_shift_pixels(tmp_path: Path) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+
+    ws_dir = tmp_path / "ep_live_comp_framing"
+    ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
+    cam_a = ws_dir / "raw" / "cam_a.mp4"
+    cam_b = ws_dir / "raw" / "cam_b.mp4"
+    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav.parent.mkdir(parents=True, exist_ok=True)
+    enc = live_probe.encoder or "libopenh264"
+
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=320x240:r=30:d=1.0",
+            "-c:v",
+            enc,
+            "-pix_fmt",
+            "yuv420p",
+            str(cam_a),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x240:r=30:d=1.0",
+            "-vf",
+            "geq=r='if(lt(X,W/2),0,255)':g='255':b='0'",
+            "-c:v",
+            enc,
+            "-pix_fmt",
+            "yuv420p",
+            str(cam_b),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.1",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            str(master_wav),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    ws.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam A",
+        path="raw/cam_a.mp4",
+        duration_sec=1.0,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=1.0
+        ),
+    )
+    ws.project.sources.append(
+        SourceRecording(
+            id="src_cam_b",
+            label="Cam B",
+            path="raw/cam_b.mp4",
+            duration_sec=1.0,
+            channels=2,
+            sample_rate=48_000,
+            video=VideoStreamInfo(
+                codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=1.0
+            ),
+        )
+    )
+    ws.project.timeline.tracks.append(Track(id="t_b", label="Guest"))
+    ws.project.timeline.clips.append(
+        Clip(id="c_b", track_id="t_b", source_start=0.0, source_end=1.0, timeline_start=0.0)
+    )
+    ws.project.timeline.cameras.append(
+        Camera(
+            id="cam_b",
+            label="Cam B",
+            follows_track_id="t1",
+            media=[
+                CameraMedia(
+                    id="cm_b",
+                    source_id="src_cam_b",
+                    sync=[
+                        CameraSync(
+                            id="sync_b",
+                            lead_source_id="audio_host",
+                            offset_sec=0.0,
+                            method="timecode",
+                            confidence=5.0,
+                            confirmed=True,
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+    ws.project.timeline.program.shots = [
+        Shot(id="s_split", start=0.0, end=1.0, cam="cam_a", also=["cam_b"])
+    ]
+
+    def _tile_b_pixel(cx: float) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+        ws.project.timeline.cameras[1].framing_default = FrameBox(
+            aspect="16:9", cx=cx, cy=0.5, zoom=2.0
+        )
+        save_project(ws.project, ws.path)
+        out_file = ws_dir / "export" / f"split_{int(cx * 10)}.mp4"
+        svc.render_project_video(
+            ws,
+            options=svc.VideoRenderOptions(preset_id="youtube_1080p", output_path=out_file),
+            ffmpeg_bin=eng.ffmpeg,
+        )
+        raw_rgb = subprocess.check_output(
+            [
+                eng.ffmpeg,
+                "-v",
+                "error",
+                "-i",
+                str(out_file),
+                "-vframes",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "pipe:1",
+            ],
+            timeout=30,
+        )
+        w, h = 1920, 1080
+        y = h // 2
+        xa = w // 4
+        xb = (w * 3) // 4
+        pa = (y * w + xa) * 3
+        pb = (y * w + xb) * 3
+        return (raw_rgb[pa], raw_rgb[pa + 1], raw_rgb[pa + 2]), (
+            raw_rgb[pb],
+            raw_rgb[pb + 1],
+            raw_rgb[pb + 2],
+        )
+
+    left_a, left_b = _tile_b_pixel(0.2)
+    right_a, right_b = _tile_b_pixel(0.8)
+    assert left_a[2] > 180 and left_a[0] < 60
+    assert right_a[2] > 180 and right_a[0] < 60
+    # Left crop (cx=0.2) samples pure green half of cam_b; right crop (cx=0.8) samples yellow half.
+    assert left_b[0] < 60 and left_b[1] > 180 and left_b[2] < 60, left_b
+    assert right_b[0] > 180 and right_b[1] > 180 and right_b[2] < 60, right_b

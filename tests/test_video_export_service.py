@@ -924,3 +924,54 @@ def test_plan_subplan_hash_tracks_shot_also_normalization_and_cap(
     lay_cap5, h_cap5, _ = _plan_with(["cam2", "cam2", "cam3", "cam4", "cam5"])
     assert lay_cap3 == "split:cam2,cam3,cam4"
     assert (lay_cap5, h_cap5) == (lay_cap3, h_cap3)
+
+
+def test_plan_subplan_hash_tracks_co_camera_framing_default_and_single_invariance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda: HW_PROBE)
+    ws = _make_workspace(tmp_path / "ep_framing_also", duration_sec=20.0, with_shots=False)
+
+    # Single-camera shot hash and crop_key stay invariant when cam2.framing_default mutates.
+    ws.project.timeline.program.shots = [Shot(id="s1", start=0.0, end=20.0, cam="cam1")]
+    base_single = plan_project_video_export(ws, probe=HW_PROBE)
+    base_crop_key = base_single.chunks[0].shot_spans[0].crop_key
+    ws.project.timeline.cameras[1].framing_default = FrameBox(
+        aspect="16:9", cx=0.2, cy=0.5, zoom=2.0
+    )
+    after_single = plan_project_video_export(ws, probe=HW_PROBE)
+    assert after_single.chunks[0].shot_spans[0].crop_key == base_crop_key
+    assert after_single.render_plan.entries[0].chunk_hash == (
+        base_single.render_plan.entries[0].chunk_hash
+    )
+
+    # Multi-camera shot folds cam2.framing_default cleanly and invalidates subplan_hash.
+    ws.project.timeline.program.shots = [
+        Shot(id="s1", start=0.0, end=20.0, cam="cam1", also=["cam2"])
+    ]
+    split_left = plan_project_video_export(ws, probe=HW_PROBE)
+    ws.project.timeline.cameras[1].framing_default = FrameBox(
+        aspect="16:9", cx=0.8, cy=0.5, zoom=2.0
+    )
+    split_right = plan_project_video_export(ws, probe=HW_PROBE)
+    assert "cam2=16:9:0.2000:0.5000:2.0000" in split_left.chunks[0].shot_spans[0].crop_key
+    assert "cam2=16:9:0.8000:0.5000:2.0000" in split_right.chunks[0].shot_spans[0].crop_key
+    assert split_left.render_plan.entries[0].chunk_hash != (
+        split_right.render_plan.entries[0].chunk_hash
+    )
+
+    # Unknown co-camera encodes slate without raising; social_portrait maps 9:16 framing cleanly.
+    ws.project.timeline.program.shots = [
+        Shot(
+            id="s1",
+            start=0.0,
+            end=20.0,
+            cam="cam1",
+            also=["cam_ghost"],
+            framing={"9:16": FrameBox(aspect="9:16", cx=0.3, cy=0.4, zoom=1.2)},
+        )
+    ]
+    portrait = plan_project_video_export(ws, preset_id="social_portrait", probe=HW_PROBE)
+    span_p = portrait.chunks[0].shot_spans[0]
+    assert span_p.layout == "split:cam_ghost"
+    assert span_p.crop_key == "9:16:0.3000:0.4000:1.2000;cam_ghost=slate"

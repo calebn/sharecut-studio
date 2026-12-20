@@ -14,14 +14,22 @@ from typing import TYPE_CHECKING
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan
 from podcast_mcp.engines.ffmpeg.video_args import ChunkSourceMode
+from podcast_mcp.engines.ffmpeg.video_composite_args import (
+    CompositeTileRect,
+    compute_composite_tile_rects,
+    compute_tile_cover_crop,
+)
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
+from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.video import Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.video_export import (
     _master_audio_file,
     _resolve_contained_path,
     normalize_shot_cameras,
+    resolve_frame_box,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -49,6 +57,7 @@ class CompositeTileSlice:
     source_start_sec: float | None
     source_mode: ChunkSourceMode = "play"
     source_dims: tuple[int, int] | None = None
+    crop: PixelCrop | None = None
 
 
 @dataclass(frozen=True)
@@ -222,13 +231,18 @@ def _camera_source_dims(project: EpisodeProject, source_id: str) -> tuple[int, i
     )
 
 
+def _active_shot(project: EpisodeProject, cam_id: str, w0: float, w1: float) -> Shot | None:
+    for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
+        if sh.cam == cam_id and sh.start < w1 - _WINDOW_EPS and sh.end > w0 + _WINDOW_EPS:
+            return sh
+    return None
+
+
 def _unique_shot_cameras(
     project: EpisodeProject, cam_id: str, w0: float, w1: float
 ) -> tuple[str, ...]:
-    for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
-        if sh.cam == cam_id and sh.start < w1 - _WINDOW_EPS and sh.end > w0 + _WINDOW_EPS:
-            return normalize_shot_cameras(cam_id, sh.also)
-    return (cam_id,)
+    sh = _active_shot(project, cam_id, w0, w1)
+    return normalize_shot_cameras(cam_id, sh.also) if sh is not None else (cam_id,)
 
 
 def _split_windows_by_shot_also(
@@ -324,6 +338,8 @@ def _tile_continuous(prev: CompositeTileSlice, cur: CompositeTileSlice, prev_dur
         return True
     if prev.src_file != cur.src_file or prev.source_id != cur.source_id:
         return False
+    if prev.crop != cur.crop:
+        return False
     if prev.source_start_sec is None and cur.source_start_sec is None:
         return True
     if prev.source_start_sec is None or cur.source_start_sec is None:
@@ -363,6 +379,10 @@ def _resolve_composite_tile(
     cid: str,
     sp: _SpanOrHole,
     q_s0: float,
+    *,
+    rect: CompositeTileRect | None = None,
+    shot_framing: Shot | None = None,
+    aspect: str = "16:9",
 ) -> CompositeTileSlice:
     cam = next((c for c in project.timeline.cameras if c.id == cid), None)
     if cam is None:
@@ -377,13 +397,24 @@ def _resolve_composite_tile(
     t_path, t_sid, t_pts, t_mode = _slice_pts_from_span(project, sources, cid, None, (sp, q_s0))
     if t_mode == "slate":
         return CompositeTileSlice(cid, None, t_sid, None, "slate", None)
+    dims = _camera_source_dims(project, t_sid)
+    crop: PixelCrop | None = None
+    if rect is not None and dims is not None:
+        box = resolve_frame_box(
+            shot_framing.framing if shot_framing is not None else None,
+            aspect,
+            cam.framing_default,
+        )
+        if box is not None:
+            crop = compute_tile_cover_crop(dims, rect, cx=box.cx, cy=box.cy, zoom=box.zoom)
     return CompositeTileSlice(
         camera_id=cid,
         src_file=t_path,
         source_id=t_sid,
         source_start_sec=t_pts,
         source_mode=t_mode,
-        source_dims=_camera_source_dims(project, t_sid),
+        source_dims=dims,
+        crop=crop,
     )
 
 
@@ -411,6 +442,8 @@ def _build_resolved_slices(
     timeline: SessionTimeline,
     windows: Sequence[tuple[str, str | None, float, float]],
     base_spec: tuple[float, int, _vp.FrameRate, str],
+    *,
+    canvas: tuple[int, int, str] | None = None,
 ) -> tuple[ResolvedSlice, ...]:
     expanded = _expand_camera_spans(project, timeline, windows)
     base_start, base_frames, fps, chunk_hash = base_spec
@@ -418,7 +451,9 @@ def _build_resolved_slices(
     slices: list[ResolvedSlice] = []
     consumed_f = 0
     last_idx = len(expanded) - 1
-    for idx, (cam_ids, fb_sid, spans, _s0, s1) in enumerate(expanded):
+    cw_raw, ch_raw, aspect = canvas if canvas is not None else (1920, 1080, "16:9")
+    cw, ch = max(4, cw_raw - (cw_raw % 2)), max(4, ch_raw - (ch_raw % 2))
+    for idx, (cam_ids, fb_sid, spans, sub_s0, s1) in enumerate(expanded):
         rel_end_f = (
             base_frames
             if idx == last_idx
@@ -454,9 +489,20 @@ def _build_resolved_slices(
                 )
             )
             continue
+        rects = compute_composite_tile_rects(len(cam_ids), cw, ch)
+        lead_shot = _active_shot(project, cam_ids[0], sub_s0, s1)
         tile_slices = tuple(
-            _resolve_composite_tile(project, sources, cid, sp, q_s0)
-            for cid, sp in zip(cam_ids, spans, strict=True)
+            _resolve_composite_tile(
+                project,
+                sources,
+                cid,
+                sp,
+                q_s0,
+                rect=rect,
+                shot_framing=lead_shot if t_idx == 0 else None,
+                aspect=aspect,
+            )
+            for t_idx, (cid, sp, rect) in enumerate(zip(cam_ids, spans, rects, strict=True))
         )
         lead_file = tile_slices[0].src_file or next(iter(sources.values()), Path("slate"))
         slices.append(
@@ -478,6 +524,8 @@ def resolve_chunk_shot_slices(
     timeline: SessionTimeline,
     spec: _vo.ExportChunkSpec,
     entry: _vo.IncrementalChunkEntry,
+    *,
+    canvas: tuple[int, int, str] | None = None,
 ) -> tuple[ResolvedSlice, ...]:
     """Fill gaps, expand intra-shot ``camera_spans``, quantize to CFR, and resolve slices."""
     cams = project.timeline.cameras
@@ -490,12 +538,19 @@ def resolve_chunk_shot_slices(
         key=lambda item: (item[2], item[3], item[0]),
     )
     windows = _fill_shot_gaps(ordered, entry.start_sec, entry.end_sec, fb_cam)
+    preset = _vp.VIDEO_EXPORT_PRESETS.get(spec.preset_id)
+    eff_canvas = canvas or (
+        spec.width,
+        spec.height,
+        preset.aspect if preset is not None else "16:9",
+    )
     return _build_resolved_slices(
         project,
         sources,
         timeline,
         windows,
         (entry.start_sec, entry.frame_count, spec.fps, entry.chunk_hash),
+        canvas=eff_canvas,
     )
 
 
@@ -505,6 +560,8 @@ def resolve_social_shot_slices(
     timeline: SessionTimeline,
     clip_plan: SocialVideoClipPlanResult,
     fps: _vp.FrameRate,
+    *,
+    canvas: tuple[int, int, str] | None = None,
 ) -> tuple[ResolvedSlice, ...]:
     """Partition `[clip_plan.start_sec, clip_plan.end_sec]` across shots and ``camera_spans``."""
     cams = project.timeline.cameras
@@ -516,12 +573,17 @@ def resolve_social_shot_slices(
     windows = _fill_shot_gaps(ordered, clip_plan.start_sec, clip_plan.end_sec, fb_cam)
     total_nf = max(1, round(Fraction(str(clip_plan.duration_sec)) * fps.fraction))
     chunk_hash = str(clip_plan.plan.sidecar.get("subplan_hash", "0" * 64))
+    preset = _vp.VIDEO_EXPORT_PRESETS.get(clip_plan.preset_id)
+    eff_canvas = canvas or (
+        (preset.width, preset.height, preset.aspect) if preset is not None else (1080, 1920, "9:16")
+    )
     return _build_resolved_slices(
         project,
         sources,
         timeline,
         windows,
         (clip_plan.start_sec, total_nf, fps, chunk_hash),
+        canvas=eff_canvas,
     )
 
 
@@ -551,6 +613,7 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
             dims_tok = (
                 "" if tile.source_dims is None else f"{tile.source_dims[0]}x{tile.source_dims[1]}"
             )
+            crop_tok = "" if tile.crop is None else tile.crop.ffmpeg_filter()
             tokens.extend(
                 (
                     tile.camera_id,
@@ -559,6 +622,7 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
                     "" if tile.src_file is None else str(tile.src_file),
                     t_pts,
                     dims_tok,
+                    crop_tok,
                 )
             )
     return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()
