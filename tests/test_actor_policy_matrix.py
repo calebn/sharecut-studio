@@ -455,10 +455,21 @@ def test_the_host_person_may_do_everything_and_deciding_is_never_an_agents() -> 
 def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
     required, off = policy_matrix("required"), policy_matrix("off")
     explicit = {t for t, s in COMMANDS.items() if s.agent_off is not None}
-    assert explicit == {"ApproveEdits", "UpdatePendingEdit", "UndoHistory", "RedoHistory"}
+    assert explicit == {
+        "ApproveEdits",
+        "UpdatePendingEdit",
+        "UndoHistory",
+        "RedoHistory",
+        "RestoreAppliedEdit",
+        "RenameSnapshot",
+        "DeleteSnapshot",
+        "EditSelectedRange",
+    }
     for key, verdict_required in required.items():
         if key[1] != "host_agent":
             assert off[key] is verdict_required
+        elif key[0] == "EditSelectedRange":
+            assert off[key] is Verdict.PROPOSE
         elif key[0] in explicit:
             assert off[key] is Verdict.ALLOW_OWN
         elif verdict_required in (Verdict.HOLD, Verdict.PROPOSE):
@@ -543,6 +554,7 @@ def _agent_cell(fresh: Callable[[], Cell], review: str = "required") -> Cell:
             end=6.5,
             reason="agent:suggest",
             author=AGENT_AUTHOR,
+            queued_under="off" if review == "off" else "required",
             review_required=True,
             applied=False,
         )

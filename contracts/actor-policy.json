@@ -526,6 +526,10 @@
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "renames or deletes only a snapshot this agent saved",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -537,7 +541,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -584,6 +588,10 @@
         "form": "range",
         "rule": "propose"
       },
+      "agent_off": {
+        "form": "range",
+        "rule": "propose"
+      },
       "verdicts": {
         "guest_commenter": "propose",
         "guest_editor": "allow",
@@ -595,7 +603,7 @@
         "guest_commenter": "propose",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "propose",
         "host_person": "allow"
       }
     },
@@ -1107,6 +1115,10 @@
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "renames or deletes only a snapshot this agent saved",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -1118,7 +1130,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -1202,6 +1214,10 @@
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "restores only an applied edit this agent applied",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
@@ -1213,7 +1229,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },

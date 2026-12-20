@@ -823,3 +823,17 @@ def test_an_agent_feed_pin_reads_as_the_agent(
         actor=NAMED_AGENT,
     )
     assert load_project(svc.ws.path).feed.pins["item.title"].by == "agent"
+
+
+def test_an_agent_may_undo_a_host_approved_replay_of_its_own_held_command(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    _submit(svc, NAMED_AGENT, "SetClipGain", clip_id="first", gain_db=-4.0)
+    held = held_items(svc)[-1].id
+    set_review(svc.ws.path, "off")
+    svc = DocumentSyncService.open(svc.ws.path)
+    host(svc, "ApproveEdits", ids=[held])
+    assert load_project(svc.ws.path).clips[0].gain_db == -4.0
+    assert _undo(svc) == "ran"
+    assert load_project(svc.ws.path).clips[0].gain_db == 0.0

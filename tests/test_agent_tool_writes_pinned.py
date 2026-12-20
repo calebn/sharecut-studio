@@ -28,6 +28,15 @@ from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 CLAUDE = Implementation(name="claude-code", version="1")
 JOURNALED_PREFIXES = ("history/", "artifacts/session", "artifacts/studio-")
 GATE_JOURNAL = "artifacts/session"
+PROJECT_FILE_KEY = "episode.sharecut:"
+GATED_APPLY_OUTPUTS = (
+    PROJECT_FILE_KEY,
+    "transcripts/",
+    "artifacts/peaks/",
+    "artifacts/premix",
+    "artifacts/tracks/",
+    "artifacts/track_outputs.json",
+)
 POLICY_OWNED_KEYS = frozenset({"edit_decisions", "document_sync", "editorial", "history", "review"})
 SWEEP_SKIPPED_PREFIXES = ("open_gui", "set_session_", "seek_session", "stop_session")
 TOOL_ARGS = {"storage_set_mode_tool": {"mode": "local"}}
@@ -213,6 +222,36 @@ def _tree(root: Path) -> dict[str, bytes]:
     }
 
 
+def unexpected_writes(changed: list[str], review: str) -> list[str]:
+    gated = review == "off" and any(c.startswith(GATE_JOURNAL) for c in changed)
+    excused = (*JOURNALED_PREFIXES, *(GATED_APPLY_OUTPUTS if gated else ()))
+    return [c for c in changed if not c.startswith(excused)]
+
+
+def test_a_journaled_apply_at_off_excuses_only_what_the_apply_itself_writes() -> None:
+    changed = [
+        "artifacts/session/sync.db",
+        "history/index.json",
+        "episode.sharecut:mix",
+        "transcripts/host.json",
+        "artifacts/peaks/stem-host.wfpk",
+        "artifacts/leak.txt",
+        "raw/new.wav",
+    ]
+    assert unexpected_writes(changed, "off") == ["artifacts/leak.txt", "raw/new.wav"]
+    assert unexpected_writes(changed, "required") == [
+        "episode.sharecut:mix",
+        "transcripts/host.json",
+        "artifacts/peaks/stem-host.wfpk",
+        "artifacts/leak.txt",
+        "raw/new.wav",
+    ]
+    assert unexpected_writes(["episode.sharecut:mix", "artifacts/leak.txt"], "off") == [
+        "episode.sharecut:mix",
+        "artifacts/leak.txt",
+    ]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("review", ["required", "off"])
 async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path, review: str) -> None:
@@ -271,10 +310,7 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path, revie
                         for k in state.keys() | after_state.keys()
                         if state.get(k) != after_state.get(k)
                     ]
-                    gated = review == "off" and any(c.startswith(GATE_JOURNAL) for c in changed)
-                    writers.setdefault(tool.name, []).extend(
-                        c for c in changed if not gated and not c.startswith(JOURNALED_PREFIXES)
-                    )
+                    writers.setdefault(tool.name, []).extend(unexpected_writes(changed, review))
     assert {k: sorted(set(v)) for k, v in writers.items() if v} == {}
 
 

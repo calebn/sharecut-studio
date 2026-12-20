@@ -202,7 +202,11 @@ def apply_edit_plan_tool(
     edits: JsonObjectList,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage cuts from an edit-plan list, freshly assessed; an agent's are forced pending."""
+    """Stage cuts from an edit-plan list, freshly assessed.
+
+    An agent's entries wait for the host, unless the host lets assistants apply directly: then an
+    entry applies in the same step unless it asks for review. The reply says which in ``status``.
+    """
     return to_json(
         submit_host_command_result(
             project_path,
@@ -390,7 +394,9 @@ def revert_applied_edit_tool(
 ) -> str:
     """Restore applied edits as one History step; ``dry_run`` plans without writing.
 
-    Returns a RestoreResult. Records with ``restore.state`` history_only need the host to undo them; an agent is refused ``history_undo``.
+    Returns a RestoreResult. Records with ``restore.state`` history_only need the host to undo them.
+    An agent's restore waits for the host unless the host lets assistants apply directly, and
+    then covers only edits that agent applied.
     """
     return to_json(
         submit_host_command_result(
