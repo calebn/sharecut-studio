@@ -95,4 +95,61 @@ describe("useVideoWorkspace", () => {
     );
     expect(result.current.activeTab).toBe("cameras");
   });
+
+  it("isolates focused camera and shot per episode and routes Reframe jump actions", () => {
+    const ep1 = "/episodes/ep-focus-1/episode.sharecut";
+    const ep2 = "/episodes/ep-focus-2/episode.sharecut";
+
+    const disabled = renderHook(() =>
+      useVideoWorkspace({ enabled: false, projectPath: ep1 }),
+    );
+    act(() => {
+      disabled.result.current.openReframeForCamera("cam-1");
+      disabled.result.current.openReframeForShot("shot-1", "cam-1");
+      disabled.result.current.selectCamera("cam-2");
+      disabled.result.current.selectShot("shot-2");
+    });
+    expect(disabled.result.current.focusedCameraId).toBeNull();
+    expect(disabled.result.current.focusedShotId).toBeNull();
+    expect(disabled.result.current.activeTab).toBe("monitor");
+
+    const { result, rerender } = renderHook(
+      ({ path }: { readonly path: string }) =>
+        useVideoWorkspace({ enabled: true, projectPath: path }),
+      { initialProps: { path: ep1 } },
+    );
+    expect(result.current.focusedCameraId).toBeNull();
+    expect(result.current.focusedShotId).toBeNull();
+
+    act(() => {
+      result.current.openReframeForCamera("  cam-b  ");
+    });
+    expect(result.current.activeTab).toBe("reframe");
+    expect(result.current.focusedCameraId).toBe("cam-b");
+    expect(result.current.focusedShotId).toBeNull();
+
+    rerender({ path: ep2 });
+    expect(result.current.activeTab).toBe("monitor");
+    expect(result.current.focusedCameraId).toBeNull();
+    expect(result.current.focusedShotId).toBeNull();
+
+    act(() => {
+      result.current.openReframeForShot("shot-7", "cam-c");
+    });
+    expect(result.current.activeTab).toBe("reframe");
+    expect(result.current.focusedShotId).toBe("shot-7");
+    expect(result.current.focusedCameraId).toBe("cam-c");
+
+    rerender({ path: ep1 });
+    expect(result.current.activeTab).toBe("reframe");
+    expect(result.current.focusedCameraId).toBe("cam-b");
+    expect(result.current.focusedShotId).toBeNull();
+
+    act(() => {
+      result.current.selectCamera(null);
+      result.current.selectShot("shot-9");
+    });
+    expect(result.current.focusedCameraId).toBeNull();
+    expect(result.current.focusedShotId).toBe("shot-9");
+  });
 });

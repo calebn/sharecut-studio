@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { readLocal, writeLocal } from "../utils/storage";
+import { normalizeFocusId } from "../video/videoReframeMath";
 
 export type VideoWorkspaceTabId =
   | "monitor"
@@ -41,7 +42,13 @@ export type UseVideoWorkspaceOptions = {
 export type VideoWorkspaceModel = {
   readonly activeTab: VideoWorkspaceTabId;
   readonly tabs: readonly VideoWorkspaceTabSpec[];
+  readonly focusedCameraId: string | null;
+  readonly focusedShotId: string | null;
   readonly selectTab: (tab: VideoWorkspaceTabId) => void;
+  readonly selectCamera: (cameraId: string | null) => void;
+  readonly selectShot: (shotId: string | null) => void;
+  readonly openReframeForCamera: (cameraId: string) => void;
+  readonly openReframeForShot: (shotId: string, cameraId?: string) => void;
 };
 
 function isVideoWorkspaceTabId(value: unknown): value is VideoWorkspaceTabId {
@@ -85,12 +92,24 @@ export function useVideoWorkspace(
   const [tabByPath, setTabByPath] = useState<
     Readonly<Record<string, VideoWorkspaceTabId>>
   >({});
+  const [focusedCameraByPath, setFocusedCameraByPath] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
+  const [focusedShotByPath, setFocusedShotByPath] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
 
   const activeTab: VideoWorkspaceTabId = active
     ? (ownGet(tabByPath, cleanPath) ??
       readPersistedTab(cleanPath) ??
       fallbackTab)
     : fallbackTab;
+  const focusedCameraId: string | null = active
+    ? ownGet(focusedCameraByPath, cleanPath)
+    : null;
+  const focusedShotId: string | null = active
+    ? ownGet(focusedShotByPath, cleanPath)
+    : null;
 
   const selectTab = (tab: VideoWorkspaceTabId) => {
     if (!active || !isVideoWorkspaceTabId(tab)) return;
@@ -98,9 +117,57 @@ export function useVideoWorkspace(
     writeLocal(storageKey(cleanPath), tab);
   };
 
+  const selectCamera = (cameraId: string | null) => {
+    if (!active) return;
+    const nextId = normalizeFocusId(cameraId);
+    setFocusedCameraByPath((prev) => ({ ...prev, [cleanPath]: nextId }));
+  };
+
+  const selectShot = (shotId: string | null) => {
+    if (!active) return;
+    const nextId = normalizeFocusId(shotId);
+    setFocusedShotByPath((prev) => ({ ...prev, [cleanPath]: nextId }));
+  };
+
+  const openReframeForCamera = (cameraId: string) => {
+    if (!active) return;
+    const nextCamera = normalizeFocusId(cameraId);
+    if (nextCamera !== null) {
+      setFocusedCameraByPath((prev) => ({
+        ...prev,
+        [cleanPath]: nextCamera,
+      }));
+    }
+    setTabByPath((prev) => ({ ...prev, [cleanPath]: "reframe" }));
+    writeLocal(storageKey(cleanPath), "reframe");
+  };
+
+  const openReframeForShot = (shotId: string, cameraId?: string) => {
+    if (!active) return;
+    const nextShot = normalizeFocusId(shotId);
+    if (nextShot !== null) {
+      setFocusedShotByPath((prev) => ({ ...prev, [cleanPath]: nextShot }));
+    }
+    if (cameraId !== undefined) {
+      const nextCamera = normalizeFocusId(cameraId);
+      setFocusedCameraByPath((prev) => ({
+        ...prev,
+        [cleanPath]: nextCamera,
+      }));
+    }
+    setTabByPath((prev) => ({ ...prev, [cleanPath]: "reframe" }));
+    writeLocal(storageKey(cleanPath), "reframe");
+  };
+
   return {
     activeTab,
     tabs: VIDEO_WORKSPACE_TABS,
+    focusedCameraId,
+    focusedShotId,
     selectTab,
+    selectCamera,
+    selectShot,
+    openReframeForCamera,
+    openReframeForShot,
   };
 }

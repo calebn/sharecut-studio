@@ -1,4 +1,4 @@
-import { type CSSProperties, useId } from "react";
+import { type CSSProperties, useId, useMemo } from "react";
 import type { CaptionFormat, CropReframeAspect } from "../api";
 import {
   MAX_CAPTION_LINES,
@@ -19,6 +19,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { extractEpisodeProgramShotIds } from "../video/programEpisodeState";
 
 const SECTION_LABEL = "Video reframe and captions";
 const ASPECT_OPTIONS: readonly CropReframeAspect[] = [
@@ -374,12 +375,36 @@ export function VideoReframePanelView({
   );
 }
 
+export type VideoReframePanelProps = {
+  readonly initialCameraId?: string | null;
+  readonly initialShotId?: string | null;
+  readonly onSelectCamera?: (cameraId: string) => void;
+  readonly onSelectShot?: (shotId: string) => void;
+};
+
 function VideoReframePanelHost({
   projectPath,
-}: {
+  initialCameraId,
+  initialShotId,
+  onSelectCamera,
+  onSelectShot,
+}: VideoReframePanelProps & {
   readonly projectPath: string;
 }) {
-  const model = useVideoReframe({ enabled: true, projectPath });
+  const project = useDaw((s) => s.project);
+  const shotIds = useMemo(
+    () => extractEpisodeProgramShotIds(project),
+    [project],
+  );
+  const model = useVideoReframe({
+    enabled: true,
+    projectPath,
+    shotIds,
+    initialCameraId,
+    initialShotId,
+    onSelectCamera,
+    onSelectShot,
+  });
   return <VideoReframePanelView model={model} />;
 }
 
@@ -387,7 +412,12 @@ function VideoReframePanelHost({
  * Host-only Video Reframe & Captions panel: renders nothing when video is
  * disabled, for guests, on Home, or on audio-only episodes.
  */
-export function VideoReframePanel() {
+export function VideoReframePanel({
+  initialCameraId,
+  initialShotId,
+  onSelectCamera,
+  onSelectShot,
+}: VideoReframePanelProps = {}) {
   const video = useModels().video;
   const guestMode = useDaw((s) => s.guestMode);
   const project = useDaw((s) => s.project);
@@ -396,6 +426,12 @@ export function VideoReframePanel() {
     guestMode === null &&
     project !== null &&
     projectPath !== "" ? (
-    <VideoReframePanelHost projectPath={projectPath} />
+    <VideoReframePanelHost
+      projectPath={projectPath}
+      initialCameraId={initialCameraId}
+      initialShotId={initialShotId}
+      onSelectCamera={onSelectCamera}
+      onSelectShot={onSelectShot}
+    />
   ) : null;
 }

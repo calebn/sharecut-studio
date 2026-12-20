@@ -14,38 +14,42 @@ import {
   setCameraReframe,
   setShotReframe,
   type VideoCameraResponse,
-  type WireReframeAspect,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import {
+  asWireAspect,
+  type CaptionsDraft,
+  clampFramingDraft,
+  clampNormalizedFrameBox,
+  type FramingDraft,
+  framingToNormalizedBox,
+  MAX_CAPTION_LINES,
+  MAX_ZOOM,
+  type ManualSelectionEntry,
+  MIN_CAPTION_LINES,
+  MIN_ZOOM,
+  type NormalizedFrameBox,
+  normalizeFocusId,
+  ownGet,
+  resolveSelectedCameraId,
+  resolveSelectedShotId,
+} from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
 
-export const MIN_ZOOM = 1;
-export const MAX_ZOOM = 4;
-export const MIN_CAPTION_LINES = 1;
-export const MAX_CAPTION_LINES = 4;
+export {
+  type CaptionsDraft,
+  clampFramingDraft,
+  clampNormalizedFrameBox,
+  type FramingDraft,
+  framingToNormalizedBox,
+  MAX_CAPTION_LINES,
+  MAX_ZOOM,
+  MIN_CAPTION_LINES,
+  MIN_ZOOM,
+  type NormalizedFrameBox,
+};
 
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
-
-export type NormalizedFrameBox = {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-};
-
-export type FramingDraft = {
-  readonly cx: number;
-  readonly cy: number;
-  readonly zoom: number;
-};
-
-export type CaptionsDraft = {
-  readonly enabled: boolean;
-  readonly styleId: string;
-  readonly maxLines: number;
-  readonly fmt: CaptionFormat;
-  readonly highlightActiveWord: boolean;
-};
 
 type ReframeSnapshot = {
   readonly projectPath: string;
@@ -61,6 +65,10 @@ export type UseVideoReframeOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
   readonly shotIds?: readonly string[];
+  readonly initialCameraId?: string | null;
+  readonly initialShotId?: string | null;
+  readonly onSelectCamera?: (cameraId: string) => void;
+  readonly onSelectShot?: (shotId: string) => void;
 };
 
 export type VideoReframeModel = {
@@ -110,59 +118,6 @@ const DEFAULT_CAPTIONS: CaptionsDraft = {
   highlightActiveWord: false,
 };
 
-function clampUnit(value: number, fallback = 0.5): number {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.min(1, Math.max(0, Math.round(value * 1000) / 1000));
-}
-
-export function clampFramingDraft(draft: FramingDraft): FramingDraft {
-  const zoom = Number.isFinite(draft.zoom)
-    ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(draft.zoom * 100) / 100))
-    : MIN_ZOOM;
-  return {
-    cx: clampUnit(draft.cx, 0.5),
-    cy: clampUnit(draft.cy, 0.5),
-    zoom,
-  };
-}
-
-/**
- * Clamp a normalized `{ x, y, w, h }` crop box strictly within `[0, 1]` with
- * `w > 0`, `h > 0`, `x + w <= 1`, and `y + h <= 1`.
- */
-export function clampNormalizedFrameBox(
-  box: NormalizedFrameBox,
-): NormalizedFrameBox {
-  const minSpan = 1 / MAX_ZOOM;
-  const rawW = Number.isFinite(box.w) ? box.w : 1;
-  const rawH = Number.isFinite(box.h) ? box.h : 1;
-  const w = Math.min(1, Math.max(minSpan, Math.round(rawW * 1000) / 1000));
-  const h = Math.min(1, Math.max(minSpan, Math.round(rawH * 1000) / 1000));
-  const rawX = Number.isFinite(box.x) ? box.x : 0;
-  const rawY = Number.isFinite(box.y) ? box.y : 0;
-  const x = Math.min(1 - w, Math.max(0, Math.round(rawX * 1000) / 1000));
-  const y = Math.min(1 - h, Math.max(0, Math.round(rawY * 1000) / 1000));
-  return { x, y, w, h };
-}
-
-/** Derive a clamped `[0, 1]` crop preview box from center `(cx, cy)` and `zoom`. */
-export function framingToNormalizedBox(
-  framing: FramingDraft,
-): NormalizedFrameBox {
-  const safe = clampFramingDraft(framing);
-  const span = 1 / safe.zoom;
-  return clampNormalizedFrameBox({
-    x: safe.cx - span / 2,
-    y: safe.cy - span / 2,
-    w: span,
-    h: span,
-  });
-}
-
-function asWireAspect(aspect: CropReframeAspect): WireReframeAspect | null {
-  return aspect === "4:5" ? null : aspect;
-}
-
 /**
  * Host-only state for Video Reframe & Captions (`VID-10` Slice 4):
  * manages project cameras, clamped framing drafts, auto-reframe dry-run vs
@@ -171,16 +126,26 @@ function asWireAspect(aspect: CropReframeAspect): WireReframeAspect | null {
 export function useVideoReframe(
   options: UseVideoReframeOptions,
 ): VideoReframeModel {
-  const { enabled, projectPath, shotIds = [] } = options;
+  const {
+    enabled,
+    projectPath,
+    shotIds = [],
+    initialCameraId = null,
+    initialShotId = null,
+    onSelectCamera,
+    onSelectShot,
+  } = options;
+  const normalizedInitialCameraId = normalizeFocusId(initialCameraId);
+  const normalizedInitialShotId = normalizeFocusId(initialShotId);
 
   const [snapshot, setSnapshot] = useState<ReframeSnapshot | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
-    Readonly<Record<string, string>>
+    Readonly<Record<string, ManualSelectionEntry>>
   >({});
   const [selectedShotByPath, setSelectedShotByPath] = useState<
-    Readonly<Record<string, string>>
+    Readonly<Record<string, ManualSelectionEntry>>
   >({});
   const [aspectByPath, setAspectByPath] = useState<
     Readonly<Record<string, CropReframeAspect>>
@@ -288,37 +253,60 @@ export function useVideoReframe(
     [scoped],
   );
 
-  const selectedCameraId = useMemo(() => {
-    if (cameras.length === 0) return null;
-    const picked = selectedCameraByPath[projectPath];
-    if (picked && cameras.some((c) => c.camera_id === picked)) {
-      return picked;
-    }
-    return cameras[0]?.camera_id ?? null;
-  }, [cameras, projectPath, selectedCameraByPath]);
+  const selectedCameraId = useMemo(
+    () =>
+      resolveSelectedCameraId({
+        cameras,
+        manual: ownGet(selectedCameraByPath, projectPath),
+        initialCameraId: normalizedInitialCameraId,
+      }),
+    [cameras, normalizedInitialCameraId, projectPath, selectedCameraByPath],
+  );
 
-  const selectedShotId =
-    selectedShotByPath[projectPath] ?? shotIds[0] ?? "shot-1";
-  const aspect: CropReframeAspect = aspectByPath[projectPath] ?? "9:16";
-  const framing: FramingDraft = framingByPath[projectPath] ?? DEFAULT_FRAMING;
+  const selectedShotId = useMemo(
+    () =>
+      resolveSelectedShotId({
+        shotIds,
+        manual: ownGet(selectedShotByPath, projectPath),
+        initialShotId: normalizedInitialShotId,
+      }),
+    [normalizedInitialShotId, projectPath, selectedShotByPath, shotIds],
+  );
+  const aspect: CropReframeAspect = ownGet(aspectByPath, projectPath) ?? "9:16";
+  const framing: FramingDraft =
+    ownGet(framingByPath, projectPath) ?? DEFAULT_FRAMING;
   const captions: CaptionsDraft =
-    captionsByPath[projectPath] ?? DEFAULT_CAPTIONS;
+    ownGet(captionsByPath, projectPath) ?? DEFAULT_CAPTIONS;
   const cropBox = useMemo(() => framingToNormalizedBox(framing), [framing]);
 
   const setSelectedCameraId = useCallback(
     (cameraId: string) => {
       if (!active) return;
-      setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: cameraId }));
+      setSelectedCameraByPath((prev) => ({
+        ...prev,
+        [projectPath]: {
+          id: cameraId,
+          forInitial: normalizedInitialCameraId,
+        },
+      }));
+      onSelectCamera?.(cameraId);
     },
-    [active, projectPath],
+    [active, normalizedInitialCameraId, onSelectCamera, projectPath],
   );
 
   const setSelectedShotId = useCallback(
     (shotId: string) => {
       if (!active) return;
-      setSelectedShotByPath((prev) => ({ ...prev, [projectPath]: shotId }));
+      setSelectedShotByPath((prev) => ({
+        ...prev,
+        [projectPath]: {
+          id: shotId,
+          forInitial: normalizedInitialShotId,
+        },
+      }));
+      onSelectShot?.(shotId);
     },
-    [active, projectPath],
+    [active, normalizedInitialShotId, onSelectShot, projectPath],
   );
 
   const setAspect = useCallback(

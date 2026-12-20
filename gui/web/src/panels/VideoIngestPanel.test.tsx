@@ -192,4 +192,28 @@ describe("VideoIngestPanel", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Video editing is disabled");
   });
+
+  it("renders a Reframe button per camera when onOpenReframe is provided and omits it standalone", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Host Cam" }),
+        videoCamera({ camera_id: "cam-b", label: "Guest Cam" }),
+      ],
+    });
+    const onOpenReframe = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoIngestPanel onOpenReframe={onOpenReframe} />
+      </ModelsContext.Provider>,
+    );
+
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    await user.click(
+      await within(panel).findByRole("button", { name: "Reframe Guest Cam" }),
+    );
+    expect(onOpenReframe).toHaveBeenCalledWith("cam-b");
+  });
 });
