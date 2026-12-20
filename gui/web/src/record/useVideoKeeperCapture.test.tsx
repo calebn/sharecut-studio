@@ -733,4 +733,101 @@ describe("useVideoKeeperCapture", () => {
 
     unmount();
   });
+
+  it("resets take upload retries and fallback writer across takeIndex rollovers in memory mode", async () => {
+    const uploadedTakes: number[] = [];
+    const { result, rerender, unmount } = renderHook(
+      ({ takeIndex }: { takeIndex: number }) =>
+        useVideoKeeperCapture({
+          enabled: true,
+          takeIndex,
+          cameraGranted: true,
+          adapter: makeAdapter(),
+          digestSha256: async (idx) => (idx + 1).toString(16).padStart(64, "0"),
+          pacerOptions: {
+            clock: makeFakeClock(),
+            defaultRetry: { maxAttempts: 1 },
+          },
+          uploadSegment: async (seg, readBytes) => {
+            const bytes = await readBytes(0, 64);
+            uploadedTakes.push(bytes[0] ?? -1);
+            if (seg.segmentIndex === 0 && (bytes[0] ?? 0) === 11) {
+              throw new Error("Take 0 failure");
+            }
+          },
+        }),
+      { initialProps: { takeIndex: 0 } },
+    );
+
+    expect(result.current.storageMode).toBe("memory");
+    await act(async () => {
+      await result.current.startRecording();
+      await result.current.pushFragment({
+        data: new Uint8Array([11, 22]),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+      await result.current.stopRecording();
+    });
+    await waitFor(() => expect(result.current.uploadStats.failedCount).toBe(1));
+
+    rerender({ takeIndex: 1 });
+    expect(result.current.uploadStats.failedCount).toBe(0);
+    await act(async () => {
+      result.current.retryFailedUploads();
+      await result.current.startRecording();
+      await result.current.pushFragment({
+        data: new Uint8Array([33, 44]),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+      await result.current.stopRecording();
+    });
+    await waitFor(() =>
+      expect(result.current.uploadStats.uploadedCount).toBe(1),
+    );
+    expect(uploadedTakes).toEqual([11, 33]);
+    unmount();
+  });
+
+  it("retires late OPFS writers and in-flight recoverSegments handles cleanly on unmount", async () => {
+    const base = createCrashableVideoStorage();
+    let openHandles = 0;
+    let releaseGetDir!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGetDir = resolve;
+    });
+    const delayedBackend: VideoSegmentStorageBackend = {
+      openSegmentFile: async (idx) => {
+        await gate;
+        const handle = await base.openSegmentFile(idx);
+        openHandles += 1;
+        return {
+          ...handle,
+          close: () => {
+            openHandles -= 1;
+            return handle.close();
+          },
+        };
+      },
+    };
+
+    const { result, unmount } = renderHook(() =>
+      useVideoKeeperCapture({
+        enabled: true,
+        sessionId: "room-rec-1",
+        participantId: "p_rec",
+        takeIndex: 0,
+        storageBackend: delayedBackend,
+      }),
+    );
+    const pending = result.current.recoverSegments([
+      { segmentIndex: 0, durableLenBytes: 4 },
+    ]);
+    await Promise.resolve();
+    unmount();
+    releaseGetDir();
+    await pending;
+    await waitFor(() => expect(openHandles).toBe(0));
+  });
 });
