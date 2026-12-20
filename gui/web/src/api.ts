@@ -581,6 +581,28 @@ export {
   setShotReframe,
 } from "./api/videoReframe";
 export type {
+  CameraContinuityAuditResponse,
+  CameraSegmentContinuitySnapshot,
+  EvaluateCameraSegmentReclaimOptions,
+  FetchCameraSegmentContinuityOptions,
+  LandVideoSegmentOptions,
+  LandVideoSegmentResponse,
+  ReclaimBlockReason,
+  SegmentContinuitySpanResponse,
+  SegmentLandingNoticeCode,
+  SegmentLandingTransportKind,
+  SegmentLedgerAnchorInput,
+  SegmentReclaimEvaluationResponse,
+  SegmentTransportResponse,
+  SelectSegmentLandingTransportOptions,
+} from "./api/videoSegmentLanding";
+export {
+  evaluateCameraSegmentReclaim,
+  fetchCameraSegmentContinuity,
+  landVideoSegment,
+  selectSegmentLandingTransport,
+} from "./api/videoSegmentLanding";
+export type {
   EvictVideoStorageOptions,
   VideoCacheEvictionResponse,
   VideoProxyStorageResponse,
