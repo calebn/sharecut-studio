@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, model_serializer
 
 from podcast_mcp.gui.response_schemas import (
     BoundaryContext,
@@ -107,6 +107,88 @@ class GuestNewerVersionResponse(BaseModel):
     label: str
 
 
+class _DropNoneReviewModel(BaseModel):
+    """Submodel base omitting ``None`` optional keys in JSON wire payloads."""
+
+    @model_serializer(mode="wrap", when_used="json")
+    def _omit_none(self, handler: Any) -> dict[str, Any]:
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+
+class GuestReviewPictureManifestEntryResponse(_DropNoneReviewModel):
+    """One sanitized video proxy or full-resolution still entry."""
+
+    tier: Literal["proxy_360p", "proxy_540p", "full_res_still"]
+    uri: str
+    segmentIndex: int | None = None
+    segmentHash: str | None = None
+    bytes: int | None = None
+    startSec: float | None = None
+    endSec: float | None = None
+
+
+class GuestReviewPictureManifestResponse(_DropNoneReviewModel):
+    """Sanitized guest-safe proxy/still manifest."""
+
+    manifestVersion: str
+    entries: list[GuestReviewPictureManifestEntryResponse]
+
+
+class GuestReviewPictureSegmentResponse(_DropNoneReviewModel):
+    """One content-addressed 10 s picture segment descriptor."""
+
+    index: int
+    hash: str
+    bytes: int
+    startSec: float
+    endSec: float
+
+
+class GuestReviewPicturePinnedVersionResponse(_DropNoneReviewModel):
+    """Pinned ``ReviewMixVersion`` integrity contract for frozen guest picture links."""
+
+    versionId: str
+    versionLabel: str | None = None
+    manifestVersion: str
+    expectedSegmentHashes: list[str]
+
+
+class GuestReviewPictureVersionedManifestResponse(_DropNoneReviewModel):
+    """Versioned segment list for ``frozenManifest`` or ``liveManifest``."""
+
+    versionId: str | None = None
+    manifestVersion: str
+    segments: list[GuestReviewPictureSegmentResponse]
+
+
+class GuestReviewPictureVersionedManifestsResponse(_DropNoneReviewModel):
+    """Versioned segment manifests carried for frozen/live picture diffing."""
+
+    frozenManifest: GuestReviewPictureVersionedManifestResponse | None = None
+    liveManifest: GuestReviewPictureVersionedManifestResponse | None = None
+
+
+class GuestReviewPictureEgressBudgetResponse(_DropNoneReviewModel):
+    """Per-link review picture egress cap state."""
+
+    capBytes: int
+    consumedBytes: int
+    nextSegmentBytes: int | None = None
+
+
+class GuestReviewPictureResponse(_DropNoneReviewModel):
+    """Sanitized Review-with-Picture payload for ``GET /api/review/{token}/project``."""
+
+    enabled: bool = True
+    deliver_listen: bool = False
+    manifest: GuestReviewPictureManifestResponse
+    pinnedVersion: GuestReviewPicturePinnedVersionResponse | None = None
+    versionedManifests: GuestReviewPictureVersionedManifestsResponse | None = None
+    cameraId: str | None = None
+    egressBudget: GuestReviewPictureEgressBudgetResponse | None = None
+    egressExhausted: bool | None = None
+
+
 class ReviewProjectViewResponse(BaseModel):
     """Wire payload for ``GET /api/review/{token}/project``."""
 
@@ -128,6 +210,7 @@ class ReviewProjectViewResponse(BaseModel):
     tracks: list[TrackView]
     capabilities: list[str]
     live_approval: GuestLiveApprovalResponse | None = None
+    review_picture: GuestReviewPictureResponse | None = None
 
 
 class ReviewPeaksResponse(RootModel[list[float]]):
@@ -573,6 +656,14 @@ __all__ = [
     "GuestProxyManifestResponse",
     "GuestProxyOccurrenceResponse",
     "GuestReviewMetaResponse",
+    "GuestReviewPictureEgressBudgetResponse",
+    "GuestReviewPictureManifestEntryResponse",
+    "GuestReviewPictureManifestResponse",
+    "GuestReviewPicturePinnedVersionResponse",
+    "GuestReviewPictureResponse",
+    "GuestReviewPictureSegmentResponse",
+    "GuestReviewPictureVersionedManifestResponse",
+    "GuestReviewPictureVersionedManifestsResponse",
     "GuestReviewVersionResponse",
     "GuestSocialClipCandidateResponse",
     "GuestSocialClipsResponse",

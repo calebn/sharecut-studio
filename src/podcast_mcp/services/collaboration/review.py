@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -212,3 +213,28 @@ class ReviewService:
                 after="after set active review version",
             ),
         )
+
+
+def attach_guest_review_picture(
+    out: dict[str, Any],
+    project: EpisodeProject,
+    workspace_dir: Path,
+    row: Mapping[str, Any],
+) -> None:
+    """Attach sanitized ``review_picture`` onto ``ShareProjectView`` when video review applies."""
+    from podcast_mcp.services.media import VideoProxyService
+
+    rv = out.get("review_version") or {}
+    picture = VideoProxyService(workspace_dir).build_guest_review_picture(
+        project,
+        token=str(out["token"]),
+        video_enabled=bool(out.get("video_enabled")),
+        deliver_listen=bool(row.get("deliver_listen")),
+        capabilities=out.get("capabilities"),
+        guest_mode=out.get("guest_mode"),
+        frozen_review=bool(out.get("frozen_review_view")),
+        review_version_id=rv.get("id"),
+        review_version_label=rv.get("label"),
+    )
+    if picture is not None:
+        out["review_picture"] = picture

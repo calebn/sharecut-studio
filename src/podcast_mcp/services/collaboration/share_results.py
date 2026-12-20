@@ -282,6 +282,7 @@ class ShareProjectView(TypedDict):
     tracks: list[dict[str, Any]]
     capabilities: list[str]
     live_approval: NotRequired[GuestLiveApprovalResult | None]
+    review_picture: NotRequired[Mapping[str, Any]]
 
 
 class SharePendingPreviewInfo(TypedDict):

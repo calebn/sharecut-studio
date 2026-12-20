@@ -613,3 +613,221 @@ def test_build_guest_review_picture_payload_gating_and_wire_contract() -> None:
     ):
         with pytest.raises(CodedValueError):
             build_guest_review_picture_payload(bad_pin_req)
+
+
+def test_video_proxy_service_build_guest_review_picture_gating_and_sanitization(
+    tmp_path: Any,
+) -> None:
+    from podcast_mcp.models import (
+        Camera,
+        CameraMedia,
+        EpisodeProject,
+        MediaStorage,
+        SourceRecording,
+        Track,
+        VideoStreamInfo,
+    )
+    from podcast_mcp.services.media import VideoProxyService
+
+    ws = tmp_path / "ep"
+    ws.mkdir()
+    fp = "abcd1234efgh5678"
+    audio_only = EpisodeProject(
+        meta={"name": "Audio", "workspace_dir": str(ws)},
+        timeline={"tracks": [Track(id="t1", label="H")]},
+    )
+    cam_proj = EpisodeProject(
+        meta={"name": "Video", "workspace_dir": str(ws)},
+        sources=[
+            SourceRecording(
+                id="src_cam",
+                label="Cam",
+                path="raw/cam.mp4",
+                duration_sec=12.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=12.0
+                ),
+                storage=MediaStorage(mode="copy", quick_fp=fp),
+            )
+        ],
+        timeline={
+            "tracks": [Track(id="t1", label="H")],
+            "cameras": [
+                Camera(
+                    id="cam_main",
+                    label="Main",
+                    follows_track_id="t1",
+                    media=[CameraMedia(id="cm1", source_id="src_cam")],
+                )
+            ],
+        },
+    )
+    svc = VideoProxyService(ws)
+    cache_dir = svc.cache_location().cache_root / fp
+    assert (
+        svc.build_guest_review_picture(
+            cam_proj,
+            token="tok 1",
+            video_enabled=True,
+            deliver_listen=False,
+            capabilities=["play", "view"],
+            guest_mode="view",
+            frozen_review=False,
+        )
+        is None
+    )
+
+    # Populate unsafe entries only first: must still return None.
+    for rel, data in (
+        ("proxies/1080p/seg_00000.mp4", b"1080p-local"),
+        ("proxies/360p/part-seg_00000.mp4", b"part-temp"),
+        ("sprites/sheet_0000.jpg", b"sprite-bytes"),
+    ):
+        p = cache_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    outside = tmp_path / "secret.mp4"
+    outside.write_bytes(b"secret")
+    (cache_dir / "proxies/360p/seg_00099.mp4").symlink_to(outside)
+
+    assert (
+        svc.build_guest_review_picture(
+            cam_proj,
+            token="tok 1",
+            video_enabled=True,
+            deliver_listen=False,
+            capabilities=["play", "view"],
+            guest_mode="view",
+            frozen_review=False,
+        )
+        is None
+    )
+
+    # Add guest-safe 360p/540p proxies and stills (+ out-of-range segment/still filtered).
+    for rel, data in (
+        ("proxies/360p/seg_00000.mp4", b"360-s0"),
+        ("proxies/360p/seg_00002.mp4", b"beyond-duration"),
+        ("proxies/540p/seg_00000.mp4", b"540-s0"),
+        ("proxies/540p/seg_00001.mp4", b"540-s1"),
+        ("stills/still_0000001000.jpg", b"still-1s"),
+        ("stills/still_0000005000.jpg", b"still-5s"),
+        ("stills/still_0000099000.jpg", b"still-beyond"),
+    ):
+        p = cache_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+
+    # Off-gate, audio-only, Deliver Listen, and missing 'view' capability return None.
+    assert (
+        svc.build_guest_review_picture(
+            cam_proj,
+            token="tok 1",
+            video_enabled=False,
+            deliver_listen=False,
+            capabilities=["play", "view"],
+            guest_mode="view",
+            frozen_review=False,
+        )
+        is None
+    )
+    assert (
+        svc.build_guest_review_picture(
+            audio_only,
+            token="tok 1",
+            video_enabled=True,
+            deliver_listen=False,
+            capabilities=["play", "view"],
+            guest_mode="view",
+            frozen_review=False,
+        )
+        is None
+    )
+    assert (
+        svc.build_guest_review_picture(
+            cam_proj,
+            token="tok 1",
+            video_enabled=True,
+            deliver_listen=True,
+            capabilities=["play", "view"],
+            guest_mode="deliver_listen",
+            frozen_review=False,
+        )
+        is None
+    )
+    assert (
+        svc.build_guest_review_picture(
+            cam_proj,
+            token="tok 1",
+            video_enabled=True,
+            deliver_listen=False,
+            capabilities=["play"],
+            guest_mode="view",
+            frozen_review=False,
+        )
+        is None
+    )
+
+    live = svc.build_guest_review_picture(
+        cam_proj,
+        token="tok 1",
+        video_enabled=True,
+        deliver_listen=False,
+        capabilities=["play", "view", "comment"],
+        guest_mode="comment",
+        frozen_review=False,
+        review_version_id="ver-1",
+        review_version_label="Mix v1",
+    )
+    assert live is not None
+    assert live["enabled"] is True
+    assert live["deliver_listen"] is False
+    assert live["cameraId"] == "cam_main"
+    entries = live["manifest"]["entries"]
+    assert [(e["tier"], e["segmentIndex"]) for e in entries] == [
+        ("proxy_360p", 0),
+        ("proxy_540p", 0),
+        ("proxy_540p", 1),
+        ("full_res_still", 0),
+        ("full_res_still", 1),
+    ]
+    for e in entries:
+        assert is_safe_guest_picture_uri(e["uri"])
+        assert e["uri"].startswith(f"/api/review/tok%201/picture/{fp}/")
+        assert "1080p" not in e["uri"] and "sprites" not in e["uri"] and "part-" not in e["uri"]
+    assert [s["index"] for s in live["versionedManifests"]["liveManifest"]["segments"]] == [0, 1]
+    assert "pinnedVersion" not in live
+
+    frozen = svc.build_guest_review_picture(
+        cam_proj,
+        token="tok 1",
+        video_enabled=True,
+        deliver_listen=False,
+        capabilities=["play", "view"],
+        guest_mode="view",
+        frozen_review=True,
+        review_version_id="ver-1",
+        review_version_label="Mix v1",
+    )
+    assert frozen is not None
+    assert frozen["pinnedVersion"]["versionId"] == "ver-1"
+    assert frozen["pinnedVersion"]["versionLabel"] == "Mix v1"
+    assert frozen["pinnedVersion"]["manifestVersion"] == frozen["manifest"]["manifestVersion"]
+    assert len(frozen["pinnedVersion"]["expectedSegmentHashes"]) == 2
+    assert "liveManifest" not in frozen["versionedManifests"]
+
+    # Gappy frozen proxy sequence fails closed instead of crashing.
+    (cache_dir / "proxies/360p/seg_00000.mp4").unlink()
+    (cache_dir / "proxies/540p/seg_00000.mp4").unlink()
+    assert (
+        svc.build_guest_review_picture(
+            cam_proj,
+            token="tok 1",
+            video_enabled=True,
+            deliver_listen=False,
+            capabilities=["play", "view"],
+            guest_mode="view",
+            frozen_review=True,
+            review_version_id="ver-1",
+        )
+        is None
+    )
