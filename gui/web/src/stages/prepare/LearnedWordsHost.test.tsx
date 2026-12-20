@@ -101,3 +101,39 @@ describe("LearnedWordsHost", () => {
     expect(run).not.toHaveBeenCalled();
   });
 });
+
+describe("LearnedWordsHost scope", () => {
+  const many = Array.from({ length: 8 }, (_, at) => ({
+    id: `w${at}`,
+    match: `heard ${at}`,
+    replace: `Fixed ${at}`,
+    match_type: "word" as const,
+    scope: "episode" as const,
+    added_at: `2026-01-${String(20 - at).padStart(2, "0")}T00:00:00Z`,
+    active: true,
+  }));
+
+  it.each([
+    ["epoch", { projectEpoch: 2 }],
+    ["path", { projectPath: "/tmp/other" }],
+  ])("resets the query and Show all when the %s changes", async (_n, next) => {
+    list.mockResolvedValue({ scope: "episode", limit: 200, entries: many });
+    useDawStore.setState({ projectPath: "/tmp/ep", projectEpoch: 1 });
+    render(<LearnedWordsHost />);
+    const box = await screen.findByRole("searchbox", {
+      name: "Search the word list",
+    });
+    await userEvent.type(box, "heard 1");
+    await userEvent.clear(box);
+    await userEvent.click(screen.getByRole("button", { name: /Show all 8/ }));
+    await userEvent.type(box, "heard");
+    act(() => useDawStore.setState(next));
+    const again = await screen.findByRole("searchbox", {
+      name: "Search the word list",
+    });
+    expect((again as HTMLInputElement).value).toBe("");
+    expect(
+      await screen.findByRole("button", { name: "Show all 8 words" }),
+    ).toBeTruthy();
+  });
+});

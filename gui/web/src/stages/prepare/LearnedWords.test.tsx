@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GlossaryListEntryResponse } from "../../types/api.generated";
@@ -356,5 +356,200 @@ describe("LearnedWords Apply to transcript", () => {
     const button = screen.getByRole("button", { name: "Apply to transcript" });
     await userEvent.click(button);
     expect(document.activeElement).toBe(button);
+  });
+});
+
+describe("LearnedWords search and sort", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const named = (count: number) =>
+    Array.from({ length: count }, (_, at) =>
+      row(at + 1, {
+        match: at < 3 ? `zor ${at + 1}` : `heard ${at + 1}`,
+        replace: at < 3 ? `Zorro ${at + 1}` : `Fixed ${at + 1}`,
+      }),
+    );
+  const search = () =>
+    screen.getByRole("searchbox", { name: "Search the word list" });
+  const status = () => screen.getByRole("status");
+  const typeQuery = (text: string) =>
+    fireEvent.change(search(), { target: { value: text } });
+  const stateWith = (rows: GlossaryListEntryResponse[]) => ready(rows);
+  const rerenderRows = (
+    view: ReturnType<typeof setup>,
+    rows: GlossaryListEntryResponse[],
+  ) =>
+    view.view.rerender(
+      <LearnedWords
+        state={stateWith(rows)}
+        onRemove={view.onRemove}
+        onRetry={view.onRetry}
+        onApply={view.onApply}
+        applying={false}
+        pipelineBusy={false}
+      />,
+    );
+
+  it("shows no controls and no status at six words", () => {
+    setup(ready(rowsOf(6)));
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows both labelled controls and an empty status at seven words", () => {
+    setup(ready(rowsOf(7)));
+    expect(search().getAttribute("type")).toBe("search");
+    expect(screen.getByRole("combobox", { name: "Sort" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["Newest first", "A to Z"]);
+    expect(status().textContent).toBe("");
+  });
+
+  it.each(["loading", "failed"] as const)(
+    "hides the controls while %s",
+    (s) => {
+      setup({ status: s, rows: [], limit: 200 });
+      expect(screen.queryByRole("searchbox")).toBeNull();
+    },
+  );
+
+  it("shows every match with no Show all while a query is set, then restores expanded", () => {
+    vi.useFakeTimers();
+    setup(ready(named(8)));
+    fireEvent.click(screen.getByRole("button", { name: "Show all 8 words" }));
+    expect(items()).toHaveLength(8);
+    typeQuery("zor");
+    expect(items()).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: /Show/ })).toBeNull();
+    typeQuery("");
+    expect(items()).toHaveLength(8);
+    expect(
+      screen.getByRole("button", { name: "Show fewer words" }),
+    ).toBeTruthy();
+  });
+
+  it("collapses a long match list never, even when it was collapsed", () => {
+    setup(ready(Array.from({ length: 9 }, (_, at) => row(at + 1))));
+    expect(items()).toHaveLength(5);
+    typeQuery("heard");
+    expect(items()).toHaveLength(9);
+  });
+
+  it("settles the status at 500 ms with one update after a burst", () => {
+    vi.useFakeTimers();
+    setup(ready(named(8)));
+    typeQuery("z");
+    vi.advanceTimersByTime(300);
+    typeQuery("zo");
+    vi.advanceTimersByTime(300);
+    typeQuery("zor");
+    vi.advanceTimersByTime(499);
+    expect(status().textContent).toBe("");
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(status().textContent).toBe("3 of 8 words");
+  });
+
+  it("says no word matches, and Clear search empties and focuses the input", () => {
+    vi.useFakeTimers();
+    setup(ready(named(8)));
+    typeQuery("  nothing ");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(status().textContent).toBe("No words match “nothing”.");
+    expect(items()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect((search() as HTMLInputElement).value).toBe("");
+    expect(document.activeElement).toBe(search());
+    expect(status().textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+  });
+
+  it("orders A to Z by the corrected spelling without moving focus", async () => {
+    const user = userEvent.setup();
+    setup(ready(named(8)));
+    const select = screen.getByRole("combobox", { name: "Sort" });
+    await user.selectOptions(select, "az");
+    expect(document.activeElement).toBe(select);
+    const first = items()[0] as HTMLElement;
+    expect(first.textContent).toContain("Fixed 4");
+    await user.selectOptions(select, "newest");
+    expect((items()[0] as HTMLElement).textContent).toContain("Zorro 1");
+  });
+
+  it("moves to the next Remove on screen after removing with a filter", async () => {
+    const rows = named(8);
+    const view = setup(ready(rows));
+    typeQuery("zor");
+    const first = screen.getAllByRole("button", { name: /^Remove / })[0]!;
+    await userEvent.click(first);
+    rerenderRows(
+      view,
+      rows.filter((one) => one.id !== "id-1"),
+    );
+    expect(document.activeElement).toBe(
+      screen.getAllByRole("button", { name: /^Remove / })[0],
+    );
+    expect(items()).toHaveLength(2);
+  });
+
+  it("lands in the search input when the last match is removed", async () => {
+    const rows = named(8);
+    const view = setup(ready(rows));
+    typeQuery("Zorro 1");
+    await userEvent.click(screen.getByRole("button", { name: /^Remove / }));
+    rerenderRows(
+      view,
+      rows.filter((one) => one.id !== "id-1"),
+    );
+    expect(document.activeElement).toBe(search());
+  });
+
+  it("keeps the controls at six words while a query is set and drops them once cleared", () => {
+    const rows = named(8);
+    const view = setup(ready(rows));
+    typeQuery("heard");
+    rerenderRows(view, rows.slice(0, 6));
+    expect(search()).toBeTruthy();
+    typeQuery("");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("keeps the query and the sort across new rows from a refetch", async () => {
+    const rows = named(8);
+    const view = setup(ready(rows));
+    typeQuery("zor");
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Sort" }),
+      "az",
+    );
+    rerenderRows(view, [
+      row(20, { match: "zor 9", replace: "Zorro 9" }),
+      ...rows,
+    ]);
+    expect((search() as HTMLInputElement).value).toBe("zor");
+    expect(
+      (screen.getByRole("combobox", { name: "Sort" }) as HTMLSelectElement)
+        .value,
+    ).toBe("az");
+    expect(items()).toHaveLength(4);
+  });
+
+  it("leaves Apply and the full notice on the whole list while nothing matches", () => {
+    setup(ready(named(8), 8));
+    typeQuery("nothing");
+    expect(items()).toHaveLength(0);
+    expect(
+      screen.getByRole("button", { name: "Apply to transcript" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The word list is full (8 words). Remove one to add another.",
+      ),
+    ).toBeTruthy();
   });
 });

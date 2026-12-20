@@ -46,6 +46,16 @@ describe("word list touch styles", () => {
     );
   });
 
+  it("raises the search, sort and Clear search to the touch floor and stops iOS zoom", () => {
+    const block = coarseBlock(css);
+    expect(block).toMatch(
+      /\.sys-wordlist-search input,\s*\.sys-wordlist-sort select,\s*\.sys-wordlist-clear\s*\{[^}]*min-block-size:\s*var\(--touch-min\)/,
+    );
+    expect(block).toMatch(
+      /\.sys-wordlist-search input,\s*\.sys-wordlist-sort select\s*\{[^}]*font-size:\s*var\(--font-size-field\)/,
+    );
+  });
+
   it("lets a long word wrap instead of cutting it short", () => {
     expect(rule(css, ".sys-wordlist-text")).toMatch(
       /overflow-wrap:\s*anywhere/,

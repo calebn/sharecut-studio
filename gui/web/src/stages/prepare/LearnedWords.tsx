@@ -1,19 +1,29 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { APPLY_RUNNING_REASON } from "../../commands/wordListApply";
 import { SystemIcon } from "../../system/SystemIcon";
-import { Button } from "../../ui";
+import { Button, Field } from "../../ui";
 import type { WordListState, WordRow } from "./useWordList";
+import {
+  filterWordRows,
+  foldText,
+  keyWordRows,
+  orderWordRows,
+  type WordSort,
+} from "./wordListView";
 
 const SHOW_ALL_FROM = 7;
 const COLLAPSED_ROWS = 5;
 const REMOVE_REPEAT_MS = 500;
+const COUNT_SETTLE_MS = 500;
 
 export type LearnedWordsProps = {
   state: WordListState;
@@ -75,13 +85,54 @@ export function LearnedWords({
   const listId = useId();
   const reasonId = useId();
   const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<WordSort>("newest");
+  const [countText, setCountText] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const pending = useRef<{ id: string; at: number } | null>(null);
   const lastRemoveAt = useRef(0);
   const { rows, status, limit } = state;
-  const collapsible = rows.length >= SHOW_ALL_FROM;
+  const tools =
+    status === "ready" &&
+    rows.length > 0 &&
+    (rows.length >= SHOW_ALL_FROM || query !== "" || sort !== "newest");
+  const effQuery = tools ? query : "";
+  const effSort = tools ? sort : "newest";
+  const folded = foldText(effQuery);
+  const searching = folded !== "";
+  const keyed = useMemo(() => keyWordRows(rows), [rows]);
+  const view = useMemo(
+    () =>
+      orderWordRows(
+        filterWordRows(keyed, effQuery).map(({ row }) => row),
+        effSort,
+      ),
+    [keyed, effQuery, effSort],
+  );
+  const collapsible = !searching && rows.length >= SHOW_ALL_FROM;
   const canApply = status === "ready" && rows.some((row) => row.active);
-  const shown = collapsible && !expanded ? rows.slice(0, COLLAPSED_ROWS) : rows;
+  const shown = collapsible && !expanded ? view.slice(0, COLLAPSED_ROWS) : view;
+  const matches = view.length;
+  const total = rows.length;
+  const shownQuery = effQuery.trim();
+
+  useEffect(() => {
+    if (!searching) {
+      setCountText("");
+      return;
+    }
+    const timer = setTimeout(
+      () =>
+        setCountText(
+          matches === 0
+            ? `No words match “${shownQuery}”.`
+            : `${matches} of ${total} words`,
+        ),
+      COUNT_SETTLE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [searching, matches, total, shownQuery]);
 
   useLayoutEffect(() => {
     const gone = pending.current;
@@ -93,6 +144,7 @@ export function LearnedWords({
     ];
     const target =
       buttons[Math.min(gone.at, buttons.length - 1)] ??
+      root.current?.querySelector<HTMLElement>('input[type="search"]') ??
       root.current?.querySelector<HTMLElement>(".sys-wordlist-more") ??
       root.current?.querySelector<HTMLElement>("h3");
     target?.focus();
@@ -169,6 +221,54 @@ export function LearnedWords({
           The word list is full ({limit} words). Remove one to add another.
         </p>
       ) : null}
+      {tools ? (
+        <>
+          <div className="sys-wordlist-tools">
+            <Field label="Search the word list" className="sys-wordlist-search">
+              {(control) => (
+                <input
+                  {...control}
+                  ref={search}
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="Sort" className="sys-wordlist-sort">
+              {(control) => (
+                <select
+                  {...control}
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value as WordSort)}
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="az">A to Z</option>
+                </select>
+              )}
+            </Field>
+          </div>
+          <div className="sys-wordlist-feedback">
+            <p className="sys-prepare-note sys-wordlist-count" role="status">
+              {searching ? countText : ""}
+            </p>
+            {effQuery !== "" ? (
+              <Button
+                className="ui-control--quiet sys-wordlist-clear"
+                onClick={() => {
+                  setQuery("");
+                  search.current?.focus();
+                }}
+              >
+                Clear search
+              </Button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
       {status === "ready" && rows.length > 0 ? (
         <ul id={listId} className="sys-wordlist-list" role="list">
           {shown.map((row, at) => (
@@ -183,7 +283,7 @@ export function LearnedWords({
           aria-controls={listId}
           onClick={() => setExpanded((open) => !open)}
         >
-          {expanded ? "Show fewer words" : `Show all ${rows.length} words`}
+          {expanded ? "Show fewer words" : `Show all ${total} words`}
         </Button>
       ) : null}
     </div>

@@ -40,7 +40,13 @@ function restoredFocus(id: string): HTMLElement | null {
       "[data-word-list] [data-word-id]",
     ),
   ].find((one) => one.dataset.wordId === id);
-  return row?.querySelector<HTMLElement>(".sys-wordlist-remove") ?? null;
+  return (
+    row?.querySelector<HTMLElement>(".sys-wordlist-remove") ??
+    document.querySelector<HTMLElement>(
+      '[data-word-list] input[type="search"]',
+    ) ??
+    document.querySelector<HTMLElement>("[data-word-list] h3")
+  );
 }
 
 export function useWordList(

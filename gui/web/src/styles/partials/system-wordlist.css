@@ -72,7 +72,64 @@
   align-self: flex-start;
 }
 
+.sys-wordlist-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-1) var(--space-3);
+  min-inline-size: 0;
+}
+
+.sys-wordlist-tools .ui-field {
+  margin-bottom: 0;
+}
+
+.sys-wordlist-search {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.sys-wordlist-sort {
+  flex: 0 1 auto;
+  max-inline-size: 100%;
+}
+
+.sys-wordlist-search input,
+.sys-wordlist-sort select {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sys-wordlist-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-inline-size: 0;
+}
+
+.sys-wordlist-count {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.sys-wordlist-clear {
+  flex: none;
+}
+
 @media (pointer: coarse) {
+  .sys-wordlist-search input,
+  .sys-wordlist-sort select,
+  .sys-wordlist-clear {
+    min-block-size: var(--touch-min);
+  }
+
+  .sys-wordlist-search input,
+  .sys-wordlist-sort select {
+    font-size: var(--font-size-field);
+  }
+
   .sys-wordlist-remove {
     inline-size: var(--touch-min);
     block-size: var(--touch-min);
