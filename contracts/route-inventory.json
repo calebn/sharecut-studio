@@ -1572,6 +1572,30 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_export:video_export_handoff",
+      "method": "POST",
+      "path": "/api/video/export/handoff"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_export:video_export_plan",
+      "method": "POST",
+      "path": "/api/video/export/plan"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_export:video_export_readiness_get",
+      "method": "GET",
+      "path": "/api/video/export/readiness"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_export:video_export_social_clip",
+      "method": "POST",
+      "path": "/api/video/export/social-clip"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_proxies:video_manifest",
       "method": "GET",
       "path": "/api/video/manifest/{quick_fp}"
