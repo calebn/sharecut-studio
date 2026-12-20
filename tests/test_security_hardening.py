@@ -721,3 +721,80 @@ def test_strict_authz_media_host_gate_routes_still_accept_query_token(
     audio_ok = client.get(f"/api/audio?path={minimal_project}&kind=premix&token=sekrit")
     assert audio_ok.status_code == 200
     assert audio_ok.content == sample_wav.read_bytes()
+
+
+def test_strict_authz_video_assets_accept_query_token_while_json_routes_stay_header_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
+    from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
+    from podcast_mcp.services.media import VideoProxyService
+
+    monkeypatch.setenv("PODCAST_SESSION_AUTHZ", "strict")
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", "sekrit")
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(tmp_path / "cfg"))
+
+    fp = "abcd1234efgh"
+    workspace = tmp_path / "vid_ep"
+    workspace.mkdir(parents=True, exist_ok=True)
+    proj = EpisodeProject.create("Video Authz", str(workspace))
+    proj.timeline.tracks = [Track(id="t1", label="Host")]
+    proj.sources = [
+        SourceRecording(
+            id="s_cam1",
+            path="raw/cam1.mov",
+            duration_sec=10.0,
+            video=VideoStreamInfo(
+                codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=10.0
+            ),
+            storage=MediaStorage(mode="copy", quick_fp=fp),
+        )
+    ]
+    proj.timeline.cameras = [
+        Camera(
+            id="cam1",
+            label="Host Cam",
+            follows_track_id="t1",
+            media=[CameraMedia(id="cm1", source_id="s_cam1")],
+        )
+    ]
+    proj_path = save_project(proj)
+
+    svc = VideoProxyService(workspace, local_cache_base=tmp_path / "local_cache")
+    asset_file = svc.cache_location().cache_root / fp / "proxies" / "540p" / "seg_00000.mp4"
+    asset_file.parent.mkdir(parents=True, exist_ok=True)
+    payload = bytes(range(32))
+    asset_file.write_bytes(payload)
+
+    app = create_app(served_project=proj_path, host_mcp=False)
+    app.state.video_proxy_service = svc
+    client = TestClient(app)
+
+    asset_url = f"/api/video/assets/{fp}/proxies/540p/seg_00000.mp4"
+    for url in (asset_url, f"{asset_url}?token=wrong"):
+        denied = client.get(url)
+        assert denied.status_code == 403, url
+        assert denied.headers["X-Sharecut-Error-Code"] == "authz_denied", url
+
+    head_denied = client.head(asset_url)
+    assert head_denied.status_code == 403
+    assert head_denied.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+    ok = client.get(f"{asset_url}?token=sekrit")
+    assert ok.status_code == 200
+    assert ok.content == payload
+
+    head_ok = client.head(f"{asset_url}?token=sekrit")
+    assert head_ok.status_code == 200
+
+    ranged_ok = client.get(f"{asset_url}?token=sekrit", headers={"Range": "bytes=0-15"})
+    assert ranged_ok.status_code == 206
+    assert ranged_ok.content == payload[:16]
+
+    manifest_denied = client.get(f"/api/video/manifest/{fp}?token=sekrit")
+    assert manifest_denied.status_code == 403
+    assert manifest_denied.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+    manifest_ok = client.get(f"/api/video/manifest/{fp}", headers={"X-Podcast-Token": "sekrit"})
+    assert manifest_ok.status_code == 200

@@ -725,6 +725,8 @@ class VideoProxyService:
         if bucket is None:
             raise _invalid(f"asset_key must target a derived video bucket: {key!r}")
         filename = parts[-1]
+        if filename.lower().startswith("part-"):
+            raise _invalid(f"staging temp video assets cannot be served: {key!r}")
         ext = Path(filename).suffix.lower()
         media_type = _ASSET_MIME_TYPES.get(ext)
         if media_type is None:

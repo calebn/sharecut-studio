@@ -76,6 +76,7 @@ from podcast_mcp.gui.routes.deps import (
     host_gate,
     host_setup_exception_handler,
     http_exception_response,
+    media_host_gate,
     model_missing_exception_handler,
     page_credential_query,
     project_busy_exception_handler,
@@ -431,6 +432,7 @@ def create_app(
     app.include_router(video_openh264.router, dependencies=[Depends(host_gate)])
     app.include_router(video_overlays.router, dependencies=[Depends(host_gate)])
     app.include_router(video_proxies.router, dependencies=[Depends(host_gate)])
+    app.include_router(video_proxies.media_router, dependencies=[Depends(media_host_gate)])
     app.include_router(video_reframe.router, dependencies=[Depends(host_gate)])
     app.include_router(video_segment_landing.router, dependencies=[Depends(host_gate)])
     app.include_router(host_proxy.router)
