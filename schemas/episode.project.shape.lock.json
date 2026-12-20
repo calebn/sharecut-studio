@@ -1,5 +1,5 @@
 {
-  "project_version": "2.24",
+  "project_version": "2.25",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -119,6 +119,17 @@
           "properties": {
             "applied_at": {
               "type": "string"
+            },
+            "applied_by": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "boundary_mode": {
               "anyOf": [
@@ -1845,6 +1856,21 @@
               "$ref": "#/$defs/ProposalOrigin",
               "default": "programmatic"
             },
+            "queued_under": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "required",
+                    "off"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "reason": {
               "anyOf": [
                 {
@@ -2158,7 +2184,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.24",
+              "default": "2.25",
               "type": "string"
             }
           },
@@ -6058,6 +6084,17 @@
             "applied_at": {
               "type": "string"
             },
+            "applied_by": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "boundary_mode": {
               "anyOf": [
                 {
@@ -7783,6 +7820,21 @@
               "$ref": "#/$defs/ProposalOrigin",
               "default": "programmatic"
             },
+            "queued_under": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "required",
+                    "off"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "reason": {
               "anyOf": [
                 {
@@ -8096,7 +8148,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.24",
+              "default": "2.25",
               "type": "string"
             }
           },

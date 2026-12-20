@@ -1,5 +1,5 @@
 {
-  "version": "2.24",
+  "version": "2.25",
   "meta": {
     "name": "synthetic bleed 60s",
     "workspace_dir": ".",

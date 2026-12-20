@@ -26,7 +26,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.24"
+SUPPORTED_PROJECT_VERSION = "2.25"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -177,6 +177,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.21": ("2.22", _additive_only),
     "2.22": ("2.23", _additive_only),
     "2.23": ("2.24", agent_suggestions_to_agent_reason),
+    "2.24": ("2.25", _additive_only),
 }
 
 
