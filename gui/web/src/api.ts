@@ -508,6 +508,7 @@ export {
   syncVideoCameras,
 } from "./api/videoIngest";
 export type {
+  BuildVideoProxiesOptions,
   VideoCameraMediaResponse,
   VideoCameraResponse,
   VideoCameraSyncSummaryResponse,
@@ -517,9 +518,12 @@ export type {
   VideoManifestSegmentResponse,
   VideoManifestSpriteResponse,
   VideoManifestStillResponse,
+  VideoProxyBuildResponse,
+  VideoProxyJobOutcomeResponse,
   VideoStillResponse,
 } from "./api/videoMonitor";
 export {
+  buildVideoProxies,
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoStill,
