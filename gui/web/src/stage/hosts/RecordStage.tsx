@@ -17,6 +17,7 @@ import { useElapsedSince } from "../../hooks/useElapsedSince";
 import { useLandscape } from "../../hooks/useLandscape";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { slugText, uniqueTrackId } from "../../ingest/ingestFiles";
+import { RecordRoomLiveVideo } from "../../panels/RecordRoomLiveVideo";
 import {
   announceRoomToneAsks,
   COMMENTS_CLOSED_REASON,
@@ -80,7 +81,6 @@ import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
 import { copyWhenReady } from "./copyWhenReady";
-import type { EndedSessionCardProps } from "./EndedSessionCard";
 import { selectHandoffClips } from "./handoffSelection";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { RecordMoreSheet } from "./RecordMoreSheet";
@@ -91,12 +91,12 @@ import {
 } from "./RecordStageView";
 import { RecordTargetChip } from "./RecordTargetChip";
 import {
-  movableParticipants,
   remapMoves,
   sessionClipSignature,
   sessionHandoff,
 } from "./recordRemapModel";
 import { confirmRemovePerson, confirmStopTake } from "./recordStageConfirms";
+import { buildEndedSessionCards } from "./recordStageEndedCards";
 import {
   firstClipped,
   hostKept,
@@ -713,6 +713,7 @@ function RecordStageBody({
     });
   }
   const unreadStore = held.store;
+  const viewerWidth = roomViewerWidth(shell, landscape);
 
   const roomProps: RoomViewProps | null = snapshot
     ? {
@@ -722,7 +723,7 @@ function RecordStageBody({
         people,
         lookingIn: lookingInCount(snapshot.watchers),
         phase,
-        viewerWidth: roomViewerWidth(shell, landscape),
+        viewerWidth,
         alerts,
         defaultNotesOpen: !(shell === "phone" && ourRoom),
         collapseNotesInTake: true,
@@ -780,6 +781,15 @@ function RecordStageBody({
         onRemovePerson: canRecord ? confirmRemovePerson : undefined,
         takes,
         target: targetChip,
+        liveVideo: (
+          <RecordRoomLiveVideo
+            snapshot={snapshot}
+            localParticipantId={host?.participant_id ?? HOST_PARTICIPANT_ID}
+            online={!room.offline}
+            viewerWidth={viewerWidth}
+            people={people}
+          />
+        ),
       }
     : null;
 
@@ -926,64 +936,26 @@ function RecordStageBody({
       />
     ) : null;
 
-  const endedCards: EndedSessionCardProps[] = displayedSessions.map(
-    (cardSession) => {
-      const cardMovable = cardSession.landed
-        ? movableParticipants(
-            clipTracks,
-            cardSession.session_id,
-            cardSession.participants.map((p) => p.participant_id),
-          )
-        : undefined;
-      const cardHandoff = cardSession.landed
-        ? sessionHandoff(clipTracks, cardSession.session_id)
-        : null;
-      const cardPickup =
-        (project?.session_suggestions ?? []).find(
-          (s) => s.session_id === cardSession.session_id,
-        ) ?? null;
-      const prefix = `${cardSession.session_id}:`;
-      const cardManualCopies: Record<string, string> = {};
-      for (const [key, value] of Object.entries(manualCopies)) {
-        if (key.startsWith(prefix)) {
-          cardManualCopies[key.slice(prefix.length)] = value;
-        }
-      }
-      const cardBusyId = recoveryBusyKey?.startsWith(prefix)
-        ? recoveryBusyKey.slice(prefix.length)
-        : null;
-      return {
-        session: cardSession,
-        trackNames,
-        tracks: projectTracks,
-        movable: cardMovable,
-        busy: remapBusy,
-        onRemap: (participantId, trackId) =>
-          void remap(cardSession, participantId, trackId),
-        onNewTrack: (participantId) =>
-          void newTrack(cardSession, participantId),
-        onEdit: cardHandoff ? () => void editSession(cardHandoff) : undefined,
-        onReviewPickup: cardPickup
-          ? () => void reviewPickup(cardPickup.id)
-          : undefined,
-        onRename: (name) => void rename(cardSession, name),
-        hasClips: cardHandoff !== null,
-        tunnel,
-        tunnelPending,
-        recoveryBusyId: cardBusyId,
-        manualCopyByParticipant:
-          Object.keys(cardManualCopies).length > 0
-            ? cardManualCopies
-            : undefined,
-        onCopyRecoveryLink: (participantId) =>
-          void copyRecoveryLink(cardSession, participantId),
-        onRevokeRecoveryLink: (participantId) =>
-          void revokeRecoveryLink(cardSession, participantId),
-        onResolveConflict: (participantId, mode) =>
-          void resolveConflict(cardSession, participantId, mode),
-      };
-    },
-  );
+  const endedCards = buildEndedSessionCards({
+    displayedSessions,
+    project,
+    clipTracks,
+    projectTracks,
+    trackNames,
+    manualCopies,
+    recoveryBusyKey,
+    remapBusy,
+    tunnel,
+    tunnelPending,
+    onRemap: remap,
+    onNewTrack: newTrack,
+    onEditSession: editSession,
+    onReviewPickup: reviewPickup,
+    onRename: rename,
+    onCopyRecoveryLink: copyRecoveryLink,
+    onRevokeRecoveryLink: revokeRecoveryLink,
+    onResolveConflict: resolveConflict,
+  });
 
   return (
     <RecordStageView

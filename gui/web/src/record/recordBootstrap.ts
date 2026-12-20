@@ -19,6 +19,7 @@ export type RecordLiveBootstrap = {
   expires_at: string | null;
   ice_servers?: RTCIceServer[];
   ice_expires_at_ms?: number | null;
+  video_enabled?: boolean;
 };
 
 export type RecordRecoveryTake = {

@@ -54,6 +54,14 @@ export {
   postLiveComment,
 } from "./liveCommentQueue";
 export {
+  type MapRoomToLiveVideoInput,
+  mapRoomToLiveVideo,
+  prefersReducedMotionNow,
+  type RoomVideoParticipantOverrides,
+  roomHasVideoCapability,
+  roomViewportDimensions,
+} from "./mapRoomToLiveVideo";
+export {
   copyForMicStatus,
   HOST_MIC_STILL_WAITING_COPY,
   MIC_PROMPT_SLOW_MS,

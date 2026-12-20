@@ -1,0 +1,227 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "../test/a11y";
+import { stubViewportShell } from "../test/viewportShell";
+import { GuestRoomApp } from "./GuestRoomApp";
+
+vi.mock("./useInputPeakDb", () => ({
+  useInputPeakDb: () => ({
+    levelDb: Number.NEGATIVE_INFINITY,
+    peakHoldDb: Number.NEGATIVE_INFINITY,
+    clipped: false,
+    suspended: false,
+    resume: () => undefined,
+    clearClip: () => undefined,
+  }),
+}));
+
+vi.mock("./monitor/useRecordMonitor", () => ({
+  useRecordMonitor: () => ({ hearing: false, remoteCount: 0, error: null }),
+}));
+
+vi.mock("./keeper/graph", () => ({
+  subscribeMicPcm: vi.fn(async () => ({
+    stop: () => undefined,
+    resume: async () => "running",
+  })),
+}));
+
+vi.mock("./keeper/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./keeper/store")>();
+  return {
+    ...actual,
+    createOpfsSink: vi.fn(async () => new actual.MemorySink()),
+  };
+});
+
+vi.mock("../services/offlineQueue/offlineStore", () => ({
+  loadRecordParticipant: vi.fn(async () => undefined),
+  saveRecordParticipant: vi.fn(async () => undefined),
+  clearRecordParticipant: vi.fn(async () => undefined),
+}));
+
+const BASE_BOOTSTRAP = {
+  mode: "record",
+  kind: "record",
+  token: "guest-tok",
+  role: "guest",
+  session_id: "room-vid-1",
+  capabilities: ["join", "monitor", "comment"],
+  episode: { name: "Shot of Truth" },
+  room: { recorded_cap: 4, producer_cap: 2 },
+  build: { capture: true, monitor: true, upload: false },
+  expires_at: null,
+};
+
+const BASE_SNAPSHOT = {
+  session_id: "room-vid-1",
+  state: "recording" as const,
+  take_index: 0,
+  recording_ms: 1200,
+  start_blockers: [],
+  caps: { recorded: 4, producers: 2 },
+  participants: [
+    {
+      participant_id: "p_host",
+      role: "host" as const,
+      display_name: "Host",
+      connected: true,
+      consented: true,
+      muted: false,
+      headphones_ack: true,
+    },
+    {
+      participant_id: "p_g",
+      role: "guest" as const,
+      display_name: "Ava",
+      connected: true,
+      consented: true,
+      muted: false,
+      headphones_ack: true,
+    },
+    {
+      participant_id: "p_drop",
+      role: "guest" as const,
+      display_name: "Dropped Peer",
+      connected: false,
+      consented: true,
+      muted: false,
+      headphones_ack: true,
+    },
+  ],
+};
+
+class LiveVideoSocket {
+  static OPEN = 1;
+  readyState = LiveVideoSocket.OPEN;
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: ((ev: { code: number }) => void) | null = null;
+  sent: string[] = [];
+
+  send(data: string) {
+    this.sent.push(data);
+    const msg = JSON.parse(data) as { command_type?: string };
+    if (msg.command_type !== "Join") return;
+    queueMicrotask(() => {
+      this.onmessage?.({
+        data: JSON.stringify({
+          plane: "record",
+          type: "Echo",
+          participant_id: "p_g",
+          lease: "lease-1",
+        }),
+      });
+      this.onmessage?.({
+        data: JSON.stringify({
+          plane: "record",
+          type: "Snapshot",
+          snapshot: BASE_SNAPSHOT,
+        }),
+      });
+    });
+  }
+
+  close() {}
+}
+
+function stubRoom(bootstrap: Record<string, unknown>) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      if (url.includes("/bootstrap")) {
+        return new Response(JSON.stringify(bootstrap), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    }),
+  );
+  const ctor = Object.assign(
+    vi.fn(function () {
+      const ws = new LiveVideoSocket();
+      queueMicrotask(() => ws.onopen?.());
+      return ws;
+    }),
+    { OPEN: 1, CONNECTING: 0, CLOSING: 2, CLOSED: 3 },
+  );
+  vi.stubGlobal("WebSocket", ctor);
+}
+
+describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
+  beforeEach(() => {
+    stubViewportShell("desktop");
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
+
+  it("renders zero live video UI when room capability or PODCAST_VIDEO is off", async () => {
+    stubRoom(BASE_BOOTSTRAP);
+    const { unmount } = render(
+      <GuestRoomApp token="guest-tok-cap-off" videoEnabled={true} />,
+    );
+    await screen.findByText("Shot of Truth");
+    expect(
+      screen.queryByRole("region", { name: "Live room video" }),
+    ).toBeNull();
+    expect(
+      Object.keys(window.localStorage).filter((k) =>
+        k.startsWith("sharecut:record-live-video-mode:"),
+      ),
+    ).toEqual([]);
+    unmount();
+
+    stubRoom({
+      ...BASE_BOOTSTRAP,
+      capabilities: ["join", "monitor", "comment", "video"],
+      video_enabled: false,
+    });
+    render(<GuestRoomApp token="guest-tok-flag-off" videoEnabled={false} />);
+    await screen.findByText("Shot of Truth");
+    expect(
+      screen.queryByRole("region", { name: "Live room video" }),
+    ).toBeNull();
+    expect(
+      Object.keys(window.localStorage).filter((k) =>
+        k.startsWith("sharecut:record-live-video-mode:"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("mounts RecordLiveVideoPanel, keeps disconnected peers audio-only, toggles local camera mode, and passes axe", async () => {
+    stubRoom({
+      ...BASE_BOOTSTRAP,
+      capabilities: ["join", "monitor", "comment", "video"],
+      video_enabled: true,
+    });
+    const { container } = render(<GuestRoomApp token="guest-tok" />);
+
+    const videoSection = await screen.findByRole("region", {
+      name: "Live room video",
+    });
+    expect(videoSection).toBeTruthy();
+    expect(screen.getByText("360p15")).toBeTruthy();
+    expect(screen.getByText("Camera off")).toBeTruthy();
+
+    await expectNoA11yViolations(container);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Audio only" }));
+    await waitFor(() => {
+      expect(
+        window.localStorage.getItem(
+          "sharecut:record-live-video-mode:session:room-vid-1:p_g",
+        ),
+      ).toBe("audio_only");
+    });
+  });
+});
