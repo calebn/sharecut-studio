@@ -28,7 +28,6 @@ describe("word list touch styles", () => {
     expect(remove).toMatch(/inline-size:\s*var\(--touch-min\)/);
     expect(remove).toMatch(/block-size:\s*var\(--touch-min\)/);
     expect(remove).toMatch(/min-inline-size:\s*var\(--touch-min\)/);
-    expect(remove).not.toMatch(/margin[^;]*1\.5rem - var\(--touch-min\)/);
     expect(remove).not.toMatch(/margin[^;]*-/);
     expect(coarseBlock(css)).toMatch(
       /\.sys-wordlist-row\s*\{[^}]*min-block-size:\s*var\(--touch-min\)/,
