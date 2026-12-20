@@ -260,6 +260,26 @@ class TestChunkRenderMuxAndDigest:
         assert argv[argv.index("-frames:v") + 1] == str(chunk.frame_count)
         assert "-an" in argv
 
+        # Sync-accurate source_start_sec seeks source video while keeping overlay timeline-relative
+        shifted_argv = build_chunk_render_args(
+            "media/master_cam.mov",
+            "staging/chunk_shifted.mp4",
+            preset=preset_4k,
+            availability=avail_60,
+            chunk=chunk,
+            probe=probe,
+            options=ChunkRenderOptions(
+                fps=60,
+                source_start_sec=12.5,
+                overlays=(ChunkOverlayInput(ov, "media/broll.mov", OverlayRect(0, 0, 3840, 2160)),),
+            ),
+        )
+        shifted_fc = shifted_argv[shifted_argv.index("-filter_complex") + 1]
+        assert "trim=start=0.500000:duration=60.000000,setpts=PTS-STARTPTS" in shifted_fc
+        assert "overlay=x=0:y=0:enable='between(t,5.000000,15.000000)'" in shifted_fc
+        assert shifted_argv[shifted_argv.index("-ss") + 1] == "12.000000"
+        assert shifted_argv[shifted_argv.index("-t") + 1] == "60.500000"
+
         # Mismatched preset_id / invalid overlay item / unavailable preset fail closed
         avail_1080 = resolve_preset_availability(
             VIDEO_EXPORT_PRESETS["youtube_1080p"], probe, fps=30

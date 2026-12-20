@@ -390,9 +390,10 @@ class ChunkOverlayInput:
 
 @dataclass(frozen=True, slots=True)
 class ChunkRenderOptions:
-    """Optional framing, subtitle, overlay, and codec flags for chunk renders."""
+    """Optional framing, subtitle, overlay, source PTS offset, and codec flags."""
 
     fps: FrameRate | Fraction | tuple[int, int] | int | float = 30
+    source_start_sec: float | None = None
     crop: PixelCrop | None = None
     subtitles_ass_path: str | Path | None = None
     overlays: tuple[ChunkOverlayInput, ...] = ()
@@ -408,6 +409,7 @@ def _build_chunk_filtergraph(
     height: int,
     chunk: ExportChunk,
     base_seek: MediaSeek,
+    source_start_sec: float,
     crop: PixelCrop | None,
     subtitles_ass_path: str | Path | None,
     active_overlays: Sequence[ChunkOverlayInput],
@@ -416,7 +418,7 @@ def _build_chunk_filtergraph(
     chains: list[str] = []
 
     base_steps: list[str] = [
-        f"trim=start={base_seek.offset(chunk.start_sec)}:duration={chunk.duration_sec:.6f}",
+        f"trim=start={base_seek.offset(source_start_sec)}:duration={chunk.duration_sec:.6f}",
         "setpts=PTS-STARTPTS",
     ]
     if crop is not None:
@@ -515,12 +517,19 @@ def build_chunk_render_args(
         ),
         key=lambda it: (it.overlay.row, it.overlay.start_sec, it.overlay.overlay_id),
     )
-    base_seek = MediaSeek.at(_flt(chunk.start_sec, "chunk.start_sec"), lead_sec=0.0)
+    src_start = (
+        chunk.start_sec
+        if opts.source_start_sec is None
+        else _flt(opts.source_start_sec, "options.source_start_sec")
+    )
+    src_end = _flt(src_start + chunk.duration_sec, "source_end_sec", positive=True)
+    base_seek = MediaSeek.at(src_start, lead_sec=0.0)
     ov_inputs, filter_complex, out_pad = _build_chunk_filtergraph(
         width=availability.effective_width,
         height=availability.effective_height,
         chunk=chunk,
         base_seek=base_seek,
+        source_start_sec=src_start,
         crop=opts.crop,
         subtitles_ass_path=opts.subtitles_ass_path,
         active_overlays=active_ov,
@@ -530,7 +539,7 @@ def build_chunk_render_args(
     argv: list[str] = [
         bin_cmd,
         *_COMMON_HEAD,
-        *base_seek.input_args(end_sec=_flt(chunk.end_sec, "chunk.end_sec", positive=True)),
+        *base_seek.input_args(end_sec=src_end),
         "-i",
         src,
         *ov_inputs,
