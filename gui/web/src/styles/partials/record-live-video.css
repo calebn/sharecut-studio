@@ -1,0 +1,116 @@
+/* Record Room Live Video Tiles, Guest Preflight & Keeper Backlog UI (panels/RecordLiveVideoPanel.tsx). */
+.record-live-video-panel {
+  container-type: inline-size;
+  container-name: record-live-video;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  min-inline-size: 0;
+}
+
+.record-live-video-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.record-live-video-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.record-live-video-title {
+  margin: 0;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.record-live-video-meta {
+  margin: 0;
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.record-live-video-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record-live-video-warning {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  font-size: var(--font-size-small);
+  color: var(--color-text-primary);
+}
+
+.record-live-video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-1);
+}
+
+.record-live-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  aspect-ratio: 4 / 3;
+  min-inline-size: 0;
+}
+
+.record-live-tile--audio {
+  aspect-ratio: auto;
+}
+
+.record-live-tile--speaking {
+  border-color: var(--color-accent);
+}
+
+.record-live-tile--pulse {
+  outline: 1px solid var(--color-accent);
+}
+
+.record-live-tile-name {
+  margin: 0;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.record-live-video-backlog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+}
+
+@container record-live-video (min-width: 34rem) {
+  .record-live-video-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
