@@ -36,6 +36,8 @@ class StagedCutsServiceMixin:
 
         def _mutate_refined(self, label: str, fn: Any) -> Any: ...
 
+        def _mutate_op(self, label: str, fn: Any, **kw: Any) -> Any: ...
+
         def _binding(
             self, fn: Callable[[EpisodeProject], Any]
         ) -> Callable[[EpisodeProject], Any]: ...
@@ -110,9 +112,7 @@ class StagedCutsServiceMixin:
                 ),
                 apply_now,
             )
-            return self.ws.mutate(
-                "before cut text match", "after cut text match", self._binding(stage)
-            )
+            return self._mutate_op("cut text match", self._binding(stage))
 
     def cut_utterance(
         self,
@@ -180,6 +180,4 @@ class StagedCutsServiceMixin:
                 defaults=self.ws.effective_config(),
             )
 
-        return self.ws.mutate(
-            "before apply edit plan", "after apply edit plan", self._binding(mutate)
-        )
+        return self._mutate_op("apply edit plan", self._binding(mutate))
