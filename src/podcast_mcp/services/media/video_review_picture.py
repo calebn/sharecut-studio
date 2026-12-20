@@ -18,6 +18,7 @@ REVIEW_SEGMENT_DURATION_SEC: float = 10.0
 
 _MAX_URI_DECODE_ROUNDS = 8
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_BAD_PCT_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 _SCHEME_OR_DRIVE_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|//|[a-z]:[\\/])", re.IGNORECASE)
 _HOST_ROOT_RE = re.compile(
     r"^/(?:Users|home|Volumes|var|tmp|private|etc|opt|root|mnt|media|srv)(?:/|$)",
@@ -67,17 +68,18 @@ def _req_finite_number(
 
 def _is_clean_relative_target(candidate: str) -> bool:
     collapsed = re.sub(r"/+", "/", candidate)
-    if collapsed in {".", "./", "/"} or "\\" in candidate or _HOST_ROOT_RE.match(collapsed):
+    path_only = re.split(r"[?#]", collapsed, maxsplit=1)[0]
+    if "\\" in candidate or _HOST_ROOT_RE.match(path_only):
         return False
     segments = [seg for part in re.split(r"[?#]", collapsed) for seg in part.split("/")]
-    if ".." in segments:
+    if "." in segments or ".." in segments:
         return False
-    if collapsed.startswith("/"):
+    if path_only.startswith("/"):
         return any(
-            collapsed.startswith(prefix) and len(collapsed) > len(prefix)
+            path_only.startswith(prefix) and len(path_only) > len(prefix)
             for prefix in _SAFE_SHARE_ABS_PREFIXES
         )
-    return True
+    return bool(path_only)
 
 
 def is_safe_guest_picture_uri(raw_uri: object) -> bool:
@@ -92,12 +94,15 @@ def is_safe_guest_picture_uri(raw_uri: object) -> bool:
             return False
         if "%" not in current:
             return _is_clean_relative_target(current)
-        if step == _MAX_URI_DECODE_ROUNDS:
+        if step == _MAX_URI_DECODE_ROUNDS or _BAD_PCT_RE.search(current):
             return False
-        decoded = unquote(current).strip()
-        if decoded == current:
-            return _is_clean_relative_target(current)
-        current = decoded
+        try:
+            decoded_raw = unquote(current, encoding="utf-8", errors="strict")
+        except UnicodeDecodeError:
+            return False
+        if _CTRL_RE.search(decoded_raw):
+            return False
+        current = decoded_raw.strip()
     return False
 
 
@@ -588,7 +593,7 @@ def _validate_pin_alignment(
     sanitized: SanitizedGuestPictureManifest,
     pin: PinnedReviewPictureVersion,
     frozen_manifest: VersionedReviewPictureManifest | None,
-) -> None:
+) -> PinnedReviewPictureVersion:
     pin_vid = _req_non_empty_id(
         pin.version_id, "pinned_version.version_id", code="frozen_review_view_unavailable"
     )
@@ -597,10 +602,13 @@ def _validate_pin_alignment(
         "pinned_version.manifest_version",
         code="frozen_review_view_unavailable",
     )
-    if pin.version_label is not None:
+    clean_label = (
         _req_non_empty_id(
             pin.version_label, "pinned_version.version_label", code="frozen_review_view_unavailable"
         )
+        if pin.version_label is not None
+        else None
+    )
     expected_hashes = tuple(
         _req_non_empty_id(
             h, "pinned_version.expected_segment_hashes", code="frozen_review_view_unavailable"
@@ -612,24 +620,34 @@ def _validate_pin_alignment(
             "pinned_version.manifest_version does not match guest manifest_version.",
             code="frozen_review_view_unavailable",
         )
-    if frozen_manifest is not None:
-        if frozen_manifest.manifest_version != pin_mver:
-            raise CodedValueError(
-                "frozen_manifest.manifest_version does not match pinned_version.manifest_version.",
-                code="frozen_review_view_unavailable",
-            )
-        if frozen_manifest.version_id is not None and frozen_manifest.version_id != pin_vid:
-            raise CodedValueError(
-                "frozen_manifest.version_id does not match pinned_version.version_id.",
-                code="frozen_review_view_unavailable",
-            )
-        hashes = tuple(seg.hash for seg in frozen_manifest.segments)
-        contiguous = all(seg.index == idx for idx, seg in enumerate(frozen_manifest.segments))
-        if not contiguous or hashes != expected_hashes:
-            raise CodedValueError(
-                "frozen_manifest segments do not match pinned_version.expected_segment_hashes.",
-                code="frozen_review_view_unavailable",
-            )
+    if frozen_manifest is None:
+        raise CodedValueError(
+            "frozen_manifest is required when pinned_version is set.",
+            code="frozen_review_view_unavailable",
+        )
+    if frozen_manifest.manifest_version != pin_mver:
+        raise CodedValueError(
+            "frozen_manifest.manifest_version does not match pinned_version.manifest_version.",
+            code="frozen_review_view_unavailable",
+        )
+    if frozen_manifest.version_id is not None and frozen_manifest.version_id != pin_vid:
+        raise CodedValueError(
+            "frozen_manifest.version_id does not match pinned_version.version_id.",
+            code="frozen_review_view_unavailable",
+        )
+    hashes = tuple(seg.hash for seg in frozen_manifest.segments)
+    contiguous = all(seg.index == idx for idx, seg in enumerate(frozen_manifest.segments))
+    if not contiguous or hashes != expected_hashes:
+        raise CodedValueError(
+            "frozen_manifest segments do not match pinned_version.expected_segment_hashes.",
+            code="frozen_review_view_unavailable",
+        )
+    return PinnedReviewPictureVersion(
+        version_id=pin_vid,
+        manifest_version=pin_mver,
+        expected_segment_hashes=expected_hashes,
+        version_label=clean_label,
+    )
 
 
 def build_guest_review_picture_result(
@@ -661,23 +679,40 @@ def build_guest_review_picture_result(
         if request.live_manifest is not None
         else None
     )
-    if request.pinned_version is not None:
+    if frozen_validated is not None and request.pinned_version is None:
+        raise CodedValueError(
+            "pinned_version is required when frozen_manifest is present.",
+            code="frozen_review_view_unavailable",
+        )
+    normalized_pin = (
         _validate_pin_alignment(sanitized, request.pinned_version, frozen_validated)
+        if request.pinned_version is not None
+        else None
+    )
     camera_id = (
         _req_non_empty_id(request.camera_id, "camera_id") if request.camera_id is not None else None
     )
+    re_evaluated_budget = (
+        evaluate_review_egress_budget(
+            request.egress_budget.cap_bytes,
+            request.egress_budget.consumed_bytes,
+            request.egress_budget.next_segment_bytes,
+        )
+        if request.egress_budget is not None
+        else None
+    )
     egress_exhausted = (
-        request.egress_budget.egress_exhausted if request.egress_budget is not None else None
+        re_evaluated_budget.egress_exhausted if re_evaluated_budget is not None else None
     )
     return GuestReviewPicturePayloadResult(
         enabled=True,
         deliver_listen=False,
         manifest=sanitized,
-        pinned_version=request.pinned_version,
+        pinned_version=normalized_pin,
         frozen_manifest=frozen_validated,
         live_manifest=live_validated,
         camera_id=camera_id,
-        egress_budget=request.egress_budget,
+        egress_budget=re_evaluated_budget,
         egress_exhausted=egress_exhausted,
     )
 
