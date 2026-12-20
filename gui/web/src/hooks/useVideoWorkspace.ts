@@ -4,6 +4,7 @@ import { readLocal, writeLocal } from "../utils/storage";
 export type VideoWorkspaceTabId =
   | "monitor"
   | "cameras"
+  | "program"
   | "reframe"
   | "overlays"
   | "export"
@@ -19,6 +20,7 @@ export type VideoWorkspaceTabSpec = {
 export const VIDEO_WORKSPACE_TABS: readonly VideoWorkspaceTabSpec[] = [
   { id: "monitor", label: "Monitor" },
   { id: "cameras", label: "Cameras" },
+  { id: "program", label: "Program" },
   { id: "reframe", label: "Reframe" },
   { id: "overlays", label: "Overlays" },
   { id: "export", label: "Export" },
