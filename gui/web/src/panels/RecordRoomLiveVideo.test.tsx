@@ -1,10 +1,14 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type {
-  CameraPermissionsNavigator,
-  RecordSnapshot,
-  VideoPreflightBrowserAdapter,
+import {
+  type BrowserVideoCaptureFactories,
+  type CameraPermissionsNavigator,
+  createCrashableVideoStorage,
+  createVideoOpfsWriter,
+  type MediaRecorderEventLike,
+  type RecordSnapshot,
+  type VideoPreflightBrowserAdapter,
 } from "../record";
 import { expectNoA11yViolations } from "../test/a11y";
 import { RecordRoomLiveVideo } from "./RecordRoomLiveVideo";
@@ -152,6 +156,23 @@ describe("RecordRoomLiveVideo", () => {
     ]);
 
     const preflightAdapter = makePreflightAdapter();
+    const k2Factories: BrowserVideoCaptureFactories = {
+      createTrackProcessor: () => ({
+        readable: {
+          getReader: () => ({
+            read: () => new Promise(() => undefined),
+            cancel: async () => undefined,
+          }),
+        },
+      }),
+      createVideoEncoder: () => ({
+        state: "configured",
+        configure: () => undefined,
+        encode: () => undefined,
+        flush: async () => undefined,
+        close: () => undefined,
+      }),
+    };
 
     const { container, unmount } = render(
       <RecordRoomLiveVideo
@@ -163,6 +184,7 @@ describe("RecordRoomLiveVideo", () => {
           mediaDevices: { getUserMedia, enumerateDevices },
         }}
         preflightAdapter={preflightAdapter}
+        captureFactories={k2Factories}
       />,
     );
 
@@ -254,5 +276,250 @@ describe("RecordRoomLiveVideo", () => {
     expect(await screen.findByText("Storage kept")).toBeTruthy();
 
     await expectNoA11yViolations(container);
+  });
+
+  it("wires live MediaStream through K3 capture into OPFS writer, switches cameras mid-take cleanly, and surfaces durable telemetry + audio priority + phone form factor", async () => {
+    const user = userEvent.setup();
+    const front = makeFakeStream("cam-front");
+    const back = makeFakeStream("cam-back");
+    const getUserMedia = vi
+      .fn()
+      .mockResolvedValueOnce(front.stream)
+      .mockResolvedValueOnce(back.stream);
+    const enumerateDevices = vi.fn(async () => [
+      {
+        kind: "videoinput",
+        deviceId: "cam-front",
+        label: "Front Camera",
+        groupId: "g1",
+      } as MediaDeviceInfo,
+      {
+        kind: "videoinput",
+        deviceId: "cam-back",
+        label: "Back Camera",
+        groupId: "g2",
+      } as MediaDeviceInfo,
+    ]);
+
+    const storage = createCrashableVideoStorage();
+    const writer = createVideoOpfsWriter(storage);
+    const startedStreams: unknown[] = [];
+    const stoppedStreams: unknown[] = [];
+    const recorders: {
+      stream: unknown;
+      state: string;
+      ondataavailable: ((ev: MediaRecorderEventLike) => void) | null;
+      onerror: ((ev: unknown) => void) | null;
+      onstop: (() => void) | null;
+      start(): void;
+      stop(): void;
+    }[] = [];
+
+    const captureFactories: BrowserVideoCaptureFactories = {
+      isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+      createMediaRecorder: (stream) => {
+        const rec = {
+          stream,
+          state: "inactive",
+          ondataavailable: null as
+            | ((ev: MediaRecorderEventLike) => void)
+            | null,
+          onerror: null,
+          onstop: null as (() => void) | null,
+          start: () => {
+            rec.state = "recording";
+            startedStreams.push(stream);
+          },
+          stop: () => {
+            if (rec.state === "inactive") return;
+            rec.state = "inactive";
+            stoppedStreams.push(stream);
+            rec.ondataavailable?.({
+              data: {
+                size: 4,
+                arrayBuffer: async () =>
+                  new Uint8Array([10, 20, 30, 40]).buffer,
+              },
+              timecode: 2_000,
+            });
+            rec.onstop?.();
+          },
+        };
+        recorders.push(rec);
+        return rec;
+      },
+    };
+
+    const { container, rerender } = render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "recording" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        viewerWidth="phone"
+        audioUploadActive={true}
+        cameraNavigator={{
+          mediaDevices: { getUserMedia, enumerateDevices },
+        }}
+        preflightAdapter={makePreflightAdapter({
+          probeWorkerMediaStreamTrackProcessor: async () => false,
+          hasVideoEncoder: () => false,
+        })}
+        captureFactories={captureFactories}
+        videoWriter={writer}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+
+    await waitFor(() => expect(startedStreams).toEqual([front.stream]));
+    expect(await screen.findByText("Audio upload priority")).toBeTruthy();
+    expect(
+      await screen.findByText(/Capturing 1080p30 · 0 B saved · 0 sealed/),
+    ).toBeTruthy();
+
+    // Emit a live 2s K3 fragment on front camera before switching mid-take.
+    recorders[0]?.ondataavailable?.({
+      data: {
+        size: 6,
+        arrayBuffer: async () => new Uint8Array([1, 2, 3, 4, 5, 6]).buffer,
+      },
+      timecode: 2_000,
+    });
+    expect(
+      await screen.findByText(/Capturing 1080p30 · 6 B saved · 0 sealed/),
+    ).toBeTruthy();
+    expect(storage.inspectRawFile(0)).toEqual(
+      new Uint8Array([1, 2, 3, 4, 5, 6]),
+    );
+
+    // Switch camera mid-take: previous capture stops before new stream starts.
+    await user.selectOptions(
+      await screen.findByLabelText("Camera"),
+      "cam-back",
+    );
+    await waitFor(() => {
+      expect(stoppedStreams).toEqual([front.stream]);
+      expect(startedStreams).toEqual([front.stream, back.stream]);
+    });
+
+    // Emit a live chunk on back camera too so both segments preserve distinct durable bytes.
+    await waitFor(() => expect(recorders.length).toBeGreaterThanOrEqual(2));
+    recorders[1]?.ondataavailable?.({
+      data: {
+        size: 4,
+        arrayBuffer: async () => new Uint8Array([10, 20, 30, 40]).buffer,
+      },
+      timecode: 4_000,
+    });
+    expect(
+      await screen.findByText(/Capturing 1080p30 · 14 B saved · 1 sealed/),
+    ).toBeTruthy();
+
+    // Stopping take drains final recorder chunk on back camera cleanly.
+    rerender(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "stopped" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        viewerWidth="phone"
+        audioUploadActive={false}
+        cameraNavigator={{
+          mediaDevices: { getUserMedia, enumerateDevices },
+        }}
+        preflightAdapter={makePreflightAdapter({
+          probeWorkerMediaStreamTrackProcessor: async () => false,
+          hasVideoEncoder: () => false,
+        })}
+        captureFactories={captureFactories}
+        videoWriter={writer}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(stoppedStreams).toEqual([front.stream, back.stream]);
+    });
+    expect(
+      await screen.findByText(/Captured 1080p30 · 18 B saved · 2 sealed/),
+    ).toBeTruthy();
+    expect(storage.inspectRawFile(0)).toEqual(
+      new Uint8Array([1, 2, 3, 4, 5, 6, 10, 20, 30, 40]),
+    );
+    expect(storage.inspectRawFile(1)).toEqual(
+      new Uint8Array([10, 20, 30, 40, 10, 20, 30, 40]),
+    );
+
+    await expectNoA11yViolations(container);
+    await writer.closeAll();
+  });
+
+  it("surfaces startRecording preflight failures instead of swallowing them", async () => {
+    const user = userEvent.setup();
+    const cam = makeFakeStream("cam-fail");
+    let failPreflight = false;
+    const { rerender } = render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "lobby" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={{
+          mediaDevices: {
+            getUserMedia: vi.fn(async () => cam.stream),
+            enumerateDevices: vi.fn(async () => [
+              {
+                kind: "videoinput",
+                deviceId: "cam-a",
+                label: "Cam A",
+              } as MediaDeviceInfo,
+            ]),
+          },
+        }}
+        preflightAdapter={makePreflightAdapter({
+          estimateStorage: async () => {
+            if (failPreflight) {
+              throw new Error("Storage probe failed");
+            }
+            return { quota: 500_000_000, usage: 1_000_000 };
+          },
+        })}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await screen.findByText("Camera ready");
+
+    failPreflight = true;
+    rerender(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "recording" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={{
+          mediaDevices: {
+            getUserMedia: vi.fn(async () => cam.stream),
+            enumerateDevices: vi.fn(async () => [
+              {
+                kind: "videoinput",
+                deviceId: "cam-a",
+                label: "Cam A",
+              } as MediaDeviceInfo,
+            ]),
+          },
+        }}
+        preflightAdapter={makePreflightAdapter({
+          estimateStorage: async () => {
+            if (failPreflight) {
+              throw new Error("Storage probe failed");
+            }
+            return { quota: 500_000_000, usage: 1_000_000 };
+          },
+        })}
+      />,
+    );
+
+    expect(await screen.findByText("Storage probe failed")).toBeTruthy();
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useModels } from "../models";
 import {
+  type BrowserVideoCaptureFactories,
   type CameraPermissionsNavigator,
   cameraGrantFailed,
   defaultBrowserVideoAdapter,
@@ -12,6 +13,7 @@ import {
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
   type VideoPreflightReport,
+  type VideoWriterSink,
 } from "../record";
 import type { ViewerWidth } from "../system/roomViewModel";
 import { RecordLiveVideoPanel } from "./RecordLiveVideoPanel";
@@ -21,6 +23,7 @@ export type RecordRoomLiveVideoProps = {
   readonly localParticipantId?: string | null;
   readonly online?: boolean;
   readonly viewerWidth?: ViewerWidth;
+  readonly audioUploadActive?: boolean;
   readonly people?: readonly {
     readonly id?: string;
     readonly speaking?: boolean;
@@ -31,6 +34,8 @@ export type RecordRoomLiveVideoProps = {
   readonly bootstrapVideoEnabled?: boolean;
   readonly cameraNavigator?: CameraPermissionsNavigator;
   readonly preflightAdapter?: VideoPreflightBrowserAdapter;
+  readonly captureFactories?: BrowserVideoCaptureFactories;
+  readonly videoWriter?: VideoWriterSink;
 };
 
 type RecordRoomLiveVideoActiveProps = RecordRoomLiveVideoProps & {
@@ -44,18 +49,22 @@ function RecordRoomLiveVideoActive({
   localParticipantId,
   online = true,
   viewerWidth = "desktop",
+  audioUploadActive = false,
   people,
   headingLevel = 2,
   effectiveVideoEnabled,
   roomCapabilityVideo,
   cameraNavigator,
   preflightAdapter,
+  captureFactories,
+  videoWriter,
 }: RecordRoomLiveVideoActiveProps) {
   const [preferredDeviceId, setPreferredDeviceId] = useState("");
   const [persistedOverride, setPersistedOverride] = useState<boolean | null>(
     null,
   );
   const [persisting, setPersisting] = useState(false);
+  const [lifecycleError, setLifecycleError] = useState<string | null>(null);
 
   const camera = useCameraPermission({
     enabled: true,
@@ -81,8 +90,13 @@ function RecordRoomLiveVideoActive({
     cameraId: cameraSelectedDeviceId || "default-camera",
     takeIndex: snapshot.take_index,
     cameraGranted: preflightCameraGranted,
+    deviceFormFactor: viewerWidth === "phone" ? "phone" : "desktop",
+    audioUploadActive,
     online,
     adapter: preflightAdapter,
+    writer: videoWriter,
+    mediaStream: cameraStream,
+    captureFactories,
   });
 
   const mountedRef = useRef(true);
@@ -92,12 +106,21 @@ function RecordRoomLiveVideoActive({
     startRecording: keeper.startRecording,
     stopRecording: keeper.stopRecording,
   });
-  const activeTakeKeyRef = useRef<string | null>(null);
+  const desiredTakeRef = useRef<{
+    takeKey: string;
+    stream: MediaStream;
+  } | null>(null);
+  const activeTakeRef = useRef<{
+    takeKey: string;
+    stream: MediaStream;
+  } | null>(null);
+  const captureLifecycleRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      desiredTakeRef.current = null;
     };
   }, []);
 
@@ -119,22 +142,52 @@ function RecordRoomLiveVideoActive({
     void keeperActionsRef.current.runPreflight();
   }, [preflightCameraGranted, snapshot.session_id, snapshot.take_index]);
 
-  const recordingActive = snapshot.state === "recording" && cameraGranted;
+  const recordingActive =
+    snapshot.state === "recording" && cameraGranted && cameraStream !== null;
   const takeKey = `${snapshot.session_id}:${String(snapshot.take_index)}`;
 
   useEffect(() => {
-    if (recordingActive) {
-      if (activeTakeKeyRef.current !== takeKey) {
-        activeTakeKeyRef.current = takeKey;
-        void keeperActionsRef.current.startRecording();
-      }
-      return;
-    }
-    if (activeTakeKeyRef.current !== null) {
-      activeTakeKeyRef.current = null;
-      void keeperActionsRef.current.stopRecording();
-    }
-  }, [recordingActive, takeKey]);
+    const nextTarget =
+      recordingActive && cameraStream !== null
+        ? { takeKey, stream: cameraStream }
+        : null;
+    desiredTakeRef.current = nextTarget;
+
+    captureLifecycleRef.current = captureLifecycleRef.current
+      .then(async () => {
+        const current = activeTakeRef.current;
+        const sameTarget =
+          current !== null &&
+          nextTarget !== null &&
+          current.takeKey === nextTarget.takeKey &&
+          current.stream === nextTarget.stream;
+        if (sameTarget) return;
+
+        if (current !== null) {
+          activeTakeRef.current = null;
+          await keeperActionsRef.current.stopRecording();
+        }
+        if (nextTarget !== null && mountedRef.current) {
+          const desired = desiredTakeRef.current;
+          if (
+            desired?.takeKey !== nextTarget.takeKey ||
+            desired?.stream !== nextTarget.stream
+          ) {
+            return;
+          }
+          setLifecycleError(null);
+          const started = await keeperActionsRef.current.startRecording();
+          if (started !== null) {
+            activeTakeRef.current = nextTarget;
+          }
+        }
+      })
+      .catch((err: unknown) => {
+        if (mountedRef.current) {
+          setLifecycleError(err instanceof Error ? err.message : String(err));
+        }
+      });
+  }, [recordingActive, takeKey, cameraStream]);
 
   const handleRequestCamera = useCallback(() => {
     void requestCamera(preferredDeviceId || undefined);
@@ -155,6 +208,7 @@ function RecordRoomLiveVideoActive({
     const activeAdapter = adapterRef.current ?? defaultBrowserVideoAdapter();
     if (!activeAdapter.persistStorage) return;
     setPersisting(true);
+    setLifecycleError(null);
     void activeAdapter
       .persistStorage()
       .then((granted) => {
@@ -162,7 +216,11 @@ function RecordRoomLiveVideoActive({
         setPersistedOverride(granted);
         return keeperActionsRef.current.runPreflight();
       })
-      .catch(() => undefined)
+      .catch((err: unknown) => {
+        if (mountedRef.current) {
+          setLifecycleError(err instanceof Error ? err.message : String(err));
+        }
+      })
       .finally(() => {
         if (mountedRef.current) {
           setPersisting(false);
@@ -228,7 +286,7 @@ function RecordRoomLiveVideoActive({
         status: keeper.status,
         pacerSnapshot: keeper.pacerSnapshot,
         audioUploadActive: keeper.audioUploadActive,
-        error: keeper.error,
+        error: keeper.error ?? lifecycleError,
         onRequestPersist: handleRequestPersist,
         persisting,
       }}

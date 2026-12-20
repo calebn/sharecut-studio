@@ -5,6 +5,40 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { stubViewportShell } from "../test/viewportShell";
 import { GuestRoomApp } from "./GuestRoomApp";
 
+const uploadOverride = vi.hoisted(() => ({
+  value: null as null | {
+    uploading: boolean;
+    pending: boolean;
+    total?: number;
+    fileAck?: boolean;
+  },
+}));
+
+vi.mock("./upload/useRecordUpload", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./upload/useRecordUpload")>();
+  return {
+    ...actual,
+    useRecordUpload: (
+      ...args: Parameters<typeof actual.useRecordUpload>
+    ): ReturnType<typeof actual.useRecordUpload> => {
+      const result = actual.useRecordUpload(...args);
+      if (!uploadOverride.value) return result;
+      return {
+        ...result,
+        uploading: uploadOverride.value.uploading,
+        pending: uploadOverride.value.pending,
+        ...(uploadOverride.value.total !== undefined
+          ? { total: uploadOverride.value.total }
+          : {}),
+        ...(uploadOverride.value.fileAck !== undefined
+          ? { fileAck: uploadOverride.value.fileAck }
+          : {}),
+      };
+    },
+  };
+});
+
 vi.mock("./useInputPeakDb", () => ({
   useInputPeakDb: () => ({
     levelDb: Number.NEGATIVE_INFINITY,
@@ -189,6 +223,7 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
   });
 
   afterEach(() => {
+    uploadOverride.value = null;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     window.localStorage.clear();
@@ -266,5 +301,42 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
         ),
       ).toBe("audio_only");
     });
+  });
+
+  it("forwards guest audio upload activity into RecordRoomLiveVideo for S13 priority", async () => {
+    uploadOverride.value = { uploading: true, pending: false };
+    stubRoom({
+      ...BASE_BOOTSTRAP,
+      capabilities: ["join", "monitor", "comment", "video"],
+      video_enabled: true,
+    });
+    const { container } = render(<GuestRoomApp token="guest-tok-upload" />);
+
+    expect(
+      await screen.findByRole("region", { name: "Live room video" }),
+    ).toBeTruthy();
+    expect(await screen.findByText("Audio upload priority")).toBeTruthy();
+
+    await expectNoA11yViolations(container);
+  });
+
+  it("does not trigger Audio upload priority from bare pending when total === 0", async () => {
+    uploadOverride.value = {
+      uploading: false,
+      pending: true,
+      total: 0,
+      fileAck: false,
+    };
+    stubRoom({
+      ...BASE_BOOTSTRAP,
+      capabilities: ["join", "monitor", "comment", "video"],
+      video_enabled: true,
+    });
+    render(<GuestRoomApp token="guest-tok-bare-pending" />);
+
+    expect(
+      await screen.findByRole("region", { name: "Live room video" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Audio upload priority")).toBeNull();
   });
 });

@@ -109,11 +109,30 @@ function models(video: boolean): ModelsApi {
   };
 }
 
-function Harness({ video }: { readonly video: boolean }) {
+function Harness({
+  video,
+  audioUploading = false,
+  uploadPatch,
+}: {
+  readonly video: boolean;
+  readonly audioUploading?: boolean;
+  readonly uploadPatch?: Partial<ReturnType<typeof useHostRoom>["upload"]>;
+}) {
   const room = useHostRoom({}, { hydrate: false });
+  const value =
+    audioUploading || uploadPatch
+      ? {
+          ...room,
+          upload: {
+            ...room.upload,
+            ...(audioUploading ? { uploading: true } : {}),
+            ...uploadPatch,
+          },
+        }
+      : room;
   return (
     <ModelsContext.Provider value={models(video)}>
-      <HostRoomProvider value={room}>
+      <HostRoomProvider value={value}>
         <h1 className="sr-only">Episode</h1>
         <main>
           <FrameAlerts>
@@ -249,5 +268,75 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
         "sharecut:record-live-video-mode:session:host-room-2:p_host",
       ),
     ).toBe("audio_only");
+  });
+
+  it("forwards host audio upload activity into RecordRoomLiveVideo for S13 priority", async () => {
+    useRecordHostStore.getState().setSnapshot(
+      recordSnapshot({
+        session_id: "host-room-3",
+        state: "recording",
+        capabilities: ["join", "monitor", "comment", "video"],
+        participants: [
+          recordParticipant({
+            participant_id: "p_host",
+            role: "host",
+            display_name: "Host",
+          }),
+          recordParticipant({
+            participant_id: "p_g",
+            role: "guest",
+            display_name: "Bo",
+          }),
+        ],
+      }),
+    );
+
+    const { container } = render(
+      <Harness video={true} audioUploading={true} />,
+    );
+    expect(
+      await screen.findByRole("region", { name: "Live room video" }),
+    ).toBeTruthy();
+    expect(await screen.findByText("Audio upload priority")).toBeTruthy();
+
+    await expectNoA11yViolations(container);
+  });
+
+  it("does not trigger Audio upload priority from bare pending when total === 0", async () => {
+    useRecordHostStore.getState().setSnapshot(
+      recordSnapshot({
+        session_id: "host-room-4",
+        state: "recording",
+        capabilities: ["join", "monitor", "comment", "video"],
+        participants: [
+          recordParticipant({
+            participant_id: "p_host",
+            role: "host",
+            display_name: "Host",
+          }),
+          recordParticipant({
+            participant_id: "p_g",
+            role: "guest",
+            display_name: "Bo",
+          }),
+        ],
+      }),
+    );
+
+    render(
+      <Harness
+        video={true}
+        uploadPatch={{
+          uploading: false,
+          pending: true,
+          total: 0,
+          fileAck: false,
+        }}
+      />,
+    );
+    expect(
+      await screen.findByRole("region", { name: "Live room video" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Audio upload priority")).toBeNull();
   });
 });

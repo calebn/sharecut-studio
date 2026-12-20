@@ -348,6 +348,25 @@ export function RecordLiveVideoBody({
             ) : null}
           </div>
 
+          {browserKeeper.status &&
+          !browserKeeper.status.videoStopped &&
+          browserKeeper.status.rung !== null &&
+          browserKeeper.status.rung !== "audio-only" &&
+          (browserKeeper.status.phase === "recording" ||
+            browserKeeper.status.totalDurableBytes > 0 ||
+            browserKeeper.status.segmentIndex > 0) ? (
+            <p className="record-live-video-meta">
+              {`${browserKeeper.status.phase === "recording" ? "Capturing" : "Captured"} ${browserKeeper.status.rung} · ${formatByteCount(browserKeeper.status.totalDurableBytes)} saved · ${String(browserKeeper.status.segmentIndex)} sealed`}
+            </p>
+          ) : browserKeeper.status &&
+            browserKeeper.status.videoStopped &&
+            (browserKeeper.status.totalDurableBytes > 0 ||
+              browserKeeper.status.segmentIndex > 0) ? (
+            <p className="record-live-video-meta">
+              {`Captured ${formatByteCount(browserKeeper.status.totalDurableBytes)} saved · ${String(browserKeeper.status.segmentIndex)} sealed`}
+            </p>
+          ) : null}
+
           {browserKeeper.preflight ? (
             <p className="record-live-video-meta">
               {browserKeeper.preflight.storage.freeBytes === null

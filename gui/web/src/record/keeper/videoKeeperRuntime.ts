@@ -65,6 +65,8 @@ export type KeeperNotice = {
 export type VideoKeeperRuntimeDeps = {
   readonly cameraId: string;
   readonly takeIndex: number;
+  readonly initialSegmentIndex?: number;
+  readonly initialTotalDurableBytes?: number;
   readonly bucketConfigured: boolean;
   readonly rungInput: Omit<Capabilities.InitialRungInput, "capabilities">;
   readonly probeCapabilities: () => Promise<VideoKeeperProbe>;
@@ -134,6 +136,17 @@ function parseDeps(raw: unknown): VideoKeeperRuntimeDeps {
     fail("cameraId must be a non-empty string");
   }
   checkNumber(raw.takeIndex, "takeIndex", MAX_INT, true);
+  if (raw.initialSegmentIndex !== undefined) {
+    checkNumber(raw.initialSegmentIndex, "initialSegmentIndex", MAX_INT, true);
+  }
+  if (raw.initialTotalDurableBytes !== undefined) {
+    checkNumber(
+      raw.initialTotalDurableBytes,
+      "initialTotalDurableBytes",
+      MAX_INT,
+      true,
+    );
+  }
   if (typeof raw.bucketConfigured !== "boolean") {
     fail("bucketConfigured must be boolean");
   }
@@ -206,8 +219,10 @@ class VideoKeeperRuntimeImpl {
         : (this.ladder?.currentRung ?? null),
       reducedRecoveryBadge: this.caps?.badge === "Reduced recovery",
       videoStopped: this.videoStopped,
-      segmentIndex: j?.segmentIndex ?? 0,
+      segmentIndex: j?.segmentIndex ?? this.deps.initialSegmentIndex ?? 0,
       durableLenBytes: j?.durableLenBytes ?? 0,
+      totalDurableBytes:
+        (this.deps.initialTotalDurableBytes ?? 0) + (j?.totalDurableBytes ?? 0),
       pendingBytes: j?.pendingBytes ?? 0,
       pausedReason: this.deps.pacer.snapshot().videoPausedReason,
       wakeLockHeld: this.wake !== null,
@@ -273,6 +288,7 @@ class VideoKeeperRuntimeImpl {
       takeIndex: this.deps.takeIndex,
       tier: caps.tier as Journal.BrowserKeeperTier,
       initialRung,
+      segmentIndex: this.deps.initialSegmentIndex ?? 0,
     });
     await this.deps.writer.open(journal.segmentIndex, journal.codec);
     this.journal = journal;

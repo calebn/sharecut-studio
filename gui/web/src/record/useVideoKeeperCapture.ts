@@ -236,6 +236,12 @@ export function useVideoKeeperCapture(
   const pacerUnsubRef = useRef<(() => void) | null>(null);
   const audioGateReleaseRef = useRef<(() => void) | null>(null);
   const fallbackWriterRef = useRef<VideoWriterSink | null>(null);
+  const takeProgressRef = useRef<{
+    takeIndex: number;
+    nextSegmentIndex: number;
+    totalDurableBytes: number;
+  }>({ takeIndex, nextSegmentIndex: 0, totalDurableBytes: 0 });
+  const runtimeTakeIndexRef = useRef<number>(takeIndex);
 
   const releaseAudioGate = useCallback(() => {
     const release = audioGateReleaseRef.current;
@@ -303,6 +309,11 @@ export function useVideoKeeperCapture(
     epochRef.current += 1;
     recordingEpochRef.current += 1;
     releaseAudioGate();
+    takeProgressRef.current = {
+      takeIndex,
+      nextSegmentIndex: 0,
+      totalDurableBytes: 0,
+    };
 
     const activeCapture = captureRef.current;
     captureRef.current = null;
@@ -326,7 +337,7 @@ export function useVideoKeeperCapture(
     const activePacer = pacerRef.current;
     pacerRef.current = null;
     activePacer?.cancelAll("disabled");
-  }, [releaseAudioGate]);
+  }, [releaseAudioGate, takeIndex]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -434,97 +445,110 @@ export function useVideoKeeperCapture(
 
       const resolvedWriter =
         writer ?? (fallbackWriterRef.current ??= createMemoryWriterSink());
-
-      const preflightReport = await probeVideoPreflight({
-        cameraGranted,
-        cameraMaxWidth,
-        cameraMaxHeight,
-        cameraMaxFps,
-        deviceFormFactor,
-        desktop4k60OptIn,
-        hostForced4kOnPhone,
-        expectedTakeMinutes,
-        pacedUplinkBps,
-        measured4kProbe,
-        adapter: activeAdapter,
-      });
-
-      if (
-        !mountedRef.current ||
-        epochRef.current !== epoch ||
-        recordingEpochRef.current !== startEpoch
-      ) {
-        return null;
+      if (takeProgressRef.current.takeIndex !== takeIndex) {
+        takeProgressRef.current = {
+          takeIndex,
+          nextSegmentIndex: 0,
+          totalDurableBytes: 0,
+        };
       }
-      setPreflight(preflightReport);
+      const startProgress = takeProgressRef.current;
+      let runtime: VideoKeeperRuntime | null = null;
 
-      const runtime = createVideoKeeperRuntime({
-        cameraId: normalizedCameraId,
-        takeIndex,
-        bucketConfigured,
-        rungInput: {
-          deviceFormFactor,
+      try {
+        const preflightReport = await probeVideoPreflight({
+          cameraGranted,
           cameraMaxWidth,
           cameraMaxHeight,
           cameraMaxFps,
+          deviceFormFactor,
           desktop4k60OptIn,
           hostForced4kOnPhone,
           expectedTakeMinutes,
           pacedUplinkBps,
           measured4kProbe,
-        },
-        probeCapabilities: async () => ({
-          isNativeApp: activeAdapter.isNativeApp?.() ?? false,
-          cameraGranted,
-          workerHasMediaStreamTrackProcessor:
-            preflightReport.workerHasMediaStreamTrackProcessor,
-          hasVideoEncoder: preflightReport.hasVideoEncoder,
-          supportsWebCodecsH264: preflightReport.supportsWebCodecsH264,
-          mediaRecorderMp4MimeType: preflightReport.mediaRecorderMp4MimeType,
-          opfsWritable: preflightReport.opfsWritable,
-          storageEstimate: preflightReport.storage.estimate,
-          signals: preflightReport.signals,
-        }),
-        nowMs,
-        audioClockSec,
-        writer: resolvedWriter,
-        digestSha256:
-          digestSha256 ??
-          ((segmentIndex, durableLenBytes) =>
-            computeFallbackDigest(
-              resolvedWriter,
-              segmentIndex,
-              durableLenBytes,
-            )),
-        requestWakeLock: async () => {
-          const lock = await acquireScreenWakeLock(wakeLockAdapter);
-          if (!lock.held) {
-            throw new Error("Screen wake lock unavailable");
-          }
-          return lock;
-        },
-        requestStoragePersist: () =>
-          activeAdapter.persistStorage
-            ? activeAdapter.persistStorage()
-            : Promise.resolve(false),
-        pacer,
-        peer,
-        channel,
-        onSegmentSealed,
-        onNotice,
-      });
+          adapter: activeAdapter,
+        });
 
-      try {
-        const nextStatus = await runtime.start();
         if (
           !mountedRef.current ||
           epochRef.current !== epoch ||
           recordingEpochRef.current !== startEpoch
         ) {
-          await runtime.stop().catch(() => undefined);
           return null;
         }
-        runtimeRef.current = runtime;
+        setPreflight(preflightReport);
+
+        const activeRuntime = createVideoKeeperRuntime({
+          cameraId: normalizedCameraId,
+          takeIndex,
+          initialSegmentIndex: startProgress.nextSegmentIndex,
+          initialTotalDurableBytes: startProgress.totalDurableBytes,
+          bucketConfigured,
+          rungInput: {
+            deviceFormFactor,
+            cameraMaxWidth,
+            cameraMaxHeight,
+            cameraMaxFps,
+            desktop4k60OptIn,
+            hostForced4kOnPhone,
+            expectedTakeMinutes,
+            pacedUplinkBps,
+            measured4kProbe,
+          },
+          probeCapabilities: async () => ({
+            isNativeApp: activeAdapter.isNativeApp?.() ?? false,
+            cameraGranted,
+            workerHasMediaStreamTrackProcessor:
+              preflightReport.workerHasMediaStreamTrackProcessor,
+            hasVideoEncoder: preflightReport.hasVideoEncoder,
+            supportsWebCodecsH264: preflightReport.supportsWebCodecsH264,
+            mediaRecorderMp4MimeType: preflightReport.mediaRecorderMp4MimeType,
+            opfsWritable: preflightReport.opfsWritable,
+            storageEstimate: preflightReport.storage.estimate,
+            signals: preflightReport.signals,
+          }),
+          nowMs,
+          audioClockSec,
+          writer: resolvedWriter,
+          digestSha256:
+            digestSha256 ??
+            ((segmentIndex, durableLenBytes) =>
+              computeFallbackDigest(
+                resolvedWriter,
+                segmentIndex,
+                durableLenBytes,
+              )),
+          requestWakeLock: async () => {
+            const lock = await acquireScreenWakeLock(wakeLockAdapter);
+            if (!lock.held) {
+              throw new Error("Screen wake lock unavailable");
+            }
+            return lock;
+          },
+          requestStoragePersist: () =>
+            activeAdapter.persistStorage
+              ? activeAdapter.persistStorage()
+              : Promise.resolve(false),
+          pacer,
+          peer,
+          channel,
+          onSegmentSealed,
+          onNotice,
+        });
+        runtime = activeRuntime;
+
+        const nextStatus = await activeRuntime.start();
+        if (
+          !mountedRef.current ||
+          epochRef.current !== epoch ||
+          recordingEpochRef.current !== startEpoch
+        ) {
+          await activeRuntime.stop().catch(() => undefined);
+          return null;
+        }
+        runtimeRef.current = activeRuntime;
+        runtimeTakeIndexRef.current = takeIndex;
         if (
           mediaStream &&
           (nextStatus.tier === "K2" || nextStatus.tier === "K3") &&
@@ -538,8 +562,8 @@ export function useVideoKeeperCapture(
               mimeType: preflightReport.mediaRecorderMp4MimeType,
               factories: captureFactories,
               onFragment: async (fragment) => {
-                if (runtimeRef.current !== runtime) return;
-                const snap = runtime.snapshot();
+                if (runtimeRef.current !== activeRuntime) return;
+                const snap = activeRuntime.snapshot();
                 if (
                   snap.durableLenBytes === 0 &&
                   snap.pendingFragments.length === 0 &&
@@ -547,13 +571,19 @@ export function useVideoKeeperCapture(
                 ) {
                   return;
                 }
-                await runtime.pushFragment(fragment);
-                if (mountedRef.current && runtimeRef.current === runtime) {
-                  setStatus(runtime.status());
+                await activeRuntime.pushFragment(fragment);
+                if (
+                  mountedRef.current &&
+                  runtimeRef.current === activeRuntime
+                ) {
+                  setStatus(activeRuntime.status());
                 }
               },
               onError: (err) => {
-                if (mountedRef.current && runtimeRef.current === runtime) {
+                if (
+                  mountedRef.current &&
+                  runtimeRef.current === activeRuntime
+                ) {
                   setError(err.message);
                 }
               },
@@ -568,7 +598,9 @@ export function useVideoKeeperCapture(
         setPacerSnapshot(pacer.snapshot());
         return nextStatus;
       } catch (err) {
-        await runtime.stop().catch(() => undefined);
+        if (runtime) {
+          await runtime.stop().catch(() => undefined);
+        }
         if (
           mountedRef.current &&
           epochRef.current === epoch &&
@@ -619,6 +651,24 @@ export function useVideoKeeperCapture(
         }
         if (!runtime) return null;
         const nextStatus = await runtime.stop();
+        const runtimeTakeIndex = runtimeTakeIndexRef.current;
+        const currentProgress = takeProgressRef.current;
+        if (
+          currentProgress.takeIndex === runtimeTakeIndex &&
+          nextStatus.totalDurableBytes > currentProgress.totalDurableBytes
+        ) {
+          takeProgressRef.current = {
+            takeIndex: runtimeTakeIndex,
+            nextSegmentIndex: Math.max(
+              currentProgress.nextSegmentIndex,
+              nextStatus.segmentIndex,
+            ),
+            totalDurableBytes: Math.max(
+              currentProgress.totalDurableBytes,
+              nextStatus.totalDurableBytes,
+            ),
+          };
+        }
         if (mountedRef.current) {
           setStatus(nextStatus);
           if (pacerRef.current) {
