@@ -136,6 +136,48 @@ def compute_composite_tile_rects(
     )
 
 
+def compute_tile_cover_crop(
+    source_dims: tuple[int, int],
+    tile_rect: CompositeTileRect,
+    *,
+    cx: float = 0.5,
+    cy: float = 0.5,
+    zoom: float = 1.0,
+) -> PixelCrop | None:
+    """Compute an even-aligned cover crop matching ``tile_rect`` with pan/zoom."""
+    if len(source_dims) != 2:
+        raise _invalid("source_dims must be (width, height)")
+    sw = _int(source_dims[0], "source_dims[0]", minimum=2)
+    sh = _int(source_dims[1], "source_dims[1]", minimum=2)
+    if not isinstance(tile_rect, CompositeTileRect):
+        raise _invalid("tile_rect must be a CompositeTileRect")
+    cx_v = _flt(cx, "cx")
+    cy_v = _flt(cy, "cy")
+    if cx_v > 1.0 or cy_v > 1.0:
+        raise _invalid(f"cx and cy must lie in [0, 1], got ({cx_v}, {cy_v})")
+    zoom_v = _flt(zoom, "zoom", positive=True)
+    if zoom_v < 1.0:
+        raise _invalid(f"zoom must be >= 1.0, got {zoom_v}")
+    src_ratio = sw / sh
+    dst_ratio = tile_rect.width / tile_rect.height
+    if zoom_v <= 1.0 + _ASPECT_TOL and abs(src_ratio - dst_ratio) <= _ASPECT_TOL:
+        return None
+    if dst_ratio <= src_ratio:
+        norm_w = min(1.0, (dst_ratio / src_ratio) / zoom_v)
+        norm_h = 1.0 / zoom_v
+    else:
+        norm_w = 1.0 / zoom_v
+        norm_h = min(1.0, (src_ratio / dst_ratio) / zoom_v)
+    if norm_w >= 1.0 - _ASPECT_TOL and norm_h >= 1.0 - _ASPECT_TOL:
+        return None
+    origin_x = max(0.0, min(1.0 - norm_w, cx_v - 0.5 * norm_w))
+    origin_y = max(0.0, min(1.0 - norm_h, cy_v - 0.5 * norm_h))
+    crop = NormalizedRect(origin_x, origin_y, norm_w, norm_h).to_pixel_crop(sw, sh, align=2)
+    if crop.x == 0 and crop.y == 0 and crop.width == sw and crop.height == sh:
+        return None
+    return crop
+
+
 def _tile_aspect_crop(
     tile: CompositeTileInput,
     rect: CompositeTileRect,
@@ -144,21 +186,7 @@ def _tile_aspect_crop(
         return tile.crop
     if tile.source_mode == "slate" or tile.source_dims is None:
         return None
-    sw, sh = tile.source_dims
-    src_ratio = sw / sh
-    dst_ratio = rect.width / rect.height
-    if abs(src_ratio - dst_ratio) <= _ASPECT_TOL:
-        return None
-    # Compute exact cover crop matching rect aspect without anamorphic distortion.
-    if dst_ratio <= src_ratio:
-        norm_w = dst_ratio / src_ratio
-        norm_h = 1.0
-    else:
-        norm_w = 1.0
-        norm_h = src_ratio / dst_ratio
-    origin_x = max(0.0, (1.0 - norm_w) / 2.0)
-    origin_y = max(0.0, (1.0 - norm_h) / 2.0)
-    return NormalizedRect(origin_x, origin_y, norm_w, norm_h).to_pixel_crop(sw, sh, align=2)
+    return compute_tile_cover_crop(tile.source_dims, rect)
 
 
 def build_composite_chunk_render_args(
@@ -266,4 +294,5 @@ __all__ = [
     "CompositeTileRect",
     "build_composite_chunk_render_args",
     "compute_composite_tile_rects",
+    "compute_tile_cover_crop",
 ]

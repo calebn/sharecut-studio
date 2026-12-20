@@ -328,7 +328,10 @@ class VideoRenderService:
         entry: _veo.IncrementalChunkEntry,
         target: _RenderTarget,
     ) -> tuple[tuple[ResolvedSlice, ...], str]:
-        slices = resolve_chunk_shot_slices(ws.project, sources, timeline, spec, entry)
+        canvas = (target.avail.effective_width, target.avail.effective_height, target.preset.aspect)
+        slices = resolve_chunk_shot_slices(
+            ws.project, sources, timeline, spec, entry, canvas=canvas
+        )
         key = chunk_sync_cache_key(entry.chunk_hash, slices)
         key = chunk_overlay_cache_key(key, overlays_for_slices(target.overlays, slices))
         return slices, chunk_lower_third_cache_key(
@@ -392,6 +395,7 @@ class VideoRenderService:
                             source_path=None if t.source_mode == "slate" else t.src_file,
                             source_start_sec=t.source_start_sec,
                             source_mode=t.source_mode,
+                            crop=t.crop,
                             source_dims=t.source_dims,
                         )
                         for t in sl.tiles
@@ -716,7 +720,14 @@ class VideoRenderService:
             window=(clip_plan.start_sec, clip_plan.end_sec),
         )
         timeline = SessionTimeline(ws.project)
-        slices = resolve_social_shot_slices(ws.project, sources, timeline, clip_plan, fps)
+        slices = resolve_social_shot_slices(
+            ws.project,
+            sources,
+            timeline,
+            clip_plan,
+            fps,
+            canvas=(avail.effective_width, avail.effective_height, preset.aspect),
+        )
         master_audio = resolve_master_audio(
             ws, ws_root, None, require_master_audio=opts.require_master_audio
         )

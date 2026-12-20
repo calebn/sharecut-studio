@@ -16,6 +16,7 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
     CompositeTileRect,
     build_composite_chunk_render_args,
     compute_composite_tile_rects,
+    compute_tile_cover_crop,
 )
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, degraded_none_probe
 from podcast_mcp.engines.video_export_presets import (
@@ -277,3 +278,42 @@ def test_composite_input_validation_errors() -> None:
     ):
         with pytest.raises(CodedValueError):
             bad_fn()
+
+
+def test_compute_tile_cover_crop_pan_zoom_and_validation() -> None:
+    rect_land = CompositeTileRect(0, 0, 960, 1080)
+    assert compute_tile_cover_crop((1920, 1080), rect_land) == PixelCrop(480, 0, 960, 1080)
+    assert compute_tile_cover_crop((1920, 1080), rect_land, cx=0.2, cy=0.5, zoom=1.0) == PixelCrop(
+        0, 0, 960, 1080
+    )
+    assert compute_tile_cover_crop((1920, 1080), rect_land, cx=0.8, cy=0.5, zoom=1.0) == PixelCrop(
+        960, 0, 960, 1080
+    )
+    zoomed = compute_tile_cover_crop((1920, 1080), rect_land, cx=0.2, cy=0.5, zoom=2.0)
+    assert zoomed == PixelCrop(144, 270, 480, 540)
+
+    rect_port = CompositeTileRect(0, 0, 1080, 960)
+    assert compute_tile_cover_crop((1080, 1920), rect_port, cx=0.5, cy=0.2, zoom=1.0) == PixelCrop(
+        0, 0, 1080, 960
+    )
+    assert compute_tile_cover_crop((1080, 1920), rect_port, cx=0.5, cy=0.8, zoom=1.0) == PixelCrop(
+        0, 960, 1080, 960
+    )
+
+    assert compute_tile_cover_crop((960, 1080), rect_land, cx=0.2, cy=0.8, zoom=1.0) is None
+    assert compute_tile_cover_crop((960, 1080), rect_land, cx=0.8, cy=0.2, zoom=2.0) == PixelCrop(
+        480, 0, 480, 540
+    )
+
+    bad_dims: Any = (1920,)
+    bad_rect: Any = (0, 0, 960, 1080)
+    for bad in (
+        lambda: compute_tile_cover_crop(bad_dims, rect_land),
+        lambda: compute_tile_cover_crop((1, 1080), rect_land),
+        lambda: compute_tile_cover_crop((1920, 1080), bad_rect),
+        lambda: compute_tile_cover_crop((1920, 1080), rect_land, cx=1.2),
+        lambda: compute_tile_cover_crop((1920, 1080), rect_land, cy=-0.1),
+        lambda: compute_tile_cover_crop((1920, 1080), rect_land, zoom=0.5),
+    ):
+        with pytest.raises(CodedValueError):
+            bad()
