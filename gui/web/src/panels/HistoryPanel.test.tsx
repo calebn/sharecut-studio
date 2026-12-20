@@ -113,10 +113,10 @@ describe("HistoryPanel authors", () => {
   });
 
   it("names the agent that wrote a step and leaves a person's step unlabelled", () => {
-    const project = historyProject(3);
+    const project = historyProject(4);
     const groups = project.history.groups.map((g, i) => ({
       ...g,
-      agent: ["claude-code", "windsurf", null][i],
+      agent: ["claude-code", "windsurf", "agent", null][i],
     }));
     render(
       <DawProvider
@@ -127,8 +127,9 @@ describe("HistoryPanel authors", () => {
       </DawProvider>,
     );
     expect(screen.getByText("by Claude Code")).toBeTruthy();
-    expect(screen.getByText("by Agent")).toBeTruthy();
-    expect(screen.getAllByText(/^by /)).toHaveLength(2);
+    expect(screen.getByText("by AI assistant (windsurf)")).toBeTruthy();
+    expect(screen.getByText("by AI assistant")).toBeTruthy();
+    expect(screen.getAllByText(/^by /)).toHaveLength(3);
   });
 });
 

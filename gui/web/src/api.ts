@@ -106,6 +106,7 @@ export {
   rippleDeleteClips,
   rollClipJoin,
   selectSessionTakeCommand,
+  setAgentReviewCommand,
   setClipAutoReduction,
   setClipFade,
   setClipGain,

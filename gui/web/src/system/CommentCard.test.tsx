@@ -79,6 +79,19 @@ describe("a comment the host has not taken yet", () => {
   });
 });
 
+describe("an assistant's comment", () => {
+  it("names a known assistant, the old bare author and an unknown slug", () => {
+    const { rerender } = render(
+      <CommentCard comment={{ ...base, author: "agent:cursor" }} />,
+    );
+    expect(screen.getByText("Cursor")).toBeVisible();
+    rerender(<CommentCard comment={{ ...base, author: "agent" }} />);
+    expect(screen.getByText("AI assistant")).toBeVisible();
+    rerender(<CommentCard comment={{ ...base, author: "agent:windsurf" }} />);
+    expect(screen.getByText("AI assistant (windsurf)")).toBeVisible();
+  });
+});
+
 describe("CommentCard", () => {
   it("shows who, when and what, and jumps the playhead on select", async () => {
     const onSelect = vi.fn();

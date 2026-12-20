@@ -3135,6 +3135,28 @@
       }
     },
     {
+      "id": "daw.settings.agentReview",
+      "label": "Let AI assistants apply edits without asking",
+      "effect": "project",
+      "tooltip": "Switch whether connected assistants apply edits right away or wait in the Review Queue until you approve them",
+      "service": "ShareCut Studio \u2192 SetAgentReview document command",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast episode set-agent-review"
+      },
+      "omit": {
+        "keyboard_reason": "a switch under AI assistants in the Settings sheet, or the host's command line; no key",
+        "guest": true
+      },
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.settings.open",
       "label": "Settings\u2026",
       "effect": "view",

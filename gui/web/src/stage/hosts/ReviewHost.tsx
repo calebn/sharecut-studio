@@ -53,6 +53,7 @@ function panelFor(
   failure: ReactNode,
   detailRegion: ReactNode,
   script: ReactNode,
+  assistantsApply: { onOpenSettings: () => void } | undefined,
 ) {
   // Guest on a wide shell: Player card, composer, transcript in one column.
   // Otherwise the transcript sits above the Queue; a load failure takes the
@@ -68,6 +69,7 @@ function panelFor(
         centerTop={card ? <GuestPlayerCard /> : undefined}
         centerBottom={card ? (detailRegion ?? script) : undefined}
         regionFailure={failure && (card || !scripted) ? failure : undefined}
+        assistantsApply={assistantsApply}
       />
     </>
   );
@@ -176,6 +178,12 @@ function ReviewHostAdapter({
         shown={detail.shown}
       />
     ) : null;
+  const assistantsApplyEdits = useDawStore(
+    (s) => s.guestMode === null && s.project?.meta.agent_review === "off",
+  );
+  const assistantsApply = assistantsApplyEdits
+    ? { onOpenSettings: () => runPointerCommand("settings.open") }
+    : undefined;
   const panel = listening ? (
     <GuestListen
       review={queue.stageProps}
@@ -195,6 +203,7 @@ function ReviewHostAdapter({
       failure,
       feedback,
       script,
+      assistantsApply,
     )
   );
   const picture = guest ? (

@@ -43,6 +43,17 @@
   min-block-size: var(--control-height);
 }
 
+.settings-sheet-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.settings-sheet-waiting .linkish {
+  padding-inline: 0;
+}
+
 .settings-sheet-saved {
   display: flex;
   flex-wrap: wrap;

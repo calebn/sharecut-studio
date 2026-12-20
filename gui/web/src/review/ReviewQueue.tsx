@@ -143,6 +143,7 @@ export type ReviewQueueProps = {
   emptyInCard?: boolean;
   state?: "ready" | "loading" | "error";
   detailKind?: ReviewDetailKind;
+  assistantsApply?: { onOpenSettings: () => void };
   /** A share guest's edits that did not apply. */
   attention?: ReviewAttention;
   onFilter: (filter: ReviewFilter) => void;
@@ -517,6 +518,7 @@ export function ReviewQueue({
   guest = false,
   canDecide = !guest,
   emptyInCard = true,
+  assistantsApply,
   state = "ready",
   detailKind,
   attention,
@@ -871,6 +873,15 @@ export function ReviewQueue({
   return (
     <section className="rv-queue" aria-label="Review queue" ref={queueRef}>
       {header}
+      {assistantsApply ? (
+        <p className="rv-assistants">
+          <span>Assistants apply edits directly</span>
+          <span aria-hidden="true">·</span>
+          <Button variant="link" onClick={assistantsApply.onOpenSettings}>
+            Settings
+          </Button>
+        </p>
+      ) : null}
       {reason.note}
       {job?.needs ? (
         <ModelNeedRow model={job.needs} />
