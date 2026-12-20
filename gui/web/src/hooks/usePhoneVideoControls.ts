@@ -37,7 +37,6 @@ type PhoneVideoSnapshot = {
   readonly projectPath: string;
   readonly visible: boolean;
   readonly cameras: readonly VideoCameraResponse[];
-  readonly lastReframe: ReframeUpdateResponse | null;
 };
 
 export type UsePhoneVideoControlsOptions = {
@@ -78,6 +77,36 @@ export type PhoneVideoControlsModel = {
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
 const INITIAL_REFRAME = createCompactReframeState();
 
+function ownGet<T>(
+  map: Readonly<Record<string, T>>,
+  key: string,
+): T | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
+function cameraScopedKey(projectPath: string, cameraId: string): string {
+  return `${projectPath}\0${cameraId}`;
+}
+
+function safePositiveDim(value: number, fallback: number): number {
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function stripControlChars(raw: string): string {
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    out += code <= 0x1f || code === 0x7f ? " " : (raw[i] ?? "");
+  }
+  return out.trim();
+}
+
+function sanitizeDisplayText(raw: string, fallback: string): string {
+  const cleaned = stripControlChars(raw);
+  if (cleaned) return cleaned;
+  return stripControlChars(fallback) || "camera";
+}
+
 function asWireAspect(aspect: string): WireReframeAspect {
   return WIRE_ASPECTS.has(aspect) ? (aspect as WireReframeAspect) : "16:9";
 }
@@ -89,8 +118,8 @@ function cameraHasSyncedMedia(cam: VideoCameraResponse): boolean {
 /**
  * Host-only Phone Edit Video Controls hook (`VID-12` Slice 1):
  * manages clamped phone monitor/sheet sizing, 360p mobile frame-source tier
- * selection, angle-sheet selection, and touch-twin compact camera reframe
- * actions with single-flight aborts and cross-project isolation.
+ * selection, angle-sheet selection, and per-camera touch-twin compact camera
+ * reframe actions with single-flight aborts and cross-project isolation.
  */
 export function usePhoneVideoControls(
   options: UsePhoneVideoControlsOptions,
@@ -104,6 +133,9 @@ export function usePhoneVideoControls(
     mode = "playing",
     online = true,
   } = options;
+
+  const safeWidth = safePositiveDim(viewportWidth, 390);
+  const safeHeight = safePositiveDim(viewportHeight, 844);
 
   const [snapshot, setSnapshot] = useState<PhoneVideoSnapshot | null>(null);
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -123,8 +155,11 @@ export function usePhoneVideoControls(
   const [selectedLayoutByPath, setSelectedLayoutByPath] = useState<
     Readonly<Record<string, AngleSheetLayoutKind>>
   >({});
-  const [reframeByPath, setReframeByPath] = useState<
+  const [reframeByKey, setReframeByKey] = useState<
     Readonly<Record<string, CompactReframeState>>
+  >({});
+  const [lastReframeByKey, setLastReframeByKey] = useState<
+    Readonly<Record<string, ReframeUpdateResponse>>
   >({});
 
   const {
@@ -180,13 +215,11 @@ export function usePhoneVideoControls(
         (camResp) => {
           if (!isCurrent()) return;
           const visible = camResp.visible && camResp.cameras.length > 0;
-          setSnapshot((prev) => ({
+          setSnapshot({
             projectPath,
             visible,
             cameras: visible ? camResp.cameras : EMPTY_CAMERAS,
-            lastReframe:
-              prev?.projectPath === projectPath ? prev.lastReframe : null,
-          }));
+          });
           setSettledKey(projectPath);
           setErrorOwner(null);
           setError(null);
@@ -236,12 +269,11 @@ export function usePhoneVideoControls(
       const camResp = await fetchVideoCameras(targetPath, controller.signal);
       if (!isCurrent()) return;
       const visible = camResp.visible && camResp.cameras.length > 0;
-      setSnapshot((prev) => ({
+      setSnapshot({
         projectPath: targetPath,
         visible,
         cameras: visible ? camResp.cameras : EMPTY_CAMERAS,
-        lastReframe: prev?.projectPath === targetPath ? prev.lastReframe : null,
-      }));
+      });
       setSettledKey(targetPath);
       setErrorOwner(null);
       setError(null);
@@ -267,39 +299,51 @@ export function usePhoneVideoControls(
     : EMPTY_CAMERAS;
 
   const monitorSize: PhoneMonitorSize = active
-    ? (monitorSizeByPath[projectPath] ?? "mini")
+    ? (ownGet(monitorSizeByPath, projectPath) ?? "mini")
     : "mini";
   const sheetDetent: PhoneSheetDetent = active
-    ? (detentByPath[projectPath] ?? "half")
+    ? (ownGet(detentByPath, projectPath) ?? "half")
     : "half";
   const activeLayout: AngleSheetLayoutKind = active
-    ? (selectedLayoutByPath[projectPath] ?? "wide")
+    ? (ownGet(selectedLayoutByPath, projectPath) ?? "wide")
     : "wide";
-  const reframeState: CompactReframeState = active
-    ? (reframeByPath[projectPath] ?? INITIAL_REFRAME)
-    : INITIAL_REFRAME;
 
   const activeCamera = useMemo(() => {
     if (cameras.length === 0) return null;
-    const picked = selectedCameraByPath[projectPath];
-    return (
-      cameras.find((cam) => cam.camera_id === picked) ?? cameras[0] ?? null
-    );
+    const picked = ownGet(selectedCameraByPath, projectPath);
+    if (picked) {
+      const match = cameras.find((cam) => cam.camera_id === picked);
+      if (match && cameraHasSyncedMedia(match)) return match;
+    }
+    return cameras.find(cameraHasSyncedMedia) ?? cameras[0] ?? null;
   }, [cameras, projectPath, selectedCameraByPath]);
   const activeCameraId = activeCamera?.camera_id ?? null;
+
+  const scopedKey =
+    active && activeCameraId !== null
+      ? cameraScopedKey(projectPath, activeCameraId)
+      : null;
+  const reframeState: CompactReframeState =
+    scopedKey !== null
+      ? (ownGet(reframeByKey, scopedKey) ?? INITIAL_REFRAME)
+      : INITIAL_REFRAME;
+  const lastReframe: ReframeUpdateResponse | null =
+    visible && scopedKey !== null
+      ? (ownGet(lastReframeByKey, scopedKey) ?? null)
+      : null;
 
   const angleSheet = useMemo(
     () =>
       planPhoneAngleSheet({
         requestedMonitorSize: monitorSize,
         hasVideo: visible,
-        viewportWidth,
-        viewportHeight,
+        viewportWidth: safeWidth,
+        viewportHeight: safeHeight,
         sheetDetent,
         caretInScript,
         cameras: cameras.map((cam) => ({
-          cameraId: cam.camera_id,
-          label: cam.label.trim() || cam.camera_id,
+          cameraId: sanitizeDisplayText(cam.camera_id, "camera"),
+          label: sanitizeDisplayText(cam.label, cam.camera_id),
           hasFaceThumbnail: false,
           synced: cameraHasSyncedMedia(cam),
           active: cam.camera_id === activeCameraId,
@@ -311,9 +355,9 @@ export function usePhoneVideoControls(
       cameras,
       caretInScript,
       monitorSize,
+      safeHeight,
+      safeWidth,
       sheetDetent,
-      viewportHeight,
-      viewportWidth,
       visible,
     ],
   );
@@ -340,9 +384,9 @@ export function usePhoneVideoControls(
       planCompactReframeRow({
         state: reframeState,
         hasVideo: visible,
-        viewportWidth,
+        viewportWidth: safeWidth,
       }),
-    [reframeState, viewportWidth, visible],
+    [reframeState, safeWidth, visible],
   );
 
   const reframeButtons = useMemo(
@@ -372,9 +416,11 @@ export function usePhoneVideoControls(
   const selectCamera = useCallback(
     (cameraId: string) => {
       if (!active) return;
+      const target = cameras.find((cam) => cam.camera_id === cameraId);
+      if (!target || !cameraHasSyncedMedia(target)) return;
       setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: cameraId }));
     },
-    [active, projectPath],
+    [active, cameras, projectPath],
   );
 
   const selectLayout = useCallback(
@@ -389,7 +435,8 @@ export function usePhoneVideoControls(
     async (action: CompactReframeAction): Promise<void> => {
       if (
         !active ||
-        !activeCameraId ||
+        !activeCamera ||
+        !cameraHasSyncedMedia(activeCamera) ||
         mutationControllerRef.current !== null
       ) {
         return;
@@ -403,11 +450,11 @@ export function usePhoneVideoControls(
         return;
       }
 
+      const targetPath = projectPath;
+      const targetCameraId = activeCamera.camera_id;
+      const targetKey = cameraScopedKey(targetPath, targetCameraId);
       const nextState = applyCompactReframeAction(reframeState, action);
       const wireAspect = asWireAspect(nextState.aspectRatio);
-      const targetPath = projectPath;
-      const targetCameraId = activeCameraId;
-      setReframeByPath((prev) => ({ ...prev, [targetPath]: nextState }));
 
       const controller = new AbortController();
       mutationControllerRef.current = controller;
@@ -435,15 +482,8 @@ export function usePhoneVideoControls(
               !controller.signal.aborted &&
               projectPathRef.current === targetPath
             ) {
-              setSnapshot((prev) => ({
-                projectPath: targetPath,
-                visible: prev?.projectPath === targetPath ? prev.visible : true,
-                cameras:
-                  prev?.projectPath === targetPath
-                    ? prev.cameras
-                    : EMPTY_CAMERAS,
-                lastReframe: resp,
-              }));
+              setReframeByKey((prev) => ({ ...prev, [targetKey]: nextState }));
+              setLastReframeByKey((prev) => ({ ...prev, [targetKey]: resp }));
             }
             return resp;
           } catch (failure: unknown) {
@@ -475,7 +515,7 @@ export function usePhoneVideoControls(
         }
       }
     },
-    [active, activeCameraId, projectPath, reframeState, runMutation, setError],
+    [active, activeCamera, projectPath, reframeState, runMutation, setError],
   );
 
   const busy = active && busyPath === projectPath;
@@ -499,7 +539,7 @@ export function usePhoneVideoControls(
     reframeState,
     reframeRow,
     reframeButtons,
-    lastReframe: visible ? (snapshot?.lastReframe ?? null) : null,
+    lastReframe,
     setMonitorSize,
     setSheetDetent,
     selectCamera,

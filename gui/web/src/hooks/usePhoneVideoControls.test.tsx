@@ -137,6 +137,103 @@ describe("usePhoneVideoControls", () => {
     );
   });
 
+  it("does not mutate reframeState on failed mutation and keeps per-camera framing isolated", async () => {
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => {
+      expect(result.current.visible).toBe(true);
+    });
+
+    await act(async () => {
+      await result.current.stepReframe({ type: "zoom_in" });
+    });
+    expect(result.current.reframeState.zoom).toBe(1.25);
+    expect(result.current.reframeState.isDirty).toBe(true);
+
+    vi.mocked(setCameraReframe).mockRejectedValueOnce(new Error("Save failed"));
+    await act(async () => {
+      await result.current.stepReframe({ type: "reset" });
+    });
+    expect(result.current.error).toBe("Save failed");
+    expect(result.current.reframeState.zoom).toBe(1.25);
+    expect(result.current.reframeState.isDirty).toBe(true);
+
+    vi.mocked(setCameraReframe).mockResolvedValueOnce({
+      target_kind: "camera",
+      target_id: "cam-b",
+      aspect: "16:9",
+      cx: 0.45,
+      cy: 0.5,
+      zoom: 1,
+      cleared: false,
+    });
+    act(() => {
+      result.current.selectCamera("cam-b");
+    });
+    expect(result.current.reframeState.zoom).toBe(1);
+    expect(result.current.lastReframe).toBeNull();
+
+    await act(async () => {
+      await result.current.stepReframe({
+        type: "nudge_pan",
+        direction: "left",
+      });
+    });
+    expect(setCameraReframe).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        cameraId: "cam-b",
+        framing: { aspect: "16:9", cx: 0.45, cy: 0.5, zoom: 1 },
+      }),
+    );
+    expect(result.current.lastReframe?.target_id).toBe("cam-b");
+
+    act(() => {
+      result.current.selectCamera("cam-a");
+    });
+    expect(result.current.reframeState.zoom).toBe(1.25);
+    expect(result.current.lastReframe?.target_id).toBe("cam-a");
+  });
+
+  it("handles control chars in labels, non-positive viewports, and prefers synced default camera", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-unsynced",
+          label: "Unsynced\u0007",
+          media: [videoCameraMedia({ synced: false })],
+        }),
+        videoCamera({
+          camera_id: "cam-synced",
+          label: "Guest\ncam",
+          media: [videoCameraMedia({ media_id: "m-2", synced: true })],
+        }),
+      ],
+    });
+
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({
+        enabled: true,
+        projectPath: PROJECT_A,
+        viewportWidth: 0,
+        viewportHeight: -100,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.visible).toBe(true);
+    });
+    expect(result.current.activeCameraId).toBe("cam-synced");
+    expect(result.current.angleSheet.tiles[0]?.label).toBe("Unsynced");
+    expect(result.current.angleSheet.tiles[1]?.label).toBe("Guest cam");
+
+    act(() => {
+      result.current.selectCamera("cam-unsynced");
+    });
+    expect(result.current.activeCameraId).toBe("cam-synced");
+  });
+
   it("isolates inflight reframe errors and monitor/detent state across project switches", async () => {
     let rejectReframe!: (err: Error) => void;
     vi.mocked(setCameraReframe).mockImplementation(
