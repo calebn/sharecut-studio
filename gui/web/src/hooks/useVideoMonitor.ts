@@ -41,6 +41,8 @@ const LAYOUT_STORAGE_KEY = "sharecut:videoMonitor:layout";
 const LIP_OFFSET_STORAGE_PREFIX = "sharecut:videoMonitor:lipOffsetMs:";
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
 const PROXY_BUILD_FAILED = "Couldn't build video proxies. Try again.";
+const PROXY_REFRESH_FAILED =
+  "Built proxies, but couldn't refresh the camera frames. Try again.";
 const CANVAS_SCALE = 40;
 
 const VALID_ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:5"] as const;
@@ -443,8 +445,14 @@ export function useVideoMonitor(
     return cameraStates[0]?.camera.camera_id ?? null;
   }, [cameraStates, projectPath, selectedCameraByPath]);
 
+  const selectedCameraQuickFp =
+    (
+      cameraStates.find((c) => c.camera.camera_id === selectedCameraId) ??
+      cameraStates[0]
+    )?.quickFp ?? "";
+
   const proxyScopeKey = active
-    ? `${projectPath}::${selectedCameraId ?? ""}`
+    ? `${projectPath}::${selectedCameraId ?? ""}::${selectedCameraQuickFp}`
     : null;
 
   useEffect(() => {
@@ -681,19 +689,14 @@ export function useVideoMonitor(
           controller.signal,
         );
         if (!isCurrent()) return null;
-        setProxyBuildState({
-          scopeKey: targetScope,
-          building: false,
-          result,
-          error: null,
-        });
         try {
           const refreshed = await fetchVideoManifest(
             targetPath,
             fp,
             controller.signal,
           );
-          if (isCurrent() && projectPathRef.current === targetPath) {
+          if (!isCurrent()) return null;
+          if (projectPathRef.current === targetPath) {
             setSnapshot((prev) =>
               prev && prev.projectPath === targetPath
                 ? {
@@ -703,10 +706,22 @@ export function useVideoMonitor(
                 : prev,
             );
           }
+          setProxyBuildState({
+            scopeKey: targetScope,
+            building: false,
+            result,
+            error: null,
+          });
         } catch (refreshErr: unknown) {
           if (!isCurrent() || isAbortError(refreshErr)) {
-            return result;
+            return null;
           }
+          setProxyBuildState({
+            scopeKey: targetScope,
+            building: false,
+            result,
+            error: errorMessage(refreshErr, PROXY_REFRESH_FAILED),
+          });
         }
         return result;
       } catch (failure: unknown) {

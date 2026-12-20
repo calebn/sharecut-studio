@@ -500,4 +500,40 @@ describe("useVideoMonitor", () => {
     expect(result.current.proxyBuildError).toBeNull();
     await waitFor(() => expect(result.current.loading).toBe(false));
   });
+
+  it("keeps buildingProxies true through manifest refresh and surfaces refresh failures", async () => {
+    const builtManifest = deferred<VideoManifestResponse>();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a" })],
+    });
+    vi.mocked(fetchVideoManifest)
+      .mockResolvedValueOnce(
+        videoManifest({ quick_fp: "fp-cam-a", tiers: {}, sprites: [] }),
+      )
+      .mockReturnValueOnce(builtManifest.promise);
+    vi.mocked(buildVideoProxies).mockResolvedValueOnce(videoProxyBuild());
+
+    const { result } = renderHook(() =>
+      useVideoMonitor({ enabled: true, projectPath: "/ep-refresh" }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let call!: Promise<VideoProxyBuildResponse | null>;
+    act(() => {
+      call = result.current.buildProxies();
+    });
+    await waitFor(() => expect(buildVideoProxies).toHaveBeenCalledTimes(1));
+    expect(result.current.buildingProxies).toBe(true);
+    expect(result.current.lastProxyBuild).toBeNull();
+
+    await act(async () => {
+      builtManifest.reject(new Error("Manifest locked"));
+      await call;
+    });
+
+    expect(result.current.buildingProxies).toBe(false);
+    expect(result.current.lastProxyBuild).toEqual(videoProxyBuild());
+    expect(result.current.proxyBuildError).toBe("Manifest locked");
+  });
 });
