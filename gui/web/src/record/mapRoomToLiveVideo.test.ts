@@ -11,8 +11,11 @@ describe("roomHasVideoCapability", () => {
     expect(roomHasVideoCapability(undefined)).toBe(false);
     expect(roomHasVideoCapability(null)).toBe(false);
     expect(roomHasVideoCapability(["join", "monitor", "comment"])).toBe(false);
+    expect(roomHasVideoCapability(["join", "monitor"], true)).toBe(false);
+    expect(roomHasVideoCapability([], true)).toBe(false);
     expect(roomHasVideoCapability(["join", "video"])).toBe(true);
-    expect(roomHasVideoCapability([], true)).toBe(true);
+    expect(roomHasVideoCapability(undefined, true)).toBe(true);
+    expect(roomHasVideoCapability(null, true)).toBe(true);
   });
 });
 
@@ -183,7 +186,7 @@ describe("mapRoomToLiveVideo", () => {
       },
       {
         id: "p_g1",
-        displayName: "Host",
+        displayName: "Guest",
         cameraEnabled: true,
         videoConsentGranted: true,
         speaking: true,
@@ -261,6 +264,54 @@ describe("mapRoomToLiveVideo", () => {
         displayName: "Ava",
         cameraEnabled: true,
         videoConsentGranted: true,
+        speaking: false,
+        isLocal: false,
+      },
+    ]);
+  });
+
+  it("never grants video consent to unjoined or declined guests even if video_consent_granted is set", () => {
+    const snapshot = recordSnapshot({
+      session_id: "sess-live-3",
+      participants: [
+        recordParticipant({
+          participant_id: "p_unjoined",
+          role: "guest",
+          display_name: "Unjoined",
+          consented: null,
+          video_consent_granted: true,
+        }),
+        recordParticipant({
+          participant_id: "p_declined",
+          role: "guest",
+          display_name: "Declined",
+          consented: false,
+          video_consent_granted: true,
+        }),
+      ],
+    });
+
+    const mapped = mapRoomToLiveVideo({
+      videoEnabled: true,
+      roomCapabilityVideo: true,
+      snapshot,
+      localParticipantId: "p_unjoined",
+    });
+
+    expect(mapped.participants).toEqual([
+      {
+        id: "p_unjoined",
+        displayName: "Unjoined",
+        cameraEnabled: false,
+        videoConsentGranted: false,
+        speaking: false,
+        isLocal: true,
+      },
+      {
+        id: "p_declined",
+        displayName: "Declined",
+        cameraEnabled: false,
+        videoConsentGranted: false,
         speaking: false,
         isLocal: false,
       },

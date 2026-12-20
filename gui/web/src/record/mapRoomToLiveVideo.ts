@@ -62,15 +62,15 @@ const DEFAULT_HEIGHT_BY_VIEWER: Readonly<Record<ViewerWidth, number>> = {
   desktop: 540,
 };
 
-/** True only when the room carries the `video` capability (or explicit room hint). */
+/** True only when the room carries the `video` capability (or explicit room hint when capabilities are absent). */
 export function roomHasVideoCapability(
   capabilities?: readonly string[] | null,
   videoEnabledHint?: boolean,
 ): boolean {
-  if (videoEnabledHint === true) {
-    return true;
+  if (Array.isArray(capabilities)) {
+    return capabilities.includes("video");
   }
-  return Array.isArray(capabilities) && capabilities.includes("video");
+  return videoEnabledHint === true;
 }
 
 /** Reads `prefers-reduced-motion: reduce` safely in browser or JSDOM test environments. */
@@ -127,8 +127,7 @@ function mapParticipant(
       : participant.consented === true;
   const videoConsentGranted =
     override?.videoConsentGranted ??
-    participant.video_consent_granted ??
-    consentedInRoom;
+    (consentedInRoom && (participant.video_consent_granted ?? true));
   const cameraEnabled = connectedForVideo
     ? (override?.cameraEnabled ??
       participant.camera_enabled ??
@@ -147,7 +146,7 @@ function mapParticipant(
     id,
     displayName: sanitizeParticipantDisplayName(
       participant.display_name ?? "",
-      isLocal || participant.role === "host",
+      participant.role === "host",
     ),
     cameraEnabled,
     videoConsentGranted,
