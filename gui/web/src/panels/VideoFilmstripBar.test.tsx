@@ -133,4 +133,66 @@ describe("VideoFilmstripBar", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("preserves fractional playhead/duration with step=any, avoids double-seek during pointer drag, and updates when manifest loads late", () => {
+    const onSeek = vi.fn();
+    const { rerender } = render(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={null}
+        initialSec={4.5}
+        onSeek={onSeek}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Filmstrip timeline unavailable until camera duration is loaded.",
+      ),
+    ).toBeInTheDocument();
+
+    rerender(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={videoManifest({ duration_sec: 120.4 })}
+        initialSec={4.5}
+        onSeek={onSeek}
+      />,
+    );
+
+    const slider = screen.getByRole("slider", {
+      name: "Scrub Host camera filmstrip",
+    });
+    expect(slider).toHaveAttribute("step", "any");
+    expect(slider).toHaveAttribute("max", "120.4");
+    expect(slider).toHaveValue("4.5");
+
+    const rectSpy = vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 40,
+      width: 200,
+      height: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.pointerDown(slider, { clientX: 50, button: 0 });
+    expect(onSeek).toHaveBeenCalledTimes(1);
+    expect(onSeek).toHaveBeenLastCalledWith(30.1);
+
+    // Synchronous native change during pointer press must not overwrite/double-seek
+    fireEvent.change(slider, { target: { value: "31" } });
+    expect(onSeek).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerUp(slider);
+    fireEvent.change(slider, { target: { value: "42.25" } });
+    expect(onSeek).toHaveBeenCalledTimes(2);
+    expect(onSeek).toHaveBeenLastCalledWith(42.25);
+    rectSpy.mockRestore();
+  });
 });

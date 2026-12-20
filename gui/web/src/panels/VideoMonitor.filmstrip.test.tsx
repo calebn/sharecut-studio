@@ -153,6 +153,18 @@ describe("VideoMonitor filmstrip integration", () => {
       expect(seekTransport).toHaveBeenLastCalledWith(60, null),
     );
 
+    // Switching back to Host remounts fresh bar seeded with current playhead
+    useDawStore.setState({ playheadSec: 6 });
+    await user.click(within(angleGroup).getByRole("button", { name: "Host" }));
+    const returnedStrip = await screen.findByRole("region", {
+      name: "Host filmstrip",
+    });
+    expect(
+      within(returnedStrip).getByRole("slider", {
+        name: "Scrub Host filmstrip",
+      }),
+    ).toHaveValue("6");
+
     await expectNoA11yViolations(container);
   });
 });

@@ -3,14 +3,14 @@ import {
   type CSSProperties,
   type PointerEvent,
   useMemo,
+  useRef,
   useState,
 } from "react";
-import type { VideoManifestResponse } from "../api/videoMonitor";
+import type { VideoManifestResponse } from "../api";
 import { Pill } from "../ui";
 import { formatTimecodeCompact, formatTimeShort } from "../utils/time";
 import {
   buildCameraFilmstrip,
-  type FilmstripTrackModel,
   filmstripTileAtSec,
   type ResolvedFilmstripTile,
   scrubSecFromRatio,
@@ -30,8 +30,8 @@ export type VideoFilmstripBarProps = {
 };
 
 type ScrubState = {
-  readonly cameraKey: string;
-  readonly sec: number;
+  readonly readyKey: string;
+  readonly sec: number | null;
 };
 
 function clampSec(sec: number, durationSec: number): number {
@@ -43,11 +43,6 @@ function clampSec(sec: number, durationSec: number): number {
     return 0;
   }
   return Math.max(0, Math.min(durationSec, sec));
-}
-
-function computeStepSec(durationSec: number): number {
-  if (!Number.isFinite(durationSec) || durationSec <= 0) return 1;
-  return durationSec < 10 ? 0.25 : 1;
 }
 
 function safeCssUrl(rawUrl: string): string {
@@ -93,16 +88,10 @@ function pointerSecFromEvent(
   return scrubSecFromRatio(ratio, durationSec);
 }
 
-function frameBadgeText(
-  track: FilmstripTrackModel,
-  tile: ResolvedFilmstripTile | null,
-): string | null {
+function frameBadgeText(tile: ResolvedFilmstripTile | null): string | null {
   if (!tile) return null;
   if (!tile.hasSpriteSheet) {
     return `Frame #${tile.spriteIndex + 1} (pending sprite)`;
-  }
-  if (track.missingSheetCount > 0) {
-    return `Sheet #${tile.sheetIndex} · Frame #${tile.spriteIndex + 1}`;
   }
   return `Sheet #${tile.sheetIndex} · Frame #${tile.spriteIndex + 1}`;
 }
@@ -125,19 +114,19 @@ export function VideoFilmstripBar({
     [manifest, resolveSpriteUrl],
   );
 
-  const cameraKey = cameraId ?? "__none__";
+  const readyKey = `${cameraId ?? "__none__"}:${track.durationSec > 0 ? "ready" : "empty"}`;
   const [scrubState, setScrubState] = useState<ScrubState>(() => ({
-    cameraKey,
-    sec: clampSec(
-      getInitialSec ? getInitialSec() : initialSec,
-      track.durationSec,
-    ),
+    readyKey,
+    sec: null,
   }));
   const [hoverSec, setHoverSec] = useState<number | null>(null);
+  const pointerScrubbingRef = useRef(false);
 
+  const activeScrubSec =
+    scrubState.readyKey === readyKey ? scrubState.sec : null;
   const baselineSec =
-    scrubState.cameraKey === cameraKey
-      ? clampSec(scrubState.sec, track.durationSec)
+    activeScrubSec !== null
+      ? clampSec(activeScrubSec, track.durationSec)
       : clampSec(
           getInitialSec ? getInitialSec() : initialSec,
           track.durationSec,
@@ -159,21 +148,21 @@ export function VideoFilmstripBar({
 
   const displaySec = hoverSec !== null ? hoverSec : baselineSec;
   const activeTile = filmstripTileAtSec(track, displaySec);
-  const stepSec = computeStepSec(track.durationSec);
   const currentCode = formatTimecodeCompact(displaySec, track.durationSec);
   const durationCode = formatTimecodeCompact(
     track.durationSec,
     track.durationSec,
   );
-  const frameBadge = frameBadgeText(track, activeTile);
+  const frameBadge = frameBadgeText(activeTile);
 
   const commitSeek = (nextSec: number) => {
     const clamped = clampSec(nextSec, track.durationSec);
-    setScrubState({ cameraKey, sec: clamped });
+    setScrubState({ readyKey, sec: clamped });
     onSeek(clamped);
   };
 
   const handleRangeChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (pointerScrubbingRef.current) return;
     const parsed = Number(event.currentTarget.value);
     if (!Number.isFinite(parsed)) return;
     setHoverSec(null);
@@ -182,6 +171,7 @@ export function VideoFilmstripBar({
 
   const handlePointerDown = (event: PointerEvent<HTMLInputElement>) => {
     if (event.button !== 0 && event.pointerType === "mouse") return;
+    pointerScrubbingRef.current = true;
     const sec = pointerSecFromEvent(event, track.durationSec);
     if (sec === null) return;
     setHoverSec(sec);
@@ -192,12 +182,17 @@ export function VideoFilmstripBar({
     const sec = pointerSecFromEvent(event, track.durationSec);
     if (sec === null) return;
     setHoverSec(sec);
-    if ((event.buttons & 1) === 1) {
+    if (pointerScrubbingRef.current || (event.buttons & 1) === 1) {
       commitSeek(sec);
     }
   };
 
+  const endPointerScrub = () => {
+    pointerScrubbingRef.current = false;
+  };
+
   const clearHover = () => {
+    pointerScrubbingRef.current = false;
     setHoverSec(null);
   };
 
@@ -253,13 +248,15 @@ export function VideoFilmstripBar({
           className="video-filmstrip-range"
           min={0}
           max={track.durationSec}
-          step={stepSec}
+          step="any"
           value={baselineSec}
           aria-label={`Scrub ${cameraLabel} filmstrip`}
           aria-valuetext={`${currentCode} of ${durationCode}`}
           onChange={handleRangeChange}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
+          onPointerUp={endPointerScrub}
+          onLostPointerCapture={endPointerScrub}
           onPointerLeave={clearHover}
           onPointerCancel={clearHover}
         />
