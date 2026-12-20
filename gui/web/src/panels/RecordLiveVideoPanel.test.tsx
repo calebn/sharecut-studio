@@ -402,4 +402,60 @@ describe("RecordLiveVideoPanel", () => {
 
     expect(screen.queryByText(/Capturing audio-only/i)).toBeNull();
   });
+
+  it("renders durable backup pill, video upload stats, and accessible retry action", async () => {
+    const user = userEvent.setup();
+    const onRetryUploads = vi.fn();
+
+    const { container } = render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        browserKeeper={{
+          preflight: null,
+          tier: "K2",
+          badge: null,
+          status: {
+            phase: "stopped",
+            tier: "K2",
+            rung: "1080p30",
+            reducedRecoveryBadge: false,
+            videoStopped: false,
+            segmentIndex: 2,
+            durableLenBytes: 0,
+            totalDurableBytes: 1_048_576,
+            pendingBytes: 0,
+            pausedReason: null,
+            wakeLockHeld: false,
+            storagePersisted: true,
+            notices: [],
+          },
+          storageMode: "opfs",
+          pacerSnapshot: null,
+          uploadStats: {
+            uploadedCount: 1,
+            failedCount: 1,
+            lastUploadError: "Network timeout",
+          },
+          audioUploadActive: false,
+          error: null,
+          onRetryUploads,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Durable backup")).toBeTruthy();
+    expect(
+      screen.getByText("Video uploads: 1 uploaded · 1 failed"),
+    ).toBeTruthy();
+    expect(screen.getByText("Network timeout")).toBeTruthy();
+
+    await user.click(
+      screen.getByRole("button", { name: "Retry video uploads" }),
+    );
+    expect(onRetryUploads).toHaveBeenCalledTimes(1);
+    await expectNoA11yViolations(container);
+  });
 });

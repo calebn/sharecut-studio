@@ -13,6 +13,8 @@ import {
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
   type VideoPreflightReport,
+  type VideoSegmentStorageBackend,
+  type VideoSegmentUploadHandler,
   type VideoWriterSink,
 } from "../record";
 import type { ViewerWidth } from "../system/roomViewModel";
@@ -36,6 +38,9 @@ export type RecordRoomLiveVideoProps = {
   readonly preflightAdapter?: VideoPreflightBrowserAdapter;
   readonly captureFactories?: BrowserVideoCaptureFactories;
   readonly videoWriter?: VideoWriterSink;
+  readonly opfsRoot?: FileSystemDirectoryHandle;
+  readonly storageBackend?: VideoSegmentStorageBackend;
+  readonly uploadSegment?: VideoSegmentUploadHandler;
 };
 
 type RecordRoomLiveVideoActiveProps = RecordRoomLiveVideoProps & {
@@ -58,6 +63,9 @@ function RecordRoomLiveVideoActive({
   preflightAdapter,
   captureFactories,
   videoWriter,
+  opfsRoot,
+  storageBackend,
+  uploadSegment,
 }: RecordRoomLiveVideoActiveProps) {
   const [preferredDeviceId, setPreferredDeviceId] = useState("");
   const [persistedOverride, setPersistedOverride] = useState<boolean | null>(
@@ -82,11 +90,14 @@ function RecordRoomLiveVideoActive({
     selectedDeviceId: cameraSelectedDeviceId,
   } = camera;
 
+  const normalizedLocalId = localParticipantId?.trim() || undefined;
   const cameraGranted = cameraStatus === "granted";
   const preflightCameraGranted =
     !cameraGrantFailed(cameraStatus) && cameraStatus !== "lost";
   const keeper = useVideoKeeperCapture({
     enabled: true,
+    sessionId: snapshot.session_id,
+    participantId: normalizedLocalId || "local",
     cameraId: cameraSelectedDeviceId || "default-camera",
     takeIndex: snapshot.take_index,
     cameraGranted: preflightCameraGranted,
@@ -95,6 +106,9 @@ function RecordRoomLiveVideoActive({
     online,
     adapter: preflightAdapter,
     writer: videoWriter,
+    opfsRoot,
+    storageBackend,
+    uploadSegment,
     mediaStream: cameraStream,
     captureFactories,
   });
@@ -246,7 +260,6 @@ function RecordRoomLiveVideoActive({
         ? "denied"
         : "prompt";
 
-  const normalizedLocalId = localParticipantId?.trim() || undefined;
   const participantOverrides =
     normalizedLocalId && cameraGranted
       ? { [normalizedLocalId]: { cameraEnabled: true } }
@@ -284,10 +297,13 @@ function RecordRoomLiveVideoActive({
         tier: keeper.tier,
         badge: keeper.badge,
         status: keeper.status,
+        storageMode: keeper.storageMode,
         pacerSnapshot: keeper.pacerSnapshot,
+        uploadStats: keeper.uploadStats,
         audioUploadActive: keeper.audioUploadActive,
         error: keeper.error ?? lifecycleError,
         onRequestPersist: handleRequestPersist,
+        onRetryUploads: keeper.retryFailedUploads,
         persisting,
       }}
     />

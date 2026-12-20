@@ -9,7 +9,9 @@ import {
   type UseVideoKeeperCaptureResult,
   useRecordLiveVideo,
   type VideoKeeperStatus,
+  type VideoKeeperStorageMode,
   type VideoPreflightReport,
+  type VideoSegmentUploadStats,
 } from "../record";
 import {
   Button,
@@ -38,10 +40,13 @@ export type RecordLiveKeeperViewProps = {
   readonly tier: "K1" | "K2" | "K3" | "K4" | null;
   readonly badge: "Reduced recovery" | null;
   readonly status: VideoKeeperStatus | null;
+  readonly storageMode?: VideoKeeperStorageMode;
   readonly pacerSnapshot: UseVideoKeeperCaptureResult["pacerSnapshot"];
+  readonly uploadStats?: VideoSegmentUploadStats;
   readonly audioUploadActive: boolean;
   readonly error: string | null;
   readonly onRequestPersist?: () => void;
+  readonly onRetryUploads?: () => void;
   readonly persisting?: boolean;
 };
 
@@ -165,13 +170,38 @@ export function RecordLiveVideoBody({
     browserKeeper?.status?.storagePersisted === true ||
       browserKeeper?.preflight?.storage.persisted === true,
   );
+  const queuedVideoUploads = browserKeeper?.pacerSnapshot
+    ? browserKeeper.pacerSnapshot.queued.video +
+      browserKeeper.pacerSnapshot.active.video +
+      browserKeeper.pacerSnapshot.waitingRetry.video
+    : 0;
+  const uploadStats = browserKeeper?.uploadStats;
+  const hasUploadActivity = Boolean(
+    uploadStats &&
+      (uploadStats.uploadedCount > 0 ||
+        uploadStats.failedCount > 0 ||
+        queuedVideoUploads > 0),
+  );
+  const uploadSummaryParts: string[] = [];
+  if (hasUploadActivity && uploadStats) {
+    if (uploadStats.uploadedCount > 0 || queuedVideoUploads > 0) {
+      uploadSummaryParts.push(`${String(uploadStats.uploadedCount)} uploaded`);
+    }
+    if (queuedVideoUploads > 0) {
+      uploadSummaryParts.push(`${String(queuedVideoUploads)} queued`);
+    }
+    if (uploadStats.failedCount > 0) {
+      uploadSummaryParts.push(`${String(uploadStats.failedCount)} failed`);
+    }
+  }
   const hasKeeperSection = Boolean(
     browserKeeper &&
       (browserKeeper.preflight ||
         browserKeeper.tier ||
         browserKeeper.status ||
         browserKeeper.error ||
-        browserKeeper.preflighting),
+        browserKeeper.preflighting ||
+        hasUploadActivity),
   );
 
   return (
@@ -331,6 +361,10 @@ export function RecordLiveVideoBody({
               <Pill tone="warning">Audio upload priority</Pill>
             ) : null}
             {isStoragePersisted ? <Pill tone="ok">Storage kept</Pill> : null}
+            {browserKeeper.storageMode === "opfs" &&
+            browserKeeper.tier !== "K4" ? (
+              <Pill tone="ok">Durable backup</Pill>
+            ) : null}
             {browserKeeper.onRequestPersist &&
             browserKeeper.preflight &&
             !isStoragePersisted &&
@@ -346,7 +380,20 @@ export function RecordLiveVideoBody({
                 {browserKeeper.persisting ? "Saving…" : "Keep storage"}
               </Button>
             ) : null}
+            {uploadStats &&
+            uploadStats.failedCount > 0 &&
+            browserKeeper.onRetryUploads ? (
+              <Button onClick={browserKeeper.onRetryUploads}>
+                Retry video uploads
+              </Button>
+            ) : null}
           </div>
+
+          {uploadSummaryParts.length > 0 ? (
+            <p className="record-live-video-meta" role="status">
+              {`Video uploads: ${uploadSummaryParts.join(" · ")}`}
+            </p>
+          ) : null}
 
           {browserKeeper.status &&
           !browserKeeper.status.videoStopped &&
@@ -412,7 +459,12 @@ export function RecordLiveVideoBody({
             </ul>
           ) : null}
 
-          <InlineError message={browserKeeper.error} origin="state" />
+          <InlineError
+            message={
+              browserKeeper.error ?? uploadStats?.lastUploadError ?? null
+            }
+            origin="state"
+          />
         </div>
       ) : null}
 
