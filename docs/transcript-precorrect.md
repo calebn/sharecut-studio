@@ -97,7 +97,7 @@ Studio offers this itself. After Fix text in the Script or a changed unsure word
 the host's fix toast gains **Add to word list** when `suggest` says yes; it is never added
 automatically, and an Editor on a review link never sees the offer. The Added toast's Undo
 removes the word. Undoing the fix afterwards offers **Remove from word list** and leaves the
-word in place until pressed. The list applies at the next cleanup; existing words are unchanged.
+word in place until pressed. The list applies at the next cleanup, or at once with Apply to transcript (below).
 Prepare's Help the transcriber lists the words and removes them; a removed word can be offered
 again when you fix it again.
 
@@ -105,16 +105,22 @@ again when you fix it again.
   through the `ApplyWordList` document command (host only; never sent by guests or relayed
   callers). `--dry-run` (the MCP tool defaults to `dry_run=true`) writes nothing and returns
   `changed` (places; a phrase counts once), `transcripts` (`track_id`, `source_id`, `name`,
-  `changed`), `held_back` (learned hits left alone because the word looks person-fixed),
-  `refine_stale` and a `plan_token`. Pass that token as `--plan-token` /
+  `changed`), `bleed_copies`, `held_back` (places left alone because the word looks
+  person-fixed), `refine_stale` (a finished refine needs a new pass; true also if it already
+  did) and a `plan_token`. Pass that token as `--plan-token` /
   `expected_plan_token` to apply exactly the previewed plan; a changed transcript or word list
   refuses with `word_list_plan_stale` (409). It applies learned rows only (hand rules run in
-  precorrect), skips suppressed and ignored words, keeps timing, alignment scores and
-  hallucination flags, and leaves `user_edited` alone. A change is one History entry
+  precorrect), skips suppressed and ignored words, keeps each word's timing (a phrase's new words
+  share the old phrase's span, as in cleanup), alignment scores and hallucination flags, and
+  leaves `user_edited` alone. A suppressed bleed copy of a changed word on another mic gets the
+  same spelling, so the pair stays matched (`bleed_copies`); it is not counted in `changed`.
+  Words in removed (cut) audio keep their old spelling; if you restore a cut, apply again. A change is one History entry
   (`apply_word_list`); with nothing to change nothing is recorded. Undo restores the words and
   keeps the rows; removing a row never reverts applied words. It changes word text, so a
   finished transcript refine goes stale and needs a new pass (Undo clears that again). It
-  refuses with `job_running` while a pipeline run or export is writing.
+  refuses with `job_running` while a pipeline run or export is writing. When agent review is
+  on, an agent's `dry_run=false` is held for the host to approve: the reply has `status`
+  `pending_host_approval` and `proposal_ids`, not `changed`; the preview is never held.
 - **Storage.** Rows live in the `learned_replacements` key of
   `transcript_context.yaml` (`id`, `match`, `replace`, `match_type`, `added_at`),
   written only by these verbs (`context set --file` ignores a

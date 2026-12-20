@@ -101,6 +101,46 @@ def test_apply_fixes_every_transcript_and_returns_the_places_changed(path: Path)
     assert {t["name"] for t in result["transcripts"]} <= {"host", "guest", "Host", "Guest"}
 
 
+def _with_bleed_twin(path: Path) -> None:
+    project = load_project(path)
+    project.transcripts.append(
+        Transcript(
+            track_id="room",
+            words=[
+                TranscriptWord(
+                    text="Wazoo.",
+                    start=0.5,
+                    end=0.9,
+                    suppressed=True,
+                    audibility_status="bleed",
+                    dominant_track="host",
+                )
+            ],
+        )
+    )
+    save_project(project)
+
+
+def test_apply_rewrites_the_bleed_copy_counts_it_apart_and_undo_restores_it(path: Path) -> None:
+    _with_bleed_twin(path)
+    before = _texts(path)
+    _learn(path, ("wazoo", "Wazzu"))
+
+    preview = _preview(path)
+    reply = submit_host_document_command(path, "ApplyWordList", {"dry_run": False})
+
+    assert (preview["changed"], preview["bleed_copies"]) == (3, 1)
+    result = reply["command"]["payload"]["result"]
+    assert result["changed"] == 3 and result["bleed_copies"] == 1
+    assert [t["track_id"] for t in result["transcripts"]] == ["host", "guest", "host"]
+    assert _texts(path)[3] == ["Wazzu."]
+    twin = load_project(path).transcripts[3].words[0]
+    assert (twin.suppressed, twin.audibility_status, twin.dominant_track) == (True, "bleed", "host")
+
+    HistoryService(ProjectWorkspace.open(path)).undo(expected_head_id=reply["history_head_id"])
+    assert _texts(path) == before
+
+
 def test_apply_keeps_timing_scores_and_flags_and_does_not_mark_the_transcript_edited(
     path: Path,
 ) -> None:
@@ -323,6 +363,7 @@ def test_the_applied_command_is_saved_as_the_last_command_and_a_future_type_stil
     submit_host_document_command(path, "ApplyWordList", {"dry_run": False})
     saved = load_project(path).document_sync.last_command
     assert saved is not None and saved.type == "ApplyWordList"
+    assert saved.payload["dry_run"] is False
 
     project = load_project(path)
     assert project.document_sync.last_command is not None
@@ -330,6 +371,25 @@ def test_the_applied_command_is_saved_as_the_last_command_and_a_future_type_stil
     save_project(project)
     reloaded = load_project(path).document_sync.last_command
     assert reloaded is not None and reloaded.type == "SomeFutureCommand"
+
+
+def test_a_history_entry_with_an_operation_an_older_build_does_not_know_lists_and_undoes(
+    path: Path,
+) -> None:
+    before = _texts(path)
+    _learn(path, ("wazoo", "Wazzu"))
+    reply = submit_host_document_command(path, "ApplyWordList", {"dry_run": False})
+    project = load_project(path)
+    project.history.entries[-1].operation = "an_operation_from_a_future_build"
+    save_project(project)
+
+    service = HistoryService(ProjectWorkspace.open(path))
+    labels = [entry.label for entry in service.list_entries().entries]
+    assert "after applying the word list" in labels
+    service.undo(expected_head_id=reply["history_head_id"])
+    assert _texts(path) == before
+    service.redo()
+    assert _texts(path) != before
 
 
 def _post(client: Any, path: Path, seq: int, **payload: Any) -> Any:

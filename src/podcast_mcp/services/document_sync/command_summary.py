@@ -97,6 +97,10 @@ def describe_split_at_time(payload: Mapping[str, Any]) -> Summary:
     return Summary(f"Split the timeline at {payload.get('at_time')}s", None, ())
 
 
+def describe_apply_word_list(_payload: Mapping[str, Any]) -> Summary:
+    return Summary("Apply the word list to the transcript", None, ())
+
+
 def describe_rename_project(payload: Mapping[str, Any]) -> Summary:
     return Summary(f"Rename the project to {payload.get('name')!r}", None, ())
 

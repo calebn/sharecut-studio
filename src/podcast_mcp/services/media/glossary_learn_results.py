@@ -57,6 +57,7 @@ class GlossaryApplyTranscript(TypedDict):
 class GlossaryApplyResult(TypedDict):
     changed: int
     transcripts: list[GlossaryApplyTranscript]
+    bleed_copies: int
     held_back: int
     refine_stale: bool
     plan_token: str
