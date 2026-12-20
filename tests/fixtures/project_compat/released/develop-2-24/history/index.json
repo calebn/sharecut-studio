@@ -1,0 +1,151 @@
+{
+  "cursor": 13,
+  "entries": [
+    {
+      "id": "00f3dab19c9a",
+      "label": "initial",
+      "created_at": "2026-12-20T10:20:51.679752+00:00",
+      "snapshot_file": "history/snapshots/00f3dab19c9a.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "756c6ea30bed",
+      "label": "score charlie",
+      "created_at": "2026-12-20T10:20:52.129507+00:00",
+      "snapshot_file": "history/snapshots/756c6ea30bed.json",
+      "operation": null,
+      "params": null,
+      "author": "system",
+      "undone_by": null
+    },
+    {
+      "id": "60fd9b9fafcc",
+      "label": "fixed delta",
+      "created_at": "2026-12-20T10:20:53.041665+00:00",
+      "snapshot_file": "history/snapshots/60fd9b9fafcc.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "acc7efbcb264",
+      "label": "fixed echo",
+      "created_at": "2026-12-20T10:20:53.654633+00:00",
+      "snapshot_file": "history/snapshots/acc7efbcb264.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "e290cd0a4f0f",
+      "label": "scored echo",
+      "created_at": "2026-12-20T10:20:54.258592+00:00",
+      "snapshot_file": "history/snapshots/e290cd0a4f0f.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "a375976ca114",
+      "label": "learned fix",
+      "created_at": "2026-12-20T10:20:54.872506+00:00",
+      "snapshot_file": "history/snapshots/a375976ca114.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "235ce48a5ac1",
+      "label": "auto phrase",
+      "created_at": "2026-12-20T10:20:55.498540+00:00",
+      "snapshot_file": "history/snapshots/235ce48a5ac1.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "1b2b4ed761e4",
+      "label": "after resolve triage item",
+      "created_at": "2026-12-20T10:20:56.732998+00:00",
+      "snapshot_file": "history/snapshots/1b2b4ed761e4.json",
+      "operation": "resolve_triage_item",
+      "params": {
+        "item_id": "word:host:8",
+        "action": "keep_word",
+        "triage_source": "human",
+        "triage_rationale": "audible"
+      },
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "f533064f4498",
+      "label": "guest fix",
+      "created_at": "2026-12-20T10:20:57.368698+00:00",
+      "snapshot_file": "history/snapshots/f533064f4498.json",
+      "operation": null,
+      "params": null,
+      "author": "share:guestone",
+      "undone_by": null
+    },
+    {
+      "id": "002acadcbac6",
+      "label": "fixed kilo",
+      "created_at": "2026-12-20T10:20:57.987556+00:00",
+      "snapshot_file": "history/snapshots/002acadcbac6.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "a6550f3e7252",
+      "label": "archived kilo",
+      "created_at": "2026-12-20T10:20:58.613741+00:00",
+      "snapshot_file": "history/snapshots/a6550f3e7252.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "8d50ec861af4",
+      "label": "split",
+      "created_at": "2026-12-20T10:20:59.391696+00:00",
+      "snapshot_file": "history/snapshots/8d50ec861af4.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "f1b4c2889750",
+      "label": "fixed hello",
+      "created_at": "2026-12-20T10:21:00.322164+00:00",
+      "snapshot_file": "history/snapshots/f1b4c2889750.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "1ce925773b7b",
+      "label": "moved span",
+      "created_at": "2026-12-20T10:21:01.243247+00:00",
+      "snapshot_file": "history/snapshots/1ce925773b7b.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    }
+  ],
+  "snapshots": []
+}
