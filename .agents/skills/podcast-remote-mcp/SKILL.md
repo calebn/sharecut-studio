@@ -93,3 +93,5 @@ Agents never pass `project_path`; the token binds the workspace. Audio is via sh
 
 - **podcast-timeline-comments** — publish/share/comments
 - Docs: [host-online-relay.md](../../docs/host-online-relay.md), [timeline-comments.md](../../docs/timeline-comments.md)
+
+Guest agents are unaffected by the host's agent review setting: a share link's rules never change, whether the host's own assistants wait for approval or apply directly.

@@ -114,7 +114,7 @@ podcast propose-edits --project episode.sharecut --json
 ```
 
 MCP `propose_edits` returns `{operation, edits, skip_counts, summary}`
-(`operation` is `propose_edits`; not a bare array) for the host. An agent's call returns `pending_host_approval` instead, and the hits exist only after the host approves the run in Studio; then list and audition them. Each edit also has a `label` ("Laugh", "Filler word"), a `kind` (filler / pause / repeat / false-start / sound / other), the raw `sound_kind` (for example `laugh`) and a `suggested_action` (cut / shorten / lower / leave) from one table in `edits/cut_policy.py`; it is a suggestion, not an applied change. CLI `propose-edits --json`
+(`operation` is `propose_edits`; not a bare array) for the host. An agent's call returns `pending_host_approval` instead by default, and the hits exist only after the host approves the run in Studio (when the host lets assistants apply directly, agent review `off`, the run applies at once); then list and audition them. Each edit also has a `label` ("Laugh", "Filler word"), a `kind` (filler / pause / repeat / false-start / sound / other), the raw `sound_kind` (for example `laugh`) and a `suggested_action` (cut / shorten / lower / leave) from one table in `edits/cut_policy.py`; it is a suggestion, not an applied change. CLI `propose-edits --json`
 prints the same payload (`TightenProposal.to_payload()`); without `--json` it
 prints the summary text only. Report `skip_counts`
 (`discourse:like`, …) as “N discourse uses kept”, `backchannel:uh huh` as “N
@@ -133,7 +133,7 @@ returns the same hits, under the same ids, each run. An Ask thread
      `sound_kind`, `label` and `suggested_action`, like `propose_edits` rows; group by `kind`, not the reason prefix.
    Entries with `review_required: true` need the host's approval before render.
    Use `triage_review_queue_tool` to review `possible_word`, `unsure_word`, `filler:acoustic`, `repetition`, and `restart` holds in one ranked call (with cross-track audible + suppressed bleed captions, `LevelProfile` `floor_margin_db`, and opt-in bounded `AudioContent` clips). `resolve_triage_item_tool` is host only (an agent call is refused): an agent reads `triage_review_queue_tool` and proposes; `speech_crosses_cut` holds are never bypassed without explicit human override.
-5. The host approves **per hit** (Studio Review, or `podcast edit approve --ids`; an agent cannot approve) after the user hears it.
+5. The host approves **per hit** (Studio Review, or `podcast edit approve --ids`; an agent cannot approve by default, and at agent review `off` approves only its own staged items) after the user hears it.
    When the user asks to apply the suggested actions, call
    `propose_edits`, read each edit's `label` and `suggested_action` (cut,
    shorten, lower or leave, from one table per kind of sound), then ask the host to run
@@ -153,7 +153,7 @@ returns the same hits, under the same ids, each run. An Ask thread
    the rest, call it again with `revise=true` (`--revise`) and `overrides` for
    that sound and no ids: it steps back to before the batch, which must still be
    the latest edit, and applies it again as one undo step.
-   Use `apply_edits` / `podcast apply-edits` (an agent's call returns `pending_host_approval` and waits for the host) only after explicit sign-off on the
+   Use `apply_edits` / `podcast apply-edits` (an agent's call returns `pending_host_approval` and waits for the host by default; it applies at once at agent review `off`) only after explicit sign-off on the
    whole batch — not as the default on a real episode.
    After approving, `render_preview` and run **`audition_context_tool` on every
    applied join** (or one `join_qa_sweep_tool`; **podcast-play-audition** § Ears)
@@ -210,3 +210,5 @@ cannot grant acoustic override with flags, text consent or saved labels. Trusted
 manual gestures and explicit interactive approval override acoustics only; source
 placement, pad hulls and archive integrity still hold. A refusal publishes no
 provisional archives, history or render artifacts.
+
+Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.

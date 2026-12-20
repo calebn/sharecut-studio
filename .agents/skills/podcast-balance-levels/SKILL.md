@@ -38,10 +38,12 @@ track; `ungated` means no transcript (or too little speech), so the whole file w
 It never touches `fader_db`, the user's saved volume on top of it: the mix plays
 `gain_db + fader_db`. For a deliberate level change on one track, use
 `track_set_volume_tool` (or `podcast episode set-track-volume`) so re-running
-balance keeps it. A host agent's volume or mute call is held for host approval; re-measure after the host approves.
+balance keeps it. A host agent's volume or mute call is held for host approval by default and applies at once at agent review `off`; re-measure once it has applied.
 
 ## Agent notes
 
 - Balance dialogue tracks only; music beds use separate gain and ducking.
 - If one guest is still quiet after balance, check raw recording before pushing gain > +6 dB.
 - Re-balance after large structural edits (many cuts removed).
+
+Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.
