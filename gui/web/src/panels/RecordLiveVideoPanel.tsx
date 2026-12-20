@@ -1,10 +1,10 @@
-import type { ParticipantAdmissionReason } from "../record/keeper/liveVideoPolicy";
 import {
   type LocalLiveVideoMode,
+  type ParticipantAdmissionReason,
   type RecordLiveVideoModel,
   type UseRecordLiveVideoOptions,
   useRecordLiveVideo,
-} from "../record/useRecordLiveVideo";
+} from "../record";
 import { InlineError, Pill, SegmentedControl, ToggleButton } from "../ui";
 import type { PillTone } from "../ui/pillClassName";
 
@@ -33,7 +33,7 @@ function admissionReasonLabel(
     case "pressure_audio_fallback":
       return "System load";
     case "offline":
-      return "Offline";
+      return "Connection lost";
     case "capability_disabled":
       return "Video disabled";
   }
@@ -174,7 +174,7 @@ export function RecordLiveVideoBody({
         </div>
       ) : null}
 
-      <InlineError message={model.error} />
+      <InlineError message={model.error} origin="state" />
     </section>
   );
 }
