@@ -272,6 +272,19 @@ export interface BoundaryPosition {
   timeline_sec: number;
 }
 
+export interface BrandTemplateResponse {
+  name: string;
+  font_family: string;
+  primary_color: string;
+  secondary_color: string;
+  text_color: string;
+  background_color: string;
+  background_opacity: number;
+  caption_style_preset: string;
+  corner_radius_px: number;
+  lower_third_duration_sec: number;
+}
+
 export interface CaptionsConfigResponse {
   enabled: boolean;
   style_id?: string | null;
@@ -2017,6 +2030,89 @@ export interface OpenH264ViewPayload {
   can_uninstall: boolean;
   encoder_profile: string;
   max_resolution: string;
+}
+
+export interface OverlayEntryResponse {
+  id: string;
+  kind: "broll" | "still" | "lower_third";
+  start_sec: number;
+  end_sec: number;
+  duration_sec: number;
+  ref: string;
+  z: number;
+  framing?: Record<string, OverlayFrameBoxResponse> | null;
+  media_path?: string | null;
+}
+
+export interface OverlayFrameBoxResponse {
+  aspect: "16:9" | "9:16" | "1:1";
+  cx: number;
+  cy: number;
+  zoom: number;
+}
+
+export interface OverlayLayoutItemResponse {
+  overlay_id: string;
+  kind: "broll" | "still" | "lower_third";
+  ref: string;
+  row: number;
+  start_sec: number;
+  end_sec: number;
+  z_index: number;
+  alpha: number;
+  rect: OverlayRectResponse;
+  display_name?: string | null;
+  subtitle?: string | null;
+}
+
+export interface OverlayLayoutPlanResponse {
+  t_sec: number;
+  aspect: "16:9" | "9:16" | "1:1" | "4:5";
+  width: number;
+  height: number;
+  phone_single_row: boolean;
+  active_count: number;
+  items: Array<OverlayLayoutItemResponse>;
+  overlays_digest: string;
+  brand_template: BrandTemplateResponse;
+}
+
+export interface OverlayListResponse {
+  visible?: boolean;
+  overlays?: Array<OverlayEntryResponse>;
+  total_count?: number;
+  counts_by_kind?: Record<string, number>;
+  aspect?: "16:9" | "9:16" | "1:1" | "4:5";
+  width?: number;
+  height?: number;
+  overlays_digest?: string;
+  brand_template?: BrandTemplateResponse | null;
+}
+
+export interface OverlayMutationResponse {
+  operation: "add" | "update" | "remove";
+  overlay_id: string;
+  overlay?: OverlayEntryResponse | null;
+  overlays: Array<OverlayEntryResponse>;
+  total_count: number;
+  overlays_digest: string;
+  registered_source_id?: string | null;
+}
+
+export interface OverlayRectResponse {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface OverlayRippleResponse {
+  coordinate_space: "sequential" | "original";
+  edit_count: number;
+  removed_ids: Array<string>;
+  remaining_count: number;
+  overlays: Array<OverlayEntryResponse>;
+  overlays_digest: string;
 }
 
 /** How ``track_id`` relates to ``peer_id``. */
@@ -4274,6 +4370,7 @@ export interface ApiRouteResponses {
   readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
   readonly "DELETE /api/transcript/glossary/{entry_id}": GlossaryRemoveResponse;
+  readonly "DELETE /api/video/overlays/{overlay_id}": OverlayMutationResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
   readonly "GET /api/clips/{clip_id}/bleed": ClipBleedInspection;
@@ -4382,6 +4479,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/video/export/readiness": VideoExportReadinessResponse;
   readonly "GET /api/video/manifest/{quick_fp}": VideoManifestResponse;
   readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
+  readonly "GET /api/video/overlays": OverlayListResponse;
   readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
   readonly "GET /api/video/storage": VideoProxyStorageResponse;
   readonly "GET /api/waveform-snap": WaveformSnapWindow;
@@ -4391,6 +4489,7 @@ export interface ApiRouteResponses {
   readonly "GET /auth/providers": AuthProvidersResponse;
   readonly "GET /mcp/{token}": McpEndpointDiscoveryResponse;
   readonly "PATCH /api/comments/{comment_id}": CommentResponse;
+  readonly "PATCH /api/video/overlays/{overlay_id}": OverlayMutationResponse;
   readonly "POST /api/bootstrap/cancel": BootstrapJobResponse;
   readonly "POST /api/bootstrap/run": BootstrapRunResponse;
   readonly "POST /api/boundary/audition": BoundaryAudition;
@@ -4526,6 +4625,9 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
+  readonly "POST /api/video/overlays": OverlayMutationResponse;
+  readonly "POST /api/video/overlays/layout": OverlayLayoutPlanResponse;
+  readonly "POST /api/video/overlays/ripple": OverlayRippleResponse;
   readonly "POST /api/video/proxies/{quick_fp}/build": VideoProxyBuildResponse;
   readonly "POST /api/video/storage/evict": VideoCacheEvictionResponse;
   readonly "POST /auth/agent-credential": AgentCredentialResponse;
