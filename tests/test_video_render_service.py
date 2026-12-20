@@ -2430,7 +2430,6 @@ def test_real_ffmpeg_project_broll_and_still_overlays(tmp_path: Path) -> None:
         ]
     )
     ws.project.timeline.program.overlays = [
-        Overlay(id="ov_lt", kind="lower_third", start=0.0, end=1.0, ref="host", z=3),
         Overlay(
             id="ov_broll",
             kind="broll",
@@ -2949,3 +2948,279 @@ def test_real_ffmpeg_2up_split_screen_shot_also(tmp_path: Path) -> None:
         ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
     )
     assert single_res.chunks_rendered == 1 and single_res.cache_hits == 0
+
+
+def test_video_render_lower_third_ass_overlays_and_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines.video_overlays import BrandTemplate
+
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
+    monkeypatch.setattr(svc, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
+
+    assert vcap.hex_to_ass_color("#1D4ED8") == "&H00D84E1D"
+    assert vcap.hex_to_ass_color("#0F172AE6", opacity=0.9) == "&H192A170F"
+    assert vcap.hex_to_ass_color("#11223380") == "&H7F332211"
+    for bad_hex in ("1D4ED8", "#12345", 123):
+        with pytest.raises(CodedValueError):
+            vcap.hex_to_ass_color(bad_hex)  # type: ignore[arg-type]
+    for bad_op in (True, float("nan"), "1"):
+        with pytest.raises(CodedValueError):
+            vcap.hex_to_ass_color("#FFFFFF", opacity=bad_op)  # type: ignore[arg-type]
+
+    ws_dir = tmp_path / "ep_lower_third"
+    ws = _setup_video_ws(ws_dir, duration_sec=2.0)
+    ws.project.timeline.tracks = [
+        Track(id="t_host", label="Host", speaker=r"Alice {\pos(0,0)}\N\nBob"),
+        Track(id="t_guest", label="Guest", speaker="Dr. Priya Patel, PhD"),
+    ]
+    ws.project.timeline.program.overlays = [
+        Overlay(id="lt_second", kind="lower_third", start=0.5, end=1.8, ref="t_guest", z=2),
+        Overlay(
+            id="lt_first",
+            kind="lower_third",
+            start=0.2,
+            end=1.4,
+            ref="t_host",
+            z=1,
+            framing={"16:9": FrameBox(aspect="16:9", cx=0.0, cy=1.0, zoom=1.0)},
+        ),
+        Overlay(
+            id="lt_unmatched", kind="lower_third", start=1.5, end=2.0, ref="host_fallback", z=0
+        ),
+    ]
+    save_project(ws.project, ws.path)
+
+    preset_169 = _vp.VIDEO_EXPORT_PRESETS["youtube_1080p"]
+    avail_169 = _vp.resolve_preset_availability(preset_169, _HW_PROBE, fps=30)
+    lts_169 = vcap.resolve_project_lower_thirds(ws, preset=preset_169, availability=avail_169)
+    assert [lt.overlay_id for lt in lts_169] == ["lt_unmatched", "lt_first", "lt_second"]
+    # ASS injection tokens sanitized safely
+    assert "{" not in lts_169[1].display_text and "}" not in lts_169[1].display_text
+    assert "\n" not in lts_169[1].display_text and "\r" not in lts_169[1].display_text
+    assert "\\N" not in lts_169[1].display_text
+    assert lts_169[0].display_text == "host_fallback"
+    # Framing clamps strictly within safe area
+    assert lts_169[1].pos_x is not None and lts_169[1].pos_x > 0
+    assert lts_169[1].pos_y is not None and lts_169[1].pos_y < 1080
+
+    # Safe zones across 9:16 & 1:1 preserve aspect margins
+    for pid, expected_ml in (("social_vertical", 108), ("social_square", 86)):
+        pr = _vp.VIDEO_EXPORT_PRESETS[pid]
+        av = _vp.resolve_preset_availability(pr, _HW_PROBE, fps=30)
+        lts_p = vcap.resolve_project_lower_thirds(ws, preset=pr, availability=av, window=(0.4, 1.6))
+        lt_guest = next(lt for lt in lts_p if lt.overlay_id == "lt_second")
+        assert lt_guest.margin_l == expected_ml
+        assert lt_guest.start_sec == pytest.approx(0.5)
+        assert lt_guest.end_sec == pytest.approx(1.6)
+
+    # Multi-slice chunk fade behavior: fade-in on start slice only, fade-out on end slice only
+    c0 = _vp.ExportChunk(0, 0, 24, 24, 0.0, 0.8, 0.8, "a" * 64)
+    c1 = _vp.ExportChunk(1, 24, 60, 36, 0.8, 2.0, 1.2, "a" * 64)
+    ass0 = vcap.build_chunk_ass_text(
+        None, (lts_169[1],), BrandTemplate(), c0, geometry=(1920, 1080, "16:9")
+    )
+    ass1 = vcap.build_chunk_ass_text(
+        None, (lts_169[1],), BrandTemplate(), c1, geometry=(1920, 1080, "16:9")
+    )
+    assert ass0 is not None and "\\fad(250,0)" in ass0
+    assert ass1 is not None and "\\fad(0,250)" in ass1
+    assert (
+        vcap.build_chunk_ass_text(None, (), BrandTemplate(), c0, geometry=(1920, 1080, "16:9"))
+        is None
+    )
+
+    # Render episode captures real .ass with LowerThird style + fades + cleans up temp .ass file
+    captured_ass: list[str] = []
+
+    def _capture_runner(argv: Sequence[str]) -> None:
+        if "-filter_complex" in argv:
+            fc = argv[argv.index("-filter_complex") + 1]
+            if "ass=filename=" in fc:
+                raw_p = fc.split("ass=filename=", 1)[1].split("[", 1)[0]
+                unescaped = raw_p.replace("\\:", ":").replace("\\'", "'").replace("\\\\", "\\")
+                captured_ass.append(Path(unescaped).read_text(encoding="utf-8"))
+        Path(argv[-1]).write_bytes(b"rendered-bytes")
+
+    custom_tpl = BrandTemplate(
+        font_family="Space Grotesk, Sans",
+        primary_color="#EF4444",
+        secondary_color="#111827",
+        text_color="#F9FAFB",
+        background_color="#1E293B",
+        background_opacity=0.85,
+    )
+    r1 = svc.render_project_video(
+        ws,
+        options=svc.VideoRenderOptions(brand_template=custom_tpl),
+        probe=_HW_PROBE,
+        runner=_capture_runner,
+        ffmpeg_bin="ffmpeg",
+    )
+    assert r1.chunks_rendered == 1 and r1.cache_hits == 0
+    assert len(captured_ass) == 1
+    assert "Style: LowerThird,Space Grotesk Sans," in captured_ass[0]
+    assert (
+        "&H00FAFAF9" in captured_ass[0]
+        or "&H00F9FAF9" in captured_ass[0]
+        or "&H00FBFAF9" in captured_ass[0]
+    )
+    assert not list((ws_dir / "cache" / "video_chunks").glob(".captions-*.ass"))
+
+    # Second run hits cache, then renaming speaker OR changing BrandTemplate invalidates cache
+    assert vcap.chunk_lower_third_cache_key("base123", ()) == "base123"
+    r2 = svc.render_project_video(
+        ws,
+        options=svc.VideoRenderOptions(brand_template=custom_tpl),
+        probe=_HW_PROBE,
+        runner=_capture_runner,
+        ffmpeg_bin="ffmpeg",
+    )
+    assert r2.cache_hits == 1 and r2.chunks_rendered == 0
+
+    ws.project.timeline.tracks[1].speaker = "Dr. Priya Patel Renamed"
+    save_project(ws.project, ws.path)
+    r3 = svc.render_project_video(
+        ws,
+        options=svc.VideoRenderOptions(brand_template=custom_tpl),
+        probe=_HW_PROBE,
+        runner=_capture_runner,
+        ffmpeg_bin="ffmpeg",
+    )
+    assert r3.chunks_rendered == 1 and r3.cache_hits == 0
+
+    alt_tpl = replace(custom_tpl, background_opacity=0.4)
+    r4 = svc.render_project_video(
+        ws,
+        options=svc.VideoRenderOptions(brand_template=alt_tpl),
+        probe=_HW_PROBE,
+        runner=_capture_runner,
+        ffmpeg_bin="ffmpeg",
+    )
+    assert r4.chunks_rendered == 1 and r4.cache_hits == 0
+
+    # Social clip with burn_captions=False STILL burns lower thirds cleanly,
+    # and burn_captions=True merges [V4+ Styles] LowerThird + [Events] Layer 1 above caption Layer 0
+    ws.project.transcript_data.per_track[0].words = [
+        TranscriptWord(text="Hello", start=0.5, end=0.9),
+        TranscriptWord(text="world", start=0.95, end=1.3),
+    ]
+    ws.project.timeline.program.captions.enabled = True
+    save_project(ws.project, ws.path)
+
+    for burn_flag in (False, True):
+        captured_ass.clear()
+        clip_res = svc.render_project_social_clip(
+            ws,
+            clip_id=f"lt_clip_{int(burn_flag)}",
+            start_sec=0.4,
+            end_sec=1.6,
+            options=svc.SocialClipRenderOptions(
+                preset_id="social_vertical",
+                burn_captions=burn_flag,
+                brand_template=custom_tpl,
+            ),
+            probe=_HW_PROBE,
+            runner=_capture_runner,
+            ffmpeg_bin="ffmpeg",
+        )
+        assert clip_res.captions_burned_in is burn_flag
+        assert len(captured_ass) == 1
+        assert "Style: LowerThird," in captured_ass[0]
+        assert "Dr. Priya Patel Renamed" in captured_ass[0]
+        if burn_flag:
+            assert "Style: Default," in captured_ass[0]
+            assert "Dialogue: 0," in captured_ass[0]
+            assert "Dialogue: 2," in captured_ass[0] or "Dialogue: 3," in captured_ass[0]
+        else:
+            assert "Dialogue: 0," not in captured_ass[0]
+
+    bad_tpl: object = "not-a-brand-template"
+    with pytest.raises(CodedValueError):
+        svc.render_project_video(
+            ws,
+            options=svc.VideoRenderOptions(brand_template=bad_tpl),  # type: ignore[arg-type]
+            probe=_HW_PROBE,
+            runner=_capture_runner,
+            ffmpeg_bin="ffmpeg",
+        )
+
+
+def test_real_ffmpeg_lower_third_ass_render(tmp_path: Path) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+    filters_out = subprocess.check_output(
+        [eng.ffmpeg, "-filters"], text=True, stderr=subprocess.STDOUT, timeout=15
+    )
+    if " ass " not in filters_out:
+        pytest.skip("FFmpeg binary lacks libass 'ass' filter in this environment")
+
+    ws_dir = tmp_path / "ep_live_lt"
+    ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
+    cam_a = ws_dir / "raw" / "cam_a.mp4"
+    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav.parent.mkdir(parents=True, exist_ok=True)
+    enc = live_probe.encoder or "libopenh264"
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=navy:s=320x240:r=30:d=1.0",
+            "-c:v",
+            enc,
+            "-pix_fmt",
+            "yuv420p",
+            "-g",
+            "15",
+            str(cam_a),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.1",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            str(master_wav),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    ws.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam A",
+        path="raw/cam_a.mp4",
+        duration_sec=1.0,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=1.0
+        ),
+    )
+    ws.project.timeline.tracks = [Track(id="t_host", label="Host", speaker="Ada Lovelace")]
+    ws.project.timeline.program.overlays = [
+        Overlay(id="lt_live", kind="lower_third", start=0.0, end=1.0, ref="t_host", z=1)
+    ]
+    save_project(ws.project, ws.path)
+    res = svc.render_project_video(
+        ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
+    )
+    assert res.bytes_written > 0 and res.chunks_rendered == 1
