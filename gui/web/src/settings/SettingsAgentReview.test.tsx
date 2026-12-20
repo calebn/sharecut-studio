@@ -75,7 +75,7 @@ describe("AI assistants in Settings", () => {
       within(sheet).getByRole("heading", { name: "AI assistants", level: 3 }),
     ).toBeVisible();
     expect(toggle).toHaveAccessibleDescription(
-      "Edits from connected assistants wait in the Review Queue until you approve them. Assistants can still ask for your review, and they can't approve, reject or undo anything you or a guest did.",
+      "Most edits from connected assistants wait in the Review Queue until you approve them. Assistants can still ask for your review, and they can't approve, reject or undo edits you or a guest made in the Review Queue or History.",
     );
     await expectNoA11yViolations(sheet);
   });
@@ -145,6 +145,39 @@ describe("AI assistants in Settings", () => {
     expect(assistantSwitch(sheet)).toBeChecked();
     await act(async () => pending.resolve({}));
     expect(assistantSwitch(sheet)).toBeEnabled();
+  });
+
+  it("puts the switch back and says so when the change is only queued", async () => {
+    vi.mocked(setAgentReviewCommand).mockResolvedValue({
+      ok: true,
+      queued: true,
+    });
+    withReview("off");
+    render(<SettingsHost />);
+    const sheet = await openSettings();
+    await userEvent.click(assistantSwitch(sheet));
+    expect(await within(sheet).findByText(/Not saved yet/)).toBeVisible();
+    expect(assistantSwitch(sheet)).toBeChecked();
+    expect(assistantSwitch(sheet)).toBeEnabled();
+  });
+
+  it("does not carry an unsaved change to another episode", async () => {
+    const pending = deferred<Record<string, unknown>>();
+    vi.mocked(setAgentReviewCommand).mockReturnValue(pending.promise);
+    withReview("off");
+    render(<SettingsHost />);
+    const sheet = await openSettings();
+    await userEvent.click(assistantSwitch(sheet));
+    expect(assistantSwitch(sheet)).not.toBeChecked();
+    act(() => {
+      const project = useDawStore.getState().project as ProjectView;
+      useDawStore.setState({
+        projectPath: "/Users/ada/Episodes/ep-13/episode.sharecut",
+        project: { ...project, meta: { ...project.meta, agent_review: "off" } },
+      });
+    });
+    expect(assistantSwitch(sheet)).toBeChecked();
+    await act(async () => pending.resolve({}));
   });
 
   it("shows the refusal under the row and puts the switch back", async () => {
@@ -232,27 +265,27 @@ describe("AI assistants in Settings", () => {
       return openSettings();
     };
 
-    it("names the person and the command line", async () => {
+    it("names the command line, not who sent it", async () => {
       const sheet = await line({
         at: "2026-12-18T14:02:00+00:00",
         actor_kind: "host_person",
         surface: "cli",
       });
       expect(
-        within(sheet).getByText(
-          /^Last changed by you from the command line, .*\.$/,
-        ),
+        within(sheet).getByText(/^Last changed from the command line, .*\.$/),
       ).toBeVisible();
     });
 
-    it("names Studio", async () => {
+    it("names Studio or another app, since the client reports its own surface", async () => {
       const sheet = await line({
         at: "2026-12-18T14:02:00+00:00",
         actor_kind: "host_person",
         surface: "studio",
       });
       expect(
-        within(sheet).getByText(/^Last changed by you in Studio, .*\.$/),
+        within(sheet).getByText(
+          /^Last changed from Studio or another app, .*\.$/,
+        ),
       ).toBeVisible();
     });
 

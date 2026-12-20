@@ -31,7 +31,11 @@ import type { AgentReviewMode } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { projectUrl } from "../utils/projectUrl";
 import { carryStagePrefs } from "../utils/stagePref";
-import { lastChangedLine, waitingAssistantEdits } from "./agentReview";
+import {
+  AGENT_REVIEW_QUEUED,
+  lastChangedLine,
+  waitingAssistantEdits,
+} from "./agentReview";
 import { OpenH264Section } from "./OpenH264Section";
 import { SettingsSheet } from "./SettingsSheet";
 import {
@@ -157,8 +161,14 @@ export function SettingsHost() {
     () => waitingAssistantEdits(pendingEdits ?? []),
     [pendingEdits],
   );
-  const [reviewDraft, setReviewDraft] = useState<AgentReviewMode | null>(null);
-  if (reviewDraft !== null && reviewDraft === agentReview) {
+  const [reviewDraft, setReviewDraft] = useState<{
+    path: string;
+    mode: AgentReviewMode;
+  } | null>(null);
+  if (
+    reviewDraft !== null &&
+    (reviewDraft.path !== projectPath || reviewDraft.mode === agentReview)
+  ) {
     setReviewDraft(null);
   }
   useAgentReviewNotice();
@@ -295,11 +305,12 @@ export function SettingsHost() {
   };
   const commitAgentReview = (apply: boolean) => {
     const mode: AgentReviewMode = apply ? "off" : "required";
-    setReviewDraft(mode);
+    setReviewDraft({ path: projectPath, mode });
     markAgentReviewSentHere(projectPath, mode);
     void assistants.run(async () => {
       try {
-        await setAgentReviewCommand(projectPath, mode);
+        const result = await setAgentReviewCommand(projectPath, mode);
+        if (result.queued === true) throw new Error(AGENT_REVIEW_QUEUED);
       } catch (error) {
         setReviewDraft(null);
         clearAgentReviewSentHere();
@@ -373,7 +384,7 @@ export function SettingsHost() {
       agentReview={
         inProject && agentReview !== undefined
           ? {
-              applying: (reviewDraft ?? agentReview) === "off",
+              applying: (reviewDraft?.mode ?? agentReview) === "off",
               onChange: commitAgentReview,
               saving: assistants.busy,
               error: assistants.error,

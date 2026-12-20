@@ -67,7 +67,7 @@ describe("the cross-surface notice", () => {
     );
   });
 
-  it("names a change in another Studio window and the way back", () => {
+  it("names a change from Studio or another app and the way back", () => {
     render(<Probe />);
     show("off");
     show("required", {
@@ -76,13 +76,26 @@ describe("the cross-surface notice", () => {
       surface: "studio",
     });
     expect(toast()).toBe(
-      "AI assistants now wait for your review again. Changed in another Studio window.",
+      "AI assistants now wait for your review again. Changed from Studio or another app.",
     );
   });
 
   it("reacts to a change adopted from the project file, with no journal row", () => {
     render(<Probe />);
     show("required");
+    show("off", { at: null, actor_kind: "unknown", surface: "file" });
+    expect(toast()).toBe(
+      "AI assistants can now apply edits without asking. Changed outside ShareCut.",
+    );
+  });
+
+  it("consumes its own change seen first after a reload, so a later one from elsewhere speaks", () => {
+    render(<Probe />);
+    show("required");
+    markAgentReviewSentHere(PATH, "off");
+    show(undefined);
+    show("off");
+    show("required", { at: null, actor_kind: "unknown", surface: "file" });
     show("off", { at: null, actor_kind: "unknown", surface: "file" });
     expect(toast()).toBe(
       "AI assistants can now apply edits without asking. Changed outside ShareCut.",

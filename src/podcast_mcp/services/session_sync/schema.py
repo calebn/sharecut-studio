@@ -142,6 +142,8 @@ CREATE TABLE IF NOT EXISTS {p}commands (
   UNIQUE (client_id, client_seq)
 );
 
+CREATE INDEX IF NOT EXISTS {p}commands_type ON {p}commands (type, server_seq);
+
 CREATE TABLE IF NOT EXISTS {p}snapshot (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   server_seq INTEGER NOT NULL DEFAULT 0,

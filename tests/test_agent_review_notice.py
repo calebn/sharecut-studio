@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import sqlite3
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.services.session_sync import SyncStore
 
 
 @pytest.fixture(scope="module")
@@ -111,3 +113,39 @@ def test_a_file_rewrite_after_a_switch_is_not_credited_to_the_switch(
     assert _meta(svc)["agent_review_changed"]["surface"] == "file"
     _set(svc, "off", CLI_PERSON, "cli")
     assert _meta(svc)["agent_review_changed"]["surface"] == "cli"
+
+
+def test_the_notice_query_is_indexed(cell: Callable[..., DocumentSyncService]) -> None:
+    svc = cell("required")
+    _set(svc, "off", HOST_PERSON, "viewer")
+    store = svc._existing_store()
+    assert store is not None
+    plan = store._conn.execute(
+        "EXPLAIN QUERY PLAN " + store._sql.last_of_type, ("SetAgentReview",)
+    ).fetchall()
+    assert "USING INDEX" in str([tuple(r) for r in plan])
+
+
+def test_an_unchanged_repeat_keeps_the_first_switch(
+    cell: Callable[..., DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    _set(svc, "off", HOST_PERSON, "viewer")
+    _set(svc, "off", CLI_PERSON, "cli")
+    assert _meta(svc)["agent_review_changed"]["surface"] == "studio"
+
+
+@pytest.mark.parametrize(("review", "notice"), [("required", None), ("off", "unknown")])
+def test_an_unreadable_journal_still_builds_the_host_view(
+    cell: Callable[..., DocumentSyncService],
+    monkeypatch: pytest.MonkeyPatch,
+    review: AgentReview,
+    notice: str | None,
+) -> None:
+    svc = cell(review)
+
+    def locked(*_: Any, **__: Any) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(SyncStore, "last_command_of_type", locked)
+    assert (_meta(svc).get("agent_review_changed") or {}).get("surface") == notice

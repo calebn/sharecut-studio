@@ -10,12 +10,15 @@ export const AGENT_REVIEW_LABEL =
 const AGENT_REVIEW_ON =
   "Edits from connected assistants take effect right away and show who made them. You can undo them in History. Anything already waiting in the Review Queue stays there until you decide it.";
 const AGENT_REVIEW_OFF =
-  "Edits from connected assistants wait in the Review Queue until you approve them.";
+  "Most edits from connected assistants wait in the Review Queue until you approve them.";
 export const AGENT_REVIEW_ALWAYS =
-  "Assistants can still ask for your review, and they can't approve, reject or undo anything you or a guest did.";
+  "Assistants can still ask for your review, and they can't approve, reject or undo edits you or a guest made in the Review Queue or History.";
+
+export const AGENT_REVIEW_QUEUED =
+  "Not saved yet: ShareCut sends the change when it reconnects. Until then the switch shows the saved setting.";
 
 const SURFACE_PHRASE: Record<AgentReviewChanged["surface"], string> = {
-  studio: "in Studio",
+  studio: "from Studio or another app",
   cli: "from the command line",
   file: "outside ShareCut",
   unknown: "outside ShareCut",
@@ -57,8 +60,7 @@ export function lastChangedLine(
   const at = changed.at === null ? null : new Date(changed.at);
   const when =
     at === null || Number.isNaN(at.getTime()) ? "" : `, ${whenText(at, now)}`;
-  const by = changed.actor_kind === "host_person" ? "by you " : "";
-  return `Last changed ${by}${where}${when}.`;
+  return `Last changed ${where}${when}.`;
 }
 
 export function agentReviewToast(
@@ -75,7 +77,7 @@ export function agentReviewToast(
       : changed.surface === "cli"
         ? " Changed from the command line."
         : changed.surface === "studio"
-          ? " Changed in another Studio window."
+          ? " Changed from Studio or another app."
           : " Changed outside ShareCut.";
   return `${state}${where}`;
 }

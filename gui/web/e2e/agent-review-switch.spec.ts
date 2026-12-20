@@ -78,7 +78,7 @@ test.describe("AI assistants switch", () => {
     await expect(toggle).not.toBeChecked();
     await expect(
       sheet.getByText(
-        "Edits from connected assistants wait in the Review Queue",
+        "Most edits from connected assistants wait in the Review Queue",
       ),
     ).toBeVisible();
     await expectPageAxeClean(page, ".settings-sheet");
@@ -92,7 +92,7 @@ test.describe("AI assistants switch", () => {
       expect.objectContaining({ payload: { mode: "off" } }),
     ]);
     await expect(
-      sheet.getByText(/^Last changed by you in Studio, /),
+      sheet.getByText(/^Last changed from Studio or another app, /),
     ).toBeVisible();
     await expect(
       page.getByText("AI assistants can now apply edits"),
@@ -135,7 +135,7 @@ test.describe("AI assistants switch", () => {
         ),
     ).toBeVisible();
     await expect(
-      sheet.getByText(/^Last changed by you from the command line, /),
+      sheet.getByText(/^Last changed from the command line, /),
     ).toBeVisible();
     expect((await hostMeta(page)).agent_review_changed).toMatchObject({
       surface: "cli",
