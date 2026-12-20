@@ -960,6 +960,7 @@ CASES: dict[str, Case] = {
     "SetDeliverSkip": _once(lambda r, t: {"output": "chapters", "skip": True}),
     "PrecorrectTranscript": _once(lambda r, t: {}, _precorrect_bleed, seams=_precorrect_seams),
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
+    "SetAgentReview": _once(lambda r, t: {"mode": "off"}),
     "SetJoinMode": Case(lambda r, t: {"clip_id": t.right, "join_in_mode": "cut"}),
     "SetRecordSessionName": _once(
         lambda r, t: {"session_id": "s" * 12, "name": "Cold open"}, _session
@@ -1200,6 +1201,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "UndeleteSnapshot": Cannot(SNAPSHOT_ONLY),
     "ReorderTrack": Cannot("track order is no artifact's input"),
     "SetEnvelope": Cannot("the player applies volume envelopes over the artifacts"),
+    "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
     "SetTrackFader": Cannot("the player applies the mix fader"),
     "SetTrackMeta": Cannot("the voice track's clips still play its primary recording", DIALOGUE),
