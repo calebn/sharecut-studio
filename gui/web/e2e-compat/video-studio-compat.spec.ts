@@ -96,7 +96,7 @@ function makeManifest(quickFp: string) {
     quick_fp: quickFp,
     duration_sec: 120,
     tiers: {
-      "540p": [
+      proxy_540p: [
         {
           index: 0,
           start_sec: 0,
@@ -106,7 +106,7 @@ function makeManifest(quickFp: string) {
           asset_key: `proxies/${quickFp}/540p/0000.mp4`,
         },
       ],
-      "360p": [
+      proxy_360p: [
         {
           index: 0,
           start_sec: 0,
@@ -138,15 +138,23 @@ function makeManifest(quickFp: string) {
 }
 
 async function enableVideoCapabilityAndStubApi(page: Page): Promise<void> {
-  await page.route("**/api/models*", async (route) => {
-    const response = await route.fetch();
-    const raw = (await response.json()) as Record<string, unknown>;
-    await route.fulfill({
-      response,
-      contentType: "application/json",
-      body: JSON.stringify({ ...raw, video: true }),
-    });
-  });
+  await page.route(
+    (url) => url.pathname === "/api/bootstrap/status",
+    async (route) => {
+      const response = await route.fetch();
+      const raw = (await response.json()) as {
+        readonly host?: Record<string, unknown>;
+      } & Record<string, unknown>;
+      await route.fulfill({
+        response,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...raw,
+          host: { ...(raw.host ?? {}), video: true },
+        }),
+      });
+    },
+  );
 
   await page.route("**/api/video/**", async (route) => {
     const url = new URL(route.request().url());
@@ -296,7 +304,7 @@ test.describe("video studio cross-browser compatibility", () => {
   }) => {
     const videoRequests: string[] = [];
     page.on("request", (req) => {
-      if (req.url().includes("/api/video/")) {
+      if (new URL(req.url()).pathname.startsWith("/api/video")) {
         videoRequests.push(req.url());
       }
     });
@@ -382,16 +390,12 @@ test.describe("video studio cross-browser compatibility", () => {
   test.describe("phone", () => {
     test.use(phone);
 
-    test("keeps phone audio-only when PODCAST_VIDEO is off and renders PhoneVideoControls when enabled", async ({
+    test("keeps phone strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off", async ({
       page,
-      browserName,
     }) => {
-      const pageErrors: Error[] = [];
-      page.on("pageerror", (error) => pageErrors.push(error));
-
       const videoRequestsOff: string[] = [];
       page.on("request", (req) => {
-        if (req.url().includes("/api/video/")) {
+        if (new URL(req.url()).pathname.startsWith("/api/video")) {
           videoRequestsOff.push(req.url());
         }
       });
@@ -402,6 +406,14 @@ test.describe("video studio cross-browser compatibility", () => {
         page.getByRole("button", { name: "Video", exact: true }),
       ).toHaveCount(0);
       expect(videoRequestsOff).toEqual([]);
+    });
+
+    test("renders PhoneVideoControls and exercises Off -> Mini and Workspace toggles on Chromium and WebKit", async ({
+      page,
+      browserName,
+    }) => {
+      const pageErrors: Error[] = [];
+      page.on("pageerror", (error) => pageErrors.push(error));
 
       await enableVideoCapabilityAndStubApi(page);
       await openHostProject(page);
@@ -419,10 +431,14 @@ test.describe("video studio cross-browser compatibility", () => {
         dialog.getByRole("region", { name: "Phone video controls" }),
       ).toBeVisible();
 
+      const phonePreview = dialog.getByRole("region", {
+        name: "Phone video preview",
+      });
+      await dialog.getByRole("radio", { name: "Off", exact: true }).click();
+      await expect(phonePreview).toHaveCount(0);
+
       await dialog.getByRole("radio", { name: "Mini", exact: true }).click();
-      await expect(
-        dialog.getByRole("region", { name: "Phone video preview" }),
-      ).toBeVisible();
+      await expect(phonePreview).toBeVisible();
       await expectNoHorizontalOverflow(page);
 
       if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
