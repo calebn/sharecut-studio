@@ -6,7 +6,7 @@ import {
   type ProgramOverlay,
   type ProgramRemap,
   type ProgramShot,
-  type ProgramView,
+  type RemapProgram,
   remapProgramForCut,
   remapProgramForReplace,
   shiftProgramForInsert,
@@ -34,7 +34,7 @@ const CONTRACT = JSON.parse(
   readFileSync(join(SRC_ROOT, "../../../contracts/ripple-scope.json"), "utf8"),
 ) as Contract;
 
-function toProgram(rows: Rows): ProgramView {
+function toProgram(rows: Rows): RemapProgram {
   return {
     shots: rows.shots.map(
       ([id, start, end, cam, source, reviewed]): ProgramShot => ({
@@ -59,7 +59,7 @@ function toProgram(rows: Rows): ProgramView {
 }
 
 function apply(
-  program: ProgramView,
+  program: RemapProgram,
   op: Contract["program_cases"][number]["op"],
 ): ProgramRemap {
   switch (op.kind) {

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  programCamera,
+  programShot,
+  programView,
+} from "../test/programFixtures";
+import type { ProgramCameraView } from "../types/project.generated";
+import {
   createProgramSwitchState,
-  type DirectorReviewShotInput,
   type ProgramSwitchState,
 } from "./programSwitchState";
 import {
@@ -10,115 +15,83 @@ import {
   buildProgramToolbarState,
   buildShotInspectorModel,
   PROGRAM_MODES,
-  type ProgramCameraDescriptor,
   type ProgramMode,
+  type ShotInspectorExtras,
 } from "./videoProgramViewModel";
 
 function makeCameras(
   count: number,
   unsyncedIndices: number[] = [],
-): ProgramCameraDescriptor[] {
+): ProgramCameraView[] {
   const unsynced = new Set(unsyncedIndices);
-  return Array.from({ length: count }, (_, idx) => ({
-    cameraId: `cam-${String(idx + 1)}`,
-    label: `Camera ${String(idx + 1)}`,
-    synced: !unsynced.has(idx),
-    speakerName: idx === 0 ? "Alex" : idx === 1 ? "Sam" : undefined,
-  }));
+  return Array.from({ length: count }, (_, idx) =>
+    programCamera(`cam-${String(idx + 1)}`, {
+      label: `Camera ${String(idx + 1)}`,
+      synced: !unsynced.has(idx),
+      wide: idx === 0,
+    }),
+  );
 }
 
-const SAMPLE_SHOTS: readonly DirectorReviewShotInput[] = [
-  {
-    id: "s1",
-    startSec: 0,
-    endSec: 5,
-    origin: "pinned",
-    kind: "camera",
-    reviewed: false,
-  },
-  {
-    id: "s2",
-    startSec: 5,
-    endSec: 12,
-    origin: "auto",
-    kind: "camera",
-    reviewed: true,
-  },
-  {
-    id: "s3",
-    startSec: 12,
-    endSec: 18,
-    origin: "auto",
-    kind: "camera",
-    reviewed: false,
-  },
-  {
-    id: "s4",
-    startSec: 18,
-    endSec: 22,
-    origin: "auto",
-    kind: "hold",
-    reviewed: false,
-  },
+const SAMPLE_SHOTS = [
+  programShot("s1", 0, 5, "cam-1", { source: "pinned" }),
+  programShot("s2", 5, 12, "cam-1", { reviewed: true }),
+  programShot("s3", 12, 18, "cam-2"),
+  programShot("s4", 18, 22, "cam-1"),
 ];
+
+const program = (
+  cameras: ProgramCameraView[],
+  over: Partial<Parameters<typeof programView>[0]> = {},
+) => programView({ cameras, ...over });
+const live = (cam: string, also: string[] = []): ProgramSwitchState => ({
+  ...createProgramSwitchState({ hasVideo: true }),
+  activeLivePin: { pick: { cam, also }, startedAtSec: 3 },
+});
 
 describe("videoProgramViewModel", () => {
   describe("audio-only sovereignty", () => {
     it("hides all 4 view models when hasVideo is false or cameras are empty", () => {
-      const twoCams = makeCameras(2);
       const switchState = createProgramSwitchState({ hasVideo: false });
-
       for (const scenario of [
-        { hasVideo: false, cameras: twoCams },
-        { hasVideo: true, cameras: [] as ProgramCameraDescriptor[] },
+        { hasVideo: false, cameras: makeCameras(2) },
+        { hasVideo: true, cameras: [] as ProgramCameraView[] },
       ]) {
         const card = buildDirectTheShowCard({
-          ...scenario,
-          directorHasRun: false,
+          hasVideo: scenario.hasVideo,
+          program: program(scenario.cameras),
           cardDismissed: false,
-          programMode: "auto_director",
         });
         expect(card.visible).toBe(false);
         expect(card.hiddenReason).toBe(
           scenario.hasVideo ? "no_cameras" : "audio_only",
         );
-
         expect(buildAngleStripItems({ ...scenario, switchState })).toEqual({
           visible: false,
           items: [],
           syncedCount: 0,
           unsyncedCount: 0,
         });
-
         expect(
           buildProgramToolbarState({
-            ...scenario,
-            programMode: "auto_director",
+            hasVideo: scenario.hasVideo,
+            program: program(scenario.cameras, {
+              mode: "auto",
+              shots: SAMPLE_SHOTS,
+            }),
             switchState,
-            shots: SAMPLE_SHOTS,
           }),
         ).toEqual({
           visible: false,
-          programMode: "auto_director",
+          programMode: "auto",
           modeOptions: [],
           reviewQueue: null,
           livePinBanner: null,
           previewBanner: null,
         });
-
         const inspector = buildShotInspectorModel({
           ...scenario,
-          shot: {
-            shotId: "s1",
-            startSec: 0,
-            endSec: 5,
-            origin: "auto",
-            kind: "camera",
-            cameraId: "cam-1",
-            reason: "active_speaker",
-            pinned: false,
-            reviewed: false,
-          },
+          shot: programShot("s1", 0, 5, "cam-1"),
         });
         expect(inspector.visible).toBe(false);
         expect(inspector.hasShot).toBe(false);
@@ -129,133 +102,71 @@ describe("videoProgramViewModel", () => {
   });
 
   describe("buildDirectTheShowCard", () => {
-    it("shows the card only when >= 2 synced cameras, non-manual, not run, and not dismissed", () => {
-      for (const mode of ["auto_director", "assisted"] as const) {
-        const res = buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: makeCameras(3, [2]),
-          directorHasRun: false,
-          cardDismissed: false,
-          programMode: mode,
-        });
-        expect(res).toEqual({
-          visible: true,
-          title: "Direct the show",
-          ctaLabel: "Direct the show",
-          secondaryLabel: "Keep manual",
-          summary:
-            "Automatically switch 2 synced cameras by active speaker, then review any cut.",
-          syncedCameraCount: 2,
-          unsyncedCount: 1,
-          hiddenReason: null,
-        });
-      }
+    const card = (
+      cameras: ProgramCameraView[],
+      over: { mode?: ProgramMode; shots?: typeof SAMPLE_SHOTS } = {},
+      cardDismissed = false,
+      hasVideo = true,
+    ) =>
+      buildDirectTheShowCard({
+        hasVideo,
+        program: program(cameras, {
+          mode: over.mode ?? "manual",
+          shots: over.shots ?? [],
+        }),
+        cardDismissed,
+      });
+
+    it("modes are exactly auto and manual", () => {
+      expect([...PROGRAM_MODES]).toEqual(["auto", "manual"]);
     });
 
-    it("returns deterministic hiddenReason precedence across all 7 states", () => {
-      const twoSynced = makeCameras(2);
-      const oneOfTwoSynced = makeCameras(2, [1]);
+    it("shows for a fresh manual project with two synced cameras and no shots", () => {
+      expect(card(makeCameras(3, [2]))).toEqual({
+        visible: true,
+        title: "Direct the show",
+        ctaLabel: "Direct the show",
+        secondaryLabel: "Keep manual",
+        summary:
+          "Automatically switch 2 synced cameras by active speaker, then review any cut.",
+        syncedCameraCount: 2,
+        unsyncedCount: 1,
+        hiddenReason: null,
+      });
+    });
 
-      expect(
-        buildDirectTheShowCard({
-          hasVideo: false,
-          cameras: [],
-          directorHasRun: true,
-          cardDismissed: true,
-          programMode: "manual",
-        }),
-      ).toMatchObject({
+    it("hides in auto and once any shot exists", () => {
+      const two = makeCameras(2);
+      expect(card(two, { mode: "auto" }).hiddenReason).toBe("directing");
+      expect(card(two, { shots: SAMPLE_SHOTS }).hiddenReason).toBe(
+        "already_directed",
+      );
+      expect(card(two, {}, true).hiddenReason).toBe("dismissed");
+    });
+
+    it("returns deterministic hiddenReason precedence across the other states", () => {
+      expect(card([], {}, true, false)).toMatchObject({
         visible: false,
         hiddenReason: "audio_only",
         syncedCameraCount: 0,
         unsyncedCount: 0,
       });
-
-      expect(
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: [],
-          directorHasRun: true,
-          cardDismissed: true,
-          programMode: "manual",
-        }),
-      ).toMatchObject({ visible: false, hiddenReason: "no_cameras" });
-
-      expect(
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: makeCameras(1),
-          directorHasRun: true,
-          cardDismissed: true,
-          programMode: "manual",
-        }),
-      ).toMatchObject({
-        visible: false,
+      expect(card([], { mode: "auto" }, true).hiddenReason).toBe("no_cameras");
+      expect(card(makeCameras(1), { mode: "auto" }, true)).toMatchObject({
         hiddenReason: "single_camera_only",
         syncedCameraCount: 1,
       });
-
-      expect(
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: oneOfTwoSynced,
-          directorHasRun: true,
-          cardDismissed: true,
-          programMode: "manual",
-        }),
-      ).toMatchObject({
-        visible: false,
+      expect(card(makeCameras(2, [1]), { mode: "auto" }, true)).toMatchObject({
         hiddenReason: "waiting_for_sync",
         syncedCameraCount: 1,
         unsyncedCount: 1,
         summary: "Waiting for 1 camera to finish syncing.",
       });
-
-      expect(
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: makeCameras(3, [0, 1]),
-          directorHasRun: false,
-          cardDismissed: false,
-          programMode: "auto_director",
-        }),
-      ).toMatchObject({
-        visible: false,
+      expect(card(makeCameras(3, [0, 1]))).toMatchObject({
         hiddenReason: "waiting_for_sync",
-        syncedCameraCount: 1,
         unsyncedCount: 2,
         summary: "Waiting for 2 cameras to finish syncing.",
       });
-
-      expect(
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: twoSynced,
-          directorHasRun: true,
-          cardDismissed: true,
-          programMode: "manual",
-        }),
-      ).toMatchObject({ visible: false, hiddenReason: "manual_mode" });
-
-      expect(
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: twoSynced,
-          directorHasRun: true,
-          cardDismissed: true,
-          programMode: "auto_director",
-        }),
-      ).toMatchObject({ visible: false, hiddenReason: "already_directed" });
-
-      expect(
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: twoSynced,
-          directorHasRun: false,
-          cardDismissed: true,
-          programMode: "auto_director",
-        }),
-      ).toMatchObject({ visible: false, hiddenReason: "dismissed" });
     });
   });
 
@@ -274,7 +185,6 @@ describe("videoProgramViewModel", () => {
       expect(strip.syncedCount).toBe(11);
       expect(strip.unsyncedCount).toBe(1);
       expect(strip.items).toHaveLength(14);
-
       const camItems = strip.items.slice(0, 12);
       expect(camItems.map((i) => i.hotkeyHint)).toEqual([
         "1",
@@ -299,8 +209,7 @@ describe("videoProgramViewModel", () => {
         isLivePinned: false,
         isPreviewing: false,
       });
-      expect(camItems[0]?.ariaLabel).toBe("Camera 1, Alex, Shortcut 1, Active");
-
+      expect(camItems[0]?.ariaLabel).toBe("Camera 1, Shortcut 1, Active");
       expect(camItems[1]).toMatchObject({
         tileKind: "camera",
         synced: false,
@@ -308,10 +217,7 @@ describe("videoProgramViewModel", () => {
         statusLabel: "Unsynced",
         isActive: false,
       });
-      expect(camItems[1]?.ariaLabel).toBe(
-        "Camera 2, Sam, Shortcut 2, Unsynced",
-      );
-
+      expect(camItems[1]?.ariaLabel).toBe("Camera 2, Shortcut 2, Unsynced");
       expect(strip.items[12]).toMatchObject({
         tileKind: "wide",
         label: "Wide",
@@ -327,30 +233,33 @@ describe("videoProgramViewModel", () => {
         isLivePinned: false,
         gridLayout: "split_2up",
       });
-
-      const noLayout = buildAngleStripItems({
-        hasVideo: true,
-        cameras: cams.slice(0, 2),
-        switchState: baseState,
-        includeLayoutTiles: false,
-      });
-      expect(noLayout.items).toHaveLength(2);
+      expect(
+        buildAngleStripItems({
+          hasVideo: true,
+          cameras: cams.slice(0, 2),
+          switchState: baseState,
+          includeLayoutTiles: false,
+        }).items,
+      ).toHaveLength(2);
     });
 
     it("reflects activeLayout, live pins (camera/wide/grid), and Alt-preview accurately", () => {
       const cams = makeCameras(3);
       const wideState: ProgramSwitchState = {
-        ...createProgramSwitchState({ hasVideo: true }),
-        activeLivePin: { target: { kind: "wide" }, startedAtSec: 3 },
+        ...live("cam-1"),
         previewCameraIndex: 2,
       };
       const wideStrip = buildAngleStripItems({
         hasVideo: true,
         cameras: cams,
         switchState: wideState,
-        activeCameraId: "cam-1",
+        activeCameraId: "cam-2",
       });
-      expect(wideStrip.items[0]?.isActive).toBe(false);
+      expect(wideStrip.items[0]).toMatchObject({
+        isActive: true,
+        isLivePinned: true,
+      });
+      expect(wideStrip.items[1]?.isActive).toBe(false);
       expect(wideStrip.items[2]).toMatchObject({
         isPreviewing: true,
         isActive: false,
@@ -366,39 +275,23 @@ describe("videoProgramViewModel", () => {
         isLivePinned: false,
       });
 
-      const gridLiveState: ProgramSwitchState = {
-        ...createProgramSwitchState({
-          hasVideo: true,
-          activeGridLayout: "grid_3up",
-        }),
-        activeLivePin: {
-          target: { kind: "grid", layout: "grid_4up" },
-          startedAtSec: 1,
-        },
-      };
       const gridStrip = buildAngleStripItems({
         hasVideo: true,
         cameras: cams,
-        switchState: gridLiveState,
+        switchState: live("cam-1", ["cam-2", "cam-3"]),
       });
       expect(gridStrip.items[4]).toMatchObject({
         tileKind: "grid",
         isActive: true,
         isLivePinned: true,
-        gridLayout: "grid_4up",
+        gridLayout: "grid_3up",
       });
+      expect(gridStrip.items[0]?.isLivePinned).toBe(false);
 
-      const camPinState: ProgramSwitchState = {
-        ...createProgramSwitchState({ hasVideo: true }),
-        activeLivePin: {
-          target: { kind: "camera", cameraIndex: 1, cameraId: "cam-2" },
-          startedAtSec: 2,
-        },
-      };
       const camPinStrip = buildAngleStripItems({
         hasVideo: true,
         cameras: cams,
-        switchState: camPinState,
+        switchState: live("cam-2"),
         activeCameraId: "cam-1",
         activeLayout: "wide",
       });
@@ -429,30 +322,19 @@ describe("videoProgramViewModel", () => {
   describe("buildProgramToolbarState", () => {
     it("builds mode options, review queue, live-pin banner, and preview banner with fallback", () => {
       const cams = makeCameras(2);
-      const state: ProgramSwitchState = {
-        ...createProgramSwitchState({ hasVideo: true }),
-        activeLivePin: { target: { kind: "wide" }, startedAtSec: 4 },
-        previewCameraIndex: 1,
-      };
       const toolbar = buildProgramToolbarState({
         hasVideo: true,
-        programMode: "assisted",
-        cameras: cams,
-        switchState: state,
-        shots: SAMPLE_SHOTS,
+        program: program(cams, { mode: "auto", shots: SAMPLE_SHOTS }),
+        switchState: { ...live("cam-1"), previewCameraIndex: 1 },
         currentReviewShotId: "s4",
       });
 
       expect(toolbar.visible).toBe(true);
-      expect(toolbar.programMode).toBe("assisted");
+      expect(toolbar.programMode).toBe("auto");
       expect(toolbar.modeOptions.map((o) => o.mode)).toEqual([
         ...PROGRAM_MODES,
       ]);
-      expect(toolbar.modeOptions.map((o) => o.selected)).toEqual([
-        false,
-        true,
-        false,
-      ]);
+      expect(toolbar.modeOptions.map((o) => o.selected)).toEqual([true, false]);
       expect(
         toolbar.modeOptions.every(
           (o) => o.label.length > 0 && o.description.length > 0,
@@ -472,13 +354,11 @@ describe("videoProgramViewModel", () => {
 
       const removedCamToolbar = buildProgramToolbarState({
         hasVideo: true,
-        programMode: "manual",
-        cameras: cams,
+        program: program(cams, { mode: "manual", shots: [] }),
         switchState: {
           ...createProgramSwitchState({ hasVideo: true }),
           previewCameraIndex: 3,
         },
-        shots: [],
       });
       expect(removedCamToolbar.livePinBanner).toBeNull();
       expect(removedCamToolbar.previewBanner).toBe(
@@ -497,64 +377,42 @@ describe("videoProgramViewModel", () => {
         cameras: makeCameras(2),
         shot: null,
       });
-      expect(model).toEqual({
+      expect(model).toMatchObject({
         visible: true,
         hasShot: false,
         heading: "Shot",
         whyHeading: "Why this angle",
         shotId: null,
-        origin: null,
-        kind: null,
-        cameraId: null,
-        cameraLabel: null,
-        layout: null,
-        speakerName: null,
+        source: null,
         title: "No shot selected",
         explanation: "Move the playhead to a shot to inspect its angle choice.",
-        detail: "",
-        lockBadge: null,
-        reasonCode: null,
-        durationSec: 0,
-        durationLabel: "0.0 s",
         lockedBy: null,
-        lockStatus: null,
-        pinned: false,
-        reviewed: false,
         canPin: false,
         canUnpin: false,
         canMarkReviewed: false,
-        commentCount: 0,
         overlayPlaceholderVisible: true,
-        overlayCount: 0,
       });
     });
 
-    it("composes explainShotAngle, lock precedence, and action flags for an active shot", () => {
-      const cams = makeCameras(2);
+    it("composes explainShotAngle, the server lock, and action flags for an active shot", () => {
+      const cams = makeCameras(3);
       const cutLead = buildShotInspectorModel({
         hasVideo: true,
         cameras: cams,
-        shot: {
-          shotId: "s1",
-          startSec: 10,
-          endSec: 14.25,
-          origin: "auto",
-          kind: "camera",
-          cameraId: "cam-2",
-          layout: "single",
+        shot: programShot("s1", 10, 14.25, "cam-2", {
           reason: "cut_lead",
-          pinned: false,
-          reviewed: false,
+          locked_by: "comment",
+        }),
+        extras: {
           commentCount: 2,
           cutLeadMs: 140,
           overlayCount: 1,
+          speakerName: "Sam",
         },
       });
       expect(cutLead).toMatchObject({
         visible: true,
         hasShot: true,
-        heading: "Shot",
-        whyHeading: "Why this angle",
         cameraLabel: "Camera 2",
         speakerName: "Sam",
         reasonCode: "cut_lead",
@@ -565,33 +423,30 @@ describe("videoProgramViewModel", () => {
         lockStatus: "Locked by comment",
         durationSec: 4.25,
         durationLabel: "4.3 s",
+        layout: "single",
         canPin: true,
         canUnpin: false,
         canMarkReviewed: true,
         commentCount: 2,
-        overlayPlaceholderVisible: true,
         overlayCount: 1,
       });
 
       const pinnedShot = buildShotInspectorModel({
         hasVideo: true,
         cameras: cams,
-        shot: {
-          shotId: "s2",
-          startSec: 0,
-          endSec: 3,
-          origin: "pinned",
-          kind: "camera",
-          layout: "wide",
-          reason: "layout_override",
-          pinned: true,
+        shot: programShot("s2", 0, 3, "cam-1", {
+          source: "pinned",
           reviewed: true,
-          commentCount: 1,
-        },
+          reason: "layout_override",
+          also: ["cam-2"],
+          layout: 2,
+          locked_by: "pin",
+        }),
       });
       expect(pinnedShot).toMatchObject({
-        cameraLabel: "Wide",
-        explanation: "Showing the Wide layout for this shot.",
+        cameraLabel: "2-up split",
+        explanation: "Showing the 2-up split layout for this shot.",
+        layout: "split_2up",
         lockedBy: "pin",
         lockBadge: "Pinned",
         lockStatus: "Locked by pin",
@@ -600,34 +455,40 @@ describe("videoProgramViewModel", () => {
         canMarkReviewed: false,
       });
 
-      const reviewedOverride = buildShotInspectorModel({
+      const reviewed = buildShotInspectorModel({
         hasVideo: true,
         cameras: cams,
-        shot: {
-          shotId: "s3",
-          startSec: 3,
-          endSec: 6,
-          origin: "auto",
-          kind: "no_camera",
-          reason: "no_camera_slate",
-          pinned: false,
+        shot: programShot("s3", 3, 6, "cam-1", {
           reviewed: true,
-        },
+          reason: "no_camera_slate",
+          locked_by: "reviewed",
+        }),
       });
-      expect(reviewedOverride).toMatchObject({
+      expect(reviewed).toMatchObject({
         reasonCode: "no_camera_slate",
         lockedBy: "reviewed",
         lockBadge: "Reviewed",
         lockStatus: "Locked by review",
         canMarkReviewed: false,
       });
+
+      const unexplained = buildShotInspectorModel({
+        hasVideo: true,
+        cameras: cams,
+        shot: programShot("s4", 6, 8, "cam-1", { source: "pinned" }),
+      });
+      expect(unexplained.reasonCode).toBe("manual_pin");
     });
   });
 
   describe("RangeError validation guards", () => {
-    it("rejects malformed inputs, prototype keys, duplicate cameraIds, and invalid bounds", () => {
+    it("rejects malformed inputs, prototype keys, duplicate camera ids, and invalid bounds", () => {
       const validCams = makeCameras(2);
       const validState = createProgramSwitchState({ hasVideo: true });
+      const dupes = [
+        programCamera("c1", { label: "A" }),
+        programCamera("c1", { label: "B" }),
+      ];
 
       expect(() =>
         buildDirectTheShowCard(
@@ -637,34 +498,19 @@ describe("videoProgramViewModel", () => {
       expect(() =>
         buildDirectTheShowCard({
           hasVideo: true,
-          cameras: [
-            { cameraId: "c1", label: "A", synced: true },
-            { cameraId: "c1", label: "B", synced: true },
-          ],
-          directorHasRun: false,
+          program: program(dupes),
           cardDismissed: false,
-          programMode: "auto_director",
         }),
       ).toThrow(RangeError);
-      expect(() =>
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: validCams,
-          directorHasRun: false,
-          cardDismissed: false,
-          programMode: "toString" as unknown as ProgramMode,
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        buildDirectTheShowCard({
-          hasVideo: true,
-          cameras: validCams,
-          directorHasRun: false,
-          cardDismissed: false,
-          programMode: "__proto__" as unknown as ProgramMode,
-        }),
-      ).toThrow(RangeError);
-
+      for (const bad of ["toString", "__proto__", "assisted"]) {
+        expect(() =>
+          buildDirectTheShowCard({
+            hasVideo: true,
+            program: program(validCams, { mode: bad as ProgramMode }),
+            cardDismissed: false,
+          }),
+        ).toThrow(RangeError);
+      }
       expect(() =>
         buildAngleStripItems({
           hasVideo: true,
@@ -691,84 +537,41 @@ describe("videoProgramViewModel", () => {
           switchState: { ...validState, previewCameraIndex: -1 },
         }),
       ).toThrow(RangeError);
-
       expect(() =>
         buildProgramToolbarState({
           hasVideo: false,
-          programMode: "auto_director",
-          cameras: validCams,
+          program: {
+            ...program(validCams),
+            shots: "bad" as unknown as typeof SAMPLE_SHOTS,
+          },
           switchState: validState,
-          shots: "bad" as unknown as readonly DirectorReviewShotInput[],
         }),
       ).toThrow(RangeError);
 
-      expect(() =>
+      const inspect = (
+        shot = programShot("s1", 0, 5, "cam-1"),
+        extras: ShotInspectorExtras = {},
+      ) =>
         buildShotInspectorModel({
           hasVideo: true,
           cameras: validCams,
-          shot: {
-            shotId: "s1",
-            startSec: 10,
-            endSec: 5,
-            origin: "auto",
-            kind: "camera",
-            reason: "active_speaker",
-            pinned: false,
-            reviewed: false,
-          },
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        buildShotInspectorModel({
-          hasVideo: true,
-          cameras: validCams,
-          shot: {
-            shotId: "s1",
-            startSec: 0,
-            endSec: 5,
-            origin: "auto",
-            kind: "camera",
-            reason: "active_speaker",
-            pinned: false,
-            reviewed: false,
-            commentCount: -1,
-          },
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        buildShotInspectorModel({
-          hasVideo: true,
-          cameras: validCams,
-          shot: {
-            shotId: "s1",
-            startSec: 0,
-            endSec: 5,
-            origin: "auto",
-            kind: "camera",
-            reason: "active_speaker",
-            pinned: false,
-            reviewed: false,
-            overlayCount: 1.5,
-          },
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        buildShotInspectorModel({
-          hasVideo: true,
-          cameras: validCams,
-          shot: {
-            shotId: "s1",
-            startSec: 0,
-            endSec: 5,
-            origin: "auto",
-            kind: "camera",
-            reason: "active_speaker",
-            pinned: false,
-            reviewed: false,
-            cutLeadMs: -10,
-          },
-        }),
-      ).toThrow(RangeError);
+          shot,
+          extras,
+        });
+      expect(() => inspect(programShot("s1", 10, 5, "cam-1"))).toThrow(
+        RangeError,
+      );
+      for (const bad of [
+        { commentCount: -1 },
+        { overlayCount: 1.5 },
+        { cutLeadMs: -10 },
+      ])
+        expect(() =>
+          inspect(
+            programShot("s1", 0, 5, "cam-1", { reason: "cut_lead" }),
+            bad,
+          ),
+        ).toThrow(RangeError);
     });
   });
 });

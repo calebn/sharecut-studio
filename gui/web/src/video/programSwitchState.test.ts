@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  programCamera,
+  programShot,
+  programView,
+} from "../test/programFixtures";
+import {
   applyProgramSwitchIntent,
   buildDirectorReviewQueue,
   closeLivePinAt,
   createProgramSwitchState,
-  type DirectorReviewShotInput,
   explainShotAngle,
   markShotsReviewed,
   PROGRAM_GRID_CYCLE,
@@ -13,41 +17,26 @@ import {
   stepDirectorReview,
 } from "./programSwitchState";
 
-const SAMPLE_SHOTS: readonly DirectorReviewShotInput[] = [
-  {
-    id: "s1",
-    startSec: 0,
-    endSec: 4,
-    origin: "pinned",
-    kind: "camera",
-    reviewed: false,
-  },
-  {
-    id: "s2",
-    startSec: 4,
-    endSec: 9,
-    origin: "auto",
-    kind: "camera",
-    reviewed: true,
-  },
-  {
-    id: "s3",
-    startSec: 9,
-    endSec: 15,
-    origin: "auto",
-    kind: "camera",
-    reviewed: false,
-  },
-  {
-    id: "s4",
-    startSec: 15,
-    endSec: 15.4,
-    origin: "auto",
-    kind: "hold",
-    reviewed: false,
-  },
-  { id: "s5", startSec: 15.4, endSec: 20, origin: "auto", kind: "no_camera" },
+const SAMPLE_SHOTS = [
+  programShot("s1", 0, 4, "camA", { source: "pinned" }),
+  programShot("s2", 4, 9, "camA", { reviewed: true }),
+  programShot("s3", 9, 15, "camB"),
+  programShot("s4", 15, 15.4, "camA"),
+  programShot("s5", 15.4, 20, "camB"),
 ];
+const THREE = programView({
+  cameras: [
+    programCamera("camA", { wide: true }),
+    programCamera("camB"),
+    programCamera("camC", { synced: false }),
+    programCamera("camD"),
+  ],
+  shots: [programShot("s1", 0, 10, "camB"), programShot("s2", 10, 20, "camA")],
+});
+const PAUSED = createProgramSwitchState({ hasVideo: true, isPlaying: false });
+const PLAYING = createProgramSwitchState({ hasVideo: true, isPlaying: true });
+const digit = (i: number) =>
+  ({ kind: "pin_camera", cameraIndex: i, digit: i + 1 }) as const;
 
 describe("programSwitchState", () => {
   describe("createProgramSwitchState", () => {
@@ -259,19 +248,17 @@ describe("programSwitchState", () => {
           state: audioOnly,
           intent: { kind: "pin_wide" },
           playheadSec: 5,
+          program: THREE,
         }),
-      ).toEqual({ state: audioOnly, command: null, audio_only_blocked: true });
+      ).toEqual({ state: audioOnly, send: null, audio_only_blocked: true });
 
-      const base = createProgramSwitchState({
-        hasVideo: true,
-        isPlaying: true,
-      });
       const previewed = applyProgramSwitchIntent({
-        state: base,
+        state: PLAYING,
         intent: { kind: "preview_camera", cameraIndex: 1, digit: 2 },
         playheadSec: 3,
+        program: THREE,
       });
-      expect(previewed.command).toBeNull();
+      expect(previewed.send).toBeNull();
       expect(previewed.state.previewCameraIndex).toBe(1);
       expect(previewed.state.activeLivePin).toBeNull();
 
@@ -279,8 +266,9 @@ describe("programSwitchState", () => {
         state: previewed.state,
         intent: { kind: "clear_preview" },
         playheadSec: 4,
+        program: THREE,
       });
-      expect(cleared.command).toBeNull();
+      expect(cleared.send).toBeNull();
       expect(cleared.state.previewCameraIndex).toBeNull();
 
       const outOfRange = applyProgramSwitchIntent({
@@ -292,25 +280,26 @@ describe("programSwitchState", () => {
           cameraCount: 2,
         },
         playheadSec: 4,
+        program: THREE,
       });
       expect(outOfRange).toEqual({
         state: previewed.state,
-        command: null,
+        send: null,
         audio_only_blocked: false,
       });
 
-      // Committing pin_camera / pin_wide / pin_grid (playing or paused) clears previewCameraIndex.
       const playCommitted = applyProgramSwitchIntent({
         state: previewed.state,
-        intent: { kind: "pin_camera", cameraIndex: 0, digit: 1 },
+        intent: digit(0),
         playheadSec: 5,
+        program: THREE,
       });
       expect(playCommitted.state.previewCameraIndex).toBeNull();
       expect(playCommitted.state.activeLivePin?.startedAtSec).toBe(5);
 
       const pausedPreview = { ...previewed.state, isPlaying: false };
       for (const commitIntent of [
-        { kind: "pin_camera", cameraIndex: 0, digit: 1 },
+        digit(0),
         { kind: "pin_wide" },
         { kind: "pin_grid" },
       ] as const) {
@@ -318,140 +307,152 @@ describe("programSwitchState", () => {
           state: pausedPreview,
           intent: commitIntent,
           playheadSec: 6,
-          activeShotId: "s1",
+          program: THREE,
         });
         expect(pausedCommitted.state.previewCameraIndex).toBeNull();
-        expect(pausedCommitted.command?.type).toBe("SetShotAngle");
+        expect(pausedCommitted.send?.kind).toBe("angle");
       }
     });
 
     it("opens, chains, cycles grid layouts, and closes live pins without zero-duration spam", () => {
-      const cameras = [{ cameraId: "cam-a" }, { id: "cam-b" }];
-      let state = createProgramSwitchState({ hasVideo: true, isPlaying: true });
-
       const t1 = applyProgramSwitchIntent({
-        state,
-        intent: { kind: "pin_camera", cameraIndex: 0, digit: 1 },
+        state: PLAYING,
+        intent: digit(1),
         playheadSec: 10,
-        cameras,
+        program: THREE,
       });
-      expect(t1.command).toBeNull();
+      expect(t1.send).toBeNull();
       expect(t1.state.activeLivePin).toEqual({
-        target: { kind: "camera", cameraIndex: 0, cameraId: "cam-a" },
+        pick: { cam: "camB", also: [] },
         startedAtSec: 10,
       });
-      state = t1.state;
 
       const t2 = applyProgramSwitchIntent({
-        state,
+        state: t1.state,
         intent: { kind: "pin_wide" },
         playheadSec: 14.5,
+        program: THREE,
       });
-      expect(t2.command).toEqual({
-        type: "PinShot",
-        target: { kind: "camera", cameraIndex: 0, cameraId: "cam-a" },
-        startSec: 10,
-        endSec: 14.5,
+      expect(t2.send).toEqual({
+        kind: "pin",
+        payload: { cam: "camB", start: 10, end: 14.5 },
       });
       expect(t2.state.activeLivePin).toEqual({
-        target: { kind: "wide" },
+        pick: { cam: "camA", also: [] },
         startedAtSec: 14.5,
       });
-      state = t2.state;
 
-      // Same timestamp should replace activeLivePin without zero-duration PinShot spam.
       const tSame = applyProgramSwitchIntent({
-        state,
+        state: t2.state,
         intent: { kind: "pin_grid" },
         playheadSec: 14.5,
+        program: THREE,
       });
-      expect(tSame.command).toBeNull();
+      expect(tSame.send).toBeNull();
       expect(tSame.state.activeGridLayout).toBe("grid_3up");
       expect(tSame.state.activeLivePin).toEqual({
-        target: { kind: "grid", layout: "grid_3up" },
+        pick: { cam: "camA", also: ["camB", "camD"] },
         startedAtSec: 14.5,
       });
-      state = tSame.state;
 
-      const t3 = applyProgramSwitchIntent({
-        state,
-        intent: { kind: "pin_grid" },
-        playheadSec: 18,
-      });
-      expect(t3.command).toEqual({
-        type: "PinShot",
-        target: { kind: "grid", layout: "grid_3up" },
-        startSec: 14.5,
-        endSec: 18,
-      });
-      expect(t3.state.activeGridLayout).toBe("grid_4up");
-      state = t3.state;
-
-      const closed = closeLivePinAt(state, 22);
-      expect(closed.command).toEqual({
-        type: "PinShot",
-        target: { kind: "grid", layout: "grid_4up" },
-        startSec: 18,
-        endSec: 22,
+      const closed = closeLivePinAt(tSame.state, 22);
+      expect(closed.send).toEqual({
+        kind: "pin",
+        payload: { cam: "camA", start: 14.5, end: 22, also: ["camB", "camD"] },
       });
       expect(closed.state.activeLivePin).toBeNull();
 
-      const zeroClose = closeLivePinAt(state, 18);
-      expect(zeroClose.command).toBeNull();
+      const zeroClose = closeLivePinAt(tSame.state, 14.5);
+      expect(zeroClose.send).toBeNull();
       expect(zeroClose.state.activeLivePin).toBeNull();
 
-      expect(() => closeLivePinAt(state, 17.9)).toThrow(RangeError);
+      expect(() => closeLivePinAt(tSame.state, 14.4)).toThrow(RangeError);
     });
 
-    it("emits SetShotAngle when paused and validates bounds/intents", () => {
-      const paused = createProgramSwitchState({
-        hasVideo: true,
-        isPlaying: false,
+    it("refuses what the server would reject and never builds a null shot id", () => {
+      const press = (
+        intent: ProgramSwitchKeyIntent,
+        program = THREE,
+        playing = true,
+        playheadSec = 12,
+      ) =>
+        applyProgramSwitchIntent({
+          state: playing ? PLAYING : PAUSED,
+          intent,
+          playheadSec,
+          program,
+        });
+      expect(press(digit(2)).send).toEqual({
+        kind: "refused",
+        reason: "camera_unsynced",
       });
+      expect(press(digit(2)).state).toEqual(PLAYING);
+      const noWide = programView({ cameras: [programCamera("camA")] });
+      expect(press({ kind: "pin_wide" }, noWide).send).toEqual({
+        kind: "refused",
+        reason: "no_wide_camera",
+      });
+      const two = programView({
+        cameras: [programCamera("camA"), programCamera("camB")],
+      });
+      const threeUp = applyProgramSwitchIntent({
+        state: { ...PLAYING, activeGridLayout: "split_2up" },
+        intent: { kind: "pin_grid" },
+        playheadSec: 1,
+        program: two,
+      });
+      expect(threeUp.send).toEqual({
+        kind: "refused",
+        reason: "too_few_cameras",
+      });
+      expect(threeUp.state.activeGridLayout).toBe("split_2up");
+      expect(press(digit(0), THREE, false, 25).send).toEqual({
+        kind: "refused",
+        reason: "no_shot_here",
+      });
+    });
+
+    it("re-angles the shot under the playhead when paused", () => {
       const res = applyProgramSwitchIntent({
-        state: paused,
-        intent: { kind: "pin_camera", cameraIndex: 1, digit: 2 },
-        playheadSec: 7.25,
-        cameras: ["cam-1", "cam-2"],
-        activeShotId: "shot-0002",
+        state: PAUSED,
+        intent: digit(1),
+        playheadSec: 5,
+        program: THREE,
       });
       expect(res.state.activeLivePin).toBeNull();
-      expect(res.command).toEqual({
-        type: "SetShotAngle",
-        shotId: "shot-0002",
-        target: { kind: "camera", cameraIndex: 1, cameraId: "cam-2" },
-        atSec: 7.25,
+      expect(res.send).toEqual({
+        kind: "angle",
+        payload: { shot_id: "s1", cam: "camB" },
       });
 
-      const gridPaused = applyProgramSwitchIntent({
-        state: paused,
+      const grid = applyProgramSwitchIntent({
+        state: PAUSED,
         intent: { kind: "pin_grid" },
-        playheadSec: 8,
+        playheadSec: 15,
+        program: THREE,
       });
-      expect(gridPaused.state.activeGridLayout).toBe("grid_3up");
-      expect(gridPaused.command).toEqual({
-        type: "SetShotAngle",
-        shotId: null,
-        target: { kind: "grid", layout: "grid_3up" },
-        atSec: 8,
+      expect(grid.state.activeGridLayout).toBe("grid_3up");
+      expect(grid.send).toEqual({
+        kind: "angle",
+        payload: { shot_id: "s2", cam: "camA", also: ["camB", "camD"] },
       });
+    });
 
-      expect(() =>
+    it("validates bounds, intents and malformed containers", () => {
+      const run = (over: Record<string, unknown>) =>
         applyProgramSwitchIntent({
-          state: paused,
+          state: PAUSED,
           intent: { kind: "pin_wide" },
-          playheadSec: -1,
-        }),
-      ).toThrow(RangeError);
+          playheadSec: 2,
+          program: THREE,
+          ...over,
+        });
+      expect(() => run({ playheadSec: -1 })).toThrow(RangeError);
       expect(() =>
-        applyProgramSwitchIntent({
-          state: paused,
+        run({
           intent: { kind: "toString" } as unknown as ProgramSwitchKeyIntent,
-          playheadSec: 0,
         }),
       ).toThrow(RangeError);
-
-      // Strict RangeError validation on malformed containers & indices.
       for (const badInput of [null, []]) {
         expect(() => createProgramSwitchState(badInput as never)).toThrow(
           RangeError,
@@ -467,37 +468,25 @@ describe("programSwitchState", () => {
       expect(() =>
         closeLivePinAt(
           {
-            ...paused,
-            activeLivePin: { target: null as never, startedAtSec: 1 },
+            ...PAUSED,
+            activeLivePin: { pick: null as never, startedAtSec: 1 },
           },
           5,
         ),
       ).toThrow(RangeError);
       expect(() =>
-        applyProgramSwitchIntent({
+        run({
           state: {
-            ...paused,
-            activeLivePin: { target: { kind: "wide" }, startedAtSec: -1 },
+            ...PAUSED,
+            activeLivePin: {
+              pick: { cam: "camA", also: [] },
+              startedAtSec: -1,
+            },
           },
-          intent: { kind: "pin_wide" },
-          playheadSec: 2,
         }),
       ).toThrow(RangeError);
       expect(() =>
-        applyProgramSwitchIntent({
-          state: paused,
-          intent: { kind: "pin_camera", cameraIndex: 0, digit: 1 },
-          playheadSec: 2,
-          cameras: { 0: "cam-a" } as never,
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        applyProgramSwitchIntent({
-          state: paused,
-          intent: { kind: "pin_wide" },
-          playheadSec: 2,
-          activeShotId: 123 as never,
-        }),
+        run({ program: { cameras: { 0: "cam-a" }, shots: [] } }),
       ).toThrow(RangeError);
       for (const badIntent of [
         null,
@@ -523,13 +512,7 @@ describe("programSwitchState", () => {
           cameraCount: 1,
         },
       ]) {
-        expect(() =>
-          applyProgramSwitchIntent({
-            state: paused,
-            intent: badIntent as never,
-            playheadSec: 2,
-          }),
-        ).toThrow(RangeError);
+        expect(() => run({ intent: badIntent })).toThrow(RangeError);
       }
     });
   });
@@ -586,41 +569,33 @@ describe("programSwitchState", () => {
       expect(stepDirectorReview(none, "next").currentShotId).toBeNull();
 
       expect(markShotsReviewed(SAMPLE_SHOTS)).toEqual({
-        type: "MarkShotsReviewed",
-        shotIds: ["s3", "s4", "s5"],
+        shot_ids: ["s3", "s4", "s5"],
       });
       expect(markShotsReviewed(SAMPLE_SHOTS, ["s4", "s4", "s3"])).toEqual({
-        type: "MarkShotsReviewed",
-        shotIds: ["s4", "s3"],
+        shot_ids: ["s4", "s3"],
       });
+      expect(
+        markShotsReviewed([SAMPLE_SHOTS[0]!, SAMPLE_SHOTS[1]!]),
+      ).toBeNull();
+      expect(markShotsReviewed(SAMPLE_SHOTS, [])).toBeNull();
     });
 
     it("rejects malformed shots, invalid step direction, and unknown targetShotIds", () => {
       expect(() =>
-        buildDirectorReviewQueue([
-          { id: "", startSec: 0, endSec: 1, origin: "auto", kind: "camera" },
-        ]),
+        buildDirectorReviewQueue([programShot("", 0, 1, "camA")]),
       ).toThrow(RangeError);
       expect(() =>
         buildDirectorReviewQueue([
-          { id: "a", startSec: 0, endSec: 1, origin: "auto", kind: "camera" },
-          { id: "a", startSec: 1, endSec: 2, origin: "auto", kind: "camera" },
+          programShot("a", 0, 1, "camA"),
+          programShot("a", 1, 2, "camA"),
         ]),
       ).toThrow(RangeError);
       expect(() =>
-        buildDirectorReviewQueue([
-          { id: "a", startSec: 3, endSec: 2, origin: "auto", kind: "camera" },
-        ]),
+        buildDirectorReviewQueue([programShot("a", 3, 2, "camA")]),
       ).toThrow(RangeError);
       expect(() =>
         buildDirectorReviewQueue([
-          {
-            id: "a",
-            startSec: 0,
-            endSec: 2,
-            origin: "manual" as "auto",
-            kind: "camera",
-          },
+          programShot("a", 0, 2, "camA", { source: "manual" as "auto" }),
         ]),
       ).toThrow(RangeError);
 

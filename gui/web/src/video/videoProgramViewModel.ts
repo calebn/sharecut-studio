@@ -4,56 +4,47 @@
  * and Inspector "Shot" view model. Zero DOM/window/storage dependencies.
  */
 
+import type {
+  ProgramCameraView,
+  ProgramShotView,
+  ProgramView,
+} from "../types/project.generated";
+import type { ProgramMode, ProgramPick } from "./programPayloads";
 import {
   buildDirectorReviewQueue,
-  type DirectorReviewShotInput,
   explainShotAngle,
   PROGRAM_GRID_CYCLE,
   type ProgramGridLayout,
-  type ProgramPinTarget,
   type ProgramSwitchState,
 } from "./programSwitchState";
 
-export const PROGRAM_MODES = ["auto_director", "assisted", "manual"] as const;
-export type ProgramMode = (typeof PROGRAM_MODES)[number];
+export type { ProgramMode };
+export const PROGRAM_MODES = [
+  "auto",
+  "manual",
+] as const satisfies readonly ProgramMode[];
+type ProgramInput = Pick<ProgramView, "mode" | "cameras" | "shots">;
 export const PROGRAM_LAYOUTS = [
   "single",
   "wide",
   ...PROGRAM_GRID_CYCLE,
 ] as const;
 export type ProgramLayout = (typeof PROGRAM_LAYOUTS)[number];
-export type ProgramCameraDescriptor = {
-  readonly cameraId: string;
-  readonly label: string;
-  readonly synced: boolean;
-  readonly speakerName?: string;
-};
 export type DirectShowHiddenReason =
   | "audio_only"
   | "no_cameras"
   | "single_camera_only"
   | "waiting_for_sync"
-  | "manual_mode"
+  | "directing"
   | "already_directed"
   | "dismissed";
 const LOCK_SOURCES = ["pin", "reviewed", "comment"] as const;
 export type ShotLockSource = (typeof LOCK_SOURCES)[number];
-export type ShotInspectorInputData = {
-  readonly shotId: string;
-  readonly startSec: number;
-  readonly endSec: number;
-  readonly origin: "auto" | "pinned";
-  readonly kind: "camera" | "hold" | "no_camera";
-  readonly cameraId?: string | null;
-  readonly layout?: ProgramLayout | null;
-  readonly reason: string;
-  readonly pinned: boolean;
-  readonly reviewed: boolean;
+export type ShotInspectorExtras = {
   readonly commentCount?: number;
-  readonly cutLeadMs?: number;
   readonly overlayCount?: number;
+  readonly cutLeadMs?: number;
   readonly speakerName?: string | null;
-  readonly lockedBy?: ShotLockSource | null;
 };
 
 const fail = (m: string): never => {
@@ -85,41 +76,36 @@ const optStr = (v: unknown, n: string) =>
     : typeof v === "string"
       ? v.trim() || null
       : fail(`${n} str`);
-function reqObj<T extends Record<string, unknown>>(v: unknown, n: string): T {
+function reqObj<T extends object = Record<string, unknown>>(
+  v: unknown,
+  n: string,
+): T {
   if (v === null || typeof v !== "object" || Array.isArray(v))
     return fail(`${n} obj`);
   return v as T;
 }
 
-function validateCameras(cameras: unknown): readonly ProgramCameraDescriptor[] {
+function validateCameras(cameras: unknown): readonly ProgramCameraView[] {
   if (!Array.isArray(cameras)) return fail("cameras array");
   const seen = new Set<string>();
   return cameras.map((raw, i) => {
     const p = `cameras[${String(i)}]`;
-    const c = reqObj<ProgramCameraDescriptor>(raw, p);
-    const cameraId = reqStr(c.cameraId, `${p}.cameraId`);
-    if (seen.has(cameraId)) fail(`duplicate cameraId (${cameraId})`);
-    seen.add(cameraId);
-    const label = reqStr(c.label, `${p}.label`);
-    const synced = reqBool(c.synced, `${p}.synced`);
-    const speakerName = optStr(c.speakerName, `${p}.speakerName`);
-    return speakerName
-      ? { cameraId, label, synced, speakerName }
-      : { cameraId, label, synced };
+    const c = reqObj<ProgramCameraView>(raw, p);
+    if (typeof c.id !== "string" || c.id.length === 0) fail(`${p}.id str`);
+    if (seen.has(c.id)) fail(`duplicate camera id (${c.id})`);
+    seen.add(c.id);
+    reqStr(c.label, `${p}.label`);
+    reqBool(c.synced, `${p}.synced`);
+    reqBool(c.wide, `${p}.wide`);
+    return c;
   });
 }
 
-function validatePinTarget(raw: unknown): ProgramPinTarget {
-  const t = reqObj<Record<string, unknown>>(raw, "pin.target");
-  const kind = oneOf(t.kind, ["camera", "wide", "grid"] as const, "pin.kind");
-  if (kind === "wide") return { kind };
-  if (kind === "grid")
-    return { kind, layout: oneOf(t.layout, PROGRAM_GRID_CYCLE, "pin.layout") };
-  const idx = reqNonNeg(t.cameraIndex, "pin.cameraIndex", true);
-  const cid = t.cameraId === undefined ? undefined : reqStr(t.cameraId, "id");
-  return cid !== undefined
-    ? { kind, cameraIndex: idx, cameraId: cid }
-    : { kind, cameraIndex: idx };
+function validatePick(raw: unknown): ProgramPick {
+  const p = reqObj<Record<string, unknown>>(raw, "pin.pick");
+  if (typeof p.cam !== "string" || p.cam.length === 0) fail("pin.cam str");
+  if (!Array.isArray(p.also)) return fail("pin.also array");
+  return { cam: p.cam as string, also: p.also as readonly string[] };
 }
 
 function validateSwitchState(state: unknown): ProgramSwitchState {
@@ -139,7 +125,7 @@ function validateSwitchState(state: unknown): ProgramSwitchState {
   if (s.activeLivePin !== null) {
     const pin = reqObj<Record<string, unknown>>(s.activeLivePin, "livePin");
     activeLivePin = {
-      target: validatePinTarget(pin.target),
+      pick: validatePick(pin.pick),
       startedAtSec: reqNonNeg(pin.startedAtSec, "sec"),
     };
   }
@@ -154,17 +140,15 @@ function validateSwitchState(state: unknown): ProgramSwitchState {
 
 export function buildDirectTheShowCard(input: {
   readonly hasVideo: boolean;
-  readonly cameras: readonly ProgramCameraDescriptor[];
-  readonly directorHasRun: boolean;
+  readonly program: ProgramInput;
   readonly cardDismissed: boolean;
-  readonly programMode: ProgramMode;
 }) {
   reqObj(input, "input");
   const hasVideo = reqBool(input.hasVideo, "hasVideo");
-  const cameras = validateCameras(input.cameras);
-  const directorHasRun = reqBool(input.directorHasRun, "directorHasRun");
+  const cameras = validateCameras(input.program.cameras);
   const cardDismissed = reqBool(input.cardDismissed, "cardDismissed");
-  const mode = oneOf(input.programMode, PROGRAM_MODES, "programMode");
+  const mode = oneOf(input.program.mode, PROGRAM_MODES, "programMode");
+  const shotCount = reqNonNeg(input.program.shots.length, "shots", true);
   const syncedRaw = cameras.filter((c) => c.synced).length;
   const syncedCameraCount = hasVideo ? syncedRaw : 0;
   const unsyncedCount = hasVideo ? cameras.length - syncedRaw : 0;
@@ -176,9 +160,9 @@ export function buildDirectTheShowCard(input: {
         ? "single_camera_only"
         : syncedCameraCount < 2
           ? "waiting_for_sync"
-          : mode === "manual"
-            ? "manual_mode"
-            : directorHasRun
+          : mode === "auto"
+            ? "directing"
+            : shotCount > 0
               ? "already_directed"
               : cardDismissed
                 ? "dismissed"
@@ -206,21 +190,18 @@ const isGrid = (l: ProgramLayout | null): l is ProgramGridLayout =>
   l === "split_2up" || l === "grid_3up" || l === "grid_4up";
 
 function toCameraTile(
-  cam: ProgramCameraDescriptor,
+  cam: ProgramCameraView,
   idx: number,
-  live: ProgramPinTarget | null,
+  live: ProgramPick | null,
   eff: ProgramLayout | null,
   activeId: string | null,
   previewIdx: number | null,
 ) {
   const hint = idx < 9 ? String(idx + 1) : null;
-  const pinned =
-    live?.kind === "camera" &&
-    (live.cameraId ? live.cameraId === cam.cameraId : live.cameraIndex === idx);
+  const pinned = live !== null && live.also.length === 0 && live.cam === cam.id;
   const previewing = previewIdx === idx;
   const active =
-    pinned ||
-    (!live && (!eff || eff === "single") && activeId === cam.cameraId);
+    pinned || (!live && (!eff || eff === "single") && activeId === cam.id);
   const tag = !cam.synced
     ? "Unsynced"
     : pinned
@@ -231,13 +212,12 @@ function toCameraTile(
           ? "Active"
           : null;
   return {
-    id: cam.cameraId,
+    id: cam.id,
     tileKind: "camera" as "camera" | "wide" | "grid",
     label: cam.label,
     hotkeyHint: hint,
-    cameraId: cam.cameraId as string | null,
+    cameraId: cam.id as string | null,
     cameraIndex: idx as number | null,
-    speakerName: (cam.speakerName ?? null) as string | null,
     synced: cam.synced,
     disabled: !cam.synced,
     statusLabel: (cam.synced ? null : "Unsynced") as string | null,
@@ -245,12 +225,7 @@ function toCameraTile(
     isLivePinned: pinned,
     isPreviewing: previewing,
     gridLayout: null as ProgramGridLayout | null,
-    ariaLabel: [
-      cam.label,
-      cam.speakerName ?? null,
-      hint && `Shortcut ${hint}`,
-      tag,
-    ]
+    ariaLabel: [cam.label, hint && `Shortcut ${hint}`, tag]
       .filter(Boolean)
       .join(", "),
   };
@@ -277,7 +252,6 @@ function toLayoutTile(
     hotkeyHint,
     cameraId: null,
     cameraIndex: null,
-    speakerName: null,
     synced: true,
     disabled: false,
     statusLabel: null,
@@ -291,7 +265,7 @@ function toLayoutTile(
 
 export function buildAngleStripItems(input: {
   readonly hasVideo: boolean;
-  readonly cameras: readonly ProgramCameraDescriptor[];
+  readonly cameras: readonly ProgramCameraView[];
   readonly switchState: ProgramSwitchState;
   readonly activeCameraId?: string | null;
   readonly activeLayout?: ProgramLayout | null;
@@ -315,27 +289,25 @@ export function buildAngleStripItems(input: {
       unsyncedCount: 0,
     };
   }
-  const live = state.activeLivePin?.target ?? null;
+  const live = state.activeLivePin?.pick ?? null;
+  const liveGrid = live
+    ? (PROGRAM_GRID_CYCLE[live.also.length - 1] ?? null)
+    : null;
+  const liveWide =
+    live !== null &&
+    live.also.length === 0 &&
+    cameras.some((c) => c.id === live.cam && c.wide);
   const eff: ProgramLayout | null = live
-    ? live.kind === "camera"
-      ? "single"
-      : live.kind === "wide"
-        ? "wide"
-        : live.layout
+    ? (liveGrid ?? (liveWide ? "wide" : "single"))
     : activeLayout;
   const syncedCount = cameras.filter((c) => c.synced).length;
   const items = cameras.map((cam, i) =>
     toCameraTile(cam, i, live, eff, activeId, state.previewCameraIndex),
   );
   if (withLayouts) {
-    const grid =
-      live?.kind === "grid"
-        ? live.layout
-        : isGrid(eff)
-          ? eff
-          : state.activeGridLayout;
-    const wPin = live?.kind === "wide";
-    const gPin = live?.kind === "grid";
+    const grid = liveGrid ?? (isGrid(eff) ? eff : state.activeGridLayout);
+    const wPin = liveWide;
+    const gPin = liveGrid !== null;
     items.push(
       toLayoutTile("wide", wPin || eff === "wide", wPin, null),
       toLayoutTile("grid", gPin || isGrid(eff), gPin, grid),
@@ -350,8 +322,7 @@ export function buildAngleStripItems(input: {
 }
 
 const MODE_COPY = [
-  "auto_director|Auto director|Switches cameras automatically by active speaker, then queues switches to review.",
-  "assisted|Assisted|Suggests camera cuts while you pin or adjust shots.",
+  "auto|Auto director|Switches cameras automatically by active speaker, then queues switches to review.",
   "manual|Manual|Only uses the camera angles and layouts you choose.",
 ].map((r) => r.split("|") as [ProgramMode, string, string]);
 export type ProgramModeOption = {
@@ -363,21 +334,19 @@ export type ProgramModeOption = {
 
 export function buildProgramToolbarState(input: {
   readonly hasVideo: boolean;
-  readonly programMode: ProgramMode;
-  readonly cameras: readonly ProgramCameraDescriptor[];
+  readonly program: ProgramInput;
   readonly switchState: ProgramSwitchState;
-  readonly shots: readonly DirectorReviewShotInput[];
   readonly currentReviewShotId?: string | null;
 }) {
   reqObj(input, "input");
   const hasVideo = reqBool(input.hasVideo, "hasVideo");
-  const programMode = oneOf(input.programMode, PROGRAM_MODES, "programMode");
-  const cameras = validateCameras(input.cameras);
+  const programMode = oneOf(input.program.mode, PROGRAM_MODES, "programMode");
+  const cameras = validateCameras(input.program.cameras);
   const state = validateSwitchState(input.switchState);
   const curId = input.currentReviewShotId;
   if (curId !== undefined && curId !== null && typeof curId !== "string")
     fail("invalid currentReviewShotId");
-  const reviewQueue = buildDirectorReviewQueue(input.shots, curId);
+  const reviewQueue = buildDirectorReviewQueue(input.program.shots, curId);
   if (!hasVideo || cameras.length === 0) {
     return {
       visible: false,
@@ -423,8 +392,7 @@ const BASE_INSPECTOR = {
   heading: "Shot" as const,
   whyHeading: "Why this angle" as const,
   shotId: null as string | null,
-  origin: null as "auto" | "pinned" | null,
-  kind: null as "camera" | "hold" | "no_camera" | null,
+  source: null as "auto" | "pinned" | null,
   cameraId: null as string | null,
   cameraLabel: null as string | null,
   layout: null as ProgramLayout | null,
@@ -445,43 +413,18 @@ const BASE_INSPECTOR = {
   overlayCount: 0,
 };
 
-function validateShotInput(raw: unknown) {
-  const s = reqObj<ShotInspectorInputData>(raw, "shot");
-  const shotId = reqStr(s.shotId, "shot.shotId");
-  const startSec = reqNonNeg(s.startSec, "shot.startSec");
-  const endSec = reqNonNeg(s.endSec, "shot.endSec");
-  if (endSec < startSec) fail(`shot ${shotId} endSec < startSec`);
-  return {
-    meta: {
-      shotId,
-      origin: oneOf(s.origin, ["auto", "pinned"] as const, "origin"),
-      kind: oneOf(s.kind, ["camera", "hold", "no_camera"] as const, "kind"),
-      cameraId: optStr(s.cameraId, "shot.cameraId"),
-      layout: optOneOf(s.layout, PROGRAM_LAYOUTS, "layout"),
-      pinned: reqBool(s.pinned, "shot.pinned"),
-      reviewed: reqBool(s.reviewed, "shot.reviewed"),
-      commentCount: optInt(s.commentCount, "comments"),
-      overlayCount: optInt(s.overlayCount, "overlays"),
-    },
-    startSec,
-    endSec,
-    reason: reqStr(s.reason, "shot.reason"),
-    cutLeadMs:
-      s.cutLeadMs === undefined ? undefined : reqNonNeg(s.cutLeadMs, "lead"),
-    speakerName: optStr(s.speakerName, "shot.speakerName"),
-    lockedBy: optOneOf(s.lockedBy, LOCK_SOURCES, "lockedBy"),
-  };
-}
+const layoutOf = (count: number): ProgramLayout | null =>
+  count === 1 ? "single" : (PROGRAM_GRID_CYCLE[count - 2] ?? null);
 
 export function buildShotInspectorModel(input: {
   readonly hasVideo: boolean;
-  readonly cameras: readonly ProgramCameraDescriptor[];
-  readonly shot: ShotInspectorInputData | null;
+  readonly cameras: readonly ProgramCameraView[];
+  readonly shot: ProgramShotView | null;
+  readonly extras?: ShotInspectorExtras;
 }) {
   reqObj(input, "input");
   const hasVideo = reqBool(input.hasVideo, "hasVideo");
   const cameras = validateCameras(input.cameras);
-  const shot = input.shot === null ? null : validateShotInput(input.shot);
   if (!hasVideo || cameras.length === 0) {
     return {
       ...BASE_INSPECTOR,
@@ -491,7 +434,7 @@ export function buildShotInspectorModel(input: {
       overlayPlaceholderVisible: false,
     };
   }
-  if (shot === null) {
+  if (input.shot === null) {
     return {
       ...BASE_INSPECTOR,
       visible: true,
@@ -500,47 +443,52 @@ export function buildShotInspectorModel(input: {
       overlayPlaceholderVisible: true,
     };
   }
-  const { meta } = shot;
-  const cam = meta.cameraId
-    ? cameras.find((c) => c.cameraId === meta.cameraId)
-    : undefined;
+  const shot = reqObj<ProgramShotView>(input.shot, "shot");
+  const extras = input.extras ?? {};
+  const shotId = reqStr(shot.id, "shot.id");
+  const durationSec = reqNonNeg(shot.end - shot.start, "shot.duration");
+  const source = oneOf(shot.source, ["auto", "pinned"] as const, "source");
+  const lockedBy = optOneOf(shot.locked_by, LOCK_SOURCES, "lockedBy");
+  const layout = layoutOf(shot.layout);
+  const cam = cameras.find((c) => c.id === shot.cam);
   const cameraLabel =
+    (layout && layout !== "single" ? LAYOUT_LABELS.get(layout) : cam?.label) ??
     cam?.label ??
-    (meta.layout && meta.layout !== "single"
-      ? (LAYOUT_LABELS.get(meta.layout) ?? null)
-      : null);
-  const speakerName = shot.speakerName ?? cam?.speakerName ?? null;
-  const lockedBy: ShotLockSource | null =
-    shot.lockedBy ??
-    (meta.pinned
-      ? "pin"
-      : meta.commentCount > 0
-        ? "comment"
-        : meta.reviewed
-          ? "reviewed"
-          : null);
-  const exp = explainShotAngle(shot.reason, {
-    ...(speakerName ? { speakerName } : {}),
-    ...(cameraLabel ? { cameraLabel } : {}),
-    ...(shot.cutLeadMs !== undefined ? { cutLeadMs: shot.cutLeadMs } : {}),
-    lockedBy,
-  });
-  const durationSec = Math.max(0, shot.endSec - shot.startSec);
+    null;
+  const speakerName = optStr(extras.speakerName, "speakerName");
+  const exp = explainShotAngle(
+    shot.reason ?? (source === "pinned" ? "manual_pin" : "director_choice"),
+    {
+      ...(speakerName ? { speakerName } : {}),
+      ...(cameraLabel ? { cameraLabel } : {}),
+      ...(extras.cutLeadMs !== undefined
+        ? { cutLeadMs: extras.cutLeadMs }
+        : {}),
+      lockedBy,
+    },
+  );
   return {
     ...BASE_INSPECTOR,
-    ...meta,
     ...exp,
     visible: true,
     hasShot: true,
+    shotId,
+    source,
+    cameraId: shot.cam,
+    layout,
     cameraLabel,
     speakerName,
     durationSec,
     durationLabel: `${durationSec.toFixed(1)} s`,
     lockedBy,
     lockStatus: lockedBy ? (LOCK_LABELS.get(lockedBy) ?? null) : null,
-    canPin: !meta.pinned,
-    canUnpin: meta.pinned,
-    canMarkReviewed: meta.origin === "auto" && !meta.reviewed,
+    pinned: source === "pinned",
+    reviewed: shot.reviewed,
+    canPin: source !== "pinned",
+    canUnpin: source === "pinned",
+    canMarkReviewed: source === "auto" && !shot.reviewed,
+    commentCount: optInt(extras.commentCount, "comments"),
+    overlayCount: optInt(extras.overlayCount, "overlays"),
     overlayPlaceholderVisible: true,
   };
 }
