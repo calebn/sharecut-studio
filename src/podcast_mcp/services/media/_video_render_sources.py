@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -14,6 +15,7 @@ from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan
 from podcast_mcp.engines.ffmpeg.video_args import ChunkSourceMode
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.video_export import (
@@ -31,8 +33,22 @@ _CACHE_DIR_RE = re.compile(
 )
 _WINDOW_EPS = 1e-9
 _PTS_CONT_TOL_SEC = 1e-3
+_MAX_SHOT_CAMERAS = 4
 
-_ExpandedSpan = tuple[str, str | None, CameraSpan | HoleSpan | None, float, float]
+_SpanOrHole = CameraSpan | HoleSpan | None
+_ExpandedEntry = tuple[tuple[str, ...], str | None, tuple[_SpanOrHole, ...], float, float]
+
+
+@dataclass(frozen=True)
+class CompositeTileSlice:
+    """One camera tile resolved inside a composite (2-up/3-up/4-up) slice."""
+
+    camera_id: str
+    src_file: Path
+    source_id: str
+    source_start_sec: float | None
+    source_mode: ChunkSourceMode = "play"
+    source_dims: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +60,7 @@ class ResolvedSlice:
     source_id: str
     source_start_sec: float | None
     source_mode: ChunkSourceMode = "play"
+    tiles: tuple[CompositeTileSlice, ...] = ()
 
 
 def validate_cache_dir_rel(cache_dir_rel: str) -> str:
@@ -190,28 +207,146 @@ def _fill_shot_gaps(
     return out
 
 
+def _camera_source_dims(project: EpisodeProject, source_id: str) -> tuple[int, int] | None:
+    src_obj = project.source_by_id(source_id)
+    if src_obj is None or src_obj.video is None:
+        return None
+    return effective_display_dimensions(
+        src_obj.video.width, src_obj.video.height, src_obj.video.rotation
+    )
+
+
+def _unique_shot_cameras(
+    project: EpisodeProject, cam_id: str, w0: float, w1: float
+) -> tuple[str, ...]:
+    for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
+        if sh.cam == cam_id and sh.start < w1 - _WINDOW_EPS and sh.end > w0 + _WINDOW_EPS:
+            if not sh.also:
+                return (cam_id,)
+            ordered: list[str] = [cam_id]
+            for cid in sh.also:
+                if cid not in ordered:
+                    ordered.append(cid)
+                if len(ordered) == _MAX_SHOT_CAMERAS:
+                    break
+            return tuple(ordered)
+    return (cam_id,)
+
+
+def _split_windows_by_shot_also(
+    project: EpisodeProject,
+    windows: Sequence[tuple[str, str | None, float, float]],
+) -> list[tuple[tuple[str, ...], str | None, float, float]]:
+    shots = project.timeline.program.shots
+    if not any(sh.also for sh in shots):
+        return [((cam_id,), fb_sid, s0, s1) for cam_id, fb_sid, s0, s1 in windows]
+    out: list[tuple[tuple[str, ...], str | None, float, float]] = []
+    for cam_id, fb_sid, s0, s1 in windows:
+        cuts = {s0, s1}
+        for sh in shots:
+            if sh.cam == cam_id and sh.start < s1 - _WINDOW_EPS and sh.end > s0 + _WINDOW_EPS:
+                if s0 + _WINDOW_EPS < sh.start < s1 - _WINDOW_EPS:
+                    cuts.add(sh.start)
+                if s0 + _WINDOW_EPS < sh.end < s1 - _WINDOW_EPS:
+                    cuts.add(sh.end)
+        ordered_cuts = sorted(cuts)
+        for a, b in itertools.pairwise(ordered_cuts):
+            if b > a + _WINDOW_EPS:
+                out.append((_unique_shot_cameras(project, cam_id, a, b), fb_sid, a, b))
+    return out
+
+
 def _expand_camera_spans(
     project: EpisodeProject,
     timeline: SessionTimeline,
     windows: Sequence[tuple[str, str | None, float, float]],
-) -> list[_ExpandedSpan]:
+) -> list[_ExpandedEntry]:
     known_cams = {c.id for c in project.timeline.cameras}
-    expanded: list[_ExpandedSpan] = []
-    for cam_id, fb_sid, s0, s1 in windows:
-        if cam_id not in known_cams:
-            expanded.append((cam_id, fb_sid, None, s0, s1))
+    cam_windows = _split_windows_by_shot_also(project, windows)
+    expanded: list[_ExpandedEntry] = []
+    for cam_ids, fb_sid, s0, s1 in cam_windows:
+        if len(cam_ids) == 1:
+            cid = cam_ids[0]
+            if cid not in known_cams:
+                expanded.append((cam_ids, fb_sid, (None,), s0, s1))
+                continue
+            kept = [
+                sp
+                for sp in timeline.camera_spans(cid, s0, s1)
+                if sp.timeline_end > sp.timeline_start + _WINDOW_EPS
+            ]
+            if not kept:
+                expanded.append((cam_ids, fb_sid, (None,), s0, s1))
+                continue
+            for sp in kept:
+                expanded.append((cam_ids, fb_sid, (sp,), sp.timeline_start, sp.timeline_end))
             continue
-        spans = timeline.camera_spans(cam_id, s0, s1)
-        kept = [sp for sp in spans if sp.timeline_end > sp.timeline_start + _WINDOW_EPS]
-        if not kept:
-            expanded.append((cam_id, fb_sid, None, s0, s1))
-            continue
-        for sp in kept:
-            expanded.append((cam_id, fb_sid, sp, sp.timeline_start, sp.timeline_end))
+
+        per_cam_spans: dict[str, list[CameraSpan | HoleSpan]] = {}
+        splits = {s0, s1}
+        for cid in cam_ids:
+            if cid not in known_cams:
+                per_cam_spans[cid] = []
+                continue
+            kept = [
+                sp
+                for sp in timeline.camera_spans(cid, s0, s1)
+                if sp.timeline_end > sp.timeline_start + _WINDOW_EPS
+            ]
+            per_cam_spans[cid] = kept
+            for sp in kept:
+                if s0 + _WINDOW_EPS < sp.timeline_start < s1 - _WINDOW_EPS:
+                    splits.add(sp.timeline_start)
+                if s0 + _WINDOW_EPS < sp.timeline_end < s1 - _WINDOW_EPS:
+                    splits.add(sp.timeline_end)
+        ordered_splits = sorted(splits)
+        for sub0, sub1 in itertools.pairwise(ordered_splits):
+            if sub1 <= sub0 + _WINDOW_EPS:
+                continue
+            mid = 0.5 * (sub0 + sub1)
+            tile_spans: tuple[_SpanOrHole, ...] = tuple(
+                next(
+                    (
+                        sp
+                        for sp in per_cam_spans[cid]
+                        if sp.timeline_start <= mid <= sp.timeline_end
+                    ),
+                    None,
+                )
+                for cid in cam_ids
+            )
+            expanded.append((cam_ids, fb_sid, tile_spans, sub0, sub1))
     return expanded
 
 
+def _tile_continuous(prev: CompositeTileSlice, cur: CompositeTileSlice, prev_dur: float) -> bool:
+    if (
+        prev.camera_id != cur.camera_id
+        or prev.source_mode != cur.source_mode
+        or prev.source_id != cur.source_id
+    ):
+        return False
+    if prev.source_mode == "slate":
+        return True
+    if prev.src_file != cur.src_file:
+        return False
+    if prev.source_start_sec is None and cur.source_start_sec is None:
+        return True
+    if prev.source_start_sec is None or cur.source_start_sec is None:
+        return False
+    if prev.source_mode == "hold":
+        return abs(prev.source_start_sec - cur.source_start_sec) <= _PTS_CONT_TOL_SEC
+    return abs((prev.source_start_sec + prev_dur) - cur.source_start_sec) <= _PTS_CONT_TOL_SEC
+
+
 def _slices_continuous(prev: ResolvedSlice, cur: ResolvedSlice) -> bool:
+    if len(prev.tiles) != len(cur.tiles):
+        return False
+    if prev.tiles:
+        return all(
+            _tile_continuous(pt, ct, prev.chunk.duration_sec)
+            for pt, ct in zip(prev.tiles, cur.tiles, strict=True)
+        )
     if prev.source_mode != cur.source_mode:
         return False
     if prev.source_mode == "slate":
@@ -259,7 +394,7 @@ def _build_resolved_slices(
     slices: list[ResolvedSlice] = []
     consumed_f = 0
     last_idx = len(expanded) - 1
-    for idx, (cam_id, fb_sid, sp, _s0, s1) in enumerate(expanded):
+    for idx, (cam_ids, fb_sid, spans, _s0, s1) in enumerate(expanded):
         rel_end_f = (
             base_frames
             if idx == last_idx
@@ -281,10 +416,44 @@ def _build_resolved_slices(
             chunk_hash=chunk_hash,
         )
         consumed_f = rel_end_f
-        path, sid, pts, mode = _slice_pts_from_span(project, sources, cam_id, fb_sid, (sp, q_s0))
+        if len(cam_ids) == 1:
+            path, sid, pts, mode = _slice_pts_from_span(
+                project, sources, cam_ids[0], fb_sid, (spans[0], q_s0)
+            )
+            slices.append(
+                ResolvedSlice(
+                    chunk=chunk,
+                    src_file=path,
+                    source_id=sid,
+                    source_start_sec=pts,
+                    source_mode=mode,
+                )
+            )
+            continue
+        tile_slices: list[CompositeTileSlice] = []
+        for cid, sp in zip(cam_ids, spans, strict=True):
+            t_path, t_sid, t_pts, t_mode = _slice_pts_from_span(
+                project, sources, cid, None, (sp, q_s0)
+            )
+            t_dims = None if t_mode == "slate" else _camera_source_dims(project, t_sid)
+            tile_slices.append(
+                CompositeTileSlice(
+                    camera_id=cid,
+                    src_file=t_path,
+                    source_id=t_sid,
+                    source_start_sec=t_pts,
+                    source_mode=t_mode,
+                    source_dims=t_dims,
+                )
+            )
         slices.append(
             ResolvedSlice(
-                chunk=chunk, src_file=path, source_id=sid, source_start_sec=pts, source_mode=mode
+                chunk=chunk,
+                src_file=tile_slices[0].src_file,
+                source_id=tile_slices[0].source_id,
+                source_start_sec=tile_slices[0].source_start_sec,
+                source_mode=tile_slices[0].source_mode,
+                tiles=tuple(tile_slices),
             )
         )
     return _coalesce_slices(slices)
@@ -345,10 +514,38 @@ def resolve_social_shot_slices(
 
 def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str:
     """Fold resolved camera source ids and sync PTS offsets into the chunk cache key."""
-    parts = "|".join(
-        f"{sl.source_mode}:{sl.source_id}:"
-        f"{'' if sl.source_start_sec is None else f'{round(sl.source_start_sec, 6):.6f}'}"
-        f"@{sl.chunk.start_sec:.6f}-{sl.chunk.end_sec:.6f}"
-        for sl in slices
-    )
-    return hashlib.sha256(f"{base_hash}\0{parts}".encode()).hexdigest()
+    if not any(sl.tiles for sl in slices):
+        parts = "|".join(
+            f"{sl.source_mode}:{sl.source_id}:"
+            f"{'' if sl.source_start_sec is None else f'{round(sl.source_start_sec, 6):.6f}'}"
+            f"@{sl.chunk.start_sec:.6f}-{sl.chunk.end_sec:.6f}"
+            for sl in slices
+        )
+        return hashlib.sha256(f"{base_hash}\0{parts}".encode()).hexdigest()
+
+    tokens: list[str] = [base_hash]
+    for sl in slices:
+        tokens.append(f"{sl.chunk.start_sec:.6f}-{sl.chunk.end_sec:.6f}")
+        if not sl.tiles:
+            pts_tok = "" if sl.source_start_sec is None else f"{round(sl.source_start_sec, 6):.6f}"
+            tokens.extend(("single", sl.source_mode, sl.source_id, pts_tok))
+            continue
+        tokens.append(f"composite:{len(sl.tiles)}")
+        for tile in sl.tiles:
+            t_pts = (
+                "" if tile.source_start_sec is None else f"{round(tile.source_start_sec, 6):.6f}"
+            )
+            dims_tok = (
+                "" if tile.source_dims is None else f"{tile.source_dims[0]}x{tile.source_dims[1]}"
+            )
+            tokens.extend(
+                (
+                    tile.camera_id,
+                    tile.source_mode,
+                    tile.source_id,
+                    str(tile.src_file),
+                    t_pts,
+                    dims_tok,
+                )
+            )
+    return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()

@@ -450,19 +450,17 @@ def _base_video_input_and_steps(
     return [*base_seek.input_args(end_sec=seek_end), "-i", src], steps
 
 
-def _build_chunk_filtergraph(
+def _append_overlays_and_ass(
     *,
-    base_steps: Sequence[str],
+    chains: list[str],
+    cur_label: str,
     chunk: ExportChunk,
     subtitles_ass_path: str | Path | None,
     active_overlays: Sequence[ChunkOverlayInput],
-) -> tuple[list[str], str, str]:
+    input_offset: int = 1,
+) -> tuple[list[str], str]:
     input_args: list[str] = []
-    chains: list[str] = []
-    cur_label = "vbase"
-    chains.append(f"[0:v]{','.join(base_steps)}[{cur_label}]")
-
-    for idx, item in enumerate(active_overlays, start=1):
+    for idx, item in enumerate(active_overlays, start=input_offset):
         ov = item.overlay
         content = ov.content
         if not isinstance(content, MediaOverlayContent):
@@ -501,7 +499,89 @@ def _build_chunk_filtergraph(
         escaped_ass = escape_ffmpeg_filter_path(subtitles_ass_path)
         chains.append(f"[{cur_label}]ass=filename={escaped_ass}[vout]")
         cur_label = "vout"
-    return input_args, ";".join(chains), f"[{cur_label}]"
+    return input_args, f"[{cur_label}]"
+
+
+def _build_chunk_filtergraph(
+    *,
+    base_steps: Sequence[str],
+    chunk: ExportChunk,
+    subtitles_ass_path: str | Path | None,
+    active_overlays: Sequence[ChunkOverlayInput],
+) -> tuple[list[str], str, str]:
+    chains = [f"[0:v]{','.join(base_steps)}[vbase]"]
+    input_args, out_pad = _append_overlays_and_ass(
+        chains=chains,
+        cur_label="vbase",
+        chunk=chunk,
+        subtitles_ass_path=subtitles_ass_path,
+        active_overlays=active_overlays,
+        input_offset=1,
+    )
+    return input_args, ";".join(chains), out_pad
+
+
+def _active_chunk_overlays(
+    overlays: Sequence[ChunkOverlayInput],
+    chunk: ExportChunk,
+) -> tuple[ChunkOverlayInput, ...]:
+    for item in overlays:
+        if not isinstance(item, ChunkOverlayInput):
+            raise _invalid("every options.overlays entry must be a ChunkOverlayInput")
+    return tuple(
+        sorted(
+            (
+                item
+                for item in overlays
+                if item.overlay.start_sec < chunk.end_sec - _EPS
+                and item.overlay.end_sec > chunk.start_sec + _EPS
+            ),
+            key=lambda it: (it.overlay.row, it.overlay.start_sec, it.overlay.overlay_id),
+        )
+    )
+
+
+def _assemble_chunk_render_argv(
+    *,
+    bin_cmd: str,
+    inputs: Sequence[str],
+    filter_complex: str,
+    out_pad: str,
+    rate: FrameRate,
+    chunk: ExportChunk,
+    enc_spec: tuple[str, EncoderTier, VideoExportPreset, PresetAvailability],
+    out: str,
+) -> tuple[str, ...]:
+    encoder, enc_tier, preset, availability = enc_spec
+    gop = max(1, round(rate.fps * 2.0))
+    argv: list[str] = [
+        bin_cmd,
+        *_COMMON_HEAD,
+        *inputs,
+        "-filter_complex",
+        filter_complex,
+        "-map",
+        out_pad,
+        "-r",
+        rate.ffmpeg_r(),
+        "-frames:v",
+        str(chunk.frame_count),
+    ]
+    argv.extend(
+        _video_encoder_flags(
+            encoder,
+            enc_tier,
+            codec=preset.codec,
+            bitrate_kbps=availability.effective_bitrate_kbps,
+            maxrate_kbps=availability.effective_maxrate_kbps,
+            gop_frames=gop,
+            keyframe_interval_sec=2.0,
+            profile=availability.profile,
+            level=availability.h264_level,
+        )
+    )
+    argv.extend(["-an", "-movflags", "+faststart", out])
+    return tuple(argv)
 
 
 def build_chunk_render_args(
@@ -550,18 +630,7 @@ def build_chunk_render_args(
         hevc_legal_cleared=opts.hevc_legal_cleared,
         hevc_encoder=opts.hevc_encoder,
     )
-    for item in opts.overlays:
-        if not isinstance(item, ChunkOverlayInput):
-            raise _invalid("every options.overlays entry must be a ChunkOverlayInput")
-    active_ov = sorted(
-        (
-            item
-            for item in opts.overlays
-            if item.overlay.start_sec < chunk.end_sec - _EPS
-            and item.overlay.end_sec > chunk.start_sec + _EPS
-        ),
-        key=lambda it: (it.overlay.row, it.overlay.start_sec, it.overlay.overlay_id),
-    )
+    active_ov = _active_chunk_overlays(opts.overlays, chunk)
     src_start = (
         chunk.start_sec
         if opts.source_start_sec is None
@@ -581,37 +650,16 @@ def build_chunk_render_args(
         subtitles_ass_path=opts.subtitles_ass_path,
         active_overlays=active_ov,
     )
-    gop = max(1, round(rate.fps * 2.0))
-
-    argv: list[str] = [
-        bin_cmd,
-        *_COMMON_HEAD,
-        *base_in,
-        *ov_inputs,
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        out_pad,
-        "-r",
-        rate.ffmpeg_r(),
-        "-frames:v",
-        str(chunk.frame_count),
-    ]
-    argv.extend(
-        _video_encoder_flags(
-            encoder,
-            enc_tier,
-            codec=preset.codec,
-            bitrate_kbps=availability.effective_bitrate_kbps,
-            maxrate_kbps=availability.effective_maxrate_kbps,
-            gop_frames=gop,
-            keyframe_interval_sec=2.0,
-            profile=availability.profile,
-            level=availability.h264_level,
-        )
+    return _assemble_chunk_render_argv(
+        bin_cmd=bin_cmd,
+        inputs=[*base_in, *ov_inputs],
+        filter_complex=filter_complex,
+        out_pad=out_pad,
+        rate=rate,
+        chunk=chunk,
+        enc_spec=(encoder, enc_tier, preset, availability),
+        out=out,
     )
-    argv.extend(["-an", "-movflags", "+faststart", out])
-    return tuple(argv)
 
 
 def build_mux_master_args(
