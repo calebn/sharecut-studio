@@ -127,6 +127,7 @@ describe("useVideoMultipart", () => {
       expect.objectContaining({
         projectPath: PROJECT_A,
         provider: "s3",
+        corsAllowedMethods: ["GET", "HEAD", "PUT"],
       }),
     );
     expect(result.current.bucketResult?.ready).toBe(true);
