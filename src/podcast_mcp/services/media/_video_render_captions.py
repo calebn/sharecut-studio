@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import tempfile
 from collections.abc import Mapping
@@ -70,7 +71,7 @@ def _shift_dialogue_line(line: str, *, start_sec: float, end_sec: float) -> str 
     parts[1] = rel_s
     parts[2] = rel_e
     if len(parts) == 10 and clamped_s > cue_s:
-        trim_cs = round((clamped_s - cue_s) * 100)
+        trim_cs = math.floor((clamped_s - cue_s) * 100.0 + 0.5)
         if trim_cs > 0:
             parts[9] = trim_karaoke_tags(parts[9], trim_cs)
     return ",".join(parts)
@@ -89,24 +90,31 @@ def shift_ass_text(ass_text: str, *, start_sec: float, end_sec: float) -> str:
     return ("\n".join(out_lines) + "\n") if ass_text.endswith("\n") or out_lines else ""
 
 
-def write_shifted_clip_ass(
+def render_clip_ass_text(
     ws: ProjectWorkspace,
     preset: _vp.VideoExportPreset,
     avail: _vp.PresetAvailability,
-    chunk: _vp.ExportChunk,
     *,
-    dest_dir: Path,
     highlight_active_word: bool,
-) -> Path:
-    """Render project ASS captions, shift into clip window, and write a temp ``.ass`` file."""
-    rendered = render_project_captions(
+) -> str:
+    """Render project ASS captions once for shifting across one or more clip sub-slices."""
+    return render_project_captions(
         ws,
         fmt="ass",
         aspect=preset.aspect,
         width=avail.effective_width,
         height=avail.effective_height,
         highlight_active_word=highlight_active_word,
-    )
+    ).text
+
+
+def write_shifted_ass_text(
+    ass_text: str,
+    chunk: _vp.ExportChunk,
+    *,
+    dest_dir: Path,
+) -> Path:
+    """Shift pre-rendered ASS *ass_text* into *chunk* and write a temp ``.ass`` file."""
     with tempfile.NamedTemporaryFile(
         mode="w",
         encoding="utf-8",
@@ -116,7 +124,7 @@ def write_shifted_clip_ass(
         delete=False,
     ) as tf:
         ass_path = Path(tf.name)
-        tf.write(shift_ass_text(rendered.text, start_sec=chunk.start_sec, end_sec=chunk.end_sec))
+        tf.write(shift_ass_text(ass_text, start_sec=chunk.start_sec, end_sec=chunk.end_sec))
     return ass_path
 
 

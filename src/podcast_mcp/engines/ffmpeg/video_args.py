@@ -645,6 +645,34 @@ def build_mux_master_args(
     return tuple(argv)
 
 
+def build_concat_video_args(
+    concat_list_path: str | Path,
+    output_path: str | Path,
+    *,
+    ffmpeg_bin: str = "ffmpeg",
+) -> tuple[str, ...]:
+    """Build stream-copy FFmpeg concat demuxer argv for video-only chunk assembly."""
+    concat_p = validate_cli_path(concat_list_path, "concat_list_path")
+    out_p = validate_cli_path(output_path, "output_path")
+    bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
+    return (
+        bin_cmd,
+        *_COMMON_HEAD,
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        concat_p,
+        "-c:v",
+        "copy",
+        "-an",
+        "-movflags",
+        "+faststart",
+        out_p,
+    )
+
+
 def ffmpeg_args_digest(argv: Sequence[str]) -> str:
     """Return a deterministic 64-char SHA-256 hex digest for an FFmpeg argv sequence."""
     if isinstance(argv, (str, bytes)) or not argv:
@@ -662,6 +690,7 @@ __all__ = [
     "ChunkOverlayInput",
     "ChunkRenderOptions",
     "build_chunk_render_args",
+    "build_concat_video_args",
     "build_full_res_still_args",
     "build_mux_master_args",
     "build_proxy_transcode_args",

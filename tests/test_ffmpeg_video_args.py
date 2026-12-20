@@ -10,6 +10,7 @@ from podcast_mcp.engines.ffmpeg.video_args import (
     ChunkOverlayInput,
     ChunkRenderOptions,
     build_chunk_render_args,
+    build_concat_video_args,
     build_full_res_still_args,
     build_mux_master_args,
     build_proxy_transcode_args,
@@ -427,3 +428,11 @@ class TestChunkRenderMuxAndDigest:
                     "export/bad.mp4",
                     **bad_kw,
                 )
+
+        concat_argv = build_concat_video_args("staging/subs.txt", "cache/chunk.mp4")
+        assert concat_argv[concat_argv.index("-f") + 1] == "concat"
+        assert concat_argv[concat_argv.index("-safe") + 1] == "0"
+        assert concat_argv[concat_argv.index("-i") + 1] == "staging/subs.txt"
+        assert concat_argv[concat_argv.index("-c:v") + 1] == "copy"
+        assert "-an" in concat_argv
+        assert concat_argv[-1] == "cache/chunk.mp4"
