@@ -65,7 +65,7 @@ export function LearnedWords({ state, onRemove, onRetry }: LearnedWordsProps) {
   const [expanded, setExpanded] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const pending = useRef<{ id: string; at: number } | null>(null);
-  const lastRemoveAt = useRef<number | null>(null);
+  const lastRemoveAt = useRef(0);
   const { rows, status, limit } = state;
   const collapsible = rows.length >= SHOW_ALL_FROM;
   const shown = collapsible && !expanded ? rows.slice(0, COLLAPSED_ROWS) : rows;
@@ -88,8 +88,7 @@ export function LearnedWords({ state, onRemove, onRetry }: LearnedWordsProps) {
   const remove = useCallback(
     (row: WordRow, at: number) => {
       const now = Date.now();
-      const last = lastRemoveAt.current;
-      if (last !== null && now - last < REMOVE_REPEAT_MS) return;
+      if (now - lastRemoveAt.current < REMOVE_REPEAT_MS) return;
       lastRemoveAt.current = now;
       pending.current = { id: row.id, at };
       onRemove(row);
