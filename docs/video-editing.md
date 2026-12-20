@@ -8,6 +8,7 @@ in ShareCut Studio. Developer-facing HTTP & gate reference:
 feature in slices. Built so far: the `PODCAST_VIDEO` gate, VID-03
 ([#6030](https://github.com/calebn/sharecut-studio/issues/6030)) camera and
 Program model/remap, VID-09 windowed director (`edits/program_direct.py`),
+the Program commands and the host GUI's Program state ([#6036](https://github.com/calebn/sharecut-studio/issues/6036)),
 host `/api/video/*` routes, chunked non-GPL FFmpeg renderer, Desktop Studio
 9-tab workspace, Phone Edit controls, Record room live video with K2/K3/K4
 keeper preflight, Guest Review with Picture, and Chromium/WebKit compat specs.
@@ -472,6 +473,16 @@ enforced-by:
 - tests/test_video_program_commands.py::test_a_pin_overwrites_the_pin_a_reviewed_shot_and_a_commented_shot_under_it
 - tests/test_video_program_commands.py::test_pins_in_auto_leave_no_sliver_between_them
 - tests/test_video_program_commands.py::test_unpin_frees_a_pinned_and_reviewed_shot_and_re_cuts_in_auto
+- tests/test_program_projection.py::test_the_six_commands_change_only_video_and_history
+- tests/test_program_projection.py::test_slice_commands_never_move_the_program
+- tests/test_program_projection.py::test_comments_snapshot_carries_the_program_and_lock_state
+- tests/test_program_projection.py::test_the_guest_sanitizer_drops_video_and_an_emptied_patch
+- tests/test_program_projection.py::test_a_pin_in_a_two_thousand_shot_program_is_a_small_rows_op
+- tests/test_program_projection.py::test_projection_roots_equal_project_view_fields
+- tests/test_command_registry.py::test_no_program_command_is_gui_sent_until_the_web_client_sends_it
+- gui/web/src/video/programPayloads.test.ts::every payload the pure modules produce equals the golden accepts and validates
+- gui/web/src/video/programSwitchState.test.ts::refuses what the server would reject and never builds a null shot id
+- gui/web/src/video/videoProgramViewModel.test.ts::shows for a fresh manual project with two synced cameras and no shots
 -->
 
 The director's output is stored as
@@ -512,6 +523,18 @@ and the `services/media/video_program.py` service all go through it. The
 director cuts on every audio edit already on the timeline (a join where the
 source jumps), and a dialogue track with no transcript words counts its clips as
 speech.
+
+Built in VID-09 slice 4a: the Program reaches the host GUI as document state and
+the GUI has schema-true payload types for its commands. Nothing is visible yet.
+`ProjectView.video` is the one `ProgramView` that MCP, the CLI and the GUI read
+(`program_view` in `services/document/video_probe.py`), with `cameras[].synced`
+in place of the old `unsynced_camera_ids`. It rides in SHELL and FULL for the host,
+in a `PROGRAM` patch for the six Program commands, and in the `comments`
+snapshot so an open comment's lock arrives with it; a share guest never receives it.
+`PinShot`, `SetShotAngle` and `MarkShotsReviewed` are `NO_GUI_SENDER` again: the
+web client sends no Program command in 4a, and a command flips to `GUI_SENT`
+with its first caller. The pure switch and view-model modules read the generated
+server types, and the `assisted` mode and the fake command literals are gone.
 
 | Switch rule | Value |
 | --- | --- |
