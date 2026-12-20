@@ -466,7 +466,7 @@ def propose_edits(
 def apply_edits(project_path: str) -> str:
     """Apply non-review REMOVE/MUTE decisions whose reason starts filler: or pause:.
 
-    An agent call is held for host approval.
+    An agent call is held for host approval by default (it applies when the host set agent review off).
     """
     r = submit_host_command_result(project_path, "ApplyAutoEdits", {})
     return to_json({"operation": r["operation"], "applied_count": r["applied_count"]})

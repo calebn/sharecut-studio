@@ -656,7 +656,7 @@ leaks no share credential. The id belongs to one share, not its slug: revoking a
 recreating a link, or a coolname recycled after cooldown, gets a new id, and the
 old suggestions belong to no guest. Host edits, and edits saved before
 authorship, have no author and belong to no guest. An agent's edit carries `agent:<slug>` and
-is held for the host; a guest never receives agent-authored held rows. A Commenter retimes only
+is held for the host by default (`agent_review` `required`; at `off` it applies as the agent's own step); a guest never receives agent-authored held rows. A Commenter retimes only
 edits whose author is its own share, and coalescing never merges pending edits
 with different authors (`transcript_cuts.coalesce_edits`). Every pending-edit row
 in the projection carries its `author`, the same row for every guest, and the guest
@@ -1214,9 +1214,9 @@ that. The host approves in Studio or with `podcast edit approve`.
 
 When the project file says `agent_review: off` (no command sets it yet; the Settings switch and
 the CLI come later), the gate reads the table's second column. Held and proposed commands apply
-as the agent's own credited history step, the staged and proposed edit types skip review unless
-the agent sends `review_required: true`, and an agent may approve, update, undo or redo only its
-own plain pending item or head step. Anything held at `required` stays pending, an
+as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
+the agent sends `review_required: true`, and an agent may approve, update, restore, undo or redo only its
+own plain pending item or head step, and rename or delete only its own snapshots. Refused commands still refuse. Anything held at `required` stays pending, an
 `override_audio_checks` flag from an agent is refused, and the setting is judged under the project
 lock so a write by another process is never judged under a stale value.
 
