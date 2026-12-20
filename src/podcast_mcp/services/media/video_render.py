@@ -316,16 +316,18 @@ class VideoRenderService:
         *,
         ass_cb: Callable[[_vp.ExportChunk], Path] | None = None,
     ) -> tuple[int, str]:
-        ass_path = ass_cb(sl.chunk) if ass_cb is not None else None
-        ro = ChunkRenderOptions(
-            fps=target.fps,
-            source_start_sec=sl.source_start_sec,
-            subtitles_ass_path=ass_path,
-            allow_hevc_hardware=target.allow_hevc,
-            hevc_legal_cleared=target.allow_hevc,
-            ffmpeg_bin=self._bin(),
-        )
+        ass_path: Path | None = None
         try:
+            if ass_cb is not None:
+                ass_path = ass_cb(sl.chunk)
+            ro = ChunkRenderOptions(
+                fps=target.fps,
+                source_start_sec=sl.source_start_sec,
+                subtitles_ass_path=ass_path,
+                allow_hevc_hardware=target.allow_hevc,
+                hevc_legal_cleared=target.allow_hevc,
+                ffmpeg_bin=self._bin(),
+            )
             return _run_ffmpeg_to_dest(
                 self._runner,
                 lambda t: build_chunk_render_args(

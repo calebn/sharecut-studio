@@ -1,4 +1,4 @@
-"""Camera-source, SessionTimeline slice, multicam partition, and cache helpers (VID-11)."""
+"""Camera-source, SessionTimeline camera_spans, multicam partition, and cache helpers (VID-11)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from podcast_mcp.engines import video_export_presets as _vp
-from podcast_mcp.engines.camera_frame import CameraFrame
+from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
@@ -31,10 +31,12 @@ _CACHE_DIR_RE = re.compile(
 _WINDOW_EPS = 1e-9
 _PTS_CONT_TOL_SEC = 1e-3
 
+_ExpandedSpan = tuple[str, str | None, CameraSpan | HoleSpan | None, float, float]
+
 
 @dataclass(frozen=True)
 class ResolvedSlice:
-    """One contiguous shot sub-span resolved to its camera media file and source PTS."""
+    """One contiguous camera sub-span resolved to its media file and source PTS."""
 
     chunk: _vp.ExportChunk
     src_file: Path
@@ -105,32 +107,14 @@ def resolve_master_audio(
     return resolved
 
 
-def resolve_camera_source_pts(
+def _fallback_camera_source(
     project: EpisodeProject,
     sources: Mapping[str, Path],
-    timeline: SessionTimeline,
     camera_id: str,
-    start_sec: float,
     fallback_source_id: str | None = None,
 ) -> tuple[Path, str, float | None]:
-    """Resolve camera media path, source_id, and container-relative source PTS."""
     cam = next((c for c in project.timeline.cameras if c.id == camera_id), None)
     if cam is not None:
-        frame = timeline.camera_frame_at(cam.id, start_sec)
-        if isinstance(frame, CameraFrame):
-            media = next((m for m in cam.media if m.id == frame.media_id), None)
-            if media is not None and media.source_id in sources:
-                src_obj = project.source_by_id(media.source_id)
-                base_pts = (
-                    src_obj.video.start_pts_sec
-                    if src_obj is not None and src_obj.video is not None
-                    else 0.0
-                )
-                return (
-                    sources[media.source_id],
-                    media.source_id,
-                    max(0.0, float(frame.pts_sec) - base_pts),
-                )
         if fallback_source_id is not None and fallback_source_id in sources:
             return sources[fallback_source_id], fallback_source_id, None
         if cam.media and cam.media[0].source_id in sources:
@@ -140,6 +124,34 @@ def resolve_camera_source_pts(
         return sources[fallback_source_id], fallback_source_id, None
     first_sid, first_path = next(iter(sources.items()))
     return first_path, first_sid, None
+
+
+def _slice_pts_from_span(
+    project: EpisodeProject,
+    sources: Mapping[str, Path],
+    cam_id: str,
+    fb_sid: str | None,
+    span_info: tuple[CameraSpan | HoleSpan | None, float],
+) -> tuple[Path, str, float | None]:
+    sp, q_s0 = span_info
+    if isinstance(sp, CameraSpan):
+        cam = next((c for c in project.timeline.cameras if c.id == cam_id), None)
+        if cam is not None:
+            media = next((m for m in cam.media if m.id == sp.media_id), None)
+            if media is not None and media.source_id in sources:
+                src_obj = project.source_by_id(media.source_id)
+                base_pts = (
+                    src_obj.video.start_pts_sec
+                    if src_obj is not None and src_obj.video is not None
+                    else 0.0
+                )
+                sample_t = min(sp.timeline_end, max(q_s0, sp.timeline_start))
+                return (
+                    sources[media.source_id],
+                    media.source_id,
+                    max(0.0, float(sp.pts_at(sample_t)) - base_pts),
+                )
+    return _fallback_camera_source(project, sources, cam_id, fb_sid)
 
 
 def _fill_shot_gaps(
@@ -164,6 +176,27 @@ def _fill_shot_gaps(
     if cursor < w_end - _WINDOW_EPS or not out:
         out.append((fb_cam_id, fb_sid, cursor, w_end))
     return out
+
+
+def _expand_camera_spans(
+    project: EpisodeProject,
+    timeline: SessionTimeline,
+    windows: Sequence[tuple[str, str | None, float, float]],
+) -> list[_ExpandedSpan]:
+    known_cams = {c.id for c in project.timeline.cameras}
+    expanded: list[_ExpandedSpan] = []
+    for cam_id, fb_sid, s0, s1 in windows:
+        if cam_id not in known_cams:
+            expanded.append((cam_id, fb_sid, None, s0, s1))
+            continue
+        spans = timeline.camera_spans(cam_id, s0, s1)
+        kept = [sp for sp in spans if sp.timeline_end > sp.timeline_start + _WINDOW_EPS]
+        if not kept:
+            expanded.append((cam_id, fb_sid, None, s0, s1))
+            continue
+        for sp in kept:
+            expanded.append((cam_id, fb_sid, sp, sp.timeline_start, sp.timeline_end))
+    return expanded
 
 
 def _slices_continuous(prev: ResolvedSlice, cur: ResolvedSlice) -> bool:
@@ -202,12 +235,13 @@ def _build_resolved_slices(
     windows: Sequence[tuple[str, str | None, float, float]],
     base_spec: tuple[float, int, _vp.FrameRate, str],
 ) -> tuple[ResolvedSlice, ...]:
+    expanded = _expand_camera_spans(project, timeline, windows)
     base_start, base_frames, fps, chunk_hash = base_spec
     origin_f = round(base_start * fps.fps)
     slices: list[ResolvedSlice] = []
     consumed_f = 0
-    last_idx = len(windows) - 1
-    for idx, (cam_id, fb_sid, _s0, s1) in enumerate(windows):
+    last_idx = len(expanded) - 1
+    for idx, (cam_id, fb_sid, sp, _s0, s1) in enumerate(expanded):
         rel_end_f = (
             base_frames
             if idx == last_idx
@@ -218,35 +252,18 @@ def _build_resolved_slices(
             continue
         q_s0 = base_start + float(Fraction(consumed_f, 1) / fps.fraction)
         q_dur = float(Fraction(nf, 1) / fps.fraction)
-        q_s1 = q_s0 + q_dur
         chunk = _vp.ExportChunk(
             index=len(slices),
             start_frame=origin_f + consumed_f,
             end_frame=origin_f + rel_end_f,
             frame_count=nf,
             start_sec=q_s0,
-            end_sec=q_s1,
+            end_sec=q_s0 + q_dur,
             duration_sec=q_dur,
             chunk_hash=chunk_hash,
         )
         consumed_f = rel_end_f
-        path, sid, pts = resolve_camera_source_pts(
-            project,
-            sources,
-            timeline,
-            cam_id,
-            q_s0,
-            fallback_source_id=fb_sid,
-        )
-        if pts is None and _s0 > q_s0:
-            path, sid, pts = resolve_camera_source_pts(
-                project,
-                sources,
-                timeline,
-                cam_id,
-                _s0,
-                fallback_source_id=fb_sid,
-            )
+        path, sid, pts = _slice_pts_from_span(project, sources, cam_id, fb_sid, (sp, q_s0))
         slices.append(
             ResolvedSlice(chunk=chunk, src_file=path, source_id=sid, source_start_sec=pts)
         )
@@ -260,13 +277,12 @@ def resolve_chunk_shot_slices(
     spec: _vo.ExportChunkSpec,
     entry: _vo.IncrementalChunkEntry,
 ) -> tuple[ResolvedSlice, ...]:
-    """Fill gaps, clamp overlaps, quantize to CFR frames, and resolve *spec* slices."""
+    """Fill gaps, expand intra-shot ``camera_spans``, quantize to CFR, and resolve slices."""
     cams = project.timeline.cameras
-    sp0 = spec.shot_spans[0]
-    fb_cam = (cams[0].id, sp0.source_id) if cams else (sp0.camera_id, sp0.source_id)
+    fb_cam = (cams[0].id, None) if cams else (spec.shot_spans[0].camera_id, None)
     ordered = sorted(
         (
-            (sp.camera_id, sp.source_id, sp.source_start_sec, sp.source_end_sec)
+            (sp.camera_id, None if cams else sp.source_id, sp.source_start_sec, sp.source_end_sec)
             for sp in spec.shot_spans
         ),
         key=lambda item: (item[2], item[3], item[0]),
@@ -288,7 +304,7 @@ def resolve_social_shot_slices(
     clip_plan: SocialVideoClipPlanResult,
     fps: _vp.FrameRate,
 ) -> tuple[ResolvedSlice, ...]:
-    """Partition `[clip_plan.start_sec, clip_plan.end_sec]` across shots on the CFR grid."""
+    """Partition `[clip_plan.start_sec, clip_plan.end_sec]` across shots and ``camera_spans``."""
     cams = project.timeline.cameras
     fb_cam = (cams[0].id if cams else "", None)
     ordered = [
