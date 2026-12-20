@@ -163,7 +163,16 @@ def test_evaluate_native_capture_session_thermal_idle_and_background_upload() ->
     for bad_fn in (
         lambda: svc.evaluate_native_capture_session("bad"),  # type: ignore[arg-type]
         lambda: svc.evaluate_native_capture_session(
+            svc.NativeCaptureSessionRequest(participant_id=123, current_rung="1080p30")  # type: ignore[arg-type]
+        ),
+        lambda: svc.evaluate_native_capture_session(
             svc.NativeCaptureSessionRequest(participant_id="  ", current_rung="1080p30")
+        ),
+        lambda: svc.evaluate_native_capture_session(
+            svc.NativeCaptureSessionRequest(participant_id="host/alice", current_rung="1080p30")
+        ),
+        lambda: svc.evaluate_native_capture_session(
+            svc.NativeCaptureSessionRequest(participant_id="host\x00alice", current_rung="1080p30")
         ),
         lambda: svc.evaluate_native_capture_session(
             svc.NativeCaptureSessionRequest(
@@ -241,7 +250,9 @@ def test_audit_ios_privacy_manifest_plist_json_and_mappings(tmp_path: Path) -> N
     assert "NSCameraUsageDescription" in bad_audit.invalid_keys
 
 
-def test_audit_ios_privacy_manifest_containment_and_parse_errors(tmp_path: Path) -> None:
+def test_audit_ios_privacy_manifest_containment_and_parse_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ws = _open_ws(tmp_path / "ep_sec")
     root = ws.path.parent
     outside = tmp_path / "outside.plist"
@@ -280,6 +291,121 @@ def test_audit_ios_privacy_manifest_containment_and_parse_errors(tmp_path: Path)
             ws, info_plist_path="missing/Info.plist", privacy_manifest=_valid_privacy_manifest()
         )
     assert absent_exc.value.code == "missing_media"
+
+    # Oversized manifest rejected before read_bytes(), plus plist IndexError/AttributeError handling
+    big_json = root / "oversized.json"
+    big_json.write_bytes(b"{" + b" " * (svc._MAX_PRIVACY_MANIFEST_BYTES + 1) + b"}")
+    monkeypatch.setattr(
+        Path,
+        "read_bytes",
+        lambda self: (_ for _ in ()).throw(AssertionError("should not read oversized file")),
+    )
+    with pytest.raises(CodedValueError) as big_exc:
+        svc.audit_ios_privacy_manifest(
+            ws, info_plist_path=big_json, privacy_manifest=_valid_privacy_manifest()
+        )
+    assert big_exc.value.code == "invalid_arguments"
+    monkeypatch.undo()
+
+    for exc_type in (IndexError, AttributeError):
+        monkeypatch.setattr(
+            plistlib, "loads", lambda _b, et=exc_type: (_ for _ in ()).throw(et("x"))
+        )
+        plist_sample = root / "sample.plist"
+        plist_sample.write_bytes(plistlib.dumps(_valid_info_plist()))
+        with pytest.raises(CodedValueError) as plist_exc:
+            svc.audit_ios_privacy_manifest(
+                ws, info_plist_path=plist_sample, privacy_manifest=_valid_privacy_manifest()
+            )
+        assert plist_exc.value.code == "invalid_arguments"
+    monkeypatch.undo()
+
+    # Path-like and control-char category / key identifiers fail closed without echoing paths
+    host_cat = str(tmp_path / "secret")
+    host_reason = str(tmp_path / "private.txt")
+    for bad_audit_fn in (
+        lambda: svc.audit_ios_privacy_manifest(
+            ws,
+            info_plist=_valid_info_plist(),
+            privacy_manifest={
+                "NSPrivacyTracking": False,
+                "categories": {host_cat: {"reasons": ["C617.1"]}},
+            },
+        ),
+        lambda: svc.audit_ios_privacy_manifest(
+            ws,
+            info_plist=_valid_info_plist(),
+            privacy_manifest={
+                "NSPrivacyTracking": False,
+                "NSPrivacyAccessedAPITypes": [
+                    {
+                        "NSPrivacyAccessedAPIType": "bad\x07cat",
+                        "NSPrivacyAccessedAPITypeReasons": ["C617.1"],
+                    }
+                ],
+            },
+        ),
+        lambda: svc.audit_ios_privacy_manifest(
+            ws,
+            info_plist=_valid_info_plist(),
+            privacy_manifest=_valid_privacy_manifest(),
+            spec=svc.IosPrivacyAuditSpec(required_info_keys=("../evil",)),
+        ),
+        lambda: svc.audit_ios_privacy_manifest(
+            ws,
+            info_plist=_valid_info_plist(),
+            privacy_manifest=_valid_privacy_manifest(),
+            spec=svc.IosPrivacyAuditSpec(required_categories=("NS/Bad",)),
+        ),
+    ):
+        with pytest.raises(CodedValueError) as id_exc:
+            bad_audit_fn()
+        assert id_exc.value.code == "invalid_arguments"
+        assert str(tmp_path) not in str(id_exc.value)
+
+    # Non-string / non-mapping manifest shapes & non-sequence spec fall cleanly into engine validation
+    odd_audit = svc.audit_ios_privacy_manifest(
+        ws,
+        info_plist=_valid_info_plist(),
+        privacy_manifest={
+            "NSPrivacyTracking": False,
+            "categories": {123: {"reasons": ["C617.1"]}},
+            "NSPrivacyAccessedAPITypes": [
+                "not-a-mapping",
+                {"NSPrivacyAccessedAPIType": 123, "NSPrivacyAccessedAPITypeReasons": ["C617.1"]},
+            ],
+        },
+    )
+    assert odd_audit.valid is False
+    for bad_spec_arg in (
+        svc.IosPrivacyAuditSpec(required_info_keys="NSCameraUsageDescription"),
+        svc.IosPrivacyAuditSpec(required_categories="NSPrivacyAccessedAPICategoryDiskSpace"),
+    ):
+        with pytest.raises(CodedValueError):
+            svc.audit_ios_privacy_manifest(
+                ws,
+                info_plist=_valid_info_plist(),
+                privacy_manifest=_valid_privacy_manifest(),
+                spec=bad_spec_arg,
+            )
+
+    # Direct test covering "Audit issue withheld" when engine issue text matches host-path heuristics
+    leaking_manifest = {
+        "NSPrivacyTracking": False,
+        "NSPrivacyAccessedAPITypes": [
+            {
+                "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+                "NSPrivacyAccessedAPITypeReasons": [host_reason],
+            },
+            *_valid_privacy_manifest()["NSPrivacyAccessedAPITypes"][1:],
+        ],
+    }
+    redacted_audit = svc.audit_ios_privacy_manifest(
+        ws, info_plist=_valid_info_plist(), privacy_manifest=leaking_manifest
+    )
+    assert redacted_audit.valid is False
+    assert "Audit issue withheld" in redacted_audit.issues
+    assert all(str(tmp_path) not in item for item in redacted_audit.issues)
 
     # Malformed / non-mapping / wrong extension / conflicting args
     for bad_fn in (
