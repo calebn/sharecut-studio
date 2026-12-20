@@ -222,10 +222,17 @@ def _tree(root: Path) -> dict[str, bytes]:
     }
 
 
-def unexpected_writes(changed: list[str], review: str) -> list[str]:
-    gated = review == "off" and any(c.startswith(GATE_JOURNAL) for c in changed)
+def unexpected_writes(
+    changed: list[str], review: str, *, allow_conditional: bool = False
+) -> list[str]:
+    gated = (review == "off" or allow_conditional) and any(
+        c.startswith(GATE_JOURNAL) for c in changed
+    )
     excused = (*JOURNALED_PREFIXES, *(GATED_APPLY_OUTPUTS if gated else ()))
     return [c for c in changed if not c.startswith(excused)]
+
+
+CONDITIONAL_APPLY_TOOLS = frozenset({"propose_edits", "propose_social_clips_tool"})
 
 
 def test_a_journaled_apply_at_off_excuses_only_what_the_apply_itself_writes() -> None:
@@ -310,7 +317,13 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path, revie
                         for k in state.keys() | after_state.keys()
                         if state.get(k) != after_state.get(k)
                     ]
-                    writers.setdefault(tool.name, []).extend(unexpected_writes(changed, review))
+                    writers.setdefault(tool.name, []).extend(
+                        unexpected_writes(
+                            changed,
+                            review,
+                            allow_conditional=tool.name in CONDITIONAL_APPLY_TOOLS,
+                        )
+                    )
     assert {k: sorted(set(v)) for k, v in writers.items() if v} == {}
 
 

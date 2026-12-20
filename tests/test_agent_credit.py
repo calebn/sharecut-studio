@@ -42,7 +42,7 @@ from podcast_mcp.services.document_sync import (
 )
 from podcast_mcp.services.document_sync.policy import open_gate
 from podcast_mcp.services.session_sync import guest_display_name, sanitize_display_name
-from test_propose_tighten_tool_pin import _decisions, _path, _run
+from test_propose_tighten_tool_pin import _decisions, _path, _run, _stale
 
 CLAUDE = Implementation(name="claude-code", version="1")
 EDITOR = capabilities_for_role("editor")
@@ -205,11 +205,12 @@ def test_a_person_keeps_the_author_they_type(minimal_project: Path) -> None:
 def test_a_tighten_hit_carries_the_agent_and_keeps_its_why_line(
     tmp_path: Path, monkeypatch
 ) -> None:
-    path = _path(tmp_path, monkeypatch)
+    path = _path(tmp_path, monkeypatch, existing=[_stale()])
     with acting_as(HostAgent(parse_agent_slug("claude-code"), "c")):
         with pytest.raises(HeldForHost) as held:
             _run(path)
-    assert [h.type.value for h in _decisions(path)] == ["command"]
+    stale = _stale()
+    assert [h.type.value for h in _decisions(path) if h.id != stale.id] == ["command"]
     submit_host_command_result(path, "ApproveEdits", {"ids": held.value.envelope["proposal_ids"]})
     hits = _decisions(path)
     assert hits
