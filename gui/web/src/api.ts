@@ -544,6 +544,29 @@ export {
   planVideoMultipartUpload,
 } from "./api/videoMultipart";
 export type {
+  AuditIosPrivacyManifestOptions,
+  BackgroundUploadAction,
+  BackgroundUploadStepResponse,
+  EvaluateNativeCaptureSessionOptions,
+  FetchNativeCaptureBackendOptions,
+  IdleTimerDecisionResponse,
+  IosPrivacyAuditResponse,
+  NativeCaptureBackendKind,
+  NativeCaptureBackendResponse,
+  NativeCaptureBackendSnapshot,
+  NativeCaptureRung,
+  NativeCaptureSessionDecisionResponse,
+  NativeHostFamily,
+  NativeThermalState,
+  ThermalNoticeCode,
+  ThermalPolicyDecisionResponse,
+} from "./api/videoNativeCapture";
+export {
+  auditIosPrivacyManifest,
+  evaluateNativeCaptureSession,
+  fetchNativeCaptureBackend,
+} from "./api/videoNativeCapture";
+export type {
   AddVideoOverlayOptions,
   BrandTemplateResponse,
   FetchVideoOverlaysOptions,
