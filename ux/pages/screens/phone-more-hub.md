@@ -8,7 +8,7 @@ The More hub was removed. Its destinations:
 | Comments | Review → Queue: comments are queue items with the thread on the card | `review.comments` |
 | History | Edit → History sheet (right-click the header's Undo, or Commands and shortcuts): undo/redo · grouped steps (follows document snapshots) | `history` |
 | Review queue | Review → Queue: pending suggestions decided one at a time or by group | `editorial.edit_decisions` |
-| Pipeline | Prepare: Sources · Getting ready · Help the transcriber · Cleanup; Advanced steps behind a button | working-set config + live job |
+| Pipeline | Prepare: Sources · Getting ready · Help the transcriber (Names and terms, Word list) · Cleanup; Advanced steps behind a button | working-set config + live job |
 | Commands and shortcuts | Header search | command catalog |
 | Gestures | Commands and shortcuts, Gestures group (touch screen; Home lists Home gestures) | static |
 | View options | Eye popover | static |
