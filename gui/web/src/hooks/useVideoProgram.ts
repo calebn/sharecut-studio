@@ -11,6 +11,7 @@ import {
   reduceEndLivePin,
   reduceMarkReviewed,
   reduceSwitchIntent,
+  reduceToggleShotPin,
   toReviewInputs,
 } from "../video/programEpisodeState";
 import {
@@ -159,6 +160,7 @@ export function useVideoProgram(
 
   const [snapshot, setSnapshot] = useState<ProgramSnapshot | null>(null);
   const [settledPath, setSettledPath] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorState, setErrorState] = useState<{
     readonly path: string;
     readonly message: string | null;
@@ -187,7 +189,7 @@ export function useVideoProgram(
     };
   }, []);
 
-  const fetchIntoState = useCallback((targetPath: string) => {
+  const fetchIntoState = useCallback((targetPath: string): Promise<void> => {
     loadControllerRef.current?.abort();
     const seq = fetchSeqRef.current + 1;
     fetchSeqRef.current = seq;
@@ -200,7 +202,7 @@ export function useVideoProgram(
       projectPathRef.current === targetPath &&
       fetchSeqRef.current === seq;
 
-    fetchVideoCameras(targetPath, controller.signal).then(
+    return fetchVideoCameras(targetPath, controller.signal).then(
       (result) => {
         if (!isCurrent()) return;
         setSnapshot({
@@ -234,8 +236,14 @@ export function useVideoProgram(
       loadControllerRef.current = null;
       return;
     }
-    setSettledPath(null);
-    fetchIntoState(cleanPath);
+    setIsRefreshing(true);
+    try {
+      await fetchIntoState(cleanPath);
+    } finally {
+      if (mountedRef.current) {
+        setIsRefreshing(false);
+      }
+    }
   }, [active, cleanPath, fetchIntoState]);
 
   useEffect(() => {
@@ -246,7 +254,7 @@ export function useVideoProgram(
       loadControllerRef.current = null;
       return;
     }
-    fetchIntoState(cleanPath);
+    void fetchIntoState(cleanPath);
     return () => {
       loadControllerRef.current?.abort();
     };
@@ -319,8 +327,9 @@ export function useVideoProgram(
   }, [activeEpisode.selectedShotId, activeEpisode.shots]);
 
   const activeLayout: ProgramLayout | null = activeShot?.layout ?? null;
-  const activeCameraId: string | null =
-    activeShot?.cameraId ?? cameras[0]?.cameraId ?? null;
+  const activeCameraId: string | null = activeShot
+    ? (activeShot.cameraId ?? null)
+    : (cameras.find((c) => c.synced)?.cameraId ?? null);
 
   const angleStrip = useMemo(
     () =>
@@ -479,11 +488,8 @@ export function useVideoProgram(
 
   const endLivePin = useCallback(() => {
     if (!active || !visible || !activeEpisode.switchState.activeLivePin) return;
-    const endSec = Math.max(
-      activeEpisode.switchState.activeLivePin.startedAtSec,
-      readSafePlayheadSec(),
-    );
-    updateEpisode((prev) => reduceEndLivePin(prev, endSec, cameras));
+    const playheadSec = readSafePlayheadSec();
+    updateEpisode((prev) => reduceEndLivePin(prev, playheadSec, cameras));
   }, [
     active,
     activeEpisode.switchState,
@@ -538,11 +544,15 @@ export function useVideoProgram(
     if (!active || !toolbar.reviewQueue) return;
     const queue = toolbar.reviewQueue;
     if (queue.shotIds.length === 0) return;
-    const nextQueue =
-      activeEpisode.currentReviewShotId === queue.currentShotId
-        ? stepDirectorReview(queue, "next")
-        : queue;
-    seekReviewShot(nextQueue.currentShotId);
+    let targetId: string | null;
+    if (activeEpisode.currentReviewShotId !== queue.currentShotId) {
+      targetId = queue.currentShotId;
+    } else if (queue.canNext) {
+      targetId = stepDirectorReview(queue, "next").currentShotId;
+    } else {
+      targetId = queue.shotIds[0] ?? null;
+    }
+    seekReviewShot(targetId);
   }, [
     active,
     activeEpisode.currentReviewShotId,
@@ -566,20 +576,7 @@ export function useVideoProgram(
   const toggleShotPin = useCallback(
     (shotId: string) => {
       if (!active) return;
-      updateEpisode((prev) => ({
-        ...prev,
-        shots: prev.shots.map((shot) => {
-          if (shot.shotId !== shotId) return shot;
-          const nextPinned = !shot.pinned;
-          return {
-            ...shot,
-            origin: nextPinned ? "pinned" : shot.origin,
-            pinned: nextPinned,
-            reason: nextPinned ? "manual_pin" : "active_speaker",
-            lockedBy: nextPinned ? "pin" : shot.reviewed ? "reviewed" : null,
-          };
-        }),
-      }));
+      updateEpisode((prev) => reduceToggleShotPin(prev, shotId));
     },
     [active, updateEpisode],
   );
@@ -622,7 +619,7 @@ export function useVideoProgram(
 
   return {
     visible,
-    loading: active && settledPath !== cleanPath,
+    loading: active && (settledPath !== cleanPath || isRefreshing),
     error: active && errorState.path === cleanPath ? errorState.message : null,
     notice: activeEpisode.notice,
     cameras,

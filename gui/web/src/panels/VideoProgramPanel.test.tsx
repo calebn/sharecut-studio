@@ -162,7 +162,7 @@ describe("VideoProgramPanel", () => {
       within(inspector).getByText("Shot: Multi-camera layout"),
     ).toBeInTheDocument();
 
-    // Mode toggle & live playing keyboard shortcut (Digit2 -> Esc end pin)
+    // Mode toggle & live playing keyboard shortcut (Digit2 -> Esc end pin without bubbling to ancestor dialog/sheet)
     await user.click(within(panel).getByRole("button", { name: "Assisted" }));
     act(() => {
       useDawStore.setState({ isPlaying: true, playheadSec: 9 });
@@ -178,7 +178,13 @@ describe("VideoProgramPanel", () => {
     act(() => {
       useDawStore.setState({ playheadSec: 12 });
     });
+    const stopPropagationSpy = vi.spyOn(
+      KeyboardEvent.prototype,
+      "stopPropagation",
+    );
     fireEvent.keyDown(deck, { code: "Escape", key: "Escape" });
+    expect(stopPropagationSpy).toHaveBeenCalled();
+    stopPropagationSpy.mockRestore();
     await waitFor(() =>
       expect(
         within(panel).queryByText("Live pin active · Esc to end"),
