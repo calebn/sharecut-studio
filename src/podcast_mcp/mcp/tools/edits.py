@@ -546,6 +546,7 @@ def resolve_triage_item_tool(
     rationale: str,
     replacement_text: str | None = None,
     source: str = "agent",
+    expected_text: str | None = None,
 ) -> str:
     """Host only (an agent call is refused): record a pre-resolution for a review triage item.
 
@@ -554,8 +555,11 @@ def resolve_triage_item_tool(
     (clearing the bulk ``unsure_word`` hold so the host's bulk approve can
     apply it, while never bypassing ``speech_crosses_cut`` safety gates); ``dismiss`` /
     ``reject`` removes a false-positive pending edit with rationale in History.
-    For transcript word items (``word:<track_id>:<word_index>``): ``keep_word``,
-    ``suppress_word``, or ``correct_word`` (with ``replacement_text``).
+    For transcript word items (``word:<track_id>[:<source_id>]:<word_index>``): ``keep_word``,
+    ``suppress_word``, or ``correct_word`` (with ``replacement_text``). Pass the listing's
+    ``item_ref`` (``item_id#fingerprint``) as ``item_id``, or ``expected_text`` with a bare id:
+    a word that moved, was retimed or reworded refuses with ``triage_item_stale``; re-run
+    ``triage_review_queue_tool``. A bare ``item_id`` alone is applied by index, unchecked.
     """
     refuse_host_agent("resolve_triage_item_tool")
     if source not in ("agent", "human"):
@@ -566,6 +570,7 @@ def resolve_triage_item_tool(
         action,
         rationale,
         replacement_text=replacement_text,
+        expected_text=expected_text,
         source="human" if source == "human" else "agent",
     )
     return to_json(result)

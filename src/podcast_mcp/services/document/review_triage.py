@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, TypeVar
 
 from typing_extensions import TypedDict
 
 from podcast_mcp.edits.decisions import reject_edits
-from podcast_mcp.edits.review_triage import build_review_triage_bundle
-from podcast_mcp.models import EditDecision, EpisodeProject, Transcript
+from podcast_mcp.edits.review_triage import build_review_triage_bundle, word_fingerprint
+from podcast_mcp.models import EditDecision, EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.audio_clip import (
@@ -22,6 +23,7 @@ from podcast_mcp.services.document.timeline import TimelineService
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.util.text import collapse_whitespace
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,7 @@ MAX_TRIAGE_AUDIO_CLIPS = 5
 _CLIP_PAD_SEC = 1.0
 _EDIT_ACTIONS = frozenset({"clear_unsure", "corroborate", "dismiss", "reject"})
 _WORD_ACTIONS = frozenset({"keep_word", "suppress_word", "correct_word"})
+_FINGERPRINT_RE = re.compile(r"[0-9a-f]{10}")
 
 _T = TypeVar("_T")
 
@@ -69,6 +72,7 @@ class WordTriageResolvedResult(TypedDict):
     text: str
     suppressed: bool
     audibility_status: str | None
+    fingerprint_checked: bool
     triage_source: Literal["agent", "human"]
     triage_rationale: str
 
@@ -81,12 +85,24 @@ def _parse_edit_id(item_id: str) -> str:
     return item_id.removeprefix("edit:") if item_id.startswith("edit:") else item_id
 
 
-def _parse_word_ref(item_id: str) -> tuple[str, str | None, int]:
+def _strip_item_ref(item_id: str) -> str:
+    return item_id.rpartition("#")[0] if "#" in item_id else item_id
+
+
+def _parse_word_ref(item_id: str) -> tuple[str, str | None, int, str | None]:
     if not item_id.startswith("word:"):
         raise CodedValueError(
             f"Word action requires item_id starting with 'word:', got {item_id!r}",
             code="invalid_arguments",
         )
+    fingerprint: str | None = None
+    if "#" in item_id:
+        item_id, _, fingerprint = item_id.rpartition("#")
+        if not _FINGERPRINT_RE.fullmatch(fingerprint):
+            raise CodedValueError(
+                f"Malformed word fingerprint {fingerprint!r}; use item_ref from the listing",
+                code="invalid_arguments",
+            )
     parts = item_id.split(":")
     if len(parts) == 3:
         track_id, source_id, idx_str = parts[1], None, parts[2]
@@ -102,7 +118,7 @@ def _parse_word_ref(item_id: str) -> tuple[str, str | None, int]:
         ) from exc
     if word_index < 0:
         raise CodedValueError(f"Word index must be >= 0 in {item_id!r}", code="invalid_arguments")
-    return track_id, source_id, word_index
+    return track_id, source_id, word_index, fingerprint
 
 
 def _resolve_transcript(
@@ -116,6 +132,17 @@ def _resolve_transcript(
             f"Transcript not found for track {track_id!r}", code="triage_item_not_found"
         )
     return tr
+
+
+def _stale_word_error(
+    track_id: str, word_index: int, item_id: str, word: TranscriptWord | None
+) -> CodedValueError:
+    now = f"now {word.text!r} at {word.start:.3f}s" if word is not None else "now past the end"
+    return CodedValueError(
+        f"Word {word_index} on track {track_id!r} no longer matches item {item_id} ({now}); "
+        "re-run triage_review_queue_tool and use the new item_ref.",
+        code="triage_item_stale",
+    )
 
 
 def _find_pending_edit(project: EpisodeProject, edit_id: str) -> EditDecision:
@@ -248,6 +275,7 @@ class ReviewTriageService:
             items = bundle["items"]
             if audio_item_ids is not None:
                 by_id = {row["item_id"]: row for row in items}
+                audio_item_ids = [_strip_item_ref(iid) for iid in audio_item_ids]
                 missing = [iid for iid in audio_item_ids if iid not in by_id]
                 if missing:
                     raise CodedValueError(
@@ -276,6 +304,7 @@ class ReviewTriageService:
         rationale: str,
         *,
         replacement_text: str | None = None,
+        expected_text: str | None = None,
         source: Literal["agent", "human"] = "agent",
     ) -> TriageResolutionResult:
         """Record an auditable pre-resolution via ProjectWorkspace.mutate()."""
@@ -295,6 +324,7 @@ class ReviewTriageService:
                 action,
                 clean_rationale,
                 replacement_text=replacement_text,
+                expected_text=expected_text,
                 source=source,
             )
         allowed = ", ".join(sorted(_EDIT_ACTIONS | _WORD_ACTIONS))
@@ -393,9 +423,11 @@ class ReviewTriageService:
         rationale: str,
         *,
         replacement_text: str | None,
+        expected_text: str | None,
         source: Literal["agent", "human"],
     ) -> WordTriageResolvedResult:
-        track_id, source_id, word_index = _parse_word_ref(item_id)
+        track_id, source_id, word_index, fingerprint = _parse_word_ref(item_id)
+        guarded = fingerprint is not None or expected_text is not None
         if action == "correct_word" and not (replacement_text or "").strip():
             raise CodedValueError(
                 "correct_word requires non-empty replacement_text", code="invalid_arguments"
@@ -404,11 +436,18 @@ class ReviewTriageService:
         def _mutate(project: EpisodeProject) -> WordTriageResolvedResult:
             tr = _resolve_transcript(project, track_id, source_id)
             if word_index >= len(tr.words):
+                if guarded:
+                    raise _stale_word_error(track_id, word_index, item_id, None)
                 raise CodedValueError(
                     f"Word index {word_index} out of range on track {track_id!r}",
                     code="triage_item_not_found",
                 )
             word = tr.words[word_index]
+            if (fingerprint is not None and word_fingerprint(word) != fingerprint) or (
+                expected_text is not None
+                and collapse_whitespace(expected_text) != collapse_whitespace(word.text)
+            ):
+                raise _stale_word_error(track_id, word_index, item_id, word)
             if action == "keep_word":
                 confirmer = "agent" if source == "agent" else "person"
                 updated = word.model_copy(
@@ -461,6 +500,7 @@ class ReviewTriageService:
                 "text": updated.text,
                 "suppressed": updated.suppressed,
                 "audibility_status": updated.audibility_status,
+                "fingerprint_checked": guarded,
                 "triage_source": source,
                 "triage_rationale": rationale,
             }
