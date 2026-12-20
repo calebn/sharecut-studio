@@ -279,6 +279,14 @@
   overflow: hidden;
 }
 
+.stage-host--review:has(> .review-picture-panel) {
+  overflow-y: auto;
+}
+
+.stage-host--review:has(> .review-picture-panel) > .stage-host-panel {
+  min-block-size: 12rem;
+}
+
 .stage-host-panel {
   overflow-y: auto;
 }

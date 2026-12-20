@@ -657,6 +657,7 @@ export interface GuestReviewPictureSegment {
 
 export interface GuestReviewPicturePayload {
   enabled?: boolean;
+  deliver_listen?: boolean;
   manifest?: {
     manifestVersion: string;
     entries: readonly GuestReviewPictureManifestEntry[];

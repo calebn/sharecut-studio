@@ -1,6 +1,7 @@
 /* Review-with-Picture Player, Data-Saver & Comment Frame-Anchor UI (panels/ReviewPictureView.tsx). */
 .review-picture-panel {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3);

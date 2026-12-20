@@ -75,6 +75,7 @@ export function GuestReviewPicture({
   const mapped = mapReviewShareToPicture({
     videoEnabled: effectiveVideoEnabled,
     pictureEnabled: payload.enabled,
+    deliverListen: payload.deliver_listen,
     guestMode,
     shareCapabilities,
     projectPath,

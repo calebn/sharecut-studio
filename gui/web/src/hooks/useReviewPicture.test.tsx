@@ -285,6 +285,27 @@ describe("useReviewPicture", () => {
         bandwidthMbps: 5.0,
         quantizedTimeSec: 10,
         sourceSec: 14.5,
+        pinnedVersion: {
+          versionId: "ver-2",
+          manifestVersion: "rev-segs",
+          expectedSegmentHashes: ["h0", "h1"],
+        },
+        versionedManifests: {
+          frozenManifest: {
+            versionId: "ver-2",
+            manifestVersion: "rev-segs",
+            segments: [
+              { index: 0, hash: "h0", bytes: 400_000, startSec: 0, endSec: 10 },
+              {
+                index: 1,
+                hash: "h1",
+                bytes: 400_000,
+                startSec: 10,
+                endSec: 20,
+              },
+            ],
+          },
+        },
         rawManifest: {
           manifestVersion: "rev-segs",
           entries: [
@@ -304,6 +325,22 @@ describe("useReviewPicture", () => {
               startSec: 10,
               endSec: 20,
             },
+            {
+              tier: "full_res_still",
+              uri: "review/share-tok/stills/still-0.jpg",
+              segmentIndex: 0,
+              segmentHash: "h0",
+              startSec: 0,
+              endSec: 10,
+            },
+            {
+              tier: "full_res_still",
+              uri: "review/share-tok/stills/still-1.jpg",
+              segmentIndex: 1,
+              segmentHash: "h1",
+              startSec: 10,
+              endSec: 20,
+            },
           ],
         },
       }),
@@ -316,7 +353,12 @@ describe("useReviewPicture", () => {
       attached = seg2.current.attachFrameAnchor();
     });
     expect(attached).toEqual(
-      expect.objectContaining({ timelineSec: 10, sourceSec: 14.5 }),
+      expect.objectContaining({
+        timelineSec: 10,
+        sourceSec: 14.5,
+        thumbnailStillKey: "review/share-tok/stills/still-1.jpg",
+        segmentHash: "h1",
+      }),
     );
   });
 });

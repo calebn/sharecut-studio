@@ -21,6 +21,7 @@ export type NavigatorConnectionSignals = {
 export type MapReviewShareToPictureInput = {
   readonly videoEnabled: boolean;
   readonly pictureEnabled?: boolean;
+  readonly deliverListen?: boolean;
   readonly guestMode: string | null;
   readonly shareCapabilities?: readonly string[] | null;
   readonly projectPath?: string | null;
@@ -81,7 +82,11 @@ export type MappedReviewPictureOptions = {
 export function isDeliverListenShare(
   guestMode: string | null,
   shareCapabilities?: readonly string[] | null,
+  deliverListenFlag?: boolean,
 ): boolean {
+  if (deliverListenFlag === true) {
+    return true;
+  }
   const mode =
     typeof guestMode === "string" ? guestMode.trim().toLowerCase() : "";
   if (mode === "deliver_listen" || mode === "listen") {
@@ -181,6 +186,7 @@ export function mapReviewShareToPicture(
   const deliverListen = isDeliverListenShare(
     input.guestMode,
     input.shareCapabilities,
+    input.deliverListen,
   );
   const frozenMissingPin = input.frozenReview === true && !input.pinnedVersion;
   const pictureEnabled =

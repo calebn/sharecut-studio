@@ -74,6 +74,7 @@ describe("ReviewHost picture wiring (VID-17 Slice 2)", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    useDawStore.setState({ handheldLandscape: false });
     window.localStorage.clear();
   });
 
@@ -113,7 +114,7 @@ describe("ReviewHost picture wiring (VID-17 Slice 2)", () => {
 
     stubViewportShell("phone");
     setupGuest("view", ["play", "view"], PAYLOAD);
-    const { container: phoneContainer } = render(
+    const { container: phoneContainer, unmount: unmountPhone } = render(
       <>
         <h1 className="sr-only">Review</h1>
         <ReviewHost guestShare videoEnabled={true} />
@@ -123,5 +124,35 @@ describe("ReviewHost picture wiring (VID-17 Slice 2)", () => {
       screen.getByRole("heading", { level: 2, name: "Review picture" }),
     ).toBeInTheDocument();
     await expectNoA11yViolations(phoneContainer);
+    unmountPhone();
+
+    // Handheld landscape phone on a wider viewport still caps at phone 360p tier.
+    stubViewportShell("desktop");
+    setupGuest("view", ["play", "view"], {
+      ...PAYLOAD,
+      manifest: {
+        manifestVersion: "rev-v3",
+        entries: [
+          ...PAYLOAD.manifest!.entries,
+          {
+            tier: "proxy_540p",
+            uri: "review/tok-stage/540p/seg-0.mp4",
+            segmentIndex: 0,
+            segmentHash: "h-540",
+            bytes: 1_500_000,
+            startSec: 0,
+            endSec: 10,
+          },
+        ],
+      },
+    });
+    useDawStore.setState({ handheldLandscape: true });
+    render(
+      <>
+        <h1 className="sr-only">Review</h1>
+        <ReviewHost guestShare videoEnabled={true} />
+      </>,
+    );
+    expect(screen.getByText("360p")).toBeInTheDocument();
   });
 });
