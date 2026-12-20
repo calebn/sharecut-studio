@@ -595,7 +595,7 @@ def remove_project_overlay(
 
 def _overlay_source_dims(
     project: EpisodeProject, ws_root: Path, overlays: Sequence[_vo.VideoOverlay]
-) -> dict[str, tuple[int, int]]:
+) -> Mapping[str, tuple[int, int]]:
     sdims: dict[str, tuple[int, int]] = {
         s.id: effective_display_dimensions(s.video.width, s.video.height, s.video.rotation)
         for s in project.sources
