@@ -61,8 +61,10 @@ function roomStatusLabel(model: RecordLiveVideoModel): string {
 
 export function RecordLiveVideoBody({
   model,
+  headingLevel = 3,
 }: {
   readonly model: RecordLiveVideoModel;
+  readonly headingLevel?: 2 | 3;
 }) {
   const { roomPlan, tilePlan, preflight, preflightWarnings, backlog } = model;
   const reservedKbps = roomPlan
@@ -76,7 +78,11 @@ export function RecordLiveVideoBody({
     <section className="record-live-video-panel" aria-label={SECTION_LABEL}>
       <div className="record-live-video-header">
         <div className="record-live-video-row">
-          <h3 className="record-live-video-title">{SECTION_LABEL}</h3>
+          {headingLevel === 2 ? (
+            <h2 className="record-live-video-title">{SECTION_LABEL}</h2>
+          ) : (
+            <h3 className="record-live-video-title">{SECTION_LABEL}</h3>
+          )}
           <Pill tone={roomStatusTone(model)}>{roomStatusLabel(model)}</Pill>
           {roomPlan ? (
             <Pill tone="neutral">{`${String(reservedKbps)} kbps audio reserved`}</Pill>
@@ -179,17 +185,23 @@ export function RecordLiveVideoBody({
   );
 }
 
-export type RecordLiveVideoPanelProps = UseRecordLiveVideoOptions;
+export type RecordLiveVideoPanelProps = UseRecordLiveVideoOptions & {
+  /** Heading level inside the host (`h3`) or page-level guest room (`h2`). */
+  readonly headingLevel?: 2 | 3;
+};
 
 /**
  * `PODCAST_VIDEO`-gated Record Room Live Video panel (`VID-16` Slice 1):
  * renders `null` when video is disabled or the room lacks the `video`
  * capability, keeping audio-only recording rooms completely unchanged.
  */
-export function RecordLiveVideoPanel(props: RecordLiveVideoPanelProps) {
-  const model = useRecordLiveVideo(props);
+export function RecordLiveVideoPanel({
+  headingLevel = 3,
+  ...options
+}: RecordLiveVideoPanelProps) {
+  const model = useRecordLiveVideo(options);
   if (!model.visible) {
     return null;
   }
-  return <RecordLiveVideoBody model={model} />;
+  return <RecordLiveVideoBody model={model} headingLevel={headingLevel} />;
 }

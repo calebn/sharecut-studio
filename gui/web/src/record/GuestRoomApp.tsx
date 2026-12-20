@@ -14,6 +14,7 @@ import { useLandscape } from "../hooks/useLandscape";
 import { useMountedRef } from "../hooks/useMountedRef";
 import { useSingleFlight } from "../hooks/useSingleFlight";
 import { useViewportClass } from "../hooks/useViewportClass";
+import { RecordRoomLiveVideo } from "../panels/RecordRoomLiveVideo";
 import { DeviceSheet } from "../system/DeviceSheet";
 import { JoinSheet } from "../system/JoinSheet";
 import type { JoinMicAction } from "../system/joinSheetModel";
@@ -101,7 +102,13 @@ const SPEAKING_FRACTION = 0.2;
  * links mount the dedicated upload-only view without ever opening a live room
  * socket, requesting mic access, or rendering JoinSheet.
  */
-export function GuestRoomApp({ token }: { token: string }) {
+export function GuestRoomApp({
+  token,
+  videoEnabled,
+}: {
+  token: string;
+  videoEnabled?: boolean;
+}) {
   const [attempt, setAttempt] = useState(0);
   const cameOnline = useRef(false);
   useEffect(() => {
@@ -146,6 +153,7 @@ export function GuestRoomApp({ token }: { token: string }) {
       key={attempt}
       token={token}
       bootstrap={boot.bootstrap}
+      videoEnabled={videoEnabled}
       retried={attempt > 0}
       carried={carried}
       onIdentity={rememberIdentity}
@@ -279,6 +287,7 @@ function GuestBootFailureCover({
 function GuestRoomSession({
   token,
   bootstrap: initialBootstrap,
+  videoEnabled: videoEnabledProp,
   retried,
   carried,
   onIdentity,
@@ -287,6 +296,7 @@ function GuestRoomSession({
 }: {
   token: string;
   bootstrap: RecordLiveBootstrap;
+  videoEnabled?: boolean;
   retried: boolean;
   carried: KeeperIdentity | null;
   onIdentity: (identity: KeeperIdentity) => void;
@@ -799,6 +809,19 @@ function GuestRoomSession({
           clippedTakes.length > 0 ? (
             <TakesTray takes={clippedTakes} />
           ) : undefined
+        }
+        liveVideo={
+          <RecordRoomLiveVideo
+            snapshot={snapshot}
+            localParticipantId={me?.participant_id ?? null}
+            online={connected}
+            viewerWidth={viewerWidth}
+            people={people}
+            headingLevel={2}
+            videoEnabled={videoEnabledProp}
+            bootstrapCapabilities={initialBootstrap.capabilities}
+            bootstrapVideoEnabled={initialBootstrap.video_enabled}
+          />
         }
       />
       {sheetOpen ? (

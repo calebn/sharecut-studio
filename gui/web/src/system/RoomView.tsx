@@ -146,6 +146,8 @@ export type RoomViewProps = {
   loading?: boolean;
   /** Focus the title when this turns true. The title stays focusable by script either way. */
   focusTitle?: boolean;
+  /** Optional `PODCAST_VIDEO`-gated live video panel mounted inside the room stage. */
+  liveVideo?: ReactNode;
 };
 
 type RailTab = "comments" | "takes";
@@ -242,6 +244,7 @@ export function RoomView({
   statusKnown = true,
   loading = false,
   focusTitle = false,
+  liveVideo,
 }: RoomViewProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -589,6 +592,7 @@ export function RoomView({
               ))}
             </ListenerRow>
           ) : null}
+          {!loading ? liveVideo : null}
         </Stage>
         {!loading && model.railOpen ? (
           <aside className="sys-room-view-rail" aria-label={panelsLabel}>

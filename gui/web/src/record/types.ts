@@ -29,6 +29,8 @@ export type RecordParticipant = {
   connected_wall_ms?: number | null;
   /** A recorded guest whose socket closed: their tile reads Reconnecting… until they rejoin or the 30 s hold ends. */
   reconnecting_since_wall_ms?: number | null;
+  camera_enabled?: boolean;
+  video_consent_granted?: boolean;
 };
 
 /**
@@ -154,6 +156,10 @@ export type RecordSnapshot = {
   unlanded_saving?: number;
   /** Recordings that stopped uploading and cannot be saved. */
   unlanded_stalled?: number;
+  /** Optional room capability list when live video is enabled on the room. */
+  capabilities?: string[];
+  /** Optional room-level live video enablement signal from the server. */
+  video_enabled?: boolean;
 };
 
 /** Where a person's recorded audio stands for a session; the server's `recovery_status`. */
