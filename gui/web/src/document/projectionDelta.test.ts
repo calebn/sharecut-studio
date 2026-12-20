@@ -6,15 +6,15 @@ import { programShot, programView } from "../test/programFixtures";
 import type { ProjectView } from "../types/project";
 import {
   applyProjectionDelta,
-  type ProjectionRoot,
   parseProjectionDelta,
+  type Root,
 } from "./projectionDelta";
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true
     : false;
-const rootsMatchProjectView: Equal<ProjectionRoot, keyof ProjectView> = true;
+const rootsMatchProjectView: Equal<Root, keyof ProjectView> = true;
 
 function vector(name: string): {
   before: ProjectView;
