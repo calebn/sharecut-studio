@@ -25,11 +25,11 @@ import {
   framingToNormalizedBox,
   MAX_CAPTION_LINES,
   MAX_ZOOM,
-  type ManualSelectionEntry,
   MIN_CAPTION_LINES,
   MIN_ZOOM,
   type NormalizedFrameBox,
   normalizeFocusId,
+  omitRecordKey,
   ownGet,
   resolveSelectedCameraId,
   resolveSelectedShotId,
@@ -142,11 +142,25 @@ export function useVideoReframe(
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
-    Readonly<Record<string, ManualSelectionEntry>>
+    Readonly<Record<string, string>>
   >({});
   const [selectedShotByPath, setSelectedShotByPath] = useState<
-    Readonly<Record<string, ManualSelectionEntry>>
+    Readonly<Record<string, string>>
   >({});
+  const [prevInitialCameraByPath, setPrevInitialCameraByPath] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
+  const [prevInitialShotByPath, setPrevInitialShotByPath] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
+  const [pendingCameraEcho, setPendingCameraEcho] = useState<{
+    readonly projectPath: string;
+    readonly expected: string | null;
+  } | null>(null);
+  const [pendingShotEcho, setPendingShotEcho] = useState<{
+    readonly projectPath: string;
+    readonly expected: string | null;
+  } | null>(null);
   const [aspectByPath, setAspectByPath] = useState<
     Readonly<Record<string, CropReframeAspect>>
   >({});
@@ -169,6 +183,54 @@ export function useVideoReframe(
   const mutationControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
+
+  if (active) {
+    const hasSeenCamera = Object.hasOwn(prevInitialCameraByPath, projectPath);
+    const prevCam = ownGet(prevInitialCameraByPath, projectPath) ?? null;
+    if (!hasSeenCamera || prevCam !== normalizedInitialCameraId) {
+      setPrevInitialCameraByPath((prev) => ({
+        ...prev,
+        [projectPath]: normalizedInitialCameraId,
+      }));
+      const isOwnCamEcho =
+        pendingCameraEcho !== null &&
+        pendingCameraEcho.projectPath === projectPath &&
+        pendingCameraEcho.expected === normalizedInitialCameraId;
+      if (isOwnCamEcho) {
+        setPendingCameraEcho(null);
+      } else if (hasSeenCamera) {
+        if (pendingCameraEcho?.projectPath === projectPath) {
+          setPendingCameraEcho(null);
+        }
+        if (Object.hasOwn(selectedCameraByPath, projectPath)) {
+          setSelectedCameraByPath((prev) => omitRecordKey(prev, projectPath));
+        }
+      }
+    }
+
+    const hasSeenShot = Object.hasOwn(prevInitialShotByPath, projectPath);
+    const prevShot = ownGet(prevInitialShotByPath, projectPath) ?? null;
+    if (!hasSeenShot || prevShot !== normalizedInitialShotId) {
+      setPrevInitialShotByPath((prev) => ({
+        ...prev,
+        [projectPath]: normalizedInitialShotId,
+      }));
+      const isOwnShotEcho =
+        pendingShotEcho !== null &&
+        pendingShotEcho.projectPath === projectPath &&
+        pendingShotEcho.expected === normalizedInitialShotId;
+      if (isOwnShotEcho) {
+        setPendingShotEcho(null);
+      } else if (hasSeenShot) {
+        if (pendingShotEcho?.projectPath === projectPath) {
+          setPendingShotEcho(null);
+        }
+        if (Object.hasOwn(selectedShotByPath, projectPath)) {
+          setSelectedShotByPath((prev) => omitRecordKey(prev, projectPath));
+        }
+      }
+    }
+  }
 
   useEffect(() => {
     mountedRef.current = true;
@@ -282,13 +344,11 @@ export function useVideoReframe(
   const setSelectedCameraId = useCallback(
     (cameraId: string) => {
       if (!active) return;
-      setSelectedCameraByPath((prev) => ({
-        ...prev,
-        [projectPath]: {
-          id: cameraId,
-          forInitial: normalizedInitialCameraId,
-        },
-      }));
+      setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: cameraId }));
+      const expected = normalizeFocusId(cameraId);
+      if (onSelectCamera && expected !== normalizedInitialCameraId) {
+        setPendingCameraEcho({ projectPath, expected });
+      }
       onSelectCamera?.(cameraId);
     },
     [active, normalizedInitialCameraId, onSelectCamera, projectPath],
@@ -297,13 +357,11 @@ export function useVideoReframe(
   const setSelectedShotId = useCallback(
     (shotId: string) => {
       if (!active) return;
-      setSelectedShotByPath((prev) => ({
-        ...prev,
-        [projectPath]: {
-          id: shotId,
-          forInitial: normalizedInitialShotId,
-        },
-      }));
+      setSelectedShotByPath((prev) => ({ ...prev, [projectPath]: shotId }));
+      const expected = normalizeFocusId(shotId);
+      if (onSelectShot && expected !== normalizedInitialShotId) {
+        setPendingShotEcho({ projectPath, expected });
+      }
       onSelectShot?.(shotId);
     },
     [active, normalizedInitialShotId, onSelectShot, projectPath],

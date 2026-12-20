@@ -31,10 +31,18 @@ export type CaptionsDraft = {
   readonly highlightActiveWord: boolean;
 };
 
-export type ManualSelectionEntry = {
-  readonly id: string;
-  readonly forInitial: string | null;
-};
+export function omitRecordKey<V>(
+  record: Readonly<Record<string, V>>,
+  key: string,
+): Readonly<Record<string, V>> {
+  const next: Record<string, V> = {};
+  for (const [entryKey, value] of Object.entries(record)) {
+    if (entryKey !== key) {
+      next[entryKey] = value;
+    }
+  }
+  return next;
+}
 
 export function ownGet<V>(
   record: Readonly<Record<string, V>>,
@@ -108,17 +116,13 @@ export function asWireAspect(
 
 export function resolveSelectedCameraId(params: {
   readonly cameras: readonly VideoCameraResponse[];
-  readonly manual: ManualSelectionEntry | undefined;
+  readonly manual: string | undefined;
   readonly initialCameraId: string | null;
 }): string | null {
   const { cameras, manual, initialCameraId } = params;
   if (cameras.length === 0) return null;
-  if (
-    manual &&
-    manual.forInitial === initialCameraId &&
-    cameras.some((c) => c.camera_id === manual.id)
-  ) {
-    return manual.id;
+  if (manual !== undefined && cameras.some((c) => c.camera_id === manual)) {
+    return manual;
   }
   if (initialCameraId && cameras.some((c) => c.camera_id === initialCameraId)) {
     return initialCameraId;
@@ -128,14 +132,14 @@ export function resolveSelectedCameraId(params: {
 
 export function resolveSelectedShotId(params: {
   readonly shotIds: readonly string[];
-  readonly manual: ManualSelectionEntry | undefined;
+  readonly manual: string | undefined;
   readonly initialShotId: string | null;
 }): string {
   const cleanShots = params.shotIds
     .map((id) => id.trim())
     .filter((id) => id.length > 0);
-  if (params.manual && params.manual.forInitial === params.initialShotId) {
-    return params.manual.id;
+  if (params.manual !== undefined) {
+    return params.manual;
   }
   if (
     params.initialShotId &&
