@@ -108,13 +108,13 @@ One issue → one history step:
 - `correct_transcript_phrase_tool` or `apply_transcript_cleanup_tool` with **only that span**
 - Re-read word indices immediately before apply
 - Label: `after transcript cleanup` (one host undo reverts this issue)
-- By default an agent's correction waits for host approval in the Review Queue and the text does not change until the host approves; when the host lets assistants apply directly (agent review `off`) it applies at once, so check `status`
+- By default an agent's correction waits for host approval in the Review Queue and the text does not change until the host approves; when the host lets assistants apply directly (agent review `off`) it applies at once; a held call replies `status: pending_host_approval`, otherwise it applied
 
 If the fix must match on **both tracks** (user chose aligned wording), apply **olga then vicky as two separate undo steps** in the same turn *only after* the user confirmed one wording applies to both — still one conceptual issue.
 
 ### Step 4 — Verify this issue only
 
-After the host approves the held correction (or once `status` is `applied`):
+After the host approves the held correction (or once the call applied with no `status: pending_host_approval`):
 
 - Grep old garbled string for this span → zero hits
 - Spot-check `combined.json` around that time

@@ -33,7 +33,7 @@ Precorrect `--apply` resets status to **pending**. After that, a done or waived 
 
 | Apply path | Undo steps |
 |------------|------------|
-| `apply_transcript_cleanup_tool` | **1 per batch** (preferred); an agent's transcript edits return `pending_host_approval` and apply when the host approves in Studio Review, or return `applied` at once when the host lets assistants apply directly (agent review `off`) |
+| `apply_transcript_cleanup_tool` | **1 per batch** (preferred); a held call replies `status: pending_host_approval` and applies when the host approves in Studio Review; otherwise it applied at once, as when the host lets assistants apply directly (agent review `off`) |
 | `verify_transcript_tool` | 1 per batch (words only) |
 | `correct_transcript_phrase_tool` | 1 per phrase |
 | `correct_transcript_tool` | 1 per word (avoid many) |
@@ -100,7 +100,7 @@ For bleed-overlap homophones or both tracks garble differently, hand off to [pod
 ## Apply, verify, clear gate
 
 1. One `apply_transcript_cleanup_tool` per track per approved batch
-2. Once the corrections have applied (the host approved them, or `status` is `applied`), `search_transcript_tool` for old garbled strings — zero hits
+2. Once the corrections have applied (the host approved them, or no `status: pending_host_approval` came back), `search_transcript_tool` for old garbled strings — zero hits
 3. Spot-check `transcripts/combined.json`
 4. **`transcript_refine_done_tool`** (or CLI `refine-done`) with a short notes summary
 

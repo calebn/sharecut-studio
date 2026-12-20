@@ -42,6 +42,7 @@ from podcast_mcp.services.document_sync import (
     validate_payload,
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def fixture(project):
@@ -450,7 +451,7 @@ def test_payload_cannot_forge_internal_boundary_intent(command_type):
         if command_type == "EditSelectedRange"
         else {"id": "pending", "start": 1.0, "end": 2.0, "snap": False}
     )
-    with pytest.raises(ValidationError, match="_boundary_intent"):
+    with pytest.raises((ValidationError, CodedValueError), match="_boundary_intent"):
         validate_payload(command_type, payload | {"_boundary_intent": "human_boundaries"})
 
 

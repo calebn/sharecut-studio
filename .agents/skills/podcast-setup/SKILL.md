@@ -127,7 +127,7 @@ change, feature branch → PR → the base branch (`config/branches.json`), keep
 
 After MCP is connected, these skills guide LLM clients:
 
-- `podcast-edit-natural-language` — transcript search, cuts (the host approves), preview
+- `podcast-edit-natural-language` — transcript search, cuts (the host approves by default), preview
 - `podcast-timeline-comments` — review comments + action items (MCP/CLI work queue)
 - `podcast-open-gui` — start the DAW viewer via `open_gui_tool`
 - `podcast-social-clips` — propose/export short clips (audio; video TODO)

@@ -24,7 +24,8 @@ if TYPE_CHECKING:
 class StagedCutsServiceMixin:
     """Cut staging methods mixed into ``EditService``.
 
-    ``apply_now`` approves what was just staged inside the same history step, through the
+    ``apply_now`` approves the cuts this call created (a cut that merged into an item already
+    waiting leaves it waiting) inside the same history step, through the
     programmatic approval path, so an acoustic hold still leaves the cut pending.
     """
 
@@ -50,10 +51,14 @@ class StagedCutsServiceMixin:
         self, make: Callable[[EpisodeProject], EditDecision | list[EditDecision]], apply_now: bool
     ) -> Callable[[EpisodeProject], list[EditDecision]]:
         def run(p: EpisodeProject) -> list[EditDecision]:
+            waiting = {e.id for e in p.edit_decisions}
             made = make(p)
             decisions = made if isinstance(made, list) else [made]
-            if apply_now and decisions:
-                approve_staged(p, [d.id for d in decisions], defaults=self.ws.effective_config())
+            fresh = [d.id for d in decisions if d.id not in waiting]
+            if apply_now and fresh:
+                approve_staged(p, fresh, defaults=self.ws.effective_config())
+                applied = set(fresh) - {e.id for e in p.edit_decisions}
+                return [d.model_copy(update={"applied": d.id in applied}) for d in decisions]
             return decisions
 
         return run
