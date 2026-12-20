@@ -93,6 +93,7 @@ export {
   moveClips,
   moveSegment,
   pasteSegment,
+  pendingEditBaseline,
   previewDucking,
   proposeSocialClips,
   rejectEdits,

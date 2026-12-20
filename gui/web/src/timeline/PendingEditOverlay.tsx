@@ -1,6 +1,5 @@
 import { memo, useCallback } from "react";
-import { updatePendingEdit } from "../api";
-import { pendingEditBaseline } from "../api/documentEdits";
+import { pendingEditBaseline, updatePendingEdit } from "../api";
 import { canRetimePendingEdit, canSuggestStructural } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
