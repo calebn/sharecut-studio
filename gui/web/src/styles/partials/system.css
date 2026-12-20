@@ -5109,7 +5109,8 @@ button.sys-picker-option:focus-visible {
     inline-size: var(--touch-min);
     block-size: var(--touch-min);
     min-inline-size: var(--touch-min);
-    margin: calc((1.5rem - var(--touch-min)) / 2);
+    margin-block: calc((1.5rem - var(--touch-min)) / 2);
+    margin-inline: calc((1.5rem - var(--touch-min)) / 2) 0;
   }
 
   .sys-wordlist-more {
