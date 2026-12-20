@@ -2,7 +2,7 @@
 """Generate GUI TypeScript contracts from the Pydantic models.
 
   gui/web/src/types/project.generated.ts          models in podcast_mcp/gui/schemas.py
-  gui/web/src/types/documentCommands.generated.ts DocumentCommandType from the command schema
+  gui/web/src/types/documentCommands.generated.ts DocumentCommandType, payload types and DocumentCommandPayloads
 
 Usage:
   python scripts/export_project_types.py          # write
@@ -184,7 +184,17 @@ def project_types() -> str:
 def command_types() -> str:
     schema = _schema()
     defs = schema["$defs"]
-    names = sorted(_command_type_name(defs[n]) for n in defs if n.endswith("Command"))
+    commands = {n: defs[n] for n in defs if n.endswith("Command")}
+    names = sorted(_command_type_name(node) for node in commands.values())
+    payloads = "\n".join(
+        f"  {_command_type_name(node)}: {node['properties']['payload']['$ref'].rsplit('/', 1)[-1]};"
+        for node in sorted(commands.values(), key=_command_type_name)
+    )
+    shapes = "".join(
+        _declaration(name, node) + "\n"
+        for name, node in sorted(defs.items())
+        if name not in commands
+    )
     union = "\n".join(f"  | {_lit(n)}" for n in names)
     registry = "\n".join(f"  {n}: {_lit(n)}," for n in names)
     return (
@@ -192,7 +202,10 @@ def command_types() -> str:
         + f"export type DocumentCommandType =\n{union};\n\n"
         + "/** Wire names, so a call site spells `DocumentCommand.MoveClips`, never a string. */\n"
         + f"export const DocumentCommand = {{\n{registry}\n}} as const satisfies "
-        + "Record<DocumentCommandType, DocumentCommandType>;\n"
+        + "Record<DocumentCommandType, DocumentCommandType>;\n\n"
+        + shapes
+        + "/** The payload each command carries, by wire name. */\n"
+        + f"export type DocumentCommandPayloads = {{\n{payloads}\n}};\n"
     )
 
 

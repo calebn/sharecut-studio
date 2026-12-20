@@ -247,3 +247,1229 @@ export const DocumentCommand = {
   UpdateSocialClipDetails: "UpdateSocialClipDetails",
   VerifyTranscript: "VerifyTranscript",
 } as const satisfies Record<DocumentCommandType, DocumentCommandType>;
+
+export interface AcceptSessionSuggestionPayload {
+  suggestion_id: string;
+  take_index?: number | null;
+  override_audio_checks?: boolean;
+}
+
+export interface AddActionPayload {
+  comment_id: string;
+  text: string;
+}
+
+export interface AddChapterPayload {
+  time: number;
+  title: string;
+}
+
+export interface AddCommentPayload {
+  timeline_spans?: Array<RangeInterval> | null;
+  body: string;
+  author: string;
+  timeline_start: number;
+  timeline_end?: number | null;
+  track_ids?: Array<string> | null;
+  action_texts?: Array<string> | null;
+  edit_decision_id?: string | null;
+}
+
+export interface AddEffectPayload {
+  track_id: string;
+  preset?: string | null;
+  effect?: string | null;
+  params?: Record<string, unknown> | null;
+}
+
+export interface AddReplyPayload {
+  comment_id: string;
+  body: string;
+  author: string;
+}
+
+export interface AddSocialClipPayload {
+  track_id: string;
+  start: number;
+  end: number;
+  title?: string | null;
+}
+
+export interface AddTrackPayload {
+  track_id?: string | null;
+  label?: string | null;
+  role?: string | null;
+  speaker?: string | null;
+}
+
+export type ApplyAutoEditsPayload = Record<string, unknown>;
+
+export interface ApplyDuckingPayload {
+  /** Tracks whose volume is ducked. Omitted, every unmuted music track (a music segment lane included) and every other track holding a library segment marked duck-under-dialogue. A dialogue track is refused. */
+  track_ids?: Array<string> | null;
+  /** Dialogue tracks whose speech ducks the bed. Omitted, every unmuted dialogue track with a transcript. */
+  dialogue_track_ids?: Array<string> | null;
+  /** How far the bed dips under speech, in dB below its own level. Omitted, the project's mix.music_under_vo_db (-18 dB by default). 0 removes an earlier dip. */
+  depth_db?: number | null;
+  /** Seconds the bed takes to reach the dip, ending on the first word. */
+  attack_sec?: number;
+  /** Seconds the dip holds after the last word of a run; shorter pauses are bridged. */
+  hold_sec?: number;
+  /** Seconds the bed takes to come back to its level. */
+  release_sec?: number;
+  /** Least time the bed must sit at its level between two dips; closer dips merge. */
+  min_gap_sec?: number;
+  /** Speech shorter than this (a click, a breath word) does not duck the bed. */
+  min_speech_sec?: number;
+  /** The plan_token of a dry run. If the project changed so the plan differs, the command is a conflict and writes nothing. */
+  expected_plan_token?: string | null;
+  /** Plan only: nothing is written and no history entry is made. The reply carries plan_token; send it as expected_plan_token to apply exactly that plan. */
+  dry_run?: boolean;
+  /** On a dry run, include per-track speech_regions and envelope points; set false for summary-only previews (ignored when dry_run is false). */
+  include_points?: boolean;
+}
+
+export interface ApplyEditPlanPayload {
+  edits: Array<EditPlanEntry>;
+  review_required?: boolean;
+  use_inaudible_opt?: boolean | null;
+}
+
+export interface ApplyFadeRecommendationListPayload {
+  recommendations: Array<Record<string, unknown>>;
+}
+
+export interface ApplyFadeRecommendationsPayload {
+  track_id?: string | null;
+}
+
+export interface ApplySuggestedActionsPayload {
+  /** Narrow the batch to these pending sounds (for one sound, a single Lower from its Review row); omit for every pending tighten proposal. */
+  ids?: Array<string> | null;
+  /** Decision id to the action to use instead of its suggested one. */
+  overrides?: Record<string, "cut" | "shorten" | "lower" | "leave">;
+  /** Change sounds of the batch just applied: step back to before it (it must be the latest edit) and apply it again with `overrides` on top of its actions, as one undo step. Takes no `ids`. */
+  revise?: boolean;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+  /** Bulk guard: a cut or shorten over a transcript word below the unsure line (`analysis.unsure_word_confidence`) is not applied. It stays pending and is named in `held` and `held_unsure`; every other sound is applied as one history step, and when all are held nothing is saved. The server checks the saved words at apply time, not a list the client sends. The CLI and MCP send it for the all-suggested path and for several ids (not on revise); naming one id does not. No Studio verb sends it yet. Every guest apply behaves as if it were true. */
+  skip_unsure?: boolean;
+}
+
+export interface ApplyTranscriptCleanupPayload {
+  track_id: string;
+  words?: Array<WordCorrectionItem> | null;
+  phrases?: Array<PhraseCorrectionItem> | null;
+}
+
+export interface ApproveEditsPayload {
+  ids: Array<string>;
+  /** Approve all: a cut that cannot apply safely (another speaker is talking there, say) stays pending and is reported in `held`; every other edit applies. A cut that would cut other speech also stays pending: the reply is reported with its speech evidence. Trusted interactive intent or `override_audio_checks` overrides that acoustic hold. Without `hold_blocked`, one held cut refuses the whole batch. */
+  hold_blocked?: boolean;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+  /** Bulk guard: a pending cut that covers a transcript word below the unsure line (`analysis.unsure_word_confidence`) is not applied. It stays pending and is reported in `held` with reason `unsure_word`; every other edit applies as one history step. The server checks the saved words at approval time, not a list the client sends. The CLI approve-all sends it; approving one cut by name does not. The Studio Review Queue's Cut all sends it. A guest's multi-edit approve always behaves as if it were true. */
+  skip_unsure?: boolean;
+}
+
+/** Approve social clip candidates by id in one undo step. */
+export interface ApproveSocialClipsPayload {
+  ids: Array<string>;
+}
+
+export interface BleedRestoreTarget {
+  track_id: string;
+  occurrence_kind: "explicit" | "implicit";
+  clip: Clip;
+  kind: "late_gate" | "bleed_mute:off_speaker";
+  region: SourceSpan;
+  mapping_revision?: "editorial-source-v1";
+  media_seal: string;
+  source_sha256: string;
+  dependencies_digest: string;
+  plan_digest: string;
+  expected_head_id: string;
+}
+
+export interface ClearExtractedRoomToneBedPayload {
+  /** The track to take its extracted room-tone bed off. A recorded or assigned bed is never removed. */
+  track_id: string;
+}
+
+/** Drop an episode's pin so the listing value goes back to automatic. */
+export interface ClearFeedFieldPayload {
+  key: string;
+}
+
+export interface Clip {
+  id: string;
+  track_id: string;
+  source_start: number;
+  source_end: number;
+  timeline_start: number;
+  source_id?: string | null;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+  fade_in_curve?: FadeCurve;
+  fade_out_curve?: FadeCurve;
+  gain_db?: number;
+  join_in_mode?: ClipJoinMode;
+  mute_regions?: Array<ClipMuteRegion>;
+  auto_reduction?: boolean;
+  bleed_restore?: ClipBleedRestore | null;
+  timing?: ClipTiming | null;
+  segment_ref?: SegmentRef | null;
+}
+
+/** Saved auto_reduction flag captured when a clip edit began. */
+export interface ClipAutoReductionBaseline {
+  auto_reduction: boolean;
+}
+
+/** Occurrence-owned automatic attenuation choices bound to exact recording bytes. */
+export interface ClipBleedRestore {
+  source_sha256: string;
+  regions: Array<SourceSpan>;
+}
+
+export interface ClipFadeBaseline {
+  fade_in_ms: number;
+  fade_out_ms: number;
+  fade_in_curve?: FadeCurve;
+  fade_out_curve?: FadeCurve;
+}
+
+export interface ClipFadeTarget {
+  clip_id: string;
+  fade_in_ms: number;
+  fade_out_ms: number;
+  /** The fade-in shape. Left out keeps the clip's current curve. */
+  fade_in_curve?: FadeCurve | null;
+  /** The fade-out shape. Left out keeps the clip's current curve. */
+  fade_out_curve?: FadeCurve | null;
+  /** Both saved fades and both curves of this clip captured when the edit began. An omitted curve is read as linear. */
+  expected: ClipFadeBaseline;
+}
+
+export interface ClipGainBaseline {
+  gain_db: number;
+}
+
+export interface ClipGainTarget {
+  clip_id: string;
+  gain_db: number;
+  /** The saved gain_db of this clip captured when the edit began. */
+  expected: ClipGainBaseline;
+}
+
+/** How an incoming clip meets the previous clip at render time. */
+export type ClipJoinMode = "fade" | "crossfade" | "cut";
+
+export interface ClipMoveItem {
+  clip_id: string;
+  timeline_start: number;
+  track_id: string;
+}
+
+/** Source-media span muted inside a clip (mute-in-place). Render fades the clip out over the span's first ``fade_out_ms`` and back in over its last ``fade_in_ms`` (an approved tighten mute widens the span by the padded cut's fades, so the cut itself is silent). ``fill`` is the room tone laid under it (``tighten.filler_pad_mode: room_tone``), digital silence when None. A clip cut through the region keeps it whole, so the span may run past the clip's source edges and the clip stays silent up to its cut edge. */
+export interface ClipMuteRegion {
+  start_s: number;
+  end_s: number;
+  fill?: RoomToneFill | null;
+  fade_out_ms?: number;
+  fade_in_ms?: number;
+  gain_db?: number | null;
+}
+
+export interface ClipTiming {
+  kind?: "step";
+  steps: Array<TimingStep>;
+  method?: string;
+  evidence?: string | null;
+  drift_ppm?: number;
+}
+
+export interface CorrectTranscriptPhrasePayload {
+  track_id: string;
+  /** The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript. */
+  source_id?: string | null;
+  start_word_index: number;
+  end_word_index: number;
+  text: string;
+  /** Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check. */
+  expected_text?: string | null;
+}
+
+export interface CorrectTranscriptWordPayload {
+  track_id: string;
+  /** The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript. */
+  source_id?: string | null;
+  word_index: number;
+  /** Correction text containing at least one visible character. */
+  text: string;
+  /** Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check. */
+  expected_text?: string | null;
+}
+
+export interface CrossfadeJoinsPayload {
+  track_id?: string | null;
+  speaker?: string | null;
+  fade_ms?: number | null;
+  /** A preview is not a command: only false or omitted. */
+  dry_run?: false | null;
+}
+
+export interface CutRangePayload {
+  start: number;
+  end: number;
+  /** ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else. */
+  mode: EditMode;
+  /** Ripple only: snap the bounds to the quiet air around the cut. Omitted, the project's default applies; false keeps the bounds as given. */
+  use_inaudible_opt?: boolean | null;
+  /** Tracks whose material the cut means to remove. A ripple asks to confirm before cutting speech on any other track, so with none named it asks before cutting anyone's. A gap cut punches only these (every dialogue track when none are named). */
+  track_ids?: Array<string>;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+}
+
+export interface DeleteChapterPayload {
+  time: number;
+  title: string;
+}
+
+export interface DeleteClipPayload {
+  clip_id?: string | null;
+  clip_ids?: Array<string> | null;
+  /** ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else. */
+  mode: EditMode;
+  reason?: string | null;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+}
+
+export interface DeleteCommentPayload {
+  comment_id: string;
+}
+
+export interface DeleteSnapshotPayload {
+  snapshot_id: string;
+}
+
+export interface DeleteSocialClipPayload {
+  id: string;
+}
+
+export interface DuplicateSegmentPayload {
+  source_start: number;
+  source_end: number;
+  insert_at: number;
+}
+
+export type EditDecisionType =
+  | "remove"
+  | "mute"
+  | "split"
+  | "add_chapter"
+  | "apply_ducking"
+  | "set_envelope"
+  | "command";
+
+/** What a trim, delete, cut or paste does to the time after it. ``ripple`` closes or opens time on every dialogue track (and the edited track), so speakers stay in sync. ``gap`` leaves silence or overwrites in place and moves nothing else. */
+export type EditMode = "ripple" | "gap";
+
+export interface EditPlanEntry {
+  track_id: string;
+  start: number;
+  end: number;
+  reason?: string;
+  review_required?: boolean | null;
+  crossfade_ms?: number;
+  use_inaudible_opt?: boolean | null;
+  applied?: boolean;
+}
+
+export interface EditSelectedRangePayload {
+  action: "cut" | "mute";
+  /** One target per speaker (track set), applied together as one history step. */
+  targets: Array<ExactRangeTarget>;
+  /** ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else. */
+  mode?: EditMode;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+}
+
+/** One volume automation keyframe in timeline seconds and linear gain. */
+export interface EnvelopePoint {
+  id?: string;
+  time: number;
+  value: number;
+}
+
+export interface ExactRangeTarget {
+  kind?: "exact_range";
+  intervals: Array<RangeInterval>;
+  track_ids: Array<string>;
+  clips: Array<Clip>;
+  media_seals: Record<string, string>;
+}
+
+/** A baseline point; unlike a new point, its identity is never implicit. */
+export interface ExpectedEnvelopePoint {
+  id: string;
+  time: number;
+  value: number;
+}
+
+export interface ExtractRoomToneBedPayload {
+  /** The track to cut a room-tone bed for from its own audio. A recorded or assigned bed, or unchanged audio, leaves it as it is and the reply says why. */
+  track_id: string;
+}
+
+/** The shape of a clip edge's fade. Linear is the default and is left out of the file. */
+export type FadeCurve = "linear" | "equal_power" | "s";
+
+export interface FadeJoinsPayload {
+  track_id?: string | null;
+  speaker?: string | null;
+  fade_ms?: number | null;
+  /** A preview is not a command: only false or omitted. */
+  dry_run?: false | null;
+}
+
+/** Client's last observed ``episode.sharecut`` file stamp (``{mtime_ns, size}``). */
+export interface FileStampBody {
+  mtime_ns: number;
+  size: number;
+}
+
+export interface FillRoomTonePayload {
+  track_id?: string | null;
+  speaker?: string | null;
+  start_sec?: number | null;
+  end_sec?: number | null;
+}
+
+export interface HistoryEntryTarget {
+  /** History entry id to go back to: a step's after_id, a single entry's id (history_list groups), or the first entry for the episode's start. */
+  entry_id: string;
+}
+
+/** One validated staged file to attach or add as a track inside ``ImportMediaBatch``. */
+export interface ImportMediaBatchItem {
+  stage_id: string;
+  track_id?: string | null;
+  replace_existing?: boolean;
+  label?: string | null;
+  role?: TrackRole;
+  speaker?: string | null;
+}
+
+/** Commit one staged media batch into the episode project in a single atomic history step. */
+export interface ImportMediaBatchPayload {
+  batch_id: string;
+  items: Array<ImportMediaBatchItem>;
+}
+
+export interface InsertGapPayload {
+  at_time: number;
+  duration_sec?: number;
+}
+
+/** ``at`` is seconds, or ``start`` / ``end`` resolved under the document lock at apply time. ``version`` is the version used. The host adapters always send it, so the journal names the audio that went in. Without it the newest version at apply time is used. ``placement`` is ``ripple`` (the default: later content moves) or ``own_lane`` (nothing moves, every lane gets a new track). The journal leaves it out for ``ripple``, so only an ``own_lane`` row carries the key; a build that predates it would ignore the key and ripple. ``expected_revision`` is the ``timeline_revision`` a dry run reported; the insert is refused with ``segment_timeline_changed`` if the timeline changed since. Left out when not sent. */
+export interface InsertSegmentPayload {
+  segment_id: string;
+  version?: number | null;
+  at: number | "start" | "end";
+  placement?: "ripple" | "own_lane";
+  expected_revision?: string | null;
+}
+
+export interface KeepRoomToneBedPayload {
+  /** The record session that holds the room-tone bed. */
+  session_id: string;
+  /** The participant who recorded that bed. */
+  participant_id: string;
+}
+
+/** Label the words of one track that overlap ``start_sec``..``end_sec`` with their speaker. */
+export interface LabelSpeakerWindowPayload {
+  track_id: string;
+  start_sec: number;
+  end_sec: number;
+}
+
+export interface MarkShotsReviewedPayload {
+  /** The shots a person watched. Omit it for every unreviewed director shot. */
+  shot_ids?: Array<string> | null;
+}
+
+export interface MoveByTextPayload {
+  source_query: string;
+  destination_query: string;
+  position?: string;
+}
+
+export interface MoveClipsPayload {
+  clips: Array<ClipMoveItem>;
+}
+
+export interface MoveSegmentPayload {
+  source_start: number;
+  source_end: number;
+  insert_at: number;
+}
+
+/** Clipboard extract for PasteSegment (opaque dict-compatible fields). */
+export interface PasteExtract {
+  track_id?: string | null;
+  source_start?: number | null;
+  source_end?: number | null;
+}
+
+export interface PasteSegmentPayload {
+  insert_at: number;
+  duration: number;
+  extracts?: Array<PasteExtract | Record<string, unknown>>;
+  /** ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else. */
+  mode: EditMode;
+}
+
+/** The saved identity and bounds a pending-edit update was based on. */
+export interface PendingEditBaseline {
+  track_id: string;
+  type: EditDecisionType;
+  timebase: "source" | "timeline";
+  start: number;
+  end: number;
+}
+
+export interface PhraseCorrectionItem {
+  start_word_index: number;
+  end_word_index: number;
+  text: string;
+}
+
+export interface PinShotPayload {
+  /** The camera the pinned shot shows. */
+  cam: string;
+  /** Timeline second the pin starts. */
+  start: number;
+  /** Timeline second the pin ends, after start. */
+  end: number;
+  /** Cameras shown beside cam, for a 2-up, 3-up or 4-up layout. */
+  also?: Array<string>;
+}
+
+export type PrecorrectTranscriptPayload = Record<string, unknown>;
+
+/** Queue a reviewable chapter marker without mutating ``project.chapters``. */
+export interface ProposeChapterPayload {
+  time: number;
+  title: string;
+  end?: number | null;
+  url?: string | null;
+  reason?: string;
+}
+
+export interface ProposeCommandPayload {
+  /** The held command's type. */
+  command_type: string;
+  /** The command id the held command was sent with. */
+  proposed_command_id: string;
+  /** The held command's own payload, checked at hold time. */
+  payload?: Record<string, unknown>;
+}
+
+/** Queue a reviewable music-ducking plan without mutating track envelopes. */
+export interface ProposeDuckingPayload {
+  /** Tracks whose volume is ducked. Omitted, every unmuted music track (a music segment lane included) and every other track holding a library segment marked duck-under-dialogue. A dialogue track is refused. */
+  track_ids?: Array<string> | null;
+  /** Dialogue tracks whose speech ducks the bed. Omitted, every unmuted dialogue track with a transcript. */
+  dialogue_track_ids?: Array<string> | null;
+  /** How far the bed dips under speech, in dB below its own level. Omitted, the project's mix.music_under_vo_db (-18 dB by default). 0 removes an earlier dip. */
+  depth_db?: number | null;
+  /** Seconds the bed takes to reach the dip, ending on the first word. */
+  attack_sec?: number;
+  /** Seconds the dip holds after the last word of a run; shorter pauses are bridged. */
+  hold_sec?: number;
+  /** Seconds the bed takes to come back to its level. */
+  release_sec?: number;
+  /** Least time the bed must sit at its level between two dips; closer dips merge. */
+  min_gap_sec?: number;
+  /** Speech shorter than this (a click, a breath word) does not duck the bed. */
+  min_speech_sec?: number;
+  /** The plan_token of a dry run. If the project changed so the plan differs, the command is a conflict and writes nothing. */
+  expected_plan_token?: string | null;
+  /** Optional baseline volume points as [{id, time, value}] checked against target tracks. */
+  expected_points?: Array<ExpectedEnvelopePoint> | null;
+  reason?: string;
+}
+
+/** Queue a reviewable volume envelope replacement without mutating track envelopes. */
+export interface ProposeEnvelopePayload {
+  track_id: string;
+  points?: Array<EnvelopePoint>;
+  /** Optional track baseline volume points as [{id, time, value}]. */
+  expected_points?: Array<ExpectedEnvelopePoint> | null;
+  reason?: string;
+}
+
+/** Rerun clip proposals; approved and manual clips stay, the rest are replaced. */
+export interface ProposeSocialClipsPayload {
+  platform?: string | null;
+  max_clips?: number | null;
+}
+
+export interface ProposeTightenPayload {
+  /** ripple (default, from tighten.edit_mode) or mute; anything else means ripple. */
+  edit_mode?: string | null;
+  /** light, medium or aggressive (default from tighten.intensity); unknown values raise. */
+  intensity?: string | null;
+}
+
+/** ``[start_s, end_s)`` in source seconds that the solver certified quiet. */
+export interface QuietSpan {
+  start_s: number;
+  end_s: number;
+}
+
+export interface RangeInterval {
+  start: number;
+  end: number;
+}
+
+export interface ReconcileTranscriptPayload {
+  track_id?: string | null;
+  speaker?: string | null;
+  start_sec?: number | null;
+  end_sec?: number | null;
+  /** Omitted, the project's transcript mode decides what is applied. A preview is not a command: it never journals. */
+  dry_run?: false | null;
+}
+
+export interface RedoHistoryPayload {
+  rerender?: boolean;
+  /** The history head the client saw (history.head_id; "root" for a history with no entry yet). Required: the server refuses with 409 history_stale unless it is still the head, so a GUI or guest move never reverts an edit the client had not seen. */
+  expected_head_id: string;
+}
+
+export interface RejectEditsPayload {
+  ids: Array<string>;
+}
+
+/** Reject social clip candidates by id in one undo step. */
+export interface RejectSocialClipsPayload {
+  ids: Array<string>;
+}
+
+export interface RemoveEffectPayload {
+  track_id: string;
+  effect?: string | null;
+}
+
+export interface RemoveTrackPayload {
+  track_id: string;
+}
+
+export interface RenameProjectPayload {
+  name: string;
+}
+
+export interface RenameSnapshotPayload {
+  /** Snapshot name, unique among the project's snapshots ignoring case. */
+  name: string;
+  snapshot_id: string;
+}
+
+export interface ReorderTrackPayload {
+  track_id: string;
+  index: number;
+}
+
+export interface ReplaceRoomToneBedPayload {
+  /** The record session that holds the room-tone bed. */
+  session_id: string;
+  /** The participant who recorded that bed. */
+  participant_id: string;
+  /** The track that takes the bed. Omitted, it is the track the session's landing matched that participant to. */
+  track_id?: string | null;
+}
+
+export interface ReplaceTranscriptMatchesPayload {
+  search: string;
+  replacement: string;
+  match_case?: boolean;
+  preview_token: string;
+  /** Replace only the match at this 0-based position in the preview's matches. Omit to replace every match. A position outside the preview is refused with replacement_match_out_of_range. */
+  only?: number | null;
+}
+
+export interface ResolveCommentPayload {
+  comment_id: string;
+  by: string;
+  resolved?: boolean;
+}
+
+export interface RestoreAppliedEditPayload {
+  ids: Array<string>;
+  dry_run?: boolean;
+}
+
+export interface RestoreClipBleedPayload {
+  target: BleedRestoreTarget;
+}
+
+export interface RestoreHistoryPayload {
+  /** The point to go back to: {entry_id} or {snapshot_id}. Going back adds one new step, so one Undo returns to the moment before. */
+  target: HistoryEntryTarget | SavedSnapshotTarget;
+  /** The history head the client saw (history.head_id; "root" for a history with no entry yet). Required: the server refuses with 409 history_stale unless it is still the head, so a GUI or guest move never reverts an edit the client had not seen. */
+  expected_head_id: string;
+}
+
+export interface RippleDeleteTextPayload {
+  query: string;
+  use_inaudible_opt?: boolean | null;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+}
+
+export interface RollClipJoinPayload {
+  left_clip_id: string;
+  right_clip_id: string;
+  delta_sec: number;
+  expected_token: string;
+}
+
+/** Room tone tiled under a muted span: this stretch of ``source_id``'s audio. ``source_id`` names a ``sources[]`` entry (a recorded room-tone bed); ``None`` is air sampled from the track's own media. */
+export interface RoomToneFill {
+  start_s: number;
+  end_s: number;
+  source_id?: string | null;
+}
+
+export interface SaveSnapshotPayload {
+  /** Snapshot name, unique among the project's snapshots ignoring case. */
+  name: string;
+  /** Save the state at this history entry instead of the current state. */
+  entry_id?: string | null;
+}
+
+export interface SavedSnapshotTarget {
+  /** Saved snapshot id (history_list snapshots). */
+  snapshot_id: string;
+}
+
+/** Where a clip came from in the segment library, kept so a later slice can see drift. ``content_sha256`` is the stored version's ``SegmentFile.content_sha256`` at insert time. */
+export interface SegmentRef {
+  segment_id: string;
+  version: number;
+  content_sha256: string;
+}
+
+export interface SelectSessionTakePayload {
+  suggestion_id: string;
+  take_index: number;
+}
+
+export interface SetActionDonePayload {
+  comment_id: string;
+  action_id: string;
+  by: string;
+  done?: boolean;
+}
+
+export interface SetClipAutoReductionPayload {
+  clip_id: string;
+  auto_reduction: boolean;
+  /** The saved auto_reduction flag captured when the edit began. A changed value returns clip_auto_reduction_changed without changing the clip, history, or the journal. Read the clip's current state with podcast edit list-clips; a clip row without auto_reduction is at true. */
+  expected: ClipAutoReductionBaseline;
+}
+
+export interface SetClipFadePayload {
+  clip_id: string;
+  fade_in_ms: number;
+  fade_out_ms: number;
+  /** The fade-in shape. Left out keeps the clip's current curve. */
+  fade_in_curve?: FadeCurve | null;
+  /** The fade-out shape. Left out keeps the clip's current curve. */
+  fade_out_curve?: FadeCurve | null;
+  /** Both saved fades and both curves captured when the edit began. A changed value returns clip_fade_changed without changing fades, history, or the journal. Read the clip's current {fade_in_ms, fade_out_ms, fade_in_curve, fade_out_curve} with podcast edit list-clips; a clip row without a curve is linear, and an omitted baseline curve is read as linear. */
+  expected: ClipFadeBaseline;
+}
+
+export interface SetClipGainPayload {
+  clip_id: string;
+  gain_db: number;
+  /** The saved gain_db captured when the edit began. A changed value returns clip_gain_changed without changing gain, history, or the journal. Read the clip's current gain_db with podcast edit list-clips; a clip row without gain_db is at 0. */
+  expected: ClipGainBaseline;
+}
+
+export interface SetClipJoinPayload {
+  left_clip_id: string;
+  right_clip_id: string;
+  mode: "fade" | "crossfade" | "cut" | ClipJoinMode;
+  length_ms?: number | null;
+}
+
+export interface SetClipsFadePayload {
+  /** One target per clip, each clamped like SetClipFade. Any clip whose saved fades differ from its expected pair returns clip_fade_changed and nothing changes. One history entry covers every clip. */
+  fades: Array<ClipFadeTarget>;
+}
+
+export interface SetClipsGainPayload {
+  /** One absolute gain_db target per clip, each within -60 to +12 dB or refused. Any clip whose saved gain differs from its expected value returns clip_gain_changed and nothing changes. One history entry covers every clip. */
+  gains: Array<ClipGainTarget>;
+}
+
+/** Skip or re-include one optional Deliver output for this episode. */
+export interface SetDeliverSkipPayload {
+  output: "chapters" | "listen" | "feed" | "clips";
+  skip: boolean;
+}
+
+export interface SetDirectorParamsPayload {
+  /** Shortest shot. */
+  min_shot_sec?: number | null;
+  /** Longest shot, at least twice min_shot_sec. */
+  max_shot_sec?: number | null;
+  /** Speech shorter than this does not switch the angle. */
+  interjection_sec?: number | null;
+  /** How far ahead of a speaker's first word the cut lands. */
+  lead_in_sec?: number | null;
+  /** How far either side of an edit the director re-cuts. */
+  recut_window_sec?: number | null;
+}
+
+export interface SetEffectBypassPayload {
+  track_id: string;
+  effect_index: number;
+  bypass: boolean;
+}
+
+export interface SetEnvelopePayload {
+  track_id: string;
+  points?: Array<EnvelopePoint>;
+  /** The track's current volume points as [{id, time, value}], echoed verbatim (floats compare exactly); a changed envelope is a conflict. Read them with podcast edit list-envelope --project P --track T (the set_envelope tool reads them for you), or send [] for a track with no envelope. */
+  expected_points: Array<ExpectedEnvelopePoint>;
+}
+
+/** Pin one podcast-listing value for this episode; ``key`` is a ``feed fields`` key. */
+export interface SetFeedFieldPayload {
+  key: string;
+  value: string | number | boolean | Array<string>;
+  by?: "person" | "agent" | "guest";
+}
+
+/** Link to an existing, resolved show id, or unlink with null. */
+export interface SetFeedShowPayload {
+  show_id: string | null;
+}
+
+export interface SetJoinFadeLimitPayload {
+  /** Longest automatic join fade in ms (default 40, 0 to 200): a limit, not an applied length. ShareCut picks each join's fade (Fade joins, Smooth all joins, approve-time fades) up to this length, so joins can come out shorter. Null returns to the app default (render.join_fade_max_ms, 40). Fades you set yourself can be longer and no existing fade changes. */
+  ms: number | null;
+}
+
+export interface SetJoinModePayload {
+  clip_id: string;
+  join_in_mode: "fade" | "crossfade" | "cut" | ClipJoinMode;
+}
+
+export interface SetProgramModePayload {
+  /** auto: the director cuts the whole show now and re-cuts the window around each later edit. manual: shots stay as they are and edits only move them. */
+  mode: "auto" | "manual";
+}
+
+export interface SetRecordSessionNamePayload {
+  session_id: string;
+  name: string;
+}
+
+export interface SetShotAnglePayload {
+  /** The shot to re-angle. It becomes pinned. */
+  shot_id: string;
+  /** The camera the shot shows. */
+  cam: string;
+  /** Cameras shown beside cam, for a split or grid layout. */
+  also?: Array<string>;
+}
+
+export interface SetTrackFaderPayload {
+  track_id: string;
+  fader_db: number;
+}
+
+export interface SetTrackMediaPayload {
+  track_id: string;
+  rel_path: string;
+}
+
+export interface SetTrackMetaPayload {
+  track_id: string;
+  label?: string | null;
+  role?: string | null;
+  speaker?: string | null;
+}
+
+export interface SetTrackMutePayload {
+  track_id: string;
+  muted: boolean;
+}
+
+export interface SetTranscriptWordAutomaticPayload {
+  track_id: string;
+  /** The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript. */
+  source_id?: string | null;
+  word_index: number;
+  /** Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check. */
+  expected_text?: string | null;
+}
+
+export interface SetTranscriptWordSuppressedPayload {
+  track_id: string;
+  /** The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript. */
+  source_id?: string | null;
+  word_index: number;
+  suppressed: boolean;
+  /** Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check. */
+  expected_text?: string | null;
+}
+
+export interface SetTranscriptWordTimingPayload {
+  target: WordTimingTargetPayload;
+  expected_token: string;
+  start: number;
+  end: number;
+}
+
+export interface SetTranscriptWordsIgnoredPayload {
+  track_id: string;
+  /** The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript. */
+  source_id?: string | null;
+  start_word_index: number;
+  end_word_index: number;
+  ignored: boolean;
+  /** Optional stale-index guard: the word (or space-joined phrase) text the client saw at these indices. When it no longer matches (whitespace-collapsed, case-sensitive) or those indices no longer exist, the command is rejected with a 409 conflict and nothing changes. Omit to skip the check. */
+  expected_text?: string | null;
+}
+
+export interface ShortenWordGapsPayload {
+  max_gap_sec?: number;
+  use_inaudible_opt?: boolean | null;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+}
+
+export interface SkipSessionSuggestionPayload {
+  suggestion_id: string;
+}
+
+/** ``[start_s, end_s)`` in source-media seconds. */
+export interface SourceSpan {
+  start_s: number;
+  end_s: number;
+}
+
+export interface SplitAtTimePayload {
+  at_time: number;
+  track_ids?: Array<string> | null;
+  reason?: string | null;
+  /** More timeline times to split at in the same history step as at_time (the other edge of a selected range). A time with no clip to split is skipped when another time did split. */
+  extra_at_times?: Array<number> | null;
+}
+
+export interface StageTextMatchCutPayload {
+  query: string;
+  track_id?: string | null;
+  speaker?: string | null;
+  match_all?: boolean;
+  review_required?: boolean;
+  use_inaudible_opt?: boolean | null;
+}
+
+export interface StageTimeRangeCutPayload {
+  track_id: string;
+  start: number;
+  end: number;
+  reason?: string | null;
+  review_required?: boolean;
+  use_inaudible_opt?: boolean | null;
+}
+
+export interface StageUtteranceCutPayload {
+  utterance_index: number;
+  review_required?: boolean;
+  use_inaudible_opt?: boolean | null;
+}
+
+export interface StageWordsCutPayload {
+  track_id: string;
+  start_word_index: number;
+  end_word_index: number;
+  source_id?: string | null;
+  review_required?: boolean;
+  use_inaudible_opt?: boolean | null;
+}
+
+export interface StripSilencePayload {
+  track_id?: string | null;
+  speaker?: string | null;
+  over_voice_floor_db?: number;
+  min_duration_sec?: number;
+}
+
+export interface SuggestPendingEditPayload {
+  track_id: string;
+  start: number;
+  end: number;
+  reason?: string | null;
+  edit_type?: "remove" | "mute";
+}
+
+export interface SuppressBleedPayload {
+  track_id?: string | null;
+  speaker?: string | null;
+  /** Limit to these word keys; omit for every bleed word in scope. */
+  words?: Array<WordKeyItem> | null;
+  exclude_words?: Array<WordKeyItem> | null;
+  start_sec?: number | null;
+  end_sec?: number | null;
+}
+
+export interface SuppressLowAudibilityPayload {
+  track_id?: string | null;
+  speaker?: string | null;
+  /** Limit to these word keys; omit for every low-audibility word. */
+  words?: Array<WordKeyItem> | null;
+}
+
+export interface TimingStep {
+  at: number;
+  delta_sec: number;
+  quiet?: QuietSpan | null;
+}
+
+export type TrackRole = "dialogue" | "music" | "sfx" | "intro" | "outro";
+
+export interface TrimClipEdgePayload {
+  clip_id: string;
+  edge: "in" | "out";
+  source_sec: number;
+  /** ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else. */
+  mode: EditMode;
+  /** The boundary revision token of this edge. Only trim_clip_edge_tool and podcast edit trim-clip mint it, so use one of them rather than a bare submit. */
+  expected_token: string;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+}
+
+export interface UndeleteSnapshotPayload {
+  snapshot_id: string;
+}
+
+export interface UndoHistoryPayload {
+  rerender?: boolean;
+  /** The history head the client saw (history.head_id; "root" for a history with no entry yet). Required: the server refuses with 409 history_stale unless it is still the head, so a GUI or guest move never reverts an edit the client had not seen. */
+  expected_head_id: string;
+}
+
+export interface UnpinShotsPayload {
+  /** The shots to unpin. Give this or start and end. */
+  shot_ids?: Array<string> | null;
+  /** Start of a range of pins to unpin. */
+  start?: number | null;
+  /** End of a range of pins to unpin. */
+  end?: number | null;
+}
+
+export interface UpdateChapterPayload {
+  old_time: number;
+  old_title: string;
+  time: number;
+  title: string;
+}
+
+export interface UpdateCommentPayload {
+  comment_id: string;
+  body?: string | null;
+  track_ids?: Array<string> | null;
+  timeline_start?: number | null;
+  timeline_end?: number | null;
+}
+
+export interface UpdatePendingEditPayload {
+  id: string;
+  start: number;
+  end: number;
+  snap?: boolean;
+  track_ids?: Array<string> | null;
+  /** Saved pending-edit identity and bounds. A changed, applied, or removed target returns a 409 conflict without a mutation. Omit for an unconditional nudge. */
+  expected?: PendingEditBaseline | null;
+  /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
+  override_audio_checks?: boolean;
+}
+
+export interface UpdateSegmentPayload {
+  clip_id: string;
+  version: number;
+  expected_revision: string;
+}
+
+/** Retitle and/or approve one clip; an omitted field stays as it is, an empty title clears it. */
+export interface UpdateSocialClipDetailsPayload {
+  id: string;
+  title?: string | null;
+  approved?: boolean | null;
+}
+
+export interface UpdateSocialClipPayload {
+  id: string;
+  start: number;
+  end: number;
+}
+
+export interface VerifyTranscriptPayload {
+  track_id: string;
+  corrections: Array<WordCorrectionItem>;
+}
+
+export interface WordCorrectionItem {
+  word_index: number;
+  text: string;
+}
+
+export interface WordKeyItem {
+  track_id: string;
+  source_id?: string | null;
+  word_index: number;
+}
+
+export interface WordTimingTargetPayload {
+  track_id: string;
+  source_id: string | null;
+  word_index: number;
+  /** Last word of a run (inclusive): moves only its first start and last end. */
+  end_word_index?: number | null;
+}
+
+/** The payload each command carries, by wire name. */
+export type DocumentCommandPayloads = {
+  AcceptSessionSuggestion: AcceptSessionSuggestionPayload;
+  AddAction: AddActionPayload;
+  AddChapter: AddChapterPayload;
+  AddComment: AddCommentPayload;
+  AddEffect: AddEffectPayload;
+  AddReply: AddReplyPayload;
+  AddSocialClip: AddSocialClipPayload;
+  AddTrack: AddTrackPayload;
+  ApplyAutoEdits: ApplyAutoEditsPayload;
+  ApplyDucking: ApplyDuckingPayload;
+  ApplyEditPlan: ApplyEditPlanPayload;
+  ApplyFadeRecommendationList: ApplyFadeRecommendationListPayload;
+  ApplyFadeRecommendations: ApplyFadeRecommendationsPayload;
+  ApplySuggestedActions: ApplySuggestedActionsPayload;
+  ApplyTranscriptCleanup: ApplyTranscriptCleanupPayload;
+  ApproveEdits: ApproveEditsPayload;
+  ApproveSocialClips: ApproveSocialClipsPayload;
+  ClearExtractedRoomToneBed: ClearExtractedRoomToneBedPayload;
+  ClearFeedField: ClearFeedFieldPayload;
+  CorrectTranscriptPhrase: CorrectTranscriptPhrasePayload;
+  CorrectTranscriptWord: CorrectTranscriptWordPayload;
+  CrossfadeJoins: CrossfadeJoinsPayload;
+  CutRange: CutRangePayload;
+  DeleteChapter: DeleteChapterPayload;
+  DeleteClip: DeleteClipPayload;
+  DeleteComment: DeleteCommentPayload;
+  DeleteSnapshot: DeleteSnapshotPayload;
+  DeleteSocialClip: DeleteSocialClipPayload;
+  DuplicateSegment: DuplicateSegmentPayload;
+  EditSelectedRange: EditSelectedRangePayload;
+  ExtractRoomToneBed: ExtractRoomToneBedPayload;
+  FadeJoins: FadeJoinsPayload;
+  FillRoomTone: FillRoomTonePayload;
+  ImportMediaBatch: ImportMediaBatchPayload;
+  InsertGap: InsertGapPayload;
+  InsertSegment: InsertSegmentPayload;
+  KeepRoomToneBed: KeepRoomToneBedPayload;
+  LabelSpeakerWindow: LabelSpeakerWindowPayload;
+  MarkShotsReviewed: MarkShotsReviewedPayload;
+  MoveByText: MoveByTextPayload;
+  MoveClips: MoveClipsPayload;
+  MoveSegment: MoveSegmentPayload;
+  PasteSegment: PasteSegmentPayload;
+  PinShot: PinShotPayload;
+  PrecorrectTranscript: PrecorrectTranscriptPayload;
+  ProposeChapter: ProposeChapterPayload;
+  ProposeCommand: ProposeCommandPayload;
+  ProposeDucking: ProposeDuckingPayload;
+  ProposeEnvelope: ProposeEnvelopePayload;
+  ProposeSocialClips: ProposeSocialClipsPayload;
+  ProposeTighten: ProposeTightenPayload;
+  ReconcileTranscript: ReconcileTranscriptPayload;
+  RedoHistory: RedoHistoryPayload;
+  RejectEdits: RejectEditsPayload;
+  RejectSocialClips: RejectSocialClipsPayload;
+  RemoveEffect: RemoveEffectPayload;
+  RemoveTrack: RemoveTrackPayload;
+  RenameProject: RenameProjectPayload;
+  RenameSnapshot: RenameSnapshotPayload;
+  ReorderTrack: ReorderTrackPayload;
+  ReplaceRoomToneBed: ReplaceRoomToneBedPayload;
+  ReplaceTranscriptMatches: ReplaceTranscriptMatchesPayload;
+  ResolveComment: ResolveCommentPayload;
+  RestoreAppliedEdit: RestoreAppliedEditPayload;
+  RestoreClipBleed: RestoreClipBleedPayload;
+  RestoreHistory: RestoreHistoryPayload;
+  RippleDeleteText: RippleDeleteTextPayload;
+  RollClipJoin: RollClipJoinPayload;
+  SaveSnapshot: SaveSnapshotPayload;
+  SelectSessionTake: SelectSessionTakePayload;
+  SetActionDone: SetActionDonePayload;
+  SetClipAutoReduction: SetClipAutoReductionPayload;
+  SetClipFade: SetClipFadePayload;
+  SetClipGain: SetClipGainPayload;
+  SetClipJoin: SetClipJoinPayload;
+  SetClipsFade: SetClipsFadePayload;
+  SetClipsGain: SetClipsGainPayload;
+  SetDeliverSkip: SetDeliverSkipPayload;
+  SetDirectorParams: SetDirectorParamsPayload;
+  SetEffectBypass: SetEffectBypassPayload;
+  SetEnvelope: SetEnvelopePayload;
+  SetFeedField: SetFeedFieldPayload;
+  SetFeedShow: SetFeedShowPayload;
+  SetJoinFadeLimit: SetJoinFadeLimitPayload;
+  SetJoinMode: SetJoinModePayload;
+  SetProgramMode: SetProgramModePayload;
+  SetRecordSessionName: SetRecordSessionNamePayload;
+  SetShotAngle: SetShotAnglePayload;
+  SetTrackFader: SetTrackFaderPayload;
+  SetTrackMedia: SetTrackMediaPayload;
+  SetTrackMeta: SetTrackMetaPayload;
+  SetTrackMute: SetTrackMutePayload;
+  SetTranscriptWordAutomatic: SetTranscriptWordAutomaticPayload;
+  SetTranscriptWordSuppressed: SetTranscriptWordSuppressedPayload;
+  SetTranscriptWordTiming: SetTranscriptWordTimingPayload;
+  SetTranscriptWordsIgnored: SetTranscriptWordsIgnoredPayload;
+  ShortenWordGaps: ShortenWordGapsPayload;
+  SkipSessionSuggestion: SkipSessionSuggestionPayload;
+  SplitAtTime: SplitAtTimePayload;
+  StageTextMatchCut: StageTextMatchCutPayload;
+  StageTimeRangeCut: StageTimeRangeCutPayload;
+  StageUtteranceCut: StageUtteranceCutPayload;
+  StageWordsCut: StageWordsCutPayload;
+  StripSilence: StripSilencePayload;
+  SuggestPendingEdit: SuggestPendingEditPayload;
+  SuppressBleed: SuppressBleedPayload;
+  SuppressLowAudibility: SuppressLowAudibilityPayload;
+  TrimClipEdge: TrimClipEdgePayload;
+  UndeleteSnapshot: UndeleteSnapshotPayload;
+  UndoHistory: UndoHistoryPayload;
+  UnpinShots: UnpinShotsPayload;
+  UpdateChapter: UpdateChapterPayload;
+  UpdateComment: UpdateCommentPayload;
+  UpdatePendingEdit: UpdatePendingEditPayload;
+  UpdateSegment: UpdateSegmentPayload;
+  UpdateSocialClip: UpdateSocialClipPayload;
+  UpdateSocialClipDetails: UpdateSocialClipDetailsPayload;
+  VerifyTranscript: VerifyTranscriptPayload;
+};
