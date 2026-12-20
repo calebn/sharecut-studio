@@ -24,8 +24,7 @@ const roots = [
   "deliver_empty",
   "video",
 ] as const;
-export type ProjectionRoot = (typeof roots)[number];
-type Root = ProjectionRoot;
+export type Root = (typeof roots)[number];
 const collections = [
   "tracks",
   "chapters",
