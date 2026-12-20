@@ -14,11 +14,11 @@ from fixtures.command_samples import (
     OTHER_EDIT,
     OWN_AUTHOR,
     OWN_EDIT,
-    baseline_of,
     build_fixture_project,
     fixture_baseline,
 )
 from hold_support import agent_command, held_items, hold, host, host_reply
+from pending_baseline import pending_baseline
 from podcast_mcp.models import EditDecision, TrackRole, load_project, save_project
 from podcast_mcp.models.actor import HostAgent, acting_as
 from podcast_mcp.models.agent_policy import AgentReview, AllowOwn, Verdict
@@ -116,7 +116,7 @@ def _stage(svc: DocumentSyncService, actor: HostAgent = NAMED_AGENT, start: floa
 
 
 def _baseline(svc: DocumentSyncService, edit_id: str) -> dict[str, Any]:
-    return baseline_of(next(e for e in svc.ws.project.edit_decisions if e.id == edit_id))
+    return pending_baseline(svc.ws.project, edit_id)
 
 
 def _entries(svc: DocumentSyncService) -> list[Any]:

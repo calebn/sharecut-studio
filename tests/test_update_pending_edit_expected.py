@@ -12,6 +12,7 @@ from mcp.types import Implementation
 from pydantic import ValidationError
 
 from fixtures.command_samples import OWN_EDIT, build_fixture_project
+from pending_baseline import pending_baseline
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import EditDecision, load_project, save_project
 from podcast_mcp.models.actor import without_actor
@@ -56,17 +57,6 @@ def cell(template: Path, tmp_path: Path) -> Callable[[AgentReview], Path]:
     return make
 
 
-def _baseline(path: Path, edit_id: str) -> dict[str, Any]:
-    edit = next(e for e in load_project(path).edit_decisions if e.id == edit_id)
-    return {
-        "track_id": edit.track_id,
-        "type": edit.type.value,
-        "timebase": edit.timebase or "source",
-        "start": edit.start,
-        "end": edit.end,
-    }
-
-
 def test_the_payload_requires_the_pending_edit_baseline(
     cell: Callable[[AgentReview], Path],
 ) -> None:
@@ -75,9 +65,9 @@ def test_the_payload_requires_the_pending_edit_baseline(
     with pytest.raises(ValidationError) as raised:
         validate_payload("UpdatePendingEdit", bare)
     assert "expected" in str(raised.value)
-    assert validate_payload("UpdatePendingEdit", {**bare, "expected": _baseline(path, MINE)})[
-        "expected"
-    ]
+    assert validate_payload(
+        "UpdatePendingEdit", {**bare, "expected": pending_baseline(load_project(path), MINE)}
+    )["expected"]
 
 
 def test_a_host_command_without_the_baseline_is_refused_and_changes_nothing(
@@ -120,7 +110,7 @@ async def test_a_tool_call_with_the_baseline_updates_the_agents_own_pending_edit
     cell: Callable[[AgentReview], Path],
 ) -> None:
     path = cell("off")
-    expected = _baseline(path, MINE)
+    expected = pending_baseline(load_project(path), MINE)
     result = await _tool(path, start=12.1, end=12.3, expected=expected)
     assert result.is_error is not True, result
     assert json.loads(result.content[0].text)["operation"] == "update_pending_edit"
@@ -129,7 +119,7 @@ async def test_a_tool_call_with_the_baseline_updates_the_agents_own_pending_edit
 @pytest.mark.asyncio
 async def test_a_stale_baseline_changes_nothing(cell: Callable[[AgentReview], Path]) -> None:
     path = cell("off")
-    stale = {**_baseline(path, MINE), "end": 99.0}
+    stale = {**pending_baseline(load_project(path), MINE), "end": 99.0}
     before = path.read_bytes()
     result = await _tool(path, start=1.0, end=1.4, expected=stale)
     assert result.is_error is True

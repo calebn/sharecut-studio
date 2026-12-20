@@ -49,16 +49,6 @@ REVIEW_AUDIO = "artifacts/review/v1/mix.wav"
 Sample = Callable[[EpisodeProject], dict[str, Any]]
 
 
-def baseline_of(edit: EditDecision) -> dict[str, Any]:
-    return {
-        "track_id": edit.track_id,
-        "type": edit.type.value,
-        "timebase": edit.timebase or "source",
-        "start": edit.start,
-        "end": edit.end,
-    }
-
-
 def fixture_baseline(edit_id: str) -> dict[str, Any]:
     start = 1.0 if edit_id == OWN_EDIT else 2.0
     return {
