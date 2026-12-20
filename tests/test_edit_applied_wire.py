@@ -52,6 +52,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -78,6 +79,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -110,6 +112,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -131,6 +134,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             },
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -163,6 +167,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -184,6 +189,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             },
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -211,6 +217,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             },
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": None,
                 "crossfade_ms": None,
                 "cut_confidence": None,
@@ -238,6 +245,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -259,6 +267,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             },
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -291,6 +300,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -324,6 +334,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -345,6 +356,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             },
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -377,6 +389,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -398,6 +411,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             },
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -430,6 +444,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -456,6 +471,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
@@ -490,6 +506,7 @@ _EXPECTED: dict[str, dict[str, Any]] = {
         "records": [
             {
                 "applied_at": "<ts>",
+                "applied_by": "host",
                 "boundary_mode": "vocal_transcript_guided",
                 "crossfade_ms": 10,
                 "cut_confidence": None,
