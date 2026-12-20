@@ -9,8 +9,112 @@ import {
   selectSegmentLandingTransport,
   type VideoCameraResponse,
 } from "../api";
-import { errorMessage, isAbortError } from "../utils/apiError";
+import { ApiError, errorMessage, isAbortError } from "../utils/apiError";
 import { useProjectMutation } from "./useProjectMutation";
+
+function emptyContinuity(cameraId: string): CameraSegmentContinuitySnapshot {
+  return {
+    visible: true,
+    take_id: "",
+    camera_id: cameraId,
+    spans: [],
+    rung_sequence: [],
+    rung_transition_count: 0,
+    missing_segment_indices: [],
+    has_gaps: false,
+    total_playable_duration_sec: 0,
+    remux_required: false,
+  };
+}
+
+function isZeroSegmentContinuityError(failure: unknown): boolean {
+  return (
+    failure instanceof ApiError &&
+    failure.status === 400 &&
+    failure.code === "invalid_arguments" &&
+    /has no landed segments/i.test(failure.message)
+  );
+}
+
+async function loadLandingSnapshot(options: {
+  readonly projectPath: string;
+  readonly preferredId: string | null;
+  readonly signal: AbortSignal;
+}): Promise<{
+  readonly snapshot: SegmentLandingSnapshot;
+  readonly continuityError: string | null;
+}> {
+  const { projectPath, preferredId, signal } = options;
+  const camSnap = await fetchVideoCameras(projectPath, signal);
+  if (!camSnap.visible || camSnap.cameras.length === 0) {
+    return {
+      snapshot: {
+        projectPath,
+        visible: false,
+        cameras: EMPTY_CAMERAS,
+        cameraId: null,
+        continuity: null,
+      },
+      continuityError: null,
+    };
+  }
+  const chosenCameraId = pickCameraId(camSnap.cameras, preferredId);
+  if (!chosenCameraId) {
+    return {
+      snapshot: {
+        projectPath,
+        visible: false,
+        cameras: EMPTY_CAMERAS,
+        cameraId: null,
+        continuity: null,
+      },
+      continuityError: null,
+    };
+  }
+  try {
+    const continuity = await fetchCameraSegmentContinuity({
+      projectPath,
+      cameraId: chosenCameraId,
+      signal,
+    });
+    return {
+      snapshot: {
+        projectPath,
+        visible: continuity.visible,
+        cameras: continuity.visible ? camSnap.cameras : EMPTY_CAMERAS,
+        cameraId: continuity.visible ? chosenCameraId : null,
+        continuity: continuity.visible ? continuity : null,
+      },
+      continuityError: null,
+    };
+  } catch (failure: unknown) {
+    if (isAbortError(failure) || signal.aborted) {
+      throw failure;
+    }
+    if (isZeroSegmentContinuityError(failure)) {
+      return {
+        snapshot: {
+          projectPath,
+          visible: true,
+          cameras: camSnap.cameras,
+          cameraId: chosenCameraId,
+          continuity: emptyContinuity(chosenCameraId),
+        },
+        continuityError: null,
+      };
+    }
+    return {
+      snapshot: {
+        projectPath,
+        visible: true,
+        cameras: camSnap.cameras,
+        cameraId: chosenCameraId,
+        continuity: null,
+      },
+      continuityError: errorMessage(failure, LOAD_FAILED),
+    };
+  }
+}
 
 const LOAD_FAILED = "Couldn't load segment landing status. Try again.";
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
@@ -225,53 +329,23 @@ export function useVideoSegmentLanding(
       !controller.signal.aborted &&
       projectPathRef.current === projectPath;
 
-    (async () => {
-      const camSnap = await fetchVideoCameras(projectPath, controller.signal);
-      if (!isCurrent()) return;
-      if (!camSnap.visible || camSnap.cameras.length === 0) {
-        setSnapshot({
-          projectPath,
-          visible: false,
-          cameras: EMPTY_CAMERAS,
-          cameraId: null,
-          continuity: null,
-        });
+    loadLandingSnapshot({
+      projectPath,
+      preferredId: preferredCameraId,
+      signal: controller.signal,
+    })
+      .then(({ snapshot: nextSnapshot, continuityError }) => {
+        if (!isCurrent()) return;
+        setSnapshot(nextSnapshot);
         setSettledKey(activeScopeRequestKey);
-        setErrorOwner(null);
-        setError(null);
-        return;
-      }
-      const chosenCameraId = pickCameraId(camSnap.cameras, preferredCameraId);
-      if (!chosenCameraId) {
-        setSnapshot({
-          projectPath,
-          visible: false,
-          cameras: EMPTY_CAMERAS,
-          cameraId: null,
-          continuity: null,
-        });
-        setSettledKey(activeScopeRequestKey);
-        setErrorOwner(null);
-        setError(null);
-        return;
-      }
-      const continuity = await fetchCameraSegmentContinuity({
-        projectPath,
-        cameraId: chosenCameraId,
-        signal: controller.signal,
-      });
-      if (!isCurrent()) return;
-      setSnapshot({
-        projectPath,
-        visible: continuity.visible,
-        cameras: continuity.visible ? camSnap.cameras : EMPTY_CAMERAS,
-        cameraId: continuity.visible ? chosenCameraId : null,
-        continuity: continuity.visible ? continuity : null,
-      });
-      setSettledKey(activeScopeRequestKey);
-      setErrorOwner(null);
-      setError(null);
-    })()
+        if (continuityError !== null) {
+          setErrorOwner(projectPath);
+          setError(continuityError);
+        } else {
+          setErrorOwner(null);
+          setError(null);
+        }
+      })
       .catch((failure: unknown) => {
         if (!isCurrent() || isAbortError(failure)) return;
         setSettledKey(activeScopeRequestKey);
@@ -310,16 +384,17 @@ export function useVideoSegmentLanding(
   const transportResult = visible
     ? ownGet(transportByScope, currentScope)
     : null;
+  const defaultTakeId = continuity?.take_id.trim() || "take-1";
   const reclaimDraft =
     ownGet(reclaimDraftByScope, currentScope) ??
-    defaultReclaimDraft(continuity?.take_id ?? "take-1");
+    defaultReclaimDraft(defaultTakeId);
   const reclaimResult = visible ? ownGet(reclaimByScope, currentScope) : null;
   const reclaimValidation = validateReclaimDraft(reclaimDraft);
 
   const selectCamera = (cameraId: string) => {
     if (!active) return;
     const clean = cameraId.trim();
-    if (!clean) return;
+    if (!clean || clean === selectedCameraId) return;
     setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: clean }));
   };
 
@@ -333,7 +408,7 @@ export function useVideoSegmentLanding(
 
   const updateReclaimDraft = (patch: Partial<SegmentReclaimDraft>) => {
     if (!active || !selectedCameraId) return;
-    const fallbackTake = continuity?.take_id ?? "take-1";
+    const fallbackTake = continuity?.take_id.trim() || "take-1";
     setReclaimDraftByScope((prev) => {
       const base =
         ownGet(prev, currentScope) ?? defaultReclaimDraft(fallbackTake);
@@ -360,51 +435,22 @@ export function useVideoSegmentLanding(
       projectPathRef.current === targetPath;
 
     try {
-      const camSnap = await fetchVideoCameras(targetPath, controller.signal);
-      if (!isCurrent()) return;
-      if (!camSnap.visible || camSnap.cameras.length === 0) {
-        setSnapshot({
+      const { snapshot: nextSnapshot, continuityError } =
+        await loadLandingSnapshot({
           projectPath: targetPath,
-          visible: false,
-          cameras: EMPTY_CAMERAS,
-          cameraId: null,
-          continuity: null,
+          preferredId: targetPreferred,
+          signal: controller.signal,
         });
-        setSettledKey(targetKey);
-        setErrorOwner(null);
-        setError(null);
-        return;
-      }
-      const chosenCameraId = pickCameraId(camSnap.cameras, targetPreferred);
-      if (!chosenCameraId) {
-        setSnapshot({
-          projectPath: targetPath,
-          visible: false,
-          cameras: EMPTY_CAMERAS,
-          cameraId: null,
-          continuity: null,
-        });
-        setSettledKey(targetKey);
-        setErrorOwner(null);
-        setError(null);
-        return;
-      }
-      const nextContinuity = await fetchCameraSegmentContinuity({
-        projectPath: targetPath,
-        cameraId: chosenCameraId,
-        signal: controller.signal,
-      });
       if (!isCurrent()) return;
-      setSnapshot({
-        projectPath: targetPath,
-        visible: nextContinuity.visible,
-        cameras: nextContinuity.visible ? camSnap.cameras : EMPTY_CAMERAS,
-        cameraId: nextContinuity.visible ? chosenCameraId : null,
-        continuity: nextContinuity.visible ? nextContinuity : null,
-      });
+      setSnapshot(nextSnapshot);
       setSettledKey(targetKey);
-      setErrorOwner(null);
-      setError(null);
+      if (continuityError !== null) {
+        setErrorOwner(targetPath);
+        setError(continuityError);
+      } else {
+        setErrorOwner(null);
+        setError(null);
+      }
     } catch (failure: unknown) {
       if (!isCurrent() || isAbortError(failure)) return;
       setSettledKey(targetKey);
