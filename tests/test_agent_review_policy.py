@@ -14,7 +14,9 @@ from fixtures.command_samples import (
     OTHER_EDIT,
     OWN_AUTHOR,
     OWN_EDIT,
+    baseline_of,
     build_fixture_project,
+    fixture_baseline,
 )
 from hold_support import agent_command, held_items, hold, host, host_reply
 from podcast_mcp.models import EditDecision, TrackRole, load_project, save_project
@@ -111,6 +113,10 @@ def _stage(svc: DocumentSyncService, actor: HostAgent = NAMED_AGENT, start: floa
     )
     (item,) = [e for e in svc.ws.project.edit_decisions if e.id not in before]
     return item.id
+
+
+def _baseline(svc: DocumentSyncService, edit_id: str) -> dict[str, Any]:
+    return baseline_of(next(e for e in svc.ws.project.edit_decisions if e.id == edit_id))
 
 
 def _entries(svc: DocumentSyncService) -> list[Any]:
@@ -230,9 +236,17 @@ def test_update_pending_edit_is_own_only_at_off(
     assert verdict("host_agent", "UpdatePendingEdit") is Verdict.HOLD
     svc = cell("off")
     own = _stage(svc)
-    assert _agent(svc, "UpdatePendingEdit", id=own, start=5.1, end=5.3) == "ran"
+    update = {"id": own, "start": 5.1, "end": 5.3, "expected": _baseline(svc, own)}
+    assert _agent(svc, "UpdatePendingEdit", **update) == "ran"
     for target in (OWN_EDIT, OTHER_EDIT):
-        outcome = _agent(svc, "UpdatePendingEdit", id=target, start=1.0, end=1.4)
+        outcome = _agent(
+            svc,
+            "UpdatePendingEdit",
+            id=target,
+            start=1.0,
+            end=1.4,
+            expected=fixture_baseline(target),
+        )
         assert outcome == "refused:actor_not_permitted", target
 
 
@@ -242,7 +256,15 @@ def test_an_unnamed_agent_updates_nothing_at_off(
     svc = cell("off")
     for actor in (HOST_AGENT, HTTP_AGENT):
         mine = _stage(svc, actor, start=7.0 if actor is HOST_AGENT else 8.0)
-        outcome = _agent(svc, "UpdatePendingEdit", actor, id=mine, start=7.1, end=7.3)
+        outcome = _agent(
+            svc,
+            "UpdatePendingEdit",
+            actor,
+            id=mine,
+            start=7.1,
+            end=7.3,
+            expected=_baseline(svc, mine),
+        )
         assert outcome == "refused:actor_not_permitted"
 
 

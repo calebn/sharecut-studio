@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from actors import CLI_PERSON, HOST_AGENT, HOST_PERSON, guest_actor
+from pending_baseline import pending_baseline
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Clip,
@@ -216,7 +217,12 @@ def test_submit_derives_capabilities_and_author_from_actor(minimal_project: Path
         svc.submit(
             DocumentCommand(
                 type="UpdatePendingEdit",
-                payload={"id": "e1", "start": 0.4, "end": 1.0},
+                payload={
+                    "id": "e1",
+                    "start": 0.4,
+                    "end": 1.0,
+                    "expected": pending_baseline(svc.ws.project, "e1"),
+                },
                 client_id="guest:1",
                 role="guest",
                 client_seq=1,
@@ -239,7 +245,12 @@ def test_submit_derives_capabilities_and_author_from_actor(minimal_project: Path
     updated = svc.submit(
         DocumentCommand(
             type="UpdatePendingEdit",
-            payload={"id": created_id, "start": 1.25, "end": 1.5},
+            payload={
+                "id": created_id,
+                "start": 1.25,
+                "end": 1.5,
+                "expected": pending_baseline(load_project(minimal_project), created_id),
+            },
             client_id="guest:1",
             role="guest",
             client_seq=3,

@@ -141,7 +141,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UndoHistory` | `expected_head_id` (string) | `rerender` (boolean) |
 | `UpdateChapter` | `old_time` (number), `old_title` (string), `time` (number), `title` (string) | — |
 | `UpdateComment` | `comment_id` (string) | `body` (string \| null), `timeline_end` (number \| null), `timeline_start` (number \| null), `track_ids` (array \| null) |
-| `UpdatePendingEdit` | `end` (number), `id` (string), `start` (number) | `expected` (object \| null), `override_audio_checks` (boolean), `snap` (boolean), `track_ids` (array \| null) |
+| `UpdatePendingEdit` | `end` (number), `expected` (object), `id` (string), `start` (number) | `override_audio_checks` (boolean), `snap` (boolean), `track_ids` (array \| null) |
 | `UpdateSegment` | `clip_id` (string), `expected_revision` (string), `version` (integer) | — |
 | `UpdateSocialClip` | `end` (number), `id` (string), `start` (number) | — |
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |

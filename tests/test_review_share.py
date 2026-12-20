@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from actors import HOST_PERSON
+from pending_baseline import pending_baseline
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.gui.routes import review_share
 from podcast_mcp.gui.server import create_app
@@ -973,7 +974,13 @@ def test_share_daw_document_command_caps(minimal_project, sample_wav, tmp_worksp
                 "client_seq": seq,
                 "role": "guest",
                 "type": "UpdatePendingEdit",
-                "payload": {"id": edit_id, "start": 0.55, "end": 1.05, "snap": False},
+                "payload": {
+                    "id": edit_id,
+                    "start": 0.55,
+                    "end": 1.05,
+                    "snap": False,
+                    "expected": pending_baseline(load_project(minimal_project), edit_id),
+                },
             },
         )
 

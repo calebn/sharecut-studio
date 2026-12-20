@@ -9,6 +9,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 import test_service_result_types as guard
+from pending_baseline import pending_baseline
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
 from podcast_mcp.edits.range_edits import RangeEditResult
 from podcast_mcp.models import (
@@ -122,6 +123,7 @@ def _build_edit_project(minimal_project: Path, ten_second_silence_wav: Path) -> 
             end=5.4,
             reason="nl:range",
             review_required=True,
+            applied=False,
         ),
     ]
     return save_project(project)
@@ -321,7 +323,14 @@ def test_edit_handler_typeddicts_strict_validation_and_runtime_wire_parity(
         _strict_validate(RejectEditsResult, rejected)
 
         updated = edits_mod.update_pending_edit(
-            ws, {"id": "e-update", "start": 5.15, "end": 5.35, "snap": False}
+            ws,
+            {
+                "id": "e-update",
+                "start": 5.15,
+                "end": 5.35,
+                "snap": False,
+                "expected": pending_baseline(ws.project, "e-update"),
+            },
         )
         assert type(updated) is dict
         _strict_validate(UpdatePendingEditResult, updated)

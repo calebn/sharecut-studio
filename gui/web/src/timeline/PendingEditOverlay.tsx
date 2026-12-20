@@ -1,5 +1,6 @@
 import { memo, useCallback } from "react";
 import { updatePendingEdit } from "../api";
+import { pendingEditBaseline } from "../api/documentEdits";
 import { canRetimePendingEdit, canSuggestStructural } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
@@ -72,7 +73,7 @@ export const PendingEditOverlay = memo(function PendingEditOverlay(
         sourceEnd,
         false,
         undefined,
-        undefined,
+        pendingEditBaseline(current),
         // A refused drag says so on the status line and snaps back; a Needs attention row would replace that sentence.
         { refusalInline: true },
       );

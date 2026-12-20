@@ -49,6 +49,27 @@ REVIEW_AUDIO = "artifacts/review/v1/mix.wav"
 Sample = Callable[[EpisodeProject], dict[str, Any]]
 
 
+def baseline_of(edit: EditDecision) -> dict[str, Any]:
+    return {
+        "track_id": edit.track_id,
+        "type": edit.type.value,
+        "timebase": edit.timebase or "source",
+        "start": edit.start,
+        "end": edit.end,
+    }
+
+
+def fixture_baseline(edit_id: str) -> dict[str, Any]:
+    start = 1.0 if edit_id == OWN_EDIT else 2.0
+    return {
+        "track_id": "c",
+        "type": "remove",
+        "timebase": "source",
+        "start": start,
+        "end": start + 0.5,
+    }
+
+
 def build_fixture_project(root: Path) -> Path:
     project = EpisodeProject.create("matrix_episode", str(root))
     project.ensure_dirs()
@@ -205,7 +226,9 @@ SAMPLES: dict[str, Sample] = {
     "ApproveEdits": _static(ids=[OTHER_EDIT]),
     "RejectEdits": _static(ids=[OTHER_EDIT]),
     "ApplySuggestedActions": _static(),
-    "UpdatePendingEdit": _static(id=OWN_EDIT, start=1.0, end=1.4),
+    "UpdatePendingEdit": _static(
+        id=OWN_EDIT, start=1.0, end=1.4, expected=fixture_baseline(OWN_EDIT)
+    ),
     "RestoreAppliedEdit": _static(ids=["missing"]),
     "SetClipFade": _static(
         clip_id="first",

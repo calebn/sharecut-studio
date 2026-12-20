@@ -25,6 +25,7 @@ import pytest
 from tests.video_fixtures import talk_project
 
 from actors import HOST_PERSON
+from pending_baseline import pending_baseline
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.engines import source_proxy_audio
@@ -1047,7 +1048,12 @@ CASES: dict[str, Case] = {
         lambda r, t: {"comment_id": _first_comment(r), "body": "edited"}, _add_comment
     ),
     "UpdatePendingEdit": Case(
-        lambda r, t: {"id": _pending(r)[0], "start": 6.1, "end": 6.4},
+        lambda r, t: {
+            "id": _pending(r)[0],
+            "start": 6.1,
+            "end": 6.4,
+            "expected": pending_baseline(r.ws.project, _pending(r)[0]),
+        },
         _stage_cut,
         roles=STAGED_CUT_ROLES,
     ),

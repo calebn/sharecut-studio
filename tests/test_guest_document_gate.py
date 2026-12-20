@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from actors import HOST_AGENT, HOST_PERSON, guest_actor
 from history_helpers import history_move
 from pause_policy_public_helpers import room, write_wav
+from pending_baseline import pending_baseline
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_cuts import append_remove_decision
 from podcast_mcp.engines.effect_filters import format_effect, validate_effect_params
@@ -190,7 +191,14 @@ def pending_project(minimal_project) -> DocumentSyncService:
 def retime(svc: DocumentSyncService, caps: list[str], edit_id: str) -> None:
     svc.submit(
         guest_command(
-            "UpdatePendingEdit", {"id": edit_id, "start": 4.0, "end": 4.25, "snap": False}
+            "UpdatePendingEdit",
+            {
+                "id": edit_id,
+                "start": 4.0,
+                "end": 4.25,
+                "snap": False,
+                "expected": pending_baseline(svc.ws.project, edit_id),
+            },
         ),
         actor=guest_actor(caps),
         intent="apply",
@@ -275,7 +283,14 @@ def test_commenters_retime_only_their_own_suggestions(
     suggestion = {"ann": by_start[5.0], "bob": by_start[6.0]}
 
     def retime(who: str, whose: str, start: float) -> bool:
-        payload = {"id": suggestion[whose], "start": start, "end": start + 0.5, "snap": False}
+        edit_id = suggestion[whose]
+        payload = {
+            "id": edit_id,
+            "start": start,
+            "end": start + 0.5,
+            "snap": False,
+            "expected": pending_baseline(load_project(minimal_project), edit_id),
+        }
         return submit(who, "UpdatePendingEdit", payload)
 
     outcome = {
@@ -304,6 +319,7 @@ def test_commenters_retime_only_their_own_suggestions(
                     "start": start,
                     "end": start + 0.5,
                     "snap": False,
+                    "expected": pending_baseline(load_project(minimal_project), suggestion[whose]),
                 },
                 client_id="host",
                 client_seq=None,
@@ -344,7 +360,13 @@ def test_guest_edit_author_is_the_share_registry_id_not_the_token(
     assert submit(bob, "SuggestPendingEdit", forged)
     suggestion = edit_at(minimal_project, 5.0)
     assert suggestion.author == registry_author(bob)
-    retime = {"id": suggestion.id, "start": 6.0, "end": 6.5, "snap": False}
+    retime = {
+        "id": suggestion.id,
+        "start": 6.0,
+        "end": 6.5,
+        "snap": False,
+        "expected": pending_baseline(load_project(minimal_project), suggestion.id),
+    }
     assert not submit(ann, "UpdatePendingEdit", retime)
     assert submit(bob, "UpdatePendingEdit", retime)
 
@@ -387,7 +409,13 @@ def test_a_recycled_share_slug_does_not_inherit_the_old_author(
     second = _mcp_share(minimal_project, sample_wav, monkeypatch, COMMENTER)
     assert second == first
 
-    retime = {"id": old.id, "start": 6.0, "end": 6.5, "snap": False}
+    retime = {
+        "id": old.id,
+        "start": 6.0,
+        "end": 6.5,
+        "snap": False,
+        "expected": pending_baseline(load_project(minimal_project), old.id),
+    }
     assert not submit(second, "UpdatePendingEdit", retime)
     assert submit(second, "SuggestPendingEdit", {"track_id": "c", "start": 7.0, "end": 7.5})
     authors = (edit_at(minimal_project, 5.0).author, edit_at(minimal_project, 7.0).author)
@@ -628,7 +656,14 @@ def test_host_undoes_each_editor_mcp_change(minimal_project, change):
         "cut": command(lane, "cut"),
         "mute": command(lane, "mute"),
         "retime": guest_command(
-            "UpdatePendingEdit", {"id": host.id, "start": 4.0, "end": 4.25, "snap": False}
+            "UpdatePendingEdit",
+            {
+                "id": host.id,
+                "start": 4.0,
+                "end": 4.25,
+                "snap": False,
+                "expected": pending_baseline(svc.ws.project, host.id),
+            },
         ),
     }
     svc.submit(commands[change], actor=guest_actor(EDITOR))

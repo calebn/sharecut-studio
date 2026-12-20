@@ -282,6 +282,13 @@ def test_update_pending_and_revert_mcp_tools(tmp_path, monkeypatch):
     from podcast_mcp.models import EditDecision
 
     path = mcp_server.episode_create(str(tmp_path / "pending_ws"))
+    expected = {
+        "track_id": "host",
+        "type": "remove",
+        "timebase": "source",
+        "start": 0.2,
+        "end": 0.4,
+    }
     fake = EditDecision(id="e1", track_id="host", start=0.2, end=0.4, reason="filler:um")
 
     def _update(self, edit_id, start, end, snap=True, **_):
@@ -296,7 +303,9 @@ def test_update_pending_and_revert_mcp_tools(tmp_path, monkeypatch):
         "podcast_mcp.mcp.tools.edits.EditService.revert_applied",
         lambda self, ids, dry_run=False: {"status": "restored", "summary": {"ids": ids}},
     )
-    updated = json.loads(mcp_server.update_pending_edit_tool(path, "e1", 0.25, 0.55, snap=False))
+    updated = json.loads(
+        mcp_server.update_pending_edit_tool(path, "e1", 0.25, 0.55, expected, snap=False)
+    )
     assert updated["operation"] == "update_pending_edit"
     assert updated["edit"]["start"] == 0.25
     reverted = json.loads(mcp_server.revert_applied_edit_tool(path, ["alog_1"]))
@@ -320,7 +329,10 @@ def test_mcp_update_and_revert_mute(tmp_path):
         )
     )
     save_project(proj, Path(path))
-    updated = json.loads(mcp_server.update_pending_edit_tool(path, "e1", 0.25, 0.55, snap=False))
+    expected = {"track_id": "host", "type": "mute", "timebase": "source", "start": 0.2, "end": 0.5}
+    updated = json.loads(
+        mcp_server.update_pending_edit_tool(path, "e1", 0.25, 0.55, expected, snap=False)
+    )
     assert updated["edit"]["type"] == "mute"
     assert updated["edit"]["start"] == pytest.approx(0.25)
     with patch.object(

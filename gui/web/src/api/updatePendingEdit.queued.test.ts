@@ -11,6 +11,14 @@ import { deferred } from "../test/deferred";
 import { minimalProject, pendingEditView } from "../test/fixtures";
 import { updatePendingEdit } from "./documentEdits";
 
+const baseline = {
+  track_id: "host",
+  type: "remove",
+  timebase: "source",
+  start: 20,
+  end: 24,
+};
+
 const { enqueue, none } = vi.hoisted(() => {
   const none = async () => undefined;
   return {
@@ -62,12 +70,20 @@ describe("a pending-edit range save shows its value before the server answers", 
         throw new TypeError("offline");
       }),
     );
-    expect(await updatePendingEdit(path, "p1", 20, 25, false)).toMatchObject({
+    expect(await updatePendingEdit(path, "p1", 20, 25, false, undefined, baseline)).toMatchObject({
       queued: true,
     });
     expect(shown()).toEqual([20, 25, 25]);
     const edit = useDawStore.getState().project?.pending_edits[0];
-    await updatePendingEdit(path, "p1", 19, edit?.source_end ?? 0, false);
+    await updatePendingEdit(
+      path,
+      "p1",
+      19,
+      edit?.source_end ?? 0,
+      false,
+      undefined,
+      baseline,
+    );
     expect(shown()).toEqual([19, 25, 25]);
   });
 
@@ -77,7 +93,7 @@ describe("a pending-edit range save shows its value before the server answers", 
       "fetch",
       vi.fn(() => gate.promise),
     );
-    const saving = updatePendingEdit(path, "p1", 20, 25, false);
+    const saving = updatePendingEdit(path, "p1", 20, 25, false, undefined, baseline);
     await Promise.resolve();
     expect(shown()).toEqual([20, 25, 25]);
     gate.resolve(
@@ -94,9 +110,9 @@ describe("a pending-edit range save shows its value before the server answers", 
         throw new TypeError("offline");
       }),
     );
-    await updatePendingEdit(path, "p1", 21, 24, false);
-    await updatePendingEdit(path, "p1", 21, 30, false);
-    await updatePendingEdit(path, "p1", 26, 30, false);
+    await updatePendingEdit(path, "p1", 21, 24, false, undefined, baseline);
+    await updatePendingEdit(path, "p1", 21, 30, false, undefined, baseline);
+    await updatePendingEdit(path, "p1", 26, 30, false, undefined, baseline);
     expect(shown()).toEqual([26, 30, 30]);
     refreshDocumentDisplay();
     expect(shown()).toEqual([26, 30, 30]);
@@ -121,6 +137,8 @@ describe("a pending-edit range save shows its value before the server answers", 
       20,
       25,
       false,
+      undefined,
+      baseline,
     );
     expect(shown()).toEqual([20, 24, 24]);
   });

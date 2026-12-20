@@ -16675,16 +16675,8 @@
           "type": "number"
         },
         "expected": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PendingEditBaseline"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Saved pending-edit identity and bounds. A changed, applied, or removed target returns a 409 conflict without a mutation. Omit for an unconditional nudge."
+          "$ref": "#/$defs/PendingEditBaseline",
+          "description": "Saved pending-edit identity and bounds you last read. A changed, applied, or removed target returns a 409 conflict without a mutation."
         },
         "id": {
           "title": "Id",
@@ -16724,7 +16716,8 @@
       "required": [
         "id",
         "start",
-        "end"
+        "end",
+        "expected"
       ],
       "title": "UpdatePendingEditPayload",
       "type": "object"
