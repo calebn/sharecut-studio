@@ -20,6 +20,7 @@ import { usePointerType } from "./hooks/usePointerType";
 import { useProjectBootstrap } from "./hooks/useProjectBootstrap";
 import { useDawKeymapListener } from "./keymap/listener";
 import { ModelsSheet } from "./models";
+import { VideoStudioHost } from "./panels/VideoStudioHost";
 import {
   isHostRecordBusy,
   isHostRecordBusyNow,
@@ -371,6 +372,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
               />
               <HelpHost />
               <SettingsHost />
+              <VideoStudioHost />
               <SaveSegmentHost />
               <InsertSegmentHost />
               {syncEnabled ? (

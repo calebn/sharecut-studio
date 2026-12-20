@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VideoWorkspaceTabId } from "../hooks/useVideoWorkspace";
@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 describe("VideoWorkspacePanel", () => {
-  it("renders nothing and makes zero network calls when video is disabled, for guests, or on Home", () => {
+  it("renders nothing and makes zero network calls when video disabled, guest, blank, or Home", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const renderSpy = vi.fn((tab: VideoWorkspaceTabId) => <div>{tab}</div>);
 
@@ -76,6 +76,16 @@ describe("VideoWorkspacePanel", () => {
     const r2 = renderWorkspace(true, { renderPanel: renderSpy });
     expect(r2.container.querySelector("section")).toBeNull();
     r2.unmount();
+
+    setHostProject("share:tok-1");
+    const rShare = renderWorkspace(true, { renderPanel: renderSpy });
+    expect(rShare.container.querySelector("section")).toBeNull();
+    rShare.unmount();
+
+    setHostProject("   ");
+    const rBlank = renderWorkspace(true, { renderPanel: renderSpy });
+    expect(rBlank.container.querySelector("section")).toBeNull();
+    rBlank.unmount();
 
     clearHostProject();
     const r3 = renderWorkspace(true, { renderPanel: renderSpy });
@@ -140,6 +150,29 @@ describe("VideoWorkspacePanel", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("shows empty state on Monitor when 0 cameras exist and jumps to Cameras on click", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ visible: false, cameras: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    setHostProject();
+    renderWorkspace(true, { initialTab: "monitor" });
+
+    await waitFor(() => {
+      expect(screen.getByText("No video cameras yet")).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Open Cameras" }));
+    expect(screen.getByRole("tab", { name: "Cameras" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("mounts the real default panel cleanly without firing other tabs' network requests", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ visible: false }), {
@@ -151,7 +184,7 @@ describe("VideoWorkspacePanel", () => {
     setHostProject();
     renderWorkspace(true, { initialTab: "capture" });
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
     const calledUrl = fetchSpy.mock.calls[0]?.[0];
