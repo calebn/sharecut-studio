@@ -13,6 +13,7 @@ import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import { useLiveApproval } from "../../hooks/useLiveApproval";
 import { useShortViewport } from "../../hooks/useShortViewport";
 import { useViewportClass } from "../../hooks/useViewportClass";
+import { GuestReviewPicture } from "../../panels/GuestReviewPicture";
 import { ReviewStage } from "../../review/ReviewStage";
 import { reviewCompletenessOf } from "../../review/reviewCompleteness";
 import { isGuestSession, isShareProjectKey } from "../../shareMode";
@@ -23,6 +24,8 @@ import { useDawStore } from "../../state/dawStore";
 import { stageRoleOf, usesListenLayout } from "../../state/stageRoutes";
 import { LiveApprovalBar } from "../../system/LiveApprovalBar";
 import { Skeleton } from "../../system/Skeleton";
+import type { GuestReviewPicturePayload } from "../../types/project";
+import type { CommentFrameAttachment } from "../../video/reviewPicture";
 import { GuestPlayerCard } from "../frame/GuestPlayerCard";
 import { playerPlacementOf } from "../frame/playerPlacement";
 import { useStageScroll } from "../useStageScroll";
@@ -37,6 +40,9 @@ import { useReviewQueue } from "./useReviewQueue";
 export type ReviewHostProps = {
   guestShare?: boolean;
   loadFailure?: LoadFailure | null;
+  videoEnabled?: boolean;
+  reviewPicture?: GuestReviewPicturePayload | null;
+  onAttachPictureFrame?: (attachment: CommentFrameAttachment) => void;
 };
 
 function panelFor(
@@ -70,6 +76,9 @@ function panelFor(
 function ReviewHostAdapter({
   guestShare = false,
   loadFailure,
+  videoEnabled,
+  reviewPicture,
+  onAttachPictureFrame,
 }: ReviewHostProps) {
   const queue = useReviewQueue(guestShare);
   const liveApproval = useLiveApproval(guestShare);
@@ -188,6 +197,16 @@ function ReviewHostAdapter({
       script,
     )
   );
+  const picture = guest ? (
+    <GuestReviewPicture
+      guestShare={guestShare}
+      videoEnabled={videoEnabled}
+      reviewPictureOverride={reviewPicture}
+      deviceClass={shell === "phone" ? "phone" : "desktop"}
+      onAttachFrame={onAttachPictureFrame}
+    />
+  ) : undefined;
+
   return (
     <ReviewStageView
       shell={shell}
@@ -196,6 +215,7 @@ function ReviewHostAdapter({
       approvalBar={
         liveApproval ? <LiveApprovalBar model={liveApproval} /> : null
       }
+      picture={picture}
       panel={panel}
       onDeliver={guest ? undefined : () => runPointerCommand("stage.deliver")}
       undecided={completeness.undecided}

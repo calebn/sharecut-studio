@@ -49,6 +49,8 @@ export type UseReviewPictureOptions = {
   readonly storageKeyScope?: string;
   readonly cameraId?: string;
   readonly previousVideoTier?: "proxy_360p" | "proxy_540p";
+  readonly quantizedTimeSec?: number;
+  readonly sourceSec?: number;
   readonly online?: boolean;
 };
 
@@ -131,9 +133,43 @@ function pickManifestEntryForTime(
         entry.startSec !== undefined &&
         entry.endSec !== undefined &&
         entry.startSec <= tSec &&
+        tSec < entry.endSec,
+    ) ??
+    pool.find(
+      (entry) =>
+        entry.startSec !== undefined &&
+        entry.endSec !== undefined &&
+        entry.startSec <= tSec &&
         tSec <= entry.endSec,
     ) ??
     pool[0] ??
+    null
+  );
+}
+
+function pickExactTierEntryForTime(
+  entries: readonly GuestManifestEntry[],
+  tier: string,
+  tSec: number,
+): GuestManifestEntry | null {
+  const sameTier = entries.filter((entry) => entry.tier === tier);
+  if (sameTier.length === 0) return null;
+  return (
+    sameTier.find(
+      (entry) =>
+        entry.startSec !== undefined &&
+        entry.endSec !== undefined &&
+        entry.startSec <= tSec &&
+        tSec < entry.endSec,
+    ) ??
+    sameTier.find(
+      (entry) =>
+        entry.startSec !== undefined &&
+        entry.endSec !== undefined &&
+        entry.startSec <= tSec &&
+        tSec <= entry.endSec,
+    ) ??
+    sameTier[0] ??
     null
   );
 }
@@ -166,29 +202,10 @@ export function useReviewPicture(
     storageKeyScope = "",
     cameraId = "cam-primary",
     previousVideoTier,
+    quantizedTimeSec,
+    sourceSec,
     online = true,
   } = options;
-
-  const scopeKey = storageKeyScope.trim();
-  const storageKey = scopeKey ? `${STORAGE_PREFIX}${scopeKey}` : "";
-
-  const [overrideByScope, setOverrideByScope] = useState<
-    Readonly<Record<string, SaveDataChoice>>
-  >({});
-  const [attachmentByScope, setAttachmentByScope] = useState<
-    Readonly<Record<string, CommentFrameAttachment>>
-  >({});
-  const [errorByScope, setErrorByScope] = useState<
-    Readonly<Record<string, string | null>>
-  >({});
-
-  const saveDataChoice: SaveDataChoice =
-    ownGet(overrideByScope, scopeKey) ?? readStoredChoice(storageKey);
-
-  const setSaveDataChoice = (choice: SaveDataChoice) => {
-    setOverrideByScope((prev) => ({ ...prev, [scopeKey]: choice }));
-    persistChoice(storageKey, choice);
-  };
 
   const sanitization = useMemo<{
     readonly manifest: SanitizedGuestVideoManifest | null;
@@ -216,11 +233,46 @@ export function useReviewPicture(
     pictureEnabled &&
     sanitizedManifest !== null &&
     sanitizedManifest.entries.length > 0;
+  const scopeKey = visible ? storageKeyScope.trim() : "";
+  const storageKey = scopeKey ? `${STORAGE_PREFIX}${scopeKey}` : "";
+
+  const [overrideByScope, setOverrideByScope] = useState<
+    Readonly<Record<string, SaveDataChoice>>
+  >({});
+  const [attachmentByScope, setAttachmentByScope] = useState<
+    Readonly<Record<string, CommentFrameAttachment>>
+  >({});
+  const [errorByScope, setErrorByScope] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
+
+  const saveDataChoice: SaveDataChoice =
+    ownGet(overrideByScope, scopeKey) ?? readStoredChoice(storageKey);
+
+  const setSaveDataChoice = (choice: SaveDataChoice) => {
+    setOverrideByScope((prev) => ({ ...prev, [scopeKey]: choice }));
+    persistChoice(storageKey, choice);
+  };
 
   const manifestResolution =
     useMemo<ReviewManifestSourceResolution | null>(() => {
       if (!visible || (!pinnedVersion && !versionedManifests)) {
         return null;
+      }
+      if (
+        pinnedVersion &&
+        sanitizedManifest &&
+        sanitizedManifest.manifestVersion.trim() !==
+          pinnedVersion.manifestVersion.trim()
+      ) {
+        return {
+          ok: false,
+          mode: "frozen",
+          errorCode: "frozen_review_view_unavailable",
+          reason: "Pinned review manifest version mismatch.",
+          segments: [],
+          usedLiveFallback: false,
+        };
       }
       try {
         return resolveReviewManifestSource({
@@ -241,7 +293,7 @@ export function useReviewPicture(
           usedLiveFallback: false,
         };
       }
-    }, [pinnedVersion, versionedManifests, visible]);
+    }, [pinnedVersion, sanitizedManifest, versionedManifests, visible]);
 
   const pinnedUnavailable =
     Boolean(pinnedVersion) &&
@@ -285,6 +337,13 @@ export function useReviewPicture(
     egressBudget,
   });
 
+  const safeQuantizedSec =
+    quantizedTimeSec !== undefined &&
+    Number.isFinite(quantizedTimeSec) &&
+    quantizedTimeSec >= 0
+      ? quantizedTimeSec
+      : 0;
+
   const activeEntry: GuestManifestEntry | null =
     !visible ||
     !sanitizedManifest ||
@@ -296,7 +355,7 @@ export function useReviewPicture(
       : pickManifestEntryForTime(
           sanitizedManifest.entries,
           tierSelection.tier,
-          0,
+          safeQuantizedSec,
         );
 
   const attachFrameAnchor = (tSec?: number): CommentFrameAttachment | null => {
@@ -315,19 +374,24 @@ export function useReviewPicture(
       return null;
     }
     const candidateSec =
-      tSec !== undefined ? tSec : useDawStore.getState().playheadSec;
+      tSec !== undefined
+        ? tSec
+        : quantizedTimeSec !== undefined
+          ? quantizedTimeSec
+          : useDawStore.getState().playheadSec;
     const safeSec =
       Number.isFinite(candidateSec) && candidateSec >= 0 ? candidateSec : 0;
+    const safeSourceSec =
+      sourceSec !== undefined && Number.isFinite(sourceSec) && sourceSec >= 0
+        ? sourceSec
+        : safeSec;
 
     const stillEntry =
-      pickManifestEntryForTime(
+      pickExactTierEntryForTime(
         sanitizedManifest.entries,
         "full_res_still",
         safeSec,
-      ) ??
-      activeEntry ??
-      sanitizedManifest.entries[0] ??
-      null;
+      ) ?? activeEntry;
 
     const matchedSeg =
       manifestResolution?.ok && manifestResolution.segments.length > 0
@@ -350,7 +414,7 @@ export function useReviewPicture(
     try {
       const attachment = buildCommentFrameAttachment({
         timelineSec: safeSec,
-        sourceSec: safeSec,
+        sourceSec: safeSourceSec,
         cameraId,
         manifestVersion,
         thumbnailStillKey: stillEntry.uri,

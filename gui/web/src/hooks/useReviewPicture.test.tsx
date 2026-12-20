@@ -1,7 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
-import type { RawGuestVideoManifest } from "../video/reviewPicture";
+import type {
+  CommentFrameAttachment,
+  RawGuestVideoManifest,
+} from "../video/reviewPicture";
 import { useReviewPicture } from "./useReviewPicture";
 
 const SAMPLE_MANIFEST: RawGuestVideoManifest = {
@@ -193,5 +196,127 @@ describe("useReviewPicture", () => {
       segmentHash: "hash-still-0",
     });
     expect(result.current.lastAttachment).toEqual(attached);
+  });
+
+  it("never reads video storage when disabled and refuses attachFrameAnchor without a safe still or active entry", () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem");
+
+    renderHook(() =>
+      useReviewPicture({
+        videoEnabled: false,
+        pictureEnabled: true,
+        rawManifest: SAMPLE_MANIFEST,
+        storageKeyScope: "share-disabled",
+      }),
+    );
+    expect(
+      getItemSpy.mock.calls.filter(([k]) =>
+        String(k).startsWith("sharecut:review-picture:save-data:"),
+      ),
+    ).toEqual([]);
+
+    const { result } = renderHook(() =>
+      useReviewPicture({
+        videoEnabled: true,
+        pictureEnabled: true,
+        egressExhausted: true,
+        rawManifest: {
+          manifestVersion: "rev-proxy-only",
+          entries: [
+            {
+              tier: "proxy_360p",
+              uri: "review/share-tok/360p/seg-0.mp4",
+              segmentIndex: 0,
+              segmentHash: "hash-360-0",
+            },
+          ],
+        },
+      }),
+    );
+    expect(result.current.activeEntry).toBeNull();
+    let attached: ReturnType<typeof result.current.attachFrameAnchor> = null;
+    act(() => {
+      attached = result.current.attachFrameAnchor(2);
+    });
+    expect(attached).toBeNull();
+    expect(result.current.error).toBe("No safe guest frame is available.");
+  });
+
+  it("fails closed on manifestVersion mismatch and uses quantizedTimeSec + sourceSec without hot playhead subscription", () => {
+    const { result: mismatch } = renderHook(() =>
+      useReviewPicture({
+        videoEnabled: true,
+        pictureEnabled: true,
+        rawManifest: {
+          manifestVersion: "rev-live-other",
+          entries: SAMPLE_MANIFEST.entries,
+        },
+        pinnedVersion: {
+          versionId: "ver-1",
+          manifestVersion: "rev-v1",
+          expectedSegmentHashes: ["hash-still-0"],
+        },
+        versionedManifests: {
+          frozenManifest: {
+            versionId: "ver-1",
+            manifestVersion: "rev-v1",
+            segments: [
+              {
+                index: 0,
+                hash: "hash-still-0",
+                bytes: 512_000,
+                startSec: 0,
+                endSec: 10,
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(mismatch.current.pinnedUnavailable).toBe(true);
+    expect(mismatch.current.manifestResolution?.ok).toBe(false);
+    expect(mismatch.current.manifestResolution?.usedLiveFallback).toBe(false);
+    expect(mismatch.current.activeEntry).toBeNull();
+
+    const { result: seg2 } = renderHook(() =>
+      useReviewPicture({
+        videoEnabled: true,
+        pictureEnabled: true,
+        bandwidthMbps: 5.0,
+        quantizedTimeSec: 10,
+        sourceSec: 14.5,
+        rawManifest: {
+          manifestVersion: "rev-segs",
+          entries: [
+            {
+              tier: "proxy_540p",
+              uri: "review/share-tok/540p/seg-0.mp4",
+              segmentIndex: 0,
+              segmentHash: "h0",
+              startSec: 0,
+              endSec: 10,
+            },
+            {
+              tier: "proxy_540p",
+              uri: "review/share-tok/540p/seg-1.mp4",
+              segmentIndex: 1,
+              segmentHash: "h1",
+              startSec: 10,
+              endSec: 20,
+            },
+          ],
+        },
+      }),
+    );
+    expect(seg2.current.activeEntry?.uri).toBe(
+      "review/share-tok/540p/seg-1.mp4",
+    );
+    let attached: CommentFrameAttachment | null = null;
+    act(() => {
+      attached = seg2.current.attachFrameAnchor();
+    });
+    expect(attached).toEqual(
+      expect.objectContaining({ timelineSec: 10, sourceSec: 14.5 }),
+    );
   });
 });

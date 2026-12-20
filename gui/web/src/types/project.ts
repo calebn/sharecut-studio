@@ -633,6 +633,59 @@ export interface ProjectView
     snapshots?: SavedSnapshotView[];
   };
   transcript: { utterances: CombinedUtterance[] } | null;
+  review_picture?: GuestReviewPicturePayload | null;
+}
+
+export type GuestReviewPictureManifestEntry = {
+  readonly tier: string;
+  readonly uri: string;
+  readonly segmentIndex?: number;
+  readonly segmentHash?: string;
+  readonly bytes?: number;
+  readonly startSec?: number;
+  readonly endSec?: number;
+  readonly localOnly?: boolean;
+};
+
+export interface GuestReviewPictureSegment {
+  index: number;
+  hash: string;
+  bytes: number;
+  startSec: number;
+  endSec: number;
+}
+
+export interface GuestReviewPicturePayload {
+  enabled?: boolean;
+  manifest?: {
+    manifestVersion: string;
+    entries: readonly GuestReviewPictureManifestEntry[];
+  } | null;
+  pinnedVersion?: {
+    versionId: string;
+    versionLabel?: string;
+    manifestVersion: string;
+    expectedSegmentHashes: readonly string[];
+  };
+  versionedManifests?: {
+    frozenManifest?: {
+      versionId?: string;
+      manifestVersion: string;
+      segments: readonly GuestReviewPictureSegment[];
+    };
+    liveManifest?: {
+      versionId?: string;
+      manifestVersion: string;
+      segments: readonly GuestReviewPictureSegment[];
+    };
+  };
+  cameraId?: string;
+  egressBudget?: {
+    capBytes: number;
+    consumedBytes: number;
+    nextSegmentBytes?: number;
+  };
+  egressExhausted?: boolean;
 }
 
 export function historyEditChanged(

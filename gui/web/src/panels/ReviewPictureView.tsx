@@ -60,11 +60,13 @@ export function ReviewPictureBody({
   onAttachFrame,
   currentTimeSec,
   aspectRatio = "16:9",
+  headingLevel = 3,
 }: {
   readonly model: ReviewPictureModel;
   readonly onAttachFrame?: (attachment: CommentFrameAttachment) => void;
   readonly currentTimeSec?: number;
   readonly aspectRatio?: ReviewPictureAspect;
+  readonly headingLevel?: 2 | 3;
 }) {
   const {
     tierSelection,
@@ -84,7 +86,11 @@ export function ReviewPictureBody({
     <section className="review-picture-panel" aria-label={SECTION_LABEL}>
       <div className="review-picture-header">
         <div className="review-picture-row">
-          <h3 className="review-picture-title">{SECTION_LABEL}</h3>
+          {headingLevel === 2 ? (
+            <h2 className="review-picture-title">{SECTION_LABEL}</h2>
+          ) : (
+            <h3 className="review-picture-title">{SECTION_LABEL}</h3>
+          )}
           <Pill tone={tierPillTone(tierSelection.tier)}>
             {tierPillLabel(tierSelection.tier)}
           </Pill>
@@ -163,6 +169,7 @@ export type ReviewPictureViewProps = UseReviewPictureOptions & {
   readonly onAttachFrame?: (attachment: CommentFrameAttachment) => void;
   readonly currentTimeSec?: number;
   readonly aspectRatio?: ReviewPictureAspect;
+  readonly headingLevel?: 2 | 3;
 };
 
 /**
@@ -171,7 +178,13 @@ export type ReviewPictureViewProps = UseReviewPictureOptions & {
  * video entry survives sanitization.
  */
 export function ReviewPictureView(props: ReviewPictureViewProps) {
-  const { onAttachFrame, currentTimeSec, aspectRatio, ...hookOptions } = props;
+  const {
+    onAttachFrame,
+    currentTimeSec,
+    aspectRatio,
+    headingLevel = 3,
+    ...hookOptions
+  } = props;
   const model = useReviewPicture(hookOptions);
   if (!model.visible) {
     if (
@@ -193,6 +206,7 @@ export function ReviewPictureView(props: ReviewPictureViewProps) {
       onAttachFrame={onAttachFrame}
       currentTimeSec={currentTimeSec}
       aspectRatio={aspectRatio}
+      headingLevel={headingLevel}
     />
   );
 }
