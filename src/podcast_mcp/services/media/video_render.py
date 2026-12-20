@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import re
 import stat
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
-from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.video_args import (
@@ -22,14 +20,26 @@ from podcast_mcp.engines.ffmpeg.video_args import (
     build_mux_master_args,
     ffmpeg_args_digest,
 )
-from podcast_mcp.engines.video_captions import format_ass_timestamp
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_render_captions import (
+    sync_social_sidecar,
+    write_shifted_clip_ass,
+)
+from podcast_mcp.services.media._video_render_sources import (
+    concat_line,
+    resolve_camera_slice,
+    resolve_camera_sources,
+    resolve_master_audio,
+    resolve_social_clip_slice,
+    validate_cache_dir_rel,
+)
 from podcast_mcp.services.media.video_export import (
     _DEFAULT_CACHE_DIR_REL,
     EncoderProbeInput,
     ProjectChunkExportPlanResult,
-    _master_audio_file,
+    SocialVideoClipPlanResult,
     _program_fps,
     _require_video,
     _resolve_contained_path,
@@ -38,7 +48,6 @@ from podcast_mcp.services.media.video_export import (
     plan_project_social_clip,
     plan_project_video_export,
 )
-from podcast_mcp.services.media.video_reframe import render_project_captions
 from podcast_mcp.util import process
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
@@ -48,10 +57,6 @@ from podcast_mcp.util.coded_error import CodedValueError
 Runner = Callable[[Sequence[str]], None]
 
 _RUN_TIMEOUT_SEC = 900.0
-_CACHE_DIR_RE = re.compile(
-    r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,63})*\Z"
-)
-_ASS_TIME_RE = re.compile(r"\A(\d+):(\d{2}):(\d{2})\.(\d{2})\Z")
 
 
 def _err(message: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -145,115 +150,21 @@ def _failure_code(exc: Exception) -> str:
     return "ffmpeg_unavailable"
 
 
-def _validate_cache_dir_rel(cache_dir_rel: str) -> str:
-    if (
-        not isinstance(cache_dir_rel, str)
-        or not _CACHE_DIR_RE.fullmatch(cache_dir_rel)
-        or any(seg in {".", ".."} for seg in cache_dir_rel.split("/"))
-    ):
-        raise _err("cache_dir_rel must be a safe relative directory path.", "invalid_path")
-    return cache_dir_rel
-
-
-def _concat_line(chunk_path: Path) -> str:
-    escaped = chunk_path.resolve().as_posix().replace("'", "'\\''")
-    return f"file '{escaped}'\n"
-
-
-def _parse_ass_timestamp(raw: str) -> float | None:
-    m = _ASS_TIME_RE.fullmatch(raw.strip())
-    if m is None:
-        return None
-    hrs, mins, secs, cs = (int(g) for g in m.groups())
-    return hrs * 3600.0 + mins * 60.0 + secs + cs / 100.0
-
-
-def _shift_ass_text(ass_text: str, *, start_sec: float, end_sec: float) -> str:
-    """Filter, clamp, and shift ASS ``Dialogue:`` lines into ``[0.0, end_sec - start_sec]``."""
-    out_lines: list[str] = []
-    for line in ass_text.splitlines():
-        if not line.startswith("Dialogue:"):
-            out_lines.append(line)
-            continue
-        parts = line.split(",", 9)
-        if len(parts) < 4:
-            continue
-        cue_s = _parse_ass_timestamp(parts[1])
-        cue_e = _parse_ass_timestamp(parts[2])
-        if cue_s is None or cue_e is None:
-            continue
-        clamped_s = max(cue_s, start_sec)
-        clamped_e = min(cue_e, end_sec)
-        if clamped_e <= clamped_s + 1e-6:
-            continue
-        parts[1] = format_ass_timestamp(max(0.0, clamped_s - start_sec))
-        parts[2] = format_ass_timestamp(max(0.0, clamped_e - start_sec))
-        out_lines.append(",".join(parts))
-    return ("\n".join(out_lines) + "\n") if ass_text.endswith("\n") or out_lines else ""
-
-
-def _resolve_social_clip_source(
-    ws: ProjectWorkspace, start_sec: float, sources: Mapping[str, Path]
-) -> Path:
-    cams = {c.id: c for c in ws.project.timeline.cameras}
-    for sh in sorted(ws.project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
-        if sh.start - 1e-9 <= start_sec < sh.end - 1e-9:
-            cam = cams.get(sh.cam)
-            if cam is not None and cam.media:
-                return sources[cam.media[0].source_id]
-    return next(iter(sources.values()))
-
-
-def _sync_social_sidecar(
-    base_sidecar: Mapping[str, Any],
-    avail: _vp.PresetAvailability,
-    *,
-    burn_captions: bool,
-) -> Mapping[str, Any]:
-    tier: Literal["hw", "openh264"] = "hw" if avail.encoder_tier == "hw" else "openh264"
-    enc_name = avail.encoder_name or ""
-    codec: _vp.VideoCodec = "hevc" if enc_name.startswith("hevc_") else "h264"
-    cand = _vo.EncoderCandidate(tier=tier, codec=codec, encoder_name=enc_name)
-    out = dict(base_sidecar)
-    out["encoder"] = cand.to_dict()
-    out["captions_format"] = "burned_in" if burn_captions else "none"
-    return out
-
-
-def _resolve_camera_sources(ws: ProjectWorkspace, ws_root: Path) -> Mapping[str, Path]:
-    sources: dict[str, Path] = {}
-    for cam in ws.project.timeline.cameras:
-        if not cam.media:
-            raise _err(f"Camera {cam.id!r} has no media for render.", "missing_media")
-        for media in cam.media:
-            if media.source_id in sources:
-                continue
-            src = ws.project.source_by_id(media.source_id)
-            if src is None:
-                raise _err(f"Camera source {media.source_id!r} is missing.", "missing_media")
-            resolved = _resolve_contained_path(ws_root, src.path, label=f"camera {cam.id}")
-            if not resolved.is_file():
-                raise _err(f"Camera {cam.id!r} source file is absent on disk.", "missing_media")
-            sources[media.source_id] = resolved
-    return sources
-
-
-def _resolve_master_audio(
-    ws: ProjectWorkspace,
-    ws_root: Path,
-    master_audio_path: Path | str | None,
-    *,
-    require_master_audio: bool,
-) -> Path | None:
-    if master_audio_path is not None:
-        return _master_audio_file(ws.project, ws_root, master_audio_path, strict=True)
-    resolved = _master_audio_file(ws.project, ws_root, None, strict=False)
-    if resolved is None and require_master_audio:
-        raise _err(
-            "Master audio mix is absent on disk; render mix before video export.",
-            "missing_media",
-        )
-    return resolved
+def _build_social_clip_chunk(
+    clip_plan: SocialVideoClipPlanResult, fps: _vp.FrameRate
+) -> _vp.ExportChunk:
+    start_f = round(clip_plan.start_sec * fps.fps)
+    nf = max(1, round(Fraction(str(clip_plan.duration_sec)) * fps.fraction))
+    return _vp.ExportChunk(
+        index=0,
+        start_frame=start_f,
+        end_frame=start_f + nf,
+        frame_count=nf,
+        start_sec=clip_plan.start_sec,
+        end_sec=clip_plan.end_sec,
+        duration_sec=clip_plan.duration_sec,
+        chunk_hash=str(clip_plan.plan.sidecar.get("subplan_hash", "0" * 64)),
+    )
 
 
 def _run_ffmpeg_to_path(
@@ -341,9 +252,14 @@ class VideoRenderService:
         return self._probe_cached
 
     def _availability(
-        self, preset: _vp.VideoExportPreset, probe: VideoEncoderProbe, *, allow_hevc: bool
+        self,
+        preset: _vp.VideoExportPreset,
+        probe: VideoEncoderProbe,
+        *,
+        allow_hevc: bool,
+        fps: _vp.FrameRate | None = None,
     ) -> _vp.PresetAvailability:
-        avail = _vp.resolve_preset_availability(preset, probe, hevc_allowed=allow_hevc)
+        avail = _vp.resolve_preset_availability(preset, probe, fps=fps, hevc_allowed=allow_hevc)
         if not avail.available:
             raise _err(
                 avail.unavailable_reason or "Selected export preset is unavailable.",
@@ -375,7 +291,7 @@ class VideoRenderService:
         self, ws: ProjectWorkspace, opts: VideoRenderOptions, probe: VideoEncoderProbe
     ) -> Mapping[str, str]:
         ws_root = ws.path.parent.expanduser().resolve()
-        cache_rel = _validate_cache_dir_rel(opts.cache_dir_rel)
+        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
         initial = plan_project_video_export(
             ws,
             preset_id=opts.preset_id,
@@ -392,15 +308,17 @@ class VideoRenderService:
 
     def _render_missing_chunks(
         self,
-        ws_root: Path,
+        ws: ProjectWorkspace,
         plan: ProjectChunkExportPlanResult,
         sources: Mapping[str, Path],
-        probe: VideoEncoderProbe,
         opts: VideoRenderOptions,
     ) -> tuple[list[Path], int, int]:
+        ws_root = ws.path.parent.expanduser().resolve()
+        probe = self._probe()
         preset = _resolve_preset(opts.preset_id)
-        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware)
-        cache_rel = _validate_cache_dir_rel(opts.cache_dir_rel)
+        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=plan.fps)
+        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
+        timeline = SessionTimeline(ws.project)
         chunk_paths: list[Path] = []
         cache_hits = 0
         chunks_rendered = 0
@@ -413,7 +331,15 @@ class VideoRenderService:
                 cache_hits += 1
                 chunk_paths.append(cpath)
                 continue
-            src_file = sources[spec.shot_spans[0].source_id]
+            lead_span = spec.shot_spans[0]
+            src_file, source_start_sec = resolve_camera_slice(
+                ws.project,
+                sources,
+                timeline,
+                lead_span.camera_id,
+                entry.start_sec,
+                fallback_source_id=lead_span.source_id,
+            )
             start_f = round(entry.start_sec * plan.fps.fps)
             chunk = _vp.ExportChunk(
                 index=entry.index,
@@ -427,6 +353,7 @@ class VideoRenderService:
             )
             ro = ChunkRenderOptions(
                 fps=plan.fps,
+                source_start_sec=source_start_sec,
                 allow_hevc_hardware=opts.allow_hevc_hardware,
                 hevc_legal_cleared=opts.allow_hevc_hardware,
                 ffmpeg_bin=self._bin(),
@@ -459,9 +386,8 @@ class VideoRenderService:
         chunk_paths: Sequence[Path],
         master_audio: Path | None,
         out_dest: Path,
-        cache_dir: Path,
+        concat_dir: Path,
         *,
-        shortest: bool = False,
         audio_window: tuple[float, float] | None = None,
     ) -> tuple[int, str, bool]:
         if master_audio is None:
@@ -476,18 +402,18 @@ class VideoRenderService:
             return _published_size(out_dest), digest, False
 
         bin_cmd = self._bin()
-        cache_dir.mkdir(parents=True, exist_ok=True)
+        concat_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
             prefix=".concat-",
             suffix=".txt",
-            dir=cache_dir,
+            dir=concat_dir,
             delete=False,
         ) as tf:
             concat_path = Path(tf.name)
             for chunk_path in chunk_paths:
-                tf.write(_concat_line(chunk_path))
+                tf.write(concat_line(chunk_path))
         a_start, a_dur = audio_window if audio_window is not None else (None, None)
         try:
             size, digest = _run_ffmpeg_to_dest(
@@ -496,7 +422,7 @@ class VideoRenderService:
                     concat_path,
                     master_audio,
                     temp,
-                    shortest=shortest,
+                    shortest=audio_window is not None,
                     ffmpeg_bin=bin_cmd,
                     audio_start_sec=a_start,
                     audio_duration_sec=a_dur,
@@ -530,11 +456,11 @@ class VideoRenderService:
         )
         probe = self._probe()
         self._validate_readiness(ws, opts, preset, probe)
-        master_audio = _resolve_master_audio(
+        master_audio = resolve_master_audio(
             ws, ws_root, opts.master_audio_path, require_master_audio=opts.require_master_audio
         )
-        sources = _resolve_camera_sources(ws, ws_root)
-        cache_rel = _validate_cache_dir_rel(opts.cache_dir_rel)
+        sources = resolve_camera_sources(ws, ws_root)
+        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
         cached_map = self._cached_chunk_map(ws, opts, probe)
         plan = plan_project_video_export(
             ws,
@@ -543,9 +469,9 @@ class VideoRenderService:
             cached_chunk_hashes=cached_map,
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
-        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware)
+        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=plan.fps)
         chunk_paths, cache_hits, chunks_rendered = self._render_missing_chunks(
-            ws_root, plan, sources, probe, opts
+            ws, plan, sources, opts
         )
         cache_dir = (ws_root / cache_rel).resolve()
         size, mux_digest, muxed = self._mux_chunks_to_dest(
@@ -579,43 +505,28 @@ class VideoRenderService:
             _vp.ExportChunk,
             _vp.FrameRate,
             VideoEncoderProbe,
+            float | None,
         ],
         opts: SocialClipRenderOptions,
     ) -> tuple[int, str, bool]:
         src_file, out_dest, master_audio = media_paths
-        preset, avail, chunk, fps, probe = plan_ctx
+        preset, avail, chunk, fps, probe, source_start_sec = plan_ctx
         out_dest.parent.mkdir(parents=True, exist_ok=True)
         ass_path: Path | None = None
         bin_cmd = self._bin()
         try:
             if opts.burn_captions:
-                rendered = render_project_captions(
+                ass_path = write_shifted_clip_ass(
                     ws,
-                    fmt="ass",
-                    aspect=preset.aspect,
-                    width=avail.effective_width,
-                    height=avail.effective_height,
+                    preset,
+                    avail,
+                    chunk,
+                    dest_dir=out_dest.parent,
                     highlight_active_word=opts.highlight_active_word,
                 )
-                with tempfile.NamedTemporaryFile(
-                    mode="w",
-                    encoding="utf-8",
-                    prefix=".captions-",
-                    suffix=".ass",
-                    dir=out_dest.parent,
-                    delete=False,
-                ) as tf:
-                    ass_path = Path(tf.name)
-                    tf.write(
-                        _shift_ass_text(
-                            rendered.text,
-                            start_sec=chunk.start_sec,
-                            end_sec=chunk.end_sec,
-                        )
-                    )
-
             ro = ChunkRenderOptions(
                 fps=fps,
+                source_start_sec=source_start_sec,
                 subtitles_ass_path=ass_path,
                 allow_hevc_hardware=opts.allow_hevc_hardware,
                 hevc_legal_cleared=opts.allow_hevc_hardware,
@@ -644,7 +555,6 @@ class VideoRenderService:
                     master_audio,
                     out_dest,
                     out_dest.parent,
-                    shortest=True,
                     audio_window=(chunk.start_sec, chunk.duration_sec),
                 )
             finally:
@@ -696,31 +606,26 @@ class VideoRenderService:
             )
         out_dest = _resolve_contained_path(ws_root, clip_plan.video_relpath, label="output_path")
         preset = _resolve_preset(clip_plan.preset_id)
+        fps = _program_fps(ws.project, preset)
         probe = self._probe()
-        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware)
-        sources = _resolve_camera_sources(ws, ws_root)
-        clip_src = _resolve_social_clip_source(ws, clip_plan.start_sec, sources)
-        master_audio = _resolve_master_audio(
+        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
+        sources = resolve_camera_sources(ws, ws_root)
+        timeline = SessionTimeline(ws.project)
+        clip_src, source_start_sec = resolve_social_clip_slice(
+            ws.project, sources, timeline, clip_plan.start_sec
+        )
+        master_audio = resolve_master_audio(
             ws, ws_root, None, require_master_audio=opts.require_master_audio
         )
-        fps = _program_fps(ws.project, preset)
-        start_f = round(clip_plan.start_sec * fps.fps)
-        nf = max(1, round(Fraction(str(clip_plan.duration_sec)) * fps.fraction))
-        chunk = _vp.ExportChunk(
-            index=0,
-            start_frame=start_f,
-            end_frame=start_f + nf,
-            frame_count=nf,
-            start_sec=clip_plan.start_sec,
-            end_sec=clip_plan.end_sec,
-            duration_sec=clip_plan.duration_sec,
-            chunk_hash=str(clip_plan.plan.sidecar.get("subplan_hash", "0" * 64)),
-        )
+        chunk = _build_social_clip_chunk(clip_plan, fps)
         size, final_digest, muxed = self._render_clip_with_optional_captions(
-            ws, (clip_src, out_dest, master_audio), (preset, avail, chunk, fps, probe), opts
+            ws,
+            (clip_src, out_dest, master_audio),
+            (preset, avail, chunk, fps, probe, source_start_sec),
+            opts,
         )
         if sc_dest is not None:
-            synced = _sync_social_sidecar(
+            synced = sync_social_sidecar(
                 clip_plan.plan.sidecar, avail, burn_captions=opts.burn_captions
             )
             write_json_atomic(sc_dest, dict(synced))
