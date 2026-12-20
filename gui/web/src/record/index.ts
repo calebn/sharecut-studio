@@ -71,6 +71,31 @@ export {
 export { submitHostRecordTransport } from "./hostTransport";
 export { bindRecordHostSend, sendRecordHostCommand } from "./hostWire";
 export {
+  type BrowserVideoCaptureFactories,
+  type BrowserVideoCaptureOptions,
+  type BrowserVideoCaptureSession,
+  type BrowserVideoFragment,
+  DEFAULT_FRAGMENT_DURATION_MS,
+  type MediaRecorderEventLike,
+  type MediaRecorderLike,
+  type MediaStreamLike,
+  type MediaStreamTrackLike,
+  type MediaStreamTrackProcessorLike,
+  startBrowserVideoCapture,
+  type VideoEncoderLike,
+} from "./keeper/browserVideoCapture";
+export {
+  type CrashableVideoStorage,
+  createCrashableVideoStorage,
+  createOpfsVideoStorageBackend,
+  createVideoOpfsWriter,
+  type OpfsVideoStorageOptions,
+  type VideoOpfsWriter,
+  type VideoSegmentFileHandle,
+  type VideoSegmentRecoveryReport,
+  type VideoSegmentStorageBackend,
+} from "./keeper/videoOpfsWriter";
+export {
   COMMENTS_CLOSED_REASON,
   HOST_COMMENT_QUEUE_TOKEN,
   liveTakeOpen,

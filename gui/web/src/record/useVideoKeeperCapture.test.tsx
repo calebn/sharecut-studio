@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
+  type MediaRecorderEventLike,
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
 } from "./index";
@@ -372,5 +373,104 @@ describe("useVideoKeeperCapture", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("bridges an optional mediaStream through startBrowserVideoCapture and drains fragments on stop", async () => {
+    const sealedSizes: number[] = [];
+    let rec!: {
+      state: string;
+      ondataavailable: ((ev: MediaRecorderEventLike) => void) | null;
+      onerror: ((ev: unknown) => void) | null;
+      onstop: (() => void) | null;
+      start(): void;
+      stop(): void;
+    };
+
+    const { result } = renderHook(() =>
+      useVideoKeeperCapture({
+        enabled: true,
+        cameraGranted: true,
+        adapter: makeAdapter({
+          probeWorkerMediaStreamTrackProcessor: async () => false,
+          hasVideoEncoder: () => false,
+        }),
+        writer: makeMemoryWriter(),
+        digestSha256: async (idx) => (idx + 1).toString(16).padStart(64, "0"),
+        pacerOptions: { clock: makeFakeClock() },
+        mediaStream: { getVideoTracks: () => [{ id: "live-cam" }] },
+        captureFactories: {
+          isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+          createMediaRecorder: () => {
+            rec = {
+              state: "inactive",
+              ondataavailable: null,
+              onerror: null,
+              onstop: null,
+              start: () => {
+                rec.state = "recording";
+              },
+              stop: () => {
+                rec.state = "inactive";
+                rec.ondataavailable?.({
+                  data: {
+                    size: 4,
+                    arrayBuffer: async () =>
+                      new Uint8Array([1, 2, 3, 4]).buffer,
+                  },
+                  timecode: 2_000,
+                });
+                rec.onstop?.();
+              },
+            };
+            return rec;
+          },
+        },
+        onSegmentSealed: (seg) => {
+          sealedSizes.push(seg.durableLenBytes);
+        },
+      }),
+    );
+
+    await act(async () => {
+      const started = await result.current.startRecording();
+      expect(started?.tier).toBe("K3");
+    });
+
+    await act(async () => {
+      const stopped = await result.current.stopRecording();
+      expect(stopped?.phase).toBe("stopped");
+    });
+
+    expect(sealedSizes).toEqual([4]);
+  });
+
+  it("clears runtimeRef and surfaces error if startBrowserVideoCapture throws during startRecording", async () => {
+    const { result } = renderHook(() =>
+      useVideoKeeperCapture({
+        enabled: true,
+        cameraGranted: true,
+        adapter: makeAdapter({
+          probeWorkerMediaStreamTrackProcessor: async () => false,
+          hasVideoEncoder: () => false,
+          isMediaRecorderTypeSupported: () => true,
+        }),
+        writer: makeMemoryWriter(),
+        pacerOptions: { clock: makeFakeClock() },
+        mediaStream: { getVideoTracks: () => [{ id: "live-cam" }] },
+        captureFactories: {
+          isMediaRecorderTypeSupported: () => false,
+          createMediaRecorder: () => {
+            throw new Error("recorder start failed");
+          },
+        },
+      }),
+    );
+
+    await act(async () => {
+      await expect(result.current.startRecording()).resolves.toBeNull();
+    });
+
+    expect(result.current.status).toBeNull();
+    expect(result.current.error).toMatch(/recorder start failed/);
   });
 });
