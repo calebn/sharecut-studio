@@ -1542,9 +1542,33 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_camera_auto_reframe",
+      "method": "POST",
+      "path": "/api/video/cameras/{camera_id}/auto-reframe"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_camera_reframe_set",
+      "method": "PUT",
+      "path": "/api/video/cameras/{camera_id}/reframe"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_ingest:video_camera_relink",
       "method": "POST",
       "path": "/api/video/cameras/{camera_id}/relink"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_config_set",
+      "method": "PUT",
+      "path": "/api/video/captions/config"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_render",
+      "method": "POST",
+      "path": "/api/video/captions/render"
     },
     {
       "gate": "host",
@@ -1581,6 +1605,12 @@
       "handler": "podcast_mcp.gui.routes.video_proxies:video_proxies_build",
       "method": "POST",
       "path": "/api/video/proxies/{quick_fp}/build"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_shot_reframe_set",
+      "method": "PUT",
+      "path": "/api/video/shots/{shot_id}/reframe"
     },
     {
       "gate": "host",
