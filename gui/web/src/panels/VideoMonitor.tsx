@@ -6,7 +6,6 @@ import {
   useVideoMonitor,
   type VideoMonitorModel,
 } from "../hooks/useVideoMonitor";
-import { useModels } from "../models";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
@@ -25,6 +24,7 @@ import type {
   CompositorSlotPlan,
 } from "../video/compositorLayout";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Video monitor";
 const ASPECT_OPTIONS: readonly AspectRatio[] = ["16:9", "9:16", "1:1", "4:5"];
@@ -388,19 +388,8 @@ export function VideoMonitor({
 }: {
   readonly emptyFallback?: ReactNode;
 } = {}) {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const hasProject = useDaw((s) => s.project !== null);
-  const projectPath = useDaw((s) => s.projectPath);
-  const cleanPath = projectPath.trim();
-  const hostActive =
-    video &&
-    guestMode === null &&
-    hasProject &&
-    cleanPath !== "" &&
-    !cleanPath.startsWith("share:") &&
-    !cleanPath.startsWith("record:");
-  return hostActive ? (
-    <VideoMonitorHost projectPath={cleanPath} emptyFallback={emptyFallback} />
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
+    <VideoMonitorHost projectPath={hostPath} emptyFallback={emptyFallback} />
   ) : null;
 }
