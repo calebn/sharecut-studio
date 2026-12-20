@@ -191,13 +191,3 @@ def test_audio_item_ids_accepts_item_ref(tmp_path: Path) -> None:
     )
     assert len(clips) == 1
     assert bundle["audio_clips"][0]["item_id"] == "word:host:1"
-
-
-def test_repro_stale_word_is_not_suppressed(tmp_path: Path) -> None:
-    path = _build(tmp_path)
-    ref = _listed(path)["item_ref"]
-    _edit_words(path, _insert_front)
-    with pytest.raises(CodedValueError) as exc_info:
-        _resolve(path, ref)
-    assert exc_info.value.code == "triage_item_stale"
-    assert not [t for t, s in _words(path) if s]

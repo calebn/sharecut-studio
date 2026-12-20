@@ -86,7 +86,7 @@ def _parse_edit_id(item_id: str) -> str:
 
 
 def _strip_item_ref(item_id: str) -> str:
-    return item_id.rpartition("#")[0] if "#" in item_id else item_id
+    return item_id.partition("#")[0]
 
 
 def _parse_word_ref(item_id: str) -> tuple[str, str | None, int, str | None]:
