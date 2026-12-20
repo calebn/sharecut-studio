@@ -28,10 +28,11 @@ id = "generic-api-key"
       '''^tests/fixtures/document_delta/small-move\.json$''',
       '''^tests/fixtures/document_delta/small-word\.json$''',
       '''^tests/fixtures/document_delta/small-regroup\.json$''',
+      '''^tests/fixtures/document_delta/small-pin\.json$''',
     ]
     regexTarget = "line"
     regexes = [
-      '''^\s*"base_token": "(87d2483bad4c3c96cb16346e6c03fa0f6ff290a9d257e352c0c06d08359bd762|aa1600b0dea9b9271b802fb2e8b9f1e2e860aba6b0b1c17b893ca0b79456e3ea|a04fbc790a126e446c08459c2c014612b7aeacb94bb74fa1ab8101905c3ea151)",?\s*$''',
+      '''^\s*"base_token": "(87d2483bad4c3c96cb16346e6c03fa0f6ff290a9d257e352c0c06d08359bd762|aa1600b0dea9b9271b802fb2e8b9f1e2e860aba6b0b1c17b893ca0b79456e3ea|a04fbc790a126e446c08459c2c014612b7aeacb94bb74fa1ab8101905c3ea151|de4fb214b85f71cb506872fae931b265af5a8dcc1609013cbfb7f7ca92f0b115)",?\s*$''',
     ]
 
     [[rules.allowlists]]

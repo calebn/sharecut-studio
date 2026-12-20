@@ -1,0 +1,308 @@
+{
+  "after": {
+    "video": {
+      "cameras": [
+        {
+          "follows_track_id": "track-0",
+          "id": "camA",
+          "label": "camA",
+          "synced": true,
+          "wide": false
+        },
+        {
+          "follows_track_id": "track-1",
+          "id": "camB",
+          "label": "camB",
+          "synced": true,
+          "wide": false
+        }
+      ],
+      "director": {
+        "enabled": false,
+        "interjection_sec": 0.8,
+        "lead_in_sec": 0.12,
+        "max_shot_sec": 12.0,
+        "min_shot_sec": 2.0,
+        "recut_window_sec": 12.0,
+        "ruleset": "v1"
+      },
+      "mode": "manual",
+      "shots": [
+        {
+          "also": [],
+          "cam": "camA",
+          "end": 1.0,
+          "id": "s0",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 0.0
+        },
+        {
+          "also": [],
+          "cam": "camB",
+          "end": 2.0,
+          "id": "shot-0001",
+          "layout": 1,
+          "locked_by": "pin",
+          "reason": "manual_pin",
+          "reviewed": false,
+          "source": "pinned",
+          "start": 1.0
+        },
+        {
+          "also": [],
+          "cam": "camA",
+          "end": 3.0,
+          "id": "shot-0002",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 2.0
+        },
+        {
+          "also": [],
+          "cam": "camB",
+          "end": 6.0,
+          "id": "s1",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 3.0
+        },
+        {
+          "also": [],
+          "cam": "camA",
+          "end": 9.0,
+          "id": "s2",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 6.0
+        },
+        {
+          "also": [],
+          "cam": "camB",
+          "end": 12.0,
+          "id": "s3",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 9.0
+        }
+      ],
+      "summary": "Director made 6 switches",
+      "switch_count": 6,
+      "unreviewed_ids": [
+        "s0",
+        "shot-0002",
+        "s1",
+        "s2",
+        "s3"
+      ]
+    }
+  },
+  "before": {
+    "video": {
+      "cameras": [
+        {
+          "follows_track_id": "track-0",
+          "id": "camA",
+          "label": "camA",
+          "synced": true,
+          "wide": false
+        },
+        {
+          "follows_track_id": "track-1",
+          "id": "camB",
+          "label": "camB",
+          "synced": true,
+          "wide": false
+        }
+      ],
+      "director": {
+        "enabled": false,
+        "interjection_sec": 0.8,
+        "lead_in_sec": 0.12,
+        "max_shot_sec": 12.0,
+        "min_shot_sec": 2.0,
+        "recut_window_sec": 12.0,
+        "ruleset": "v1"
+      },
+      "mode": "manual",
+      "shots": [
+        {
+          "also": [],
+          "cam": "camA",
+          "end": 3.0,
+          "id": "s0",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 0.0
+        },
+        {
+          "also": [],
+          "cam": "camB",
+          "end": 6.0,
+          "id": "s1",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 3.0
+        },
+        {
+          "also": [],
+          "cam": "camA",
+          "end": 9.0,
+          "id": "s2",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 6.0
+        },
+        {
+          "also": [],
+          "cam": "camB",
+          "end": 12.0,
+          "id": "s3",
+          "layout": 1,
+          "locked_by": null,
+          "reason": null,
+          "reviewed": false,
+          "source": "auto",
+          "start": 9.0
+        }
+      ],
+      "summary": "Director made 4 switches",
+      "switch_count": 4,
+      "unreviewed_ids": [
+        "s0",
+        "s1",
+        "s2",
+        "s3"
+      ]
+    }
+  },
+  "delta": {
+    "audience": "host",
+    "base_seq": 0,
+    "base_token": "de4fb214b85f71cb506872fae931b265af5a8dcc1609013cbfb7f7ca92f0b115",
+    "operations": [
+      {
+        "parent": null,
+        "section": "video",
+        "type": "replace",
+        "value": {
+          "cameras": [
+            {
+              "follows_track_id": "track-0",
+              "id": "camA",
+              "label": "camA",
+              "synced": true,
+              "wide": false
+            },
+            {
+              "follows_track_id": "track-1",
+              "id": "camB",
+              "label": "camB",
+              "synced": true,
+              "wide": false
+            }
+          ],
+          "director": {
+            "enabled": false,
+            "interjection_sec": 0.8,
+            "lead_in_sec": 0.12,
+            "max_shot_sec": 12.0,
+            "min_shot_sec": 2.0,
+            "recut_window_sec": 12.0,
+            "ruleset": "v1"
+          },
+          "mode": "manual",
+          "summary": "Director made 6 switches",
+          "switch_count": 6,
+          "unreviewed_ids": [
+            "s0",
+            "shot-0002",
+            "s1",
+            "s2",
+            "s3"
+          ]
+        }
+      },
+      {
+        "before_count": 4,
+        "parent": null,
+        "section": "program_shots",
+        "splices": [
+          {
+            "delete": 0,
+            "index": 1,
+            "insert": [
+              {
+                "also": [],
+                "cam": "camB",
+                "end": 2.0,
+                "id": "shot-0001",
+                "layout": 1,
+                "locked_by": "pin",
+                "reason": "manual_pin",
+                "reviewed": false,
+                "source": "pinned",
+                "start": 1.0
+              },
+              {
+                "also": [],
+                "cam": "camA",
+                "end": 3.0,
+                "id": "shot-0002",
+                "layout": 1,
+                "locked_by": null,
+                "reason": null,
+                "reviewed": false,
+                "source": "auto",
+                "start": 2.0
+              }
+            ]
+          }
+        ],
+        "type": "rows",
+        "updates": [
+          {
+            "index": 0,
+            "value": {
+              "also": [],
+              "cam": "camA",
+              "end": 1.0,
+              "id": "s0",
+              "layout": 1,
+              "locked_by": null,
+              "reason": null,
+              "reviewed": false,
+              "source": "auto",
+              "start": 0.0
+            }
+          }
+        ]
+      }
+    ],
+    "projection": "program"
+  }
+}

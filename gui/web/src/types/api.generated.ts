@@ -2558,6 +2558,37 @@ export interface ProfileWarmResult {
   status: "ready" | "unavailable" | "deferred" | "cancelled";
 }
 
+export interface ProgramCameraView {
+  id: string;
+  label: string;
+  follows_track_id: string;
+  wide: boolean;
+  synced: boolean;
+}
+
+export interface ProgramShotView {
+  id: string;
+  start: number;
+  end: number;
+  cam: string;
+  also: Array<string>;
+  layout: number;
+  source: "auto" | "pinned";
+  reviewed: boolean;
+  reason: string | null;
+  locked_by: "pin" | "reviewed" | "comment" | null;
+}
+
+export interface ProgramView {
+  mode: "auto" | "manual";
+  director: Record<string, unknown>;
+  switch_count: number;
+  summary: string;
+  cameras: Array<ProgramCameraView>;
+  shots: Array<ProgramShotView>;
+  unreviewed_ids: Array<string>;
+}
+
 export interface ProjectChunkExportPlanResponse {
   preset_id:
     | "youtube_4k"
@@ -2631,6 +2662,7 @@ export interface ProjectProjectionPatchResponse {
   transcript?: Record<string, unknown> | null;
   history?: Record<string, unknown> | null;
   meta?: Record<string, unknown> | null;
+  video?: ProgramView | null;
 }
 
 /** Wire payload for ``POST /api/project/reveal`` and ``POST /api/projects/recent/reveal``. */
@@ -2659,6 +2691,8 @@ export interface ProjectView {
   transcript?: Record<string, unknown> | null;
   deliver_skip?: Array<"chapters" | "listen" | "feed" | "clips">;
   deliver_empty?: Record<string, boolean>;
+  /** The camera Program. Host only: never sent to a share guest, null with no cameras. */
+  video?: ProgramView | null;
 }
 
 export interface ProsodyEnergyRangeWire {

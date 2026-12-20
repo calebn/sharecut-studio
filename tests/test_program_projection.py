@@ -1,0 +1,373 @@
+from __future__ import annotations
+
+import contextlib
+import copy
+import json
+import shutil
+from pathlib import Path
+from typing import Any, get_args
+
+import pytest
+from tests.video_fixtures import (
+    lead_source,
+    make_camera,
+    media_file,
+    strip_video,
+    sync_to,
+    talk_project,
+)
+
+from actors import HOST_PERSON
+from fixtures.command_samples import SAMPLES, build_fixture_project
+from podcast_mcp.gui.assembler import dump_project_projection
+from podcast_mcp.gui.schemas import ProjectView
+from podcast_mcp.models import EpisodeProject, load_project, save_project
+from podcast_mcp.models.video import Program, Shot
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.frozen_view import frozen_document_snapshot
+from podcast_mcp.services.collaboration.share import (
+    sanitize_guest_document_event,
+    sanitize_guest_project_view,
+)
+from podcast_mcp.services.document.video_probe import program_view
+from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync.applied_snapshots import (
+    _delta_snapshot,
+    build_applied_snapshots,
+)
+from podcast_mcp.services.document_sync.commands import DocumentCommand, DocumentCommandType
+from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.services.document_sync.projection_delta import ROOTS, diff_projection
+from podcast_mcp.services.document_sync.projection_types import ViewProjection
+from podcast_mcp.services.document_sync.projections import projection_for_command
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
+
+PROGRAM_COMMANDS = (
+    "SetProgramMode",
+    "SetDirectorParams",
+    "PinShot",
+    "UnpinShots",
+    "SetShotAngle",
+    "MarkShotsReviewed",
+)
+
+
+def _saved(tmp_path: Path, project: EpisodeProject) -> Path:
+    project.meta.workspace_dir = str(tmp_path.resolve())
+    return save_project(project)
+
+
+def _manual(tmp_path: Path) -> Path:
+    return _saved(tmp_path, talk_project(enabled=False))
+
+
+def _dump(path: Path, projection: str, audience: str = "host") -> dict[str, Any]:
+    return dump_project_projection(
+        ProjectWorkspace.open(path),
+        projection=projection,
+        audience=audience,  # type: ignore[arg-type]
+    )
+
+
+def _send(svc: DocumentSyncService, kind: str, payload: dict[str, Any], seq: int) -> dict[str, Any]:
+    command = DocumentCommand(
+        type=kind,  # type: ignore[arg-type]
+        payload=payload,
+        client_id="program-test",
+        role="host",
+        client_seq=seq,
+    )
+    return dict(svc.submit(command, actor=HOST_PERSON))
+
+
+def _changed_roots(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
+    return {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+
+
+def test_projection_roots_equal_project_view_fields() -> None:
+    assert set(ProjectView.model_fields) == ROOTS
+
+
+def test_audio_only_shell_has_no_video_and_comments_has_no_patch(tmp_path: Path) -> None:
+    path = _saved(tmp_path, strip_video(talk_project()))
+
+    assert _dump(path, "shell")["video"] is None
+    assert "patch" not in DocumentSyncService.open(path).document_snapshot(projection="comments")
+
+
+def test_host_shell_carries_the_program_with_cameras_and_locks(tmp_path: Path) -> None:
+    project = talk_project(enabled=False)
+    shots = project.timeline.program.shots
+    shots[0] = shots[0].model_copy(update={"source": "pinned"})
+    path = _saved(tmp_path, project)
+
+    video = _dump(path, "shell")["video"]
+
+    assert [(c["id"], c["synced"]) for c in video["cameras"]] == [("camA", True), ("camB", True)]
+    assert video["shots"][0]["locked_by"] == "pin"
+    assert video["shots"][1]["locked_by"] is None
+    assert _dump(path, "full")["video"] == video
+
+
+def test_program_projection_is_the_video_block_alone(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+
+    patch = _dump(path, "program")
+
+    assert set(patch) == {"video"}
+    assert patch["video"] == _dump(path, "shell")["video"]
+
+
+def test_program_projection_is_empty_without_cameras(tmp_path: Path) -> None:
+    path = _saved(tmp_path, strip_video(talk_project()))
+
+    assert _dump(path, "program") == {"video": None}
+
+
+def test_program_commands_map_to_the_program_projection() -> None:
+    assert {projection_for_command(c) for c in PROGRAM_COMMANDS} == {ViewProjection.PROGRAM}
+
+
+def test_the_six_commands_change_only_video_and_history(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    svc = DocumentSyncService.open(path)
+    steps: list[tuple[str, Any]] = [
+        ("SetProgramMode", {"mode": "auto"}),
+        ("SetDirectorParams", {"recut_window_sec": 10.0}),
+        ("PinShot", {"cam": "camB", "start": 1.0, "end": 2.0}),
+        ("SetShotAngle", lambda p: {"shot_id": p.timeline.program.shots[-1].id, "cam": "camA"}),
+        ("MarkShotsReviewed", {}),
+        ("UnpinShots", {"start": 0.0, "end": 100.0}),
+    ]
+    assert {kind for kind, _ in steps} == set(PROGRAM_COMMANDS)
+    for seq, (kind, payload) in enumerate(steps, start=1):
+        before = _dump(path, "shell")
+        body = payload(load_project(path)) if callable(payload) else payload
+        _send(svc, kind, body, seq)
+        after = _dump(path, "shell")
+        assert _changed_roots(before, after) <= {"video", "history"}, kind
+
+
+NON_PROGRAM_PROJECTIONS = {
+    ViewProjection.SHELL,
+    ViewProjection.FULL,
+    ViewProjection.PROGRAM,
+    ViewProjection.COMMENTS,
+}
+
+
+def _camera_matrix(root: Path) -> Path:
+    path = build_fixture_project(root)
+    project = load_project(path)
+    cameras = [
+        make_camera(
+            f"cam{t}",
+            [media_file(f"cam{t}-m0", sync_to(f"cam{t}-m0", f"lead-{i}"))],
+            track_id=t,
+        )
+        for i, t in enumerate(("a", "b"))
+    ]
+    project.sources.extend(lead_source(i, 600.0) for i in range(2))
+    for camera, sources in cameras:
+        project.timeline.cameras.append(camera)
+        project.sources.extend(sources)
+    project.timeline.program = Program(
+        shots=[
+            Shot(id="s1", start=0.0, end=10.0, cam="cama"),
+            Shot(id="s2", start=10.0, end=20.0, cam="camb", source="pinned"),
+        ]
+    )
+    project.timeline.program.director.enabled = False
+    project.meta.workspace_dir = str(root)
+    return save_project(project)
+
+
+def _slice_commands() -> list[str]:
+    return sorted(
+        t
+        for t in get_args(DocumentCommandType)
+        if projection_for_command(t) not in NON_PROGRAM_PROJECTIONS
+    )
+
+
+@pytest.fixture(scope="module")
+def camera_template(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    root = tmp_path_factory.mktemp("camera-matrix")
+    return root, _camera_matrix(root).relative_to(root)
+
+
+@pytest.mark.parametrize("command_type", _slice_commands())
+def test_slice_commands_never_move_the_program(
+    command_type: str, camera_template: tuple[Path, Path], tmp_path: Path
+) -> None:
+    template, relative = camera_template
+    shutil.copytree(template, tmp_path / "ws")
+    path = tmp_path / "ws" / relative
+    before = program_view(load_project(path)).model_dump()
+    assert before["cameras"] and before["shots"]
+    svc = DocumentSyncService.open(path)
+    payload = dict(validate_payload(command_type, SAMPLES[command_type](svc.ws.project)))
+    command = DocumentCommand(
+        type=command_type,  # type: ignore[arg-type]
+        payload=payload,
+        client_id="slice",
+        role="host",
+        client_seq=1,
+    )
+    with contextlib.suppress(
+        CodedError, CodedValueError, ValueError, KeyError, RuntimeError, OSError
+    ):
+        svc.submit(command, actor=HOST_PERSON)
+    assert program_view(load_project(path)).model_dump() == before
+
+
+def _comment_over(start: float, end: float) -> dict[str, Any]:
+    return {"body": "note", "author": "host", "timeline_start": start, "timeline_end": end}
+
+
+def _locks_in(reply: dict[str, Any]) -> set[str | None]:
+    ops = reply["snapshot"]["delta"]["operations"]
+    rows = [op for op in ops if op["section"] == "program_shots" and op["type"] == "rows"]
+    return {u["value"]["locked_by"] for op in rows for u in op["updates"]}
+
+
+def test_comments_snapshot_carries_the_program_and_lock_state(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    svc = DocumentSyncService.open(path)
+    assert set(svc.document_snapshot(projection="comments")["patch"]) == {"video"}
+
+    added = _send(svc, "AddComment", _comment_over(0.5, 1.0), 1)
+    assert added["snapshot"]["delta"]["projection"] == "comments"
+    assert "comment" in _locks_in(added)
+
+    comment_id = load_project(path).review.comments[0].id
+    resolved = _send(svc, "ResolveComment", {"comment_id": comment_id, "by": "host"}, 2)
+    assert _locks_in(resolved) == {None}
+
+
+def _big_manual(tmp_path: Path, shots: int) -> Path:
+    project = talk_project(enabled=False)
+    rows = [
+        Shot(id=f"big-{i:05d}", start=i * 0.01, end=(i + 1) * 0.01, cam="camA" if i % 2 else "camB")
+        for i in range(shots)
+    ]
+    project.timeline.program = Program(shots=rows)
+    return _saved(tmp_path, project)
+
+
+def test_a_pin_in_a_two_thousand_shot_program_is_a_small_rows_op(tmp_path: Path) -> None:
+    path = _big_manual(tmp_path, 2000)
+    svc = DocumentSyncService.open(path)
+    svc.document_snapshot(projection="program")
+
+    reply = _send(svc, "PinShot", {"cam": "camA", "start": 0.5, "end": 0.7}, 1)
+
+    delta = reply["snapshot"]["delta"]
+    ops = [op for op in delta["operations"] if op["section"] == "program_shots"]
+    assert [op["type"] for op in ops] == ["rows"]
+    assert len(json.dumps(delta["operations"])) < 64 * 1024
+    assert "resync" not in reply["snapshot"]
+
+
+def _shell_pair(before_video: Any, after_video: Any) -> list[dict[str, Any]]:
+    return diff_projection({"video": before_video}, {"video": after_video})
+
+
+def test_removing_the_last_camera_replaces_video_and_removes_shots(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    video = _dump(path, "program")["video"]
+
+    ops = _shell_pair(video, None)
+
+    assert [(op["type"], op["section"]) for op in ops] == [
+        ("replace", "video"),
+        ("remove", "program_shots"),
+    ]
+    assert ops[0]["value"] is None
+
+
+def test_adding_the_first_camera_replaces_video_and_shots(tmp_path: Path) -> None:
+    video = _dump(_manual(tmp_path), "program")["video"]
+
+    ops = _shell_pair(None, video)
+
+    assert {(op["type"], op["section"]) for op in ops} == {
+        ("replace", "video"),
+        ("replace", "program_shots"),
+    }
+
+
+def test_a_pin_diff_is_one_rows_op(tmp_path: Path) -> None:
+    video = _dump(_manual(tmp_path), "program")["video"]
+    pinned = copy.deepcopy(video)
+    pinned["shots"][0]["source"] = "pinned"
+    pinned["shots"][0]["locked_by"] = "pin"
+    pinned["switch_count"] += 1
+
+    ops = _shell_pair(video, pinned)
+
+    assert {(op["type"], op["section"]) for op in ops} == {
+        ("replace", "video"),
+        ("rows", "program_shots"),
+    }
+
+
+def _guest_clean(event: Any) -> None:
+    text = json.dumps(event)
+    assert "program_shots" not in text
+    assert '"video"' not in text
+    snap = event.get("snapshot", event)
+    assert "patch" not in snap or snap["patch"], snap
+
+
+def test_the_guest_sanitizer_drops_video_and_an_emptied_patch(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    svc = DocumentSyncService.open(path)
+    host_patch = svc.document_snapshot(projection="program")
+    host_comments = svc.document_snapshot(projection="comments")
+    host_shell = svc.document_snapshot(projection="shell")
+
+    for snapshot in (host_patch, host_comments, host_shell):
+        _guest_clean(sanitize_guest_document_event({"snapshot": snapshot}))
+    assert "video" not in sanitize_guest_project_view(_dump(path, "shell"))
+    assert dict(sanitize_guest_project_view(_dump(path, "program"))) == {}
+
+
+def test_guest_build_has_no_video(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+
+    assert "video" not in {k for k, v in _dump(path, "shell", "guest").items() if v is not None}
+    assert _dump(path, "program", "guest") == {}
+
+
+def test_the_guest_applied_delta_never_mentions_the_program(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    svc = DocumentSyncService.open(path)
+    before = svc.document_snapshot(projection="comments")
+    _send(svc, "AddComment", _comment_over(0.5, 1.0), 1)
+    after = svc.document_snapshot(projection="comments")
+
+    built = build_applied_snapshots(
+        before,
+        after,
+        snap_proj="comments",
+        server_seq=2,
+        need_guest_snapshot=True,
+        delta_fn=_delta_snapshot,
+        project=svc.project,
+    )
+
+    assert built.guest_snapshot is not None
+    assert "program_shots" not in json.dumps(built.guest_snapshot)
+    assert built.frozen_snapshot is not None and "patch" not in built.frozen_snapshot
+
+
+def test_a_frozen_guest_gets_no_live_patch_beside_the_frozen_project(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    live = DocumentSyncService.open(path).document_snapshot(projection="comments")
+    frozen = {"view": {"project_path": "", "meta": {"name": "x"}, "tracks": []}}
+
+    for projection in ("shell", "comments"):
+        out = frozen_document_snapshot(frozen, projection, live)
+        assert "patch" not in out
+        assert "video" not in out["project"]

@@ -275,6 +275,37 @@ export interface PipelineRunRequest {
   overwrite_edited?: boolean;
 }
 
+export interface ProgramCameraView {
+  id: string;
+  label: string;
+  follows_track_id: string;
+  wide: boolean;
+  synced: boolean;
+}
+
+export interface ProgramShotView {
+  id: string;
+  start: number;
+  end: number;
+  cam: string;
+  also: Array<string>;
+  layout: number;
+  source: "auto" | "pinned";
+  reviewed: boolean;
+  reason: string | null;
+  locked_by: "pin" | "reviewed" | "comment" | null;
+}
+
+export interface ProgramView {
+  mode: "auto" | "manual";
+  director: Record<string, unknown>;
+  switch_count: number;
+  summary: string;
+  cameras: Array<ProgramCameraView>;
+  shots: Array<ProgramShotView>;
+  unreviewed_ids: Array<string>;
+}
+
 export interface ProjectView {
   project_path: string;
   meta: Record<string, unknown>;
@@ -296,6 +327,8 @@ export interface ProjectView {
   transcript?: Record<string, unknown> | null;
   deliver_skip?: Array<"chapters" | "listen" | "feed" | "clips">;
   deliver_empty?: Record<string, boolean>;
+  /** The camera Program. Host only: never sent to a share guest, null with no cameras. */
+  video?: ProgramView | null;
 }
 
 /** ``[start_s, end_s)`` in source seconds that the solver certified quiet. */

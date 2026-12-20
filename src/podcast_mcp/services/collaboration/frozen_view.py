@@ -306,6 +306,7 @@ def frozen_document_snapshot(
     project["history"] = history
     project["comments"] = out.get("comments", [])
     out["project"] = project
+    out.pop("patch", None)
     return out
 
 

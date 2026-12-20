@@ -37,6 +37,7 @@ ROOTS = frozenset(
         "transcript",
         "deliver_skip",
         "deliver_empty",
+        "video",
     ]
 )
 LISTS = frozenset(
@@ -59,6 +60,7 @@ GROUPS = {
     "edit_impact": ("segments",),
     "history": ("groups", "entries"),
     "transcript": ("utterances",),
+    "video": ("shots",),
 }
 COLLECTIONS = LISTS | frozenset(
     [
@@ -71,6 +73,7 @@ COLLECTIONS = LISTS | frozenset(
         "history_entries",
         "utterances",
         "applied_records",
+        "program_shots",
     ]
 )
 PARENTS = {
@@ -83,6 +86,7 @@ PARENTS = {
     "history_entries": "history",
     "utterances": "transcript",
     "applied_records": "applied_edits",
+    "program_shots": "video",
 }
 MEMBERS = {
     "records": "applied_records",
@@ -91,6 +95,7 @@ MEMBERS = {
     "groups": "history_groups",
     "entries": "history_entries",
     "utterances": "utterances",
+    "shots": "program_shots",
 }
 
 
