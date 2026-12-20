@@ -118,16 +118,15 @@ def compute_composite_tile_rects(
         return (CompositeTileRect(0, 0, cw, ha), CompositeTileRect(0, yb, cw, hb))
     if count == 3:
         if cw >= ch:
-            x_center = ((cw - wa) // 2) - (((cw - wa) // 2) % 2)
             return (
-                CompositeTileRect(0, 0, wa, ha),
+                CompositeTileRect(0, 0, wa, ch),
                 CompositeTileRect(xb, 0, wb, ha),
-                CompositeTileRect(x_center, yb, wa, hb),
+                CompositeTileRect(xb, yb, wb, hb),
             )
         return (
-            CompositeTileRect(0, 0, wa, ha),
-            CompositeTileRect(xb, 0, wb, ha),
-            CompositeTileRect(0, yb, cw, hb),
+            CompositeTileRect(0, 0, cw, ha),
+            CompositeTileRect(0, yb, wa, hb),
+            CompositeTileRect(xb, yb, wb, hb),
         )
     return (
         CompositeTileRect(0, 0, wa, ha),
@@ -209,10 +208,9 @@ def build_composite_chunk_render_args(
         hevc_encoder=opts.hevc_encoder,
     )
     active_ov = _active_chunk_overlays(opts.overlays, chunk)
-    rects = compute_composite_tile_rects(
-        len(tiles), availability.effective_width, availability.effective_height
-    )
-    cw, ch = availability.effective_width, availability.effective_height
+    cw_raw, ch_raw = availability.effective_width, availability.effective_height
+    rects = compute_composite_tile_rects(len(tiles), cw_raw, ch_raw)
+    cw, ch = cw_raw - (cw_raw % 2), ch_raw - (ch_raw % 2)
     base_canvas = f"color=c=black:s={cw}x{ch}:r={rate.ffmpeg_r()}:d={chunk.duration_sec:.6f}"
     inputs: list[str] = ["-f", "lavfi", "-i", base_canvas]
     chains: list[str] = ["[0:v]setsar=1[v0]"]

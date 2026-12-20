@@ -44,7 +44,7 @@ class CompositeTileSlice:
     """One camera tile resolved inside a composite (2-up/3-up/4-up) slice."""
 
     camera_id: str
-    src_file: Path
+    src_file: Path | None
     source_id: str
     source_start_sec: float | None
     source_mode: ChunkSourceMode = "play"
@@ -141,7 +141,13 @@ def _fallback_camera_source(
             return sources[sid], sid, None
     if fallback_source_id is not None and fallback_source_id in sources:
         return sources[fallback_source_id], fallback_source_id, None
-    first_sid, first_path = next(iter(sources.items()))
+    first = next(iter(sources.items()), None)
+    if first is None:
+        raise CodedValueError(
+            "No camera media sources are available for video render.",
+            code="missing_media",
+        )
+    first_sid, first_path = first
     return first_path, first_sid, None
 
 
@@ -225,7 +231,7 @@ def _unique_shot_cameras(
                 return (cam_id,)
             ordered: list[str] = [cam_id]
             for cid in sh.also:
-                if cid not in ordered:
+                if isinstance(cid, str) and cid.strip() and cid not in ordered:
                     ordered.append(cid)
                 if len(ordered) == _MAX_SHOT_CAMERAS:
                     break
@@ -320,15 +326,11 @@ def _expand_camera_spans(
 
 
 def _tile_continuous(prev: CompositeTileSlice, cur: CompositeTileSlice, prev_dur: float) -> bool:
-    if (
-        prev.camera_id != cur.camera_id
-        or prev.source_mode != cur.source_mode
-        or prev.source_id != cur.source_id
-    ):
+    if prev.camera_id != cur.camera_id or prev.source_mode != cur.source_mode:
         return False
     if prev.source_mode == "slate":
         return True
-    if prev.src_file != cur.src_file:
+    if prev.src_file != cur.src_file or prev.source_id != cur.source_id:
         return False
     if prev.source_start_sec is None and cur.source_start_sec is None:
         return True
@@ -361,6 +363,36 @@ def _slices_continuous(prev: ResolvedSlice, cur: ResolvedSlice) -> bool:
         return abs(prev.source_start_sec - cur.source_start_sec) <= _PTS_CONT_TOL_SEC
     expected_next = prev.source_start_sec + prev.chunk.duration_sec
     return abs(expected_next - cur.source_start_sec) <= _PTS_CONT_TOL_SEC
+
+
+def _resolve_composite_tile(
+    project: EpisodeProject,
+    sources: Mapping[str, Path],
+    cid: str,
+    sp: _SpanOrHole,
+    q_s0: float,
+) -> CompositeTileSlice:
+    cam = next((c for c in project.timeline.cameras if c.id == cid), None)
+    if cam is None:
+        return CompositeTileSlice(cid, None, "", None, "slate", None)
+    has_usable_sync = any(row.usable for m in cam.media for row in m.sync)
+    if sp is None and (has_usable_sync or not (cam.media and cam.media[0].source_id in sources)):
+        return CompositeTileSlice(cid, None, "", None, "slate", None)
+    if isinstance(sp, CameraSpan):
+        media = next((m for m in cam.media if m.id == sp.media_id), None)
+        if media is None or media.source_id not in sources:
+            return CompositeTileSlice(cid, None, "", None, "slate", None)
+    t_path, t_sid, t_pts, t_mode = _slice_pts_from_span(project, sources, cid, None, (sp, q_s0))
+    if t_mode == "slate":
+        return CompositeTileSlice(cid, None, t_sid, None, "slate", None)
+    return CompositeTileSlice(
+        camera_id=cid,
+        src_file=t_path,
+        source_id=t_sid,
+        source_start_sec=t_pts,
+        source_mode=t_mode,
+        source_dims=_camera_source_dims(project, t_sid),
+    )
 
 
 def _coalesce_slices(slices: Sequence[ResolvedSlice]) -> tuple[ResolvedSlice, ...]:
@@ -430,30 +462,19 @@ def _build_resolved_slices(
                 )
             )
             continue
-        tile_slices: list[CompositeTileSlice] = []
-        for cid, sp in zip(cam_ids, spans, strict=True):
-            t_path, t_sid, t_pts, t_mode = _slice_pts_from_span(
-                project, sources, cid, None, (sp, q_s0)
-            )
-            t_dims = None if t_mode == "slate" else _camera_source_dims(project, t_sid)
-            tile_slices.append(
-                CompositeTileSlice(
-                    camera_id=cid,
-                    src_file=t_path,
-                    source_id=t_sid,
-                    source_start_sec=t_pts,
-                    source_mode=t_mode,
-                    source_dims=t_dims,
-                )
-            )
+        tile_slices = tuple(
+            _resolve_composite_tile(project, sources, cid, sp, q_s0)
+            for cid, sp in zip(cam_ids, spans, strict=True)
+        )
+        lead_file = tile_slices[0].src_file or next(iter(sources.values()), Path("slate"))
         slices.append(
             ResolvedSlice(
                 chunk=chunk,
-                src_file=tile_slices[0].src_file,
+                src_file=lead_file,
                 source_id=tile_slices[0].source_id,
                 source_start_sec=tile_slices[0].source_start_sec,
                 source_mode=tile_slices[0].source_mode,
-                tiles=tuple(tile_slices),
+                tiles=tile_slices,
             )
         )
     return _coalesce_slices(slices)
@@ -543,7 +564,7 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
                     tile.camera_id,
                     tile.source_mode,
                     tile.source_id,
-                    str(tile.src_file),
+                    "" if tile.src_file is None else str(tile.src_file),
                     t_pts,
                     dims_tok,
                 )
