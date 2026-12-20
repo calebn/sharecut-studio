@@ -1614,6 +1614,18 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_multipart:video_multipart_bucket_evaluate_post",
+      "method": "POST",
+      "path": "/api/video/multipart/bucket/evaluate"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_multipart:video_multipart_plan_post",
+      "method": "POST",
+      "path": "/api/video/multipart/plan"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_openh264:openh264_disable",
       "method": "POST",
       "path": "/api/video/openh264/disable"
