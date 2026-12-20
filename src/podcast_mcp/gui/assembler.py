@@ -30,8 +30,11 @@ from podcast_mcp.services.document import (
     TranscriptService,
     deliver_outputs_empty,
 )
-from podcast_mcp.services.document_sync import ViewProjection, parse_view_projection
-from podcast_mcp.services.document_sync.agent_review_notice import agent_review_changed
+from podcast_mcp.services.document_sync import (
+    ViewProjection,
+    agent_review_changed,
+    parse_view_projection,
+)
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import project_basis
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state

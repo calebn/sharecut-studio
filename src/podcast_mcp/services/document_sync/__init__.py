@@ -10,6 +10,7 @@ if TYPE_CHECKING:
         intent_from_wire,
     )
     from podcast_mcp.services.document_sync.actor_policy import policy_matrix
+    from podcast_mcp.services.document_sync.agent_review_notice import agent_review_changed
     from podcast_mcp.services.document_sync.capabilities import (
         authorize_document_command,
         document_command_types_for_caps,
@@ -238,6 +239,7 @@ __all__ = [
     "WordTimingTargetPayload",
     "actor_class",
     "after_agent_mutation",
+    "agent_review_changed",
     "authorize_document_command",
     "command_context_for_role",
     "command_context_for_share",
@@ -363,6 +365,7 @@ _MODULE_BY_NAME = {
     "ViewProjection": "projection_types",
     "WordTimingTargetPayload": "payloads",
     "after_agent_mutation": "service",
+    "agent_review_changed": "agent_review_notice",
     "actor_class": "actor",
     "authorize_document_command": "capabilities",
     "guest_actor": "actor",
