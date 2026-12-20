@@ -1021,6 +1021,9 @@ def test_resolve_cached_video_asset_valid_and_hostile_paths(tmp_path: Path) -> N
         svc.resolve_cached_video_asset("../bad", mp4_key)
     assert bad_fp.value.code == "invalid_video_cache_key"
 
+    part_on_disk = loc.cache_root / FP / "proxies" / "540p" / "part-seg_00000-1234.mp4"
+    part_on_disk.write_bytes(b"partial-staging-bytes")
+
     for bad_key in (
         "",
         "../secret.mp4",
@@ -1038,6 +1041,10 @@ def test_resolve_cached_video_asset_valid_and_hostile_paths(tmp_path: Path) -> N
         "stills/notes.txt",
         "proxies/540p/run.py",
         "stills/noext",
+        "proxies/540p/part-seg_00000-1234.mp4",
+        "proxies/540p/PART-seg_00000-1234.mp4",
+        "sprites/part-sheet_0000-99.jpg",
+        "stills/part-still_1000-99.jpg",
     ):
         with pytest.raises(CodedValueError) as bad_key_err:
             svc.resolve_cached_video_asset(FP, bad_key)

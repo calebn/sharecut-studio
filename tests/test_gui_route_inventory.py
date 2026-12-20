@@ -394,6 +394,8 @@ def test_media_host_gate_covers_only_expected_non_json_routes() -> None:
         ("GET", "/api/proxy/{track_id}/{proxy_hash}/{chunk_idx}"),
         ("GET", "/api/segments/{segment_id}/audio"),
         ("GET", "/api/segments/import/{staged_id}/audio"),
+        ("GET", "/api/video/assets/{quick_fp}/{asset_path:path}"),
+        ("HEAD", "/api/video/assets/{quick_fp}/{asset_path:path}"),
     }
 
 

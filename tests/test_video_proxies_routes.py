@@ -557,10 +557,15 @@ def test_video_asset_serving_ranges_mimes_and_security(
     assert missing_asset.status_code == 404
     assert missing_asset.headers["X-Sharecut-Error-Code"] == "not_found"
 
-    # Directory path, disallowed extensions, traversal, encoding tricks -> 400
+    # Directory path, staging part- files, disallowed extensions, traversal -> 400
     (cache_entry / "proxies" / "540p" / "subdir.mp4").mkdir(parents=True, exist_ok=True)
+    (cache_entry / "proxies" / "540p" / "part-seg_00000-1234.mp4").write_bytes(b"TEMP-PARTIAL")
+    (cache_entry / "stills" / "part-still_1000-99.jpg").write_bytes(b"TEMP-STILL")
     for bad_suffix in (
         "proxies/540p/subdir.mp4",
+        "proxies/540p/part-seg_00000-1234.mp4",
+        "proxies/540p/PART-seg_00000-1234.mp4",
+        "stills/part-still_1000-99.jpg",
         "sprites/manifest.json",
         "stills/notes.txt",
         "proxies/540p/script.py",
@@ -573,6 +578,13 @@ def test_video_asset_serving_ranges_mimes_and_security(
         bad = client.get(f"/api/video/assets/{FP}/{bad_suffix}")
         assert bad.status_code == 400, (bad_suffix, bad.status_code, bad.text)
         assert str(tmp_path) not in bad.text
+    for staging_suffix in ("proxies/540p/part-seg_00000-1234.mp4", "stills/part-still_1000-99.jpg"):
+        staged_get = client.get(f"/api/video/assets/{FP}/{staging_suffix}")
+        assert staged_get.status_code == 400
+        assert staged_get.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+        staged_head = client.head(f"/api/video/assets/{FP}/{staging_suffix}")
+        assert staged_head.status_code == 400
+        assert staged_head.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
 
     # Symlink escape pointing outside cache root -> refused cleanly without leaking path
     secret = tmp_path / "host_secret.mp4"

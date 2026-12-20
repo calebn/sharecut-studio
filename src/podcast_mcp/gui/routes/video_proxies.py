@@ -25,6 +25,7 @@ from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
 
 router = APIRouter()
+media_router = APIRouter()
 _T = TypeVar("_T")
 
 _NOT_FOUND_CODES = frozenset({"camera_media_missing", "not_found"})
@@ -300,8 +301,8 @@ def video_still(
     return VideoStillResponse.model_validate(still)
 
 
-@router.head("/api/video/assets/{quick_fp}/{asset_path:path}", include_in_schema=False)
-@router.get("/api/video/assets/{quick_fp}/{asset_path:path}")
+@media_router.head("/api/video/assets/{quick_fp}/{asset_path:path}", include_in_schema=False)
+@media_router.get("/api/video/assets/{quick_fp}/{asset_path:path}")
 def video_asset(
     quick_fp: str,
     asset_path: str,
