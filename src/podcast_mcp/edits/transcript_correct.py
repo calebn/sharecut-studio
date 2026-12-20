@@ -158,6 +158,7 @@ def correct_transcript_phrase(
         old_words,
         new_text,
         keep_evidence=keep_evidence,
+        preserve_audibility_lock=keep_evidence,
     )
     set_words(tr, tr.words[:start_word_index] + replacement + tr.words[end_word_index + 1 :])
 
@@ -385,26 +386,30 @@ def apply_transcript_corrections(
     lowest old score and the flag if any old word had it. Person/agent corrections leave
     it False and drop the stale evidence.
     """
+    return apply_corrections_to_transcript(
+        _require_transcript(project, track_id, source_id),
+        words=words,
+        phrases=phrases,
+        keep_evidence=keep_evidence,
+    )
+
+
+def apply_corrections_to_transcript(
+    tr: Transcript,
+    *,
+    words: list[dict[str, Any]] | None = None,
+    phrases: list[dict[str, Any]] | None = None,
+    keep_evidence: bool = False,
+) -> int:
     count = 0
-    for item in sorted(
-        words or [],
-        key=lambda x: int(x["word_index"]),
-        reverse=True,
-    ):
+    for item in sorted(words or [], key=lambda x: int(x["word_index"]), reverse=True):
         correct_transcript_word(
-            _require_transcript(project, track_id, source_id),
-            int(item["word_index"]),
-            str(item["text"]),
-            keep_evidence=keep_evidence,
+            tr, int(item["word_index"]), str(item["text"]), keep_evidence=keep_evidence
         )
         count += 1
-    for item in sorted(
-        phrases or [],
-        key=lambda x: int(x["start_word_index"]),
-        reverse=True,
-    ):
+    for item in sorted(phrases or [], key=lambda x: int(x["start_word_index"]), reverse=True):
         correct_transcript_phrase(
-            _require_transcript(project, track_id, source_id),
+            tr,
             int(item["start_word_index"]),
             int(item["end_word_index"]),
             str(item["text"]),

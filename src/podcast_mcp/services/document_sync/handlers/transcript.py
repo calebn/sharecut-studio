@@ -9,6 +9,7 @@ from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.results import (
     CorrectTranscriptPhraseResult,
     CorrectTranscriptWordResult,
@@ -16,7 +17,12 @@ from podcast_mcp.services.document_sync.results import (
     TranscriptReplacedResult,
     TranscriptVerifiedResult,
 )
-from podcast_mcp.services.media import TranscriptPrecorrectService
+from podcast_mcp.services.media import (
+    GlossaryApplyResult,
+    GlossaryLearnService,
+    TranscriptPrecorrectService,
+    WordListPlanStaleError,
+)
 
 
 def _expected_text(p: dict[str, Any]) -> str | None:
@@ -156,3 +162,33 @@ def precorrect_transcript(ws: ProjectWorkspace, _p: dict[str, Any]) -> Mapping[s
         operation="precorrect_transcript",
         params={**ref, "command_id": command_id},
     )
+
+
+def preview_apply_word_list(ws: ProjectWorkspace, p: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    if not p.get("dry_run"):
+        return None
+    service = GlossaryLearnService(ws)
+    with ws.transaction() as project:
+        plan = service.plan_apply(project, None)
+        return service.apply_result(plan, dry_run=True, applied=False)
+
+
+def apply_word_list(ws: ProjectWorkspace, p: dict[str, Any]) -> GlossaryApplyResult:
+    service = GlossaryLearnService(ws)
+    token = p.get("expected_plan_token")
+    service.require_idle()
+    with ws.transaction() as project:
+        try:
+            plan = service.plan_apply(project, None if token is None else str(token))
+        except WordListPlanStaleError as exc:
+            raise DocumentConflictError.wrapping(exc, code=exc.code) from exc
+        if not plan.count:
+            return service.apply_result(plan, dry_run=False, applied=False)
+        ws.mutate(
+            "before applying the word list",
+            "after applying the word list",
+            lambda _project: service.apply_plan(plan),
+            operation="apply_word_list",
+            params={},
+        )
+        return service.apply_result(plan, dry_run=False, applied=True)

@@ -188,6 +188,18 @@
         "host_person": "allow"
       }
     },
+    "ApplyWordList": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
     "ApproveEdits": {
       "agent": {
         "reason": "deciding a proposal is the host's job",

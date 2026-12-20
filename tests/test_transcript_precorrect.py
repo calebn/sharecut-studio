@@ -9,16 +9,21 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.glossary_learn import learned_id
+from podcast_mcp.edits.glossary_match import (
+    find_glossary_phrase_matches,
+    find_glossary_word_matches,
+)
 from podcast_mcp.edits.transcript_precorrect import (
     PrecorrectResult,
     _audibility_score,
     _bleed_stats,
-    _find_glossary_phrase_matches,
-    _find_glossary_word_matches,
     _pick_winner,
     _scan_garble_hits,
     _should_run_speaker,
     _text_similarity,
+    apply_glossary_plan,
+    count_glossary_hits,
+    plan_glossary_fixes,
     run_cross_track_sync,
     run_glossary_pass,
     run_precorrect_transcript,
@@ -1001,7 +1006,7 @@ def test_glossary_phrase_skips_suppressed_span() -> None:
         )
     ]
     rule = ReplacementRule("Pod Cast Name", "Podcast Name", "phrase")
-    hits = _find_glossary_phrase_matches(p.transcripts[0].words, rule, set())
+    hits = find_glossary_phrase_matches(p.transcripts[0].words, rule, set())
     assert hits == []
 
 
@@ -1012,14 +1017,14 @@ def test_glossary_homophone_match_type_normalizes() -> None:
         TranscriptWord(text="bible", start=0.4, end=0.8),
     ]
     rule = ReplacementRule("logos bible", "Logos Bible", "homophone")
-    hits = _find_glossary_phrase_matches(words, rule, set())
+    hits = find_glossary_phrase_matches(words, rule, set())
     assert hits == [(0, 1, "Logos Bible")]
 
 
 def test_glossary_word_finder_ignores_non_word_rules() -> None:
     words = [TranscriptWord(text="teh", start=0.0, end=0.5)]
     rule = ReplacementRule("teh", "the", "phrase")
-    assert _find_glossary_word_matches(words, rule, set()) == []
+    assert find_glossary_word_matches(words, rule, set()) == []
 
 
 def test_bleed_stats_counts_reconciled_bleed_and_ignores_non_bleed_suppressed() -> None:
@@ -1493,7 +1498,7 @@ def test_glossary_homophone_mismatch_skipped() -> None:
         TranscriptWord(text="world", start=0.3, end=0.6),
     ]
     rule = ReplacementRule("goodbye earth", "farewell", "homophone")
-    hits = _find_glossary_phrase_matches(words, rule, set())
+    hits = find_glossary_phrase_matches(words, rule, set())
     assert hits == []
 
 
@@ -2003,3 +2008,138 @@ def test_learned_row_cycling_with_a_hand_rule_is_inactive_and_runs_agree() -> No
         run_glossary_pass(p, ctx, dry_run=False)
         texts.append(p.transcripts[0].words[0].text)
     assert texts[0] == texts[1]
+
+
+def _texts(p: EpisodeProject, index: int = 0) -> list[str]:
+    return [w.text for w in p.transcripts[index].words]
+
+
+def test_plan_only_learned_writes_only_learned_hits() -> None:
+    p = _glossary_project("teh", "wazoo", "again")
+    ctx = _learned_ctx(
+        _learned_row("wazoo", "Wazzu"), replacements=[ReplacementRule("teh", "the", "word")]
+    )
+    plan = plan_glossary_fixes(p, ctx, only_learned=True)
+    assert plan.count == 1 and plan.held_back == 0
+    apply_glossary_plan(plan)
+    assert _texts(p) == ["teh", "Wazzu", "again"]
+
+
+def test_plan_only_learned_lets_a_hand_span_block_an_overlapping_learned_hit() -> None:
+    p = _glossary_project("pie", "torch")
+    ctx = _learned_ctx(
+        _learned_row("torch", "Torch2"),
+        replacements=[ReplacementRule("pie torch", "PyTorch", "homophone")],
+    )
+    plan = plan_glossary_fixes(p, ctx, only_learned=True)
+    assert plan.count == 0
+    assert _texts(p) == ["pie", "torch"]
+
+
+def test_plan_counts_a_person_fix_as_held_back() -> None:
+    p = _glossary_project("wazoo", "wazoo")
+    p.transcripts[0].words[0].confidence = 1.0
+    plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
+    assert (plan.count, plan.held_back) == (1, 1)
+
+
+def test_plan_skips_suppressed_words_skip_spans_and_preserved_tokens() -> None:
+    p = _glossary_project("wazoo", "wazoo", "wazoo", "wazoo")
+    words = p.transcripts[0].words
+    words[0].suppressed = True
+    ctx = _ctx(
+        learned_replacements=[_learned_row("wazoo", "Wazzu")],
+        skip_spans=[SkipSpan(start_sec=words[1].start, end_sec=words[1].start + 0.1)],
+    )
+    plan = plan_glossary_fixes(p, ctx, only_learned=True)
+    assert [item["word_index"] for item in plan.transcripts[0].words] == [2, 3]
+    preserved = plan_glossary_fixes(
+        p, _learned_ctx(_learned_row("wazoo", "Wazzu"), preserve_tokens=["wazoo"])
+    )
+    assert preserved.count == 0
+
+
+def test_an_ignored_word_is_skipped_by_word_and_phrase_rules_and_counted_the_same() -> None:
+    p = _glossary_project("wazoo", "wazoo", "pie", "torch")
+    words = p.transcripts[0].words
+    words[0].ignored = True
+    words[3].ignored = True
+    word_rule = ReplacementRule("wazoo", "Wazzu", "word", learned=True)
+    phrase_rule = ReplacementRule("pie torch", "PyTorch", "homophone", learned=True)
+    ctx = _learned_ctx(
+        _learned_row("wazoo", "Wazzu"), _learned_row("pie torch", "PyTorch", "homophone")
+    )
+    plan = plan_glossary_fixes(p, ctx, only_learned=True)
+    assert [item["word_index"] for item in plan.transcripts[0].words] == [1]
+    assert plan.transcripts[0].phrases == []
+    assert count_glossary_hits(p, ctx, word_rule) == 1
+    assert count_glossary_hits(p, ctx, phrase_rule) == 0
+    apply_glossary_plan(plan)
+    assert _texts(p) == ["wazoo", "Wazzu", "pie", "torch"]
+    assert words[0].ignored is True
+
+
+def test_a_phrase_fix_keeps_the_audibility_lock_of_the_words_it_replaces() -> None:
+    p = _glossary_project("use", "pie", "torch", "daily")
+    p.transcripts[0].words[1].audibility_locked = True
+    ctx = _learned_ctx(_learned_row("pie torch", "PyTorch", "homophone"))
+    apply_glossary_plan(plan_glossary_fixes(p, ctx, only_learned=True))
+    assert _texts(p) == ["use", "PyTorch", "daily"]
+    assert p.transcripts[0].words[1].audibility_locked is True
+    assert p.transcripts[0].words[0].audibility_locked is False
+
+
+def test_a_second_plan_after_applying_finds_nothing() -> None:
+    p = _glossary_project("the", "wazoo,", "pie", "torch")
+    ctx = _learned_ctx(
+        _learned_row("wazoo", "Wazzu"), _learned_row("pie torch", "PyTorch", "homophone")
+    )
+    first = plan_glossary_fixes(p, ctx, only_learned=True)
+    assert first.count == 2
+    apply_glossary_plan(first)
+    second = plan_glossary_fixes(p, ctx, only_learned=True)
+    assert second.count == 0
+    assert second.token != first.token
+
+
+def test_plan_token_changes_with_the_text_the_plan_would_change() -> None:
+    ctx = _learned_ctx(_learned_row("wazoo", "Wazzu"))
+    a = plan_glossary_fixes(_glossary_project("so", "wazoo"), ctx, only_learned=True)
+    b = plan_glossary_fixes(_glossary_project("so", "wazoo"), ctx, only_learned=True)
+    c = plan_glossary_fixes(_glossary_project("so", "wazoo", "wazoo"), ctx, only_learned=True)
+    assert a.token == b.token != c.token
+
+
+def test_plan_writes_to_the_take_it_scanned_on_a_lane_with_two_takes() -> None:
+    p = _glossary_project("wazoo")
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            source_id=source_id,
+            words=[TranscriptWord(text=text, start=0.0, end=0.4)],
+        )
+        for source_id, text in (("take-a", "so"), ("take-b", "wazoo"))
+    ]
+    plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
+    apply_glossary_plan(plan)
+    assert _texts(p, 0) == ["so"]
+    assert _texts(p, 1) == ["Wazzu"]
+    assert [row["source_id"] for row in plan.rows()] == ["take-b"]
+
+
+def test_plan_applies_to_two_source_less_transcripts_on_one_lane() -> None:
+    p = _glossary_project("wazoo")
+    p.transcripts = [
+        Transcript(track_id="host", words=[TranscriptWord(text="wazoo", start=0.0, end=0.4)]),
+        Transcript(track_id="host", words=[TranscriptWord(text="wazoo", start=5.0, end=5.4)]),
+    ]
+    plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
+    apply_glossary_plan(plan)
+    assert _texts(p, 0) == ["Wazzu"] and _texts(p, 1) == ["Wazzu"]
+
+
+def test_glossary_pass_fix_rows_carry_the_source_id() -> None:
+    p = _glossary_project("wazoo")
+    p.transcripts[0].source_id = "take-a"
+    report = run_glossary_pass(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), dry_run=True)
+    assert report["fixes"][0]["source_id"] == "take-a"

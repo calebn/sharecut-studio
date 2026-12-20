@@ -46,6 +46,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ApplyFadeRecommendations` | — | `track_id` (string \| null) |
 | `ApplySuggestedActions` | — | `ids` (array \| null), `override_audio_checks` (boolean), `overrides` (object), `revise` (boolean), `skip_unsure` (boolean) |
 | `ApplyTranscriptCleanup` | `track_id` (string) | `phrases` (array \| null), `words` (array \| null) |
+| `ApplyWordList` | — | `dry_run` (boolean), `expected_plan_token` (string \| null) |
 | `ApproveEdits` | `ids` (array[string]) | `hold_blocked` (boolean), `override_audio_checks` (boolean), `skip_unsure` (boolean) |
 | `ApproveSocialClips` | `ids` (array[string]) | — |
 | `ClearExtractedRoomToneBed` | `track_id` (string) | — |
@@ -146,7 +147,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 114 command types._
+_Generated 115 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

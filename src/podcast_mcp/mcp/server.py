@@ -280,6 +280,7 @@ from podcast_mcp.mcp.tools.timeline import (  # noqa: E402, F401
 )
 from podcast_mcp.mcp.tools.transcript import (  # noqa: E402, F401
     add_glossary_entry_tool,
+    apply_glossary_entries_tool,
     apply_low_audibility_suppression_tool,
     apply_transcript_cleanup_tool,
     correct_transcript_phrase_tool,

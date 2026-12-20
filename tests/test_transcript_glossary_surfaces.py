@@ -14,6 +14,9 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.document_sync import DocumentConflictError
+from podcast_mcp.services.document_sync.capabilities import authorize_document_command
 from podcast_mcp.services.media import GlossaryLearnService, TranscriptContextBusyError
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.mcp_profiles import host_profile_tools, remote_profile_tools
@@ -28,6 +31,7 @@ TOOLS = (
     "remove_glossary_entry_tool",
     "list_glossary_entries_tool",
 )
+APPLY_TOOL = "apply_glossary_entries_tool"
 
 
 @pytest.fixture
@@ -250,4 +254,90 @@ def test_the_capability_is_host_gated_and_names_all_four_tools() -> None:
     assert row["effect"] == "project"
     assert row["gates"] == ["host"]
     assert row["surfaces"]["mcp"] == list(TOOLS)
+    assert row["omit"]["guest"] is True
+
+
+def _host_texts(path: Path) -> list[str]:
+    return [w.text for w in load_project(path).transcripts[0].words]
+
+
+def test_the_mcp_apply_tool_previews_by_default_and_changes_nothing(project: Path) -> None:
+    path = str(project)
+    GlossaryLearnService(ProjectWorkspace.open(project)).add("wazoo", "Wazzu")
+    before = project.read_bytes()
+
+    preview = json.loads(mcp_server.apply_glossary_entries_tool(path))
+
+    assert preview["dry_run"] is True and preview["changed"] == 1
+    assert preview["plan_token"] and preview["held_back"] == 0
+    assert project.read_bytes() == before
+
+
+def test_the_mcp_apply_tool_applies_with_dry_run_false_and_honours_the_token(
+    project: Path,
+) -> None:
+    path = str(project)
+    loaded = load_project(project)
+    loaded.transcripts[0].words.append(TranscriptWord(text="zyzzyva", start=2.0, end=2.4))
+    save_project(loaded)
+    service = GlossaryLearnService(ProjectWorkspace.open(project))
+    service.add("wazoo", "Wazzu")
+    token = json.loads(mcp_server.apply_glossary_entries_tool(path))["plan_token"]
+    service.add("zyzzyva", "Zyzyva")
+
+    with pytest.raises(DocumentConflictError) as stale:
+        mcp_server.apply_glossary_entries_tool(path, dry_run=False, expected_plan_token=token)
+    assert stale.value.code == "word_list_plan_stale"
+    assert _host_texts(project) == ["so", "wazoo,", "won", "again", "zyzzyva"]
+
+    fresh = json.loads(mcp_server.apply_glossary_entries_tool(path))["plan_token"]
+    applied = json.loads(
+        mcp_server.apply_glossary_entries_tool(path, dry_run=False, expected_plan_token=fresh)
+    )
+    assert applied["dry_run"] is False and applied["changed"] == 2
+    assert _host_texts(project) == ["so", "Wazzu,", "won", "again", "Zyzyva"]
+
+
+def test_the_cli_apply_verb_applies_and_dry_run_previews(project: Path) -> None:
+    path = str(project)
+    GlossaryLearnService(ProjectWorkspace.open(project)).add("wazoo", "Wazzu")
+
+    preview = _cli_json("apply", "--project", path, "--dry-run")
+    assert preview["dry_run"] is True and preview["changed"] == 1
+    assert _host_texts(project)[1] == "wazoo,"
+
+    stale = _cli("apply", "--project", path, "--plan-token", "0" * 8)
+    assert stale.exit_code != 0
+    assert "word_list_plan_stale" in stale.output
+    assert _host_texts(project)[1] == "wazoo,"
+
+    applied = _cli_json("apply", "--project", path, "--plan-token", preview["plan_token"])
+    assert applied["dry_run"] is False and applied["changed"] == 1
+    assert _host_texts(project)[1] == "Wazzu,"
+    assert _cli_json("apply", "--project", path)["changed"] == 0
+
+
+def test_the_apply_tool_is_full_profile_only_and_no_guest_tool() -> None:
+    host = host_profile_tools("transcript")
+    remote = remote_profile_tools("transcript")
+    assert host is not None and remote is not None
+    assert APPLY_TOOL not in host and APPLY_TOOL not in remote
+    assert len(host) <= 40
+    assert host_profile_tools("full") is None
+
+
+@pytest.mark.parametrize("role", ["viewer", "commenter", "editor"])
+def test_every_guest_role_is_refused_the_apply_command(role: str) -> None:
+    for caps in (capabilities_for_role(role), capabilities_for_role(role, with_mcp=True)):
+        with pytest.raises(PermissionError) as raised:
+            authorize_document_command(caps, "ApplyWordList")
+        assert raised.value.code == "share_capability_required"
+
+
+def test_the_apply_capability_is_host_gated_and_names_the_tool_and_verb() -> None:
+    manifest = json.loads(Path("contracts/capabilities.manifest.json").read_text(encoding="utf-8"))
+    row = next(c for c in manifest["capabilities"] if c["id"] == "daw.transcript.applyWordList")
+    assert row["gates"] == ["host"]
+    assert row["surfaces"]["mcp"] == [APPLY_TOOL]
+    assert row["surfaces"]["cli"] == "podcast transcript glossary apply"
     assert row["omit"]["guest"] is True

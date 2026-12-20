@@ -96,6 +96,7 @@ from podcast_mcp.services.document_sync.handlers import (
     speaker,
     transcript,
 )
+from podcast_mcp.services.document_sync.payloads_word_list import ApplyWordListPayload
 from podcast_mcp.services.document_sync.registry_bleed import BLEED_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_comments import COMMENT_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_deliver import DELIVER_COMMAND_SPECS
@@ -365,6 +366,17 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("precorrect_transcript_tool"),
             cli=named("podcast transcript precorrect --apply"),
             generic_refusal="Use precorrect_transcript_tool or podcast transcript precorrect --apply to receive the detailed report.",
+            agent=HOLD,
+        ),
+        "ApplyWordList": CommandSpec(
+            payload=ApplyWordListPayload,
+            handler=transcript.apply_word_list,
+            preview=transcript.preview_apply_word_list,
+            host_only_reason="uses the host's word list",
+            family="transcript",
+            gui=NO_GUI_SENDER,
+            mcp=named("apply_glossary_entries_tool"),
+            cli=named("podcast transcript glossary apply"),
             agent=HOLD,
         ),
         "VerifyTranscript": CommandSpec(

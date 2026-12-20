@@ -45,3 +45,19 @@ class GlossaryListView(TypedDict):
     scope: GlossaryScope
     entries: list[GlossaryListEntryView]
     limit: int
+
+
+class GlossaryApplyTranscript(TypedDict):
+    track_id: str
+    source_id: str | None
+    name: str
+    changed: int
+
+
+class GlossaryApplyResult(TypedDict):
+    changed: int
+    transcripts: list[GlossaryApplyTranscript]
+    held_back: int
+    refine_stale: bool
+    plan_token: str
+    dry_run: bool

@@ -128,12 +128,37 @@ def suggest_glossary_entry_tool(project_path: str, heard: str, corrected: str) -
 def add_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> str:
     """Add a fixed word to the episode word list; changes future precorrect runs, not existing words.
 
+    To fix the words already in the transcript, call apply_glossary_entries_tool afterwards.
+
     Ask the person before calling. Re-checks the pair under the project lock. already is
     true when the rule exists (nothing written). Errors: glossary_not_learnable,
     glossary_conflict, glossary_full, project_busy. Undo with remove_glossary_entry_tool.
     """
     ws = ProjectWorkspace.open(project_path)
     return to_json(GlossaryLearnService(ws).add(heard, corrected))
+
+
+def apply_glossary_entries_tool(
+    project_path: str,
+    dry_run: bool = True,
+    expected_plan_token: str | None = None,
+) -> str:
+    """Apply the episode word list to the words already in the transcript (dry_run previews).
+
+    dry_run defaults to true: nothing is written and the reply carries changed (places; a
+    phrase is one), transcripts (track_id, source_id, name, changed), held_back (hits left
+    alone because the word looks person-fixed) and plan_token. Ask the person, then call
+    with dry_run=false and that plan_token as expected_plan_token; a changed transcript or
+    word list refuses with word_list_plan_stale. Applies learned entries only (hand rules
+    run in precorrect), skips suppressed and ignored words, and is one undoable History
+    entry (apply_word_list); nothing is recorded when there is nothing to change. A finished
+    transcript refine needs a new pass (refine_stale). Errors: job_running while a run or
+    export is going, word_list_plan_stale, project_busy.
+    """
+    payload: dict[str, object] = {"dry_run": dry_run}
+    if expected_plan_token is not None:
+        payload["expected_plan_token"] = expected_plan_token
+    return to_json(submit_host_command_result(project_path, "ApplyWordList", payload))
 
 
 def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
@@ -663,6 +688,7 @@ def register(mcp: MCPServer) -> None:
         set_transcript_vocabulary_tool,
         suggest_glossary_entry_tool,
         add_glossary_entry_tool,
+        apply_glossary_entries_tool,
         remove_glossary_entry_tool,
         list_glossary_entries_tool,
         export_transcript,

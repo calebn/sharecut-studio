@@ -2094,6 +2094,132 @@
         "title": "ApplyTranscriptCleanupPayload",
         "type": "object"
       },
+      "ApplyWordListCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ApplyWordListPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ApplyWordList",
+            "default": "ApplyWordList",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "ApplyWordListCommand",
+        "type": "object"
+      },
+      "ApplyWordListPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Plan only: nothing is written and no history entry is made. The reply carries plan_token; send it as expected_plan_token to apply exactly that plan.",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_plan_token": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Plan Token"
+          }
+        },
+        "title": "ApplyWordListPayload",
+        "type": "object"
+      },
       "ApproveEditsCommand": {
         "properties": {
           "causation_id": {
@@ -25364,6 +25490,7 @@
                     "ApplyFadeRecommendations": "#/components/schemas/ApplyFadeRecommendationsCommand",
                     "ApplySuggestedActions": "#/components/schemas/ApplySuggestedActionsCommand",
                     "ApplyTranscriptCleanup": "#/components/schemas/ApplyTranscriptCleanupCommand",
+                    "ApplyWordList": "#/components/schemas/ApplyWordListCommand",
                     "ApproveEdits": "#/components/schemas/ApproveEditsCommand",
                     "ApproveSocialClips": "#/components/schemas/ApproveSocialClipsCommand",
                     "ClearExtractedRoomToneBed": "#/components/schemas/ClearExtractedRoomToneBedCommand",
@@ -25595,6 +25722,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/PrecorrectTranscriptCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ApplyWordListCommand"
                   },
                   {
                     "$ref": "#/components/schemas/CorrectTranscriptPhraseCommand"

@@ -193,6 +193,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "ClearFeedField": ("ClearFeedFieldPayload", "feed.clear_feed_field", "editor", "hold"),
     "SetFeedShow": ("SetFeedShowPayload", "feed.set_feed_show", "host", "hold"),
     "SetDeliverSkip": ("SetDeliverSkipPayload", "deliver.set_deliver_skip", "editor", "hold"),
+    "ApplyWordList": ("ApplyWordListPayload", "transcript.apply_word_list", "host", "hold"),
     "PrecorrectTranscript": (
         "PrecorrectTranscriptPayload",
         "transcript.precorrect_transcript",
@@ -412,7 +413,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 114
+    assert len(SNAPSHOT) == 115
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -802,11 +803,12 @@ def test_an_unknown_command_type_is_refused_by_dispatch_and_validation(minimal_p
 
 
 def test_preview_hooks_are_registered_only_on_previewable_commands() -> None:
-    from podcast_mcp.services.document_sync.handlers import edits, markers
+    from podcast_mcp.services.document_sync.handlers import edits, markers, transcript
 
     expected = {
         "RestoreAppliedEdit": edits.preview_restore_applied_edit,
         "ApplyDucking": markers.preview_apply_ducking,
+        "ApplyWordList": transcript.preview_apply_word_list,
     }
     wired = {t: s.preview for t, s in COMMANDS.items() if s.preview is not None}
     assert wired == expected

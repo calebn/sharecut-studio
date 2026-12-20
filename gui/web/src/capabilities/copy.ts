@@ -534,6 +534,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Keep a fixed word or name in the episode word list so future precorrect runs fix it again; suggest first, add only after the person agrees, remove undoes it.",
   },
+  "daw.transcript.applyWordList": {
+    label: "Apply the word list to the transcript",
+    tooltip:
+      "Fix the words already in the transcript with the episode word list now; preview first, then apply as one undoable step. Changes word text, so a finished transcript refine needs a new pass.",
+  },
   "daw.range.play": { label: "Play range", tooltip: "Play range" },
   "daw.range.cut": {
     label: "Cut selected range",
