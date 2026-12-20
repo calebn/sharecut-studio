@@ -67,7 +67,8 @@
   justify-content: center;
 }
 
-.sys-wordlist-more {
+.sys-wordlist-more,
+.sys-wordlist-apply {
   align-self: flex-start;
 }
 
@@ -83,7 +84,8 @@
     min-block-size: var(--touch-min);
   }
 
-  .sys-wordlist-more {
+  .sys-wordlist-more,
+  .sys-wordlist-apply {
     min-block-size: var(--touch-min);
   }
 }

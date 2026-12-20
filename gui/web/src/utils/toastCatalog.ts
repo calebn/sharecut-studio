@@ -412,6 +412,15 @@ export const TOAST_COPY = {
     `Added “${word}” to this episode's word list`,
   "wordList.already": (word: string) =>
     `“${word}” is already in this episode's word list`,
+  "wordList.applied": (count: number) =>
+    `Applied the word list in ${count === 1 ? "1 place" : `${count} places`}.`,
+  "wordList.applyBusy":
+    "Couldn't apply the word list yet: the episode is busy.",
+  "wordList.applyFailed": "Couldn't apply the word list. Try again.",
+  "wordList.applyNothing": "Nothing to change in the transcript.",
+  "wordList.applyQueued": "Apply queued. Still sending.",
+  "wordList.applyRunning":
+    "Couldn't apply the word list: wait for the run or export to finish.",
   "wordList.busy": (word: string) =>
     `Couldn't add “${word}” yet: the episode is busy.`,
   "wordList.changed": (word: string) =>

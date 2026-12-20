@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { APPLY_RUNNING_REASON } from "../../commands/wordListApply";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button } from "../../ui";
 import type { WordListState, WordRow } from "./useWordList";
@@ -18,6 +19,9 @@ export type LearnedWordsProps = {
   state: WordListState;
   onRemove: (row: WordRow) => void;
   onRetry: () => void;
+  onApply: () => void;
+  applying: boolean;
+  pipelineBusy: boolean;
 };
 
 type RowProps = {
@@ -58,16 +62,25 @@ const WordRowItem = memo(function WordRowItem({ row, onRemove, at }: RowProps) {
   );
 });
 
-export function LearnedWords({ state, onRemove, onRetry }: LearnedWordsProps) {
+export function LearnedWords({
+  state,
+  onRemove,
+  onRetry,
+  onApply,
+  applying,
+  pipelineBusy,
+}: LearnedWordsProps) {
   const titleId = useId();
   const introId = useId();
   const listId = useId();
+  const reasonId = useId();
   const [expanded, setExpanded] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const pending = useRef<{ id: string; at: number } | null>(null);
   const lastRemoveAt = useRef(0);
   const { rows, status, limit } = state;
   const collapsible = rows.length >= SHOW_ALL_FROM;
+  const canApply = status === "ready" && rows.some((row) => row.active);
   const shown = collapsible && !expanded ? rows.slice(0, COLLAPSED_ROWS) : rows;
 
   useLayoutEffect(() => {
@@ -109,9 +122,30 @@ export function LearnedWords({ state, onRemove, onRetry }: LearnedWordsProps) {
         Word list
       </h3>
       <p id={introId} className="sys-prepare-note">
-        Applied the next time the transcript is cleaned up. Words already in it
-        stay as they are.
+        Applied the next time the transcript is cleaned up, or now with Apply to
+        transcript. Removing a word does not change the transcript.
       </p>
+      {canApply ? (
+        <>
+          <Button
+            className="ui-control--quiet sys-wordlist-apply"
+            aria-disabled={pipelineBusy ? "true" : undefined}
+            aria-busy={applying ? "true" : undefined}
+            aria-describedby={pipelineBusy ? reasonId : undefined}
+            onClick={() => {
+              if (pipelineBusy || applying) return;
+              onApply();
+            }}
+          >
+            {applying ? "Applying…" : "Apply to transcript"}
+          </Button>
+          {pipelineBusy ? (
+            <p id={reasonId} className="sys-prepare-note">
+              {APPLY_RUNNING_REASON}
+            </p>
+          ) : null}
+        </>
+      ) : null}
       {status === "failed" ? (
         <>
           <p className="sys-prepare-note">Couldn't load the word list.</p>

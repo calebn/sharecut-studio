@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listGlossaryEntries } from "../../api";
+import { execute } from "../../commands/execute";
 import { notifyWordListChanged } from "../../transcript/wordListChanged";
 import { removeWordFromList } from "../../transcript/wordListOffer";
 import type {
@@ -14,12 +15,15 @@ vi.mock("../../api", async (original) => ({
   listGlossaryEntries: vi.fn(),
 }));
 
+vi.mock("../../commands/execute", () => ({ execute: vi.fn() }));
+
 vi.mock("../../transcript/wordListOffer", () => ({
   removeWordFromList: vi.fn(),
 }));
 
 const list = vi.mocked(listGlossaryEntries);
 const removeFromList = vi.mocked(removeWordFromList);
+const applyToTranscript = vi.mocked(execute);
 
 const row = (
   id: string,
@@ -62,6 +66,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   list.mockResolvedValue(reply([A, B, C]));
   removeFromList.mockResolvedValue("removed");
+  applyToTranscript.mockResolvedValue({ status: "ok" });
 });
 
 afterEach(() => vi.useRealTimers());
@@ -340,5 +345,27 @@ describe("useWordList focus and visibility", () => {
       notifyWordListChanged("/p", { kind: "removed", id: "x" });
     });
     expect(list).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useWordList apply", () => {
+  it("sends one apply for the open episode, reports applying, and loads the list again", async () => {
+    const slow = deferred<{ status: "ok" }>();
+    applyToTranscript.mockReturnValueOnce(slow.promise);
+    const { result } = renderHook(() => useWordList("/p", 1, true));
+    await waitFor(() => expect(result.current.state.status).toBe("ready"));
+    expect(list).toHaveBeenCalledTimes(1);
+    act(() => {
+      result.current.apply();
+      result.current.apply();
+    });
+    expect(result.current.applying).toBe(true);
+    expect(applyToTranscript).toHaveBeenCalledTimes(1);
+    expect(applyToTranscript.mock.calls[0]?.[0]).toBe(
+      "transcript.applyWordList",
+    );
+    await act(async () => slow.resolve({ status: "ok" }));
+    expect(result.current.applying).toBe(false);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 });

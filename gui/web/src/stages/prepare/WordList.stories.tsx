@@ -15,7 +15,14 @@ const meta: Meta<typeof LearnedWords> = {
   title: "Stages/Prepare/WordList",
   component: LearnedWords,
   tags: ["autodocs"],
-  args: { ...ready(wordRows(3)), onRemove: fn(), onRetry: fn() },
+  args: {
+    ...ready(wordRows(3)),
+    onRemove: fn(),
+    onRetry: fn(),
+    onApply: fn(),
+    applying: false,
+    pipelineBusy: false,
+  },
   decorators: [
     (Story) => (
       <div
@@ -35,7 +42,7 @@ const meta: Meta<typeof LearnedWords> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'The word list under Names and terms in Help the transcriber: the spellings added with Add to word list on a fix, newest first, each row "heard, then corrected". Remove is immediate and the toast carries Undo, which puts the word back at the top. Up to 6 rows show in full; from 7 the 5 newest show with "Show all N words" and "Show fewer words". A word the cleanup cannot use says "Not used. Another spelling for these words takes priority." and stays removable. Words are never added here. Presentational: the rows, the limit and the load status come in, Remove and Try again go out. After Remove, focus moves to the next row\'s Remove, then the previous, then the Show all button, then the title.\n\n**Motion.** None; rows appear and leave instantly.',
+          'The word list under Names and terms in Help the transcriber: the spellings added with Add to word list on a fix, newest first, each row "heard, then corrected". Remove is immediate and the toast carries Undo, which puts the word back at the top. Up to 6 rows show in full; from 7 the 5 newest show with "Show all N words" and "Show fewer words". A word the cleanup cannot use says "Not used. Another spelling for these words takes priority." and stays removable. Apply to transcript (host only, shown while at least one word is in use) fixes the words already in the transcript as one Undo step; it waits with a visible reason during a run and says Applying while it works. Words are never added here. Presentational: the rows, the limit and the load status come in, Remove, Try again and Apply go out. After Remove, focus moves to the next row\'s Remove, then the previous, then the Show all button, then the title.\n\n**Motion.** None; rows appear and leave instantly.',
       },
     },
   },
@@ -232,5 +239,67 @@ export const Phone: Story = {
     await expect(
       canvas.getByRole("button", { name: "Show all 9 words" }),
     ).toBeVisible();
+  },
+};
+
+export const Applicable: Story = {
+  render: live,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "Apply to transcript" });
+    await expect(button).toBeVisible();
+    await expect(button).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(button);
+    await expect(args.onApply).toHaveBeenCalledTimes(1);
+    await expect(button).toHaveFocus();
+  },
+};
+
+export const Applying: Story = {
+  args: { applying: true },
+  render: live,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "Applying…" });
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(button);
+    await expect(args.onApply).not.toHaveBeenCalled();
+  },
+};
+
+export const ApplyDuringRun: Story = {
+  args: { pipelineBusy: true },
+  render: live,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "Apply to transcript" });
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).toHaveAccessibleDescription(
+      "You can apply the word list when the run finishes.",
+    );
+    await userEvent.click(button);
+    await expect(args.onApply).not.toHaveBeenCalled();
+  },
+};
+
+export const AllNotUsed: Story = {
+  args: ready([wordRow(1, { active: false }), wordRow(2, { active: false })]),
+  render: live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
+    await expect(canvas.queryByRole("button", { name: /^Apply/ })).toBeNull();
+  },
+};
+
+export const PhoneApply: Story = {
+  globals: phone,
+  args: ready(wordRows(9)),
+  render: live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "Apply to transcript" });
+    await expect(button).toBeVisible();
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(5);
   },
 };

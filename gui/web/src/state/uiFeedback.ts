@@ -223,6 +223,9 @@ export function feedbackPatch(
             undo: options.undo ?? null,
             baseHead,
             reverse: options.reverse ?? null,
+            ...(options.undoAriaLabel
+              ? { undoAriaLabel: options.undoAriaLabel }
+              : {}),
             onUndone: options.onUndone,
             reopen: options.reopen,
             returnFocus: options.returnFocus ?? null,

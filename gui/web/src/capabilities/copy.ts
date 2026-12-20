@@ -537,7 +537,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   "daw.transcript.applyWordList": {
     label: "Apply the word list to the transcript",
     tooltip:
-      "Fix the words already in the transcript with the episode word list now; preview first, then apply as one undoable step. Changes word text, so a finished transcript refine needs a new pass.",
+      "Fix the words already in the transcript with the episode word list, as one undoable step. Changes word text, so a finished transcript refine needs a new pass.",
   },
   "daw.range.play": { label: "Play range", tooltip: "Play range" },
   "daw.range.cut": {
@@ -713,6 +713,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "inspector.clip.gain": "daw.edit.setClipGain",
   "inspector.clip.autoReduction": "daw.edit.setClipAutoReduction",
   "inspector.clip.joinType": "daw.edit.setClipJoin",
+  "prepare.applyWordList": "daw.transcript.applyWordList",
 };
 
 export function capabilityTooltip(

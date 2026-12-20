@@ -24,6 +24,7 @@ const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   apply_ducking: "Lowered music under speech",
   apply_prefix_edits: "Applied the edits",
   apply_suggested_actions: "Applied the suggested edits",
+  apply_word_list: "Applied the word list",
   approve_edits: "Approved edits",
   approve_split: "Approved a split",
   balance_levels: "Balanced the levels",

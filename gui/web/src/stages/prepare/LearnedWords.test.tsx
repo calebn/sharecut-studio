@@ -25,13 +25,24 @@ const rowsOf = (count: number) =>
 const ready = (rows: readonly GlossaryListEntryResponse[], limit = 200) =>
   ({ status: "ready", rows, limit }) satisfies WordListState;
 
-function setup(state: WordListState) {
+function setup(
+  state: WordListState,
+  extra: { applying?: boolean; pipelineBusy?: boolean } = {},
+) {
   const onRemove = vi.fn();
   const onRetry = vi.fn();
+  const onApply = vi.fn();
   const view = render(
-    <LearnedWords state={state} onRemove={onRemove} onRetry={onRetry} />,
+    <LearnedWords
+      state={state}
+      onRemove={onRemove}
+      onRetry={onRetry}
+      onApply={onApply}
+      applying={extra.applying ?? false}
+      pipelineBusy={extra.pipelineBusy ?? false}
+    />,
   );
-  return { onRemove, onRetry, view };
+  return { onRemove, onRetry, onApply, view };
 }
 
 const items = () => screen.queryAllByRole("listitem");
@@ -44,7 +55,7 @@ describe("LearnedWords copy and states", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "Applied the next time the transcript is cleaned up. Words already in it stay as they are.",
+        "Applied the next time the transcript is cleaned up, or now with Apply to transcript. Removing a word does not change the transcript.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("list")).toBeNull();
@@ -131,7 +142,7 @@ describe("LearnedWords copy and states", () => {
 describe("LearnedWords rows and the Show all toggle", () => {
   it("names each Remove with both sides and gives every name once", () => {
     setup(ready(rowsOf(3)));
-    const buttons = screen.getAllByRole("button");
+    const buttons = screen.getAllByRole("button", { name: /^Remove / });
     const names = buttons.map((one) => one.getAttribute("aria-label"));
     expect(names[0]).toBe("Remove “heard 1 → Fixed 1” from the word list");
     expect(new Set(names).size).toBe(names.length);
@@ -191,6 +202,9 @@ describe("LearnedWords focus after Remove", () => {
         state={state}
         onRemove={view.onRemove}
         onRetry={view.onRetry}
+        onApply={vi.fn()}
+        applying={false}
+        pipelineBusy={false}
       />,
     );
 
@@ -260,6 +274,9 @@ describe("LearnedWords double press on Remove", () => {
         state={ready(rows.slice(1))}
         onRemove={view.onRemove}
         onRetry={view.onRetry}
+        onApply={vi.fn()}
+        applying={false}
+        pipelineBusy={false}
       />,
     );
     vi.advanceTimersByTime(100);
@@ -282,5 +299,62 @@ describe("LearnedWords double press on Remove", () => {
     fireEvent.keyDown(first(), { key: "Enter" });
     fireEvent.click(first());
     expect(view.onRemove).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("LearnedWords Apply to transcript", () => {
+  const apply = () => screen.queryByRole("button", { name: /^Appl/ });
+
+  it("shows the button with an active word and presses it once", async () => {
+    const view = setup(ready([row(1)]));
+    const button = screen.getByRole("button", { name: "Apply to transcript" });
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    await userEvent.click(button);
+    expect(view.onApply).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["loading", { status: "loading", rows: [], limit: 200 }],
+    ["failed", { status: "failed", rows: [], limit: 200 }],
+    ["empty", ready([])],
+    ["all Not used", ready([row(1, { active: false })])],
+  ] as const)("hides the button when the list is %s", (_name, state) => {
+    setup(state);
+    expect(apply()).toBeNull();
+  });
+
+  it("keeps the button once one word of several is in use", () => {
+    setup(ready([row(1, { active: false }), row(2)]));
+    expect(apply()).not.toBeNull();
+  });
+
+  it("explains why it waits during a run, without the disabled attribute", async () => {
+    const view = setup(ready([row(1)]), { pipelineBusy: true });
+    const button = screen.getByRole("button", { name: "Apply to transcript" });
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    const reason = screen.getByText(
+      "You can apply the word list when the run finishes.",
+    );
+    expect(button.getAttribute("aria-describedby")).toBe(reason.id);
+    await userEvent.click(button);
+    expect(view.onApply).not.toHaveBeenCalled();
+  });
+
+  it("says Applying while in flight and ignores repeat presses", async () => {
+    const view = setup(ready([row(1)]), { applying: true });
+    const button = screen.getByRole("button", { name: "Applying…" });
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(button.hasAttribute("disabled")).toBe(false);
+    await userEvent.click(button);
+    expect(view.onApply).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus on the button after a press", async () => {
+    setup(ready([row(1)]));
+    const button = screen.getByRole("button", { name: "Apply to transcript" });
+    await userEvent.click(button);
+    expect(document.activeElement).toBe(button);
   });
 });

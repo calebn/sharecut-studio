@@ -46,6 +46,9 @@ const withWords = (count: number) => (
     state={{ status: "ready", rows: wordRows(count), limit: 200 }}
     onRemove={fn()}
     onRetry={fn()}
+    onApply={fn()}
+    applying={false}
+    pipelineBusy={false}
   />
 );
 

@@ -1,6 +1,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listGlossaryEntries } from "../../api";
+import { execute } from "../../commands/execute";
 import { useDawStore } from "../../state/dawStore";
 import { LearnedWordsHost } from "./LearnedWordsHost";
 
@@ -9,10 +11,14 @@ vi.mock("../../api", async (original) => ({
   listGlossaryEntries: vi.fn(),
 }));
 
+vi.mock("../../commands/execute", () => ({ execute: vi.fn() }));
+
 const list = vi.mocked(listGlossaryEntries);
+const run = vi.mocked(execute);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  run.mockResolvedValue({ status: "ok" });
   list.mockResolvedValue({
     scope: "episode",
     limit: 200,
@@ -52,4 +58,34 @@ describe("LearnedWordsHost", () => {
       expect(list).not.toHaveBeenCalled();
     },
   );
+
+  it("sends the apply command from the button and loads the list again", async () => {
+    useDawStore.setState({
+      projectPath: "/tmp/ep",
+      projectEpoch: 1,
+      pipelineJob: null,
+    });
+    render(<LearnedWordsHost />);
+    const button = await screen.findByRole("button", {
+      name: "Apply to transcript",
+    });
+    await userEvent.click(button);
+    expect(run).toHaveBeenCalledWith("transcript.applyWordList", {});
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+
+  it("holds the button with its reason while a pipeline run is going", async () => {
+    useDawStore.setState({
+      projectPath: "/tmp/ep",
+      projectEpoch: 1,
+      pipelineJob: { id: "j", kind: "pipeline", status: "running" } as never,
+    });
+    render(<LearnedWordsHost />);
+    const button = await screen.findByRole("button", {
+      name: "Apply to transcript",
+    });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.click(button);
+    expect(run).not.toHaveBeenCalled();
+  });
 });

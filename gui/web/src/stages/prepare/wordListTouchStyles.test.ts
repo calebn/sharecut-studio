@@ -36,7 +36,13 @@ describe("word list touch styles", () => {
 
   it("raises the Show all and Try again button to the touch floor on a coarse pointer", () => {
     expect(coarseBlock(css)).toMatch(
-      /\.sys-wordlist-more\s*\{[^}]*min-block-size:\s*var\(--touch-min\)/,
+      /\.sys-wordlist-more,\s*\.sys-wordlist-apply\s*\{[^}]*min-block-size:\s*var\(--touch-min\)/,
+    );
+  });
+
+  it("raises Apply to transcript to the touch floor on a coarse pointer", () => {
+    expect(coarseBlock(css)).toMatch(
+      /\.sys-wordlist-apply\s*\{[^}]*min-block-size:\s*var\(--touch-min\)/,
     );
   });
 

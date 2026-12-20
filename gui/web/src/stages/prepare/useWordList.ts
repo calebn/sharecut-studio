@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { listGlossaryEntries } from "../../api";
+import { execute } from "../../commands/execute";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { onWordListChanged } from "../../transcript/wordListChanged";
 import { removeWordFromList } from "../../transcript/wordListOffer";
@@ -56,6 +57,8 @@ export function useWordList(
   const latest = useLatestRequest();
   const removing = useRef(new Set<string>());
   const request = useRef<() => void>(() => undefined);
+  const [applying, setApplying] = useState(false);
+  const applyingNow = useRef(false);
   const scope = useRef({ projectPath, projectEpoch });
 
   useEffect(() => {
@@ -191,9 +194,20 @@ export function useWordList(
     });
   }, []);
 
+  const apply = useCallback(() => {
+    if (applyingNow.current) return;
+    applyingNow.current = true;
+    setApplying(true);
+    void execute("transcript.applyWordList", {}).finally(() => {
+      applyingNow.current = false;
+      setApplying(false);
+      request.current();
+    });
+  }, []);
+
   const state: WordListState =
     held.key === key && enabled
       ? { status: held.status, rows: held.rows, limit: held.limit }
       : { status: "loading", rows: [], limit: DEFAULT_LIMIT };
-  return { state, retry, remove };
+  return { state, retry, remove, apply, applying };
 }

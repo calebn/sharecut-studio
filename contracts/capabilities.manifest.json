@@ -4655,13 +4655,17 @@
       "id": "daw.transcript.applyWordList",
       "label": "Apply the word list to the transcript",
       "effect": "project",
-      "tooltip": "Fix the words already in the transcript with the episode word list now; preview first, then apply as one undoable step. Changes word text, so a finished transcript refine needs a new pass.",
+      "tooltip": "Fix the words already in the transcript with the episode word list, as one undoable step. Changes word text, so a finished transcript refine needs a new pass.",
       "service": "GlossaryLearnService / ApplyWordList document command",
       "industry_standard_key": false,
       "gates": [
-        "host"
+        "hostProjectLoaded"
       ],
       "surfaces": {
+        "command": "transcript.applyWordList",
+        "gui": [
+          "prepare.applyWordList"
+        ],
         "mcp": [
           "apply_glossary_entries_tool"
         ],

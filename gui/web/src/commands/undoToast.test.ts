@@ -201,6 +201,10 @@ const COVERED: Record<string, Proof> = {
     test: "runs debleed_tracks as a host job, refreshes project, and offers undo when history advances",
     shows: /undo: "commit-debleed-1"/,
   },
+  "transcript.applyWordList": {
+    file: "commands/transcriptApplyWordList.test.ts",
+    test: "offers Undo on the toast for the step the apply left",
+  },
   "transcript.ignoreWords": {
     file: "commands/transcriptIgnore.test.ts",
     test: "offers Undo on the toast for the history entry the command left",
