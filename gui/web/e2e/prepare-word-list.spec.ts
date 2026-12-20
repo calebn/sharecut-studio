@@ -110,6 +110,33 @@ async function expectTouchTarget(target: Locator) {
   expect(box?.height).toBeGreaterThanOrEqual(44);
 }
 
+async function expectNoOverlap(page: Page) {
+  const boxes = await group(page)
+    .locator(".sys-wordlist-row")
+    .evaluateAll((items) =>
+      items.map((item) => {
+        const rect = (selector: string) => {
+          const r = item.querySelector(selector)!.getBoundingClientRect();
+          return { x: r.left, y: r.top, w: r.width, h: r.height };
+        };
+        return {
+          remove: rect(".sys-wordlist-remove"),
+          text: rect(".sys-wordlist-text"),
+        };
+      }),
+    );
+  const meets = (
+    a: { x: number; y: number; w: number; h: number },
+    b: { x: number; y: number; w: number; h: number },
+  ) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  expect(boxes.length).toBeGreaterThanOrEqual(3);
+  boxes.forEach((one, at) => {
+    expect(meets(one.remove, one.text)).toBe(false);
+    const next = boxes[at + 1];
+    if (next) expect(meets(one.remove, next.remove)).toBe(false);
+  });
+}
+
 async function proof(page: Page, name: string) {
   if (!PROOF_DIR) return;
   fs.mkdirSync(PROOF_DIR, { recursive: true });
@@ -142,6 +169,14 @@ for (const { name, width, height, touch } of LAYOUTS) {
       await expectPageAxeClean(page);
       await expectNoAsideOverflow(page);
       await proof(page, `list-rows-${width}x${height}`);
+    });
+
+    test("Remove targets and word text never overlap", async ({ page }) => {
+      test.skip(!touch, "the 44 px targets apply to a coarse pointer");
+      await seed(page, [FIRST_PAIR, ...MORE_PAIRS.slice(0, 3)]);
+      await openPrepare(page);
+      await expect(rows(page)).toHaveCount(4);
+      await expectNoOverlap(page);
     });
 
     test("Remove drops the row at once, focus moves on, and Undo brings it back first", async ({
@@ -411,6 +446,7 @@ for (const { name, width, height } of LAYOUTS.slice(1)) {
         .getByRole("button", { name: /^Show all/ })
         .tap();
       await expect(rows(page)).toHaveCount(9);
+      await expectNoOverlap(page);
       await expectNoAsideOverflow(page);
       for (const button of await group(page).getByRole("button").all())
         await expectTouchTarget(button);

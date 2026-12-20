@@ -5045,7 +5045,7 @@ button.sys-picker-option:focus-visible {
 .sys-wordlist-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -5054,7 +5054,7 @@ button.sys-picker-option:focus-visible {
 .sys-wordlist-row {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-inline-size: 0;
 }
 
@@ -5109,8 +5109,11 @@ button.sys-picker-option:focus-visible {
     inline-size: var(--touch-min);
     block-size: var(--touch-min);
     min-inline-size: var(--touch-min);
-    margin-block: calc((1.5rem - var(--touch-min)) / 2);
-    margin-inline: calc((1.5rem - var(--touch-min)) / 2) 0;
+    margin: 0;
+  }
+
+  .sys-wordlist-row {
+    min-block-size: var(--touch-min);
   }
 
   .sys-wordlist-more {

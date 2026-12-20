@@ -422,6 +422,8 @@ export const TOAST_COPY = {
     `Couldn't add “${word}” to the word list. ${detail}`,
   "wordList.notRemoved": (word: string, detail: string) =>
     `Couldn't remove “${word}” from the word list. ${detail}`,
+  "wordList.overridden": (word: string) =>
+    `Couldn't add “${word}” back: another spelling for these words takes priority.`,
   "wordList.readded": (word: string) => `Added “${word}” back to the word list`,
   "wordList.removed": (word: string) => `Removed “${word}” from the word list`,
   "wordList.removeBusy": (word: string) =>

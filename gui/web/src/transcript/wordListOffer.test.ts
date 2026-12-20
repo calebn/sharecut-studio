@@ -812,7 +812,7 @@ describe("Undo that is refused", () => {
   };
 
   it.each([
-    ["glossary_conflict", toastCopy("wordList.changed", "Wazzu")],
+    ["glossary_conflict", toastCopy("wordList.overridden", "Wazzu")],
     ["glossary_not_learnable", toastCopy("wordList.changed", "Wazzu")],
     ["glossary_full", toastCopy("wordList.full")],
     ["project_busy", toastCopy("wordList.busy", "Wazzu")],
@@ -822,6 +822,36 @@ describe("Undo that is refused", () => {
     const outcome = await reverse?.run();
     expect(outcome).toBe(copy);
     expect(String(outcome)).not.toContain("learned rules");
+  });
+
+  it("answers an Undo the server did not write for a hand-rule row as overridden", async () => {
+    const reverse = await removedToast();
+    vi.mocked(addGlossaryEntry).mockResolvedValue({
+      added: false,
+      already: true,
+      entry: { ...ENTRY, added_at: "" },
+      message: "already",
+    });
+    const seen: WordListChange[] = [];
+    onWordListChanged(PATH, (change) => seen.push(change));
+    expect(await reverse?.run()).toBe(
+      toastCopy("wordList.overridden", "Wazzu"),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it("treats an Undo another window already wrote as success", async () => {
+    const reverse = await removedToast();
+    vi.mocked(addGlossaryEntry).mockResolvedValue({
+      added: false,
+      already: true,
+      entry: ENTRY,
+      message: "already",
+    });
+    const seen: WordListChange[] = [];
+    onWordListChanged(PATH, (change) => seen.push(change));
+    expect(await reverse?.run()).toBe(true);
+    expect(seen).toEqual([{ kind: "added", entry: ENTRY }]);
   });
 
   it("answers an unmapped re-add failure with the not-added line, not a throw", async () => {
@@ -877,6 +907,19 @@ describe("word list change events", () => {
     await offered();
     await pressAdd();
     expect(seen).toEqual([{ kind: "added", entry: ENTRY }]);
+  });
+
+  it("stays quiet when already listed is backed only by a hand rule", async () => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+    vi.mocked(addGlossaryEntry).mockResolvedValue({
+      added: false,
+      already: true,
+      entry: { ...ENTRY, added_at: "" },
+      message: "ok",
+    });
+    await offered();
+    await pressAdd();
+    expect(seen).toEqual([]);
   });
 
   it("fires on the Remove-from-word-list path", async () => {
