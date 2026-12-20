@@ -89,7 +89,7 @@ podcast comment delete --project episode.sharecut --id <cid>
 1. `list_comments_tool(..., include_resolved=false)` or `open_actions_only=true`
 2. Play/seek at `timeline_start`–`timeline_end` (`play_audio_tool` / session tools)
 3. Edit with NL/tighten/FX skills as needed
-4. `set_comment_action_done_tool(..., by="agent")` then `resolve_comment_tool(..., by="agent")` (an agent's call to either is held for the host: it answers `pending_host_approval` until the host approves)
+4. `set_comment_action_done_tool(..., by="agent")` then `resolve_comment_tool(..., by="agent")` (by default an agent's call to either is held for the host: it answers `pending_host_approval` until the host approves; with agent review off it applies directly)
 
 To leave a note: search transcript → use **`timeline_*`** → `add_comment_tool(..., author="agent")`.
 
@@ -128,7 +128,7 @@ Pipeline `align_tracks` leaves one comment per clipped word: the speaker's track
 
 A re-run of `align_tracks` moves, rewrites or withdraws its own open comments when the audio says something else, for example after `--realign` aligns the lane. Ids follow the word, not where the track happens to open on this run, so a re-run never replaces a comment because an opening moved a few ms. A comment someone resolved, replied to or ticked an action on stays as it is: a re-run never changes, reopens or duplicates it. Resolve one to record that the host kept the take.
 
-Agent workflow: `list_comments_tool(..., include_resolved=false)` (or `podcast comment list --open-only`). Play the span with the speaker's track and the named mic, then re-record, edit around the word, or resolve the comment with `by` (an agent's resolve is held for the host).
+Agent workflow: `list_comments_tool(..., include_resolved=false)` (or `podcast comment list --open-only`). Play the span with the speaker's track and the named mic, then re-record, edit around the word, or resolve the comment with `by` (by default an agent's resolve is held for the host).
 
 ## DAW viewer
 

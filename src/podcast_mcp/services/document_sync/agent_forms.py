@@ -45,6 +45,8 @@ def stamp_agent_credit(command_type: str, payload: dict[str, Any], author: str |
 
 
 def shape_agent_payload(gate: Gate, command_type: str, payload: dict[str, Any]) -> None:
+    if gate.row != "host_person":
+        payload.pop(REVIEW_WAIVED, None)
     if gate.row != "host_agent":
         return
     stamp_agent_credit(command_type, payload, gate.edit_author)

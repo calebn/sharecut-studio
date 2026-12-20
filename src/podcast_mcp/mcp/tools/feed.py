@@ -46,7 +46,7 @@ def feed_set(
     """Set a listing value as an agent; by default it waits for the host. Episode values undo.
 
     ``item.*`` keys are pinned on this episode. ``show`` links the episode to an existing
-    show by name; the link is held for the host. A new name is refused: creating a show is the
+    show by name; the link is held for the host by default. A new name is refused: creating a show is the
     host's, and the link undoes with history, not the show creation.
     ``channel.*`` keys change the show every episode shares: refused for an agent.
 

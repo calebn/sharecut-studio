@@ -63,7 +63,7 @@ def build_edit_context(
         "tools_hint": (
             "Use search_transcript_tool, cut_time_range_tool, cut_text_match_tool, cut_utterance_tool, "
             "cut_words_tool, apply_edit_plan_tool, edit_impact_report_tool, render_preview. "
-            "An agent's edits wait in the host's Review Queue; only the host approves them. "
+            "By default an agent's edits wait in the host's Review Queue and only the host approves them. "
             "Cuts are boundary-optimized by default (docs/inaudible-cuts.md); "
             "preview_inaudible_cut_tool or podcast edit preview-cut to inspect shifts; "
             "use_inaudible_opt=false or --no-inaudible-opt to disable per call. "

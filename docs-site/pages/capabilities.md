@@ -158,8 +158,8 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Jump ten items earlier | view | `timeline.focusEarlierItem` | `PageUp` | — | — | — | — | — | — | — |
 | Roll clip join | project | `edit.rollClipJoin` | — (pointer Seam diamond or Seam pill; Alt+Arrow on the focused Seam, no industry-standard key) | `long-press-arm-drag` | `timeline.clip.joinDiamond`, `transcript.seam` | `roll_clip_join_tool` | `podcast edit roll-join` | — | — | time · none |
 | Set clip fade | project | `edit.setClipFade` | `ArrowLeft` | `long-press-arm-drag`, `hold-nudge` | `timeline.clip.fadeHandle`, `inspector.clip.fadeCurve` | `set_clip_fade_tool` | `podcast edit set-clip-fade` | — | — | time · none |
-| Set clip gain | project | `edit.setClipGain` | — (level in dB, set from the clip Inspector, or by the agent once the host approves) | — | `inspector.clip.gain` | `set_clip_gain_tool`, `set_clips_gain_tool` | `podcast doc submit` | — | — | none · none |
-| Set clip auto reduction | project | `edit.setClipAutoReduction` | — (per-clip toggle, set from the agent once the host approves, the CLI, or the inspector) | — | `inspector.clip.autoReduction` | `set_clip_auto_reduction_tool` | `podcast edit set-clip-auto-reduction` | — | — | none · none |
+| Set clip gain | project | `edit.setClipGain` | — (level in dB, set from the clip Inspector, or by the agent (once the host approves it by default)) | — | `inspector.clip.gain` | `set_clip_gain_tool`, `set_clips_gain_tool` | `podcast doc submit` | — | — | none · none |
+| Set clip auto reduction | project | `edit.setClipAutoReduction` | — (per-clip toggle, set from the agent (once the host approves it by default), the CLI, or the inspector) | — | `inspector.clip.autoReduction` | `set_clip_auto_reduction_tool` | `podcast edit set-clip-auto-reduction` | — | — | none · none |
 | Set clip join | project | `edit.setClipJoin` | — (clip inspector join type and the Seam action bar; no industry-standard key) | — | `inspector.clip.joinType` | `set_clip_join_tool` | `podcast edit set-clip-join` | — | — | time · none |
 | Find and replace transcript | project | `transcript.findReplace` | `Mod+F` | — | `transcript.findReplace` | `find_replace_transcript_tool` | `podcast transcript find-replace` | — | yes | none · none |
 | Apply the word list to the transcript | project | `transcript.applyWordList` | — (agent-primary workflow) | — | `prepare.applyWordList` | `apply_glossary_entries_tool` | `podcast transcript glossary apply` | `podcast-transcript-correct` | yes | none · none |
@@ -262,7 +262,7 @@ Scoped MCP profiles keep both local (`podcast-mcp --profile <name>`, `/mcp?profi
 
 | Profile | Host tools | Remote tools | Description |
 | ------- | ---------- | ------------ | ----------- |
-| `edit` | 37 | 24 | Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and host-only undo/redo. |
+| `edit` | 37 | 24 | Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and undo/redo (host only by default). |
 | `transcript` | 40 | 19 | Transcript workflow: ASR transcription, reconcile, precorrect, refine, word fixes, speaker attribution, and transcript exports. |
 | `review` | 38 | 20 | Collaborative review: shares, review versions, timeline comments/actions, session suggestions, audition playback, and Studio session sync. |
 | `pipeline` | 39 | 21 | Audio pipeline: ingest/alignment, cleanup/FX, bleed reduction, room tone, diagnostics, loudness check, render, and audio export. |
