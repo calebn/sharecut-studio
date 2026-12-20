@@ -231,7 +231,7 @@ A few things live in different places on mobile:
 - **Solo on · Clear solo** sits above every tab while a track is soloed, so you can see why other voices are silent and turn solo off in one tap
 - **Audition and export**: Original and Edited are in the player (press and hold for the other choices); export is in Deliver
 - **Safari page zoom** wraps Play, time, and Comment onto another row instead of covering History
-- **Undo and Redo** are the two arrow buttons in the header at the top. When there's nothing to undo or redo, the button is dimmed, and tapping it says why. That feedback ends after 3.5 seconds, when the action becomes available, or when the history controls disappear. Tap again if they return unavailable.
+- **Undo and Redo** are the two arrow buttons in the header at the top. When one can't be used, it's dimmed, and tapping it shows why for a moment, such as "Nothing to undo" or "Undo needs Editor access". Tapping again while it shows doesn't add a second one.
 
 The phone layout groups controls by task so they fit a smaller screen.
 
