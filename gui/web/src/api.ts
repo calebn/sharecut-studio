@@ -463,6 +463,22 @@ export {
   replaceTranscriptMatches,
 } from "./api/transcriptReplace";
 export type {
+  ImportVideoCamerasOptions,
+  RelinkVideoCameraOptions,
+  SyncVideoCamerasOptions,
+  VideoCameraImportResponse,
+  VideoCameraRelinkResponse,
+  VideoCameraSyncItemResponse,
+  VideoCameraSyncResponse,
+  VideoImportedMediaResponse,
+  VideoStorageMode,
+} from "./api/videoIngest";
+export {
+  importVideoCameras,
+  relinkVideoCamera,
+  syncVideoCameras,
+} from "./api/videoIngest";
+export type {
   VideoCameraMediaResponse,
   VideoCameraResponse,
   VideoCameraSyncSummaryResponse,

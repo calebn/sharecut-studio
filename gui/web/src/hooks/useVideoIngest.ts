@@ -1,0 +1,498 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  fetchVideoCameras,
+  importVideoCameras,
+  relinkVideoCamera,
+  syncVideoCameras,
+  type VideoCameraImportResponse,
+  type VideoCameraRelinkResponse,
+  type VideoCameraResponse,
+  type VideoCameraSyncResponse,
+  type VideoStorageMode,
+} from "../api";
+import { errorMessage, isAbortError } from "../utils/apiError";
+import { useProjectMutation } from "./useProjectMutation";
+
+const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
+
+type IngestSnapshot = {
+  readonly projectPath: string;
+  readonly visible: boolean;
+  readonly cameras: readonly VideoCameraResponse[];
+  readonly lastImport: VideoCameraImportResponse | null;
+  readonly lastRelink: VideoCameraRelinkResponse | null;
+  readonly lastSync: VideoCameraSyncResponse | null;
+};
+
+export type ImportDraft = {
+  readonly sourcePathsText: string;
+  readonly followsTrackId: string;
+  readonly label: string;
+  readonly storageMode: VideoStorageMode;
+  readonly manualOffsetText: string;
+  readonly lipOffsetText: string;
+};
+
+export type UseVideoIngestOptions = {
+  readonly enabled: boolean;
+  readonly projectPath: string;
+  readonly trackIds?: readonly string[];
+};
+
+export type VideoIngestModel = {
+  readonly visible: boolean;
+  readonly loading: boolean;
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly cameras: readonly VideoCameraResponse[];
+  readonly importDraft: ImportDraft;
+  readonly searchRootsText: string;
+  readonly lastImport: VideoCameraImportResponse | null;
+  readonly lastRelink: VideoCameraRelinkResponse | null;
+  readonly lastSync: VideoCameraSyncResponse | null;
+  readonly setSourcePathsText: (value: string) => void;
+  readonly setFollowsTrackId: (value: string) => void;
+  readonly setCameraLabel: (value: string) => void;
+  readonly setStorageMode: (mode: VideoStorageMode) => void;
+  readonly setManualOffsetText: (value: string) => void;
+  readonly setLipOffsetText: (value: string) => void;
+  readonly setSearchRootsText: (value: string) => void;
+  readonly importCamera: () => Promise<void>;
+  readonly relinkMedia: (cameraId: string, mediaId: string) => Promise<void>;
+  readonly syncCameras: (cameraId?: string | null) => Promise<void>;
+  readonly refresh: () => Promise<void>;
+};
+
+const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
+
+function splitPaths(text: string): string[] {
+  return text
+    .split(/[\n,]/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+function parseOptionalFinite(text: string, label: string): number | null {
+  const clean = text.trim();
+  if (!clean) return null;
+  const num = Number(clean);
+  if (!Number.isFinite(num)) {
+    throw new Error(`${label} must be a finite number.`);
+  }
+  return num;
+}
+
+function parseLipOffset(text: string): number {
+  const clean = text.trim();
+  if (!clean) return 0;
+  const num = Number(clean);
+  if (!Number.isFinite(num)) {
+    throw new Error("Lip-sync offset must be a finite number.");
+  }
+  return num;
+}
+
+/**
+ * Host-only Video Camera Ingest, Relink & Sync hook (`VID-06` Slice 6):
+ * manages project cameras, import/relink/sync mutations with single-flight
+ * aborts and cross-project isolation, and refreshes cameras after mutations.
+ */
+export function useVideoIngest(
+  options: UseVideoIngestOptions,
+): VideoIngestModel {
+  const { enabled, projectPath, trackIds = [] } = options;
+
+  const [snapshot, setSnapshot] = useState<IngestSnapshot | null>(null);
+  const [errorOwner, setErrorOwner] = useState<string | null>(null);
+  const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [draftByPath, setDraftByPath] = useState<
+    Readonly<Record<string, ImportDraft>>
+  >({});
+  const [searchRootsByPath, setSearchRootsByPath] = useState<
+    Readonly<Record<string, string>>
+  >({});
+
+  const {
+    run: runMutation,
+    setError,
+    error,
+  } = useProjectMutation("video-ingest");
+
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+  const loadControllerRef = useRef<AbortController | null>(null);
+  const mutationControllerRef = useRef<AbortController | null>(null);
+  const projectPathRef = useRef(projectPath);
+  const active = enabled && projectPath.trim() !== "";
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestIdRef.current += 1;
+      loadControllerRef.current?.abort();
+      loadControllerRef.current = null;
+      mutationControllerRef.current?.abort();
+      mutationControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    projectPathRef.current = projectPath;
+    mutationControllerRef.current?.abort();
+    mutationControllerRef.current = null;
+    if (!active) {
+      requestIdRef.current += 1;
+      loadControllerRef.current?.abort();
+      loadControllerRef.current = null;
+      return;
+    }
+
+    loadControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
+    requestIdRef.current += 1;
+    const requestId = requestIdRef.current;
+
+    const isCurrent = () =>
+      mountedRef.current &&
+      requestIdRef.current === requestId &&
+      !controller.signal.aborted;
+
+    fetchVideoCameras(projectPath, controller.signal)
+      .then(
+        (camResp) => {
+          if (!isCurrent()) return;
+          setSnapshot((prev) => ({
+            projectPath,
+            visible: camResp.visible && camResp.cameras.length > 0,
+            cameras: camResp.visible ? camResp.cameras : EMPTY_CAMERAS,
+            lastImport:
+              prev?.projectPath === projectPath ? prev.lastImport : null,
+            lastRelink:
+              prev?.projectPath === projectPath ? prev.lastRelink : null,
+            lastSync: prev?.projectPath === projectPath ? prev.lastSync : null,
+          }));
+          setErrorOwner(null);
+          setError(null);
+        },
+        (failure: unknown) => {
+          if (!isCurrent() || isAbortError(failure)) return;
+          setErrorOwner(projectPath);
+          setError(errorMessage(failure, LOAD_FAILED));
+        },
+      )
+      .finally(() => {
+        if (loadControllerRef.current === controller) {
+          loadControllerRef.current = null;
+        }
+      });
+
+    return () => {
+      requestIdRef.current += 1;
+      controller.abort();
+      if (loadControllerRef.current === controller) {
+        loadControllerRef.current = null;
+      }
+    };
+  }, [active, projectPath, setError]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    if (!active) return;
+    loadControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
+    requestIdRef.current += 1;
+    const requestId = requestIdRef.current;
+
+    const isCurrent = () =>
+      mountedRef.current &&
+      requestIdRef.current === requestId &&
+      !controller.signal.aborted;
+
+    try {
+      const camResp = await fetchVideoCameras(projectPath, controller.signal);
+      if (!isCurrent()) return;
+      setSnapshot((prev) => ({
+        projectPath,
+        visible: camResp.visible && camResp.cameras.length > 0,
+        cameras: camResp.visible ? camResp.cameras : EMPTY_CAMERAS,
+        lastImport: prev?.projectPath === projectPath ? prev.lastImport : null,
+        lastRelink: prev?.projectPath === projectPath ? prev.lastRelink : null,
+        lastSync: prev?.projectPath === projectPath ? prev.lastSync : null,
+      }));
+      setErrorOwner(null);
+      setError(null);
+    } catch (failure: unknown) {
+      if (!isCurrent() || isAbortError(failure)) return;
+      setErrorOwner(projectPath);
+      setError(errorMessage(failure, LOAD_FAILED));
+    } finally {
+      if (loadControllerRef.current === controller) {
+        loadControllerRef.current = null;
+      }
+    }
+  }, [active, projectPath, setError]);
+
+  const defaultTrackId = trackIds[0] ?? "";
+  const importDraft = useMemo<ImportDraft>(() => {
+    const stored = draftByPath[projectPath];
+    if (stored) return stored;
+    return {
+      sourcePathsText: "",
+      followsTrackId: defaultTrackId,
+      label: "",
+      storageMode: "auto",
+      manualOffsetText: "",
+      lipOffsetText: "0",
+    };
+  }, [defaultTrackId, draftByPath, projectPath]);
+
+  const searchRootsText = searchRootsByPath[projectPath] ?? "";
+
+  const updateDraft = useCallback(
+    (patch: Partial<ImportDraft>) => {
+      if (!active) return;
+      setDraftByPath((prev) => {
+        const base = prev[projectPath] ?? {
+          sourcePathsText: "",
+          followsTrackId: defaultTrackId,
+          label: "",
+          storageMode: "auto" as const,
+          manualOffsetText: "",
+          lipOffsetText: "0",
+        };
+        return { ...prev, [projectPath]: { ...base, ...patch } };
+      });
+    },
+    [active, defaultTrackId, projectPath],
+  );
+
+  const setSourcePathsText = useCallback(
+    (sourcePathsText: string) => updateDraft({ sourcePathsText }),
+    [updateDraft],
+  );
+  const setFollowsTrackId = useCallback(
+    (followsTrackId: string) => updateDraft({ followsTrackId }),
+    [updateDraft],
+  );
+  const setCameraLabel = useCallback(
+    (label: string) => updateDraft({ label }),
+    [updateDraft],
+  );
+  const setStorageMode = useCallback(
+    (storageMode: VideoStorageMode) => updateDraft({ storageMode }),
+    [updateDraft],
+  );
+  const setManualOffsetText = useCallback(
+    (manualOffsetText: string) => updateDraft({ manualOffsetText }),
+    [updateDraft],
+  );
+  const setLipOffsetText = useCallback(
+    (lipOffsetText: string) => updateDraft({ lipOffsetText }),
+    [updateDraft],
+  );
+  const setSearchRootsText = useCallback(
+    (value: string) => {
+      if (!active) return;
+      setSearchRootsByPath((prev) => ({ ...prev, [projectPath]: value }));
+    },
+    [active, projectPath],
+  );
+
+  const runAction = useCallback(
+    async <T>(
+      action: (targetPath: string, signal: AbortSignal) => Promise<T>,
+      onSuccess: (
+        targetPath: string,
+        result: T,
+        refreshed: Awaited<ReturnType<typeof fetchVideoCameras>>,
+      ) => void,
+    ): Promise<void> => {
+      if (!active || mutationControllerRef.current !== null) return;
+      const controller = new AbortController();
+      mutationControllerRef.current = controller;
+      setBusyPath(projectPath);
+      const targetPath = projectPath;
+      try {
+        let settledNormally = true;
+        const outcome = await runMutation(async () => {
+          try {
+            const result = await action(targetPath, controller.signal);
+            const refreshed = await fetchVideoCameras(
+              targetPath,
+              controller.signal,
+            );
+            if (
+              mountedRef.current &&
+              !controller.signal.aborted &&
+              projectPathRef.current === targetPath
+            ) {
+              requestIdRef.current += 1;
+              loadControllerRef.current?.abort();
+              loadControllerRef.current = null;
+              onSuccess(targetPath, result, refreshed);
+            }
+            return result;
+          } catch (failure: unknown) {
+            if (
+              isAbortError(failure) ||
+              controller.signal.aborted ||
+              projectPathRef.current !== targetPath
+            ) {
+              settledNormally = false;
+              return null;
+            }
+            throw failure;
+          }
+        });
+        if (
+          settledNormally &&
+          mountedRef.current &&
+          !controller.signal.aborted &&
+          projectPathRef.current === targetPath
+        ) {
+          setErrorOwner(outcome === undefined ? targetPath : null);
+        }
+      } finally {
+        if (mutationControllerRef.current === controller) {
+          mutationControllerRef.current = null;
+        }
+        if (mountedRef.current) {
+          setBusyPath((prev) => (prev === targetPath ? null : prev));
+        }
+      }
+    },
+    [active, projectPath, runMutation],
+  );
+
+  const importCamera = useCallback(async () => {
+    await runAction(
+      async (targetPath, signal) => {
+        const sourcePaths = splitPaths(importDraft.sourcePathsText);
+        const manualOffsetSec = parseOptionalFinite(
+          importDraft.manualOffsetText,
+          "Manual offset",
+        );
+        const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
+        return importVideoCameras({
+          projectPath: targetPath,
+          sourcePaths,
+          followsTrackId: importDraft.followsTrackId,
+          label: importDraft.label.trim() || null,
+          storageMode: importDraft.storageMode,
+          manualOffsetSec,
+          lipOffsetMs,
+          signal,
+        });
+      },
+      (targetPath, imported, refreshed) => {
+        setDraftByPath((prev) => ({
+          ...prev,
+          [targetPath]: {
+            ...(prev[targetPath] ?? importDraft),
+            sourcePathsText: "",
+            label: "",
+          },
+        }));
+        setSnapshot((prev) => ({
+          projectPath: targetPath,
+          visible: refreshed.visible && refreshed.cameras.length > 0,
+          cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
+          lastImport: imported,
+          lastRelink: prev?.projectPath === targetPath ? prev.lastRelink : null,
+          lastSync: prev?.projectPath === targetPath ? prev.lastSync : null,
+        }));
+      },
+    );
+  }, [importDraft, runAction]);
+
+  const relinkMedia = useCallback(
+    async (cameraId: string, mediaId: string) => {
+      await runAction(
+        async (targetPath, signal) =>
+          relinkVideoCamera({
+            projectPath: targetPath,
+            cameraId,
+            mediaId,
+            searchRoots: splitPaths(searchRootsText),
+            signal,
+          }),
+        (targetPath, relinked, refreshed) => {
+          setSnapshot((prev) => ({
+            projectPath: targetPath,
+            visible: refreshed.visible && refreshed.cameras.length > 0,
+            cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
+            lastImport:
+              prev?.projectPath === targetPath ? prev.lastImport : null,
+            lastRelink: relinked,
+            lastSync: prev?.projectPath === targetPath ? prev.lastSync : null,
+          }));
+        },
+      );
+    },
+    [runAction, searchRootsText],
+  );
+
+  const syncCameras = useCallback(
+    async (cameraId?: string | null) => {
+      await runAction(
+        async (targetPath, signal) => {
+          const manualOffsetSec = parseOptionalFinite(
+            importDraft.manualOffsetText,
+            "Manual offset",
+          );
+          const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
+          return syncVideoCameras({
+            projectPath: targetPath,
+            cameraId: cameraId ?? null,
+            manualOffsetSec,
+            lipOffsetMs,
+            signal,
+          });
+        },
+        (targetPath, synced, refreshed) => {
+          setSnapshot((prev) => ({
+            projectPath: targetPath,
+            visible: refreshed.visible && refreshed.cameras.length > 0,
+            cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
+            lastImport:
+              prev?.projectPath === targetPath ? prev.lastImport : null,
+            lastRelink:
+              prev?.projectPath === targetPath ? prev.lastRelink : null,
+            lastSync: synced,
+          }));
+        },
+      );
+    },
+    [importDraft.lipOffsetText, importDraft.manualOffsetText, runAction],
+  );
+
+  const scoped =
+    active && snapshot?.projectPath === projectPath ? snapshot : null;
+  const loading = active && scoped === null && errorOwner !== projectPath;
+
+  return {
+    visible: Boolean(scoped?.visible),
+    loading,
+    busy: active && busyPath === projectPath,
+    error: active && errorOwner === projectPath ? error : null,
+    cameras: scoped?.cameras ?? EMPTY_CAMERAS,
+    importDraft,
+    searchRootsText,
+    lastImport: scoped?.lastImport ?? null,
+    lastRelink: scoped?.lastRelink ?? null,
+    lastSync: scoped?.lastSync ?? null,
+    setSourcePathsText,
+    setFollowsTrackId,
+    setCameraLabel,
+    setStorageMode,
+    setManualOffsetText,
+    setLipOffsetText,
+    setSearchRootsText,
+    importCamera,
+    relinkMedia,
+    syncCameras,
+    refresh,
+  };
+}
