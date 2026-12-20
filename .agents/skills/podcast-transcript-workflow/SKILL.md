@@ -63,7 +63,7 @@ ASR prompts and leave existing words unchanged.
 podcast transcript context set --project PATH --show-title "..." --guest-name "..." --term "..."
 ```
 
-Add `{workspace}/show_glossary.yaml` for show-specific replacements (see doc examples).
+Add `{workspace}/show_glossary.yaml` for show-specific replacements (see doc examples). Each word records who wrote its text (`text_source`); automatic passes never replace a person's or agent's wording, except a hand rule, which keeps the word marked as it was ([docs/transcript-workflow.md](../../docs/transcript-workflow.md)).
 
 ## Decision tree
 

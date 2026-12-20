@@ -85,6 +85,8 @@ Each snapshot stores a **full copy** of editable v2 sections. A history move res
 - `sources` (camera files keep their `video` and `storage`), `timeline` (tracks + clips, plus `cameras` and `program` once a project has video), `editorial`, `transcripts` (per_track + combined)
 - `mix`, `social`, `feed` (podcast listing pins, guid and first export time; see [podcast-feed.md](podcast-feed.md)), `review` (timeline comments; the review versions travel in each snapshot but a history move does not restore them), `render_last_completed_step`
 
+A snapshot carries no format version, so every read of a history or named snapshot runs `migrate_snapshot_dict` (`models/project_steps.py`: the legacy bleed strip, the `agent:suggest` reason rewrite and the word `text_source` step), and `podcast episode upgrade` runs it on the copied snapshots. A word whose `text_source` is `asr` is omitted from a snapshot only when its `confidence` is not exactly `1.0`, so reading a snapshot twice never changes it.
+
 Undo/redo restores the snapshot and **`ProjectStore.commit()`** writes `episode.sharecut`.
 
 An edit and the director's re-cut of the window around it (VID-09, auto mode) are one step: `run_mutation` re-cuts after `mutate` returns and before `record(after)`. Undo and redo restore the snapshot and never run the director again.
