@@ -1,13 +1,19 @@
 # Video editing
 
-This page holds the decisions that govern video editing in ShareCut Studio. The
-video editing epic ([#6026](https://github.com/calebn/sharecut-studio/issues/6026))
-builds the feature in slices. Built so far: the `PODCAST_VIDEO` gate and, in
-VID-03 ([#6030](https://github.com/calebn/sharecut-studio/issues/6030)), the
-camera and Program model, the picture rule, the Program remap and their tests.
-Every other section is an accepted decision that later slices build. Read it as
-"Planned, built by later slices" unless the section says what is built. A slice
-that builds a rule updates its section and names the test that proves it.
+This page holds the decisions and shipped architecture that govern video editing
+in ShareCut Studio. Developer-facing HTTP & gate reference:
+[docs-site/pages/video.md](../docs-site/pages/video.md)
+(`https://docs.sharecut.studio/#/video`). The video editing epic
+([#6026](https://github.com/calebn/sharecut-studio/issues/6026)) builds the
+feature in slices. Built so far: the `PODCAST_VIDEO` gate, VID-03
+([#6030](https://github.com/calebn/sharecut-studio/issues/6030)) camera and
+Program model/remap, VID-09 windowed director (`edits/program_direct.py`),
+host `/api/video/*` routes, chunked non-GPL FFmpeg renderer, Desktop Studio
+9-tab workspace, Phone Edit controls, Record room live video with K2/K3/K4
+keeper preflight, Guest Review with Picture, and Chromium/WebKit compat specs.
+Sections marked "Planned, built by later slices" describe accepted rules still
+being completed across remaining slices. A slice that builds a rule updates its
+section and names the test that proves it.
 
 The aim is that you edit the words and the picture follows. The show picks its
 camera angles itself, 4K works end to end, and the recording each person makes
@@ -79,11 +85,20 @@ only the audio-only rule in the next section.
 `PODCAST_VIDEO` is a host setting, declared in `src/podcast_mcp/settings.py`
 and read by `video_enabled()` in `src/podcast_mcp/util/video_gate.py`. It is on
 for `1`, `true`, `yes` or `on` in any case, and off when it is unset, blank or
-any other value. `GET /api/bootstrap/status` reports it as `host.video`, and the
-web app reads it as `useModels().video`. `host.video` and `useModels().video`
-are plumbing only today. No screen reads it yet, and the first slice that adds
-a video control reads it. Each later slice hides its video controls while
-`host.video` is false, until the gate is removed.
+any other value. `GET /api/bootstrap/status` reports it as `host.video`,
+`GET /api/review/{token}/project` and live `GET /api/rec/{token}/bootstrap`
+(`RecordBootstrapLiveResponse`; omitted in recovery mode) report `video_enabled`,
+and the web app reads `host.video` through `useModels().video`. When disabled, read-only status `GET` endpoints
+(`/api/video/cameras`, `/api/video/storage`, `/api/video/overlays`,
+`/api/video/export/readiness`, `/api/video/cameras/{camera_id}/segments/continuity`,
+`/api/video/native-capture/backend`) return HTTP 200 with `visible: false`,
+`GET /api/video/openh264/status` returns HTTP 200 with `video_gate_enabled: false`
+and `view.visible: false` (until video has ever been used), while mutations and
+`/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`,
+`/api/video/proxies/{quick_fp}/build`, and
+`/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP 403 with
+`X-Sharecut-Error-Code: video_disabled`. Video UI controls remain hidden until
+`host.video` / `video_enabled` is true (and the gate is removed in `#6073`).
 
 The repo has no feature-flag mechanism in `contracts/caps.json`, which holds
 share capabilities and extension ids. A host setting read through
@@ -502,3 +517,120 @@ the first path that works.
 A video keeper never uses the relay body path. The TURN sizing in
 recording-session.md assumes 48 kbps Opus monitor audio. A 4K keeper
 targets 35 Mbps, many times that (target figure to be confirmed by the spikes).
+
+## Shipped module map
+
+Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
+`mcp/`, `gui/`) boundary rule ([architecture.md](architecture.md)):
+
+| Layer | Modules | Responsibility |
+| --- | --- | --- |
+| Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
+| Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
+| Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `video_proxies.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_multipart.py`, `video_native_capture.py`, `video_review_picture.py` | Chunked render (`RenderTarget`), proxy/still cache, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` commands and record upload caps |
+| Adapters | `src/podcast_mcp/cli/video.py`, `src/podcast_mcp/mcp/tools/video.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `camera_frame_tool` / `video_program_tool` MCP tools, `/api/video/*` FastAPI routers |
+| Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
+
+## Chunked FFmpeg render engine
+
+Implemented in `src/podcast_mcp/services/media/video_render.py` with
+`_video_render_chunks.py` (`RenderTarget`, slice-level execution, temp publishing,
+master mux), `_video_render_sources.py`, `_video_render_overlays.py`,
+`_video_render_captions.py`, and `engines/ffmpeg/` builders (`video_args.py`,
+`video_composite_args.py`, `_video_args_common.py`):
+
+- **Multicam (`Shot.also` 2/3/4-up):** `_split_windows_by_shot_also` and
+  `_expand_camera_spans` split windows by active co-camera sets;
+  `compute_composite_tile_rects` (`_MAX_COMPOSITE_TILES = 4`) and
+  `build_composite_chunk_render_args` lay out 2-up, 3-up, and 4-up grids.
+- **Cover crops (`Camera.framing_default`, `Shot.framing`):** `resolve_frame_box`
+  and `compute_tile_cover_crop` apply per-camera defaults and shot overrides
+  across `16:9`, `9:16`, `1:1`, and `4:5`, accounting for rotated sources.
+- **Freeze-frames & black slates:** `_slice_pts_from_span` and
+  `_base_video_input_and_steps` emit `tpad=stop_mode=clone` for `hold` spans
+  and `lavfi` `color=c=black` for `HoleSpan` gaps.
+- **Overlays & ASS captions:** `_video_render_overlays.py`
+  (`_probe_image_dimensions`) supports `PNG`, `JPEG`, `GIF`, `BMP`, and `WebP`
+  alongside `broll` clips via `_append_overlays_and_ass`;
+  `_video_render_captions.py` (`resolve_project_lower_thirds`,
+  `build_chunk_ass_text`) formats ASS `lower_third` subtitles escaped with
+  `escape_ffmpeg_filter_path`.
+- **Audio muxing (`MediaSeek`):** `build_mux_master_args` seeks into rendered
+  WAV audio with `MediaSeek.at`, `atrim`, and `asetpts=PTS-STARTPTS`, then muxes
+  `-c:v copy -c:a aac -movflags +faststart -use_editlist 1`.
+- **Non-GPL encoder guard (`resolve_safe_video_encoder` in
+  `engines/ffmpeg/_video_args_common.py`):** rejects `_GPL_ENCODERS`
+  (`libx264`, `libx264rgb`, `libx265`), allows `_ALLOWED_H264_HW` and
+  `_ALLOWED_HEVC_HW` (only with `allow_hevc_hardware` and `hevc_legal_cleared`),
+  and falls back to opted-in `libopenh264` (`constrained_baseline`, capped at
+  `OPENH264_MAX_BITRATE_KBPS`) via `/api/video/openh264/enable`.
+
+## Host HTTP routes (`contracts/route-inventory.json`)
+
+`src/podcast_mcp/gui/server.py` mounts 9 video routers under `host_gate`
+(header/session token) and `video_proxies.media_router` under `media_host_gate`
+(header or `token` query parameter via `MEDIA_QUERY`):
+
+| Method | Route | Gate | Handler |
+| --- | --- | --- | --- |
+| `GET` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | `video_proxies:video_asset` |
+| `HEAD` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | `video_proxies:video_asset` |
+| `GET` | `/api/video/cameras` | `host_gate` | `video_ingest:video_cameras_list` |
+| `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
+| `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
+| `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
+| `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
+| `PUT` | `/api/video/cameras/{camera_id}/reframe` | `host_gate` | `video_reframe:video_camera_reframe_set` |
+| `PUT` | `/api/video/shots/{shot_id}/reframe` | `host_gate` | `video_reframe:video_shot_reframe_set` |
+| `PUT` | `/api/video/captions/config` | `host_gate` | `video_reframe:video_captions_config_set` |
+| `POST` | `/api/video/captions/render` | `host_gate` | `video_reframe:video_captions_render` |
+| `GET` | `/api/video/cameras/{camera_id}/segments/continuity` | `host_gate` | `video_segment_landing:video_camera_segments_continuity_get` |
+| `POST` | `/api/video/cameras/{camera_id}/segments/reclaim` | `host_gate` | `video_segment_landing:video_camera_segments_reclaim_post` |
+| `POST` | `/api/video/segments/land` | `host_gate` | `video_segment_landing:video_segments_land_post` |
+| `POST` | `/api/video/segments/transport` | `host_gate` | `video_segment_landing:video_segments_transport_post` |
+| `GET` | `/api/video/export/readiness` | `host_gate` | `video_export:video_export_readiness_get` |
+| `POST` | `/api/video/export/plan` | `host_gate` | `video_export:video_export_plan` |
+| `POST` | `/api/video/export/handoff` | `host_gate` | `video_export:video_export_handoff` |
+| `POST` | `/api/video/export/social-clip` | `host_gate` | `video_export:video_export_social_clip` |
+| `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | `video_proxies:video_manifest` |
+| `POST` | `/api/video/proxies/{quick_fp}/build` | `host_gate` | `video_proxies:video_proxies_build` |
+| `GET` | `/api/video/still/{quick_fp}` | `host_gate` | `video_proxies:video_still` |
+| `GET` | `/api/video/storage` | `host_gate` | `video_proxies:video_storage_status` |
+| `POST` | `/api/video/storage/evict` | `host_gate` | `video_proxies:video_storage_evict` |
+| `POST` | `/api/video/multipart/bucket/evaluate` | `host_gate` | `video_multipart:video_multipart_bucket_evaluate_post` |
+| `POST` | `/api/video/multipart/plan` | `host_gate` | `video_multipart:video_multipart_plan_post` |
+| `GET` | `/api/video/native-capture/backend` | `host_gate` | `video_native_capture:video_native_capture_backend_get` |
+| `POST` | `/api/video/native-capture/ios-privacy/audit` | `host_gate` | `video_native_capture:video_native_capture_ios_privacy_audit_post` |
+| `POST` | `/api/video/native-capture/session/evaluate` | `host_gate` | `video_native_capture:video_native_capture_session_evaluate_post` |
+| `GET` | `/api/video/openh264/status` | `host_gate` | `video_openh264:openh264_status` |
+| `POST` | `/api/video/openh264/enable` | `host_gate` | `video_openh264:openh264_enable` |
+| `POST` | `/api/video/openh264/disable` | `host_gate` | `video_openh264:openh264_disable` |
+| `POST` | `/api/video/openh264/uninstall` | `host_gate` | `video_openh264:openh264_uninstall` |
+| `GET` | `/api/video/overlays` | `host_gate` | `video_overlays:video_overlays_list` |
+| `POST` | `/api/video/overlays` | `host_gate` | `video_overlays:video_overlays_add` |
+| `POST` | `/api/video/overlays/layout` | `host_gate` | `video_overlays:video_overlays_layout` |
+| `POST` | `/api/video/overlays/ripple` | `host_gate` | `video_overlays:video_overlays_ripple` |
+| `PATCH` | `/api/video/overlays/{overlay_id}` | `host_gate` | `video_overlays:video_overlays_update` |
+| `DELETE` | `/api/video/overlays/{overlay_id}` | `host_gate` | `video_overlays:video_overlays_remove` |
+
+## Studio & Guest UI surfaces
+
+- **Desktop Studio (`VideoStudioHost.tsx`, `VideoWorkspacePanel.tsx`):** 9 workspace tabs (`VIDEO_WORKSPACE_TABS` in `useVideoWorkspace.ts`: `monitor`, `cameras`, `program`, `reframe`, `overlays`, `export`, `segments`, `multipart`, `capture`), live `<video>` / `<img>` monitor (`gui/web/src/panels/VideoMonitorSlotMedia.tsx` + `gui/web/src/panels/videoElementSync.ts`), and `VideoFilmstripBar.tsx`.
+- **Phone Edit (`PhoneVideoControls.tsx`):** `Off` / `Mini` / `Full` monitor modes, `Collapsed` / `Half` / `Expanded` detents, and compact reframe controls.
+- **Record Room (`RecordRoomLiveVideo.tsx`, `gui/web/src/record/keeper/videoCapabilities.ts`):** deny-by-default camera toggle plus K2/K3/K4 browser keeper preflight.
+- **Guest Review with Picture (`GuestReviewPicture.tsx`, `ReviewPictureView.tsx`):** renders live `<video>` (`proxy_360p` / `proxy_540p`) and `<img data-media-kind="still">` (`full_res_still`) synced via `attachVideoElementClockSync`, omits Deliver Listen (`isDeliverListenShare`), surfaces pinned manifest state on frozen versions, and attaches/removes frame anchors (`onAttachFrame`) on timeline comments.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `frameSourceTiers`, `lipSyncCalibration`, `mapReviewShareToPicture`, `monitorSlotMedia`, `phoneEditControls`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+
+## Cross-browser compatibility matrix
+
+Enforced by `gui/web/e2e-compat/video-studio-compat.spec.ts`,
+`gui/web/e2e-compat/video-guest-compat.spec.ts`, and
+[testing-ci.md § Browser acceptance matrix](testing-ci.md#browser-acceptance-matrix):
+
+- **Chromium:** Tested and passing (`video-studio-compat.spec.ts`, `video-guest-compat.spec.ts`, and `expectPageAxeClean`).
+- **WebKit:** Tested and passing on the same compat matrix.
+- **Firefox:** Untested (not run in `playwright.compat.config.ts`).
+
+Route, gate, and wiring parity for both docs is checked by `tests/test_video_docs.py`.

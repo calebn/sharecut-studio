@@ -22,6 +22,7 @@ Live site: [docs.sharecut.studio](https://docs.sharecut.studio/).
 | [Document commands](#/document-commands) | Typed command catalog (host + guest; always on host) |
 | [Share HTTP](#/share-http) | Token-scoped guest routes (**collaboration extension**; relay for public URLs) |
 | [Remote MCP](#/remote-mcp) | Guest MCP tools (**collaboration extension** + `mcp` cap) |
+| [Video editing](#/video) | Host video routes, chunked non-GPL render, Studio/Review UI (`PODCAST_VIDEO=1` gated) |
 | [Errors & limits](#/errors) | 422 / 429 / MCP codes and body caps |
 | [Threat model](#/threat-model) | Host / relay / guest trust boundaries |
 

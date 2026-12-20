@@ -22,6 +22,7 @@ operated privately; contributors update and verify the contents locally.
 | Document commands | [pages/document-commands.md](pages/document-commands.md) (auto from schema — `make schema-export`) |
 | Share HTTP | [pages/share-http.md](pages/share-http.md) (collaboration extension; routes auto from FastAPI) |
 | Remote MCP | [pages/remote-mcp.md](pages/remote-mcp.md) (collaboration extension; tools auto from allowlist) |
+| Video editing | [pages/video.md](pages/video.md) (`PODCAST_VIDEO=1` gated host routes, render engine, compat) |
 | Errors & limits | [pages/errors.md](pages/errors.md) |
 | Threat model | [pages/threat-model.md](pages/threat-model.md) |
 | Capability schema | [schemas/capabilities.manifest.schema.json](schemas/capabilities.manifest.schema.json) |

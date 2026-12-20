@@ -21,5 +21,7 @@ Public API status: alpha (may break without notice).
 ## Optional
 
 - Engineer docs: https://github.com/calebn/sharecut-studio/tree/main/docs
+- Remote MCP: https://docs.sharecut.studio/#/remote-mcp
+- Video editing: https://docs.sharecut.studio/#/video (`pages/video.md`, gated behind `PODCAST_VIDEO=1`)
 - Threat model: https://docs.sharecut.studio/#/threat-model
 - Security: https://docs.sharecut.studio/.well-known/security.txt
