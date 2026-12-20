@@ -183,6 +183,6 @@ SHARED_FIELDS: dict[str, str] = {
         "alignment_score audibility_locked audibility_status confidence dominant_track end "
         "ignored overlong segment_avg_logprob segment_compression_ratio segment_no_speech_prob "
         "snapped_from speaker_match_score speaker_match_track start "
-        "suppressed suspect_hallucination text timing_edited trimmed_from"
+        "suppressed suspect_hallucination text text_source timing_edited trimmed_from"
     ),
 }
