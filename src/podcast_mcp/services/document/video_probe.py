@@ -8,7 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from podcast_mcp.edits.program_direct import LockedBy, duration_of, locks, switch_count
-from podcast_mcp.engines.camera_frame import CameraFrame, Hole, HoleSpan, Picture
+from podcast_mcp.engines.camera_frame import CameraFrame, Hole, Picture
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject
 from podcast_mcp.models.video import ShotSource
@@ -91,7 +91,6 @@ def camera_frame_probe(project_path: Path | str, camera_id: str, at_sec: float) 
 def program_view(project: EpisodeProject) -> ProgramView:
     program = project.timeline.program
     duration = duration_of(project)
-    timeline = SessionTimeline(project, frozen=True)
     held = locks(project)
     count = switch_count(program.shots, duration)
     return ProgramView(
@@ -105,10 +104,7 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 label=cam.label,
                 follows_track_id=cam.follows_track_id,
                 wide=cam.wide,
-                synced=not any(
-                    isinstance(span, HoleSpan) and span.hole.reason == "unsynced"
-                    for span in timeline.camera_spans(cam, 0.0, duration)
-                ),
+                synced=cam.is_synced,
             )
             for cam in project.timeline.cameras
         ],

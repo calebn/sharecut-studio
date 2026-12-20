@@ -528,7 +528,9 @@ Built in VID-09 slice 4a: the Program reaches the host GUI as document state and
 the GUI has schema-true payload types for its commands. Nothing is visible yet.
 `ProjectView.video` is the one `ProgramView` that MCP, the CLI and the GUI read
 (`program_view` in `services/document/video_probe.py`), with `cameras[].synced`
-in place of the old `unsynced_camera_ids`. It rides in SHELL and FULL for the host,
+in place of the old `unsynced_camera_ids`. `synced` means the camera has a usable
+sync row, the same test `PinShot` and the director apply; the server refuses a pin
+over a range without media separately, as `camera_has_no_media_here`. It rides in SHELL and FULL for the host,
 in a `PROGRAM` patch for the six Program commands, and in the `comments`
 snapshot so an open comment's lock arrives with it; a share guest never receives it.
 `PinShot`, `SetShotAngle` and `MarkShotsReviewed` are `NO_GUI_SENDER` again: the
