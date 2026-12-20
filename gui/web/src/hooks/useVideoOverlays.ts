@@ -139,8 +139,8 @@ function validateAddInputs(draft: VideoOverlayDraft):
   }
   const zRaw = draft.zText.trim();
   const z = zRaw === "" ? 0 : Number(zRaw);
-  if (!Number.isSafeInteger(z)) {
-    return { ok: false, reason: "Overlay row must be a whole number." };
+  if (!Number.isSafeInteger(z) || z < 0) {
+    return { ok: false, reason: "Overlay row must be zero or greater." };
   }
   return { ok: true, ref, startSec, endSec, z };
 }
