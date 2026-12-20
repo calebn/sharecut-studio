@@ -65,6 +65,7 @@ const PROJECT_KEYS: (keyof ProjectView)[] = [
   "transcript",
   "deliver_skip",
   "deliver_empty",
+  "video",
 ];
 
 function mergeHydration(
