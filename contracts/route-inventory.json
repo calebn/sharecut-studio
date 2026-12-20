@@ -1560,6 +1560,18 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_segment_landing:video_camera_segments_continuity_get",
+      "method": "GET",
+      "path": "/api/video/cameras/{camera_id}/segments/continuity"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_segment_landing:video_camera_segments_reclaim_post",
+      "method": "POST",
+      "path": "/api/video/cameras/{camera_id}/segments/reclaim"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_config_set",
       "method": "PUT",
       "path": "/api/video/captions/config"
@@ -1665,6 +1677,18 @@
       "handler": "podcast_mcp.gui.routes.video_proxies:video_proxies_build",
       "method": "POST",
       "path": "/api/video/proxies/{quick_fp}/build"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_segment_landing:video_segments_land_post",
+      "method": "POST",
+      "path": "/api/video/segments/land"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_segment_landing:video_segments_transport_post",
+      "method": "POST",
+      "path": "/api/video/segments/transport"
     },
     {
       "gate": "host",
