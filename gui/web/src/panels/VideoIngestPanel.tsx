@@ -51,10 +51,16 @@ function syncSummaryLabel(media: VideoCameraMediaResponse): string {
   return `${state} (${latest.method}, ${pct}%)`;
 }
 
+export type VideoIngestPanelProps = {
+  readonly onOpenReframe?: (cameraId: string) => void;
+};
+
 export function VideoIngestPanelView({
   model,
+  onOpenReframe,
 }: {
   readonly model: VideoIngestModel;
+  readonly onOpenReframe?: (cameraId: string) => void;
 }) {
   const searchRootsId = useId();
   const sourcePathsId = useId();
@@ -129,6 +135,14 @@ export function VideoIngestPanelView({
                     >
                       {`Sync ${title}`}
                     </Button>
+                    {onOpenReframe ? (
+                      <Button
+                        aria-label={`Reframe ${title}`}
+                        onClick={() => onOpenReframe(cam.camera_id)}
+                      >
+                        Reframe
+                      </Button>
+                    ) : null}
                   </div>
                   {cam.media.map((media) => (
                     <div key={media.media_id} className="video-ingest-row">
@@ -269,8 +283,10 @@ export function VideoIngestPanelView({
 
 function VideoIngestPanelHost({
   projectPath,
+  onOpenReframe,
 }: {
   readonly projectPath: string;
+  readonly onOpenReframe?: (cameraId: string) => void;
 }) {
   const tracks = useDaw((s) => s.project?.tracks);
   const trackIds = useMemo(
@@ -282,14 +298,16 @@ function VideoIngestPanelHost({
     projectPath,
     trackIds,
   });
-  return <VideoIngestPanelView model={model} />;
+  return <VideoIngestPanelView model={model} onOpenReframe={onOpenReframe} />;
 }
 
 /**
  * Host-only Video Cameras panel (Import, Relink & Sync): renders nothing when
  * video is disabled, for guests, or on Home.
  */
-export function VideoIngestPanel() {
+export function VideoIngestPanel({
+  onOpenReframe,
+}: VideoIngestPanelProps = {}) {
   const video = useModels().video;
   const guestMode = useDaw((s) => s.guestMode);
   const project = useDaw((s) => s.project);
@@ -298,6 +316,9 @@ export function VideoIngestPanel() {
     guestMode === null &&
     project !== null &&
     projectPath !== "" ? (
-    <VideoIngestPanelHost projectPath={projectPath} />
+    <VideoIngestPanelHost
+      projectPath={projectPath}
+      onOpenReframe={onOpenReframe}
+    />
   ) : null;
 }

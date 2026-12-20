@@ -35,10 +35,16 @@ function isEditableElement(target: EventTarget | null): boolean {
   );
 }
 
+export type VideoProgramPanelProps = {
+  readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
+};
+
 export function VideoProgramPanelView({
   model,
+  onOpenReframe,
 }: {
   readonly model: VideoProgramModel;
+  readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
 }) {
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (
@@ -349,6 +355,18 @@ export function VideoProgramPanelView({
                   Mark shot reviewed
                 </Button>
               ) : null}
+              {onOpenReframe ? (
+                <Button
+                  onClick={() =>
+                    onOpenReframe(
+                      activeShot.shotId,
+                      activeShot.cameraId ?? undefined,
+                    )
+                  }
+                >
+                  Reframe shot
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -367,8 +385,10 @@ export function VideoProgramPanelView({
 
 function VideoProgramPanelHost({
   projectPath,
+  onOpenReframe,
 }: {
   readonly projectPath: string;
+  readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
 }) {
   const isPlaying = useDaw((s) => s.isPlaying);
   const projectTracks = useDaw((s) => s.project?.tracks);
@@ -410,16 +430,21 @@ function VideoProgramPanelHost({
     onSeek: handleSeek,
   });
 
-  return <VideoProgramPanelView model={model} />;
+  return <VideoProgramPanelView model={model} onOpenReframe={onOpenReframe} />;
 }
 
 /**
  * Host-only Video Program Director & Live Switching panel: renders nothing
  * when video is disabled, for guests, or on Home.
  */
-export function VideoProgramPanel() {
+export function VideoProgramPanel({
+  onOpenReframe,
+}: VideoProgramPanelProps = {}) {
   const hostPath = useHostVideoProjectPath();
   return hostPath !== null ? (
-    <VideoProgramPanelHost projectPath={hostPath} />
+    <VideoProgramPanelHost
+      projectPath={hostPath}
+      onOpenReframe={onOpenReframe}
+    />
   ) : null;
 }

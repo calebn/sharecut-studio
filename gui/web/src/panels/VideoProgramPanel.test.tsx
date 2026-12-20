@@ -253,4 +253,51 @@ describe("VideoProgramPanel", () => {
       screen.queryByRole("region", { name: "Direct the show" }),
     ).toBeNull();
   });
+
+  it("renders Reframe shot when onOpenReframe is provided and forwards the active shot and camera", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-1",
+          label: "Host",
+          follows_track_id: "t-host",
+          media: [videoCameraMedia({ synced: true })],
+        }),
+        videoCamera({
+          camera_id: "cam-2",
+          label: "Guest",
+          follows_track_id: "t-guest",
+          media: [videoCameraMedia({ media_id: "m2", synced: true })],
+        }),
+      ],
+    });
+    const onOpenReframe = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <main>
+          <VideoProgramPanel onOpenReframe={onOpenReframe} />
+        </main>
+      </ModelsContext.Provider>,
+    );
+
+    const panel = await screen.findByRole("region", {
+      name: "Program director",
+    });
+    await user.click(
+      await within(panel).findByRole("button", { name: "Direct the show" }),
+    );
+    const shotsGroup = within(panel).getByRole("group", {
+      name: "Program shots",
+    });
+    const shotButtons = within(shotsGroup).getAllByRole("button");
+    await user.click(shotButtons[1]!);
+
+    await user.click(
+      within(panel).getByRole("button", { name: "Reframe shot" }),
+    );
+    expect(onOpenReframe).toHaveBeenCalledWith("shot-auto-2", "cam-2");
+  });
 });

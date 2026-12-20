@@ -265,4 +265,88 @@ describe("useVideoReframe", () => {
     expect(result.current.cameras[0]!.camera_id).toBe("cam-a");
     expect(result.current.error).toBe("Shot locked");
   });
+
+  it("honors initialCameraId and initialShotId asynchronously without clobbering manual picks", async () => {
+    const deferredLoad = deferred<VideoCamerasSnapshot>();
+    const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
+    const camB = videoCamera({ camera_id: "cam-b", label: "Guest" });
+    vi.mocked(fetchVideoCameras).mockReturnValue(deferredLoad.promise);
+
+    const onSelectCamera = vi.fn();
+    const onSelectShot = vi.fn();
+
+    const { result, rerender } = renderHook(
+      ({
+        path,
+        shotIds,
+        initialCameraId,
+        initialShotId,
+      }: {
+        readonly path: string;
+        readonly shotIds?: readonly string[];
+        readonly initialCameraId?: string | null;
+        readonly initialShotId?: string | null;
+      }) =>
+        useVideoReframe({
+          enabled: true,
+          projectPath: path,
+          shotIds,
+          initialCameraId,
+          initialShotId,
+          onSelectCamera,
+          onSelectShot,
+        }),
+      {
+        initialProps: {
+          path: "/ep-focus-1",
+          shotIds: ["shot-1", "shot-2"] as readonly string[],
+          initialCameraId: "cam-b" as string | null,
+          initialShotId: "shot-2" as string | null,
+        },
+      },
+    );
+
+    expect(result.current.selectedCameraId).toBeNull();
+    expect(result.current.selectedShotId).toBe("shot-2");
+
+    await act(async () => {
+      deferredLoad.resolve({ visible: true, cameras: [camA, camB] });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.selectedCameraId).toBe("cam-b");
+
+    // Manual pick must stay sticky even across unrelated rerenders.
+    act(() => {
+      result.current.setSelectedCameraId("cam-a");
+      result.current.setSelectedShotId("shot-custom");
+    });
+    expect(onSelectCamera).toHaveBeenCalledWith("cam-a");
+    expect(onSelectShot).toHaveBeenCalledWith("shot-custom");
+    expect(result.current.selectedCameraId).toBe("cam-a");
+    expect(result.current.selectedShotId).toBe("shot-custom");
+
+    rerender({
+      path: "/ep-focus-1",
+      shotIds: ["shot-1", "shot-2"],
+      initialCameraId: "cam-b",
+      initialShotId: "shot-2",
+    });
+    expect(result.current.selectedCameraId).toBe("cam-a");
+    expect(result.current.selectedShotId).toBe("shot-custom");
+
+    // Absent initial values fall back cleanly on episode switch.
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camA, camB],
+    });
+    rerender({
+      path: "/ep-focus-2",
+      shotIds: ["shot-10", "shot-11"],
+      initialCameraId: "missing-cam",
+      initialShotId: "missing-shot",
+    });
+    await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-a"));
+    expect(result.current.selectedShotId).toBe("shot-10");
+  });
 });

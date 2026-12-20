@@ -198,4 +198,148 @@ describe("VideoWorkspacePanel", () => {
       "/api/video/native-capture/backend",
     );
   });
+
+  it("jumps from Cameras to Reframe with the clicked camera pre-selected", async () => {
+    const camerasPayload = {
+      visible: true,
+      cameras: [
+        {
+          camera_id: "cam-a",
+          label: "Host Camera",
+          follows_track_id: "track-1",
+          wide: false,
+          media: [],
+        },
+        {
+          camera_id: "cam-b",
+          label: "Guest Camera",
+          follows_track_id: "track-2",
+          wide: false,
+          media: [],
+        },
+      ],
+    };
+    let resolveReframeFetch!: (res: Response) => void;
+    let fetchCount = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      fetchCount += 1;
+      if (fetchCount === 1) {
+        return new Response(JSON.stringify(camerasPayload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Promise<Response>((resolve) => {
+        resolveReframeFetch = resolve;
+      });
+    });
+
+    setHostProject();
+    const user = userEvent.setup();
+    renderWorkspace(true, { initialTab: "cameras" });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Reframe Guest Camera" }),
+    );
+    expect(screen.getByRole("tab", { name: "Reframe" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    resolveReframeFetch(
+      new Response(JSON.stringify(camerasPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const reframePanel = await screen.findByRole("region", {
+      name: "Video reframe and captions",
+    });
+    const guestBtn = reframePanel.querySelector(
+      'button[aria-pressed="true"]',
+    ) as HTMLElement | null;
+    expect(guestBtn).toHaveTextContent("Guest Camera");
+  });
+
+  it("jumps from Program to Reframe with the active shot and its camera pre-selected", async () => {
+    const syncedMedia = {
+      media_id: "m-1",
+      source_id: "src-1",
+      kind: "video",
+      label: "clip.mp4",
+      display_path: "cameras/clip.mp4",
+      storage_mode: "reference",
+      quick_fp: "fp-1",
+      size_bytes: 1024,
+      duration_sec: 16,
+      width: 1920,
+      height: 1080,
+      codec: "h264",
+      synced: true,
+      sync: [],
+    };
+    const camerasPayload = {
+      visible: true,
+      cameras: [
+        {
+          camera_id: "cam-a",
+          label: "Host Camera",
+          follows_track_id: "track-1",
+          wide: false,
+          media: [syncedMedia],
+        },
+        {
+          camera_id: "cam-b",
+          label: "Guest Camera",
+          follows_track_id: "track-2",
+          wide: false,
+          media: [{ ...syncedMedia, media_id: "m-2", quick_fp: "fp-2" }],
+        },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify(camerasPayload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    useDawStore.getState().hydrate(
+      PROJECT_PATH,
+      minimalProject({
+        tracks: [
+          sampleTrack({ id: "track-1", label: "Host" }),
+          sampleTrack({ id: "track-2", label: "Guest" }),
+        ],
+      }),
+    );
+    useDawStore.setState({ guestMode: null });
+
+    const user = userEvent.setup();
+    renderWorkspace(true, { initialTab: "program" });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Direct the show" }),
+    );
+    const shotsGroup = screen.getByRole("group", { name: "Program shots" });
+    const shotButtons = shotsGroup.querySelectorAll("button");
+    await user.click(shotButtons[1]!);
+
+    await user.click(screen.getByRole("button", { name: "Reframe shot" }));
+    expect(screen.getByRole("tab", { name: "Reframe" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    const reframePanel = await screen.findByRole("region", {
+      name: "Video reframe and captions",
+    });
+    expect(screen.getByLabelText("Shot ID")).toHaveValue("shot-auto-2");
+    const pressedCam = reframePanel.querySelector(
+      'button[aria-pressed="true"]',
+    );
+    expect(pressedCam).toHaveTextContent("Guest Camera");
+  });
 });

@@ -219,4 +219,61 @@ describe("VideoReframePanel", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Cameras temporarily unavailable");
   });
+
+  it("extracts real episode Program shotIds in VideoReframePanelHost and honors initialCameraId/initialShotId", async () => {
+    const projectWithShots = {
+      ...minimalProject(),
+      video: {
+        program: {
+          shots: [
+            { id: "shot-prog-1", s: 0, e: 4, c: "cam-a" },
+            { id: "shot-prog-2", s: 4, e: 8, c: "cam-b" },
+          ],
+        },
+      },
+    };
+    useDawStore.getState().hydrate(PROJECT_PATH, projectWithShots);
+    useDawStore.setState({ guestMode: null });
+
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Host Cam" }),
+        videoCamera({ camera_id: "cam-b", label: "Guest Cam" }),
+      ],
+    });
+    vi.mocked(setShotReframe).mockResolvedValue(
+      reframeUpdate({ target_kind: "shot", target_id: "shot-prog-2" }),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoReframePanel
+          initialCameraId="cam-b"
+          initialShotId="shot-prog-2"
+        />
+      </ModelsContext.Provider>,
+    );
+
+    const panel = await screen.findByRole("region", {
+      name: "Video reframe and captions",
+    });
+    expect(
+      within(panel).getByRole("button", { name: "Guest Cam" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(panel).getByLabelText("Shot ID")).toHaveValue("shot-prog-2");
+
+    await user.click(
+      within(panel).getByRole("button", { name: "Save shot framing" }),
+    );
+    await waitFor(() =>
+      expect(setShotReframe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          shotId: "shot-prog-2",
+          aspect: "9:16",
+        }),
+      ),
+    );
+  });
 });

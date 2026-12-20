@@ -24,11 +24,8 @@ export type VideoWorkspacePanelProps = {
   readonly renderPanel?: (tab: VideoWorkspaceTabId) => ReactNode;
 };
 
-function renderDefaultPanel(
-  tab: VideoWorkspaceTabId,
-  onSelectTab: (tab: VideoWorkspaceTabId) => void,
-): ReactNode {
-  switch (tab) {
+function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
+  switch (model.activeTab) {
     case "monitor":
       return (
         <VideoMonitor
@@ -41,7 +38,7 @@ function renderDefaultPanel(
                 Add or link a camera in Cameras to preview video here.
               </p>
               <div>
-                <Button onClick={() => onSelectTab("cameras")}>
+                <Button onClick={() => model.selectTab("cameras")}>
                   Open Cameras
                 </Button>
               </div>
@@ -50,11 +47,18 @@ function renderDefaultPanel(
         />
       );
     case "cameras":
-      return <VideoIngestPanel />;
+      return <VideoIngestPanel onOpenReframe={model.openReframeForCamera} />;
     case "program":
-      return <VideoProgramPanel />;
+      return <VideoProgramPanel onOpenReframe={model.openReframeForShot} />;
     case "reframe":
-      return <VideoReframePanel />;
+      return (
+        <VideoReframePanel
+          initialCameraId={model.focusedCameraId}
+          initialShotId={model.focusedShotId}
+          onSelectCamera={model.selectCamera}
+          onSelectShot={model.selectShot}
+        />
+      );
     case "overlays":
       return <VideoOverlaysPanel />;
     case "export":
@@ -106,9 +110,7 @@ export function VideoWorkspacePanelView({
         aria-labelledby={activeTabId}
         className="video-workspace-tabpanel"
       >
-        {renderPanel
-          ? renderPanel(model.activeTab)
-          : renderDefaultPanel(model.activeTab, model.selectTab)}
+        {renderPanel ? renderPanel(model.activeTab) : renderDefaultPanel(model)}
       </div>
     </section>
   );
