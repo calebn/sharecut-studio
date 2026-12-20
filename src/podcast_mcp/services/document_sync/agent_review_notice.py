@@ -14,7 +14,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any, TypedDict
+from typing import Any
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document_sync.service import document_db_path
