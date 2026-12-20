@@ -446,6 +446,11 @@ class ChapterMarker(BaseModel):
     image_url: str | None = None
 
 
+TextSource = Literal["asr", "person", "agent", "auto", "unknown"]
+WrittenSource = Literal["person", "agent", "auto"]
+DELIBERATE_TEXT_SOURCES: frozenset[str] = frozenset({"person", "agent", "unknown"})
+
+
 class TranscriptWord(BaseModel):
     text: str
     start: float
@@ -475,10 +480,15 @@ class TranscriptWord(BaseModel):
     ignored: bool = False
     # Explicit `suppressed` decision; reconcile leaves it alone (#768).
     audibility_locked: bool = False
+    text_source: TextSource = "asr"
 
     _serialize_segment_metrics = model_serializer(mode="wrap")(
         lambda self, handler: serialize_transcript_word(self, handler)
     )
+
+    @property
+    def text_is_deliberate(self) -> bool:
+        return self.text_source in DELIBERATE_TEXT_SOURCES
 
     def retime(self, start: float, end: float, *, by_person: bool = False) -> None:
         """Set this word's source span, the one place a word's timing changes in place.

@@ -1,5 +1,5 @@
 {
-  "project_version": "2.25",
+  "project_version": "2.26",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -2184,7 +2184,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.25",
+              "default": "2.26",
               "type": "string"
             }
           },
@@ -5717,6 +5717,17 @@
             "text": {
               "type": "string"
             },
+            "text_source": {
+              "default": "asr",
+              "enum": [
+                "asr",
+                "person",
+                "agent",
+                "auto",
+                "unknown"
+              ],
+              "type": "string"
+            },
             "timing_edited": {
               "default": false,
               "type": "boolean"
@@ -8148,7 +8159,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.25",
+              "default": "2.26",
               "type": "string"
             }
           },
@@ -11775,6 +11786,17 @@
               "type": "boolean"
             },
             "text": {
+              "type": "string"
+            },
+            "text_source": {
+              "default": "asr",
+              "enum": [
+                "asr",
+                "person",
+                "agent",
+                "auto",
+                "unknown"
+              ],
               "type": "string"
             },
             "timing_edited": {

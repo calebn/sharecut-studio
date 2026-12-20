@@ -13,7 +13,11 @@ from pydantic import BaseModel, SerializerFunctionWrapHandler, TypeAdapter
 
 from podcast_mcp.models.inline_json import dump_indented, timeline_video_fields
 from podcast_mcp.models.omitted_fields import omit_unset
-from podcast_mcp.models.project_steps import agent_suggestions_to_agent_reason
+from podcast_mcp.models.project_steps import (
+    add_word_text_source,
+    agent_suggestions_to_agent_reason,
+    strip_legacy_bleed_fields,
+)
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
@@ -27,7 +31,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.25"
+SUPPORTED_PROJECT_VERSION = "2.26"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -91,22 +95,6 @@ def _add_edit_triage_metadata(data: dict[str, Any]) -> None:
 
 def _add_chapter_anchor_audio(data: dict[str, Any]) -> None:
     del data
-
-
-def strip_legacy_bleed_fields(data: dict[str, Any]) -> None:
-    """Strip retired acoustic bleed fields from a project or history snapshot dict in place."""
-    timeline = data.get("timeline")
-    if isinstance(timeline, dict):
-        for track in timeline.get("tracks", ()):
-            if isinstance(track, dict):
-                track.pop("transcript_gate", None)
-                track.pop("transcript_gate_scope", None)
-        for clip in timeline.get("clips", ()):
-            if isinstance(clip, dict):
-                clip.pop("off_speaker_mute_regions", None)
-    editorial = data.get("editorial")
-    if isinstance(editorial, dict):
-        editorial.pop("retained_bleed_alignments", None)
 
 
 def _replace_legacy_bleed_with_precompression_debleed(data: dict[str, Any]) -> None:
@@ -179,6 +167,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.22": ("2.23", _additive_only),
     "2.23": ("2.24", agent_suggestions_to_agent_reason),
     "2.24": ("2.25", _additive_only),
+    "2.25": ("2.26", add_word_text_source),
 }
 
 
@@ -472,6 +461,8 @@ def serialize_transcript_word(
         data.pop("segment_no_speech_prob", None)
     if word.segment_compression_ratio is None:
         data.pop("segment_compression_ratio", None)
+    if word.text_source == "asr" and word.confidence != 1.0:
+        data.pop("text_source", None)
     return data
 
 
