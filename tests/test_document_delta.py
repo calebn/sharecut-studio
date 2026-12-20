@@ -429,7 +429,7 @@ def test_open_does_not_certify_a_write_that_raced_the_initial_load(minimal_proje
     assert service.document_snapshot()["project"]["meta"]["name"] == "next_episode"
 
 
-@pytest.mark.parametrize("name", ["small-move", "small-word", "small-regroup"])
+@pytest.mark.parametrize("name", ["small-move", "small-word", "small-regroup", "small-pin"])
 def test_producer_matches_captured_real_command_vectors(name):
     fixture = Path(__file__).parent / "fixtures" / "document_delta" / f"{name}.json"
     vector = json.loads(fixture.read_text())

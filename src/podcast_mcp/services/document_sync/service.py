@@ -529,7 +529,7 @@ class DocumentSyncService:
 
     def document_snapshot(self, *, projection: str = "shell") -> sr.DocumentSnapshot:
         """Comments + history groups + projected ProjectView / patch for peer DAW merge."""
-        from podcast_mcp.gui.assembler import dump_project_projection
+        from podcast_mcp.gui.assembler import dump_project_projection, program_patch
 
         with self._project_ownership():
             if not self._writing and self.project.document_sync.last_command is not None:
@@ -550,6 +550,8 @@ class DocumentSyncService:
             if file_wire is not None:
                 api_snap["file"] = file_wire
             if proj is ViewProjection.COMMENTS:
+                if self.project.timeline.cameras:
+                    api_snap["patch"] = program_patch(self.ws)
                 self._stage_snapshot(certificate, api_snap)
                 return cast(sr.DocumentSnapshot, api_snap)
             dumped = dump_project_projection(self.ws, projection=proj, history=hist)

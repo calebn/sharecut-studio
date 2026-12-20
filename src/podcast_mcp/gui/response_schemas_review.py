@@ -40,6 +40,7 @@ from podcast_mcp.services.document import (
     WaveformSnapWindow,
     WordTimingContext,
 )
+from podcast_mcp.services.document.video_probe import ProgramView
 from podcast_mcp.services.jobs import GuestJob, GuestJobsStatus
 from podcast_mcp.services.media import WaveformStatusResult
 
@@ -56,6 +57,7 @@ class ProjectProjectionPatchResponse(BaseModel):
     transcript: dict[str, Any] | None = None
     history: dict[str, Any] | None = None
     meta: dict[str, Any] | None = None
+    video: ProgramView | None = None
 
 
 class GuestReviewMetaResponse(BaseModel):

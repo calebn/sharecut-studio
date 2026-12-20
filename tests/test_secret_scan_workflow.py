@@ -229,9 +229,9 @@ def test_gitleaks_document_certificates_allow_only_exact_public_fixture_values()
     assert allow["regexTarget"] == "line"
     paths = [
         f"tests/fixtures/document_delta/{name}.json"
-        for name in ("small-move", "small-word", "small-regroup")
+        for name in ("small-move", "small-word", "small-regroup", "small-pin")
     ]
-    assert len(allow["paths"]) == 3
+    assert len(allow["paths"]) == 4
     for path in paths:
         assert any(re.fullmatch(pattern, path) for pattern in allow["paths"])
         lines = (ROOT / path).read_text(encoding="utf-8").splitlines()

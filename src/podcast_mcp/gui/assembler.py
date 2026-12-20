@@ -30,6 +30,7 @@ from podcast_mcp.services.document import (
     TranscriptService,
     deliver_outputs_empty,
 )
+from podcast_mcp.services.document.video_probe import program_view
 from podcast_mcp.services.document_sync import (
     ViewProjection,
     agent_review_changed,
@@ -83,6 +84,12 @@ def _render_status(ws: ProjectWorkspace, edit: EditService) -> dict[str, Any]:
             "rebuilding_until": until,
         }
     return status
+
+
+def program_patch(ws: ProjectWorkspace) -> dict[str, Any]:
+    if not ws.project.timeline.cameras:
+        return {"video": None}
+    return {"video": program_view(ws.project).model_dump()}
 
 
 def _hydration(*, transcript_words: bool, history_groups: bool) -> dict[str, bool]:
@@ -271,6 +278,8 @@ def _assemble_project_view_fields(
         "deliver_skip": deliver_skip,
         "deliver_empty": deliver_empty,
     }
+    if is_host:
+        fields.update(program_patch(ws))
     return fields, track_views
 
 
@@ -333,6 +342,8 @@ def dump_project_projection(
         return {"tracks": [t.model_dump() for t in build_track_views(ws)]}
     if proj is ViewProjection.COMMENTS:
         return {"comments": _comments(ws.project, audience == "host")}
+    if proj is ViewProjection.PROGRAM:
+        return program_patch(ws) if audience == "host" else {}
     if proj is ViewProjection.CLIPS:
         edit = EditService(ws)
         return _freshness_patch(

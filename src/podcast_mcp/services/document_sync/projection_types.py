@@ -25,6 +25,7 @@ class ViewProjection(StrEnum):
     # DETAIL plus tracks/render_status freshness for a transcript-audio mutation
     # (ignore/restore, #633): the GUI stem cache key must see it change.
     TRANSCRIPT_AUDIO = "transcript_audio"
+    PROGRAM = "program"
 
 
 VIEW_PROJECTION_QUERY_DESCRIPTION = (

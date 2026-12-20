@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.registry import commands_in_family
+from podcast_mcp.services.document_sync.registry_video import VIDEO_COMMAND_SPECS
+
+PROGRAM_COMMANDS: frozenset[str] = frozenset(VIDEO_COMMAND_SPECS)
 
 COMMENT_COMMANDS: frozenset[str] = commands_in_family("comments")
 
@@ -65,6 +68,8 @@ def projection_for_command(command_type: str) -> ViewProjection:
 
     ``FULL`` is reserved for explicit hydrate (``GET ?phase=full``), not Applied.
     """
+    if command_type in PROGRAM_COMMANDS:
+        return ViewProjection.PROGRAM
     if command_type in COMMENT_COMMANDS:
         return ViewProjection.COMMENTS
     if command_type in TRACK_SLICE_COMMANDS:
