@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from podcast_mcp.feed.model import Person
-from podcast_mcp.feed.show_store import ShowStore, show_id_for
+from podcast_mcp.feed.show_store import ShowFile, ShowStore, show_id_for
 from podcast_mcp.models.feed import Pin
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -361,8 +361,6 @@ def test_a_file_a_shipped_build_wrote_opens_and_rewrites_identically(store: Show
 
 
 def test_a_show_with_no_extras_dumps_the_same_keys() -> None:
-    from podcast_mcp.feed.show_store import ShowFile
-
     dumped = ShowFile(id="the-long-river").model_dump(mode="json")
 
     assert list(dumped) == ["id", "pins", "roster", "media_url", "ledger"]
