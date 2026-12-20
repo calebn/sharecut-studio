@@ -71,6 +71,7 @@ export type DocumentCommandType =
   | "SaveSnapshot"
   | "SelectSessionTake"
   | "SetActionDone"
+  | "SetAgentReview"
   | "SetClipAutoReduction"
   | "SetClipFade"
   | "SetClipGain"
@@ -189,6 +190,7 @@ export const DocumentCommand = {
   SaveSnapshot: "SaveSnapshot",
   SelectSessionTake: "SelectSessionTake",
   SetActionDone: "SetActionDone",
+  SetAgentReview: "SetAgentReview",
   SetClipAutoReduction: "SetClipAutoReduction",
   SetClipFade: "SetClipFade",
   SetClipGain: "SetClipGain",

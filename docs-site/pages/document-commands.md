@@ -101,6 +101,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SaveSnapshot` | `name` (string) | `entry_id` (string \| null) |
 | `SelectSessionTake` | `suggestion_id` (string), `take_index` (integer) | — |
 | `SetActionDone` | `action_id` (string), `by` (string), `comment_id` (string) | `done` (boolean) |
+| `SetAgentReview` | `mode` (required \| off) | — |
 | `SetClipAutoReduction` | `auto_reduction` (boolean), `clip_id` (string), `expected` (object) | — |
 | `SetClipFade` | `clip_id` (string), `expected` (object), `fade_in_ms` (integer), `fade_out_ms` (integer) | `fade_in_curve` (linear \| equal_power \| s \| null), `fade_out_curve` (linear \| equal_power \| s \| null) |
 | `SetClipGain` | `clip_id` (string), `expected` (object), `gain_db` (number) | — |
@@ -147,7 +148,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 115 command types._
+_Generated 116 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

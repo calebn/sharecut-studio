@@ -113,13 +113,7 @@ from podcast_mcp.services.document_sync.payloads_room_tone import (
     ClearExtractedRoomToneBedCommand as ClearExtractedRoomToneBedCommand,
 )
 from podcast_mcp.services.document_sync.payloads_room_tone import (
-    ClearExtractedRoomToneBedPayload as ClearExtractedRoomToneBedPayload,
-)
-from podcast_mcp.services.document_sync.payloads_room_tone import (
     ExtractRoomToneBedCommand as ExtractRoomToneBedCommand,
-)
-from podcast_mcp.services.document_sync.payloads_room_tone import (
-    ExtractRoomToneBedPayload as ExtractRoomToneBedPayload,
 )
 from podcast_mcp.services.document_sync.payloads_room_tone import (
     KeepRoomToneBedCommand as KeepRoomToneBedCommand,
@@ -127,9 +121,7 @@ from podcast_mcp.services.document_sync.payloads_room_tone import (
 from podcast_mcp.services.document_sync.payloads_room_tone import (
     ReplaceRoomToneBedCommand as ReplaceRoomToneBedCommand,
 )
-from podcast_mcp.services.document_sync.payloads_room_tone import (
-    ReplaceRoomToneBedPayload as ReplaceRoomToneBedPayload,
-)
+from podcast_mcp.services.document_sync.payloads_settings import SetAgentReviewCommand
 from podcast_mcp.services.document_sync.payloads_video import VideoCommand
 from podcast_mcp.services.document_sync.payloads_word_list import ApplyWordListCommand
 from podcast_mcp.services.document_sync.proposal_payloads import (
@@ -1730,6 +1722,7 @@ DocumentCommandBody = Annotated[
     | ReplaceRoomToneBedCommand
     | KeepRoomToneBedCommand
     | VideoCommand
+    | SetAgentReviewCommand
     | ProposeCommandCommand
     | ApplyAutoEditsCommand
     | ProposeTightenCommand

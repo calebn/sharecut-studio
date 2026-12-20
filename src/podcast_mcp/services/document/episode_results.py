@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
+from podcast_mcp.models.agent_policy import AgentReview
+
 
 class _EpisodeResult(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -82,6 +84,7 @@ class EpisodeSummary(_EpisodeResult):
     chapters: int
     applied_edits: int
     reconciliation_stale: bool
+    agent_review: AgentReview
 
 
 class StaleEpisodeSummary(EpisodeSummary):

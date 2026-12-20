@@ -473,6 +473,7 @@ def test_info_command_prints_summary_by_default(tmp_path):
         "chapters": 0,
         "applied_edits": 0,
         "reconciliation_stale": False,
+        "agent_review": "required",
     }
     # The summary is the whole point: no full-project dump by default.
     assert "document_sync" not in result.stdout

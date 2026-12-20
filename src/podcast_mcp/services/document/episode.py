@@ -458,6 +458,7 @@ class EpisodeService:
             chapters=len(p.editorial.chapters),
             applied_edits=len(p.editorial.edit_log),
             reconciliation_stale=p.render.reconciliation_stale,
+            agent_review=p.meta.agent_review,
         )
         found = stale_stream_files(p)
         if not found:

@@ -9,17 +9,23 @@ from podcast_mcp.services.collaboration import SessionControlService
 
 
 def get_session_state_tool(project_path: str) -> str:
-    """Read shared DAW/agent session state (playhead, region, mode, selection)."""
+    """Read shared DAW/agent session state (playhead, region, mode, selection).
+
+    Also reports ``agent_review`` (``required`` or ``off``): whether the host's assistants wait
+    for the host to approve their edits. Only the host changes it.
+    """
     ws = ProjectWorkspace.open(project_path)
     state = SessionControlService(ws).get_state()
+    agent_review = ws.project.meta.agent_review
     if state is None:
         return to_json(
             {
                 "available": False,
+                "agent_review": agent_review,
                 "hint": "Call open_gui_tool (or podcast gui --background) or play/seek to create session state",
             },
         )
-    return to_json({"available": True, **state})
+    return to_json({"available": True, "agent_review": agent_review, **state})
 
 
 def get_session_presence_tool(project_path: str) -> str:
