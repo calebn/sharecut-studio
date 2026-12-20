@@ -1034,6 +1034,17 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes:
       "Args: { trackId?, startWordIndex?, endWordIndex?, ignored? }: struck through and muted at render, no cut (#633); host-only",
   },
+  "transcript.applyWordList": {
+    id: "transcript.applyWordList",
+    mutates: true,
+    category: "edit",
+    label: "Apply the word list to the transcript",
+    keywords: ["word list", "spelling", "fix words"],
+    when: "hostProjectLoaded",
+    paletteRunnable: false,
+    notes:
+      "Prepare's Apply to transcript button (host only): fixes the words already in the transcript with the episode word list; ApplyWordList, one undo step, nothing when no word changes",
+  },
   "view.showCutAway": {
     id: "view.showCutAway",
     category: "view",

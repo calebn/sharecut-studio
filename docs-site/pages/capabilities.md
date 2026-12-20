@@ -162,6 +162,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Set clip auto reduction | project | `edit.setClipAutoReduction` | — (per-clip toggle, set from the agent once the host approves, the CLI, or the inspector) | — | `inspector.clip.autoReduction` | `set_clip_auto_reduction_tool` | `podcast edit set-clip-auto-reduction` | — | — | none · none |
 | Set clip join | project | `edit.setClipJoin` | — (clip inspector join type and the Seam action bar; no industry-standard key) | — | `inspector.clip.joinType` | `set_clip_join_tool` | `podcast edit set-clip-join` | — | — | time · none |
 | Find and replace transcript | project | `transcript.findReplace` | `Mod+F` | — | `transcript.findReplace` | `find_replace_transcript_tool` | `podcast transcript find-replace` | — | yes | none · none |
+| Apply the word list to the transcript | project | `transcript.applyWordList` | — (agent-primary workflow) | — | `prepare.applyWordList` | `apply_glossary_entries_tool` | `podcast transcript glossary apply` | `podcast-transcript-correct` | yes | none · none |
 | Play range | session | `range.play` | — (Context action with explicit range selection) | — | `actionBar` | — | — | — | — | none · none |
 | Cut selected range | project | `range.cut` | — (Context action with explicit range selection) | — | `actionBar` | `propose_range_cut_tool` | `podcast edit propose-range-cut` | — | — | none · none |
 | Mute selected range | project | `range.mute` | — (Context action with explicit range selection) | — | `actionBar` | `propose_range_mute_tool` | — | — | — | none · none |
@@ -221,7 +222,6 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Correct transcript | project | `correct_transcript_tool`, `correct_transcript_phrase_tool` | `podcast transcript correct` | — | — |
 | Set longest automatic join fade | project | `set_join_fade_limit_tool` | `podcast episode set-join-fade-limit` | — | — |
 | Learn a word fix | project | `suggest_glossary_entry_tool`, `add_glossary_entry_tool`, `remove_glossary_entry_tool`, `list_glossary_entries_tool` | `podcast transcript glossary` | `podcast-transcript-correct` | yes |
-| Apply the word list to the transcript | project | `apply_glossary_entries_tool` | `podcast transcript glossary apply` | `podcast-transcript-correct` | yes |
 | Read podcast listing | view | `feed_read` | `podcast feed show` | `podcast-rss-feed` | — |
 | Edit podcast listing | project | `feed_set`, `feed_unset` | `podcast feed set` | `podcast-rss-feed` | — |
 | Write podcast feed file | project | `feed_write` | `podcast feed write` | `podcast-rss-feed` | — |

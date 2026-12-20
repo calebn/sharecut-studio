@@ -23,6 +23,7 @@ import { registerSpeakerSplitCommands } from "./speakerSplit";
 import { registerStageHandoffCommand } from "./stageHandoff";
 import { registerTopologyExtractCommands } from "./topologyExtract";
 import { registerTrackMixCommands } from "./trackMix";
+import { registerApplyWordListCommand } from "./transcriptApplyWordList";
 import { registerTranscriptIgnoreCommands } from "./transcriptIgnore";
 import { registerTranscriptRangeCommands } from "./transcriptRange";
 import { registerTranscriptWordCommands } from "./transcriptWord";
@@ -59,6 +60,7 @@ export function registerDawCommands(): void {
   registerClipMoveCommands();
   registerTrackMixCommands();
   registerTranscriptIgnoreCommands();
+  registerApplyWordListCommand();
   registerTranscriptRangeCommands();
   registerTranscriptWordCommands();
   registerChapterCommands();

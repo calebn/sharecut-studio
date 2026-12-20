@@ -616,7 +616,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       expiresAtMs={reversingId === toast?.id ? undefined : share?.deadline}
       modalActionOrigin={modalActionOrigin || undefined}
       undoLabel={toast?.merged ? "Undo all" : undefined}
-      undoAriaLabel={toast?.reverse?.undoAriaLabel}
+      undoAriaLabel={toast?.reverse?.undoAriaLabel ?? toast?.undoAriaLabel}
       actionLabel={toast?.action?.label}
       onAction={runnableAction ? () => void act(runnableAction.run) : undefined}
       actionDisabledReason={

@@ -219,6 +219,7 @@ export interface FeedbackToast {
   baseHead: HistoryEntryId | null;
   /** Undo for a change History does not record. */
   reverse: ReverseAction | null;
+  undoAriaLabel?: string;
   onUndone?: () => void;
   reopen?: ReverseAction;
   /** Where focus goes when its Undo or Dismiss closes the toast; the panel the change was made in. */
@@ -306,6 +307,7 @@ export interface AnnounceOptions {
   undo?: HistoryEntryId | null;
   /** Offer Undo for a change History does not record. */
   reverse?: ReverseAction;
+  undoAriaLabel?: string;
   /** Runs only after Undo moved the History head, not on a refusal or failure. */
   onUndone?: () => void;
   reopen?: ReverseAction;

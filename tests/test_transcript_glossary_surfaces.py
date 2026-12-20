@@ -337,7 +337,8 @@ def test_every_guest_role_is_refused_the_apply_command(role: str) -> None:
 def test_the_apply_capability_is_host_gated_and_names_the_tool_and_verb() -> None:
     manifest = json.loads(Path("contracts/capabilities.manifest.json").read_text(encoding="utf-8"))
     row = next(c for c in manifest["capabilities"] if c["id"] == "daw.transcript.applyWordList")
-    assert row["gates"] == ["host"]
+    assert row["gates"] == ["hostProjectLoaded"]
     assert row["surfaces"]["mcp"] == [APPLY_TOOL]
     assert row["surfaces"]["cli"] == "podcast transcript glossary apply"
     assert row["omit"]["guest"] is True
+    assert row["surfaces"]["gui"] == ["prepare.applyWordList"]

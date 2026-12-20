@@ -632,6 +632,9 @@ const learned = (rows: readonly (typeof WORDS)[number][]) => (
     state={{ status: "ready", rows, limit: 200 }}
     onRemove={vi.fn()}
     onRetry={vi.fn()}
+    onApply={vi.fn()}
+    applying={false}
+    pipelineBusy={false}
   />
 );
 
