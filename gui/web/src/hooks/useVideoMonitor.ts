@@ -28,6 +28,7 @@ import {
   audioClockToVideoTargetSec,
   clampLipOffsetMs,
 } from "../video/lipSyncCalibration";
+import { manifestTierSegments } from "../video/monitorSlotMedia";
 import { useProjectMutation } from "./useProjectMutation";
 
 export const MIN_MONITOR_LIP_OFFSET_MS = -150;
@@ -140,9 +141,10 @@ function availableTiersFor(
     };
   }
   return {
-    proxy360p: (manifest.tiers["360p"]?.length ?? 0) > 0,
-    proxy540p: (manifest.tiers["540p"]?.length ?? 0) > 0,
-    proxy1080pLocal: (manifest.tiers["1080p_local"]?.length ?? 0) > 0,
+    proxy360p: manifestTierSegments(manifest, "proxy_360p").length > 0,
+    proxy540p: manifestTierSegments(manifest, "proxy_540p").length > 0,
+    proxy1080pLocal:
+      manifestTierSegments(manifest, "proxy_1080p_local").length > 0,
     fullResStill: hasMedia || manifest.stills.length > 0,
     spriteScrub: manifest.sprites.length > 0,
   };

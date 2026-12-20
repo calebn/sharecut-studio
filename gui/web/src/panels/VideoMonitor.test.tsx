@@ -215,7 +215,21 @@ describe("VideoMonitor", () => {
       cameras: [videoCamera({ camera_id: "cam-a", label: "Host" })],
     });
     vi.mocked(fetchVideoManifest).mockResolvedValue(
-      videoManifest({ quick_fp: "fp-cam-a" }),
+      videoManifest({
+        quick_fp: "fp-cam-a",
+        tiers: {
+          proxy_540p: [
+            {
+              index: 0,
+              start_sec: 0,
+              end_sec: 60,
+              sha256: "hc540",
+              byte_size: 512_000,
+              asset_key: "proxies/fp-cam-a/proxy_540p/0000.mp4",
+            },
+          ],
+        },
+      }),
     );
 
     const { container } = renderMonitor(true);
@@ -226,7 +240,7 @@ describe("VideoMonitor", () => {
     expect(video).not.toBeNull();
     expect(video).toHaveAttribute(
       "src",
-      "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0000.mp4",
+      "/api/video/assets/fp-cam-a/proxies/fp-cam-a/proxy_540p/0000.mp4",
     );
 
     await expectNoA11yViolations(container);

@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { CameraMonitorState } from "../hooks/useVideoMonitor";
+import { withSessionTokenQuery } from "../sessionAuth";
 import { useDawStore } from "../state/dawStore";
 import type { FitMode } from "../video/compositorLayout";
 import { audioClockToVideoTargetSec } from "../video/lipSyncCalibration";
@@ -36,33 +37,49 @@ function surfaceKey(surface: MonitorSlotMediaSurface): string {
   return `video:${surface.url}:${surface.segmentStartSec}:${surface.segmentEndSec}`;
 }
 
+function needsLivePlayheadSurface(
+  explicitSurface: MonitorSlotMediaSurface | undefined,
+  entry: CameraMonitorState | undefined,
+): boolean {
+  if (explicitSurface !== undefined || entry === undefined) {
+    return false;
+  }
+  const tier = entry.tierDecision.tier;
+  if (
+    tier === "proxy_360p" ||
+    tier === "proxy_540p" ||
+    tier === "proxy_1080p_local"
+  ) {
+    return true;
+  }
+  return (
+    tier === "full_res_still" &&
+    entry.still === null &&
+    (entry.manifest?.stills.length ?? 0) > 0
+  );
+}
+
 function useResolvedSlotSurface(
   explicitSurface: MonitorSlotMediaSurface | undefined,
   entry: CameraMonitorState | undefined,
   fallbackTargetSec: number,
   lipOffsetMs: number,
 ): MonitorSlotMediaSurface {
-  const tier = entry?.tierDecision.tier;
-  const isMultiSegmentProxy =
-    explicitSurface === undefined &&
-    entry !== undefined &&
-    (tier === "proxy_360p" ||
-      tier === "proxy_540p" ||
-      tier === "proxy_1080p_local");
+  const trackLivePlayhead = needsLivePlayheadSurface(explicitSurface, entry);
 
   const subscribe = useCallback(
     (onStoreChange: () => void) =>
-      isMultiSegmentProxy
+      trackLivePlayhead
         ? useDawStore.subscribe(onStoreChange)
         : noopSubscribe(),
-    [isMultiSegmentProxy],
+    [trackLivePlayhead],
   );
 
   const getSnapshot = useCallback((): string => {
     if (explicitSurface) {
       return surfaceKey(explicitSurface);
     }
-    const targetSec = isMultiSegmentProxy
+    const targetSec = trackLivePlayhead
       ? Math.max(
           0,
           audioClockToVideoTargetSec(
@@ -76,8 +93,8 @@ function useResolvedSlotSurface(
     entry,
     explicitSurface,
     fallbackTargetSec,
-    isMultiSegmentProxy,
     lipOffsetMs,
+    trackLivePlayhead,
   ]);
 
   useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -85,7 +102,7 @@ function useResolvedSlotSurface(
   if (explicitSurface) {
     return explicitSurface;
   }
-  const targetSec = isMultiSegmentProxy
+  const targetSec = trackLivePlayhead
     ? Math.max(
         0,
         audioClockToVideoTargetSec(
@@ -177,6 +194,10 @@ export function VideoMonitorSlotMedia({
       tier: videoTier,
     };
 
+    const initial = useDawStore.getState();
+    let lastPlayheadSec = initial.playheadSec;
+    let lastIsPlaying = initial.isPlaying;
+
     const syncNow = (storeState: {
       readonly playheadSec: number;
       readonly isPlaying: boolean;
@@ -188,9 +209,17 @@ export function VideoMonitorSlotMedia({
       syncNow(useDawStore.getState());
     };
 
-    syncNow(useDawStore.getState());
+    syncNow(initial);
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
     const unsubscribe = useDawStore.subscribe((storeState) => {
+      if (
+        storeState.playheadSec === lastPlayheadSec &&
+        storeState.isPlaying === lastIsPlaying
+      ) {
+        return;
+      }
+      lastPlayheadSec = storeState.playheadSec;
+      lastIsPlaying = storeState.isPlaying;
       syncNow(storeState);
     });
 
@@ -218,14 +247,20 @@ export function VideoMonitorSlotMedia({
     return null;
   }
 
+  const authenticatedSrc = withSessionTokenQuery(surface.url);
+
   if (surface.kind === "still") {
     return (
       <img
         className="video-monitor-media"
-        src={surface.url}
+        src={authenticatedSrc}
         alt=""
         decoding="async"
         data-fit={fit}
+        data-media-kind="still"
+        onLoad={() => {
+          if (failedUrl !== null) setFailedUrl(null);
+        }}
         onError={() => setFailedUrl(surface.url)}
       />
     );
@@ -235,13 +270,17 @@ export function VideoMonitorSlotMedia({
     <video
       ref={videoRef}
       className="video-monitor-media"
-      src={surface.url}
+      src={authenticatedSrc}
       data-fit={fit}
+      data-media-kind="video"
       muted
       playsInline
       preload="metadata"
       aria-hidden="true"
       tabIndex={-1}
+      onLoadedData={() => {
+        if (failedUrl !== null) setFailedUrl(null);
+      }}
       onError={() => setFailedUrl(surface.url)}
     />
   );
