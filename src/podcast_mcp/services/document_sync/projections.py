@@ -13,6 +13,7 @@ TRANSCRIPT_AUDIO_COMMANDS: frozenset[str] = frozenset(
     {
         "ApplyTranscriptCleanup",
         "PrecorrectTranscript",
+        "ApplyWordList",
         "CorrectTranscriptPhrase",
         "ReplaceTranscriptMatches",
         "SetTranscriptWordAutomatic",

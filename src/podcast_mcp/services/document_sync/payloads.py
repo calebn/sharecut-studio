@@ -131,6 +131,7 @@ from podcast_mcp.services.document_sync.payloads_room_tone import (
     ReplaceRoomToneBedPayload as ReplaceRoomToneBedPayload,
 )
 from podcast_mcp.services.document_sync.payloads_video import VideoCommand
+from podcast_mcp.services.document_sync.payloads_word_list import ApplyWordListCommand
 from podcast_mcp.services.document_sync.proposal_payloads import (
     DocumentCommandEnvelope as DocumentCommandEnvelope,
 )
@@ -1684,6 +1685,7 @@ DocumentCommandBody = Annotated[
     | ApplyTranscriptCleanupCommand
     | VerifyTranscriptCommand
     | PrecorrectTranscriptCommand
+    | ApplyWordListCommand
     | CorrectTranscriptPhraseCommand
     | SetTranscriptWordSuppressedCommand
     | SetTranscriptWordAutomaticCommand

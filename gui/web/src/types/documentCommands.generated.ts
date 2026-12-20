@@ -16,6 +16,7 @@ export type DocumentCommandType =
   | "ApplyFadeRecommendations"
   | "ApplySuggestedActions"
   | "ApplyTranscriptCleanup"
+  | "ApplyWordList"
   | "ApproveEdits"
   | "ApproveSocialClips"
   | "ClearExtractedRoomToneBed"
@@ -133,6 +134,7 @@ export const DocumentCommand = {
   ApplyFadeRecommendations: "ApplyFadeRecommendations",
   ApplySuggestedActions: "ApplySuggestedActions",
   ApplyTranscriptCleanup: "ApplyTranscriptCleanup",
+  ApplyWordList: "ApplyWordList",
   ApproveEdits: "ApproveEdits",
   ApproveSocialClips: "ApproveSocialClips",
   ClearExtractedRoomToneBed: "ClearExtractedRoomToneBed",

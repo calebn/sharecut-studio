@@ -559,6 +559,22 @@ def transcript_glossary_add_cmd(
     _echo_glossary(GlossaryLearnService(ws).add(heard, corrected))
 
 
+@glossary_app.command("apply")
+def transcript_glossary_apply_cmd(
+    project: Path = typer.Option(..., "--project"),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Preview what would change; write nothing."
+    ),
+    plan_token: str | None = typer.Option(
+        None, "--plan-token", help="Apply only the plan a --dry-run returned."
+    ),
+) -> None:
+    payload: dict[str, object] = {"dry_run": dry_run}
+    if plan_token is not None:
+        payload["expected_plan_token"] = plan_token
+    _echo_glossary(submit_host_command_result(project, "ApplyWordList", payload))
+
+
 @glossary_app.command("remove")
 def transcript_glossary_remove_cmd(
     project: Path = typer.Option(..., "--project"),

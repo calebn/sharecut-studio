@@ -50,6 +50,7 @@ DocumentCommandType = Literal[
     "ApplyTranscriptCleanup",
     "VerifyTranscript",
     "PrecorrectTranscript",
+    "ApplyWordList",
     "CorrectTranscriptPhrase",
     "SetTranscriptWordSuppressed",
     "SetTranscriptWordAutomatic",

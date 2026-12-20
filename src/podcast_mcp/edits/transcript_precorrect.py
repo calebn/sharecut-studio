@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
@@ -9,7 +11,17 @@ from typing import Any
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.transcript_correct import apply_transcript_corrections
+from podcast_mcp.edits.glossary_match import (
+    TokenIndex,
+    build_token_index,
+    find_glossary_phrase_matches,
+    find_glossary_word_matches,
+    normalised_preserve,
+)
+from podcast_mcp.edits.transcript_correct import (
+    apply_corrections_to_transcript,
+    apply_transcript_corrections,
+)
 from podcast_mcp.edits.transcript_reconcile import overlap_duplicate_report
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.asr_timing import word_duration_is_anomalous
@@ -19,7 +31,7 @@ from podcast_mcp.engines.audio_audit import (
 )
 from podcast_mcp.engines.bleed_text_match import pair_word, pair_word_key
 from podcast_mcp.engines.transcribe import collect_anomalous_asr_duration_flags
-from podcast_mcp.models import EpisodeProject, TranscriptWord
+from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.project.transcript_context import (
     CrossTrackConfig,
     ReplacementRule,
@@ -139,178 +151,187 @@ def _audibility_score(status: str | None) -> int:
     return 1
 
 
-_EDGE_LEAD = re.compile(r"^[^\w']+")
-_EDGE_TRAIL = re.compile(r"[^\w']+$")
+def _is_person_fix(word: TranscriptWord) -> bool:
+    return word.confidence == 1.0 and word.alignment_score is None
 
 
 @dataclass(frozen=True)
-class _TokenIndex:
-    tokens: list[str]
-    positions: dict[str, list[int]]
+class GlossaryHit:
+    start: int
+    end: int
+    replacement: str
 
 
-def _build_token_index(words: list[TranscriptWord]) -> _TokenIndex:
-    tokens = [normalize_token(w.text) for w in words]
-    positions: dict[str, list[int]] = {}
-    for i, tok in enumerate(tokens):
-        positions.setdefault(tok, []).append(i)
-    return _TokenIndex(tokens, positions)
-
-
-def _has_word_chars(token: str) -> bool:
-    return bool(normalize_token(token))
-
-
-def _edge_outside_match(edge: str, owned: str, *, lead: bool) -> str:
-    if not owned:
-        return edge
-    if lead and edge.endswith(owned):
-        return edge[: -len(owned)]
-    if not lead and edge.startswith(owned):
-        return edge[len(owned) :]
-    return edge
-
-
-def _carry_edges(
-    first_old: str,
-    last_old: str,
-    repl: str,
-    match_first: str = "",
-    match_last: str = "",
-) -> str:
-    out = repl
-    if _has_word_chars(first_old):
-        lead = _EDGE_LEAD.match(first_old)
-        if lead is not None and _EDGE_LEAD.match(repl) is None:
-            owned = _EDGE_LEAD.match(match_first) if _has_word_chars(match_first) else None
-            out = (
-                _edge_outside_match(lead.group(0), owned.group(0) if owned else "", lead=True) + out
-            )
-    if _has_word_chars(last_old):
-        trail = _EDGE_TRAIL.search(last_old)
-        if trail is not None and _EDGE_TRAIL.search(repl) is None:
-            owned = _EDGE_TRAIL.search(match_last) if _has_word_chars(match_last) else None
-            out = out + _edge_outside_match(
-                trail.group(0), owned.group(0) if owned else "", lead=False
-            )
-    return out
-
-
-def _strip_span_edges(tokens: list[str]) -> str:
-    inner = list(tokens)
-    for pos, pattern in ((0, _EDGE_LEAD), (len(inner) - 1, _EDGE_TRAIL)):
-        if _has_word_chars(inner[pos]):
-            inner[pos] = pattern.sub("", inner[pos])
-    return " ".join(inner)
-
-
-def _normalised_preserve(tokens: list[str]) -> set[str]:
-    return {n for n in (normalize_token(t) for t in tokens) if n}
-
-
-def _find_glossary_phrase_matches(
-    words: list[TranscriptWord],
+def _rule_candidates(
+    tr_words: list[TranscriptWord],
     rule: ReplacementRule,
     preserve: set[str],
-    index: _TokenIndex | None = None,
-) -> list[tuple[int, int, str]]:
-    """Return (start_idx, end_idx, replacement_text) for phrase rules."""
-    match_tokens = rule.match.split()
-    if not match_tokens:
-        return []
-    n = len(match_tokens)
-    last_start = len(words) - n
-    if last_start < 0:
-        return []
-    idx = index if index is not None else _build_token_index(words)
-    is_phrase = rule.match_type == "phrase"
-    match_lower = _strip_span_edges(match_tokens).lower()
-    target = normalize_token(rule.match)
-    first_key = normalize_token(match_tokens[0])
-    starts: Iterable[int] = (
-        idx.positions.get(first_key, []) if is_phrase and first_key else range(last_start + 1)
-    )
-    hits: list[tuple[int, int, str]] = []
-    for i in starts:
-        if i > last_start:
-            break
-        if not is_phrase and idx.tokens[i] and not target.startswith(idx.tokens[i]):
-            continue
-        span = words[i : i + n]
-        if any(w.suppressed for w in span):
-            continue
-        if any(t in preserve for t in idx.tokens[i : i + n]):
-            continue
-        span_tokens = [w.text for w in span]
-        if is_phrase:
-            if _strip_span_edges(span_tokens).lower() != match_lower:
-                continue
-        elif "".join(idx.tokens[i : i + n]) != target:
-            continue
-        repl = _carry_edges(
-            span_tokens[0], span_tokens[-1], rule.replace, match_tokens[0], match_tokens[-1]
-        )
-        if " ".join(span_tokens) == repl:
-            continue
-        hits.append((i, i + n - 1, repl))
-    return hits
+    index: TokenIndex,
+    ctx: TranscriptContext,
+) -> list[GlossaryHit]:
+    if rule.match_type == "word":
+        found = find_glossary_word_matches(tr_words, rule, preserve, index)
+    else:
+        found = find_glossary_phrase_matches(tr_words, rule, preserve, index)
+    return [
+        GlossaryHit(start, end, repl)
+        for start, end, repl in found
+        if not _in_skip_span(tr_words[start].start, ctx)
+        and not any(w.ignored for w in tr_words[start : end + 1])
+    ]
 
 
-def _find_glossary_word_matches(
-    words: list[TranscriptWord],
-    rule: ReplacementRule,
-    preserve: set[str],
-    index: _TokenIndex | None = None,
-) -> list[tuple[int, int, str]]:
-    if rule.match_type != "word":
-        return []
-    idx = index if index is not None else _build_token_index(words)
-    target = normalize_token(rule.match)
-    if target in preserve:
-        return []
-    hits: list[tuple[int, int, str]] = []
-    for i in idx.positions.get(target, []):
-        w = words[i]
-        if w.suppressed:
-            continue
-        repl = _carry_edges(w.text, w.text, rule.replace, rule.match, rule.match)
-        if repl == w.text:
-            continue
-        hits.append((i, i, repl))
-    return hits
-
-
-def _is_person_fix(word: TranscriptWord) -> bool:
-    return word.confidence == 1.0 and word.alignment_score is None
+def _is_held_back(tr_words: list[TranscriptWord], rule: ReplacementRule, hit: GlossaryHit) -> bool:
+    return rule.learned and any(_is_person_fix(w) for w in tr_words[hit.start : hit.end + 1])
 
 
 def _rule_hits(
     tr_words: list[TranscriptWord],
     rule: ReplacementRule,
     preserve: set[str],
-    index: _TokenIndex,
+    index: TokenIndex,
     ctx: TranscriptContext,
-) -> list[tuple[int, int, str]]:
-    if rule.match_type == "word":
-        found = _find_glossary_word_matches(tr_words, rule, preserve, index)
-    else:
-        found = _find_glossary_phrase_matches(tr_words, rule, preserve, index)
+) -> list[GlossaryHit]:
     return [
-        (start, end, repl)
-        for start, end, repl in found
-        if not _in_skip_span(tr_words[start].start, ctx)
-        and not (rule.learned and any(_is_person_fix(w) for w in tr_words[start : end + 1]))
+        hit
+        for hit in _rule_candidates(tr_words, rule, preserve, index, ctx)
+        if not _is_held_back(tr_words, rule, hit)
     ]
 
 
 def count_glossary_hits(
     project: EpisodeProject, ctx: TranscriptContext, rule: ReplacementRule
 ) -> int:
-    preserve = _normalised_preserve(ctx.preserve_tokens)
+    preserve = normalised_preserve(ctx.preserve_tokens)
     return sum(
-        len(_rule_hits(tr.words, rule, preserve, _build_token_index(tr.words), ctx))
+        len(_rule_hits(tr.words, rule, preserve, build_token_index(tr.words), ctx))
         for tr in project.transcripts
     )
+
+
+@dataclass
+class TranscriptFixes:
+    transcript: Transcript
+    words: list[dict[str, Any]] = field(default_factory=list)
+    phrases: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def count(self) -> int:
+        return len(self.words) + len(self.phrases)
+
+    def rows(self) -> list[dict[str, Any]]:
+        tr = self.transcript
+        ident = {"track_id": tr.track_id, "source_id": tr.source_id}
+        return [
+            *({**ident, "kind": "word", **item} for item in self.words),
+            *({**ident, "kind": "phrase", **item} for item in self.phrases),
+        ]
+
+
+def _bounds(item: Mapping[str, Any]) -> tuple[int, int]:
+    if "word_index" in item:
+        return int(item["word_index"]), int(item["word_index"])
+    return int(item["start_word_index"]), int(item["end_word_index"])
+
+
+@dataclass
+class GlossaryPlan:
+    transcripts: list[TranscriptFixes] = field(default_factory=list)
+    held_back: int = 0
+    learned_ids: tuple[str, ...] = ()
+    token: str = ""
+
+    @property
+    def count(self) -> int:
+        return sum(fixes.count for fixes in self.transcripts)
+
+    def rows(self) -> list[dict[str, Any]]:
+        return [row for fixes in self.transcripts for row in fixes.rows()]
+
+
+def _plan_token(plan: GlossaryPlan) -> str:
+    entries = []
+    for fixes in plan.transcripts:
+        tr = fixes.transcript
+        for item in (*fixes.words, *fixes.phrases):
+            first, last = _bounds(item)
+            before = " ".join(w.text for w in tr.words[first : last + 1])
+            entries.append([tr.track_id, tr.source_id or "", first, last, before, item["text"]])
+    entries.sort()
+    body = json.dumps([entries, sorted(plan.learned_ids)], ensure_ascii=False)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def _plan_transcript(
+    tr: Transcript,
+    rules: list[ReplacementRule],
+    preserve: set[str],
+    ctx: TranscriptContext,
+    *,
+    only_learned: bool,
+) -> tuple[TranscriptFixes, int]:
+    fixes = TranscriptFixes(tr)
+    held = 0
+    token_index = build_token_index(tr.words)
+    claimed: set[int] = set()
+    for rule in rules:
+        learned_mark: dict[str, Any] = {"learned": True} if rule.learned else {}
+        for hit in _rule_candidates(tr.words, rule, preserve, token_index, ctx):
+            span = range(hit.start, hit.end + 1)
+            if any(i in claimed for i in span):
+                continue
+            if _is_held_back(tr.words, rule, hit):
+                held += 1
+                continue
+            claimed.update(span)
+            if only_learned and not rule.learned:
+                continue
+            if rule.match_type == "word":
+                fixes.words.append(
+                    {
+                        "word_index": hit.start,
+                        "text": hit.replacement,
+                        "match": rule.match,
+                        **learned_mark,
+                    }
+                )
+            else:
+                fixes.phrases.append(
+                    {
+                        "start_word_index": hit.start,
+                        "end_word_index": hit.end,
+                        "text": hit.replacement,
+                        "match": rule.match,
+                        **learned_mark,
+                    }
+                )
+    return fixes, held
+
+
+def _learned_ids(ctx: TranscriptContext) -> tuple[str, ...]:
+    return tuple(row.id for row in ctx.learned_replacements if ctx.learned_is_active(row))
+
+
+def plan_glossary_fixes(
+    project: EpisodeProject, ctx: TranscriptContext, *, only_learned: bool = False
+) -> GlossaryPlan:
+    preserve = normalised_preserve(ctx.preserve_tokens)
+    rules = ctx.glossary_rules()
+    plan = GlossaryPlan(learned_ids=_learned_ids(ctx))
+    for tr in project.transcripts:
+        fixes, held = _plan_transcript(tr, rules, preserve, ctx, only_learned=only_learned)
+        plan.held_back += held
+        if fixes.count:
+            plan.transcripts.append(fixes)
+    plan.token = _plan_token(plan)
+    return plan
+
+
+def apply_glossary_plan(plan: GlossaryPlan) -> None:
+    for fixes in plan.transcripts:
+        apply_corrections_to_transcript(
+            fixes.transcript, words=fixes.words, phrases=fixes.phrases, keep_evidence=True
+        )
 
 
 def run_glossary_pass(
@@ -320,8 +341,9 @@ def run_glossary_pass(
     dry_run: bool = True,
     progress: ProgressReporter | None = None,
 ) -> dict[str, Any]:
-    preserve = _normalised_preserve(ctx.preserve_tokens)
-    applied: list[dict[str, Any]] = []
+    preserve = normalised_preserve(ctx.preserve_tokens)
+    rules = ctx.glossary_rules()
+    plan = GlossaryPlan(learned_ids=_learned_ids(ctx))
     total_words = sum(len(tr.words) for tr in project.transcripts)
 
     with resolve_progress_task(
@@ -333,73 +355,18 @@ def run_glossary_pass(
     ) as task:
         scanned = 0
         for tr in project.transcripts:
-            phrases: list[dict[str, Any]] = []
-            word_fixes: list[dict[str, Any]] = []
-            token_index = _build_token_index(tr.words)
-            claimed: set[int] = set()
-            for rule in ctx.glossary_rules():
-                learned_mark: dict[str, Any] = {"learned": True} if rule.learned else {}
-                for start, end, repl in _rule_hits(tr.words, rule, preserve, token_index, ctx):
-                    span = range(start, end + 1)
-                    if any(i in claimed for i in span):
-                        continue
-                    claimed.update(span)
-                    if rule.match_type == "word":
-                        word_fixes.append(
-                            {
-                                "word_index": start,
-                                "text": repl,
-                                "match": rule.match,
-                                **learned_mark,
-                            }
-                        )
-                    else:
-                        phrases.append(
-                            {
-                                "start_word_index": start,
-                                "end_word_index": end,
-                                "text": repl,
-                                "match": rule.match,
-                                **learned_mark,
-                            }
-                        )
-
-            if not dry_run and (phrases or word_fixes):
-                apply_transcript_corrections(
-                    project,
-                    tr.track_id,
-                    words=word_fixes,
-                    phrases=phrases,
-                    keep_evidence=True,
-                    source_id=tr.source_id,
-                )
-                for item in word_fixes:
-                    applied.append(
-                        {
-                            "track_id": tr.track_id,
-                            "kind": "word",
-                            **item,
-                        }
-                    )
-                for item in phrases:
-                    applied.append(
-                        {
-                            "track_id": tr.track_id,
-                            "kind": "phrase",
-                            **item,
-                        }
-                    )
-            else:
-                for item in word_fixes:
-                    applied.append({"track_id": tr.track_id, "kind": "word", **item})
-                for item in phrases:
-                    applied.append({"track_id": tr.track_id, "kind": "phrase", **item})
-
+            fixes, held = _plan_transcript(tr, rules, preserve, ctx, only_learned=False)
+            plan.held_back += held
+            if fixes.count:
+                plan.transcripts.append(fixes)
             scanned += len(tr.words)
             if scanned % 50 == 0 or scanned == total_words:
                 task.advance_to(scanned, total=total_words)
 
-    return {"count": len(applied), "fixes": applied}
+    if not dry_run:
+        apply_glossary_plan(plan)
+    rows = plan.rows()
+    return {"count": len(rows), "fixes": rows}
 
 
 def _pick_winner(

@@ -92,6 +92,16 @@ def test_parse_rejects_unknown_payload_field():
         )
 
 
+def test_apply_word_list_payload_is_strict_and_bounds_the_token():
+    assert validate_payload("ApplyWordList", {}) == {"dry_run": False, "expected_plan_token": None}
+    assert validate_payload("ApplyWordList", {"dry_run": True})["dry_run"] is True
+    for bad in ({"extra": 1}, {"expected_plan_token": ""}, {"expected_plan_token": "x" * 129}):
+        with pytest.raises(ValidationError):
+            parse_document_command(
+                {"type": "ApplyWordList", "payload": bad, "client_id": "t", "client_seq": 1}
+            )
+
+
 def test_validate_payload_split_at_time():
     out = validate_payload("SplitAtTime", {"at_time": 12.5, "track_ids": ["host"]})
     assert out["at_time"] == 12.5

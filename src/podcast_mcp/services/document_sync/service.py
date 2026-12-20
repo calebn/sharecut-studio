@@ -898,6 +898,7 @@ class DocumentSyncService:
             "FillRoomTone",
             "StripSilence",
             "ApplyDucking",
+            "ApplyWordList",
             "ProposeChapter",
             "ProposeDucking",
             "ProposeEnvelope",

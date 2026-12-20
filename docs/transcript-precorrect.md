@@ -74,18 +74,21 @@ already equals the replacement is not proposed, so a second run reports zero.
 
 A fixed word can be kept for the next run. After correcting a name, call
 `suggest`, ask the person, then `add`; the rule joins the episode's word list
-and the glossary pass applies it to future runs (existing words only change
-when precorrect runs again).
+and the glossary pass applies it to future runs. To fix the words already in the
+transcript, run `apply` (below); `add` never rewrites existing words.
 
 ```bash
 podcast transcript glossary suggest --project episode.sharecut --heard wazoo --corrected Wazzu
 podcast transcript glossary add --project episode.sharecut --heard wazoo --corrected Wazzu
 podcast transcript glossary list --project episode.sharecut
 podcast transcript glossary remove --project episode.sharecut --id <id>
+podcast transcript glossary apply --project episode.sharecut --dry-run
+podcast transcript glossary apply --project episode.sharecut [--plan-token <token>]
 ```
 
 Host MCP twins: `suggest_glossary_entry_tool`, `add_glossary_entry_tool`,
-`remove_glossary_entry_tool`, `list_glossary_entries_tool`. Host HTTP:
+`remove_glossary_entry_tool`, `list_glossary_entries_tool`, and (full profile only)
+`apply_glossary_entries_tool`. Host HTTP:
 `POST /api/transcript/glossary/suggest`, `POST /api/transcript/glossary`,
 `DELETE /api/transcript/glossary/{entry_id}?path=`, `GET /api/transcript/glossary?path=`.
 None is available to guests, relayed callers or remote MCP.
@@ -98,6 +101,20 @@ word in place until pressed. The list applies at the next cleanup; existing word
 Prepare's Help the transcriber lists the words and removes them; a removed word can be offered
 again when you fix it again.
 
+- **Apply now.** `apply` runs the learned rules over the words already in every transcript,
+  through the `ApplyWordList` document command (host only; never sent by guests or relayed
+  callers). `--dry-run` (the MCP tool defaults to `dry_run=true`) writes nothing and returns
+  `changed` (places; a phrase counts once), `transcripts` (`track_id`, `source_id`, `name`,
+  `changed`), `held_back` (learned hits left alone because the word looks person-fixed),
+  `refine_stale` and a `plan_token`. Pass that token as `--plan-token` /
+  `expected_plan_token` to apply exactly the previewed plan; a changed transcript or word list
+  refuses with `word_list_plan_stale` (409). It applies learned rows only (hand rules run in
+  precorrect), skips suppressed and ignored words, keeps timing, alignment scores and
+  hallucination flags, and leaves `user_edited` alone. A change is one History entry
+  (`apply_word_list`); with nothing to change nothing is recorded. Undo restores the words and
+  keeps the rows; removing a row never reverts applied words. It changes word text, so a
+  finished transcript refine goes stale and needs a new pass (Undo clears that again). It
+  refuses with `job_running` while a pipeline run or export is writing.
 - **Storage.** Rows live in the `learned_replacements` key of
   `transcript_context.yaml` (`id`, `match`, `replace`, `match_type`, `added_at`),
   written only by these verbs (`context set --file` ignores a

@@ -12,7 +12,14 @@ from podcast_mcp.edits.glossary_learn import (
     Judgement,
     judge,
 )
-from podcast_mcp.edits.transcript_precorrect import count_glossary_hits
+from podcast_mcp.edits.transcript_precorrect import (
+    GlossaryPlan,
+    apply_glossary_plan,
+    count_glossary_hits,
+    plan_glossary_fixes,
+)
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.transcript_context import (
     LearnedReplacement,
     ReplacementRule,
@@ -24,14 +31,16 @@ from podcast_mcp.project.transcript_context import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.glossary_learn_results import (
     GlossaryAddResult,
+    GlossaryApplyResult,
     GlossaryEntryView,
     GlossaryListView,
     GlossaryRemoveResult,
     GlossarySuggestion,
 )
 from podcast_mcp.services.media.transcript_precorrect import TranscriptContextBusyError
-from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
+from podcast_mcp.util.export_marker import merge_base_in_progress
 from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 
 _REASON_MESSAGES: dict[GlossarySkipReason, str] = {
@@ -75,6 +84,20 @@ class GlossaryFullError(CodedError):
 
     def __init__(self) -> None:
         super().__init__(_REASON_MESSAGES["list_full"])
+
+
+class WordListPlanStaleError(CodedError, ValueError):
+    code = "word_list_plan_stale"
+    http_status = 409
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The transcript or word list changed since this was previewed, so nothing was "
+            "applied. Preview again and apply the new plan."
+        )
+
+
+JOB_RUNNING_MESSAGE = "Wait for the run or export to finish, then apply the word list."
 
 
 def _entry_view(
@@ -174,7 +197,8 @@ class GlossaryLearnService:
             "entry": _row_view(row),
             "message": (
                 f"Added '{row.match}' -> '{row.replace}' to this episode's word list. "
-                "It applies to future precorrect runs, not to existing words."
+                "It applies to future precorrect runs; apply_glossary_entries_tool fixes "
+                "the words already in the transcript."
             ),
         }
 
@@ -198,3 +222,42 @@ class GlossaryLearnService:
             ],
             "limit": LEARNED_LIST_LIMIT,
         }
+
+    def require_idle(self) -> None:
+        if merge_base_in_progress(self.ws.project.workspace_path()):
+            raise CodedValueError(JOB_RUNNING_MESSAGE, code="job_running")
+
+    def plan_apply(self, project: EpisodeProject, expected_plan_token: str | None) -> GlossaryPlan:
+        plan = plan_glossary_fixes(project, self._load(), only_learned=True)
+        if expected_plan_token is not None and expected_plan_token != plan.token:
+            raise WordListPlanStaleError()
+        return plan
+
+    def apply_plan(self, plan: GlossaryPlan) -> None:
+        apply_glossary_plan(plan)
+
+    def apply_result(
+        self, plan: GlossaryPlan, *, dry_run: bool, applied: bool
+    ) -> GlossaryApplyResult:
+        project = self.ws.project
+        gate = REFINE_GATE.report(project, self.ws.effective_config())
+        return {
+            "changed": plan.count,
+            "transcripts": [
+                {
+                    "track_id": fixes.transcript.track_id,
+                    "source_id": fixes.transcript.source_id,
+                    "name": self._transcript_name(fixes.transcript.track_id),
+                    "changed": fixes.count,
+                }
+                for fixes in plan.transcripts
+            ],
+            "held_back": plan.held_back,
+            "refine_stale": bool(gate["stale"] or (gate["clear"] and plan.count and not applied)),
+            "plan_token": plan.token,
+            "dry_run": dry_run,
+        }
+
+    def _transcript_name(self, track_id: str) -> str:
+        track = self.ws.project.track_by_id(track_id)
+        return track.label if track is not None and track.label else track_id

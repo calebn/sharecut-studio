@@ -628,6 +628,22 @@ def test_fail_closed_invalid_sidecar_payloads(
     assert not summary.startswith(precorrect_reuse.REUSE_PREFIX)
 
 
+def test_a_sidecar_from_the_previous_algorithm_version_recomputes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project, defaults = _setup_armed_project(tmp_path)
+    sidecar = precorrect_reuse.reuse_sidecar_path(project)
+    data = json.loads(sidecar.read_text(encoding="utf-8"))
+    data["version"] = precorrect_reuse.ALGO_VERSION - 1
+    sidecar.write_text(json.dumps(data), encoding="utf-8")
+
+    calls = _run_spy(monkeypatch)
+    summary = steps.precorrect_transcript(project, defaults)
+    assert len(calls) == 1
+    assert not summary.startswith(precorrect_reuse.REUSE_PREFIX)
+
+
 def test_fail_closed_symlinks_traversal_and_outside_workspace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -835,7 +851,7 @@ def test_real_ffmpeg_pipeline_runner_step_reuse(
 
 
 def test_algo_version_covers_glossary_edge_punctuation() -> None:
-    assert precorrect_reuse.ALGO_VERSION == 4
+    assert precorrect_reuse.ALGO_VERSION == 5
 
 
 def _input_digest(project: EpisodeProject, defaults: dict[str, Any]) -> str:

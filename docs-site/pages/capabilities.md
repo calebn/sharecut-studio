@@ -221,6 +221,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Correct transcript | project | `correct_transcript_tool`, `correct_transcript_phrase_tool` | `podcast transcript correct` | — | — |
 | Set longest automatic join fade | project | `set_join_fade_limit_tool` | `podcast episode set-join-fade-limit` | — | — |
 | Learn a word fix | project | `suggest_glossary_entry_tool`, `add_glossary_entry_tool`, `remove_glossary_entry_tool`, `list_glossary_entries_tool` | `podcast transcript glossary` | `podcast-transcript-correct` | yes |
+| Apply the word list to the transcript | project | `apply_glossary_entries_tool` | `podcast transcript glossary apply` | `podcast-transcript-correct` | yes |
 | Read podcast listing | view | `feed_read` | `podcast feed show` | `podcast-rss-feed` | — |
 | Edit podcast listing | project | `feed_set`, `feed_unset` | `podcast feed set` | `podcast-rss-feed` | — |
 | Write podcast feed file | project | `feed_write` | `podcast feed write` | `podcast-rss-feed` | — |
