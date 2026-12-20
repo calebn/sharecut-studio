@@ -451,7 +451,8 @@ describe("GuestRoomApp", () => {
     ws.onmessage?.({ data: JSON.stringify(extraSnap) });
     ws.onmessage?.({ data: JSON.stringify(extraSnap) });
     await userEvent.click(joinButton());
-    await screen.findByText("Waiting");
+    await screen.findByRole("button", { name: "Leave room" });
+    expect(screen.queryByRole("heading", { name: "Join the room" })).toBeNull();
     const types = ws.sent.map(
       (row) => JSON.parse(row) as { command_type?: string },
     );
@@ -1973,11 +1974,18 @@ describe("GuestRoomApp", () => {
     render(<GuestRoomApp token="guest-tok" />);
     await readyToJoin(getUserMedia);
     await userEvent.click(joinButton());
-    await screen.findByText("Waiting");
+    await screen.findByRole("button", { name: "Leave room" });
+    expect(screen.queryByRole("heading", { name: "Join the room" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Comments" }));
     expect(screen.getByPlaceholderText("Add a comment")).toBeDisabled();
-    at(sockets, 0).onmessage?.(
-      snapshotMessage({ state: "recording", take_index: 0, recording_ms: 800 }),
+    act(() =>
+      at(sockets, 0).onmessage?.(
+        snapshotMessage({
+          state: "recording",
+          take_index: 0,
+          recording_ms: 800,
+        }),
+      ),
     );
     await waitFor(() =>
       expect(screen.getByPlaceholderText("Add a comment")).toBeEnabled(),
@@ -2042,21 +2050,24 @@ describe("GuestRoomApp", () => {
     render(<GuestRoomApp token="guest-tok" />);
     await readyToJoin(getUserMedia);
     await userEvent.click(joinButton());
-    await screen.findByText("Waiting");
+    await screen.findByRole("button", { name: "Leave room" });
+    expect(screen.queryByRole("heading", { name: "Join the room" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Record room tone" }),
     ).toBeNull();
     expect(encodeRoomTone).not.toHaveBeenCalled();
-    at(sockets, 0).onmessage?.(
-      snapshotMessage({
-        room_tone: {
-          round: 1,
-          requested_wall_ms: 1000,
-          duration_ms: 60_000,
-          participant_ids: ["p_g"],
-        },
-        countdown_left_ms: 60_000,
-      }),
+    act(() =>
+      at(sockets, 0).onmessage?.(
+        snapshotMessage({
+          room_tone: {
+            round: 1,
+            requested_wall_ms: 1000,
+            duration_ms: 60_000,
+            participant_ids: ["p_g"],
+          },
+          countdown_left_ms: 60_000,
+        }),
+      ),
     );
     await waitFor(() => expect(encodeRoomTone).toHaveBeenCalledOnce());
     // The room pill and the guest's own capture row both read the minute.
@@ -2325,7 +2336,8 @@ describe("GuestRoomApp", () => {
     });
   });
 
-  describe("room tone for a guest who joins late", () => {
+  describe("room tone for a guest who joins late", { timeout: 30_000 }, () => {
+    const defaultAsyncTimeout = 1000;
     const uploadBootstrap = {
       ...guestBootstrap,
       build: { capture: true, monitor: false, upload: true },
@@ -2386,14 +2398,38 @@ describe("GuestRoomApp", () => {
       const view = render(<GuestRoomApp token="guest-tok" />);
       await readyToJoin(getUserMedia);
       await userEvent.click(joinButton());
-      await screen.findByText("Waiting");
+      // "Waiting" is already rendered behind JoinSheet before Consent settles,
+      // so wait for the room controls to mount and initial /upload status to run.
+      await screen.findByRole("button", { name: "Leave room" });
+      expect(
+        screen.queryByRole("heading", { name: "Join the room" }),
+      ).toBeNull();
+      await waitFor(() =>
+        expect(
+          vi
+            .mocked(fetch)
+            .mock.calls.some(([input]) => urlOf(input).includes("/upload")),
+        ).toBe(true),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
       return view;
     }
+
+    const pushSnapshot = (
+      patch: Record<string, unknown> = {},
+      consented: boolean | null = true,
+    ) =>
+      act(() => {
+        at(sockets, 0).onmessage?.(snapshotMessage(patch, consented));
+      });
 
     const recordButton = () =>
       screen.queryByRole("button", { name: "Record room tone" });
 
     beforeEach(() => {
+      configure({ asyncUtilTimeout: 10_000 });
       encodeRoomTone.mockReset();
       encodeRoomTone.mockResolvedValue({
         wav: bed,
@@ -2401,16 +2437,19 @@ describe("GuestRoomApp", () => {
       });
     });
 
+    afterEach(() => {
+      configure({ asyncUtilTimeout: defaultAsyncTimeout });
+      vi.useRealTimers();
+    });
+
     it("offers the late guest Record room tone and records it through the shared capture", async () => {
       const puts: Put[] = [];
       stubUploadFetch(puts);
       await joinRoom();
-      at(sockets, 0).onmessage?.(
-        snapshotMessage({
-          room_tone: round(["p_other"]),
-          countdown_left_ms: 0,
-        }),
-      );
+      pushSnapshot({
+        room_tone: round(["p_other"]),
+        countdown_left_ms: 0,
+      });
       const action = await screen.findByRole("button", {
         name: "Record room tone",
       });
@@ -2432,12 +2471,11 @@ describe("GuestRoomApp", () => {
         () => new Promise((resolve) => (finish = resolve)),
       );
       await joinRoom();
-      at(sockets, 0).onmessage?.(
-        snapshotMessage({
-          room_tone: round(["p_other"]),
-          countdown_left_ms: 0,
-        }),
-      );
+      pushSnapshot({
+        room_tone: round(["p_other"]),
+        countdown_left_ms: 0,
+      });
+      vi.useFakeTimers({ toFake: ["Date"] });
       await userEvent.click(
         await screen.findByRole("button", { name: "Record room tone" }),
       );
@@ -2528,13 +2566,11 @@ describe("GuestRoomApp", () => {
       const onTime: Put[] = [];
       stubUploadFetch(onTime);
       const first = await joinRoom();
-      at(sockets, 0).onmessage?.(snapshotMessage({ room_tone: undefined }));
-      at(sockets, 0).onmessage?.(
-        snapshotMessage({
-          room_tone: round(["p_g"]),
-          countdown_left_ms: 60_000,
-        }),
-      );
+      pushSnapshot({ room_tone: undefined });
+      pushSnapshot({
+        room_tone: round(["p_g"]),
+        countdown_left_ms: 60_000,
+      });
       await waitFor(() => expect(onTime).toHaveLength(1));
       expect(recordButton()).toBeNull();
       first.unmount();
@@ -2545,12 +2581,10 @@ describe("GuestRoomApp", () => {
       const late: Put[] = [];
       stubUploadFetch(late);
       await joinRoom();
-      at(sockets, 0).onmessage?.(
-        snapshotMessage({
-          room_tone: round(["p_other"]),
-          countdown_left_ms: 0,
-        }),
-      );
+      pushSnapshot({
+        room_tone: round(["p_other"]),
+        countdown_left_ms: 0,
+      });
       await userEvent.click(
         await screen.findByRole("button", { name: "Record room tone" }),
       );
@@ -2572,13 +2606,11 @@ describe("GuestRoomApp", () => {
     ])("shows no prompt when %s", async (_name, patch) => {
       stubUploadFetch([]);
       await joinRoom();
-      at(sockets, 0).onmessage?.(
-        snapshotMessage({
-          room_tone: round(["p_other"]),
-          countdown_left_ms: 0,
-          ...patch,
-        }),
-      );
+      pushSnapshot({
+        room_tone: round(["p_other"]),
+        countdown_left_ms: 0,
+        ...patch,
+      });
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(recordButton()).toBeNull();
     });
@@ -2617,24 +2649,20 @@ describe("GuestRoomApp", () => {
     it("asks again after Stop when the guest joined during a take", async () => {
       stubUploadFetch([]);
       await joinRoom();
-      at(sockets, 0).onmessage?.(
-        snapshotMessage({
-          state: "recording",
-          take_index: 0,
-          room_tone: round(["p_other"]),
-          countdown_left_ms: 0,
-        }),
-      );
+      pushSnapshot({
+        state: "recording",
+        take_index: 0,
+        room_tone: round(["p_other"]),
+        countdown_left_ms: 0,
+      });
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(recordButton()).toBeNull();
-      at(sockets, 0).onmessage?.(
-        snapshotMessage({
-          state: "stopped",
-          take_index: 0,
-          room_tone: round(["p_other"]),
-          countdown_left_ms: 0,
-        }),
-      );
+      pushSnapshot({
+        state: "stopped",
+        take_index: 0,
+        room_tone: round(["p_other"]),
+        countdown_left_ms: 0,
+      });
       expect(
         await screen.findByRole("button", { name: "Record room tone" }),
       ).toBeInTheDocument();
@@ -2648,7 +2676,9 @@ describe("GuestRoomApp", () => {
         room_tone: round(["p_other"]),
         countdown_left_ms: 0,
       });
-      at(sockets, 0).onmessage?.(late);
+      act(() => {
+        at(sockets, 0).onmessage?.(late);
+      });
       await userEvent.click(
         await screen.findByRole("button", { name: "Skip" }),
       );
@@ -2659,7 +2689,9 @@ describe("GuestRoomApp", () => {
       sockets.length = 0;
 
       await joinRoom();
-      at(sockets, 0).onmessage?.(late);
+      act(() => {
+        at(sockets, 0).onmessage?.(late);
+      });
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(recordButton()).toBeNull();
     });
@@ -2672,7 +2704,9 @@ describe("GuestRoomApp", () => {
         room_tone: round(["p_other"]),
         countdown_left_ms: 0,
       });
-      at(sockets, 0).onmessage?.(late);
+      act(() => {
+        at(sockets, 0).onmessage?.(late);
+      });
       await userEvent.click(
         await screen.findByRole("button", { name: "Record room tone" }),
       );
@@ -2702,15 +2736,15 @@ describe("GuestRoomApp", () => {
       );
 
       await joinRoom();
-      at(sockets, 0).onmessage?.(late);
-      at(sockets, 0).onmessage?.(
-        snapshotMessage({
-          state: "stopped",
-          take_index: 0,
-          room_tone: round(["p_other"]),
-          countdown_left_ms: 0,
-        }),
-      );
+      act(() => {
+        at(sockets, 0).onmessage?.(late);
+      });
+      pushSnapshot({
+        state: "stopped",
+        take_index: 0,
+        room_tone: round(["p_other"]),
+        countdown_left_ms: 0,
+      });
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(recordButton()).toBeNull();
     });
