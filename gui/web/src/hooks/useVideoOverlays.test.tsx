@@ -195,6 +195,14 @@ describe("useVideoOverlays", () => {
     expect(result.current.error).toBe(
       "Overlay end time must be after start time.",
     );
+
+    act(() => {
+      result.current.setEndText("12");
+      result.current.setZText("-1");
+    });
+    expect(result.current.addValidationError).toBe(
+      "Overlay row must be zero or greater.",
+    );
   });
 
   it("isolates inflight mutation rejections and drafts across project switches", async () => {

@@ -222,6 +222,7 @@ export function VideoOverlaysPanelView({
               id={zInputId}
               className="video-overlays-input"
               type="number"
+              min="0"
               step="1"
               value={draft.zText}
               onChange={(event) => model.setZText(event.target.value)}

@@ -143,11 +143,40 @@ describe("videoOverlays API adapter", () => {
       startSec: 3,
       endSec: 8,
       z: 2,
+      mediaPath: "   ",
+      aspect: "9:16",
     });
     expect(patchRes.operation).toBe("update");
     const [patchUrl, patchInit] = patchSpy.mock.calls[0] ?? [];
     expect(patchUrl).toBe(`/api/video/overlays/ov%2F1?${PATH_QUERY}`);
     expect(patchInit?.method).toBe("PATCH");
+    expect(typeof patchInit?.body).toBe("string");
+    const patchBody = JSON.parse(patchInit?.body as string) as Record<
+      string,
+      unknown
+    >;
+    expect(patchBody).toMatchObject({
+      aspect: "9:16",
+      width: 1080,
+      height: 1920,
+    });
+    expect("media_path" in patchBody).toBe(false);
+
+    await expect(
+      addVideoOverlay({
+        projectPath: PROJECT_PATH,
+        kind: "still",
+        ref: "still-1",
+        startSec: 1,
+        endSec: 4,
+        z: -1,
+      }),
+    ).rejects.toThrow(
+      "Overlay z-index must be zero or a positive whole number.",
+    );
+    await expect(
+      fetchVideoOverlays({ projectPath: PROJECT_PATH, width: 0 }),
+    ).rejects.toThrow("Canvas width must be a positive whole number.");
 
     vi.restoreAllMocks();
     const removed = overlayMutationResponse({
@@ -183,6 +212,8 @@ describe("videoOverlays API adapter", () => {
     expect(JSON.parse(layoutInit?.body as string)).toMatchObject({
       t_sec: 3,
       aspect: "4:5",
+      width: 1080,
+      height: 1350,
       fit_mode: "contain",
     });
 

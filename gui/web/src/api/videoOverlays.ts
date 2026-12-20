@@ -161,6 +161,41 @@ function requireOverlayKind(kind: string): OverlayKindWire {
   return kind as OverlayKindWire;
 }
 
+const DEFAULT_CANVAS_DIMS: Readonly<
+  Record<OverlayCanvasAspect, readonly [number, number]>
+> = {
+  "16:9": [1920, 1080],
+  "9:16": [1080, 1920],
+  "1:1": [1080, 1080],
+  "4:5": [1080, 1350],
+};
+
+function requirePositiveInt(value: number, label: string): number {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`${label} must be a positive whole number.`);
+  }
+  return value;
+}
+
+function resolveCanvasDims(
+  aspectInput: string | undefined,
+  widthInput: number | undefined,
+  heightInput: number | undefined,
+): {
+  readonly aspect: OverlayCanvasAspect;
+  readonly width: number;
+  readonly height: number;
+} {
+  const aspect = requireCanvasAspect(aspectInput ?? "16:9");
+  const [defaultWidth, defaultHeight] = DEFAULT_CANVAS_DIMS[aspect];
+  const width = requirePositiveInt(widthInput ?? defaultWidth, "Canvas width");
+  const height = requirePositiveInt(
+    heightInput ?? defaultHeight,
+    "Canvas height",
+  );
+  return { aspect, width, height };
+}
+
 function withProjectPath(base: string, cleanPath: string): string {
   return `${base}?path=${encodeURIComponent(cleanPath)}`;
 }
@@ -386,9 +421,11 @@ export async function fetchVideoOverlays(
   options: FetchVideoOverlaysOptions,
 ): Promise<OverlayListResponse> {
   const clean = requireProjectPath(options.projectPath);
-  const aspect = requireCanvasAspect(options.aspect ?? "16:9");
-  const width = options.width ?? 1920;
-  const height = options.height ?? 1080;
+  const { aspect, width, height } = resolveCanvasDims(
+    options.aspect,
+    options.width,
+    options.height,
+  );
   const url = `${withProjectPath(OVERLAYS_PATH, clean)}&aspect=${encodeURIComponent(aspect)}&width=${width}&height=${height}`;
   const res = await apiFetch(clean, { host: url }, { signal: options.signal });
   const body: unknown = await res.json();
@@ -411,9 +448,14 @@ export async function addVideoOverlay(
     throw new Error("Overlay end time must be after start time.");
   }
   const z = options.z ?? 0;
-  if (!Number.isSafeInteger(z)) {
-    throw new Error("Overlay z-index must be a whole number.");
+  if (!Number.isSafeInteger(z) || z < 0) {
+    throw new Error("Overlay z-index must be zero or a positive whole number.");
   }
+  const { aspect, width, height } = resolveCanvasDims(
+    options.aspect,
+    options.width,
+    options.height,
+  );
 
   const payload: Record<string, unknown> = {
     kind,
@@ -425,9 +467,9 @@ export async function addVideoOverlay(
     subtitle: options.subtitle ?? "",
     alignment: options.alignment ?? "left",
     fade_sec: options.fadeSec ?? 0.25,
-    aspect: requireCanvasAspect(options.aspect ?? "16:9"),
-    width: options.width ?? 1920,
-    height: options.height ?? 1080,
+    aspect,
+    width,
+    height,
   };
   if (options.overlayId?.trim()) {
     payload.overlay_id = options.overlayId.trim();
@@ -478,13 +520,26 @@ export async function updateVideoOverlay(
     throw new Error("Overlay end time must be after start time.");
   }
 
+  if (
+    options.z !== undefined &&
+    options.z !== null &&
+    (!Number.isSafeInteger(options.z) || options.z < 0)
+  ) {
+    throw new Error("Overlay z-index must be zero or a positive whole number.");
+  }
+  const { aspect, width, height } = resolveCanvasDims(
+    options.aspect,
+    options.width,
+    options.height,
+  );
+
   const payload: Record<string, unknown> = {
     clear_framing: options.clearFraming === true,
     phone_single_row: options.phoneSingleRow === true,
     min_duration_sec: options.minDurationSec ?? 0.05,
-    aspect: requireCanvasAspect(options.aspect ?? "16:9"),
-    width: options.width ?? 1920,
-    height: options.height ?? 1080,
+    aspect,
+    width,
+    height,
   };
   if (options.startSec !== undefined && options.startSec !== null) {
     payload.start_sec = options.startSec;
@@ -501,8 +556,9 @@ export async function updateVideoOverlay(
   if (options.ref !== undefined && options.ref !== null) {
     payload.ref = requireNonEmpty(options.ref, "overlay target");
   }
-  if (options.mediaPath !== undefined && options.mediaPath !== null) {
-    payload.media_path = options.mediaPath.trim();
+  const cleanMediaPath = options.mediaPath?.trim();
+  if (cleanMediaPath) {
+    payload.media_path = cleanMediaPath;
   }
 
   const res = await apiFetch(
@@ -568,12 +624,17 @@ export async function planVideoOverlayLayout(
   if (!ALIGNMENTS.has(alignment)) {
     throw new Error(`Unsupported alignment: ${alignment}`);
   }
+  const { aspect, width, height } = resolveCanvasDims(
+    options.aspect,
+    options.width,
+    options.height,
+  );
 
   const payload: Record<string, unknown> = {
     t_sec: tSec,
-    aspect: requireCanvasAspect(options.aspect ?? "16:9"),
-    width: options.width ?? 1920,
-    height: options.height ?? 1080,
+    aspect,
+    width,
+    height,
     phone_single_row: options.phoneSingleRow === true,
     drop_phone_conflicts: options.dropPhoneConflicts === true,
     fit_mode: fitMode,
