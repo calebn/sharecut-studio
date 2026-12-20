@@ -367,6 +367,7 @@ def _same_merge_identity(
         and left.timebase == right.timebase
         and left.scope == right.scope
         and left.author == right.author
+        and left.queued_under == right.queued_under
         and left.applied == right.applied
         and left.source_id == right.source_id
         and (

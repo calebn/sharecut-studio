@@ -8,6 +8,7 @@ from podcast_mcp.services.document_sync.reviewable import REVIEW_WAIVED, REVIEWA
 from podcast_mcp.util.coded_error import CodedPermissionError
 
 AGENT_AUTHORED_COMMENTS = frozenset({"AddComment", "AddReply"})
+AGENT_CREDITED_COMMENTS = frozenset({"ResolveComment", "SetActionDone"})
 
 
 def _settle_plan_entries(entries: list[dict[str, Any]], review_all: bool) -> list[dict[str, Any]]:
@@ -24,6 +25,7 @@ def _settle_plan_entries(entries: list[dict[str, Any]], review_all: bool) -> lis
 
 
 def _settle_review(gate: Gate, command_type: str, payload: dict[str, Any]) -> None:
+    payload.pop(REVIEW_WAIVED, None)
     waived = gate.agent_review == "off" and payload.get("review_required") is not True
     payload["review_required"] = True
     if waived:
@@ -37,6 +39,8 @@ def shape_agent_payload(gate: Gate, command_type: str, payload: dict[str, Any]) 
         return
     if command_type in AGENT_AUTHORED_COMMENTS:
         payload["author"] = gate.edit_author
+    if command_type in AGENT_CREDITED_COMMENTS:
+        payload["by"] = gate.edit_author
     if command_type == "SetFeedField":
         payload["by"] = "agent"
     if payload.get(OVERRIDE_FLAG) is True:
