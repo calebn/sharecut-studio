@@ -73,7 +73,7 @@ When the user asks you to note something for later (or for a human):
 2. `add_comment_tool(project_path, body=…, author="agent", timeline_start=…, timeline_end=…, track_ids=["host"], action_texts=["Cut this"])`
 3. Confirm in the DAW Comments tab / markers after project reload
 
-A comment changes no audio, so an agent's comment is saved at once; any edit an agent makes from a comment's action waits for host approval.
+A comment changes no audio, so an agent's comment is saved at once; any edit an agent makes from a comment's action waits for host approval by default and applies at once when the host lets assistants apply directly (agent review `off`).
 
 ### Comments from Align tracks
 
@@ -111,3 +111,5 @@ Local viewer: Comments tab, pins, a Comments tab with a comment field (no commen
 Studio range Comment opens a draft with exact timeline islands and destination
 lanes. Preserve stored `timeline_spans` when handling such a comment; its flat
 start/end fields describe only the display envelope.
+
+Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.

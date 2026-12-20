@@ -23,7 +23,7 @@ The listing is computed on every read from the project, `export/` and the episod
 | `feed_write(project_path)` | `podcast feed write -p P` | Write `<name>.feed.xml` next to the exported audio. Refused while a blocker stands; a second call writes nothing |
 | | `podcast feed fields` | Every key, how it is edited and which feed tags it feeds |
 
-Each episode edit is one undo step the host can reverse in Studio or the CLI; an agent's `feed_set` of an `item.*` key is held for the host, and of `show` is held only when it links an existing show (creating a show is the host's). Show values (`channel.*`) are saved in the show file, are not part of the episode's history, and `feed_set` and `feed_unset` refuse them for an agent.
+Each episode edit is one undo step the host can reverse in Studio or the CLI; an agent's `feed_set` of an `item.*` key is held for the host by default (applied at once at agent review `off`), and of `show` is held only when it links an existing show (creating a show is the host's). Show values (`channel.*`) are saved in the show file, are not part of the episode's history, and `feed_set` and `feed_unset` refuse them for an agent.
 
 ## Set up the show
 
@@ -50,7 +50,7 @@ The intro is the one value only a person or agent can supply. It leads the show 
 
 1. `feed_read(project_path)` and look at `item.intro`. If it is pending, read the chapters (`sections.chapters`), the people (`sections.credits`) and, when the transcript is the only source, `get_transcript` or `search_transcript_tool` for what the episode covers.
 2. Write one or two plain sentences about this episode. No HTML, no markdown, no timestamps, no host or show name unless it matters to the topic. Keep it under about 300 characters.
-3. `feed_set(project_path, "item.intro", text)`. It waits for the host's approval in the Review Queue, then shows as an agent pin so the person can see who wrote it and change it.
+3. `feed_set(project_path, "item.intro", text)`. By default it waits for the host's approval in the Review Queue (it applies at once when the host lets assistants apply directly), then shows as an agent pin so the person can see who wrote it and change it.
 4. `feed_read(project_path, "notes_html")` to show the person the notes it produced. Tell them they can edit the intro or `feed_unset` it.
 
 Do not set `item.notes` to write an intro: that pins the entire notes text and stops the chapters and credits updating. Use it only when the person asks for hand-written notes. For timestamped, transcript-grounded show-note bullets and explicit `"link in the notes"` callouts, use `podcast-show-notes` (`propose_grounded_copy_tool` / `decide_grounded_copy_tool`; not guest tools, an agent may propose and its decide call is refused): accepted bullets feed automatic show notes without overwriting pinned `item.intro` or `item.notes`.

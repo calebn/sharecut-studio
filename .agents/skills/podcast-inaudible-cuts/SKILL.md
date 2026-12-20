@@ -22,7 +22,7 @@ Cuts are optimized by default. Read **`docs/inaudible-cuts.md`** for behavior, c
 
 ## MCP
 
-A host MCP agent's cuts and trims are held for host approval, not applied; ask the host to approve in the Review Queue.
+A host MCP agent's cuts and trims are held for host approval by default, not applied; ask the host to approve in the Review Queue. When the host lets assistants apply directly (agent review `off`) they apply at once and the reply's `status` is `applied`.
 
 - `preview_inaudible_cut_tool` — dry-run boundary shift, mode, confidence
 - `suggest_handoff_cut_tool` — silence-island OUT/IN for narrative handoffs (timeline clock); returns `use_inaudible_opt: false`
@@ -102,3 +102,5 @@ provisional archives, history or render artifacts.
 Accepted mute evidence belongs to the same physical BEFORE source occurrence.
 Post-ripple timeline positions cannot locate that evidence. Ambiguous repeated
 plays hold for review; a mute on another occurrence does not qualify a cut.
+
+Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.

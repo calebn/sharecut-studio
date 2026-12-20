@@ -27,7 +27,7 @@ The transcript is a **derived view** of audio. Reconciliation measures word-leve
 | `reconciliation_status_tool` | Is reconciliation stale after audio changes? |
 | `reconcile_transcript_tool` | Run reconciliation; behavior set by `analysis.transcript_mode` in pipeline defaults |
 | `bleed_words_tool` | Bleed-tagged words only (acoustic dominance) |
-| `apply_bleed_suppression_tool` | Suppress bleed on wrong track; optional time range and exclude word keys (an agent's apply is held for the host) |
+| `apply_bleed_suppression_tool` | Suppress bleed on wrong track; optional time range and exclude word keys (an agent's apply is held for the host by default; applied at once at agent review `off`) |
 | `overlap_duplicates_tool` | Read-only overlapping word pairs with text-match hints |
 | `debleed_tracks_tool` / `set_track_debleed_tool` | Pre-compression multitrack acoustic de-bleed and per-track bypass (waveform-based, decoupled from transcripts; see `podcast-mute-bleed`) |
 | `analyze_cleanup_tool` | Includes flagged/bleed counts and staleness in full cleanup report |
@@ -41,7 +41,7 @@ Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). S
 | Mode | Behavior |
 |------|----------|
 | `off` | No audibility analysis |
-| `reconcile` (default) | Update audibility metadata, suppress inaudible/bleed words, rebuild combined (an agent's run is held for the host) |
+| `reconcile` (default) | Update audibility metadata, suppress inaudible/bleed words, rebuild combined (an agent's run is held for the host by default; applied at once at agent review `off`) |
 | `flag` | Update `audibility_status` on words; do not suppress |
 | `suggest` | Like flag; `analyze_cleanup` includes suppression word keys |
 
@@ -49,7 +49,7 @@ Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). S
 
 `set_word_suppressed_tool`, an applied `apply_bleed_suppression_tool` / `suppress-bleed` with an explicit word list, and `apply_low_audibility_suppression_tool` with an explicit word list mark the word `audibility_locked: true` alongside `suppressed` — naming the words is a decision, not a heuristic pick, so only the explicit-list form locks. Every reconcile pass — acoustic and text-match, pass 1 and pass 2 — skips a locked word entirely, the same way it already skips `ignored` words, so a later re-render or manual reconcile can't flip a person's or agent's explicit call back. Speaker attribution (`run_speaker_attribution`, the home-speaker gate) is an automatic writer too: it routes its `suppressed` decision through `TranscriptWord.resolve_auto_suppression`, so it can't flip a locked word either. See [docs/episode-format-v2.md](../../docs/episode-format-v2.md) for the field.
 
-To undo a wrong lock, call `set_word_automatic_tool` (or `podcast transcript suppress-word --automatic`, or Studio's "Return to automatic" button) — it clears `audibility_locked` only, leaving `suppressed` unchanged until you run reconcile again (#824). An agent's call is held for host approval; verify after the host approves. It does not itself pick a value; run `reconcile_transcript_tool` right after to get the word's computed target.
+To undo a wrong lock, call `set_word_automatic_tool` (or `podcast transcript suppress-word --automatic`, or Studio's "Return to automatic" button) — it clears `audibility_locked` only, leaving `suppressed` unchanged until you run reconcile again (#824). An agent's call is held for host approval by default (applied at once at agent review `off`); verify once it has applied. It does not itself pick a value; run `reconcile_transcript_tool` right after to get the word's computed target.
 
 ## Automatic sync (default)
 
@@ -59,7 +59,7 @@ Reconciliation runs **without a separate tool call** when:
 - **`run_mutation`** changes audio state and rendered stems are already fresh for affected tracks
 - **Full pipeline** reaches the `reconcile_transcript` step after `assemble_timeline`
 
-Default `transcript_mode: reconcile` applies suppressions automatically (history/undo safe); a host agent's run is held for host approval, so verify the result after the host approves. Use `--dry-run` on CLI tools to preview first.
+Default `transcript_mode: reconcile` applies suppressions automatically (history/undo safe); a host agent's run is held for host approval by default (applied at once at agent review `off`), so verify the result once it has applied. Use `--dry-run` on CLI tools to preview first.
 
 ## When to run manually
 
@@ -98,7 +98,7 @@ Full tuning guide: [docs/transcript-reconcile.md](../../docs/transcript-reconcil
 1. `bleed_words_tool` or `audibility_map_tool` on the affected track; optional `--start` / `--end` time scope.
 2. `overlap_duplicates_tool` for overlapping pairs with text-match hints (read-only).
 3. Audition ambiguous spans with `play_compose_tool` (both mics at once) or `play_audio_tool` solos — keep real speech on the off-mic track when dominance mis-tags it.
-4. `apply_bleed_suppression_tool` (host: applies by default; an agent's call is held for host approval; bleed-only, not inaudible). Use `dry_run=true` to preview. `exclude_words` for keep-words; scope with `start_sec` / `end_sec`. On a lane recorded as several takes, give each listed word its `source_id` (rows and pairs carry it); a bare `word_index` is refused there (#1470). The same holds for the word commands (`set_word_suppressed_tool`, `set_word_automatic_tool`, `correct_transcript_tool`, …): pass `source_id` (#1476).
+4. `apply_bleed_suppression_tool` (host: applies by default; an agent's call is held for host approval by default and applied at once at agent review `off`; bleed-only, not inaudible). Use `dry_run=true` to preview. `exclude_words` for keep-words; scope with `start_sec` / `end_sec`. On a lane recorded as several takes, give each listed word its `source_id` (rows and pairs carry it); a bare `word_index` is refused there (#1470). The same holds for the word commands (`set_word_suppressed_tool`, `set_word_automatic_tool`, `correct_transcript_tool`, …): pass `source_id` (#1476).
 5. Re-attribution: bleed on track A dominant on track B → suppress on A only (B already has Whisper output).
 
 **When premix sounds fine:** leave audio unchanged; fix transcript metadata only. The audio gate attenuates only verified directed bleed. It preserves owner speech and uncertain or untranscribed audio, so it does not act as a word-time whitelist.

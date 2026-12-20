@@ -34,7 +34,7 @@ podcast pipeline run --project episode.sharecut --only mix_with_music
 
 ## Duck music under dialogue
 
-Run `apply_ducking_tool` (`podcast edit duck --project episode.sharecut`). It reads the transcript, so transcribe first. Preview with `dry_run=true`, then pass the reply's `plan_token` as `expected_plan_token`. `apply_ducking_tool` always queues a `ProposeDucking` proposal for Studio Review without mutating envelopes (the CLI applies `ApplyDucking` directly in one undo step unless you pass `--propose`).
+Run `apply_ducking_tool` (`podcast edit duck --project episode.sharecut`). It reads the transcript, so transcribe first. Preview with `dry_run=true`, then pass the reply's `plan_token` as `expected_plan_token`. `apply_ducking_tool` queues a `ProposeDucking` proposal for Studio Review by default, without mutating envelopes (when the host lets assistants apply directly, agent review `off`, it applies at once and cannot ask for review: the tool has no `review_required` argument) (the CLI applies `ApplyDucking` directly in one undo step unless you pass `--propose`).
 
 - Omit `track_ids` to duck every unmuted music track, including a music segment lane inserted from the library (no flag needed), and every other non-dialogue track that holds a library segment saved with `duck_under_dialogue`; name tracks to duck an intro, outro or sound track that has no such flag. A dialogue track is refused.
 - A segment inserted with `own_lane` plays at the level the segment was saved with until it is ducked, so insert it first and then run this. How a segment lane is mixed: [docs/segments.md § Mixing](../../../docs/segments.md#mixing). Insert: [docs/segments.md § Insert](../../../docs/segments.md#insert); the show kit: [docs/segments.md § Show kit](../../../docs/segments.md#show-kit). In Studio the same step is the track inspector row "Duck music under speech".
@@ -53,7 +53,7 @@ The MCP tool generates IDs for points that omit them. When replacing an
 existing envelope through MCP or editing its project JSON, preserve each
 point's `id` while changing its time or value.
 
-MCP `set_envelope` always submits `ProposeEnvelope` for Studio Review (the host approves; once applied it is undoable and shown live in the DAW). Pass `expected_points` with the `[{id, time, value}]` you last read, copied verbatim; if someone edited the envelope since, the call fails with a conflict instead of overwriting their edit. Re-read and retry. It replaces only the volume envelope; a `pan` envelope on the same track is kept.
+MCP `set_envelope` submits `ProposeEnvelope` for Studio Review (by default the host approves; when the host lets assistants apply directly, agent review `off`, it applies at once, and the tool has no `review_required` argument; once applied it is undoable and shown live in the DAW). Pass `expected_points` with the `[{id, time, value}]` you last read, copied verbatim; if someone edited the envelope since, the call fails with a conflict instead of overwriting their edit. Re-read and retry. It replaces only the volume envelope; a `pan` envelope on the same track is kept.
 
 ```json
 {"id": "fade-in-start", "time": 0, "value": 0},
@@ -63,3 +63,5 @@ MCP `set_envelope` always submits `ProposeEnvelope` for Studio Review (the host 
 ```
 
 Values are linear gain (0 = silent, 1 = unity).
+
+Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.

@@ -146,7 +146,7 @@ CLI: `podcast session status|seek|stop|mode|region`. Prefer real play (`dry_run=
 - **Clocks:** `play_audio_tool` `start_sec`/`end_sec` for `processed:<id>`, `premix`, and `export` are **timeline seconds** (the edited/deliverable clock). When you get times from `search_transcript_tool`, use the match's **`timeline_start`/`timeline_end`**, not `start`/`end` (those are source-media seconds for cut decisions). `play_transcript_query_tool` already resolves this for you. Raw `track:<id>` also accepts timeline seconds and maps that range to the untouched source file. A `null` `timeline_start` means the span was cut away.
 - Query search is **substring** on transcript text, not semantic embeddings — pick distinctive words from what the user said.
 - Without transcripts, search/play by topic will fail; transcribe or seed canned transcript first.
-- NL play does not modify the project; cuts still use edit tools and the host approves them in Studio Review.
+- NL play does not modify the project; cuts still use edit tools and, by default, the host approves them in Studio Review (when the host lets assistants apply directly, agent review `off`, an agent's cut applies at once, so audition with `audition_context_tool` before cutting).
 - For listen-after-edit, prefer `processed:<track_id>` or `play_transcript_query_tool` over raw `track:<id>` unless checking alignment.
 - Do **not** use `--compare` (sequential per-track then mix) unless the user explicitly asks to compare tracks — default section playback is the simultaneous `premix`.
 - For **before/after history probes** (keep/tweak/undo loops), use `play_ab_tool` / `podcast play ab` — never `history_restore_tool` → play → undo → play (that inserts a long dead gap while stems rebuild). Default silence between A and B is **0.4s**. Replay cached extracts with `play_ab_wavs_tool` when you already have both WAVs.
@@ -176,3 +176,5 @@ crossfade cap uses the first selected right piece, and ordinary fades apply only
 when selected content reaches an actual clip edge. Do not infer that a fresh
 segment render equals a cached stem slice. Connected native crossfades use the
 saved predecessor; unrelated overlapping actors keep their own placement.
+
+Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.

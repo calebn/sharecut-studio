@@ -156,7 +156,7 @@ Present the brief + impact report. **Lead with theme**, not minutes removed.
 ### Phase 4 — Listen loop
 
 Audition `REVIEW` and any disputed cut on **one track** (**podcast-play-audition**).
-Host approves in Studio Review (`podcast edit approve`; an agent cannot) → `assemble_timeline` → `merge_transcript`. Re-clear the refine gate after approving cuts that remove words, then tighten the kept range.
+Host approves in Studio Review (`podcast edit approve`; an agent cannot approve what the host or a guest queued, and approves only its own staged items at agent review `off`) → `assemble_timeline` → `merge_transcript`. Re-clear the refine gate after approving cuts that remove words, then tighten the kept range.
 
 ### Phase 5 — Optional duration pass
 
@@ -189,7 +189,7 @@ podcast pipeline run --project episode.sharecut --only analyze_focus_cuts
 ## Rules for agents
 
 - **Theme before scissors** — infer focus from the transcript; duration is optional.
-- Every focus cut waits for the host to approve.
+- Every focus cut waits for the host to approve, unless the host lets assistants apply directly (agent review `off`): then check `status` and expect the cut to be applied already.
 - Write `artifacts/focus_brief.md` before proposing cuts.
 - Chunk reading is for context limits only; judgments must use the whole-episode map.
 - Bilingual / Spanglish: prefer REVIEW over aggressive divert labels.

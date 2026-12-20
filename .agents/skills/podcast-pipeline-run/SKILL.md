@@ -109,7 +109,7 @@ until replacing it is confirmed.
    `My_Episode_Part_1_2.wav`)
 2. Tweak `edit_decisions` or `automation_envelopes` in project JSON; change a
    track's level with `track_set_volume_tool` and mute it with
-   `track_set_mute_tool` (saved mix, undoable; only re-mixes on refresh; a host agent's call is held for host approval, so re-run only after the host approves)
+   `track_set_mute_tool` (saved mix, undoable; only re-mixes on refresh; a host agent's call is held for host approval by default and applies at once at agent review `off`, so re-run only after it has applied or the host has approved it)
 3. Re-run from the affected step
 
 ## MCP
@@ -130,3 +130,5 @@ episode/
 ├── artifacts/
 └── export/
 ```
+
+Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.

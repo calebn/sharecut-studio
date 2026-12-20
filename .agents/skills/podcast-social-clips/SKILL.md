@@ -45,3 +45,5 @@ Audibility checks also use timeline-clock samples. When no rendered stem exists,
 ## Non-destructive
 
 Clip export reads premix/export WAV only; source `raw/` is untouched. Snapshots recorded on propose/approve.
+
+Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.
