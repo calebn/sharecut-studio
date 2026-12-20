@@ -30,6 +30,7 @@ import { projectUrl } from "../utils/projectUrl";
 import { carryStagePrefs } from "../utils/stagePref";
 import { OpenH264Section } from "./OpenH264Section";
 import { SettingsSheet } from "./SettingsSheet";
+import { VideoStorageSection } from "./VideoStorageSection";
 
 /** The folder that holds a project file, for either path separator. */
 function parentFolder(projectPath: string): string {
@@ -317,6 +318,7 @@ export function SettingsHost() {
           : undefined
       }
       openH264={<OpenH264Section />}
+      videoStorage={<VideoStorageSection />}
       onOpenModels={() => {
         setSettingsSheetOpen(false);
         setModelsSheetOpen(true);

@@ -462,6 +462,16 @@ export {
   previewTranscriptReplacement,
   replaceTranscriptMatches,
 } from "./api/transcriptReplace";
+export type {
+  EvictVideoStorageOptions,
+  VideoCacheEvictionResponse,
+  VideoProxyStorageResponse,
+} from "./api/videoStorage";
+export {
+  evictVideoStorage,
+  fetchActiveVideoQuickFps,
+  fetchVideoStorage,
+} from "./api/videoStorage";
 export type { WaveformSnapPayload } from "./api/waveform";
 export {
   loadWaveformPcm,

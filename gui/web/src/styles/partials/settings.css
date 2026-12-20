@@ -112,3 +112,73 @@
 .settings-sheet-video-encoder .settings-sheet-actions {
   margin-inline-start: 0;
 }
+
+/* Video cache storage panel (settings/VideoStorageSection.tsx). */
+.settings-sheet-video-storage .settings-sheet-actions {
+  margin-inline-start: 0;
+}
+
+.settings-sheet-storage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  inline-size: 100%;
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-sheet-storage-bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.375rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-sunken);
+}
+
+.settings-sheet-storage-fill {
+  display: block;
+  block-size: 100%;
+  background: var(--color-accent);
+}
+
+.settings-sheet-storage-bar[data-status="approaching_cap"]
+  .settings-sheet-storage-fill,
+.settings-sheet-storage-bar[data-status="over_cap"]
+  .settings-sheet-storage-fill {
+  background: var(--color-warning);
+}
+
+.settings-sheet-storage-bar[data-status="disk_critical"]
+  .settings-sheet-storage-fill {
+  background: var(--color-danger);
+}
+
+.settings-sheet-storage-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  inline-size: 100%;
+  margin: var(--space-1) 0;
+  padding: 0;
+  font-size: var(--font-size-small);
+}
+
+.settings-sheet-storage-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.settings-sheet-storage-row dt {
+  color: var(--color-text-secondary);
+}
+
+.settings-sheet-storage-row dd {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}

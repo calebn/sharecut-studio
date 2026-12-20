@@ -9,7 +9,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  evictVideoStorage,
+  fetchActiveVideoQuickFps,
   fetchOpenH264Status,
+  fetchVideoStorage,
   moveProject,
   pickFolder,
   revealProject,
@@ -39,6 +42,7 @@ import { waitForDialogFocus } from "../test/dialogFocus";
 import { minimalProject } from "../test/fixtures";
 import { openH264Status } from "../test/openh264Fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import { videoStorageStatus } from "../test/videoStorageFixtures";
 import { ApiError } from "../utils/apiError";
 import {
   readDeliverOutput,
@@ -64,6 +68,9 @@ vi.mock("../api", async (importOriginal) => ({
   moveProject: vi.fn(),
   setJoinFadeLimitCommand: vi.fn(async () => ({})),
   fetchOpenH264Status: vi.fn(),
+  fetchVideoStorage: vi.fn(async () => ({ visible: false })),
+  fetchActiveVideoQuickFps: vi.fn(async () => []),
+  evictVideoStorage: vi.fn(),
   listRecentProjects: vi.fn(async () => []),
 }));
 
@@ -102,10 +109,15 @@ function inProject(projectPath = PROJECT_PATH) {
 beforeEach(() => {
   tauri.on = false;
   vi.mocked(revealProject).mockReset();
+  vi.mocked(fetchVideoStorage)
+    .mockReset()
+    .mockResolvedValue({ visible: false });
+  vi.mocked(fetchActiveVideoQuickFps).mockReset().mockResolvedValue([]);
+  vi.mocked(evictVideoStorage).mockReset();
   localStorage.clear();
   delete document.documentElement.dataset.theme;
   __resetThemeForTests();
-  useDawStore.setState({ project: null, projectPath: "" });
+  useDawStore.setState({ project: null, projectPath: "", guestMode: null });
   setChrome({
     settingsSheetOpen: false,
     modelsSheetOpen: false,
@@ -209,6 +221,49 @@ describe("Video encoder", () => {
       within(sheet).queryByRole("region", { name: "Video encoder" }),
     ).not.toBeInTheDocument();
     expect(fetchOpenH264Status).not.toHaveBeenCalled();
+  });
+
+  it("mounts Video cache after Video encoder only when open in a host project and passes axe", async () => {
+    vi.mocked(fetchOpenH264Status).mockResolvedValue(openH264Status());
+    vi.mocked(fetchVideoStorage).mockResolvedValue(videoStorageStatus());
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["cam-fp-1"]);
+    inProject();
+    render(<VideoHarness video />);
+
+    // Closed Settings sheet must issue zero video storage requests.
+    await Promise.resolve();
+    expect(fetchVideoStorage).not.toHaveBeenCalled();
+
+    const sheet = await openSettings();
+    await within(sheet).findByRole("region", { name: "Video encoder" });
+    await within(sheet).findByRole("region", { name: "Video cache" });
+    expect(rowNames(sheet)).toEqual([
+      "Appearance",
+      "Saved in",
+      "Longest automatic join fade",
+      "Collaboration",
+      "Video encoder",
+      "Video cache",
+      "Models",
+      "Segment library",
+      "Commands and shortcuts",
+    ]);
+    await expectNoA11yViolations(sheet);
+  });
+
+  it("keeps Video cache absent and silent for a review guest or when video is off", async () => {
+    inProject();
+    useDawStore.setState({
+      projectPath: "share:ep",
+      guestMode: "viewer",
+      shareCapabilities: ["view"],
+    });
+    render(<VideoHarness video />);
+    const sheet = await openSettings();
+    expect(
+      within(sheet).queryByRole("region", { name: "Video cache" }),
+    ).not.toBeInTheDocument();
+    expect(fetchVideoStorage).not.toHaveBeenCalled();
   });
 });
 
