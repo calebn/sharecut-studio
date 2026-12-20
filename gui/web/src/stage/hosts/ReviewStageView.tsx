@@ -10,6 +10,8 @@ export type ReviewStageViewProps = {
   failure?: LoadFailure | null;
   /** Optional episode-level live approval bar shown above the Queue. */
   approvalBar?: ReactNode;
+  /** Optional `PODCAST_VIDEO`-gated guest review-with-picture surface. */
+  picture?: ReactNode;
   /** The Queue panel. */
   panel: ReactNode;
   /** Offered to the host; secondary while anything waits on a decision. */
@@ -29,6 +31,7 @@ export function ReviewStageView({
   state,
   failure,
   approvalBar,
+  picture,
   panel,
   onDeliver,
   undecided,
@@ -42,6 +45,7 @@ export function ReviewStageView({
       failure={failure}
     >
       {approvalBar}
+      {picture}
       <div
         ref={scrollRef}
         className="stage-host-panel"
