@@ -51,6 +51,22 @@ test.afterEach(async ({ page }) => {
 });
 
 test.describe("AI assistants switch", () => {
+  test("the Review chip spaces its separator on desktop", async ({ page }) => {
+    await openProject(page, e2eProjectPath);
+    await setFromCommandLine(page, "off");
+    await goToStage(page, "review");
+    const chip = page.locator(".rv-assistants");
+    await expect(chip).toBeVisible();
+    const [text, dot, link] = await Promise.all([
+      chip.locator("span").first().boundingBox(),
+      chip.locator("span[aria-hidden]").boundingBox(),
+      chip.getByRole("button", { name: "Settings", exact: true }).boundingBox(),
+    ]);
+    if (!text || !dot || !link) throw new Error("chip parts not laid out");
+    expect(dot.x - (text.x + text.width)).toBeGreaterThan(4);
+    expect(link.x - (dot.x + dot.width)).toBeGreaterThan(4);
+  });
+
   test("the Settings switch lets assistants apply edits, shows the reminder in Review and turns back", async ({
     page,
   }) => {
@@ -125,5 +141,31 @@ test.describe("AI assistants switch", () => {
       surface: "cli",
       actor_kind: "host_person",
     });
+  });
+});
+
+test.describe("AI assistants switch on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("every switch row in Settings is a 44 px touch target", async ({
+    page,
+  }) => {
+    await openProject(page, e2eProjectPath);
+    await openProjectMenuItem(page, "Settings…");
+    const sheet = page.getByRole("dialog", { name: "Settings" });
+    await expect(sheet.getByRole("switch", { name: LABEL })).toBeVisible();
+    expect(
+      await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+    ).toBe(true);
+    const rows = sheet.locator("label.settings-sheet-switch");
+    expect(await rows.count()).toBeGreaterThan(0);
+    for (const row of await rows.all()) {
+      const box = await row.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    const own = rows.filter({ hasText: LABEL });
+    await expect(own).toHaveCount(1);
+    const box = await own.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 });
