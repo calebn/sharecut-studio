@@ -73,6 +73,34 @@
       "id": "develop-2-23",
       "project_version": "2.23",
       "source_commit": "245faee13c1307594cf1958fd7e5239c7c511028"
+    },
+    {
+      "build": "develop checkout 48ca507d5, format 2.25, not a product release",
+      "captured_at": "2026-12-20T12:00:00Z",
+      "files": {
+        "episode.sharecut": "e9a6486a48c2b5aa46486cba13f8c6bbc50896966c88bad6b499335b19437437",
+        "history/index.json": "bfffa71f8c802e9430881fbb1c2f809717c54d0a60a433e9f9baf0f50518253d",
+        "history/snapshots/0d6bdb765425.json": "edc577d425f3126ecfe2068610d3532cc80bc0bd44fcaf26395c36a0fc26facf",
+        "history/snapshots/12b1088cb7d7.json": "04f2ef141d8fd5cd6fda6ba1557b4e78b7177a0f18f876ec0347f151a27d4fcb",
+        "history/snapshots/1353fe3d6d63.json": "c1f6da2b96fa6d32e334f47136bcbde9ff2f2d6704ab8fa226a8e98c62bb6fe3",
+        "history/snapshots/1d2e32dea85f.json": "06c5adf5b693b26a4b8b39243f33e2c653c9e2a3cedd4369ab2b56e3af3cf168",
+        "history/snapshots/489ad2f1cac3.json": "6ac271489aa2b625f9b30acfeb1e2238eac0701bb1c50fcd384c17dd28616aa6",
+        "history/snapshots/4b5c575607e2.json": "2c07c3a6c743d999a8db819d818dcb675bc1a0864e40e8492c0a9e7647ecef0f",
+        "history/snapshots/4cd8c197abf1.json": "dc5e65addffe9bfcbf7ea89c219cf1a8f56122931c31fe9d4e3fce5fd3214ee2",
+        "history/snapshots/4f612acbab3e.json": "36adf0dcce7fc7dd383535d454c2454505fb6f9c6baa51c543dde13fac4f6895",
+        "history/snapshots/50b971a95b69.json": "65570e29bd0c482b88a994c2a5eab26676d886c5028ecc7f579f765a5b08ee8f",
+        "history/snapshots/6881eef8f220.json": "453ad6bc1945f3e1b3873b0a2148078639988197110134542b6f000202d015b7",
+        "history/snapshots/986ef38fc7f3.json": "227b223a6729a31371cd638bc343afcfec6470a571cd9d3587cae0d20c5a2579",
+        "history/snapshots/b368306028b6.json": "022e66b5e37e23506208f5c74dfb4760b31a7e407fbb1f9d0046c3d4dc5e5501",
+        "history/snapshots/c75a75468831.json": "fc4f4c7179b95ed49906a4f12b5e2a4b52bc861001715cc9fae2a3e717e398d6",
+        "history/snapshots/e6a43188f0f2.json": "60c286bf4f8989f47269736a106ec655fa0e3050ea6278afd00014b90516f680",
+        "raw/host.wav": "a6a845ab72839531f624e5d0f8e31efc946790b9573a1dff8d3548889dfe2f26",
+        "raw/room.wav": "a6a845ab72839531f624e5d0f8e31efc946790b9573a1dff8d3548889dfe2f26",
+        "shape.lock.json": "20bc09762ddd9c10fa0d5f4834f44f90b3ad8da935ec60b320132618c93912b2"
+      },
+      "id": "develop-2-25",
+      "project_version": "2.25",
+      "source_commit": "48ca507d5f4fd6bb9344fe4498401974b6682ba1"
     }
   ]
 }
