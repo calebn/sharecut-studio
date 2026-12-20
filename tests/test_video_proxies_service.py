@@ -1067,3 +1067,47 @@ def test_resolve_cached_video_asset_valid_and_hostile_paths(tmp_path: Path) -> N
     with pytest.raises(CodedValueError) as sym_err:
         svc.resolve_cached_video_asset(FP, "sprites/escape.jpg")
     assert sym_err.value.code == "unsafe_video_cache_path"
+
+
+def test_resolve_guest_review_picture_asset_bucket_allowlist(tmp_path: Path) -> None:
+    svc = _service(tmp_path, probe=HW, runner=FakeRunner(lambda _argv: 256))
+    src = _source(tmp_path, duration=8.0, fp=FP)
+    svc.build_camera_proxies(src, playhead_sec=0.0, include_1080p_local=True)
+    still = svc.extract_full_res_still(src, 1.0)
+    manifest = svc.build_camera_manifest(src, audience="host")
+
+    key_360 = manifest.tiers["proxy_360p"][0].asset_key
+    key_540 = manifest.tiers["proxy_540p"][0].asset_key
+    key_1080 = manifest.tiers["proxy_1080p_local"][0].asset_key
+    key_sprite = manifest.sprites[0].asset_key
+
+    assert svc.resolve_guest_review_picture_asset(FP, key_360).media_type == "video/mp4"
+    assert svc.resolve_guest_review_picture_asset(FP, key_540).media_type == "video/mp4"
+    assert svc.resolve_guest_review_picture_asset(FP, still.asset_key).media_type == "image/jpeg"
+
+    for blocked in (key_1080, key_sprite):
+        with pytest.raises(CodedValueError) as exc:
+            svc.resolve_guest_review_picture_asset(FP, blocked)
+        assert exc.value.code == "forbidden", blocked
+
+    for bad_key in (
+        "raw/cam1.mp4",
+        "../secret.mp4",
+        "proxies/360p/part-seg_00000-1.mp4",
+        "stills/note.txt",
+    ):
+        with pytest.raises(CodedValueError) as bad_exc:
+            svc.resolve_guest_review_picture_asset(FP, bad_key)
+        assert bad_exc.value.code == "invalid_arguments", bad_key
+
+    outside = tmp_path / "outside_still.jpg"
+    outside.write_bytes(b"secret")
+    sym = svc.cache_location().cache_root / FP / "stills" / "sym.jpg"
+    sym.symlink_to(outside)
+    with pytest.raises(CodedValueError) as sym_exc:
+        svc.resolve_guest_review_picture_asset(FP, "stills/sym.jpg")
+    assert sym_exc.value.code == "unsafe_video_cache_path"
+
+    with pytest.raises(CodedValueError) as missing_exc:
+        svc.resolve_guest_review_picture_asset(FP, "stills/missing.jpg")
+    assert missing_exc.value.code == "not_found"

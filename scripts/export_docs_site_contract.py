@@ -57,6 +57,10 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
     ),
     ("GET", "/api/review/{token}/features"): ("view", "Extension / feature manifest"),
     ("GET", "/api/review/{token}/audio"): ("play", "Frozen review mix (link previews, agents)"),
+    ("GET", "/api/review/{token}/picture/{quick_fp}/{asset_path}"): (
+        "view (non-Listen)",
+        "Guest-safe 360p/540p proxy or full-res still stream with Range support (requires PODCAST_VIDEO=1)",
+    ),
     ("GET", "/api/review/{token}/peaks"): (
         "play",
         "Frozen review mix overview peaks: 512 values 0..1, [] when unavailable",
@@ -357,6 +361,9 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
     ),
     ("GET", "/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{chunk_idx}"): (
         "http-only: ShareCut Studio proxy chunks; not a named MCP tool"
+    ),
+    ("GET", "/api/review/{token}/picture/{quick_fp}/{asset_path}"): (
+        "http-only: binary video/still stream for Review Picture view, not a guest MCP tool"
     ),
     ("POST", "/api/review/{token}/daw/render-preview"): "guest_render_preview",
     ("GET", "/api/review/{token}/daw/render-preview/{job_id}"): "guest_render_preview_job",
