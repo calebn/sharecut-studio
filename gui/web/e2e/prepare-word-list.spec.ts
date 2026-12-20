@@ -147,9 +147,84 @@ async function proof(page: Page, name: string) {
   await page.screenshot({ path: path.join(PROOF_DIR, `${name}.png`) });
 }
 
+const searchBox = (page: Page) =>
+  group(page).getByRole("searchbox", { name: "Search the word list" });
+const sortSelect = (page: Page) =>
+  group(page).getByRole("combobox", { name: "Sort" });
+
+async function expectFieldSize(target: Locator) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  expect(box?.height).toBeGreaterThanOrEqual(44);
+  const size = await target.evaluate((el) =>
+    Number.parseFloat(getComputedStyle(el).fontSize),
+  );
+  expect(size).toBeGreaterThanOrEqual(16);
+}
+
 for (const { name, width, height, touch } of LAYOUTS) {
   test.describe(`Prepare word list at ${name}`, () => {
     test.use({ viewport: { width, height }, hasTouch: touch });
+
+    test("search and sort narrow the rows, keep focus honest and stay axe clean", async ({
+      page,
+    }) => {
+      await seed(page, [FIRST_PAIR, ...MORE_PAIRS]);
+      await openPrepare(page);
+      await expect(searchBox(page)).toBeVisible();
+      await expect(sortSelect(page)).toBeVisible();
+      if (touch) {
+        await expectFieldSize(searchBox(page));
+        await expectFieldSize(sortSelect(page));
+      }
+
+      await searchBox(page).fill("zor");
+      await expect(rows(page)).toHaveCount(1);
+      await expect(rows(page).first()).toContainText("Zorbyl");
+      await expect(
+        group(page).getByRole("button", { name: /^Show / }),
+      ).toHaveCount(0);
+      await expect(group(page).getByRole("status")).toHaveText("1 of 8 words");
+      await expectPageAxeClean(page);
+      if (width === 320) await expectNoAsideOverflow(page);
+
+      await searchBox(page).fill("nothing");
+      await expect(group(page).getByRole("status")).toHaveText(
+        "No words match “nothing”.",
+      );
+      const clear = group(page).getByRole("button", { name: "Clear search" });
+      if (touch) await expectTouchTarget(clear);
+      await press(clear, touch);
+      await expect(searchBox(page)).toBeFocused();
+      await expect(searchBox(page)).toHaveValue("");
+      await expect(rows(page)).toHaveCount(5);
+
+      await searchBox(page).fill("zor");
+      await expect(rows(page)).toHaveCount(1);
+      await press(removeButton(page, ...MORE_PAIRS[0]!), touch);
+      await expect(rows(page)).toHaveCount(0);
+      await expect(searchBox(page)).toBeFocused();
+      await press(
+        toast(page).getByRole("button", { name: UNDO, exact: true }),
+        touch,
+      );
+      await expect(rows(page)).toHaveCount(1);
+      await expect(removeButton(page, ...MORE_PAIRS[0]!)).toBeFocused();
+
+      await searchBox(page).fill("");
+      await sortSelect(page).selectOption("az");
+      await expect(rows(page).first()).toContainText("Frumbeau");
+      await press(removeButton(page, "frumbo", "Frumbeau"), touch);
+      await press(
+        toast(page).getByRole("button", { name: UNDO, exact: true }),
+        touch,
+      );
+      await expect(rows(page).first()).toContainText("Frumbeau");
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.tagName))
+        .not.toBe("BODY");
+      await expectPageAxeClean(page);
+    });
 
     test("loads this episode's words from the server, newest first, under Help the transcriber", async ({
       page,

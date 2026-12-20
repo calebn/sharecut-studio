@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { LearnedWords, type LearnedWordsProps } from "./LearnedWords";
 import { wordRow, wordRows } from "./prepareFixture";
@@ -239,6 +239,69 @@ export const Phone: Story = {
     await expect(
       canvas.getByRole("button", { name: "Show all 9 words" }),
     ).toBeVisible();
+  },
+};
+
+const searchbox = (canvas: ReturnType<typeof within>) =>
+  canvas.getByRole("searchbox", { name: "Search the word list" });
+
+export const Filtered: Story = {
+  args: ready(wordRows(12)),
+  render: live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(searchbox(canvas), "ine");
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
+    await expect(canvas.queryByRole("button", { name: /^Show/ })).toBeNull();
+    await waitFor(() =>
+      expect(canvas.getByRole("status")).toHaveTextContent("2 of 12 words"),
+    );
+  },
+};
+
+export const FilteredNone: Story = {
+  args: ready(wordRows(12)),
+  render: live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(searchbox(canvas), "zor");
+    await expect(canvas.queryAllByRole("listitem")).toHaveLength(0);
+    await waitFor(() =>
+      expect(canvas.getByRole("status")).toHaveTextContent(
+        "No words match “zor”.",
+      ),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Clear search" }));
+    await expect(searchbox(canvas)).toHaveFocus();
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(5);
+  },
+};
+
+export const SortedAZ: Story = {
+  args: ready(wordRows(12)),
+  render: live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.selectOptions(
+      canvas.getByRole("combobox", { name: "Sort" }),
+      "az",
+    );
+    await expect(canvas.getAllByRole("listitem")[0]).toHaveTextContent(
+      "bioluminescence",
+    );
+  },
+};
+
+export const PhoneFilter: Story = {
+  globals: phone,
+  args: ready(wordRows(12)),
+  render: live,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(searchbox(canvas), "ine");
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
+    const group = canvas.getByRole("group", { name: "Word list" });
+    await expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth + 1);
   },
 };
 
