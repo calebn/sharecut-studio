@@ -21,7 +21,7 @@ def _history_move_payload(rerender: bool, expected_head_id: str | None) -> dict[
 def history_undo(
     project_path: str, rerender: bool = False, expected_head_id: str | None = None
 ) -> str:
-    """Undo the last project mutation; host only (an agent is refused actor_not_permitted).
+    """Undo the last project mutation; host only by default (an agent is refused actor_not_permitted; with agent review off it may undo only its own head step).
 
     Pass expected_head_id (history_status_tool's head_id) to undo only the change you
     looked at: if another edit landed since, the call refuses with error_code
@@ -40,7 +40,7 @@ def history_undo(
 def history_redo(
     project_path: str, rerender: bool = False, expected_head_id: str | None = None
 ) -> str:
-    """Redo the last undone project mutation; host only (an agent is refused).
+    """Redo the last undone project mutation; host only by default (an agent is refused; with agent review off it may redo only its own head step).
 
     expected_head_id guards it like history_undo (error_code history_stale).
     """

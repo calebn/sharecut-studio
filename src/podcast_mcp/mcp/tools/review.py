@@ -131,7 +131,7 @@ def list_session_takes_tool(project_path: str, suggestion_id: str) -> str:
 def select_session_take_tool(project_path: str, suggestion_id: str, take_index: int) -> str:
     """Pick the take a pending replace session will place (one undo step).
 
-    An agent call is held for host approval.
+    An agent call is held for host approval by default (agent review off applies it).
 
     Accept and hear_session_suggestion_tool use it unless given another take_index. Refuses a
     session that is not pending (session_suggestion_not_pending), an unknown take

@@ -28,7 +28,7 @@
     "default_profile": "full",
     "profiles": {
       "edit": {
-        "description": "Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and host-only undo/redo.",
+        "description": "Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and undo/redo (host only by default).",
         "host_tools": [
           "add_chapter_tool",
           "apply_ducking_tool",
@@ -4506,7 +4506,7 @@
         "cli": "podcast doc submit"
       },
       "omit": {
-        "keyboard_reason": "level in dB, set from the clip Inspector, or by the agent once the host approves"
+        "keyboard_reason": "level in dB, set from the clip Inspector, or by the agent (once the host approves it by default)"
       },
       "presence": {
         "cursor": "none",
@@ -4534,7 +4534,7 @@
         "cli": "podcast edit set-clip-auto-reduction"
       },
       "omit": {
-        "keyboard_reason": "per-clip toggle, set from the agent once the host approves, the CLI, or the inspector"
+        "keyboard_reason": "per-clip toggle, set from the agent (once the host approves it by default), the CLI, or the inspector"
       },
       "presence": {
         "cursor": "none",
@@ -4586,7 +4586,7 @@
         "cli": "podcast episode set-join-fade-limit"
       },
       "omit": {
-        "keyboard_reason": "a project setting, set from the Settings sheet, or by the agent once the host approves"
+        "keyboard_reason": "a project setting, set from the Settings sheet, or by the agent (once the host approves it by default)"
       },
       "presence": {
         "cursor": "none",

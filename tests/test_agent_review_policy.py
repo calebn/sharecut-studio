@@ -958,6 +958,22 @@ def test_a_caller_supplied_review_waiver_never_survives_at_required(
     assert [e for e in _pending(svc) if e.author == AGENT] != []
 
 
+@pytest.mark.parametrize("review", ["required", "off"])
+def test_a_caller_supplied_review_waiver_never_survives_for_a_guest_editor(
+    cell: Callable[[AgentReview], DocumentSyncService], review: AgentReview
+) -> None:
+    svc = cell(review)
+    clips = [c.model_dump() for c in svc.ws.project.clips]
+    command = replace(
+        agent_command(svc, "StageTimeRangeCut", track_id="c", start=5.0, end=5.4),
+        payload={"track_id": "c", "start": 5.0, "end": 5.4, "_review_waived": True},
+    )
+    svc.submit(command, actor=guest_actor(capabilities_for_role("editor"), OWN_AUTHOR))
+    after = load_project(svc.ws.path)
+    assert [c.model_dump() for c in after.clips] == clips
+    assert [e for e in _pending(svc) if e.author != AGENT] != []
+
+
 def test_an_apply_now_stage_at_off_leaves_an_item_queued_at_required_pending(
     cell: Callable[[AgentReview], DocumentSyncService],
 ) -> None:

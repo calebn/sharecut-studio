@@ -1216,9 +1216,10 @@ When the project file says `agent_review: off` (no command sets it yet; the Sett
 the CLI come later), the gate reads the table's second column. Held and proposed commands apply
 as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
 the agent sends `review_required: true`, and an agent may approve, update, restore, undo or redo only its
-own plain pending item or head step, and rename or delete only its own snapshots. Refused commands still refuse. Anything held at `required` stays pending, an
+own plain pending item or head step, and rename or delete only its own snapshots. Refused commands still refuse. An item queued at `required` stays pending, an
 `override_audio_checks` flag from an agent is refused, and the setting is judged under the project
-lock so a write by another process is never judged under a stale value.
+lock so a write by another process is never judged under a stale value. The command journal keeps the
+submitted payload as an audit record and never reads `by` or `author` from it as credit.
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
@@ -1239,7 +1240,7 @@ in `transcripts/<track>.json`;
 `include_audio`; `ingest_suggest_alignment_tool` writes diagnostic images (under
 `diag_dir` when given); reading tools may fill the peak and waveform caches.
 The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_session_*` change
-only live session state. `precorrect_transcript_tool` is held for an agent only with `dry_run=false`: it submits the
+only live session state. `precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
 `PrecorrectTranscript` command. The default dry run writes
 `artifacts/transcript_precorrect_report.json` at once (derived). The tools below are not
 yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
