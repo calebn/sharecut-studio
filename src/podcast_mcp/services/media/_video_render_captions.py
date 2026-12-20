@@ -1,23 +1,58 @@
-"""ASS caption shifting, karaoke trimming, and social sidecar sync helpers (VID-11)."""
+"""ASS caption shifting, lower-third ASS overlays, and social sidecar sync helpers (VID-11)."""
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
-from podcast_mcp.engines.video_captions import format_ass_timestamp
+from podcast_mcp.engines import video_overlays as _vol
+from podcast_mcp.engines.video_captions import escape_ass_text, format_ass_timestamp
+from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_render_sources import ResolvedSlice
 from podcast_mcp.services.media.video_reframe import render_project_captions
+from podcast_mcp.util.coded_error import CodedValueError
 
 _ASS_TIME_RE = re.compile(r"\A(\d+):(\d{2}):(\d{2})\.(\d{2})\Z")
 _ASS_BRACE_RE = re.compile(r"\{[^}]*\}")
 _KARAOKE_TAG_RE = re.compile(r"(\\(?:kf|ko|k))(\d+)", re.IGNORECASE)
+_HEX_RE = re.compile(r"\A#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?\Z")
+_CTL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_LT_EPS = 1e-9
+_DEFAULT_FADE_MS = 250
+_LT_STYLE_FIELDS = (
+    "Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+    "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, "
+    "Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
+)
+
+
+@dataclass(frozen=True)
+class ResolvedLowerThird:
+    """One validated timeline ``lower_third`` resolved for chunked ASS rendering."""
+
+    overlay_id: str
+    speaker_ref: str
+    display_text: str
+    row: int
+    start_sec: float
+    end_sec: float
+    rect: _vol.OverlayRect
+    alignment_num: int
+    margin_l: int
+    margin_r: int
+    margin_v: int
+    pos_x: int | None = None
+    pos_y: int | None = None
+    fade_ms: int = _DEFAULT_FADE_MS
 
 
 def parse_ass_timestamp(raw: str) -> float | None:
@@ -108,26 +143,6 @@ def render_clip_ass_text(
     ).text
 
 
-def write_shifted_ass_text(
-    ass_text: str,
-    chunk: _vp.ExportChunk,
-    *,
-    dest_dir: Path,
-) -> Path:
-    """Shift pre-rendered ASS *ass_text* into *chunk* and write a temp ``.ass`` file."""
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        prefix=".captions-",
-        suffix=".ass",
-        dir=dest_dir,
-        delete=False,
-    ) as tf:
-        ass_path = Path(tf.name)
-        tf.write(shift_ass_text(ass_text, start_sec=chunk.start_sec, end_sec=chunk.end_sec))
-    return ass_path
-
-
 def sync_social_sidecar(
     base_sidecar: Mapping[str, Any],
     avail: _vp.PresetAvailability,
@@ -143,3 +158,326 @@ def sync_social_sidecar(
     out["encoder"] = cand.to_dict()
     out["captions_format"] = "burned_in" if burn_captions else "none"
     return out
+
+
+def hex_to_ass_color(hex_color: str, *, opacity: float | None = None) -> str:
+    """Convert ``#RRGGBB`` or ``#RRGGBBAA`` CSS hex into uppercase ASS ``&HAABBGGRR``."""
+    if not isinstance(hex_color, str):
+        raise CodedValueError("hex_color must be a string", code="invalid_arguments")
+    match = _HEX_RE.fullmatch(hex_color.strip())
+    if match is None:
+        raise CodedValueError(f"invalid hex color {hex_color!r}", code="invalid_arguments")
+    rgb, aa = match.group(1), match.group(2)
+    r, g, b = int(rgb[0:2], 16), int(rgb[2:4], 16), int(rgb[4:6], 16)
+    hex_alpha = 1.0 if aa is None else int(aa, 16) / 255.0
+    if opacity is None:
+        eff_opacity = hex_alpha
+    else:
+        if isinstance(opacity, bool) or not isinstance(opacity, (int, float)):
+            raise CodedValueError("opacity must be a number", code="invalid_arguments")
+        if not math.isfinite(float(opacity)):
+            raise CodedValueError("opacity must be finite", code="invalid_arguments")
+        clamped = max(0.0, min(1.0, float(opacity)))
+        eff_opacity = clamped if aa is None else min(hex_alpha, clamped)
+    ass_alpha = max(0, min(255, 255 - round(eff_opacity * 255.0)))
+    return f"&H{ass_alpha:02X}{b:02X}{g:02X}{r:02X}"
+
+
+def _clean_ass_field(value: str, fallback: str) -> str:
+    cleaned = _CTL_RE.sub("", value).replace(",", " ").replace("{", "").replace("}", "")
+    return " ".join(cleaned.split()) or fallback
+
+
+def resolve_lower_third_label(
+    project: EpisodeProject,
+    ref: str,
+    *,
+    display_names: Mapping[str, str] | None = None,
+) -> str:
+    """Resolve and ASS-escape the display label for a ``lower_third`` overlay target."""
+    if display_names is not None and ref in display_names:
+        raw = display_names[ref]
+    else:
+        raw = ref
+        for trk in project.timeline.tracks:
+            cand = (trk.speaker or trk.label or "").strip()
+            if trk.id == ref and cand:
+                raw = cand
+                break
+        else:
+            for trk in project.timeline.tracks:
+                cand = (trk.speaker or trk.label or "").strip()
+                if trk.speaker == ref and cand:
+                    raw = cand
+                    break
+    escaped = escape_ass_text(raw)
+    return escaped if escaped else (escape_ass_text(ref) or "Speaker")
+
+
+def resolve_project_lower_thirds(
+    ws: ProjectWorkspace,
+    *,
+    preset: _vp.VideoExportPreset,
+    availability: _vp.PresetAvailability,
+    window: tuple[float, float] | None = None,
+    display_names: Mapping[str, str] | None = None,
+) -> tuple[ResolvedLowerThird, ...]:
+    """Resolve sorted timeline ``lower_third`` overlays within optional ``[w0, w1]``."""
+    cw, ch = availability.effective_width, availability.effective_height
+    win_start, win_end = window if window is not None else (None, None)
+    raw = sorted(
+        (ov for ov in ws.project.timeline.program.overlays if ov.kind == "lower_third"),
+        key=lambda o: (o.z, o.start, o.end, o.id),
+    )
+    resolved: list[ResolvedLowerThird] = []
+    for ov in raw:
+        s0 = ov.start if win_start is None else max(win_start, ov.start)
+        s1 = ov.end if win_end is None else min(win_end, ov.end)
+        if s1 <= s0 + _LT_EPS:
+            continue
+        base_rect = _vol.resolve_overlay_rect(
+            "lower_third",
+            aspect=preset.aspect,
+            canvas_width=cw,
+            canvas_height=ch,
+            alignment="left",
+        )
+        margin_l = base_rect.x
+        margin_r = max(0, cw - base_rect.x - base_rect.width)
+        margin_v = max(0, ch - base_rect.y - base_rect.height)
+        box = (
+            ov.framing.get(preset.aspect)
+            if ov.framing and preset.aspect in ("16:9", "9:16", "1:1")
+            else None
+        )
+        if box is not None:
+            safe_x = base_rect.x
+            safe_top = max(8, round(ch * 0.06))
+            safe_bot = max(safe_top + base_rect.height, ch - max(8, round(ch * 0.06)))
+            half_w = min(base_rect.width // 2, max(0, cw // 2 - safe_x))
+            pos_x: int | None = max(safe_x + half_w, min(cw - safe_x - half_w, round(cw * box.cx)))
+            pos_y: int | None = max(
+                safe_top + base_rect.height // 2, min(safe_bot, round(ch * box.cy))
+            )
+            align = 2
+        else:
+            pos_x, pos_y, align = None, None, 1
+        label = resolve_lower_third_label(ws.project, ov.ref, display_names=display_names)
+        resolved.append(
+            ResolvedLowerThird(
+                overlay_id=ov.id,
+                speaker_ref=ov.ref,
+                display_text=label,
+                row=ov.z,
+                start_sec=s0,
+                end_sec=s1,
+                rect=base_rect,
+                alignment_num=align,
+                margin_l=margin_l,
+                margin_r=margin_r,
+                margin_v=margin_v,
+                pos_x=pos_x,
+                pos_y=pos_y,
+            )
+        )
+    return tuple(resolved)
+
+
+def lower_thirds_for_slices(
+    lower_thirds: Sequence[ResolvedLowerThird],
+    slices: Sequence[ResolvedSlice],
+) -> tuple[ResolvedLowerThird, ...]:
+    """Return resolved lower thirds overlapping any slice in *slices*."""
+    if not lower_thirds or not slices:
+        return ()
+    win_start = min(sl.chunk.start_sec for sl in slices)
+    win_end = max(sl.chunk.end_sec for sl in slices)
+    return tuple(
+        lt
+        for lt in lower_thirds
+        if lt.start_sec < win_end - _LT_EPS and lt.end_sec > win_start + _LT_EPS
+    )
+
+
+def chunk_lower_third_cache_key(
+    base_key: str,
+    active_lower_thirds: Sequence[ResolvedLowerThird],
+    brand_template: _vol.BrandTemplate | None = None,
+) -> str:
+    """Fold active lower thirds and ``BrandTemplate`` styling into the chunk cache key."""
+    if not active_lower_thirds:
+        return base_key
+    tpl = brand_template if brand_template is not None else _vol.BrandTemplate()
+    tokens: list[str] = [
+        base_key,
+        tpl.font_family,
+        tpl.primary_color,
+        tpl.secondary_color,
+        tpl.text_color,
+        tpl.background_color,
+        f"{tpl.background_opacity:.6f}",
+        str(tpl.corner_radius_px),
+    ]
+    for lt in active_lower_thirds:
+        tokens.extend(
+            (
+                lt.overlay_id,
+                lt.speaker_ref,
+                lt.display_text,
+                str(lt.row),
+                f"{lt.start_sec:.6f}",
+                f"{lt.end_sec:.6f}",
+                f"{lt.rect.x},{lt.rect.y},{lt.rect.width},{lt.rect.height}",
+                f"{lt.alignment_num},{lt.margin_l},{lt.margin_r},{lt.margin_v}",
+                "" if lt.pos_x is None else f"{lt.pos_x},{lt.pos_y}",
+                str(lt.fade_ms),
+            )
+        )
+    return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()
+
+
+def _format_lower_third_style_line(
+    tpl: _vol.BrandTemplate,
+    *,
+    width: int,
+    height: int,
+    aspect: _vp.AspectRatio | str,
+) -> str:
+    rect = _vol.resolve_overlay_rect(
+        "lower_third",
+        aspect=aspect,
+        canvas_width=width,
+        canvas_height=height,
+        alignment="left",
+    )
+    font_size = max(18, min(56, round(height * 0.036)))
+    outline_px = max(6, round(font_size * 0.28))
+    font_name = _clean_ass_field(tpl.font_family, "Inter")
+    primary = hex_to_ass_color(tpl.text_color)
+    secondary = hex_to_ass_color(tpl.primary_color)
+    outline_col = hex_to_ass_color(tpl.background_color, opacity=tpl.background_opacity)
+    back_col = hex_to_ass_color(tpl.secondary_color, opacity=tpl.background_opacity)
+    ml = rect.x
+    mr = max(0, width - rect.x - rect.width)
+    mv = max(0, height - rect.y - rect.height)
+    return (
+        f"Style: LowerThird,{font_name},{font_size},{primary},{secondary},{outline_col},{back_col},"
+        f"-1,0,0,0,100,100,0,0,3,{outline_px},0,1,{ml},{mr},{mv},1"
+    )
+
+
+def _format_lower_third_events(
+    lower_thirds: Sequence[ResolvedLowerThird],
+    *,
+    start_sec: float,
+    end_sec: float,
+) -> tuple[str, ...]:
+    events: list[str] = []
+    for lt in lower_thirds:
+        clamped_s = max(lt.start_sec, start_sec)
+        clamped_e = min(lt.end_sec, end_sec)
+        if clamped_e <= clamped_s + _LT_EPS:
+            continue
+        rel_s = format_ass_timestamp(max(0.0, clamped_s - start_sec))
+        rel_e = format_ass_timestamp(max(0.0, clamped_e - start_sec))
+        if rel_s == rel_e:
+            continue
+        span_ms = max(1, round((clamped_e - clamped_s) * 1000.0))
+        fi = lt.fade_ms if abs(clamped_s - lt.start_sec) <= 0.015 else 0
+        fo = lt.fade_ms if abs(clamped_e - lt.end_sec) <= 0.015 else 0
+        if fi + fo > span_ms:
+            fi = min(fi, span_ms // 2)
+            fo = min(fo, span_ms - fi)
+        pos_tag = (
+            f"\\an{lt.alignment_num}\\pos({lt.pos_x},{lt.pos_y})"
+            if lt.pos_x is not None and lt.pos_y is not None
+            else ""
+        )
+        tags = f"{{{pos_tag}\\fad({fi},{fo})}}"
+        layer = 1 + max(0, min(50, lt.row))
+        actor = _clean_ass_field(lt.speaker_ref, "")
+        events.append(
+            f"Dialogue: {layer},{rel_s},{rel_e},LowerThird,{actor},"
+            f"{lt.margin_l},{lt.margin_r},{lt.margin_v},,{tags}{lt.display_text}"
+        )
+    return tuple(events)
+
+
+def build_chunk_ass_text(
+    base_caption_ass: str | None,
+    lower_thirds: Sequence[ResolvedLowerThird],
+    brand_template: _vol.BrandTemplate | None,
+    chunk: _vp.ExportChunk,
+    *,
+    geometry: tuple[int, int, _vp.AspectRatio | str],
+) -> str | None:
+    """Merge caption cues and overlapping chunk lower thirds into one chunk-local ASS doc."""
+    events = _format_lower_third_events(
+        lower_thirds, start_sec=chunk.start_sec, end_sec=chunk.end_sec
+    )
+    if base_caption_ass is None and not events:
+        return None
+    tpl = brand_template if brand_template is not None else _vol.BrandTemplate()
+    width, height, aspect = geometry
+    style_line = _format_lower_third_style_line(tpl, width=width, height=height, aspect=aspect)
+    if base_caption_ass is None:
+        doc_lines = [
+            "[Script Info]\nTitle: ShareCut Overlays",
+            "ScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes",
+            f"PlayResX: {width}\nPlayResY: {height}",
+            f"\n[V4+ Styles]\nFormat: {_LT_STYLE_FIELDS}",
+            style_line,
+            "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            *events,
+        ]
+        return "\n".join(doc_lines) + "\n"
+
+    shifted = shift_ass_text(base_caption_ass, start_sec=chunk.start_sec, end_sec=chunk.end_sec)
+    if not events:
+        return shifted
+    lines = shifted.splitlines()
+    out: list[str] = []
+    inserted_style = False
+    for line in lines:
+        if not inserted_style and line.strip() == "[Events]":
+            out.append(style_line)
+            out.append("")
+            inserted_style = True
+        out.append(line)
+    if not inserted_style:
+        out.extend(("", "[V4+ Styles]", f"Format: {_LT_STYLE_FIELDS}", style_line))
+    out.extend(events)
+    return "\n".join(out) + "\n"
+
+
+def write_chunk_ass_text(
+    base_caption_ass: str | None,
+    lower_thirds: Sequence[ResolvedLowerThird],
+    brand_template: _vol.BrandTemplate | None,
+    chunk: _vp.ExportChunk,
+    *,
+    dest_dir: Path,
+    geometry: tuple[int, int, _vp.AspectRatio | str],
+) -> Path | None:
+    """Write a temp chunk ``.ass`` file if captions or lower thirds are active for *chunk*."""
+    ass_doc = build_chunk_ass_text(
+        base_caption_ass,
+        lower_thirds,
+        brand_template,
+        chunk,
+        geometry=geometry,
+    )
+    if ass_doc is None:
+        return None
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        prefix=".captions-",
+        suffix=".ass",
+        dir=dest_dir,
+        delete=False,
+    ) as tf:
+        ass_path = Path(tf.name)
+        tf.write(ass_doc)
+    return ass_path

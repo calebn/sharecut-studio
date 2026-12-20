@@ -11,7 +11,9 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.engines import video_export_orchestrator as _veo
 from podcast_mcp.engines import video_export_presets as _vp
+from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.video_args import (
     ChunkRenderOptions,
@@ -28,9 +30,13 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_render_captions import (
+    ResolvedLowerThird,
+    chunk_lower_third_cache_key,
+    lower_thirds_for_slices,
     render_clip_ass_text,
+    resolve_project_lower_thirds,
     sync_social_sidecar,
-    write_shifted_ass_text,
+    write_chunk_ass_text,
 )
 from podcast_mcp.services.media._video_render_overlays import (
     ResolvedRenderOverlay,
@@ -96,6 +102,7 @@ class VideoRenderOptions:
     cache_dir_rel: str = _DEFAULT_CACHE_DIR_REL
     allow_hevc_hardware: bool = False
     require_master_audio: bool = True
+    brand_template: _vo.BrandTemplate | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +115,7 @@ class SocialClipRenderOptions:
     write_sidecar: bool = True
     require_master_audio: bool = True
     allow_hevc_hardware: bool = False
+    brand_template: _vo.BrandTemplate | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +179,24 @@ class _RenderTarget:
     probe: VideoEncoderProbe
     allow_hevc: bool
     overlays: tuple[ResolvedRenderOverlay, ...] = ()
+    lower_thirds: tuple[ResolvedLowerThird, ...] = ()
+    brand_template: _vo.BrandTemplate | None = None
+
+    def chunk_ass_cb(
+        self, dest_dir: Path, base_ass: str | None = None
+    ) -> Callable[[_vp.ExportChunk], Path | None] | None:
+        if base_ass is None and not self.lower_thirds:
+            return None
+        geom = (self.avail.effective_width, self.avail.effective_height, self.preset.aspect)
+        return lambda ch: write_chunk_ass_text(
+            base_ass, self.lower_thirds, self.brand_template, ch, dest_dir=dest_dir, geometry=geom
+        )
+
+
+def _validate_brand_template(tpl: _vo.BrandTemplate | None) -> _vo.BrandTemplate | None:
+    if tpl is not None and not isinstance(tpl, _vo.BrandTemplate):
+        raise _err("brand_template must be a BrandTemplate or None.")
+    return tpl
 
 
 def _run_ffmpeg_to_path(
@@ -293,33 +319,45 @@ class VideoRenderService:
         if readiness.unsynced_cameras > 0:
             raise _err("Active program camera angle is not yet time-synced.")
 
+    def _entry_slices_and_key(
+        self,
+        ws: ProjectWorkspace,
+        sources: Mapping[str, Path],
+        timeline: SessionTimeline,
+        spec: _veo.ExportChunkSpec,
+        entry: _veo.IncrementalChunkEntry,
+        target: _RenderTarget,
+    ) -> tuple[tuple[ResolvedSlice, ...], str]:
+        slices = resolve_chunk_shot_slices(ws.project, sources, timeline, spec, entry)
+        key = chunk_sync_cache_key(entry.chunk_hash, slices)
+        key = chunk_overlay_cache_key(key, overlays_for_slices(target.overlays, slices))
+        return slices, chunk_lower_third_cache_key(
+            key, lower_thirds_for_slices(target.lower_thirds, slices), target.brand_template
+        )
+
     def _cached_chunk_map(
         self,
         ws: ProjectWorkspace,
         sources: Mapping[str, Path],
         opts: VideoRenderOptions,
-        probe: VideoEncoderProbe,
-        *,
-        overlays: Sequence[ResolvedRenderOverlay] = (),
+        target: _RenderTarget,
     ) -> Mapping[str, str]:
         ws_root = ws.path.parent.expanduser().resolve()
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
         initial = plan_project_video_export(
             ws,
             preset_id=opts.preset_id,
-            probe=probe,
+            probe=target.probe,
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
         timeline = SessionTimeline(ws.project)
         found: dict[str, str] = {}
         for entry in initial.render_plan.entries:
-            spec = initial.chunks[entry.index]
-            slices = resolve_chunk_shot_slices(ws.project, sources, timeline, spec, entry)
-            key = chunk_sync_cache_key(entry.chunk_hash, slices)
-            key = chunk_overlay_cache_key(key, overlays_for_slices(overlays, slices))
+            _, key = self._entry_slices_and_key(
+                ws, sources, timeline, initial.chunks[entry.index], entry, target
+            )
             rel = f"{cache_rel}/{key}.mp4"
-            dest = _resolve_contained_path(ws_root, rel, label="chunk_path")
-            if _published_size(dest) > 0:
+            if _published_size(_resolve_contained_path(ws_root, rel, label="chunk_path")) > 0:
                 found[entry.chunk_hash] = rel
         return found
 
@@ -329,7 +367,7 @@ class VideoRenderService:
         target: _RenderTarget,
         dest: Path,
         *,
-        ass_cb: Callable[[_vp.ExportChunk], Path] | None = None,
+        ass_cb: Callable[[_vp.ExportChunk], Path | None] | None = None,
     ) -> tuple[int, str]:
         ass_path: Path | None = None
         try:
@@ -389,7 +427,7 @@ class VideoRenderService:
         target: _RenderTarget,
         dest: Path,
         *,
-        ass_cb: Callable[[_vp.ExportChunk], Path] | None = None,
+        ass_cb: Callable[[_vp.ExportChunk], Path | None] | None = None,
     ) -> tuple[int, str]:
         if len(slices) == 1:
             return self._render_single_slice(slices[0], target, dest, ass_cb=ass_cb)
@@ -436,30 +474,25 @@ class VideoRenderService:
         plan: ProjectChunkExportPlanResult,
         sources: Mapping[str, Path],
         opts: VideoRenderOptions,
-        *,
-        overlays: tuple[ResolvedRenderOverlay, ...] = (),
+        target: _RenderTarget,
     ) -> tuple[list[Path], int, int]:
         ws_root = ws.path.parent.expanduser().resolve()
-        probe = self._probe()
-        preset = _resolve_preset(opts.preset_id)
-        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=plan.fps)
-        target = _RenderTarget(preset, avail, plan.fps, probe, opts.allow_hevc_hardware, overlays)
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
+        ass_cb = target.chunk_ass_cb((ws_root / cache_rel).resolve())
         timeline = SessionTimeline(ws.project)
         chunk_paths: list[Path] = []
         cache_hits = 0
         chunks_rendered = 0
         for entry in plan.render_plan.entries:
-            spec = plan.chunks[entry.index]
-            slices = resolve_chunk_shot_slices(ws.project, sources, timeline, spec, entry)
-            key = chunk_sync_cache_key(entry.chunk_hash, slices)
-            key = chunk_overlay_cache_key(key, overlays_for_slices(overlays, slices))
+            slices, key = self._entry_slices_and_key(
+                ws, sources, timeline, plan.chunks[entry.index], entry, target
+            )
             cpath = _resolve_contained_path(ws_root, f"{cache_rel}/{key}.mp4", label="chunk_path")
             if _published_size(cpath) > 0:
                 cache_hits += 1
                 chunk_paths.append(cpath)
                 continue
-            self._render_slices_to_dest(slices, target, cpath)
+            self._render_slices_to_dest(slices, target, cpath, ass_cb=ass_cb)
             chunks_rendered += 1
             chunk_paths.append(cpath)
         return chunk_paths, cache_hits, chunks_rendered
@@ -528,6 +561,7 @@ class VideoRenderService:
         opts = options if options is not None else VideoRenderOptions()
         if not isinstance(opts, VideoRenderOptions):
             raise _err("options must be a VideoRenderOptions or None.")
+        tpl = _validate_brand_template(opts.brand_template)
         _require_video(ws)
         preset = _resolve_preset(opts.preset_id)
         ws_root = ws.path.parent.expanduser().resolve()
@@ -546,8 +580,12 @@ class VideoRenderService:
         fps = _program_fps(ws.project, preset)
         avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
         overlays = resolve_project_render_overlays(ws, ws_root, preset=preset, availability=avail)
+        lower_thirds = resolve_project_lower_thirds(ws, preset=preset, availability=avail)
+        target = _RenderTarget(
+            preset, avail, fps, probe, opts.allow_hevc_hardware, overlays, lower_thirds, tpl
+        )
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
-        cached_map = self._cached_chunk_map(ws, sources, opts, probe, overlays=overlays)
+        cached_map = self._cached_chunk_map(ws, sources, opts, target)
         plan = plan_project_video_export(
             ws,
             preset_id=preset.id,
@@ -556,7 +594,7 @@ class VideoRenderService:
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
         chunk_paths, cache_hits, chunks_rendered = self._render_missing_chunks(
-            ws, plan, sources, opts, overlays=overlays
+            ws, plan, sources, opts, target
         )
         cache_dir = (ws_root / cache_rel).resolve()
         size, mux_digest, muxed = self._mux_chunks_to_dest(
@@ -590,19 +628,17 @@ class VideoRenderService:
     ) -> tuple[int, str, bool]:
         out_dest, master_audio, audio_window = out_media
         out_dest.parent.mkdir(parents=True, exist_ok=True)
-        ass_cb: Callable[[_vp.ExportChunk], Path] | None = None
-        if opts.burn_captions:
-            base_ass = render_clip_ass_text(
+        base_ass: str | None = (
+            render_clip_ass_text(
                 ws,
                 target.preset,
                 target.avail,
                 highlight_active_word=opts.highlight_active_word,
             )
-
-            def _make_ass(ch: _vp.ExportChunk, *, text: str = base_ass) -> Path:
-                return write_shifted_ass_text(text, ch, dest_dir=out_dest.parent)
-
-            ass_cb = _make_ass
+            if opts.burn_captions
+            else None
+        )
+        ass_cb = target.chunk_ass_cb(out_dest.parent, base_ass)
         with tempfile.NamedTemporaryFile(
             prefix=".clipchunk-", suffix=".mp4", dir=out_dest.parent, delete=False
         ) as cf:
@@ -641,6 +677,7 @@ class VideoRenderService:
             raise _err("burn_captions must be a bool.")
         if not isinstance(opts.allow_hevc_hardware, bool):
             raise _err("allow_hevc_hardware must be a bool.")
+        tpl = _validate_brand_template(opts.brand_template)
 
         clip_plan = plan_project_social_clip(
             ws,
@@ -672,12 +709,27 @@ class VideoRenderService:
             availability=avail,
             window=(clip_plan.start_sec, clip_plan.end_sec),
         )
+        lower_thirds = resolve_project_lower_thirds(
+            ws,
+            preset=preset,
+            availability=avail,
+            window=(clip_plan.start_sec, clip_plan.end_sec),
+        )
         timeline = SessionTimeline(ws.project)
         slices = resolve_social_shot_slices(ws.project, sources, timeline, clip_plan, fps)
         master_audio = resolve_master_audio(
             ws, ws_root, None, require_master_audio=opts.require_master_audio
         )
-        target = _RenderTarget(preset, avail, fps, probe, opts.allow_hevc_hardware, overlays)
+        target = _RenderTarget(
+            preset,
+            avail,
+            fps,
+            probe,
+            opts.allow_hevc_hardware,
+            overlays,
+            lower_thirds,
+            tpl,
+        )
         size, final_digest, muxed = self._render_clip_with_optional_captions(
             ws,
             slices,
