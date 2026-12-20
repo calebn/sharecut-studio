@@ -283,6 +283,23 @@ export interface ChooseShow {
   shows: Array<ShowChoice>;
 }
 
+export interface ChunkOverlaySpecResponse {
+  overlay_id: string;
+  kind: string;
+  rel_start_sec: number;
+  rel_end_sec: number;
+  content_digest: string;
+}
+
+export interface ChunkShotSpanResponse {
+  source_id: string;
+  source_start_sec: number;
+  source_end_sec: number;
+  camera_id: string;
+  layout: string;
+  crop_key: string;
+}
+
 export interface Clip {
   id: string;
   track_id: string;
@@ -745,12 +762,38 @@ export interface EmptyHistoryDiffResult {
   to_index: null;
 }
 
+export interface EncoderCandidateResponse {
+  tier: "hw" | "openh264";
+  codec: "h264" | "hevc";
+  encoder_name: string;
+  max_pixels?: number | null;
+}
+
 /** Downloadable zip summary in ``GET /api/export/files``. */
 export interface ExportArchiveInfoResponse {
   name: string;
   count: number;
   bytes: number;
   ticket: string;
+}
+
+export interface ExportChunkSpecResponse {
+  index: number;
+  start_sec: number;
+  end_sec: number;
+  frame_count: number;
+  shot_spans: Array<ChunkShotSpanResponse>;
+  overlays: Array<ChunkOverlaySpecResponse>;
+  captions_digest: string;
+  preset_id:
+    | "youtube_4k"
+    | "youtube_1080p"
+    | "social_vertical"
+    | "social_square"
+    | "social_portrait";
+  width: number;
+  height: number;
+  fps: FrameRateResponse;
 }
 
 /** Wire payload for ``GET /api/export/deliverables/status``. */
@@ -966,6 +1009,12 @@ export interface Finding {
 /** Selected folder path from ``POST /api/project/pick-folder``. */
 export interface FolderPickSelectedResponse {
   folder: string;
+}
+
+export interface FrameRateResponse {
+  num: number;
+  den: number;
+  fps: number;
 }
 
 export interface GeneratingWaveformEntry {
@@ -1675,6 +1724,29 @@ export interface InaudibleCutPreview {
   details: InaudibleCutDetails | InaudibleCutPassthroughDetails;
 }
 
+export interface IncrementalChunkEntryResponse {
+  index: number;
+  start_sec: number;
+  end_sec: number;
+  frame_count: number;
+  chunk_hash: string;
+  cache_hit: boolean;
+  artifact_relpath: string;
+}
+
+export interface IncrementalRenderPlanResponse {
+  preset_id:
+    | "youtube_4k"
+    | "youtube_1080p"
+    | "social_vertical"
+    | "social_square"
+    | "social_portrait";
+  encoder: EncoderCandidateResponse;
+  entries: Array<IncrementalChunkEntryResponse>;
+  cache_hits: Array<IncrementalChunkEntryResponse>;
+  chunks_to_render: Array<IncrementalChunkEntryResponse>;
+}
+
 export interface Inherited {
   kind?: "inherited";
   from: string;
@@ -2201,6 +2273,26 @@ export interface ProfileWarmCancelResult {
 
 export interface ProfileWarmResult {
   status: "ready" | "unavailable" | "deferred" | "cancelled";
+}
+
+export interface ProjectChunkExportPlanResponse {
+  preset_id:
+    | "youtube_4k"
+    | "youtube_1080p"
+    | "social_vertical"
+    | "social_square"
+    | "social_portrait";
+  width: number;
+  height: number;
+  fps: FrameRateResponse;
+  duration_sec: number;
+  encoder_ladder: Array<EncoderCandidateResponse>;
+  active_encoder: EncoderCandidateResponse;
+  chunks: Array<ExportChunkSpecResponse>;
+  render_plan: IncrementalRenderPlanResponse;
+  total_chunks: number;
+  cached_chunks: number;
+  chunks_to_render: number;
 }
 
 /** Wire payload for ``POST /api/project/close``. */
@@ -3435,6 +3527,50 @@ export interface SlotJobSnapshot {
   step_progress?: StepProgress;
 }
 
+export interface SocialClipExportPlanResponse {
+  clip_id: string;
+  video_relpath: string;
+  sidecar_relpath: string;
+  sidecar: SocialClipSidecarResponse;
+}
+
+export interface SocialClipSidecarResponse {
+  schema_version: number;
+  clip_id: string;
+  video_relpath: string;
+  preset_id:
+    | "youtube_4k"
+    | "youtube_1080p"
+    | "social_vertical"
+    | "social_square"
+    | "social_portrait";
+  aspect: "16:9" | "9:16" | "1:1" | "4:5";
+  width: number;
+  height: number;
+  duration_sec: number;
+  master_audio_sha256: string;
+  subplan_hash: string;
+  encoder: EncoderCandidateResponse;
+  captions_format: "none" | "burned_in" | "srt" | "vtt";
+}
+
+export interface SocialVideoClipPlanResponse {
+  clip_id: string;
+  preset_id:
+    | "youtube_4k"
+    | "youtube_1080p"
+    | "social_vertical"
+    | "social_square"
+    | "social_portrait";
+  start_sec: number;
+  end_sec: number;
+  duration_sec: number;
+  video_relpath: string;
+  sidecar_relpath: string;
+  sidecar_written: boolean;
+  plan: SocialClipExportPlanResponse;
+}
+
 export interface Soundbite {
   title: string;
   start: number;
@@ -3934,6 +4070,39 @@ export interface VideoCamerasResponse {
   cameras?: Array<VideoCameraResponse>;
 }
 
+export interface VideoExportReadinessResponse {
+  visible?: boolean;
+  preset_id?:
+    | "youtube_4k"
+    | "youtube_1080p"
+    | "social_vertical"
+    | "social_square"
+    | "social_portrait";
+  status?: "ready" | "blocked" | "warning";
+  blockers?: Array<string>;
+  warnings?: Array<string>;
+  master_audio_present?: boolean;
+  unsynced_cameras?: number;
+  missing_media_count?: number;
+  estimated_output_bytes?: number;
+  required_disk_bytes?: number;
+  available_disk_bytes?: number;
+  encoder_tier?: "hw" | "openh264" | "none";
+  encoder_name?: string | null;
+  duration_sec?: number;
+}
+
+export interface VideoHandoffExportResponse {
+  format: "otio" | "fcpxml";
+  output_relpath: string;
+  handoff_digest: string;
+  bytes_written: number;
+  video_clip_count: number;
+  audio_clip_count: number;
+  marker_count: number;
+  duration_sec: number;
+}
+
 export interface VideoImportedMediaResponse {
   media_id: string;
   source_id: string;
@@ -4210,6 +4379,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/transcript/vocabulary": TranscriptVocabularyResponse;
   readonly "GET /api/tunnel/status": TunnelStatusResponse;
   readonly "GET /api/video/cameras": VideoCamerasResponse;
+  readonly "GET /api/video/export/readiness": VideoExportReadinessResponse;
   readonly "GET /api/video/manifest/{quick_fp}": VideoManifestResponse;
   readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
   readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
@@ -4350,6 +4520,9 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
   readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
   readonly "POST /api/video/captions/render": RenderedCaptionsResponse;
+  readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;
+  readonly "POST /api/video/export/plan": ProjectChunkExportPlanResponse;
+  readonly "POST /api/video/export/social-clip": SocialVideoClipPlanResponse;
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
