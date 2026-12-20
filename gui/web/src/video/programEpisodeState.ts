@@ -98,21 +98,29 @@ export function nextShotId(
 export function findShotIdAtPlayhead(
   shots: readonly ShotInspectorInputData[],
   playheadSec: number,
-  fallbackShotId: string | null,
+  selectedShotId: string | null,
+  durationSec: number,
 ): string | null {
-  if (shots.length === 0) return null;
-  if (Number.isFinite(playheadSec) && playheadSec >= 0) {
-    const covering = shots.find(
-      (s) => s.startSec <= playheadSec && playheadSec < s.endSec,
-    );
-    if (covering) return covering.shotId;
-    const exactTail = shots.find((s) => playheadSec === s.endSec);
-    if (exactTail) return exactTail.shotId;
+  if (shots.length === 0 || !Number.isFinite(playheadSec) || playheadSec < 0) {
+    return null;
   }
-  if (fallbackShotId && shots.some((s) => s.shotId === fallbackShotId)) {
-    return fallbackShotId;
+  const atEpisodeEnd =
+    Number.isFinite(durationSec) &&
+    durationSec > 0 &&
+    playheadSec >= durationSec;
+  const covers = (shot: ShotInspectorInputData): boolean =>
+    (shot.startSec <= playheadSec && playheadSec < shot.endSec) ||
+    (atEpisodeEnd && playheadSec === shot.endSec);
+
+  if (selectedShotId) {
+    const selected = shots.find((s) => s.shotId === selectedShotId);
+    if (selected && covers(selected)) return selected.shotId;
   }
-  return shots[0]?.shotId ?? null;
+  for (let i = shots.length - 1; i >= 0; i -= 1) {
+    const shot = shots[i];
+    if (shot && covers(shot)) return shot.shotId;
+  }
+  return null;
 }
 
 export function buildInitialAutoShots(
@@ -314,6 +322,7 @@ export function reduceSwitchIntent(
         normalizedPrev.shots,
         playheadSec,
         normalizedPrev.selectedShotId,
+        durationSec,
       );
 
   const result = applyProgramSwitchIntent({

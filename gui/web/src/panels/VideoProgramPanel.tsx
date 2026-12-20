@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useCallback, useMemo } from "react";
-import { seekLimitSec } from "../audio/proxyMath";
+import { episodeDurationSec, seekLimitSec } from "../audio/proxyMath";
 import { seekTransport } from "../commands/seek";
 import {
   useVideoProgram,
@@ -374,8 +374,11 @@ function VideoProgramPanelHost({
   const projectTracks = useDaw((s) => s.project?.tracks);
   const project = useDaw((s) => s.project);
   const rawLimit = seekLimitSec(project);
+  const fallbackDur = episodeDurationSec(project);
+  const resolvedDur =
+    Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : fallbackDur;
   const durationSec =
-    Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+    Number.isFinite(resolvedDur) && resolvedDur > 0 ? resolvedDur : undefined;
   const readPlayheadSec = useCallback(
     () => useDawStore.getState().playheadSec,
     [],

@@ -296,13 +296,70 @@ describe("useVideoProgram", () => {
     expect(result.current.activeShot?.reason).toBe("layout_override");
     expect(result.current.inspector.canMarkReviewed).toBe(true);
 
-    // Race check: ep-a -> ep-b -> ep-a + await refresh() updates synced cam-1
+    // Race check: ep-a -> ep-b (aborted before settling) -> ep-a shows loading=true while fresh fetch runs
     camBSynced = true;
     rerender({ path: "/episodes/ep-b/episode.sharecut", playing: false });
     rerender({ path: PROJECT_PATH, playing: false });
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.loading).toBe(false));
     await act(async () => {
       await result.current.refresh();
     });
     expect(result.current.cameras[0]?.synced).toBe(true);
+  });
+
+  it("creates distinct paused manual shots at uncovered playhead positions without overwriting earlier shots", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: makeSyncedTwoCams(),
+    });
+
+    let playhead = 0;
+    const { result } = renderHook(() =>
+      useVideoProgram({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        isPlaying: false,
+        durationSec: 60,
+        initialMode: "manual",
+        getPlayheadSec: () => playhead,
+      }),
+    );
+
+    await waitFor(() => expect(result.current.visible).toBe(true));
+
+    act(() => {
+      result.current.triggerCameraAngle(0);
+    });
+    expect(result.current.shots).toHaveLength(1);
+    expect(result.current.shots[0]).toMatchObject({
+      startSec: 0,
+      endSec: 4,
+      cameraId: "cam-1",
+    });
+
+    // At 4s (exact non-episode-end tail of shot 1) -> appends shot 2 instead of overwriting shot 1
+    playhead = 4;
+    act(() => {
+      result.current.triggerCameraAngle(1);
+    });
+    expect(result.current.shots).toHaveLength(2);
+    expect(result.current.shots[1]).toMatchObject({
+      startSec: 4,
+      endSec: 8,
+      cameraId: "cam-2",
+    });
+
+    // At 12s -> appends shot 3 (Wide)
+    playhead = 12;
+    act(() => {
+      result.current.triggerWide();
+    });
+    expect(result.current.shots).toHaveLength(3);
+    expect(result.current.shots[2]).toMatchObject({
+      startSec: 12,
+      endSec: 16,
+      layout: "wide",
+    });
   });
 });
