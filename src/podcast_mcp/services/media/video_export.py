@@ -420,6 +420,19 @@ def _program_fps(project: EpisodeProject, preset: _vp.VideoExportPreset) -> _vp.
     return _vp.FrameRate(preset.default_fps, 1)
 
 
+def normalize_shot_cameras(
+    cam_id: str, also: Sequence[str], *, max_cameras: int = 4
+) -> tuple[str, ...]:
+    """Return ordered unique non-blank camera IDs for a shot, capped at ``max_cameras``."""
+    ordered: list[str] = [cam_id]
+    for cid in also:
+        if isinstance(cid, str) and (clean := cid.strip()) and clean not in ordered:
+            ordered.append(clean)
+            if len(ordered) == max_cameras:
+                break
+    return tuple(ordered)
+
+
 def _build_window_chunk(
     project: EpisodeProject,
     bounds: tuple[int, float, float, int],
@@ -437,7 +450,8 @@ def _build_window_chunk(
             raise _invalid(f"Shot {sh.id!r} references unknown camera {sh.cam!r}.")
         sid = cam.media[0].source_id if cam.media else cam.id
         fk = _framing_key(sh.framing, preset.aspect, cam.framing_default)
-        lay = "split" if sh.also else "single"
+        ordered = normalize_shot_cameras(cam.id, sh.also)
+        lay = "split:" + ",".join(ordered[1:]) if len(ordered) > 1 else "single"
         spans.append(_vo.ChunkShotSpan(sid, max(s0, sh.start), min(s1, sh.end), cam.id, lay, fk))
     if not spans:
         sid = first.media[0].source_id if first.media else first.id

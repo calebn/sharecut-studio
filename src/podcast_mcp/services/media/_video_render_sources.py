@@ -21,6 +21,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.video_export import (
     _master_audio_file,
     _resolve_contained_path,
+    normalize_shot_cameras,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -33,7 +34,6 @@ _CACHE_DIR_RE = re.compile(
 )
 _WINDOW_EPS = 1e-9
 _PTS_CONT_TOL_SEC = 1e-3
-_MAX_SHOT_CAMERAS = 4
 
 _SpanOrHole = CameraSpan | HoleSpan | None
 _ExpandedEntry = tuple[tuple[str, ...], str | None, tuple[_SpanOrHole, ...], float, float]
@@ -227,15 +227,7 @@ def _unique_shot_cameras(
 ) -> tuple[str, ...]:
     for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
         if sh.cam == cam_id and sh.start < w1 - _WINDOW_EPS and sh.end > w0 + _WINDOW_EPS:
-            if not sh.also:
-                return (cam_id,)
-            ordered: list[str] = [cam_id]
-            for cid in sh.also:
-                if isinstance(cid, str) and cid.strip() and cid not in ordered:
-                    ordered.append(cid)
-                if len(ordered) == _MAX_SHOT_CAMERAS:
-                    break
-            return tuple(ordered)
+            return normalize_shot_cameras(cam_id, sh.also)
     return (cam_id,)
 
 
