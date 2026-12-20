@@ -555,3 +555,30 @@ class TestChunkRenderMuxAndDigest:
                     probe=probe,
                     options=ChunkRenderOptions(source_mode=mode_typed),
                 )
+
+        cropped_ov_argv = build_chunk_render_args(
+            "media/master_cam.mov",
+            "staging/chunk_ov_crop.mp4",
+            preset=preset_vert,
+            availability=avail_vert,
+            chunk=chunk,
+            probe=probe,
+            options=ChunkRenderOptions(
+                fps=30,
+                overlays=(
+                    ChunkOverlayInput(
+                        ov,
+                        "media/broll.mov",
+                        OverlayRect(0, 0, 1080, 1920),
+                        crop=PixelCrop(656, 0, 608, 1080),
+                    ),
+                ),
+            ),
+        )
+        assert (
+            "trim=start=0.000000,setpts=PTS-STARTPTS+0.000000/TB,"
+            "crop=608:1080:656:0,scale=1080:1920:flags=lanczos[ov1]"
+        ) in cropped_ov_argv[cropped_ov_argv.index("-filter_complex") + 1]
+        bad_crop: Any = "not-a-crop"
+        with pytest.raises(CodedValueError):
+            ChunkOverlayInput(ov, "media/broll.mov", OverlayRect(0, 0, 1080, 1920), crop=bad_crop)

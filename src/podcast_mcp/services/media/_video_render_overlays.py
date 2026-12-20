@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,37 +11,123 @@ from pathlib import Path
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput
+from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
+from podcast_mcp.engines.video_reframe import (
+    NormalizedRect,
+    PixelCrop,
+    crop_dimensions_for_aspect,
+)
+from podcast_mcp.models.video import Overlay
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.hashing import sha256_head_tail
+from podcast_mcp.util.project_state import file_revision_key
 
 _OVERLAY_EPS = 1e-9
+_ASPECT_TOL = 1e-3
 _MEDIA_OVERLAY_KINDS = frozenset({"broll", "still"})
 
 
 @dataclass(frozen=True)
 class ResolvedRenderOverlay:
-    """Validated project media overlay bound to contained file path, rect, and file stat."""
+    """Validated project media overlay bound to contained file path, rect, crop & fingerprint."""
 
     overlay_input: ChunkOverlayInput
-    media_size: int
-    media_mtime_ns: int
+    media_fingerprint: str
     framing_sig: str
+
+
+def _probe_jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
+    idx = 2
+    n = len(data)
+    while idx + 9 < n:
+        if data[idx] != 0xFF:
+            break
+        marker = data[idx + 1]
+        idx += 2
+        if marker in (0xD8, 0xD9, 0x01) or 0xD0 <= marker <= 0xD7:
+            continue
+        if idx + 2 > n:
+            break
+        seg_len = struct.unpack(">H", data[idx : idx + 2])[0]
+        if seg_len < 2 or idx + seg_len > n:
+            break
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            if seg_len >= 7:
+                h, w = struct.unpack(">HH", data[idx + 3 : idx + 7])
+                return (w, h) if w > 0 and h > 0 else None
+            break
+        idx += seg_len
+    return None
+
+
+def _probe_image_dimensions(path: Path) -> tuple[int, int] | None:
+    """Inspect common raster still headers (PNG/GIF/BMP/JPEG) without external dependencies."""
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(65_536)
+    except OSError:
+        return None
+    if head.startswith(b"\x89PNG\r\n\x1a\n") and len(head) >= 24:
+        w, h = struct.unpack(">II", head[16:24])
+        return (w, h) if w > 0 and h > 0 else None
+    if head[:6] in (b"GIF87a", b"GIF89a") and len(head) >= 10:
+        w, h = struct.unpack("<HH", head[6:10])
+        return (w, h) if w > 0 and h > 0 else None
+    if head.startswith(b"BM") and len(head) >= 26:
+        w, h_raw = struct.unpack("<ii", head[18:26])
+        h = abs(h_raw)
+        return (w, h) if w > 0 and h > 0 else None
+    if head.startswith(b"\xff\xd8"):
+        return _probe_jpeg_dimensions(head)
+    return None
+
+
+def _resolve_overlay_crop(
+    ov: Overlay,
+    preset: _vp.VideoExportPreset,
+    rect: _vo.OverlayRect,
+    source_dims: tuple[int, int] | None,
+) -> tuple[PixelCrop | None, str]:
+    frame_box = (
+        ov.framing.get(preset.aspect)
+        if ov.framing and preset.aspect in ("16:9", "9:16", "1:1")
+        else None
+    )
+    framing_sig = (
+        ""
+        if frame_box is None
+        else f"{frame_box.aspect}:{frame_box.cx:.6f}:{frame_box.cy:.6f}:{frame_box.zoom:.6f}"
+    )
+    eff_w, eff_h = source_dims if source_dims is not None else (rect.width, rect.height)
+    if eff_w < 2 or eff_h < 2:
+        return None, framing_sig
+    needs_crop = frame_box is not None or (
+        source_dims is not None and abs((eff_w / eff_h) - (rect.width / rect.height)) > _ASPECT_TOL
+    )
+    if not needs_crop:
+        return None, framing_sig
+    zoom = frame_box.zoom if frame_box is not None else 1.0
+    cx = frame_box.cx if frame_box is not None else 0.5
+    cy = frame_box.cy if frame_box is not None else 0.5
+    norm_w, norm_h = crop_dimensions_for_aspect(eff_w, eff_h, preset.aspect, zoom=zoom)
+    origin_x = max(0.0, min(1.0 - norm_w, cx - 0.5 * norm_w))
+    origin_y = max(0.0, min(1.0 - norm_h, cy - 0.5 * norm_h))
+    crop = NormalizedRect(origin_x, origin_y, norm_w, norm_h).to_pixel_crop(eff_w, eff_h, align=2)
+    return crop, framing_sig
 
 
 def _resolve_one_overlay(
     ws: ProjectWorkspace,
     ws_root: Path,
-    ov: object,
+    ov: Overlay,
     *,
     preset: _vp.VideoExportPreset,
     availability: _vp.PresetAvailability,
     span: tuple[float, float],
 ) -> ResolvedRenderOverlay:
-    from podcast_mcp.models.video import Overlay
-
-    assert isinstance(ov, Overlay)
     s0, s1 = span
     src = ws.project.source_by_id(ov.ref)
     if src is None:
@@ -54,17 +141,22 @@ def _resolve_one_overlay(
             f"Overlay {ov.id!r} media file is absent on disk.",
             code="missing_media",
         )
-    stat_res = media_path.stat()
-    src_w, src_h = (src.video.width, src.video.height) if src.video is not None else (None, None)
+    source_dims = (
+        effective_display_dimensions(src.video.width, src.video.height, src.video.rotation)
+        if src.video is not None
+        else _probe_image_dimensions(media_path)
+    )
+    sw, sh = source_dims if source_dims is not None else (None, None)
     rect = _vo.resolve_overlay_rect(
         ov.kind,
         aspect=preset.aspect,
         canvas_width=availability.effective_width,
         canvas_height=availability.effective_height,
         fit_mode="cover",
-        source_width=src_w,
-        source_height=src_h,
+        source_width=sw,
+        source_height=sh,
     )
+    crop, framing_sig = _resolve_overlay_crop(ov, preset, rect, source_dims)
     source_start_sec = max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
     eng_ov = _vo.VideoOverlay(
         overlay_id=ov.id,
@@ -78,20 +170,12 @@ def _resolve_one_overlay(
             fit_mode="cover",
         ),
     )
-    frame_box = (
-        ov.framing.get(preset.aspect)
-        if ov.framing and preset.aspect in ("16:9", "9:16", "1:1")
-        else None
-    )
-    framing_sig = (
-        ""
-        if frame_box is None
-        else f"{frame_box.aspect}:{frame_box.cx:.6f}:{frame_box.cy:.6f}:{frame_box.zoom:.6f}"
-    )
+    fingerprint = f"{file_revision_key(media_path)}:{sha256_head_tail(media_path)}"
     return ResolvedRenderOverlay(
-        overlay_input=ChunkOverlayInput(overlay=eng_ov, media_path=media_path, rect=rect),
-        media_size=stat_res.st_size,
-        media_mtime_ns=stat_res.st_mtime_ns,
+        overlay_input=ChunkOverlayInput(
+            overlay=eng_ov, media_path=media_path, rect=rect, crop=crop
+        ),
+        media_fingerprint=fingerprint,
         framing_sig=framing_sig,
     )
 
@@ -174,10 +258,10 @@ def chunk_overlay_cache_key(
     base_key: str,
     active_overlays: Sequence[ResolvedRenderOverlay],
 ) -> str:
-    """Fold active overlays, geometry, and media stat fingerprints into chunk cache key."""
+    """Fold active overlays, geometry, crop & content fingerprints into chunk cache key."""
     if not active_overlays:
         return base_key
-    parts: list[str] = []
+    tokens: list[str] = [base_key]
     for item in active_overlays:
         ov = item.overlay_input.overlay
         content = ov.content
@@ -185,23 +269,24 @@ def chunk_overlay_cache_key(
             content.source_start_sec if isinstance(content, _vo.MediaOverlayContent) else 0.0
         )
         rect = item.overlay_input.rect
-        parts.append(
-            ":".join(
-                (
-                    ov.overlay_id,
-                    ov.kind,
-                    str(ov.row),
-                    f"{ov.start_sec:.6f}",
-                    f"{ov.end_sec:.6f}",
-                    f"{src_start:.6f}",
-                    f"{rect.x},{rect.y},{rect.width},{rect.height}",
-                    str(item.media_size),
-                    str(item.media_mtime_ns),
-                    item.framing_sig,
-                )
+        crop = item.overlay_input.crop
+        crop_tok = "" if crop is None else f"{crop.x},{crop.y},{crop.width},{crop.height}"
+        tokens.extend(
+            (
+                ov.overlay_id,
+                ov.kind,
+                str(ov.row),
+                f"{ov.start_sec:.6f}",
+                f"{ov.end_sec:.6f}",
+                f"{src_start:.6f}",
+                f"{rect.x},{rect.y},{rect.width},{rect.height}",
+                crop_tok,
+                str(item.overlay_input.media_path),
+                item.media_fingerprint,
+                item.framing_sig,
             )
         )
-    return hashlib.sha256(f"{base_key}\0{'|'.join(parts)}".encode()).hexdigest()
+    return hashlib.sha256("\0".join(tokens).encode("utf-8")).hexdigest()
 
 
 __all__ = [
