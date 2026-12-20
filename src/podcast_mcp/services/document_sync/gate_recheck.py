@@ -8,6 +8,7 @@ from copy import deepcopy
 from typing import Any, TypeVar
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.policy import Gate
 
@@ -19,7 +20,21 @@ class AgentReviewChanged(Exception):
 
 
 def recheck_agent_review(gate: Gate, project: EpisodeProject) -> None:
-    if gate.row == "host_agent" and gate.agent_review != project.meta.agent_review:
+    if gate.row != "host_agent":
+        return
+    if gate.agent_review != project.meta.agent_review:
+        raise AgentReviewChanged
+    if (
+        gate.command_type is not None
+        and gate.initial_verdict is not None
+        and verdict(
+            "host_agent",
+            gate.command_type,
+            agent_review=project.meta.agent_review,
+            project=project,
+        )
+        is not gate.initial_verdict
+    ):
         raise AgentReviewChanged
 
 

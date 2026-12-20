@@ -29,10 +29,12 @@ from podcast_mcp.models import EditDecision, TimelineComment, load_project, save
 from podcast_mcp.models.actor import HostPerson, author_of
 from podcast_mcp.models.agent_policy import (
     ActorClass,
+    AgentReview,
     AgentRule,
     Allow,
     AllowOwn,
     Hold,
+    HoldIf,
     Propose,
     Refuse,
     Verdict,
@@ -414,7 +416,9 @@ def test_allow_rows_change_nothing_the_host_decided(
 @pytest.mark.parametrize("review", AGENT_REVIEWS)
 def test_every_command_has_an_agent_rule(review: str) -> None:
     for command_type, spec in COMMANDS.items():
-        assert isinstance(spec.agent, Hold | Propose | Allow | AllowOwn | Refuse), command_type
+        assert isinstance(spec.agent, Hold | HoldIf | Propose | Allow | AllowOwn | Refuse), (
+            command_type
+        )
         assert (command_type, "host_agent") in policy_matrix(review)  # type: ignore[arg-type]
 
 
@@ -422,7 +426,9 @@ def test_override_carrying_payloads_are_never_agent_allowed() -> None:
     carrying = {t for t, s in COMMANDS.items() if "override_audio_checks" in s.payload.model_fields}
     assert carrying
     for command_type in carrying:
-        assert isinstance(COMMANDS[command_type].agent, Hold | Propose | Refuse), command_type
+        assert isinstance(COMMANDS[command_type].agent, Hold | HoldIf | Propose | Refuse), (
+            command_type
+        )
 
 
 def _described(template: Path, command_type: str, **extra: Any) -> str:
@@ -432,7 +438,7 @@ def _described(template: Path, command_type: str, **extra: Any) -> str:
 
 
 def test_every_hold_summary_names_its_operands(template: Path) -> None:
-    held = sorted(t for t, s in COMMANDS.items() if isinstance(s.agent, Hold))
+    held = sorted(t for t, s in COMMANDS.items() if isinstance(s.agent, Hold | HoldIf))
     for command_type in held:
         text = _described(template, command_type)
         bare = generic_describer(COMMANDS[command_type].payload.__name__)({}).text
@@ -481,7 +487,7 @@ def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
 def test_a_hold_never_reaches_a_guest_or_the_host_through_the_agent_rule() -> None:
     matrix = policy_matrix("required")
     held = {t for (t, c), v in matrix.items() if v is Verdict.HOLD}
-    assert held == {t for t, s in COMMANDS.items() if isinstance(s.agent, Hold)}
+    assert held == {t for t, s in COMMANDS.items() if isinstance(s.agent, Hold | HoldIf)}
     assert {c for (t, c), v in matrix.items() if v is Verdict.HOLD} == {"host_agent"}
 
 
@@ -503,6 +509,7 @@ def test_generated_policy_contract_is_current() -> None:
     assert set(contract["commands"]) == set(ALL_TYPES)
     names = {
         Hold: "hold",
+        HoldIf: "hold_if",
         Propose: "propose",
         Allow: "allow",
         AllowOwn: "allow_own",
@@ -614,7 +621,7 @@ AGENT_CELLS = [
 
 @pytest.mark.parametrize(("command_type", "review", "expected"), AGENT_CELLS)
 def test_the_agent_column_drives_real_submits(
-    fresh: Callable[[], Cell], command_type: str, review: str, expected: Verdict
+    fresh: Callable[[], Cell], command_type: str, review: AgentReview, expected: Verdict
 ) -> None:
     cell = _agent_cell(fresh, review)
     known = _pending_ids(cell)
@@ -622,7 +629,12 @@ def test_the_agent_column_drives_real_submits(
     document = _without_pending_items(cell)
     outcome = _agent_outcome(cell, command_type, {})
     added = [d for d in load_project(cell.file).edit_decisions if d.id not in known]
-    match expected:
+    effective = (
+        verdict("host_agent", command_type, agent_review=review, project=load_project(cell.file))
+        if isinstance(COMMANDS[command_type].agent, HoldIf)
+        else expected
+    )
+    match effective:
         case Verdict.REFUSE:
             assert outcome == "refused:actor_not_permitted"
             assert _journal_rows(cell) == rows

@@ -1281,7 +1281,7 @@ date: 2026-12-20
 decided-by: calebn
 evidence:
 - owner, #3125 item 4: the host can do everything; one host switch lets the host's own agents apply edits without waiting, and the default stays waiting
-- #3125 design ruling 13: ProposeTighten and ProposeSocialClips stay held by default, because a rerun drops host-retimed hits (edits/tighten/propose.py _keep_on_reproposal) and host-retitled candidates (clips/social.py replace_existing); the switch to off is the one-step answer
+- #3125 design ruling 13 + #6321: at `required`, `ProposeTighten` (`propose_tighten_replaces` via `_keep_on_reproposal`) and `ProposeSocialClips` (`propose_social_clips_replaces` via `_keep_on_reproposal`) apply when a run replaces nothing and stay held otherwise (`HoldIf`); at `off` both apply unconditionally
 enforced-by:
 - tests/test_agent_review_setting.py::test_the_host_person_sets_off_with_a_journal_row_and_no_history_step
 - tests/test_agent_review_setting.py::test_an_agent_is_refused_at_both_settings_and_nothing_changes
@@ -1290,6 +1290,9 @@ enforced-by:
 - tests/test_agent_review_setting.py::test_guests_see_neither_the_value_nor_the_event_type
 - tests/test_agent_review_setting.py::test_no_registered_mcp_tool_submits_the_setting_and_the_generic_tool_refuses_it
 - tests/test_agent_review_setting.py::test_at_off_the_real_tools_apply_and_review_required_makes_them_wait
+- tests/test_agent_review_setting.py::test_propose_tighten_applies_when_replacing_nothing_and_holds_otherwise
+- tests/test_agent_review_setting.py::test_propose_social_clips_applies_when_replacing_nothing_and_holds_otherwise
+- tests/test_agent_review_setting.py::test_conditional_propose_rechecks_under_the_project_lock
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
 -->
 
@@ -1313,10 +1316,17 @@ or the host staged, or an `override_audio_checks` flag. Items already waiting wh
 turns it `off` stay pending until the host decides them. The gate judges an agent's command on the value it read, checks that value again under the
 project lock, and reruns the command once if it changed (`agent_review_changed` if it changes again), so a change from another process is never judged under a stale read.
 
-`ProposeTighten` and `ProposeSocialClips` stay held at the default, because a rerun drops the
-host's retimed hits and retitled candidates; the host who wants them applied at once switches
-the setting to `off`. A rule that applies them only when a run would replace nothing is a later
-change ([#6321](https://github.com/calebn/sharecut-studio/issues/6321)).
+`ProposeTighten` and `ProposeSocialClips` carry a conditional `HoldIf` rule in the actor
+policy: at `required`, an agent applies them directly when the run would replace nothing
+(`propose_tighten_replaces` is false because every existing decision passes
+`edits/tighten/propose.py::_keep_on_reproposal`—for example an empty decision list, manual
+edits, or kept review-required applied cuts—and `propose_social_clips_replaces` is false
+because every existing clip candidate is approved or manual), and the gate holds them for the
+host otherwise (when any pending tighten hit, unreviewed applied filler/pause cut, or
+unapproved auto-proposed social clip candidate would be dropped—including host-retimed hits and
+host-retitled candidates). The gate checks the project condition again alongside `agent_review`
+under the project lock so an item added concurrently never gets silently dropped. At `off`,
+both apply unconditionally ([#6321](https://github.com/calebn/sharecut-studio/issues/6321)).
 
 Known limits, accepted: no MCP tool changes the value, but the CLI acts as the host person unless `PODCAST_ACTOR` names an agent, so an agent that shells out without that variable can run `podcast episode set-agent-review`; the skills tell agents never to run it. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer` ([daw-editing.md](daw-editing.md), owner credential). Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Detecting a coding agent's shell is PR 10. Studio's notice of a change (7d) reacts to any adopted change of the value, not only to a `SetAgentReview` row.
 

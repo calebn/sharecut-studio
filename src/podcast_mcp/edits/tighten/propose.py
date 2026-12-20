@@ -127,6 +127,11 @@ def _keep_on_reproposal(decision: EditDecision) -> bool:
     return True
 
 
+def propose_tighten_replaces(project: EpisodeProject) -> bool:
+    """True when a ``replace_existing`` re-proposal would drop any existing decision."""
+    return any(not _keep_on_reproposal(e) for e in project.edit_decisions)
+
+
 def _edit_payload(
     decision: EditDecision, audio_check: dict[str, str] | None = None
 ) -> dict[str, Any]:

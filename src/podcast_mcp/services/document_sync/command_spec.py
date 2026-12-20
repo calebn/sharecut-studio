@@ -117,7 +117,7 @@ class CommandSpec:
     journaling, or ``None`` when the command should run as a real edit. ``agent`` is the rule for
     the host's MCP agent and has no default, so a new command cannot reach agents unchosen.
     ``agent_off`` is the rule once the host lets agents apply directly; ``None`` derives it
-    (Hold and Propose become Allow, the rest stay).
+    (Hold, HoldIf and Propose become Allow, the rest stay).
     ``guest_capability`` is the capability a comments-family command needs from a share.
     ``commenter_own_only`` limits a Commenter to the author's own pending edits.
     ``describe`` summarises a payload for the host; it defaults to the generic describer.

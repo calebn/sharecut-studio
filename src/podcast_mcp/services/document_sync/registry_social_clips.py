@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from podcast_mcp.models.agent_policy import Allow
+from podcast_mcp.models.agent_policy import Allow, HoldIf
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import payloads as p
 from podcast_mcp.services.document_sync.command_spec import (
@@ -41,7 +41,10 @@ SOCIAL_CLIP_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=GUI_SENT,
         mcp=named("propose_social_clips_tool", GENERIC_MCP),
         cli=named("podcast clips propose", GENERIC_CLI),
-        agent=HOLD,
+        agent=HoldIf(
+            "replaces_social_clips",
+            "rerunning drops unapproved clip candidates; allowed when replacing nothing",
+        ),
     ),
     "ApproveSocialClips": CommandSpec(
         payload=p.ApproveSocialClipsPayload,

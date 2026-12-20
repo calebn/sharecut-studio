@@ -12,6 +12,7 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from test_propose_tighten_tool_pin import _path as tighten_project
+from test_propose_tighten_tool_pin import _stale
 
 pytestmark = pytest.mark.refine_gate
 
@@ -49,7 +50,7 @@ def test_a_held_propose_tighten_pends_its_cuts_as_the_agents(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with write_grant(WriteGrantKind.DISPATCHER):
-        path = tighten_project(tmp_path, monkeypatch)
+        path = tighten_project(tmp_path, monkeypatch, existing=[_stale()])
     added = _hold_and_approve(path, "ProposeTighten")
     assert added
     assert {e.author for e in added} == {"agent:agent"}

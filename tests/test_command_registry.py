@@ -12,7 +12,15 @@ from typing import Any, get_args
 import pytest
 from pydantic import BaseModel
 
-from podcast_mcp.models.agent_policy import AgentRule, Allow, AllowOwn, Hold, Propose, Refuse
+from podcast_mcp.models.agent_policy import (
+    AgentRule,
+    Allow,
+    AllowOwn,
+    Hold,
+    HoldIf,
+    Propose,
+    Refuse,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import capabilities as caps
@@ -221,7 +229,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "ProposeSocialClipsPayload",
         "markers.propose_social_clips",
         "host",
-        "hold",
+        "hold_if:replaces_social_clips",
     ),
     "ApproveSocialClips": (
         "ApproveSocialClipsPayload",
@@ -347,7 +355,12 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "hold",
     ),
     "ApplyAutoEdits": ("ApplyAutoEditsPayload", "edits.apply_auto_edits", "editor", "hold"),
-    "ProposeTighten": ("ProposeTightenPayload", "edits.propose_tighten", "editor", "hold"),
+    "ProposeTighten": (
+        "ProposeTightenPayload",
+        "edits.propose_tighten",
+        "editor",
+        "hold_if:replaces_tighten",
+    ),
     "ApplyEditPlan": (
         "ApplyEditPlanPayload",
         "edits.apply_edit_plan",
@@ -422,6 +435,8 @@ def _access(command_type: str) -> str:
 
 
 def _agent_label(rule: AgentRule) -> str:
+    if isinstance(rule, HoldIf):
+        return f"hold_if:{rule.condition}"
     if isinstance(rule, Propose):
         return f"propose:{rule.form}"
     return {Hold: "hold", Allow: "allow", AllowOwn: "allow_own", Refuse: "refuse"}[type(rule)]
