@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   useVideoKeeperCapture,
@@ -269,5 +269,108 @@ describe("useVideoKeeperCapture", () => {
       await Promise.resolve();
     });
     expect(wakeRelease).toHaveBeenCalledTimes(1);
+
+    // Flipping back to enabled must start fresh with no stale recording status.
+    rerender({ enabled: true });
+    expect(result.current.status).toBeNull();
+    expect(result.current.preflight).toBeNull();
+  });
+
+  it("handles empty cameraId, wakeLock unavailability, offline audio-gate cancellation, and start/stop races", async () => {
+    const wakeRequest = vi.fn(async () => ({
+      released: false,
+      release: vi.fn(),
+    }));
+    vi.stubGlobal("navigator", {
+      wakeLock: { request: wakeRequest },
+    });
+
+    let resolveStorage:
+      | ((v: { quota: number; usage: number }) => void)
+      | undefined;
+    const notices: string[] = [];
+
+    const { result, rerender } = renderHook(
+      ({
+        online,
+        audioUploadActive,
+      }: {
+        online: boolean;
+        audioUploadActive: boolean;
+      }) =>
+        useVideoKeeperCapture({
+          enabled: true,
+          cameraId: "",
+          cameraGranted: true,
+          online,
+          audioUploadActive,
+          adapter: makeAdapter({
+            wakeLock: undefined,
+            estimateStorage: () =>
+              new Promise((resolve) => {
+                resolveStorage = resolve;
+              }),
+          }),
+          writer: makeMemoryWriter(),
+          digestSha256: async (idx) => (idx + 1).toString(16).padStart(64, "0"),
+          pacerOptions: { clock: makeFakeClock() },
+          onNotice: (n) => notices.push(n.code),
+        }),
+      { initialProps: { online: false, audioUploadActive: false } },
+    );
+
+    try {
+      // Offline audio gate cancel clears queued audio without leaving dangling task.
+      act(() => {
+        result.current.setAudioUploadActive(true);
+      });
+      expect(result.current.pacerSnapshot?.queued.audio).toBe(1);
+      act(() => {
+        result.current.setAudioUploadActive(false);
+      });
+      expect(result.current.pacerSnapshot?.queued.audio).toBe(0);
+
+      // Prop change overrides prior imperative setAudioUploadActive(false).
+      rerender({ online: false, audioUploadActive: true });
+      expect(result.current.audioUploadActive).toBe(true);
+      expect(result.current.pacerSnapshot?.queued.audio).toBe(1);
+      rerender({ online: false, audioUploadActive: false });
+      expect(result.current.audioUploadActive).toBe(false);
+      expect(result.current.pacerSnapshot?.queued.audio).toBe(0);
+
+      // stopRecording while startRecording is awaiting preflight aborts the start cleanly.
+      let pendingStart!: Promise<unknown>;
+      act(() => {
+        pendingStart = result.current.startRecording();
+      });
+      await waitFor(() => expect(resolveStorage).toBeTypeOf("function"));
+      await act(async () => {
+        await result.current.stopRecording();
+        resolveStorage?.({ quota: 30 * GIB, usage: GIB });
+        resolveStorage = undefined;
+        await expect(pendingStart).resolves.toBeNull();
+      });
+      expect(result.current.status).toBeNull();
+
+      // Starting normally with adapter.wakeLock omitted does NOT fall back to navigator.wakeLock
+      // and surfaces wakeLockHeld=false + wake_lock_unavailable notice cleanly.
+      let startPromise!: Promise<
+        Awaited<ReturnType<typeof result.current.startRecording>>
+      >;
+      act(() => {
+        startPromise = result.current.startRecording();
+      });
+      await waitFor(() => expect(resolveStorage).toBeTypeOf("function"));
+      await act(async () => {
+        resolveStorage?.({ quota: 30 * GIB, usage: GIB });
+        const started = await startPromise;
+        expect(started?.phase).toBe("recording");
+        expect(started?.wakeLockHeld).toBe(false);
+      });
+      expect(wakeRequest).not.toHaveBeenCalled();
+      expect(notices).toContain("wake_lock_unavailable");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -210,6 +210,7 @@ export {
   type VideoKeeperStatus,
 } from "./useVideoKeeperCapture";
 export {
+  type AcquiredWakeLockHandle,
   acquireScreenWakeLock,
   type BatteryManagerLike,
   defaultBrowserVideoAdapter,
