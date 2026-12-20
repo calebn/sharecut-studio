@@ -310,7 +310,7 @@ def _check_text_cut(expected_track_id: str) -> VerifyExtraFn:
     ) -> str | None:
         payload = _find_payload(calls, "cut_text_match_tool")
         if payload is not None:
-            items = payload.get("items")
+            items = payload.get("edits")
             if not isinstance(items, list) or not items:
                 return "expected non-empty cut match list"
         if not any(d.track_id == expected_track_id for d in decisions):
