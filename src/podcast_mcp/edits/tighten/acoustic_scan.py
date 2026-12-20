@@ -23,7 +23,6 @@ from podcast_mcp.edits.tighten_reasons import (
     ACOUSTIC_FILLER_REASON,
 )
 from podcast_mcp.edits.voiced_runs import (
-    HOP_SEC,
     VoicedRun,
     voiced_runs,
 )
@@ -56,7 +55,7 @@ class _AcousticPeers:
 
     caches: Mapping[str, TrackAudioCache]
     lags: PeerCopyLags
-    _voiced_cache: dict[tuple[str, float, tuple[int, int] | None], tuple[VoicedRun, ...]] = field(
+    _voiced_cache: dict[tuple[str, tuple[int, int] | None], tuple[VoicedRun, ...]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
     _lock: threading.Lock = field(
@@ -66,8 +65,7 @@ class _AcousticPeers:
     def peer_voiced_runs(
         self, peer_id: str, cache: TrackAudioCache, start: float, end: float
     ) -> tuple[VoicedRun, ...]:
-        t0 = math.floor(max(0.0, start) / HOP_SEC) * HOP_SEC
-        key = (peer_id, t0, cache.waveform._index_range(t0, end))
+        key = (peer_id, cache.waveform._index_range(start, end))
         with self._lock:
             cached = self._voiced_cache.get(key)
         if cached is not None:

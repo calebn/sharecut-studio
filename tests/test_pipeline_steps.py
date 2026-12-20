@@ -331,10 +331,10 @@ def test_analyze_and_tighten_steps(minimal_project, placed, tmp_path):
     summary = steps.tighten_from_transcript(proj, defaults)
     assert summary == "2 tighten cuts applied"
     assert proj.edit_decisions == []
-    assert proj.timeline.duration_sec == pytest.approx(0.87)
+    assert proj.timeline.duration_sec == pytest.approx(0.879, abs=2e-4)
     assert sorted((c.source_start, c.source_end, c.timeline_start) for c in proj.clips) == [
         pytest.approx((0, 0.1, 0)),
-        pytest.approx((1.43, 2.2, 0.1)),
+        pytest.approx((1.421, 2.2, 0.1), abs=2e-4),
     ]
     assert [record.reason for record in proj.editorial.edit_log] == [
         "pause:1.80s:solo",
@@ -355,18 +355,19 @@ def test_analyze_and_tighten_steps(minimal_project, placed, tmp_path):
         for entry in proj.transcripts[0].archived_words
     ] == [(0, "um", 0.1, 0.2)]
     timeline = SessionTimeline(proj)
-    quiet = timeline.exact_source_span("host", SourceSec(1.43), SourceSec(2.0))
-    assert quiet == pytest.approx((0.1, 0.67))
+    kept_from = max(clip.source_start for clip in proj.clips)
+    quiet = timeline.exact_source_span("host", SourceSec(kept_from), SourceSec(2.0))
+    assert quiet == pytest.approx((0.1, 0.679), abs=2e-4)
     assert quiet[1] - quiet[0] >= defaults["tighten"]["min_retained_solo_pause_sec"]
     onset, end = timeline.exact_source_span("host", SourceSec(1.99), SourceSec(2.2))
-    assert onset - quiet[0] == pytest.approx(0.56)
+    assert onset - quiet[0] == pytest.approx(0.569, abs=2e-4)
     after_audio = tmp_path / "after.wav"
     render_track_from_timeline(proj, proj.tracks[0], after_audio, defaults)
     with wave.open(str(before_audio)) as original, wave.open(str(after_audio)) as rendered:
         assert original.getframerate() == rendered.getframerate() == 16_000
         rendered.setpos(round(quiet[0] * 16_000))
         quiet_pcm = array("h", rendered.readframes(round((onset - quiet[0]) * 16_000)))
-        assert len(quiet_pcm) == 8960
+        assert len(quiet_pcm) == pytest.approx(9104, abs=3)
         assert max(abs(sample) for sample in quiet_pcm) <= 1
         original.setpos(round(1.99 * 16_000))
         rendered.setpos(round(onset * 16_000))

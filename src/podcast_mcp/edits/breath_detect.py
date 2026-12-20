@@ -860,10 +860,12 @@ def pause_air_span(
     through its own lane at the session time the window is played (:class:`SessionAir`).
     A recording's room, the line between room and sound, and its speech level come from
     that recording's levels alone (:mod:`podcast_mcp.edits.room_model`), never from the
-    pause asked about, so the same stretch gets the same answer from whichever track or
-    pause asks. No edge sits inside a sound. A sound that reaches 40 dB under its track's
-    speech level stays whole and splits the air, and a quieter one is removed whole when
-    the span holds all of it or kept whole when it crosses an edge.
+    pause asked about. Sounds are read every millisecond from a grid counted from the recording's
+    first loud sample, so every query of one recording reads the same grid: a sound's edges do not
+    depend on the query or the transcript; a cut moves them only by moving the room line a few
+    hundredths of a dB (``SOUND_EDGE_TOL_SEC`` is the slack). No edge sits inside a sound. A sound
+    that reaches 40 dB under its track's speech level stays whole and splits the air, and a quieter
+    one is removed whole when the span holds all of it or kept whole when it crosses an edge.
 
     A lane that plays nothing under part of the window has no audio there. A recording
     that cannot be read, or whose room cannot be measured, gives
@@ -926,9 +928,7 @@ def _mostly_breath(
     evidence at the midpoint finds the complete breath.
     """
     mid = (start + end) / 2
-    origin = max(
-        0.0, math.floor((mid - _LEVEL_CONTEXT_SEC) / LEVEL_FRAME_SEC + 1e-9) * LEVEL_FRAME_SEC
-    )
+    origin = max(0.0, mid - _LEVEL_CONTEXT_SEC)
     samples = _read_evidence(read, origin, mid + _LEVEL_CONTEXT_SEC - origin)
     if not samples.size or not np.all(np.isfinite(samples)):
         return False

@@ -1142,7 +1142,7 @@ def test_standalone_transcribe_trims_stretched_word_spans(tmp_path):
         TranscriptService(ws).transcribe()
 
     (word,) = ws.project.transcripts[0].words
-    assert (word.start, word.end, word.trimmed_from) == (7.59, 8.01, (2.0, 8.0))
+    assert (word.start, word.end, word.trimmed_from) == (7.581, 8.019, (2.0, 8.0))
 
 
 def _canonical_snapshot_without_document_sync(ws: ProjectWorkspace) -> dict[Path, object]:

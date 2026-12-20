@@ -350,7 +350,7 @@ def read_unwatched_room(
     return read_conservative_room(smooth, least), RoomBasis.OWN_LEVELS
 
 
-class _Lines(NamedTuple):
+class Lines(NamedTuple):
     """The room as each frame of a recording sees it: the line and the reach, the level they
     stand over and the spread they are drawn at."""
 
@@ -360,7 +360,7 @@ class _Lines(NamedTuple):
     spread: np.ndarray
 
 
-def _local_lines(smooth: np.ndarray, room: Room, least: float) -> _Lines:
+def _local_lines(smooth: np.ndarray, room: Room, least: float) -> Lines:
     """The line and the reach at each frame of ``smooth``: ``room``'s, or lower where the
     room near the frame is quieter.
 
@@ -372,24 +372,44 @@ def _local_lines(smooth: np.ndarray, room: Room, least: float) -> _Lines:
     a stretch that is all sound keeps ``room``'s. A gate's digital silence has no local
     read: its line is its own.
     """
-    width = 2 * round(LOCAL_ROOM_SEC / LEVEL_FRAME_SEC) + 1
-    if room.level_db <= DIGITAL_SILENCE_DB or smooth.size < width:
-        return _Lines(
+    spread = local_spread(smooth, room, least)
+    if spread is None:
+        return Lines(
             np.full(smooth.size, room.line_db),
             np.full(smooth.size, room.reach_db),
             np.full(smooth.size, room.level_db),
             np.full(smooth.size, room.spread_db),
         )
+    return lines_over(local_floor(smooth), spread, room)
+
+
+def local_floor(smooth: np.ndarray) -> np.ndarray:
+    """The running floor of ``smooth``: its 5th percentile within ``LOCAL_ROOM_SEC`` of each
+    frame, drawn every ``LOCAL_HOP_SEC`` and read between."""
+    width = 2 * round(LOCAL_ROOM_SEC / LEVEL_FRAME_SEC) + 1
     frames = np.arange(smooth.size)
     centres = frames[:: round(LOCAL_HOP_SEC / LEVEL_FRAME_SEC)]
     starts = np.clip(centres - width // 2, 0, smooth.size - width)
     windows = np.lib.stride_tricks.sliding_window_view(smooth, width)[starts]
-    floor = np.interp(frames, centres, np.percentile(windows, ANCHOR_PERCENTILE, axis=1))
-    spread = _clipped_spread(smooth - floor, least)
+    return np.interp(frames, centres, np.percentile(windows, ANCHOR_PERCENTILE, axis=1))
+
+
+def local_spread(smooth: np.ndarray, room: Room, least: float) -> float | None:
+    """How far all of ``smooth`` stands over its running floor, read as :func:`_clipped_spread`
+    reads a room's; ``None`` where there is no local read (a gate's digital silence, or fewer
+    frames than one window)."""
+    width = 2 * round(LOCAL_ROOM_SEC / LEVEL_FRAME_SEC) + 1
+    if room.level_db <= DIGITAL_SILENCE_DB or smooth.size < width:
+        return None
+    return _clipped_spread(smooth - local_floor(smooth), least)
+
+
+def lines_over(floor: np.ndarray, spread: float, room: Room) -> Lines:
+    """The lines drawn over a running ``floor`` at ``spread``, never above ``room``'s."""
     level = floor + _ANCHOR_Z * spread
     line = level + LINE_SPREADS * spread
     lower = line < room.line_db
-    return _Lines(
+    return Lines(
         np.minimum(room.line_db, line),
         np.minimum(room.reach_db, level + REACH_SPREADS * spread),
         np.where(lower, level, room.level_db),
@@ -397,14 +417,7 @@ def _local_lines(smooth: np.ndarray, room: Room, least: float) -> _Lines:
     )
 
 
-def sound_reach(levels: np.ndarray, room: Room, least: float) -> np.ndarray:
-    """The unchanged local sound reach on the recording's native frame grid."""
-    return _local_lines(smoothed(levels), room, least).reach
-
-
-def _sustained(
-    smooth: np.ndarray, lines: _Lines, ceiling: float, levels: np.ndarray
-) -> list[Sound]:
+def _sustained(smooth: np.ndarray, lines: Lines, ceiling: float, levels: np.ndarray) -> list[Sound]:
     """Sounds that never cross the line but stay over the room: a run of frames all over it by
     ``SUSTAIN_FLOOR_SPREADS``, dips bridged, at least ``SUSTAIN_MIN_SEC`` long, whose mean
     stands ``SUSTAIN_SPREADS`` spreads of a mean of that many frames over the room."""
@@ -431,6 +444,24 @@ def _sustained(
                 )
             )
     return found
+
+
+def is_one_sound(
+    smooth: np.ndarray,
+    room: Room,
+    speech_db: float | None,
+    breath_below_speech_db: tuple[float, float],
+    gate_on_speech: bool,
+) -> bool:
+    """Whether a recording that speaks has a room so loud that all of it is one sound to
+    keep (see :func:`find_sounds`)."""
+    ceiling = -math.inf if speech_db is None else speech_db - breath_below_speech_db[1]
+    return bool(
+        gate_on_speech
+        and room.level_db > DIGITAL_SILENCE_DB
+        and speaks(smooth[smooth > DIGITAL_SILENCE_DB], speech_db)
+        and room.line_db >= ceiling
+    )
 
 
 def find_sounds(
@@ -463,12 +494,7 @@ def find_sounds(
     """
     smooth = smoothed(levels)
     ceiling = -math.inf if speech_db is None else speech_db - breath_below_speech_db[1]
-    if (
-        gate_on_speech
-        and room.level_db > DIGITAL_SILENCE_DB
-        and speaks(smooth[smooth > DIGITAL_SILENCE_DB], speech_db)
-        and room.line_db >= ceiling
-    ):
+    if is_one_sound(smooth, room, speech_db, breath_below_speech_db, gate_on_speech):
         return [Sound(0, levels.size, False)]
     lines = _local_lines(smooth, room, least)
     reach = bridge_short_dips(smooth > lines.reach, _DIP_FRAMES)

@@ -1023,8 +1023,8 @@ def word_voice_sounds_in(
     the speech range of that level (``JoinSpeechConfig.speech_dynamic_db``). Another
     speaker's bleed on this mic is not discounted: it is no louder than the word's own
     quiet start or end, so telling them apart would hide real speech, and a false
-    positive only asks. Frames are the tighten grid (``voiced_runs.FRAME_SEC`` every
-    ``HOP_SEC``). Audio that cannot be read counts as voice, so a missing file never
+    positive only asks. Frames are ``voiced_runs.FRAME_SEC`` long every
+    ``HOP_SEC``, counted from each span's start. Audio that cannot be read counts as voice, so a missing file never
     hides speech.
     """
 

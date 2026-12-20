@@ -23,6 +23,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum
+from functools import cached_property
 from pathlib import Path
 from typing import NamedTuple
 
@@ -35,14 +36,25 @@ from podcast_mcp.edits.room_model import (
     SMOOTH_SEC,
     Sound,
     find_sounds,
+    is_one_sound,
     least_spread,
+    local_spread,
     merge_sounds,
     read_recording_room,
     read_unwatched_room,
     smoothed,
-    sound_reach,
 )
-from podcast_mcp.edits.word_onset import voice_end, voice_onset
+from podcast_mcp.edits.session_corridor import CollarVerdict, OriginalCorridor, archived_spans
+from podcast_mcp.edits.session_speaking import Speaking, frames_in
+from podcast_mcp.edits.sound_window import (
+    WINDOW_PAD_SEC,
+    BandStats,
+    DenseLevels,
+    sounds_near,
+    window_around,
+)
+from podcast_mcp.edits.word_neighbours import WordNeighbours
+from podcast_mcp.edits.word_onset import VoiceEdges, settled_voice_edges
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.gate_fill import current_gate_fill_path
 from podcast_mcp.engines.lane_window import (
@@ -71,7 +83,6 @@ log = logging.getLogger(__name__)
 # Words are padded by this much when the frames where nobody speaks are picked out: an
 # ASR word ends a little before its voice does.
 WORD_PAD_SEC = 0.05
-# Two clocks that agree to a microsecond are the same instant (clip placements are floats).
 _BANDS: tuple[BandShape, ...] = (SPEECH_BAND, LOW_BAND)
 
 
@@ -115,94 +126,6 @@ class MeasuredPause:
     activity: tuple[PauseActivity, ...]
 
 
-@dataclass(frozen=True)
-class _BandObservation:
-    levels: np.ndarray
-    reach: np.ndarray
-
-
-@dataclass(frozen=True)
-class _VoiceAnchors:
-    onset: float | None
-    release: float | None
-
-
-class _CollarVerdict(Enum):
-    QUIET = "quiet"
-    ELEVATED = "elevated"
-    UNAVAILABLE = "unavailable"
-
-
-@dataclass(frozen=True)
-class _OriginalCorridor:
-    first_source_frame: int
-    smoothed_levels: tuple[np.ndarray, ...]
-    original_reach: tuple[np.ndarray, ...]
-
-    def collar(self, lo: float, hi: float) -> _CollarVerdict:
-        if not math.isfinite(lo) or not math.isfinite(hi):
-            return _CollarVerdict.UNAVAILABLE
-        first, last = round(lo / LEVEL_FRAME_SEC), round(hi / LEVEL_FRAME_SEC)
-        if (
-            abs(first * LEVEL_FRAME_SEC - lo) > CLOCK_EPS_SEC
-            or abs(last * LEVEL_FRAME_SEC - hi) > CLOCK_EPS_SEC
-            or last - first < round(SMOOTH_SEC / LEVEL_FRAME_SEC)
-        ):
-            return _CollarVerdict.UNAVAILABLE
-        first -= self.first_source_frame
-        last -= self.first_source_frame
-        if first < 0 or last > self.smoothed_levels[0].size:
-            return _CollarVerdict.UNAVAILABLE
-        quiet = all(
-            np.all(levels[first:last] <= reach[first:last])
-            for levels, reach in zip(self.smoothed_levels, self.original_reach, strict=True)
-        )
-        return _CollarVerdict.QUIET if quiet else _CollarVerdict.ELEVATED
-
-
-def _frames_in(spans: list[tuple[float, float]], frames: int) -> np.ndarray:
-    """The frames of a ``frames``-long grid whose centre lies inside any of ``spans``."""
-    inside = np.zeros(frames + 1, dtype=np.int32)
-    for lo, hi in spans:
-        first = max(0, math.ceil(lo / LEVEL_FRAME_SEC - 0.5))
-        last = min(frames, math.ceil(hi / LEVEL_FRAME_SEC - 0.5))
-        if last > first:
-            inside[first] += 1
-            inside[last] -= 1
-    return np.cumsum(inside[:frames]) > 0
-
-
-class _Speaking:
-    """The stretches of session time in which anyone is speaking: every dialogue recording's
-    live words on the session clock, padded."""
-
-    def __init__(self, spans: list[tuple[float, float]]) -> None:
-        merged: list[list[float]] = []
-        for lo, hi in sorted(spans):
-            if merged and lo <= merged[-1][1]:
-                merged[-1][1] = max(merged[-1][1], hi)
-            else:
-                merged.append([lo, hi])
-        self._starts = np.array([m[0] for m in merged])
-        self._ends = np.array([m[1] for m in merged])
-
-    def gap_around(self, lo: float, hi: float) -> float | None:
-        """The length of the stretch around ``[lo, hi)`` in which nobody speaks, from the end of
-        the last span before it to the start of the first after; ``None`` when a span overlaps
-        it or none follows."""
-        before = int(np.searchsorted(self._ends, lo + CLOCK_EPS_SEC, side="right"))
-        after = int(np.searchsorted(self._starts, hi - CLOCK_EPS_SEC, side="left"))
-        if before != after or after >= self._starts.size:
-            return None
-        return float(self._starts[after] - (self._ends[before - 1] if before else 0.0))
-
-    def covers(self, times: np.ndarray) -> np.ndarray:
-        if self._starts.size == 0:
-            return np.zeros(times.shape, dtype=bool)
-        at = np.searchsorted(self._starts, times, side="right") - 1
-        return (at >= 0) & (times < self._ends[np.maximum(at, 0)])
-
-
 class _Reading:
     """One recording's speech level, room and sounds, over the whole recording."""
 
@@ -210,7 +133,7 @@ class _Reading:
         self,
         speech_db: float | None,
         sounds: list[Sound],
-        bands: tuple[_BandObservation, ...],
+        bands: tuple[BandStats, ...],
     ) -> None:
         self.speech_db = speech_db
         self.bands = bands
@@ -246,6 +169,12 @@ class _Recording:
         self._lock = threading.Lock()
         self._done = False
         self._reading: _Reading | PauseAirSkip | None = None
+        self._levels: DenseLevels | None = None
+        self._sounds: dict[
+            tuple[float, float], tuple[_Reading, list[tuple[float, float, bool]]]
+        ] = {}
+        self._corridors: dict[tuple[float, float], OriginalCorridor | None] = {}
+        self._anchors: dict[tuple[float, float], VoiceEdges] = {}
 
     def words(self) -> CutWordIndex:
         return self._air.word_index(self.track_id, self.source_id, self.media)
@@ -261,19 +190,25 @@ class _Recording:
                 ]
         return list(self.words().live_spans)
 
-    def voice_anchors(self, start: float, end: float) -> _VoiceAnchors:
-        cache = self._air.recording_cache(self.media)
-        if cache is None or cache.waveform.timeline_offset_sec != 0.0:
-            return _VoiceAnchors(None, None)
-        spans = self.live_word_spans()
-        floor = max((b for a, b in spans if b <= start), default=0.0)
-        ceiling = min(
-            (a for a, b in spans if a >= end),
-            default=cache.waveform.samples.size / int(cache.waveform.sample_rate),
-        )
-        return _VoiceAnchors(voice_onset(cache, start, floor), voice_end(cache, end, ceiling))
+    @cached_property
+    def neighbours(self) -> WordNeighbours:
+        return WordNeighbours(self.words().live_spans)
 
-    def _original_samples(self, lo: float, hi: float) -> np.ndarray | None:
+    def spoken_spans(self) -> list[tuple[float, float]]:
+        transcript = self._air._project.transcript_for_source(self.track_id, self.source_id)
+        return self.live_word_spans() + archived_spans(transcript)
+
+    def voice_anchors(self, start: float, end: float) -> VoiceEdges:
+        cache, dense = self._air.recording_cache(self.media), self._dense()
+        if cache is None or dense is None:
+            return VoiceEdges(None, None, None)
+        if (key := (start, end)) not in self._anchors:
+            grid = dense.anchor / self._air.sample_rate
+            edges = settled_voice_edges(cache, grid, *self.neighbours.walk_limits(*key), *key)
+            self._anchors[key] = edges
+        return self._anchors[key]
+
+    def _original_samples(self, lo: float, hi: float) -> tuple[int, np.ndarray] | None:
         cache = self._air.recording_cache(self.media)
         if (
             cache is None
@@ -284,71 +219,82 @@ class _Recording:
             return None
         rate = self._air.sample_rate
         frame = round(rate * LEVEL_FRAME_SEC)
-        first, last = round(lo / LEVEL_FRAME_SEC), round(hi / LEVEL_FRAME_SEC)
-        if (
-            frame < 1
-            or abs(frame - rate * LEVEL_FRAME_SEC) > CLOCK_EPS_SEC
-            or abs(first * LEVEL_FRAME_SEC - lo) > CLOCK_EPS_SEC
-            or abs(last * LEVEL_FRAME_SEC - hi) > CLOCK_EPS_SEC
-            or first < 0
-            or last <= first
-            or last * frame > cache.waveform.samples.size
-        ):
+        if frame < 1 or abs(frame - rate * LEVEL_FRAME_SEC) > CLOCK_EPS_SEC:
             return None
-        samples = cache.waveform.samples[first * frame : last * frame]
+        first = round(lo * rate)
+        count = math.floor((hi - lo) / LEVEL_FRAME_SEC + CLOCK_EPS_SEC / LEVEL_FRAME_SEC)
+        if first < 0 or count < 1 or first + count * frame > cache.waveform.samples.size:
+            return None
+        samples = cache.waveform.samples[first : first + count * frame]
         if (
             samples.ndim != 1
             or samples.dtype != np.float32
-            or samples.size != (last - first) * frame
             or not np.all(np.isfinite(samples))
             or np.any(np.abs(samples) >= 32766 / 32768)
         ):
             return None
-        return samples
+        return first, samples
 
     def _corridor(
         self, reading: _Reading, release: float | None, onset: float | None
-    ) -> _OriginalCorridor | None:
+    ) -> OriginalCorridor | None:
         if release is None or onset is None:
             return None
-        samples = self._original_samples(release, onset)
-        if samples is None or len(reading.bands) != len(_BANDS):
+        key = (release, onset)
+        if key not in self._corridors:
+            self._corridors[key] = self._make_corridor(reading, release, onset)
+        return self._corridors[key]
+
+    def _make_corridor(
+        self, reading: _Reading, release: float, onset: float
+    ) -> OriginalCorridor | None:
+        original = self._original_samples(release, onset)
+        dense = self._dense()
+        if original is None or dense is None or len(reading.bands) != len(_BANDS):
             return None
-        first = round(release / LEVEL_FRAME_SEC)
-        last = round(onset / LEVEL_FRAME_SEC)
-        if last - first < round(SMOOTH_SEC / LEVEL_FRAME_SEC):
+        first, samples = original
+        rate = self._air.sample_rate
+        frame = round(rate * LEVEL_FRAME_SEC)
+        if samples.size < round(SMOOTH_SEC / LEVEL_FRAME_SEC) * frame:
             return None
         smooth_bands: list[np.ndarray] = []
-        reaches: list[np.ndarray] = []
-        for band, observation in zip(_BANDS, reading.bands, strict=True):
-            reach = observation.reach[first:last].copy()
-            if reach.size != last - first or not np.all(np.isfinite(reach)):
-                return None
+        for band in _BANDS:
             levels = (
-                frame_band_filtered_db(
-                    samples,
-                    self._air.sample_rate,
-                    round(self._air.sample_rate * LEVEL_FRAME_SEC),
-                    band,
-                    floor_db=DIGITAL_SILENCE_DB,
-                )
+                frame_band_filtered_db(samples, rate, frame, band, floor_db=DIGITAL_SILENCE_DB)
                 .astype(np.float32)
                 .astype(np.float64)
             )
             smooth = smoothed(levels)
-            if smooth.size != reach.size or not np.all(np.isfinite(smooth)):
+            if not np.all(np.isfinite(smooth)):
                 return None
             smooth.flags.writeable = False
-            reach.flags.writeable = False
             smooth_bands.append(smooth)
-            reaches.append(reach)
-        return _OriginalCorridor(first, tuple(smooth_bands), tuple(reaches))
+        bands = reading.bands
+
+        def reach_of(lo_frame: int, hi_frame: int) -> tuple[np.ndarray, ...] | None:
+            starts = first + np.arange(lo_frame, hi_frame) * frame
+            lo_sec, hi_sec = starts[0] / rate, (starts[-1] + frame) / rate
+            reaches: list[np.ndarray] = []
+            for stats in bands:
+                window = window_around(dense, stats, lo_sec, hi_sec, WINDOW_PAD_SEC, dense.anchor)
+                if window is None:
+                    return None
+                at = np.rint((starts - window.origin) / window.step).astype(np.int64)
+                if at[0] < 0 or at[-1] >= window.reach.size:
+                    return None
+                reach = window.reach[at]
+                if not np.all(np.isfinite(reach)):
+                    return None
+                reaches.append(reach)
+            return tuple(reaches)
+
+        return OriginalCorridor(first / rate, tuple(smooth_bands), reach_of)
 
     def content_span(
-        self, reading: _Reading, lo: float, hi: float, *, placement: Placement
+        self, reading: _Reading, lo: float, hi: float, *, placement: Placement, proposing: bool
     ) -> tuple[float, float]:
-        spans = self.live_word_spans()
-        words = [(a, b) for a, b in spans if a < hi and b > lo]
+        index = self.words()
+        words = index.live_word_spans(lo, hi)
         if not words:
             return lo, hi
         if (
@@ -358,39 +304,33 @@ class _Recording:
             return lo, hi
         first_word = min(words, key=lambda word: word[0])
         last_word = max(words, key=lambda word: word[1])
-        onset = self.voice_anchors(*first_word).onset
-        release = self.voice_anchors(*last_word).release
+        first, last = self.voice_anchors(*first_word), self.voice_anchors(*last_word)
         start, end = lo, hi
-        if onset is not None:
-            start = min(lo, onset)
-            previous = max(
-                (word for word in spans if word[1] <= first_word[0]),
-                key=lambda word: word[1],
-                default=None,
-            )
-            previous_release = None if previous is None else self.voice_anchors(*previous).release
-            leading = self._corridor(reading, previous_release, onset)
+        if first.onset is not None:
+            start = min(lo, first.onset)
+            previous = self.neighbours.ending_before(first_word[0])
+            before = None if previous is None else self.voice_anchors(*previous).release
+            leading = self._corridor(reading, before, first.onset)
             if (
-                lo < onset < hi
+                lo < first.onset < hi
                 and leading is not None
-                and leading.collar(lo, onset) is _CollarVerdict.QUIET
+                and leading.collar(lo, first.onset, proposing=proposing) is CollarVerdict.QUIET
             ):
-                start = onset
-        if release is not None:
-            end = max(hi, release)
-            following = min(
-                (word for word in spans if word[0] >= last_word[1]),
-                key=lambda word: word[0],
-                default=None,
-            )
-            next_onset = None if following is None else self.voice_anchors(*following).onset
-            trailing = self._corridor(reading, release, next_onset)
-            if (
-                lo < release < hi
-                and trailing is not None
-                and trailing.collar(release, hi) is _CollarVerdict.QUIET
-            ):
-                end = release
+                start = first.onset
+        if last.release is not None:
+            end = max(hi, last.release)
+            following = self.neighbours.starting_after(last_word[1])
+            after = None if following is None else self.voice_anchors(*following).onset
+            for edge in dict.fromkeys((last.release, last.release_guard)):
+                trailing = self._corridor(reading, edge, after)
+                if (
+                    edge is not None
+                    and lo < edge < hi
+                    and trailing is not None
+                    and trailing.collar(edge, hi, proposing=proposing) is CollarVerdict.QUIET
+                ):
+                    end = edge
+                    break
         return start, end
 
     def reading(self) -> _Reading | PauseAirSkip:
@@ -404,50 +344,97 @@ class _Recording:
     def _band_levels(self, band: BandShape) -> BandLevels | None:
         return self._air.band_levels(self.track_id, self.media, band)
 
+    def _stats(
+        self, band: BandShape, levels: np.ndarray, spans: list[tuple[float, float]]
+    ) -> BandStats | PauseAirSkip:
+        in_words = frames_in(spans, levels.size)
+        padded = frames_in([(a - WORD_PAD_SEC, b + WORD_PAD_SEC) for a, b in spans], levels.size)
+        level_speech = speech_level_db(levels[in_words])
+        smooth = smoothed(levels)
+        least = least_spread(self._air.sample_rate, band)
+        sound_speech: float | None
+        if level_speech is not None:
+            ceiling = level_speech - BREATH_BELOW_SPEECH_DB[1]
+            silent = self._air.session_silent_frames(self, levels.size)
+            read = read_recording_room(smooth, silent, ~padded, least, ceiling)
+            sound_speech = level_speech
+        else:
+            sound_speech = speech_level_db(levels)
+            read = read_unwatched_room(smooth, least, sound_speech)
+        if read is None:
+            return PauseAirSkip.NO_ROOM
+        room, _basis = read
+        whole = is_one_sound(
+            smooth, room, sound_speech, BREATH_BELOW_SPEECH_DB, band is SPEECH_BAND
+        )
+        spread = local_spread(smooth, room, least)
+        return BandStats(band, room, level_speech, sound_speech, least, levels, spread, whole)
+
     def _read(self) -> _Reading | PauseAirSkip:
-        spans = self.live_word_spans()
+        spans = self.spoken_spans()
         sounds: list[Sound] = []
-        observations: list[_BandObservation] = []
+        observations: list[BandStats] = []
         speech_db: float | None = None
         for band in _BANDS:
             bands = self._band_levels(band)
             levels = None if bands is None else bands.all_levels()
             if levels is None:
                 return PauseAirSkip.NO_ROOM
-            in_words = _frames_in(spans, levels.size)
-            padded = _frames_in(
-                [(a - WORD_PAD_SEC, b + WORD_PAD_SEC) for a, b in spans], levels.size
-            )
-            level_speech = speech_level_db(levels[in_words])
-            smooth = smoothed(levels)
-            least = least_spread(self._air.sample_rate, band)
-            sound_speech: float | None
-            if level_speech is not None:
-                ceiling = level_speech - BREATH_BELOW_SPEECH_DB[1]
-                silent = self._air.session_silent_frames(self, levels.size)
-                read = read_recording_room(smooth, silent, ~padded, least, ceiling)
-                sound_speech = level_speech
-            else:
-                # No words to say when this recording speaks: its own speech is in every
-                # frame the session calls quiet, so its room is read from its own levels,
-                # and its speech level from all of them.
-                sound_speech = speech_level_db(levels)
-                read = read_unwatched_room(smooth, least, sound_speech)
-            if read is None:
-                return PauseAirSkip.NO_ROOM
-            room, _basis = read
-            observations.append(_BandObservation(levels, sound_reach(levels, room, least)))
-            sounds += find_sounds(
-                levels,
-                room,
-                sound_speech,
-                least,
-                breath_below_speech_db=BREATH_BELOW_SPEECH_DB,
-                gate_on_speech=band is SPEECH_BAND,
+            stats = self._stats(band, levels, spans)
+            if isinstance(stats, PauseAirSkip):
+                return stats
+            observations.append(stats)
+            sounds += (
+                [Sound(0, levels.size, False)]
+                if stats.whole
+                else find_sounds(
+                    levels,
+                    stats.room,
+                    stats.sound_speech,
+                    stats.least,
+                    breath_below_speech_db=BREATH_BELOW_SPEECH_DB,
+                    gate_on_speech=band is SPEECH_BAND,
+                )
             )
             if band is SPEECH_BAND:
-                speech_db = level_speech
+                speech_db = stats.level_speech
         return _Reading(speech_db, merge_sounds(sounds), tuple(observations))
+
+    def release(self) -> None:
+        """Let go of the dense levels now, not when the recording is collected."""
+        with self._lock:
+            if self._levels is not None:
+                self._levels.release()
+                self._levels = None
+            self._sounds.clear()
+            self._corridors.clear()
+
+    def _dense(self) -> DenseLevels | None:
+        cache = self._air.recording_cache(self.media)
+        if cache is None or cache.waveform.timeline_offset_sec != 0.0:
+            return None
+        with self._lock:
+            if self._levels is None or self._levels.samples is not cache.waveform.samples:
+                self._levels = DenseLevels.shared(
+                    cache.waveform.samples, self._air.sample_rate, _BANDS
+                )
+            return self._levels
+
+    def sounds_between(
+        self, reading: _Reading, lo: float, hi: float
+    ) -> list[tuple[float, float, bool]]:
+        """:meth:`_Reading.between`, read every millisecond from the recording's own anchor."""
+        dense = self._dense()
+        if dense is None:
+            return reading.between(lo, hi)
+        key = (lo, hi)
+        kept = self._sounds.get(key)
+        if kept is not None and kept[0] is reading:
+            return kept[1]
+        found = sounds_near(dense, reading.bands, lo, hi, dense.anchor)
+        result = reading.between(lo, hi) if found is None else found
+        self._sounds[key] = (reading, result)
+        return result
 
 
 class SessionAir:
@@ -476,8 +463,8 @@ class SessionAir:
         self._lock = threading.RLock()
         self._levels: dict[tuple[str, Path | None, str], BandLevels | None] = {}
         self._words: dict[tuple[str, str | None, Path | None], CutWordIndex] = {}
-        self._speaking: dict[float, _Speaking] = {}
-        self._calibration_speaking: _Speaking | None = None
+        self._speaking: dict[float, Speaking] = {}
+        self._calibration_speaking: Speaking | None = None
         self._lanes: dict[str, list[tuple[Placement, _Recording]]] = {}
         recordings: dict[tuple[str, int], _Recording] = {}
         for track in project.tracks:
@@ -591,7 +578,7 @@ class SessionAir:
         fill = current_gate_fill_path(self._project, track) if track is not None else None
         return BandLevels(_file_reader(media, self.sample_rate, fill), self.sample_rate, band)
 
-    def _speaking_union(self, pad: float = WORD_PAD_SEC) -> _Speaking:
+    def _speaking_union(self, pad: float = WORD_PAD_SEC) -> Speaking:
         with self._lock:
             if pad not in self._speaking:
                 self._speaking[pad] = self._build_speaking(pad)
@@ -603,9 +590,8 @@ class SessionAir:
 
     def _placed_word_spans(self, *, audible: bool) -> Iterator[tuple[float, float, str]]:
         for recording in self._recordings.values():
-            words = np.array(recording.live_word_spans(audible=audible), dtype=np.float64).reshape(
-                -1, 2
-            )
+            spans = recording.live_word_spans(audible=True) if audible else recording.spoken_spans()
+            words = np.array(spans, dtype=np.float64).reshape(-1, 2)
             for placement in recording.placements:
                 heard = words[
                     (words[:, 1] > placement.src_start) & (words[:, 0] < placement.src_end)
@@ -617,8 +603,13 @@ class SessionAir:
                     for lo, hi in spans:
                         yield placement.to_session(lo), placement.to_session(hi), placement.track_id
 
-    def _build_speaking(self, pad: float) -> _Speaking:
-        return _Speaking([(lo - pad, hi + pad) for lo, hi, _track in self.placed_word_spans()])
+    def _build_speaking(self, pad: float) -> Speaking:
+        return Speaking([(lo - pad, hi + pad) for lo, hi, _track in self.placed_word_spans()])
+
+    def release(self) -> None:
+        """Let go of every recording's dense levels, for a run that is done with the air."""
+        for recording in self._recordings.values():
+            recording.release()
 
     def silence_around(self, lo: float, hi: float) -> float | None:
         """How long nobody speaks around session ``[lo, hi)``: from the end of the last live
@@ -636,7 +627,7 @@ class SessionAir:
         """
         with self._lock:
             if self._calibration_speaking is None:
-                self._calibration_speaking = _Speaking(
+                self._calibration_speaking = Speaking(
                     [
                         (lo - WORD_PAD_SEC, hi + WORD_PAD_SEC)
                         for lo, hi, _track in self._placed_word_spans(audible=False)
@@ -712,7 +703,7 @@ class SessionAir:
                     return PauseAirSkip.NO_ROOM
                 src_lo = placement.to_source(max(lo - dt, placement.tl_start))
                 src_hi = placement.to_source(min(hi + dt, placement.tl_end))
-                for a, b, removable in reading.between(src_lo, src_hi):
+                for a, b, removable in recording.sounds_between(reading, src_lo, src_hi):
                     start, end = placement.to_session(a), placement.to_session(b)
                     if min(end, placement.tl_end) <= max(start, placement.tl_start):
                         continue
@@ -728,7 +719,7 @@ class SessionAir:
         return out
 
     def pause_observation(
-        self, lo: float, hi: float, *, acoustic: bool
+        self, lo: float, hi: float, *, acoustic: bool, proposing: bool = False
     ) -> GeometricPause | MeasuredPause | PauseAirSkip:
         """Observe content for pause retention and effects without changing guarded sounds.
 
@@ -766,16 +757,23 @@ class SessionAir:
                     return reading
                 src_lo = placement.to_source(max(lo - dt, placement.tl_start))
                 src_hi = placement.to_source(min(hi + dt, placement.tl_end))
-                for a, b, _removable in reading.between(src_lo, src_hi):
+                for a, b, _removable in recording.sounds_between(reading, src_lo, src_hi):
                     if min(b, placement.src_end) <= max(a, placement.src_start):
                         continue
                     clipped_lo = a < placement.src_start - CLOCK_EPS_SEC
                     clipped_hi = b > placement.src_end + CLOCK_EPS_SEC
                     start, end = (
                         (a, b)
-                        if clipped_lo or clipped_hi
-                        else recording.content_span(reading, a, b, placement=placement)
+                        if clipped_lo and clipped_hi
+                        else recording.content_span(
+                            reading,
+                            placement.src_start if clipped_lo else a,
+                            placement.src_end if clipped_hi else b,
+                            placement=placement,
+                            proposing=proposing,
+                        )
                     )
+                    start, end = (a if clipped_lo else start, b if clipped_hi else end)
                     out.append(
                         PauseActivity(
                             placement.track_id,
