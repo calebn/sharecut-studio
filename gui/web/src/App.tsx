@@ -104,6 +104,7 @@ type GuestAccess = {
   mode: string;
   capabilities: string[] | null;
   transcriptWords: boolean;
+  videoEnabled: boolean;
   author: string | null;
   /** The episode's name, when the link's answer or its saved copy gave one. */
   name: string | null;
@@ -309,6 +310,7 @@ function AppInner({ bootName }: { bootName: string | null }) {
   const guestMode = guest?.mode ?? null;
   const shareCapabilities = guest?.capabilities ?? null;
   const shareTranscriptWords = guest?.transcriptWords ?? false;
+  const shareVideoEnabled = guest?.videoEnabled ?? false;
   const shareAuthor = guest?.author ?? null;
   // The page's own name stands in until the link's answer or its saved copy has one,
   // and stays when neither carries a name.
@@ -538,6 +540,7 @@ function AppInner({ bootName }: { bootName: string | null }) {
             mode: bootstrap.guest_mode ?? "view",
             capabilities: caps,
             transcriptWords: bootstrap.reads_transcript_words,
+            videoEnabled: bootstrap.video_enabled === true,
             author: bootstrap.author ?? null,
             name: cleanShareName(bootstrap.meta?.name),
           },
@@ -595,6 +598,7 @@ function AppInner({ bootName }: { bootName: string | null }) {
               mode: "view",
               capabilities: null,
               transcriptWords: false,
+              videoEnabled: false,
               author: null,
               name: cleanShareName(cachedProject.meta?.name),
             },
@@ -688,6 +692,7 @@ function AppInner({ bootName }: { bootName: string | null }) {
         guestMode={guestMode}
         shareCapabilities={shareCapabilities}
         shareTranscriptWords={shareTranscriptWords}
+        shareVideoEnabled={shareVideoEnabled}
         shareAuthor={shareAuthor}
         shareName={shareName}
       >

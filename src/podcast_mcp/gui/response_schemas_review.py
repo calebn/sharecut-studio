@@ -113,6 +113,7 @@ class ReviewProjectViewResponse(BaseModel):
     mode: Literal["review"]
     guest_mode: str
     reads_transcript_words: bool
+    video_enabled: bool = False
     token: str
     author: str
     meta: GuestReviewMetaResponse

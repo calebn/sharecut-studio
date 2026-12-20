@@ -1880,11 +1880,14 @@ def share_project_view(token: str) -> _sr.ShareProjectView:
     frozen = frozen_snapshot_for(row, ws)
     if frozen is not None:
         duration = float(frozen["view"]["timeline_duration_sec"])
+    from podcast_mcp.util.video_gate import video_enabled
+
     caps = list(row.get("capabilities") or [])
     out: dict[str, Any] = {
         "mode": "review",
         "guest_mode": guest_mode(caps),
         "reads_transcript_words": guest_words(caps) is not GuestWords.NONE,
+        "video_enabled": video_enabled(),
         "token": token,
         "author": share_author(row),
         "meta": {"name": project.meta.name},

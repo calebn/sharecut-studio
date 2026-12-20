@@ -361,6 +361,7 @@ def test_typeddict_required_and_optional_keys() -> None:
             "mode",
             "guest_mode",
             "reads_transcript_words",
+            "video_enabled",
             "token",
             "author",
             "meta",

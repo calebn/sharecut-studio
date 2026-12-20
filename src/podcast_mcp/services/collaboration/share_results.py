@@ -266,6 +266,7 @@ class ShareProjectView(TypedDict):
     mode: Literal["review"]
     guest_mode: str
     reads_transcript_words: bool
+    video_enabled: bool
     token: str
     author: str
     meta: GuestReviewMeta

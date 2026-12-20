@@ -117,6 +117,7 @@ def test_review_share_duration_matches_the_selected_timeline(
         "mode": "review",
         "guest_mode": "view",
         "reads_transcript_words": True,
+        "video_enabled": False,
         "token": "duration-token",
         "author": "share:share-id",
         "meta": {"name": "Review duration"},

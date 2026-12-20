@@ -557,6 +557,10 @@ with axe before the collected results are asserted.
 | opens Video studio sheet, switches tabs, handles Program Escape, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | keeps phone strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | renders PhoneVideoControls and exercises Off -> Mini and Workspace toggles on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| keeps Guest Review strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| renders Guest Review picture, toggles data saver, attaches/removes frame, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| keeps Record room strictly audio-only with zero camera requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-guest-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
+| renders Record room Live video with deny-by-default camera and preflight, passing axe on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 

@@ -59,6 +59,7 @@ export function GuestReviewPicture({
     shareCapabilities,
     frozenReview,
     projectReviewPicture,
+    shareVideoEnabled,
   } = useDawStore(
     useShallow((s) => ({
       projectPath: s.projectPath,
@@ -66,11 +67,13 @@ export function GuestReviewPicture({
       shareCapabilities: s.shareCapabilities,
       frozenReview: s.frozenReview,
       projectReviewPicture: s.project?.review_picture ?? null,
+      shareVideoEnabled: s.shareVideoEnabled,
     })),
   );
 
   const isGuest = isGuestSession(projectPath, guestMode, guestShare);
-  const effectiveVideoEnabled = videoEnabled ?? modelsVideo;
+  const effectiveVideoEnabled =
+    videoEnabled ?? (isGuest ? shareVideoEnabled || modelsVideo : modelsVideo);
   const payload =
     reviewPictureOverride !== undefined
       ? reviewPictureOverride

@@ -3282,6 +3282,7 @@ export interface ReviewProjectViewResponse {
   mode: "review";
   guest_mode: string;
   reads_transcript_words: boolean;
+  video_enabled?: boolean;
   token: string;
   author: string;
   meta: GuestReviewMetaResponse;

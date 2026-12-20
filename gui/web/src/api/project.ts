@@ -33,6 +33,7 @@ type ReviewBootstrap = {
   capabilities: string[];
   guest_mode?: string;
   reads_transcript_words: boolean;
+  video_enabled?: boolean;
   frozen_review_view?: boolean;
   sharing_paused?: boolean;
   paused_at?: string | null;
