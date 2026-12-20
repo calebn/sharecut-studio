@@ -331,11 +331,10 @@ class UpdatePendingEditPayload(BaseModel):
     end: float
     snap: bool = True
     track_ids: list[str] | None = None
-    expected: PendingEditBaseline | None = Field(
-        default=None,
+    expected: PendingEditBaseline = Field(
         description=(
-            "Saved pending-edit identity and bounds. A changed, applied, or removed target "
-            "returns a 409 conflict without a mutation. Omit for an unconditional nudge."
+            "Saved pending-edit identity and bounds you last read. A changed, applied, or "
+            "removed target returns a 409 conflict without a mutation."
         ),
     )
     override_audio_checks: bool = Field(

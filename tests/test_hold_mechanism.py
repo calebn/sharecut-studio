@@ -17,6 +17,7 @@ from hold_support import (
     journal,
     open_cell,
 )
+from pending_baseline import pending_baseline
 from podcast_mcp.models import load_project
 from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
@@ -253,7 +254,14 @@ def test_a_held_item_survives_retiring_unplayed_pending_edits(svc: DocumentSyncS
 def test_a_held_command_cannot_be_edited(svc: DocumentSyncService) -> None:
     item_id = _hold(svc)
     with pytest.raises(CodedValueError) as raised:
-        host(svc, "UpdatePendingEdit", id=item_id, start=1.0, end=2.0)
+        host(
+            svc,
+            "UpdatePendingEdit",
+            id=item_id,
+            start=1.0,
+            end=2.0,
+            expected=pending_baseline(svc.ws.project, item_id),
+        )
     assert raised.value.code == "held_command_not_editable"
 
 
@@ -349,6 +357,15 @@ def _agent_chapter(svc: DocumentSyncService, title: str = "Intro") -> str:
     return str(chapter.id)
 
 
+ANY_BASELINE = {
+    "track_id": "c",
+    "type": "remove",
+    "timebase": "source",
+    "start": 1.0,
+    "end": 2.0,
+}
+
+
 def _guest_command(command_type: str, role: str, **payload: Any) -> DocumentCommand:
     return DocumentCommand(
         type=command_type,  # type: ignore[arg-type]
@@ -391,7 +408,10 @@ def test_a_guest_editor_cannot_retime_or_apply_an_agent_item_by_id(
     chapter_id = _agent_chapter(svc)
     editor = guest_actor(capabilities_for_role("editor"))
     for command_type, payload in (
-        ("UpdatePendingEdit", {"id": chapter_id, "start": 1.0, "end": 1.5}),
+        (
+            "UpdatePendingEdit",
+            {"id": chapter_id, "start": 1.0, "end": 1.5, "expected": ANY_BASELINE},
+        ),
         ("ApplySuggestedActions", {"ids": [chapter_id]}),
     ):
         with pytest.raises(CodedPermissionError) as raised:

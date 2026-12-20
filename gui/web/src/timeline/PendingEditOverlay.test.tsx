@@ -372,7 +372,10 @@ describe("PendingEditOverlay handles", () => {
         5,
         false,
         undefined,
-        undefined,
+        expect.objectContaining({
+          track_id: expect.any(String),
+          type: expect.any(String),
+        }),
         { refusalInline: true },
       ),
     );
@@ -393,7 +396,10 @@ describe("PendingEditOverlay handles", () => {
         4.3,
         false,
         undefined,
-        undefined,
+        expect.objectContaining({
+          track_id: expect.any(String),
+          type: expect.any(String),
+        }),
         { refusalInline: true },
       ),
     );
@@ -424,7 +430,10 @@ describe("PendingEditOverlay handles", () => {
           expected,
           false,
           undefined,
-          undefined,
+          expect.objectContaining({
+            track_id: expect.any(String),
+            type: expect.any(String),
+          }),
           { refusalInline: true },
         ),
       );

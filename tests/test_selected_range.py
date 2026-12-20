@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from actors import HOST_AGENT, HOST_PERSON, NAMED_AGENT, guest_actor
+from pending_baseline import pending_baseline
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.decision_updates import update_pending_edit
@@ -368,18 +369,24 @@ def test_only_trusted_context_marks_selected_boundaries_human(minimal_project):
     svc.ws.project.edit_decisions.append(
         EditDecision(
             id="human-nudge",
-            track_id="a",
-            start=1.0,
-            end=2.0,
+            track_id="c",
+            start=5.0,
+            end=6.0,
             proposal_origin=ProposalOrigin.HUMAN,
             boundary_intent=CutIntent.HUMAN_BOUNDARIES,
+            applied=False,
         )
     )
     svc.ws.save()
     svc.submit(
         DocumentCommand(
             type="UpdatePendingEdit",
-            payload={"id": "human-nudge", "start": 1.1, "end": 2.1},
+            payload={
+                "id": "human-nudge",
+                "start": 5.1,
+                "end": 6.1,
+                "expected": pending_baseline(svc.ws.project, "human-nudge"),
+            },
             client_id="host",
             client_seq=None,
             role="viewer",
@@ -402,13 +409,20 @@ def test_only_trusted_context_marks_selected_boundaries_human(minimal_project):
             source_timeline_span=RangeInterval(start=10.0, end=11.0),
             proposal_origin=ProposalOrigin.PROGRAMMATIC,
             boundary_intent=CutIntent.HUMAN_BOUNDARIES,
+            applied=False,
         )
     )
     svc.ws.save()
     svc.submit(
         DocumentCommand(
             type="UpdatePendingEdit",
-            payload={"id": "witnessed-human-nudge", "start": 30.1, "end": 31.1, "snap": True},
+            payload={
+                "id": "witnessed-human-nudge",
+                "start": 30.1,
+                "end": 31.1,
+                "snap": True,
+                "expected": pending_baseline(svc.ws.project, "witnessed-human-nudge"),
+            },
             client_id="host",
             client_seq=None,
             role="viewer",

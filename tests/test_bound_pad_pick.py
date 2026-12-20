@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from pending_baseline import pending_baseline
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import pad_binding
 from podcast_mcp.edits.cut_application import approve_edits
@@ -444,7 +445,16 @@ def test_the_update_handler_row_leaves_the_binding_out(tmp_path: Path) -> None:
     start, end = CUTS[SECOND]
 
     with write_grant(WriteGrantKind.DISPATCHER):
-        row = update_pending_edit(ws, {"id": SECOND, "start": start, "end": end, "snap": False})
+        row = update_pending_edit(
+            ws,
+            {
+                "id": SECOND,
+                "start": start,
+                "end": end,
+                "snap": False,
+                "expected": pending_baseline(ws.project, SECOND),
+            },
+        )
 
     assert row["edit"]["id"] == SECOND
     assert "bound_pad" not in row["edit"]

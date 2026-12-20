@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from pending_baseline import pending_baseline
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Clip,
@@ -41,7 +42,19 @@ def pending_project(minimal_project):
 def _retime(role: str) -> dict:
     return {
         "type": "UpdatePendingEdit",
-        "payload": {"id": "pending", "start": 2.5, "end": 8.0, "snap": False},
+        "payload": {
+            "id": "pending",
+            "start": 2.5,
+            "end": 8.0,
+            "snap": False,
+            "expected": {
+                "track_id": "host",
+                "type": "remove",
+                "timebase": "source",
+                "start": 2,
+                "end": 8,
+            },
+        },
         "client_id": f"{role}-client",
         "client_seq": 1,
         "role": role,
@@ -96,7 +109,13 @@ def test_guest_commenter_stays_programmatic(pending_project, published_share):
     own = next(e for e in load_project(pending_project).edit_decisions if e.id != "pending")
     retimed = {
         **_retime("guest"),
-        "payload": {"id": own.id, "start": 1.5, "end": 3.0, "snap": False},
+        "payload": {
+            "id": own.id,
+            "start": 1.5,
+            "end": 3.0,
+            "snap": False,
+            "expected": pending_baseline(load_project(pending_project), own.id),
+        },
     }
     response = client.post(url, json=retimed)
     assert response.status_code == 200, response.text

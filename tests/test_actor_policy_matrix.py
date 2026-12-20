@@ -23,6 +23,7 @@ from fixtures.command_samples import (
     REVIEW_VERSION,
     SAMPLES,
     build_fixture_project,
+    fixture_baseline,
 )
 from podcast_mcp.models import EditDecision, TimelineComment, load_project, save_project
 from podcast_mcp.models.actor import HostPerson, author_of
@@ -135,13 +136,16 @@ PAYLOAD_CASES = (
 )
 
 
+OTHER_RETIME = {"id": OTHER_EDIT, "expected": fixture_baseline(OTHER_EDIT)}
+
+
 def _cases() -> list[Case]:
     cases: list[Case] = []
     for command_type in ALL_TYPES:
         for cls in HOST_AND_GUEST:
             if command_type == "UpdatePendingEdit" and cls in ("guest_commenter", "guest_editor"):
                 cases.append(Case(command_type, cls, "own"))
-                cases.append(Case(command_type, cls, "other", {"id": OTHER_EDIT}))
+                cases.append(Case(command_type, cls, "other", OTHER_RETIME))
             else:
                 cases.append(Case(command_type, cls))
     return cases + list(PAYLOAD_CASES)
@@ -317,9 +321,7 @@ def test_table_matches_today_for_hosts_and_guests(
 
 def test_an_editor_retimes_another_persons_suggestion(fresh: Callable[[], Cell]) -> None:
     assert verdict("guest_editor", "UpdatePendingEdit") is Verdict.ALLOW
-    outcome = _observe(
-        fresh(), "UpdatePendingEdit", capabilities_for_role("editor"), {"id": OTHER_EDIT}
-    )
+    outcome = _observe(fresh(), "UpdatePendingEdit", capabilities_for_role("editor"), OTHER_RETIME)
     assert outcome == "applied"
 
 
@@ -330,9 +332,7 @@ def test_custom_capabilities_get_the_verdict_they_get_today(
 ) -> None:
     expected = guest_verdict(caps, command_type)
     targets = (
-        {"own": {}, "other": {"id": OTHER_EDIT}}
-        if command_type == "UpdatePendingEdit"
-        else {"": {}}
+        {"own": {}, "other": OTHER_RETIME} if command_type == "UpdatePendingEdit" else {"": {}}
     )
     for target, override in targets.items():
         outcome = _observe(fresh(), command_type, caps, override)
@@ -648,7 +648,18 @@ def test_the_agent_column_drives_real_submits(
 
 AGENT_OWN_OFF_TARGETS: dict[str, dict[str, Any]] = {
     "ApproveEdits": {"ids": [AGENT_OWN_EDIT]},
-    "UpdatePendingEdit": {"id": AGENT_OWN_EDIT, "start": 6.1, "end": 6.4},
+    "UpdatePendingEdit": {
+        "id": AGENT_OWN_EDIT,
+        "start": 6.1,
+        "end": 6.4,
+        "expected": {
+            "track_id": "c",
+            "type": "remove",
+            "timebase": "source",
+            "start": 6.0,
+            "end": 6.5,
+        },
+    },
 }
 OWN_STEP_TYPES = ("UndoHistory", "RedoHistory")
 

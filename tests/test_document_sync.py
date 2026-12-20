@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from actors import HOST_PERSON
 from history_helpers import history_move
+from pending_baseline import pending_baseline
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     AutomationEnvelope,
@@ -409,7 +410,13 @@ def test_document_update_pending_then_restore_the_applied_cut(
     nudged = svc.submit(
         DocumentCommand(
             type="UpdatePendingEdit",
-            payload={"id": "d1", "start": 2.1, "end": 3.9, "snap": False},
+            payload={
+                "id": "d1",
+                "start": 2.1,
+                "end": 3.9,
+                "snap": False,
+                "expected": pending_baseline(ws.project, "d1"),
+            },
             client_id="c1",
             role="viewer",
             client_seq=1,

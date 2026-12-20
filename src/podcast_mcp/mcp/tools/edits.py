@@ -8,7 +8,7 @@ from mcp.types import AudioContent, TextContent
 
 from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
-from podcast_mcp.mcp.args import JsonObjectList
+from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -386,10 +386,15 @@ def update_pending_edit_tool(
     edit_id: str,
     start: float,
     end: float,
+    expected: JsonObject,
     snap: bool = True,
     override_audio_checks: bool = False,
 ) -> str:
     """Adjust the start/end bounds of a pending edit before approval.
+
+    ``expected`` is required: the edit as you last read it (``track_id``, ``type``, ``timebase``,
+    ``start``, ``end`` from ``list_edit_decisions_tool``). If the saved edit differs, nothing
+    changes (``pending_edit_changed``).
 
     ``override_audio_checks=true`` keeps the exact bounds given (no snapping or holds from the
     automatic cut-position checks) and records the override.
@@ -401,6 +406,7 @@ def update_pending_edit_tool(
             "id": edit_id,
             "start": start,
             "end": end,
+            "expected": expected,
             "snap": snap,
             "override_audio_checks": override_audio_checks,
         },

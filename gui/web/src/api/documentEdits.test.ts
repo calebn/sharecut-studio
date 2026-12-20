@@ -467,6 +467,14 @@ describe("transcript correction 409 refresh (#746)", () => {
   });
 });
 
+const PENDING_BASELINE = {
+  track_id: "host",
+  type: "remove",
+  timebase: "source",
+  start: 2,
+  end: 8,
+};
+
 describe("updatePendingEdit", () => {
   it("persists the complete captured baseline with exact suggestion endpoints", async () => {
     const expected = {
@@ -537,7 +545,15 @@ describe("updatePendingEdit", () => {
       queued: true,
     });
     await expect(
-      updatePendingEdit("/tmp/p.json", "pending/id", 2, 8),
+      updatePendingEdit(
+        "/tmp/p.json",
+        "pending/id",
+        2,
+        8,
+        true,
+        undefined,
+        PENDING_BASELINE,
+      ),
     ).rejects.toThrow("missing its identity");
   });
 
@@ -553,6 +569,8 @@ describe("updatePendingEdit", () => {
         1.97525,
         8.03525,
         false,
+        undefined,
+        PENDING_BASELINE,
       ),
     ).toEqual({ queued: true, commandId: "timing-queued" });
     expect(submitQueuedDocumentCommand).toHaveBeenCalledWith(
@@ -563,11 +581,20 @@ describe("updatePendingEdit", () => {
         start: 1.97525,
         end: 8.03525,
         snap: false,
+        expected: PENDING_BASELINE,
       },
       undefined,
     );
     expect(
-      await updatePendingEdit("/tmp/p.json", "pending/id", 2, 8, true),
+      await updatePendingEdit(
+        "/tmp/p.json",
+        "pending/id",
+        2,
+        8,
+        true,
+        undefined,
+        PENDING_BASELINE,
+      ),
     ).toEqual({ queued: false });
   });
 });

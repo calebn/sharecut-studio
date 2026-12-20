@@ -225,9 +225,9 @@ export async function updatePendingEdit(
   id: string,
   start: number,
   end: number,
-  snap = true,
-  trackIds?: string[] | null,
-  expected?: PendingEditBaseline,
+  snap: boolean,
+  trackIds: string[] | null | undefined,
+  expected: PendingEditBaseline,
   opts?: { refusalInline?: true },
 ): Promise<{ queued: false } | { queued: true; commandId: string }> {
   const sent = submitDocumentCommand(
@@ -239,7 +239,7 @@ export async function updatePendingEdit(
       end,
       snap,
       ...(trackIds != null ? { track_ids: trackIds } : {}),
-      ...(expected ? { expected } : {}),
+      expected,
     },
     opts?.refusalInline ? { refusalInline: true } : undefined,
   );

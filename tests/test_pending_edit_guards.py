@@ -136,17 +136,6 @@ def test_stale_command_creates_no_journal_or_history_entry(pending_project):
     assert HistoryService(ProjectWorkspace.open(pending_project)).list_entries() == history
 
 
-def test_unconditional_nudge_remains_available(pending_project):
-    service = DocumentSyncService.open(pending_project)
-    EditService(ProjectWorkspace.open(pending_project)).update_pending(
-        "pending", start=2, end=9, snap=False
-    )
-    reply = service.submit(_command(expected=None), actor=HOST_PERSON)
-    assert reply["ok"] is True
-    edit = load_project(pending_project).edit_decisions[0]
-    assert (edit.start, edit.end) == (1.97525, 8.03525)
-
-
 @pytest.mark.parametrize("kind", [EditDecisionType.MUTE, EditDecisionType.SPLIT])
 def test_matching_baseline_supports_other_pending_edit_workflows(pending_project, kind):
     project = load_project(pending_project)

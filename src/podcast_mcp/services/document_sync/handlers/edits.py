@@ -147,14 +147,13 @@ def reject_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> RejectEditsResult:
 
 def update_pending_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> UpdatePendingEditResult:
     track_ids = p.get("track_ids")
-    expected = p.get("expected")
     edit = EditService(ws).update_pending(
         p["id"],
         start=float(p["start"]),
         end=float(p["end"]),
         snap=bool(p.get("snap", True)),
         track_ids=[str(t) for t in track_ids] if track_ids is not None else None,
-        expected=PendingEditBaseline(**expected) if expected is not None else None,
+        expected=PendingEditBaseline(**p["expected"]),
         boundary_intent=CutIntent(p.get("_boundary_intent", CutIntent.PROGRAMMATIC)),
     )
     return {"edit": edit.model_dump(exclude={"bound_pad"})}
