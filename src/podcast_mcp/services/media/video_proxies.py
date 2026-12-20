@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Literal
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -83,6 +84,18 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _SEG_RE = re.compile(r"seg_(\d{5})\.mp4")
 _SHEET_RE = re.compile(r"sheet_(\d{4})\.jpg")
 _STILL_RE = re.compile(r"still_(\d{10})\.jpg")
+_BUCKET_BY_RELPATH: Mapping[tuple[str, ...], CacheBucket] = MappingProxyType(
+    {rel: bucket for bucket, rel in CACHE_BUCKET_RELPATHS.items()}
+)
+_ASSET_MIME_TYPES: Mapping[str, str] = MappingProxyType(
+    {
+        ".mp4": "video/mp4",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+    }
+)
 _ENTRY_LOCKS: dict[tuple[str, str], threading.Lock] = {}
 _ENTRY_LOCKS_GUARD = threading.Lock()
 
@@ -195,6 +208,14 @@ class StillExtractResult:
     byte_size: int
     cached: bool
     within_budget: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CachedVideoAsset:
+    path: Path
+    media_type: str
+    asset_key: str
+    size_bytes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -693,4 +714,43 @@ class VideoProxyService:
             b.sprites_bytes,
             b.stills_bytes,
             b.other_bytes,
+        )
+
+    def resolve_cached_video_asset(self, quick_fp: str, asset_key: str) -> CachedVideoAsset:
+        """Resolve and validate a regular proxy/sprite/still file inside ``{quick_fp}`` cache."""
+        fp = validate_quick_fp(quick_fp)
+        key = validate_relative_asset_key(asset_key)
+        parts = tuple(key.split("/"))
+        bucket = _BUCKET_BY_RELPATH.get(parts[:-1])
+        if bucket is None:
+            raise _invalid(f"asset_key must target a derived video bucket: {key!r}")
+        filename = parts[-1]
+        ext = Path(filename).suffix.lower()
+        media_type = _ASSET_MIME_TYPES.get(ext)
+        if media_type is None:
+            raise _invalid(f"unsupported video asset extension for {key!r}")
+        loc = self.cache_location()
+        asset_path = resolve_cache_bucket_path(
+            loc.cache_root, fp, bucket, filename, workspace_root=loc.workspace_root
+        )
+        try:
+            info = asset_path.lstat()
+        except FileNotFoundError:
+            raise CodedValueError(
+                f"Cached video asset not found: {key}", code="not_found"
+            ) from None
+        except OSError as exc:
+            raise _invalid(f"unable to inspect cached video asset: {key}") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise CodedValueError(
+                f"refusing symlinked cache path: {filename}",
+                code="unsafe_video_cache_path",
+            )
+        if not stat.S_ISREG(info.st_mode):
+            raise _invalid(f"cached video asset is not a regular file: {key}")
+        return CachedVideoAsset(
+            path=asset_path,
+            media_type=media_type,
+            asset_key=key,
+            size_bytes=info.st_size,
         )

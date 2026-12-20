@@ -979,3 +979,84 @@ def test_project_camera_helpers_and_resolution(tmp_path: Path) -> None:
     with pytest.raises(CodedValueError) as bad_path:
         resolve_project_camera_source(project, tmp_path, FP)
     assert bad_path.value.code == "invalid_arguments"
+
+
+def test_resolve_cached_video_asset_valid_and_hostile_paths(tmp_path: Path) -> None:
+    svc = _service(tmp_path, probe=HW, runner=FakeRunner(lambda _argv: 256))
+    src = _source(tmp_path, duration=8.0, fp=FP)
+    svc.build_camera_proxies(src, playhead_sec=0.0, include_1080p_local=True)
+    still = svc.extract_full_res_still(src, 1.0)
+    manifest = svc.build_camera_manifest(src, audience="host")
+
+    mp4_key = manifest.tiers["proxy_540p"][0].asset_key
+    sprite_key = manifest.sprites[0].asset_key
+    mp4_asset = svc.resolve_cached_video_asset(FP, mp4_key)
+    assert mp4_asset.media_type == "video/mp4"
+    assert mp4_asset.asset_key == mp4_key
+    assert mp4_asset.size_bytes == 256
+    assert mp4_asset.path.is_file()
+
+    sprite_asset = svc.resolve_cached_video_asset(FP, sprite_key)
+    assert sprite_asset.media_type == "image/jpeg"
+    assert sprite_asset.size_bytes == 256
+
+    still_asset = svc.resolve_cached_video_asset(FP, still.asset_key)
+    assert still_asset.media_type == "image/jpeg"
+    assert still_asset.path == still.path
+
+    loc = svc.cache_location()
+    for key, expected_mime in (
+        ("stills/extra.jpeg", "image/jpeg"),
+        ("stills/thumb.png", "image/png"),
+        ("sprites/sheet_0001.webp", "image/webp"),
+    ):
+        target = loc.cache_root / FP / key
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"img-bytes")
+        resolved = svc.resolve_cached_video_asset(FP, key)
+        assert resolved.media_type == expected_mime
+        assert resolved.size_bytes == 9
+
+    with pytest.raises(CodedValueError) as bad_fp:
+        svc.resolve_cached_video_asset("../bad", mp4_key)
+    assert bad_fp.value.code == "invalid_video_cache_key"
+
+    for bad_key in (
+        "",
+        "../secret.mp4",
+        "proxies/540p/../../secret.mp4",
+        "%2e%2e/secret.mp4",
+        "proxies\\540p\\seg_00000.mp4",
+        "/etc/passwd",
+        "sprites/bad\x00.jpg",
+        "https://evil.example/seg.mp4",
+        "seg_00000.mp4",
+        "other/seg_00000.mp4",
+        "proxies/999p/seg_00000.mp4",
+        "proxies/540p/nested/seg_00000.mp4",
+        "sprites/manifest.json",
+        "stills/notes.txt",
+        "proxies/540p/run.py",
+        "stills/noext",
+    ):
+        with pytest.raises(CodedValueError) as bad_key_err:
+            svc.resolve_cached_video_asset(FP, bad_key)
+        assert bad_key_err.value.code == "invalid_arguments", bad_key
+
+    with pytest.raises(CodedValueError) as missing_err:
+        svc.resolve_cached_video_asset(FP, "proxies/540p/seg_99999.mp4")
+    assert missing_err.value.code == "not_found"
+
+    dir_as_asset = loc.cache_root / FP / "proxies" / "540p" / "dir.mp4"
+    dir_as_asset.mkdir(parents=True, exist_ok=True)
+    with pytest.raises(CodedValueError) as dir_err:
+        svc.resolve_cached_video_asset(FP, "proxies/540p/dir.mp4")
+    assert dir_err.value.code == "invalid_arguments"
+
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"secret")
+    sym_asset = loc.cache_root / FP / "sprites" / "escape.jpg"
+    sym_asset.symlink_to(outside)
+    with pytest.raises(CodedValueError) as sym_err:
+        svc.resolve_cached_video_asset(FP, "sprites/escape.jpg")
+    assert sym_err.value.code == "unsafe_video_cache_path"
