@@ -2648,7 +2648,7 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
     )
     assert res.chunks_rendered == 1
     assert (
-        "[comp2][tile3]overlay=x=480:y=540:shortest=0[comp3]"
+        "[comp2][tile3]overlay=x=960:y=540:shortest=0[comp3]"
         in (calls[1][calls[1].index("-filter_complex") + 1])
     )
 
@@ -2750,6 +2750,35 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
         replace(t_base[0], source_mode="hold", source_start_sec=0.4),
         0.5,
     )
+
+    # Unknown / blank camera IDs in Shot.also never clone cam_a; unknown yields slate & blank collapses cleanly
+    ws.project.timeline.program.shots = [
+        Shot(id="sh_blank", start=0.0, end=1.0, cam="cam_a", also=["  ", "cam_a"]),
+        Shot(id="sh_unknown", start=1.0, end=2.0, cam="cam_a", also=["missing_cam"]),
+    ]
+    save_project(ws.project, ws.path)
+    unk_plan = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=_HW_PROBE)
+    unk_slices = vsrc.resolve_chunk_shot_slices(
+        ws.project,
+        sources,
+        SessionTimeline(ws.project),
+        unk_plan.chunks[0],
+        unk_plan.render_plan.entries[0],
+    )
+    assert len(unk_slices) == 2
+    assert unk_slices[0].tiles == ()
+    assert [t.camera_id for t in unk_slices[1].tiles] == ["cam_a", "missing_cam"]
+    assert [t.source_mode for t in unk_slices[1].tiles] == ["play", "slate"]
+    assert unk_slices[1].tiles[1].src_file is None
+    with pytest.raises(CodedValueError) as err_empty:
+        vsrc.resolve_chunk_shot_slices(
+            ws.project,
+            {},
+            SessionTimeline(ws.project),
+            unk_plan.chunks[0],
+            unk_plan.render_plan.entries[0],
+        )
+    assert err_empty.value.code == "missing_media"
 
 
 def test_real_ffmpeg_2up_split_screen_shot_also(tmp_path: Path) -> None:

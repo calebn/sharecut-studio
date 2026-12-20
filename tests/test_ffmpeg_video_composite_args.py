@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -73,17 +74,21 @@ def test_compute_composite_tile_rects_layouts_and_guards() -> None:
     )
     _assert_non_overlapping_even(r2_vert, 1080, 1920)
 
-    # 3-up landscape & portrait
+    # 3-up landscape (hero left + 2 stacked right) & portrait (hero top + 2 bottom)
     r3_land = compute_composite_tile_rects(3, 1920, 1080)
-    assert len(r3_land) == 3
-    assert r3_land[0] == CompositeTileRect(0, 0, 960, 540)
-    assert r3_land[1] == CompositeTileRect(960, 0, 960, 540)
-    assert r3_land[2] == CompositeTileRect(480, 540, 960, 540)
+    assert r3_land == (
+        CompositeTileRect(0, 0, 960, 1080),
+        CompositeTileRect(960, 0, 960, 540),
+        CompositeTileRect(960, 540, 960, 540),
+    )
     _assert_non_overlapping_even(r3_land, 1920, 1080)
 
     r3_vert = compute_composite_tile_rects(3, 1080, 1920)
-    assert len(r3_vert) == 3
-    assert r3_vert[2] == CompositeTileRect(0, 960, 1080, 960)
+    assert r3_vert == (
+        CompositeTileRect(0, 0, 1080, 960),
+        CompositeTileRect(0, 960, 540, 960),
+        CompositeTileRect(540, 960, 540, 960),
+    )
     _assert_non_overlapping_even(r3_vert, 1080, 1920)
 
     # 4-up 2x2 grid
@@ -158,16 +163,19 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
     )
     fc = argv[argv.index("-filter_complex") + 1]
     assert "[0:v]setsar=1[v0]" in fc
-    # Tile 1 (1920x1080 -> 960x540 -> 16:9 matches! No crop needed for 960x540)
-    assert "[1:v]trim=start=0.000000:duration=1.000000,setpts=PTS-STARTPTS,scale=960:540" in fc
+    # Tile 1 (hero left 960x1080 from 1920x1080 -> auto center cover crop to 960x1080)
+    assert (
+        "[1:v]trim=start=0.000000:duration=1.000000,setpts=PTS-STARTPTS,"
+        "crop=960:1080:480:0,scale=960:1080" in fc
+    )
     assert "[v0][tile1]overlay=x=0:y=0:shortest=0[comp1]" in fc
-    # Tile 2 explicit crop + tpad EOF-safe hold at 4.5s
+    # Tile 2 explicit crop + tpad EOF-safe hold at 4.5s (top right)
     assert "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=0.500000:round=up" in fc
     assert "crop=720:540:100:0,scale=960:540:flags=lanczos,setsar=1[tile2]" in fc
     assert "[comp1][tile2]overlay=x=960:y=0:shortest=0[comp2]" in fc
-    # Tile 3 black slate tile centered on bottom row
+    # Tile 3 black slate tile (bottom right)
     assert "[3:v]setsar=1[tile3]" in fc
-    assert "[comp2][tile3]overlay=x=480:y=540:shortest=0[comp3]" in fc
+    assert "[comp2][tile3]overlay=x=960:y=540:shortest=0[comp3]" in fc
     assert "overlay=x=0:y=0:enable='between(t,0.200000,0.800000)'[vc4]" in fc
     assert "[vc4]ass=filename=export/caps.ass[vout]" in fc
     assert argv[argv.index("-map") + 1] == "[vout]"
@@ -188,6 +196,21 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
     fc_2up = argv_2up[argv_2up.index("-filter_complex") + 1]
     assert "crop=960:1080:480:0,scale=960:1080:flags=lanczos" in fc_2up
     assert "crop=1080:1216:0:352,scale=960:1080:flags=lanczos" in fc_2up
+
+    # Odd effective dimensions floor cleanly to even lavfi canvas matching tile rects
+    odd_avail = replace(avail, effective_width=1921, effective_height=1081)
+    argv_odd = build_composite_chunk_render_args(
+        (
+            CompositeTileInput("cam_a", "raw/cam_a.mp4", 0.0, "play"),
+            CompositeTileInput("cam_b", "raw/cam_b.mp4", 0.0, "play"),
+        ),
+        "cache/odd.mp4",
+        preset=preset,
+        availability=odd_avail,
+        chunk=chunk,
+        probe=probe,
+    )
+    assert any("color=c=black:s=1920x1080:" in tok for tok in argv_odd)
 
 
 def test_composite_input_validation_errors() -> None:
