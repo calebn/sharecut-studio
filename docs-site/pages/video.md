@@ -1,0 +1,127 @@
+# Video editing
+
+> **Gated behind `PODCAST_VIDEO=1`:** Video editing is shipped on `develop` behind an explicit environment opt-in (`PODCAST_VIDEO=1`, default **OFF** until `#6073`). When disabled, audio-only episodes make zero `/api/video/*` requests and render no video DOM.
+>
+> **Alpha:** Public API shapes may change without notice. Pin to a git SHA if you experiment.
+
+Host-only video editing, chunked non-GPL FFmpeg rendering, Studio UI, and guest review with picture — layered over ShareCut Studio's audio-sovereign `EpisodeProject` timeline.
+
+Full contributor architecture: [docs/video-editing.md](https://github.com/calebn/sharecut-studio/blob/main/docs/video-editing.md).
+
+## Feature gate & bootstrap discovery
+
+| Signal | Where | Value when enabled (`PODCAST_VIDEO=1`) | Value when disabled (default) |
+|---|---|---|---|
+| Env flag | `podcast_mcp.settings.flag("PODCAST_VIDEO")` (`video_enabled()`) | `true` (`1`, `true`, `yes`, `on`) | `false` |
+| Host Studio bootstrap | `GET /api/bootstrap/status` | `host.video: true` | `host.video: false` |
+| Guest Review bootstrap | `GET /api/review/{token}/project` | `video_enabled: true` | `video_enabled: false` |
+| Record room bootstrap | `GET /api/rec/{token}/bootstrap` | `video_enabled: true` (live `RecordBootstrapLiveResponse`; omitted in recovery mode) | `video_enabled: false` |
+
+### Zero-leak disabled contract
+
+When `PODCAST_VIDEO` is unset or off:
+
+- Six read-only status endpoints (`/api/video/cameras`, `/api/video/storage`, `/api/video/overlays`, `/api/video/export/readiness`, `/api/video/cameras/{camera_id}/segments/continuity`, `/api/video/native-capture/backend`) return HTTP **200** with `visible: false`.
+- `GET /api/video/openh264/status` returns HTTP **200** with `video_gate_enabled: false` and `view.visible: false` (until video has ever been used).
+- All mutating video routes plus `/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, `/api/video/proxies/{quick_fp}/build`, and `/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP **403** with `X-Sharecut-Error-Code: video_disabled`.
+- `VideoStudioHost` and `GuestReviewPicture` render `null` with zero DOM nodes and zero network calls.
+
+## Host Video HTTP API
+
+All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/…`; guest review receives `video_enabled` and `review_picture` inside `GET /api/review/{token}/project` via `video_review_picture.py`). Nine FastAPI routers require `host_gate` (host header/session token); `video_proxies.media_router` uses `media_host_gate` (header or `token` query parameter via `MEDIA_QUERY`) so `<video>` and `<img>` elements can stream byte ranges directly.
+
+### Ingest & cameras
+
+| Method | Route | Gate | Purpose |
+|---|---|---|---|
+| `GET` | `/api/video/cameras` | `host_gate` | List project cameras and visibility state (`visible: false` when gated off) |
+| `POST` | `/api/video/cameras/import` | `host_gate` | Import camera source files into the project |
+| `POST` | `/api/video/cameras/sync` | `host_gate` | Sync camera clocks against the audio timeline |
+| `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | Relink missing camera media to a new path |
+
+### Proxies, assets & cache storage
+
+| Method | Route | Gate | Purpose |
+|---|---|---|---|
+| `GET` | `/api/video/storage` | `host_gate` | Inspect derived video cache budget, volume space, and per-tier byte usage |
+| `POST` | `/api/video/storage/evict` | `host_gate` | Evict reclaimable derived assets while pinning `active_quick_fps` |
+| `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | Read proxy/sprite manifest for a camera media fingerprint |
+| `POST` | `/api/video/proxies/{quick_fp}/build` | `host_gate` | Build 360p/540p (and optional 1080p) proxies and filmstrip sprites |
+| `GET` | `/api/video/still/{quick_fp}` | `host_gate` | Extract or serve a scrubbed frame still for a camera fingerprint |
+| `GET` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | Stream derived proxy, sprite, or still bytes (`Accept-Ranges: bytes`, `nosniff`) |
+| `HEAD` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | Probe byte length and headers for derived video assets |
+
+### Reframe & captions
+
+| Method | Route | Gate | Purpose |
+|---|---|---|---|
+| `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | Compute automated framing (`FrameBox`) from face detection (`video_face_yunet`) |
+| `PUT` | `/api/video/cameras/{camera_id}/reframe` | `host_gate` | Set per-camera `framing_default` |
+| `PUT` | `/api/video/shots/{shot_id}/reframe` | `host_gate` | Override framing on a specific `Shot` |
+| `PUT` | `/api/video/captions/config` | `host_gate` | Update `CaptionSettings` on the episode Program |
+| `POST` | `/api/video/captions/render` | `host_gate` | Render burned/ASS caption output for video |
+
+### Overlays
+
+| Method | Route | Gate | Purpose |
+|---|---|---|---|
+| `GET` | `/api/video/overlays` | `host_gate` | List configured `Overlay` items (`broll`, `still`, `lower_third`) |
+| `POST` | `/api/video/overlays` | `host_gate` | Add an overlay (`broll`, `still`, or `lower_third`) |
+| `POST` | `/api/video/overlays/layout` | `host_gate` | Update overlay layout/z-order or framing |
+| `POST` | `/api/video/overlays/ripple` | `host_gate` | Ripple overlays against timeline edits |
+| `PATCH` | `/api/video/overlays/{overlay_id}` | `host_gate` | Update overlay properties (`start`, `end`, `framing`, text, asset) |
+| `DELETE` | `/api/video/overlays/{overlay_id}` | `host_gate` | Remove an overlay |
+
+### Export & social clips
+
+| Method | Route | Gate | Purpose |
+|---|---|---|---|
+| `GET` | `/api/video/export/readiness` | `host_gate` | Check camera media, encoder tier, and Program readiness for video export |
+| `POST` | `/api/video/export/plan` | `host_gate` | Build a chunked video export plan for the project |
+| `POST` | `/api/video/export/handoff` | `host_gate` | Prepare/emit external NLE handoff artifacts |
+| `POST` | `/api/video/export/social-clip` | `host_gate` | Render a vertical/square/4:5/landscape social clip with cover crops and overlays |
+
+### Segment landing, multipart & native capture
+
+| Method | Route | Gate | Purpose |
+|---|---|---|---|
+| `GET` | `/api/video/cameras/{camera_id}/segments/continuity` | `host_gate` | Check segment sequence continuity for a camera |
+| `POST` | `/api/video/cameras/{camera_id}/segments/reclaim` | `host_gate` | Reclaim stale/orphaned video upload segments |
+| `POST` | `/api/video/segments/land` | `host_gate` | Land uploaded video segments onto a project camera |
+| `POST` | `/api/video/segments/transport` | `host_gate` | Report or select segment transport parameters |
+| `POST` | `/api/video/multipart/bucket/evaluate` | `host_gate` | Evaluate object-store multipart bucket settings |
+| `POST` | `/api/video/multipart/plan` | `host_gate` | Plan multipart object-store upload parts |
+| `GET` | `/api/video/native-capture/backend` | `host_gate` | Report available native capture backend |
+| `POST` | `/api/video/native-capture/ios-privacy/audit` | `host_gate` | Audit iOS capture privacy manifest requirements |
+| `POST` | `/api/video/native-capture/session/evaluate` | `host_gate` | Evaluate native capture session readiness |
+
+### OpenH264 encoder opt-in
+
+| Method | Route | Gate | Purpose |
+|---|---|---|---|
+| `GET` | `/api/video/openh264/status` | `host_gate` | Read `libopenh264` availability and consent state |
+| `POST` | `/api/video/openh264/enable` | `host_gate` | Enable downloaded `libopenh264` software encoding |
+| `POST` | `/api/video/openh264/disable` | `host_gate` | Disable `libopenh264` software encoding |
+| `POST` | `/api/video/openh264/uninstall` | `host_gate` | Remove downloaded `libopenh264` binary/state |
+
+## Document commands, CLI & MCP
+
+- **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline.
+- **CLI (`podcast video …`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`.
+- **MCP (`mcp/tools/video.py`):** `camera_frame_tool`, `video_program_tool`.
+
+## Render & encoder invariants
+
+- **Audio sovereignty:** The episode's WAV-backed `EpisodeProject` timeline stays authoritative. `build_mux_master_args` aligns audio using `MediaSeek` (`atrim` + `asetpts=PTS-STARTPTS`) and muxes `-c:v copy -c:a aac -movflags +faststart -use_editlist 1`.
+- **Multicam, cover crops & holes:** Supports `Shot.also` 2/3/4-up composite tiles (`compute_composite_tile_rects`, max 4 tiles), per-camera `Camera.framing_default` and `Shot.framing` cover crops, `hold` freeze-frames (`tpad=stop_mode=clone`), `HoleSpan` black slates, `broll`/`still` images (PNG, JPEG, GIF, BMP, WebP), and `lower_third` ASS overlays.
+- **Non-GPL encoder ladder (`resolve_safe_video_encoder`):** Rejects `libx264`, `libx264rgb`, and `libx265`. Uses hardware H.264/HEVC encoders (HEVC requires `allow_hevc_hardware` and `hevc_legal_cleared`) or opted-in `libopenh264` (`constrained_baseline`, capped at `OPENH264_MAX_BITRATE_KBPS`).
+
+## Browser compatibility matrix
+
+Video UI and guest flows are verified by `gui/web/e2e-compat/video-studio-compat.spec.ts` and `gui/web/e2e-compat/video-guest-compat.spec.ts` (`playwright.compat.config.ts`):
+
+| Browser engine | Studio (`VideoStudioHost`, `PhoneVideoControls`) | Guest Review & Record Room (`GuestReviewPicture`, `RecordRoomLiveVideo`) | Audio-only off-gate zero-leak |
+|---|---|---|---|
+| **Chromium** | Pass | Pass | Pass (zero `/api/video/*` requests) |
+| **WebKit** | Pass | Pass | Pass (zero `/api/video/*` requests) |
+| **Firefox** | Untested (not run in compat matrix) | Untested (not run in compat matrix) | Untested |

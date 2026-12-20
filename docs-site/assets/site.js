@@ -20,6 +20,7 @@
     },
     "share-http": { file: "share-http.md", title: "Share HTTP", nav: "share-http" },
     "remote-mcp": { file: "remote-mcp.md", title: "Remote MCP", nav: "remote-mcp" },
+    video: { file: "video.md", title: "Video editing", nav: "video" },
     errors: { file: "errors.md", title: "Errors & limits", nav: "errors" },
     "threat-model": { file: "threat-model.md", title: "Threat model", nav: "threat-model" },
   };
@@ -69,7 +70,7 @@
   function rewriteInternalLinks(html) {
     return html
       .replace(
-        /href="#\/(capabilities|document-commands|share-http|remote-mcp|quickstart|mcp-setup|errors|threat-model|home)?"/g,
+        /href="#\/(capabilities|document-commands|share-http|remote-mcp|video|quickstart|mcp-setup|errors|threat-model|home)?"/g,
         (m) => m,
       )
       .replace(/src="\.\.\/assets\//g, 'src="./assets/');
