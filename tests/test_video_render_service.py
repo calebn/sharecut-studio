@@ -41,6 +41,8 @@ from podcast_mcp.services.media import video_render as svc
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress import CancelledProgress, RecordingProgress, bind_progress
+from podcast_mcp.util.project_state import render_cancel_scope
 
 _HW_PROBE = VideoEncoderProbe(
     tier="hw",
@@ -4017,3 +4019,174 @@ def test_real_ffmpeg_single_camera_vertical_reframe_shift_pixels(tmp_path: Path)
     px_right = _render_center_pixel("clip_right", 0.8)
     assert px_left[0] < 60 and px_left[1] > 180 and px_left[2] < 60, px_left
     assert px_right[0] > 180 and px_right[1] > 180 and px_right[2] < 60, px_right
+
+
+def _assert_no_host_paths(rec: RecordingProgress, ws_root: Path) -> None:
+    root_str = str(ws_root)
+    for ev in rec.events:
+        for text in (ev.label, ev.message or ""):
+            assert root_str not in text
+            assert "/" not in text and "\\" not in text
+
+
+def test_render_project_video_progress_cold_and_warm_cache_and_bind_progress(
+    tmp_path: Path,
+) -> None:
+    ws_dir = tmp_path / "ep_prog"
+    ws = _setup_video_ws(ws_dir, duration_sec=130.0)
+    calls: list[list[str]] = []
+    rec_cold = RecordingProgress()
+
+    res_cold = svc.render_project_video(
+        ws,
+        options=svc.VideoRenderOptions(preset_id="youtube_1080p"),
+        probe=_SW_PROBE,
+        runner=_fake_runner(calls),
+        ffmpeg_bin="/usr/bin/ffmpeg",
+        progress=rec_cold,
+    )
+    assert res_cold.total_chunks == 3
+    assert res_cold.chunks_rendered == 3
+    assert res_cold.cache_hits == 0
+    assert rec_cold.events[0].kind == "start"
+    assert rec_cold.events[0].task_id == "video_render"
+    assert rec_cold.events[0].total == 4
+    updates = [ev for ev in rec_cold.events if ev.kind == "update"]
+    assert [ev.current for ev in updates] == [1, 2, 3, 4]
+    assert all(ev.total == 4 for ev in updates)
+    assert any("Rendering chunk 1 of 3" in (ev.message or "") for ev in rec_cold.events)
+    assert any(ev.phase == "mux" for ev in rec_cold.events)
+    assert rec_cold.events[-1].kind == "end"
+    _assert_no_host_paths(rec_cold, ws_dir)
+
+    # Warm pass via contextvar bind_progress reports cache hits cleanly
+    warm_calls: list[list[str]] = []
+    rec_warm = RecordingProgress()
+    service = svc.VideoRenderService(
+        ffmpeg_bin="/usr/bin/ffmpeg", probe=_SW_PROBE, runner=_fake_runner(warm_calls)
+    )
+    with bind_progress(rec_warm):
+        res_warm = service.render_project_video(
+            ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p")
+        )
+    assert res_warm.cache_hits == 3 and res_warm.chunks_rendered == 0
+    assert len(warm_calls) == 1  # only mux ran
+    warm_updates = [ev for ev in rec_warm.events if ev.kind == "update"]
+    assert [ev.current for ev in warm_updates] == [1, 2, 3, 4]
+    assert any("Reused cached chunk 1 of 3" in (ev.message or "") for ev in rec_warm.events)
+    assert rec_warm.events[-1].kind == "end"
+    _assert_no_host_paths(rec_warm, ws_dir)
+
+
+def test_render_project_video_mid_render_cancellation_preserves_cache_and_cleans_temps(
+    tmp_path: Path,
+) -> None:
+    ws_dir = tmp_path / "ep_cancel"
+    ws = _setup_video_ws(ws_dir, duration_sec=130.0)
+    out_dest = ws_dir / "export" / "youtube_1080p.mp4"
+    out_dest.write_bytes(b"prior-complete-export")
+
+    calls: list[list[str]] = []
+    cancel_flag = False
+
+    def _runner(argv: Sequence[str]) -> None:
+        nonlocal cancel_flag
+        calls.append(list(argv))
+        Path(argv[-1]).write_bytes(f"chunk-{len(calls)}".encode())
+        cancel_flag = True  # request cancellation once chunk 1 is committed
+
+    rec = RecordingProgress()
+    with (
+        pytest.raises(CancelledProgress),
+        render_cancel_scope(lambda: cancel_flag),
+        bind_progress(rec),
+    ):
+        svc.render_project_video(
+            ws,
+            options=svc.VideoRenderOptions(preset_id="youtube_1080p"),
+            probe=_SW_PROBE,
+            runner=_runner,
+            ffmpeg_bin="/usr/bin/ffmpeg",
+        )
+
+    assert len(calls) == 1  # stopped after chunk 1; chunks 2/3 & mux never executed
+    assert out_dest.read_bytes() == b"prior-complete-export"
+    cache_dir = ws_dir / "cache" / "video_chunks"
+    cached_files = sorted(p.name for p in cache_dir.iterdir())
+    assert len(cached_files) == 1 and cached_files[0].endswith(".mp4")
+    leftover_temps = [
+        p
+        for p in ws_dir.rglob("*")
+        if p.name.startswith((".part-", ".sub-", ".concat-", ".clipchunk-")) or p.suffix == ".ass"
+    ]
+    assert leftover_temps == []
+    assert rec.events[0].kind == "start" and rec.events[0].task_id == "video_render"
+    assert rec.events[-1].kind == "cancel" and rec.events[-1].task_id == "video_render"
+    _assert_no_host_paths(rec, ws_dir)
+
+
+def test_render_project_social_clip_progress_and_pre_mux_cancellation(tmp_path: Path) -> None:
+    ws_dir = tmp_path / "ep_social_prog"
+    ws = _setup_video_ws(ws_dir, duration_sec=6.0)
+    calls: list[list[str]] = []
+    rec = RecordingProgress()
+
+    res = svc.render_project_social_clip(
+        ws,
+        clip_id="clip_ok",
+        start_sec=0.0,
+        end_sec=2.0,
+        probe=_SW_PROBE,
+        runner=_fake_runner(calls),
+        ffmpeg_bin="/usr/bin/ffmpeg",
+        progress=rec,
+    )
+    assert res.clip_id == "clip_ok"
+    assert rec.events[0].kind == "start"
+    assert rec.events[0].task_id == "video_social_clip_render"
+    assert rec.events[0].total == 2
+    updates = [ev for ev in rec.events if ev.kind == "update"]
+    assert [ev.current for ev in updates] == [1, 2]
+    assert rec.events[-1].kind == "end"
+    _assert_no_host_paths(rec, ws_dir)
+
+    # Cancel right after video render, before mux
+    clips_dir = ws_dir / "export" / "clips"
+    clips_dir.mkdir(parents=True, exist_ok=True)
+    prior_clip = clips_dir / "clip_cancel.mp4"
+    prior_clip.write_bytes(b"existing-social-clip")
+    cancel_calls: list[list[str]] = []
+    cancel_flag = False
+
+    def _cancel_after_video(argv: Sequence[str]) -> None:
+        nonlocal cancel_flag
+        cancel_calls.append(list(argv))
+        Path(argv[-1]).write_bytes(b"clip-video-bytes")
+        cancel_flag = True
+
+    rec_cancel = RecordingProgress()
+    with pytest.raises(CancelledProgress):
+        svc.render_project_social_clip(
+            ws,
+            clip_id="clip_cancel",
+            start_sec=0.0,
+            end_sec=2.0,
+            probe=_SW_PROBE,
+            runner=_cancel_after_video,
+            ffmpeg_bin="/usr/bin/ffmpeg",
+            progress=rec_cancel,
+            cancel_check=lambda: cancel_flag,
+        )
+
+    assert len(cancel_calls) == 1  # mux runner never executed
+    assert prior_clip.read_bytes() == b"existing-social-clip"
+    assert not (clips_dir / "clip_cancel.json").exists()
+    leftover_temps = [
+        p
+        for p in clips_dir.iterdir()
+        if p.name.startswith((".clipchunk-", ".part-", ".sub-", ".concat-")) or p.suffix == ".ass"
+    ]
+    assert leftover_temps == []
+    assert rec_cancel.events[-1].kind == "cancel"
+    assert rec_cancel.events[-1].task_id == "video_social_clip_render"
+    _assert_no_host_paths(rec_cancel, ws_dir)

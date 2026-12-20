@@ -37,8 +37,10 @@ from podcast_mcp.util import process
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress import raise_if_cancel_requested
 
 Runner = Callable[[Sequence[str]], None]
+CancelCheck = Callable[[], bool]
 
 _RUN_TIMEOUT_SEC = 900.0
 
@@ -209,8 +211,10 @@ def render_slices_to_dest(
     dest: Path,
     *,
     ass_cb: Callable[[_vp.ExportChunk], Path | None] | None = None,
+    cancel_check: CancelCheck | None = None,
 ) -> tuple[int, str]:
     """Render one or more slices and concat-mux into *dest* cleanly."""
+    raise_if_cancel_requested(cancel_check, "Video render cancelled")
     if len(slices) == 1:
         return render_single_slice(runner, bin_cmd, slices[0], target, dest, ass_cb=ass_cb)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -218,12 +222,14 @@ def render_slices_to_dest(
     concat_path: Path | None = None
     try:
         for idx, sl in enumerate(slices):
+            raise_if_cancel_requested(cancel_check, "Video render cancelled")
             with tempfile.NamedTemporaryFile(
                 prefix=f".sub-{idx}-", suffix=".mp4", dir=dest.parent, delete=False
             ) as sf:
                 sub_p = Path(sf.name)
             sub_paths.append(sub_p)
             render_single_slice(runner, bin_cmd, sl, target, sub_p, ass_cb=ass_cb)
+        raise_if_cancel_requested(cancel_check, "Video render cancelled")
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
