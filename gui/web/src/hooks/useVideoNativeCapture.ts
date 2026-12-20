@@ -392,10 +392,7 @@ export function useVideoNativeCapture(
   }, [active, activeScopeKey, hostFamilyOverride, projectPath, setError]);
 
   const owned =
-    active &&
-    envelope !== null &&
-    envelope.projectPath === projectPath &&
-    envelope.scopeKey === activeScopeKey;
+    active && envelope !== null && envelope.projectPath === projectPath;
   const backend = owned ? envelope.snapshot : null;
   const visible = owned && backend !== null && backend.visible;
 

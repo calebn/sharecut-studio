@@ -158,6 +158,26 @@ function requireCleanIdentifier(value: string, label: string): string {
   return trimmed;
 }
 
+function requireCleanIdentifierSeq(
+  values: readonly string[],
+  label: string,
+): readonly string[] {
+  if (values.length === 0) {
+    throw new Error(`${label} must contain at least one entry.`);
+  }
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const entry of values) {
+    const clean = requireCleanIdentifier(entry, `${label} entry`);
+    if (seen.has(clean)) {
+      throw new Error(`${label} contains duplicate entry ${clean}.`);
+    }
+    seen.add(clean);
+    cleaned.push(clean);
+  }
+  return cleaned;
+}
+
 function requireContainedManifestPath(value: string, label: string): string {
   const clean = value.trim();
   if (
@@ -530,16 +550,18 @@ export async function auditIosPrivacyManifest(
     options.requiredInfoKeys !== undefined &&
     options.requiredInfoKeys !== null
   ) {
-    payload.required_info_keys = options.requiredInfoKeys.map((entry) =>
-      requireCleanIdentifier(entry, "Required Info key"),
+    payload.required_info_keys = requireCleanIdentifierSeq(
+      options.requiredInfoKeys,
+      "Required Info keys",
     );
   }
   if (
     options.requiredCategories !== undefined &&
     options.requiredCategories !== null
   ) {
-    payload.required_categories = options.requiredCategories.map((entry) =>
-      requireCleanIdentifier(entry, "Required privacy category"),
+    payload.required_categories = requireCleanIdentifierSeq(
+      options.requiredCategories,
+      "Required privacy categories",
     );
   }
 

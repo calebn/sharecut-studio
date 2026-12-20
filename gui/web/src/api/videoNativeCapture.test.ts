@@ -202,6 +202,22 @@ describe("videoNativeCapture API client", () => {
         privacyManifestPath: "ios/PrivacyInfo.xcprivacy",
       }),
     ).rejects.toThrow(".json, .plist, or .xcprivacy");
+    await expect(
+      auditIosPrivacyManifest({
+        projectPath: "/tmp/ep/podcast.json",
+        infoPlistPath: "ios/Info.plist",
+        privacyManifestPath: "ios/PrivacyInfo.xcprivacy",
+        requiredInfoKeys: [],
+      }),
+    ).rejects.toThrow("at least one entry");
+    await expect(
+      auditIosPrivacyManifest({
+        projectPath: "/tmp/ep/podcast.json",
+        infoPlistPath: "ios/Info.plist",
+        privacyManifestPath: "ios/PrivacyInfo.xcprivacy",
+        requiredCategories: ["cat_a", "cat_a"],
+      }),
+    ).rejects.toThrow("duplicate entry");
     expect(spy).not.toHaveBeenCalled();
 
     spy.mockResolvedValueOnce(
