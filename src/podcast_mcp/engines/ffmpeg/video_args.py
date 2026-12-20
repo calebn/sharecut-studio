@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
+from typing import Literal
 
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.video_encoder_tier import EncoderTier, VideoEncoderProbe
@@ -388,12 +389,17 @@ class ChunkOverlayInput:
         object.__setattr__(self, "media_path", validate_cli_path(self.media_path, "media_path"))
 
 
+ChunkSourceMode = Literal["play", "hold", "slate"]
+_SOURCE_MODES: frozenset[str] = frozenset({"play", "hold", "slate"})
+
+
 @dataclass(frozen=True, slots=True)
 class ChunkRenderOptions:
-    """Optional framing, subtitle, overlay, source PTS offset, and codec flags."""
+    """Optional framing, subtitle, overlay, source PTS offset, mode, and codec flags."""
 
     fps: FrameRate | Fraction | tuple[int, int] | int | float = 30
     source_start_sec: float | None = None
+    source_mode: ChunkSourceMode = "play"
     crop: PixelCrop | None = None
     subtitles_ass_path: str | Path | None = None
     overlays: tuple[ChunkOverlayInput, ...] = ()
@@ -403,27 +409,52 @@ class ChunkRenderOptions:
     ffmpeg_bin: str = "ffmpeg"
 
 
+def _base_video_input_and_steps(
+    *,
+    src: str | None,
+    dims: tuple[int, int, FrameRate],
+    chunk: ExportChunk,
+    src_start: float,
+    crop: PixelCrop | None,
+    source_mode: ChunkSourceMode,
+) -> tuple[list[str], list[str]]:
+    width, height, rate = dims
+    if source_mode == "slate":
+        canvas = f"color=c=black:s={width}x{height}:r={rate.ffmpeg_r()}:d={chunk.duration_sec:.6f}"
+        return ["-f", "lavfi", "-i", canvas], ["setsar=1"]
+    assert src is not None
+    base_seek = MediaSeek.at(src_start, lead_sec=0.0)
+    if source_mode == "hold":
+        seek_end = _flt(src_start + 0.5, "hold_seek_end", positive=True)
+        steps = [
+            f"trim=start={base_seek.offset(src_start)}",
+            "setpts=PTS-STARTPTS",
+            "trim=end_frame=1",
+            f"tpad=stop_mode=clone:stop_duration={chunk.duration_sec:.6f}",
+            f"fps={rate.ffmpeg_r()}",
+            f"trim=duration={chunk.duration_sec:.6f}",
+        ]
+    else:
+        seek_end = _flt(src_start + chunk.duration_sec, "source_end_sec", positive=True)
+        steps = [
+            f"trim=start={base_seek.offset(src_start)}:duration={chunk.duration_sec:.6f}",
+            "setpts=PTS-STARTPTS",
+        ]
+    if crop is not None:
+        steps.append(crop.ffmpeg_filter())
+    steps.extend([f"scale={width}:{height}:flags=lanczos", "setsar=1"])
+    return [*base_seek.input_args(end_sec=seek_end), "-i", src], steps
+
+
 def _build_chunk_filtergraph(
     *,
-    width: int,
-    height: int,
+    base_steps: Sequence[str],
     chunk: ExportChunk,
-    base_seek: MediaSeek,
-    source_start_sec: float,
-    crop: PixelCrop | None,
     subtitles_ass_path: str | Path | None,
     active_overlays: Sequence[ChunkOverlayInput],
 ) -> tuple[list[str], str, str]:
     input_args: list[str] = []
     chains: list[str] = []
-
-    base_steps: list[str] = [
-        f"trim=start={base_seek.offset(source_start_sec)}:duration={chunk.duration_sec:.6f}",
-        "setpts=PTS-STARTPTS",
-    ]
-    if crop is not None:
-        base_steps.append(crop.ffmpeg_filter())
-    base_steps.extend([f"scale={width}:{height}:flags=lanczos", "setsar=1"])
     cur_label = "vbase"
     chains.append(f"[0:v]{','.join(base_steps)}[{cur_label}]")
 
@@ -468,7 +499,7 @@ def _build_chunk_filtergraph(
 
 
 def build_chunk_render_args(
-    source_path: str | Path,
+    source_path: str | Path | None,
     output_path: str | Path,
     *,
     preset: VideoExportPreset,
@@ -478,7 +509,16 @@ def build_chunk_render_args(
     options: ChunkRenderOptions | None = None,
 ) -> tuple[str, ...]:
     """Build video-only 60s IDR chunk render argv composing preset, crop, overlays & ASS."""
-    src = validate_cli_path(source_path, "source_path")
+    opts = options if options is not None else ChunkRenderOptions()
+    if not isinstance(opts.source_mode, str) or opts.source_mode not in _SOURCE_MODES:
+        raise _invalid("options.source_mode must be 'play', 'hold', or 'slate'")
+    src: str | None = None
+    if opts.source_mode != "slate":
+        if source_path is None:
+            raise _invalid("source_path is required when source_mode is 'play' or 'hold'")
+        src = validate_cli_path(source_path, "source_path")
+    elif source_path is not None:
+        src = validate_cli_path(source_path, "source_path")
     out = validate_cli_path(output_path, "output_path")
     if not isinstance(preset, VideoExportPreset) or not isinstance(
         availability, PresetAvailability
@@ -495,7 +535,6 @@ def build_chunk_render_args(
             f"export preset {preset.id!r} is unavailable: {availability.unavailable_reason}"
         )
 
-    opts = options if options is not None else ChunkRenderOptions()
     bin_cmd = validate_cli_path(opts.ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
     rate = parse_frame_rate(opts.fps)
     encoder, enc_tier = resolve_safe_video_encoder(
@@ -522,15 +561,17 @@ def build_chunk_render_args(
         if opts.source_start_sec is None
         else _flt(opts.source_start_sec, "options.source_start_sec")
     )
-    src_end = _flt(src_start + chunk.duration_sec, "source_end_sec", positive=True)
-    base_seek = MediaSeek.at(src_start, lead_sec=0.0)
-    ov_inputs, filter_complex, out_pad = _build_chunk_filtergraph(
-        width=availability.effective_width,
-        height=availability.effective_height,
+    base_in, base_steps = _base_video_input_and_steps(
+        src=src,
+        dims=(availability.effective_width, availability.effective_height, rate),
         chunk=chunk,
-        base_seek=base_seek,
-        source_start_sec=src_start,
+        src_start=src_start,
         crop=opts.crop,
+        source_mode=opts.source_mode,
+    )
+    ov_inputs, filter_complex, out_pad = _build_chunk_filtergraph(
+        base_steps=base_steps,
+        chunk=chunk,
         subtitles_ass_path=opts.subtitles_ass_path,
         active_overlays=active_ov,
     )
@@ -539,9 +580,7 @@ def build_chunk_render_args(
     argv: list[str] = [
         bin_cmd,
         *_COMMON_HEAD,
-        *base_seek.input_args(end_sec=src_end),
-        "-i",
-        src,
+        *base_in,
         *ov_inputs,
         "-filter_complex",
         filter_complex,
@@ -689,6 +728,7 @@ def ffmpeg_args_digest(argv: Sequence[str]) -> str:
 __all__ = [
     "ChunkOverlayInput",
     "ChunkRenderOptions",
+    "ChunkSourceMode",
     "build_chunk_render_args",
     "build_concat_video_args",
     "build_full_res_still_args",
