@@ -8,6 +8,7 @@ other's update and a reader never sees half a file.
 
 The project stores only the show's id (``EpisodeProject.feed.show_id``). Nothing here
 knows about episodes except the ledger, which maps an episode's guid to its number.
+A key this build does not know is kept and written back with the rest, never interpreted.
 """
 
 from __future__ import annotations
@@ -39,9 +40,12 @@ _VALID_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 class ShowFile(BaseModel):
-    """What ``<id>.yaml`` holds. It is also the profile the resolver reads."""
+    """What ``<id>.yaml`` holds. It is also the profile the resolver reads.
 
-    model_config = ConfigDict(extra="forbid")
+    Unknown top-level keys, as a newer build may write, are kept and written back, never interpreted.
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     id: ShowId
     pins: dict[str, Pin] = Field(default_factory=dict)
