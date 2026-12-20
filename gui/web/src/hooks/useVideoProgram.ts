@@ -159,8 +159,14 @@ export function useVideoProgram(
   const active = isActiveHostPath(enabled, cleanPath);
 
   const [snapshot, setSnapshot] = useState<ProgramSnapshot | null>(null);
+  const [trackedPath, setTrackedPath] = useState(cleanPath);
   const [settledPath, setSettledPath] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  if (trackedPath !== cleanPath) {
+    setTrackedPath(cleanPath);
+    setSettledPath(null);
+  }
   const [errorState, setErrorState] = useState<{
     readonly path: string;
     readonly message: string | null;
