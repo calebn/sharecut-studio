@@ -1,0 +1,638 @@
+"""Video segment landing, continuity auditing, and reclaim ledger service (VID-14)."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import math
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, fields
+from fractions import Fraction
+from pathlib import Path
+from typing import Any, Literal
+
+from podcast_mcp.engines import video_segment_landing as _eng
+from podcast_mcp.engines import video_sync as _sync_eng
+from podcast_mcp.engines.video_identity import compute_quick_fp
+from podcast_mcp.models import (
+    Camera,
+    CameraMedia,
+    EpisodeProject,
+    MediaStorage,
+    SourceRecording,
+    VideoStreamInfo,
+)
+from podcast_mcp.models.video import MAX_FPS, MAX_FPS_DEN, MAX_SYNC_STEPS, SyncMethod
+from podcast_mcp.project.invariants import project_invariant_violations
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+from podcast_mcp.services.media.video_export import _resolve_contained_path
+from podcast_mcp.services.media.video_ingest import _sync_row
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.hashing import sha256_file
+
+_CLIENT_ID = "system:video_segment_landing"
+_SEGMENT_META_VERSION = 1
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_SHA256_HEX_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z")
+
+
+class _DictResult:
+    def to_dict(self: Any) -> Mapping[str, Any]:
+        def p(v: Any) -> Any:
+            if hasattr(v, "to_dict"):
+                return v.to_dict()
+            return [p(x) for x in v] if isinstance(v, tuple) else v
+
+        return {f.name: p(getattr(self, f.name)) for f in fields(self)}
+
+
+@dataclass(frozen=True)
+class VideoSegmentSpec:
+    """Validated metadata describing one video recording segment to land into a project."""
+
+    take_id: str
+    participant_id: str
+    camera_id: str
+    segment_index: int
+    rung_id: str
+    width: int
+    height: int
+    fps: float
+    start_session_sec: float
+    duration_sec: float
+    sha256: str
+    quick_fp: str | None = None
+    codec: str = "h264"
+    lead_source_id: str | None = None
+    ledger_anchors: tuple[_eng.SegmentLedgerAnchor, ...] = ()
+    expected_bytes: int | None = None
+
+
+@dataclass(frozen=True)
+class SegmentReclaimRequest:
+    """Caller-side capture/ack flags paired with live project verification for segment reclaim."""
+
+    file_ack_received: bool = False
+    is_active_capture: bool = False
+    already_reclaimed: bool = False
+    durable_bytes: int | None = None
+    verify_disk_sha256: bool = True
+
+
+@dataclass(frozen=True)
+class SegmentTransportResult(_DictResult):
+    """Result of transport selection across bucket multipart, direct ICE pair, or device hold."""
+
+    transport: _eng.LandingTransportKind
+    allowed_to_send: bool
+    hold_bytes_on_device: bool
+    notice_code: _eng.TransportNoticeCode
+    guest_message: str
+    host_notice: str
+    local_candidate_type: str | None = None
+    remote_candidate_type: str | None = None
+
+
+@dataclass(frozen=True)
+class SegmentContinuitySpanResult(_DictResult):
+    """Serialized continuity span view for one landed segment."""
+
+    segment_index: int
+    media_id: str
+    rung_id: str
+    width: int
+    height: int
+    fps: float
+    timeline_start_sec: float
+    timeline_end_sec: float
+    is_rung_transition: bool
+    gap_before_sec: float
+
+
+@dataclass(frozen=True)
+class CameraContinuityAuditResult(_DictResult):
+    """Take-level continuity report across a camera's persisted landed video segments."""
+
+    take_id: str
+    camera_id: str
+    spans: tuple[SegmentContinuitySpanResult, ...]
+    rung_sequence: tuple[str, ...]
+    rung_transition_count: int
+    missing_segment_indices: tuple[int, ...]
+    has_gaps: bool
+    total_playable_duration_sec: float
+    remux_required: bool = False
+
+
+@dataclass(frozen=True)
+class LandVideoSegmentResult(_DictResult):
+    """Outcome of verifying, persisting, and continuity-checking one landed video segment."""
+
+    media_id: str
+    source_id: str
+    camera_id: str
+    take_id: str
+    segment_index: int
+    rung_id: str
+    relpath: str
+    sha256: str
+    quick_fp: str
+    durable_bytes: int
+    deduplicated: bool
+    sync_method: SyncMethod
+    sync_confidence: float
+    synced: bool
+    missing_segment_indices: tuple[int, ...]
+    continuity: CameraContinuityAuditResult
+
+
+@dataclass(frozen=True)
+class SegmentReclaimEvaluationResult(_DictResult):
+    """Fail-closed reclaim decision combining caller flags and verified project/disk state."""
+
+    take_id: str
+    camera_id: str
+    segment_index: int
+    reclaimable: bool
+    reclaimable_bytes: int
+    blocking_reasons: tuple[_eng.ReclaimBlockReason, ...]
+    host_landed: bool
+    sha256_verified: bool
+    sync_row_recorded: bool
+    landed_media_id: str | None = None
+
+
+@dataclass(frozen=True)
+class _SegmentMeta:
+    take_id: str
+    participant_id: str
+    segment_index: int
+    rung_id: str
+    sync_method: Literal["ledger", "session_clock"]
+    start_session_sec: float
+    sync_offset_sec: float
+    sync_confidence: float
+    anchors: tuple[_eng.SegmentLedgerAnchor, ...]
+
+
+def _err(msg: str, code: str = "invalid_arguments") -> CodedValueError:
+    return CodedValueError(msg, code=code)
+
+
+def _clean_str(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise _err(f"{name} must be a clean non-empty string.")
+    return value.strip()
+
+
+def _require_camera(project: EpisodeProject, camera_id: str) -> Camera:
+    if not project.timeline.cameras:
+        raise _err("This project has no video.", "no_video")
+    cid = _clean_str(camera_id, "camera_id")
+    cam = next((c for c in project.timeline.cameras if c.id == cid), None)
+    if cam is None:
+        raise _err(f"Unknown camera {camera_id!r} in this project.")
+    return cam
+
+
+def _resolve_lead_source_id(project: EpisodeProject, cam: Camera, requested: str | None) -> str:
+    if requested is not None:
+        if not isinstance(requested, str) or not requested.strip():
+            raise _err("lead_source_id must be a non-empty string or None.")
+        sid = requested.strip()
+        if project.source_by_id(sid) is None:
+            raise _err(f"Unknown lead_source_id {sid!r} in project sources.")
+        return sid
+    if (trk := project.track_by_id(cam.follows_track_id)) is not None:
+        for clip in project.timeline.clips:
+            if clip.track_id == trk.id and clip.source_id is not None:
+                src = project.source_by_id(clip.source_id)
+                if src is not None and src.video is None:
+                    return src.id
+        if trk.media is not None and (
+            by_path := next(
+                (s for s in project.sources if s.video is None and s.path == trk.media.path), None
+            )
+        ):
+            return by_path.id
+    if (fallback := next((s for s in project.sources if s.video is None), None)) is not None:
+        return fallback.id
+    raise _err("Project has no audio lead source for segment sync.")
+
+
+def _encode_segment_meta(plan: _eng.SegmentLandingPlan) -> str:
+    m, sy = plan.media, plan.sync
+    payload = {
+        "v": _SEGMENT_META_VERSION,
+        "take_id": m.take_id,
+        "participant_id": m.participant_id,
+        "segment_index": m.segment_index,
+        "rung_id": m.rung_id,
+        "start_session_sec": m.start_session_sec,
+        "sync_method": sy.method,
+        "sync_offset_sec": sy.offset_sec,
+        "sync_confidence": sy.confidence,
+        "anchors": [[a.media_pts_sec, a.lead_sec] for a in sy.anchors],
+    }
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _finite_float(value: object, name: str, media_id: str, *, non_neg: bool = False) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise _err(f"Segment media {media_id!r} has invalid {name} metadata.")
+    out = float(value)
+    if not math.isfinite(out) or (non_neg and out < 0.0):
+        raise _err(f"Segment media {media_id!r} has out-of-range {name} metadata.")
+    return out
+
+
+def _decode_segment_meta(raw: str | None, media_id: str) -> _SegmentMeta:
+    if not isinstance(raw, str) or not raw.strip():
+        raise _err(f"Segment media {media_id!r} is missing landing metadata.")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise _err(f"Segment media {media_id!r} has malformed landing metadata.") from exc
+    if not isinstance(data, Mapping) or data.get("v") != _SEGMENT_META_VERSION:
+        raise _err(f"Segment media {media_id!r} has unsupported landing metadata version.")
+    seg_idx = data.get("segment_index")
+    if isinstance(seg_idx, bool) or not isinstance(seg_idx, int) or seg_idx < 0:
+        raise _err(f"Segment media {media_id!r} has invalid segment_index metadata.")
+    vals: dict[str, str] = {}
+    for key in ("take_id", "participant_id", "rung_id"):
+        val = data.get(key)
+        if not isinstance(val, str) or not val.strip():
+            raise _err(f"Segment media {media_id!r} has invalid {key} metadata.")
+        vals[key] = val.strip()
+    sm = data.get("sync_method")
+    if sm not in ("ledger", "session_clock"):
+        raise _err(f"Segment media {media_id!r} has invalid sync_method metadata.")
+    raw_anchors = data.get("anchors", [])
+    if not isinstance(raw_anchors, Sequence) or isinstance(raw_anchors, str | bytes):
+        raise _err(f"Segment media {media_id!r} has invalid anchors metadata.")
+    anchors: list[_eng.SegmentLedgerAnchor] = []
+    for pair in raw_anchors:
+        if not isinstance(pair, Sequence) or isinstance(pair, str | bytes) or len(pair) != 2:
+            raise _err(f"Segment media {media_id!r} has malformed anchor pair.")
+        a_pts = _finite_float(pair[0], "anchor.media_pts_sec", media_id, non_neg=True)
+        a_lead = _finite_float(pair[1], "anchor.lead_sec", media_id)
+        anchors.append(_eng.SegmentLedgerAnchor(a_pts, a_lead))
+    sm_lit: Literal["ledger", "session_clock"] = "ledger" if sm == "ledger" else "session_clock"
+    fkeys = ("start_session_sec", "sync_offset_sec", "sync_confidence")
+    fvals = [
+        _finite_float(data.get(k), k, media_id, non_neg=(k != "sync_offset_sec")) for k in fkeys
+    ]
+    t_id, p_id, r_id = vals["take_id"], vals["participant_id"], vals["rung_id"]
+    a0, a1, a2 = fvals
+    return _SegmentMeta(t_id, p_id, seg_idx, r_id, sm_lit, a0, a1, a2, tuple(anchors))
+
+
+def _sync_steps_from_anchors(
+    anchors: Sequence[_eng.SegmentLedgerAnchor], base_offset_sec: float
+) -> tuple[_sync_eng.SyncStep, ...]:
+    steps: list[_sync_eng.SyncStep] = []
+    cum, last_pts = base_offset_sec, -1.0
+    for anchor in sorted(anchors, key=lambda a: a.media_pts_sec):
+        pts = float(anchor.media_pts_sec)
+        if pts <= last_pts:
+            continue
+        delta = (float(anchor.lead_sec) - pts) - cum
+        if abs(delta) > 1e-9:
+            steps.append(_sync_eng.SyncStep(at_sec=pts, delta_sec=delta))
+            cum += delta
+        last_pts = pts
+        if len(steps) >= MAX_SYNC_STEPS:
+            break
+    return tuple(steps)
+
+
+def _plan_from_project_media(
+    project: EpisodeProject, cam: Camera, media: CameraMedia
+) -> _eng.SegmentLandingPlan:
+    meta = _decode_segment_meta(media.label, media.id)
+    src = project.source_by_id(media.source_id)
+    if src is None or src.video is None or src.storage is None:
+        raise _err(f"Segment media {media.id!r} is missing video source or storage metadata.")
+    v, st = src.video, src.storage
+    if not st.sha256 or not st.quick_fp or not st.size_bytes:
+        raise _err(f"Segment media {media.id!r} is missing sha256/quick_fp/size metadata.")
+    if not media.sync:
+        raise _err(f"Segment media {media.id!r} is missing a sync row.")
+    head = (media.id, meta.take_id, meta.participant_id, cam.id, meta.segment_index, meta.rung_id)
+    tail = (v.width, v.height, float(v.fps_num) / float(v.fps_den), meta.start_session_sec)
+    desc = _eng.CameraMediaDescriptor(
+        *head, *tail, float(v.duration_sec), int(st.size_bytes), st.sha256, st.quick_fp, False
+    )
+    row = media.sync[0]
+    stat: Literal["synced", "unsynced"] = "synced" if row.usable else "unsynced"
+    sargs = (media.id, row.lead_source_id, meta.sync_offset_sec, meta.sync_method)
+    sync_row = _eng.CameraSyncRow(*sargs, meta.sync_confidence, stat, meta.anchors)
+    return _eng.SegmentLandingPlan(media=desc, sync=sync_row, remux_required=False)
+
+
+def _camera_segment_plans(
+    project: EpisodeProject, cam: Camera, take_id: str | None
+) -> tuple[str, list[_eng.SegmentLandingPlan]]:
+    plans = [_plan_from_project_media(project, cam, m) for m in cam.media if m.kind == "segment"]
+    if take_id is not None:
+        tid = _clean_str(take_id, "take_id")
+        return tid, [p for p in plans if p.media.take_id == tid]
+    takes = sorted({p.media.take_id for p in plans})
+    if len(takes) > 1:
+        raise _err("Camera has segments from multiple takes; pass take_id explicitly.")
+    if not takes:
+        raise _err(f"Camera {cam.id!r} has no landed segments.")
+    return takes[0], plans
+
+
+def _to_continuity_result(plan: _eng.TakeContinuityPlan) -> CameraContinuityAuditResult:
+    spans = tuple(SegmentContinuitySpanResult(**asdict(s)) for s in plan.spans)
+    head = (plan.take_id, plan.camera_id, spans, plan.rung_sequence, plan.rung_transition_count)
+    tail = (plan.missing_segment_indices, plan.has_gaps, plan.total_playable_duration_sec)
+    return CameraContinuityAuditResult(*head, *tail, plan.remux_required)
+
+
+def _fps_fraction(fps: float) -> Fraction:
+    if isinstance(fps, bool) or not isinstance(fps, int | float) or not math.isfinite(fps):
+        raise _err("fps must be a finite positive number.")
+    frac = Fraction(str(float(fps))).limit_denominator(MAX_FPS_DEN)
+    if frac.numerator <= 0 or frac.denominator <= 0 or frac.numerator > MAX_FPS * frac.denominator:
+        raise _err(f"fps {fps!r} must be > 0 and <= {MAX_FPS}.")
+    return frac
+
+
+def select_segment_landing_transport(
+    *,
+    bucket_configured: bool,
+    local_candidate_type: str | None = None,
+    remote_candidate_type: str | None = None,
+    pair_succeeded: bool = False,
+    pair_nominated: bool = False,
+    relay_pair_detected: bool = False,
+) -> SegmentTransportResult:
+    """Select segment upload transport: bucket multipart, verified direct ICE, or hold on device."""
+    decision = _eng.select_landing_transport(
+        bucket_configured=bucket_configured,
+        local_candidate_type=local_candidate_type,
+        remote_candidate_type=remote_candidate_type,
+        pair_succeeded=pair_succeeded,
+        pair_nominated=pair_nominated,
+        relay_pair_detected=relay_pair_detected,
+    )
+    return SegmentTransportResult(**asdict(decision))
+
+
+def _verify_segment_file(
+    ws_root: Path, segment_path: Path | str, spec: VideoSegmentSpec
+) -> tuple[str, int, str, str]:
+    resolved = _resolve_contained_path(ws_root, segment_path, label="segment_path")
+    if not resolved.is_file():
+        raise _err("Segment media file is absent on disk.", "missing_media")
+    actual_bytes = resolved.stat().st_size
+    if actual_bytes <= 0:
+        raise _err("Segment media file is empty (0 bytes).")
+    if spec.expected_bytes is not None:
+        if isinstance(spec.expected_bytes, bool) or not isinstance(spec.expected_bytes, int):
+            raise _err("expected_bytes must be an integer >= 1 or None.")
+        if actual_bytes != spec.expected_bytes:
+            raise _err(f"Size mismatch: expected {spec.expected_bytes}, got {actual_bytes}.")
+    if not isinstance(spec.sha256, str) or _SHA256_HEX_RE.fullmatch(spec.sha256) is None:
+        raise _err("sha256 must be a 64-char hex SHA-256")
+    actual_sha = sha256_file(resolved).lower()
+    if not hmac.compare_digest(actual_sha, spec.sha256.lower()):
+        raise _err("Segment SHA-256 digest verification failed.", "sha256_mismatch")
+    qfp = spec.quick_fp if spec.quick_fp is not None else compute_quick_fp(resolved).digest
+    rel = resolved.relative_to(ws_root.expanduser().resolve()).as_posix()
+    return rel, actual_bytes, actual_sha, qfp
+
+
+def _persist_landed_segment(
+    ws: ProjectWorkspace,
+    *,
+    cam_id: str,
+    plan: _eng.SegmentLandingPlan,
+    rel: str,
+    codec: str,
+    fps_frac: Fraction,
+) -> None:
+    m, sy = plan.media, plan.sync
+    meta_str = _encode_segment_meta(plan)
+    method: SyncMethod = "ledger" if sy.method == "ledger" else "timecode"
+    steps = _sync_steps_from_anchors(sy.anchors, sy.offset_sec)
+    meas = _sync_eng.CameraSyncMeasurement(
+        m.media_id, sy.lead_source_id, sy.offset_sec, 0.0, steps, 0.0, method, sy.confidence, False
+    )
+    sync_row = _sync_row(meas, f"sync_{m.media_id}")
+
+    def apply(project: EpisodeProject) -> None:
+        cam = _require_camera(project, cam_id)
+        vinfo = VideoStreamInfo(
+            codec=codec,
+            width=m.width,
+            height=m.height,
+            fps_num=fps_frac.numerator,
+            fps_den=fps_frac.denominator,
+            duration_sec=m.duration_sec,
+            start_pts_sec=0.0,
+        )
+        store = MediaStorage(
+            mode="copy", quick_fp=m.quick_fp, sha256=m.sha256, size_bytes=m.durable_bytes
+        )
+        src = SourceRecording(
+            id=m.media_id,
+            path=rel,
+            label=f"{m.take_id} #{m.segment_index}",
+            duration_sec=m.duration_sec,
+            video=vinfo,
+            storage=store,
+        )
+        project.sources.append(src)
+        cmedia = CameraMedia(
+            id=m.media_id, source_id=m.media_id, kind="segment", label=meta_str, sync=[sync_row]
+        )
+        cam.media.append(cmedia)
+        if violations := project_invariant_violations(project):
+            raise _err(f"Segment landing violated project invariants: {violations[0]}")
+
+    msg = f"land segment {m.take_id}#{m.segment_index} on {cam_id}"
+    spec = SystemHistorySpec(before=f"before {msg}", after=msg, operation="land_video_segment")
+    submit_system_mutation(
+        ws, msg, apply, mode="mutate", client_id=_CLIENT_ID, projection="full", history=spec
+    )
+
+
+def land_video_segment(
+    ws: ProjectWorkspace,
+    *,
+    segment: VideoSegmentSpec,
+    segment_path: Path | str,
+    expected_segment_count: int | None = None,
+) -> LandVideoSegmentResult:
+    """Verify, continuity-check, and atomically record one landed recording segment."""
+    if not isinstance(segment, VideoSegmentSpec):
+        raise _err("segment must be a VideoSegmentSpec.")
+    if (
+        not isinstance(segment.codec, str)
+        or _CTRL_RE.search(segment.codec)
+        or not segment.codec.strip()
+    ):
+        raise _err("codec must be a clean non-empty string.")
+    codec, fps_frac = segment.codec.strip(), _fps_fraction(segment.fps)
+    cam = _require_camera(ws.project, segment.camera_id)
+    lead_id = _resolve_lead_source_id(ws.project, cam, segment.lead_source_id)
+    rel, nbytes, actual_sha, qfp = _verify_segment_file(ws.path.parent, segment_path, segment)
+    args = (segment.take_id, segment.participant_id, cam.id, segment.segment_index, segment.rung_id)
+    dims = (segment.width, segment.height, float(segment.fps), segment.start_session_sec)
+    landing_in = _eng.SegmentLandingInput(
+        *args, *dims, segment.duration_sec, nbytes, actual_sha, qfp, lead_id, segment.ledger_anchors
+    )
+    _, existing_plans = _camera_segment_plans(ws.project, cam, landing_in.take_id.strip())
+    reconciled = _eng.reconcile_landed_segments(
+        existing_plans, [landing_in], expected_segment_count=expected_segment_count
+    )
+    lands = list(reconciled.landed_by_segment.values())
+    cont_plan = _eng.build_take_continuity_plan(
+        lands, expected_segment_count=expected_segment_count
+    )
+    dedup = bool(reconciled.deduplicated_media_ids)
+    plan = reconciled.landed_by_segment[landing_in.segment_index]
+    method: SyncMethod = "ledger" if plan.sync.method == "ledger" else "timecode"
+    m = plan.media
+    out_src_id, out_rel, out_qfp, out_bytes = m.media_id, rel, qfp, nbytes
+    if dedup:
+        existing_m = next(x for x in cam.media if x.id == m.media_id)
+        out_src_id = existing_m.source_id
+        if (src := ws.project.source_by_id(out_src_id)) is not None:
+            out_rel = src.path
+        out_qfp, out_bytes = m.quick_fp, m.durable_bytes
+    else:
+        _persist_landed_segment(
+            ws, cam_id=cam.id, plan=plan, rel=rel, codec=codec, fps_frac=fps_frac
+        )
+    head = (m.media_id, out_src_id, cam.id, m.take_id, m.segment_index, m.rung_id, out_rel)
+    sync_out = (method, plan.sync.confidence, plan.sync.status == "synced")
+    missing, cont = reconciled.missing_segment_indices, _to_continuity_result(cont_plan)
+    return LandVideoSegmentResult(
+        *head, actual_sha, out_qfp, out_bytes, dedup, *sync_out, missing, cont
+    )
+
+
+def audit_camera_segment_continuity(
+    ws: ProjectWorkspace,
+    *,
+    camera_id: str,
+    take_id: str | None = None,
+    expected_segment_count: int | None = None,
+    gap_epsilon_sec: float = _eng.CONTINUITY_GAP_EPSILON_SEC,
+    verify_disk: bool = False,
+) -> CameraContinuityAuditResult:
+    """Audit continuity, gaps, and multi-rung transitions across a camera's landed segments."""
+    if not isinstance(verify_disk, bool):
+        raise _err("verify_disk must be a bool.")
+    cam = _require_camera(ws.project, camera_id)
+    tid, plans = _camera_segment_plans(ws.project, cam, take_id)
+    if not plans:
+        raise _err(f"Camera {cam.id!r} has no landed segments for take {tid!r}.")
+    if verify_disk:
+        by_id = {m.id: m for m in cam.media}
+        for plan in plans:
+            src = ws.project.source_by_id(by_id[plan.media.media_id].source_id)
+            assert src is not None
+            res = _resolve_contained_path(ws.path.parent, src.path, label="segment_path")
+            if not res.is_file():
+                raise _err(f"Segment {plan.media.media_id!r} absent on disk.", "missing_media")
+            if not hmac.compare_digest(sha256_file(res).lower(), plan.media.sha256):
+                raise _err(f"Segment {plan.media.media_id!r} SHA-256 mismatch.", "sha256_mismatch")
+    cont = _eng.build_take_continuity_plan(
+        plans, expected_segment_count=expected_segment_count, gap_epsilon_sec=gap_epsilon_sec
+    )
+    return _to_continuity_result(cont)
+
+
+def _disk_sha_verified(
+    project: EpisodeProject, ws_root: Path, media: CameraMedia, *, on_disk: bool
+) -> bool:
+    src = project.source_by_id(media.source_id)
+    if (
+        src is None
+        or src.storage is None
+        or not src.storage.sha256
+        or _SHA256_HEX_RE.fullmatch(src.storage.sha256) is None
+    ):
+        return False
+    if not on_disk:
+        return True
+    try:
+        res = _resolve_contained_path(ws_root, src.path, label="segment_path")
+    except CodedValueError:
+        return False
+    if not res.is_file():
+        return False
+    size = res.stat().st_size
+    if size <= 0 or (src.storage.size_bytes is not None and size != src.storage.size_bytes):
+        return False
+    return hmac.compare_digest(sha256_file(res).lower(), src.storage.sha256.lower())
+
+
+def _find_reclaim_media(cam: Camera, take_id: str, segment_index: int) -> CameraMedia | None:
+    for item in cam.media:
+        if item.kind != "segment":
+            continue
+        meta = _decode_segment_meta(item.label, item.id)
+        if meta.take_id == take_id and meta.segment_index == segment_index:
+            return item
+    return None
+
+
+def evaluate_segment_reclaim(
+    ws: ProjectWorkspace,
+    *,
+    camera_id: str,
+    segment_index: int,
+    take_id: str,
+    reclaim: SegmentReclaimRequest | None = None,
+) -> SegmentReclaimEvaluationResult:
+    """Evaluate fail-closed segment reclaim against real project state and disk SHA-256."""
+    if reclaim is not None and not isinstance(reclaim, SegmentReclaimRequest):
+        raise _err("reclaim must be a SegmentReclaimRequest or None.")
+    cfg = reclaim if reclaim is not None else SegmentReclaimRequest()
+    if not isinstance(cfg.verify_disk_sha256, bool):
+        raise _err("verify_disk_sha256 must be a bool.")
+    cam = _require_camera(ws.project, camera_id)
+    tid = _clean_str(take_id, "take_id")
+    if isinstance(segment_index, bool) or not isinstance(segment_index, int) or segment_index < 0:
+        raise _err("segment_index must be an integer >= 0.")
+    matched = _find_reclaim_media(cam, tid, segment_index)
+    src = ws.project.source_by_id(matched.source_id) if matched is not None else None
+    stored_bytes = src.storage.size_bytes if src is not None and src.storage is not None else None
+    bytes_match = (
+        cfg.durable_bytes is None or stored_bytes is None or cfg.durable_bytes == stored_bytes
+    )
+    fallback_b = stored_bytes if stored_bytes is not None and stored_bytes >= 1 else 1
+    nbytes = cfg.durable_bytes if cfg.durable_bytes is not None else fallback_b
+    host_landed = matched is not None
+    sha_ok = bool(
+        matched is not None
+        and bytes_match
+        and _disk_sha_verified(ws.project, ws.path.parent, matched, on_disk=cfg.verify_disk_sha256)
+    )
+    sync_ok = any(row.usable for row in matched.sync) if matched is not None else False
+    mid = matched.id if matched is not None else None
+    state = _eng.SegmentReclaimState(
+        tid,
+        segment_index,
+        nbytes,
+        cfg.file_ack_received,
+        host_landed,
+        sha_ok,
+        mid,
+        sync_ok,
+        is_active_capture=cfg.is_active_capture,
+        already_reclaimed=cfg.already_reclaimed,
+    )
+    decision = _eng.evaluate_segment_reclaim(state)
+    head = (tid, cam.id, segment_index, decision.reclaimable, decision.reclaimable_bytes)
+    tail = (host_landed, sha_ok, sync_ok, mid)
+    return SegmentReclaimEvaluationResult(*head, decision.blocking_reasons, *tail)
