@@ -266,3 +266,151 @@ def test_a_pinned_number_is_taken_when_free_and_never_given_twice(store: ShowSto
     assert store.number_for("the-long-river", "b", pinned=3) == 4
     assert store.number_for("the-long-river", "c") == 5
     assert store.number_for("the-long-river", "a", pinned=9) == 3
+
+
+FUTURE_KEYS = {
+    "future_scalar": "kept",
+    "future_list": ["alpha", "beta", 3],
+    "future_map": {"words": ["x", "y"], "nested": {"on": True, "n": 2}},
+}
+
+V016_SHOW_FILE = """\
+id: the-long-river
+pins:
+  channel.title:
+    value: The Long River
+    basis: null
+    by: person
+roster:
+- name: Ana Reyes
+  role: host
+  group: cast
+  img: null
+  href: https://ana.example.test
+media_url: https://cdn.example.test/long-river/{file}
+ledger:
+  urn:uuid:a: 1
+  urn:uuid:b: 2
+"""
+
+
+def _write_raw(store: ShowStore, body: str, name: str = "the-long-river") -> Path:
+    store.directory.mkdir(parents=True, exist_ok=True)
+    path = store.directory / f"{name}.yaml"
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def _with_future_keys(store: ShowStore) -> Path:
+    store.create("The Long River")
+    path = store.directory / "the-long-river.yaml"
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw.update(FUTURE_KEYS)
+    path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def test_unknown_top_level_keys_are_read_and_kept(store: ShowStore) -> None:
+    _with_future_keys(store)
+
+    assert store.profile("the-long-river") is not None
+    assert store.problems() == []
+    assert [s.id for s in store.shows()] == ["the-long-river"]
+
+
+def test_update_round_trips_unknown_keys(store: ShowStore) -> None:
+    path = _with_future_keys(store)
+
+    assert store.number_for("the-long-river", "urn:uuid:a") == 1
+
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert {key: raw[key] for key in FUTURE_KEYS} == FUTURE_KEYS
+    assert raw["ledger"] == {"urn:uuid:a": 1}
+
+
+def test_update_with_unknown_keys_that_changes_nothing_writes_nothing(store: ShowStore) -> None:
+    path = _with_future_keys(store)
+    before = path.stat().st_mtime_ns
+    text = path.read_text(encoding="utf-8")
+
+    store.update("the-long-river", lambda show: None)
+
+    assert path.stat().st_mtime_ns == before
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_a_file_a_shipped_build_wrote_opens_and_rewrites_identically(store: ShowStore) -> None:
+    path = _write_raw(store, V016_SHOW_FILE)
+    before = path.stat().st_mtime_ns
+
+    show = store.profile("the-long-river")
+    assert show is not None
+    assert show.roster == [Person("Ana Reyes", role="host", href="https://ana.example.test")]
+    store.update("the-long-river", lambda show: None)
+    assert path.stat().st_mtime_ns == before
+
+    assert store.number_for("the-long-river", "urn:uuid:c") == 3
+    rewritten = yaml.safe_load(path.read_text(encoding="utf-8"))
+    expected = yaml.safe_load(V016_SHOW_FILE)
+    expected["ledger"]["urn:uuid:c"] = 3
+    assert rewritten == expected
+    assert list(rewritten) == list(expected)
+    assert path.read_text(encoding="utf-8") == yaml.safe_dump(
+        expected, sort_keys=False, allow_unicode=True, width=100
+    )
+
+
+def test_a_show_with_no_extras_dumps_the_same_keys() -> None:
+    from podcast_mcp.feed.show_store import ShowFile
+
+    dumped = ShowFile(id="the-long-river").model_dump(mode="json")
+
+    assert list(dumped) == ["id", "pins", "roster", "media_url", "ledger"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "- id: the-long-river\n",
+        "id: the-long-river\n1: numeric key\n",
+        "id: the-long-river\nledger:\n  a: x\n",
+        "id: the-long-river\npins: 3\n",
+        "id: other-river\nfuture_scalar: kept\n",
+    ],
+    ids=["list", "non-string-key", "bad-ledger", "bad-pins", "id-mismatch"],
+)
+def test_a_file_that_is_not_a_show_file_is_still_unreadable(store: ShowStore, body: str) -> None:
+    _write_raw(store, body)
+
+    with pytest.raises(CodedValueError) as raised:
+        store.profile("the-long-river")
+
+    assert raised.value.code == "feed_show_unreadable"
+    assert len(store.problems()) == 1
+
+
+def test_an_unknown_key_inside_a_pin_is_dropped_on_the_next_write_as_today(
+    store: ShowStore,
+) -> None:
+    path = _write_raw(
+        store,
+        "id: the-long-river\npins:\n  channel.title:\n    value: T\n    future: x\n",
+    )
+
+    assert store.profile("the-long-river").pins["channel.title"].value == "T"
+    store.update("the-long-river", lambda show: show.ledger.update({"g": 1}))
+
+    pin = yaml.safe_load(path.read_text(encoding="utf-8"))["pins"]["channel.title"]
+    assert "future" not in pin
+
+
+def test_an_unknown_key_inside_a_roster_entry_is_dropped_on_the_next_write_as_today(
+    store: ShowStore,
+) -> None:
+    path = _write_raw(store, "id: the-long-river\nroster:\n- name: Ana\n  future: x\n")
+
+    assert store.profile("the-long-river").roster == [Person("Ana")]
+    store.update("the-long-river", lambda show: show.ledger.update({"g": 1}))
+
+    entry = yaml.safe_load(path.read_text(encoding="utf-8"))["roster"][0]
+    assert "future" not in entry

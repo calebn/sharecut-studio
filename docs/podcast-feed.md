@@ -115,6 +115,8 @@ A show holds what every episode of a podcast shares, so a weekly episode never c
 - **media_url**: the hosting address template, such as `https://cdn.example.com/show/{file}`. It is used for the audio, the chapters file, the transcripts, the artwork and the feed address, and it starts empty.
 - **ledger**: the episode number of each episode, by guid.
 
+Top-level keys this build does not know, such as a field a newer build added, are kept and written back unchanged on every update, never interpreted; builds up to 0.1.6 still refuse a file that has one. A misspelled key in a hand edit is kept the same way, not reported. Keys inside a pin or a roster entry are not covered: an unknown one there is ignored on read and dropped on the next write.
+
 Every change reads the file, edits it and replaces it atomically while holding a lock file beside it (`.<id>.lock`), so two writers (a CLI call and Studio, or two exports) never lose each other's update. A file that cannot be read is named in the error ("The show file the-long-river.yaml cannot be used"); it is never treated as no show: the episode's view lists the blocker with that sentence, offers only a pick among the other shows, and `feed set show <name>` refuses to create a replacement (`feed_show_unreadable`) until the file is fixed or removed. `feed unset show` only clears the episode's link; creating a show of the same name still refuses while that file is unreadable.
 
 **Which show an episode belongs to.** The episode stores only a show id (`feed.show_id`).
