@@ -14,6 +14,12 @@ import { Sheet } from "../system/Sheet";
 import { SystemIcon } from "../system/SystemIcon";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import {
+  AGENT_REVIEW_ALWAYS,
+  AGENT_REVIEW_LABEL,
+  agentReviewStateCopy,
+  waitingCountText,
+} from "./agentReview";
 
 export type SettingsSavedIn = {
   folder: string;
@@ -51,6 +57,16 @@ export type SettingsPointers = {
   onChange: (show: boolean) => void;
 };
 
+export type SettingsAgentReview = {
+  applying: boolean;
+  onChange: (apply: boolean) => void;
+  saving: boolean;
+  error: string | null;
+  waiting: number;
+  onShowWaiting: () => void;
+  lastChanged: string | null;
+};
+
 const SHOW_POINTERS_LABEL = "Show other people's pointers";
 
 export type SettingsSheetProps = {
@@ -65,6 +81,7 @@ export type SettingsSheetProps = {
   joinFadeLimit?: SettingsJoinFadeLimit;
   /** Inside a project only: whether other people's pointers are drawn on this screen. */
   pointers?: SettingsPointers;
+  agentReview?: SettingsAgentReview;
   /** The video encoder opt-in; the host passes it, and it renders nothing when video is off. */
   openH264?: ReactNode;
   /** Host-only video cache usage and cleanup; renders nothing for audio-only episodes or guests. */
@@ -82,7 +99,7 @@ export type SettingsSheetProps = {
  */
 function useRestoreFocus(
   working: boolean,
-  button: RefObject<HTMLButtonElement | null>,
+  button: RefObject<HTMLElement | null>,
 ) {
   const was = useRef(false);
   useEffect(() => {
@@ -199,6 +216,61 @@ function PointersRow({ show, onChange }: SettingsPointers) {
   );
 }
 
+function AgentReviewRow({
+  applying,
+  onChange,
+  saving,
+  error,
+  waiting,
+  onShowWaiting,
+  lastChanged,
+}: SettingsAgentReview) {
+  const stateId = useId();
+  const alwaysId = useId();
+  const switchRef = useRef<HTMLInputElement>(null);
+  useRestoreFocus(saving, switchRef);
+  return (
+    <section className="settings-sheet-section" aria-label="AI assistants">
+      <h3 className="settings-sheet-label">AI assistants</h3>
+      <label className="settings-sheet-switch">
+        <span>{AGENT_REVIEW_LABEL}</span>
+        <input
+          ref={switchRef}
+          type="checkbox"
+          role="switch"
+          className="sys-adv-switch"
+          checked={applying}
+          aria-checked={applying}
+          aria-describedby={`${stateId} ${alwaysId}`}
+          aria-busy={saving || undefined}
+          disabled={saving}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+      </label>
+      <p id={stateId} className="settings-sheet-help">
+        {agentReviewStateCopy(applying ? "off" : "required")}
+      </p>
+      <p id={alwaysId} className="settings-sheet-help">
+        {AGENT_REVIEW_ALWAYS}
+      </p>
+      {waiting > 0 ? (
+        <div className="settings-sheet-waiting">
+          <span className="settings-sheet-help">
+            {waitingCountText(waiting)}
+          </span>
+          <Button variant="link" onClick={onShowWaiting}>
+            Open Review Queue
+          </Button>
+        </div>
+      ) : null}
+      {lastChanged ? (
+        <p className="settings-sheet-help">{lastChanged}</p>
+      ) : null}
+      <InlineError message={error} />
+    </section>
+  );
+}
+
 /**
  * Settings from the app menu: Appearance, where the project is saved, the
  * episode's Longest automatic join fade, whether other people's pointers show,
@@ -214,6 +286,7 @@ export function SettingsSheet({
   savedIn,
   joinFadeLimit,
   pointers,
+  agentReview,
   openH264,
   videoStorage,
   onOpenModels,
@@ -304,6 +377,7 @@ export function SettingsSheet({
         ) : null}
         {joinFadeLimit ? <JoinFadeLimitRow {...joinFadeLimit} /> : null}
         {pointers ? <PointersRow {...pointers} /> : null}
+        {agentReview ? <AgentReviewRow {...agentReview} /> : null}
         {openH264}
         {videoStorage}
         <div className="settings-sheet-nav-list">

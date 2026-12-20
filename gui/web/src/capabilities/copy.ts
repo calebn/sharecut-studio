@@ -379,6 +379,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Segment library",
     tooltip: "Open your saved segments and kits",
   },
+  "daw.settings.agentReview": {
+    label: "Let AI assistants apply edits without asking",
+    tooltip:
+      "Switch whether connected assistants apply edits right away or wait in the Review Queue until you approve them",
+  },
   "daw.settings.open": {
     label: "Settings…",
     tooltip:

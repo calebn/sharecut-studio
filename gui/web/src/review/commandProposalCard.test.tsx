@@ -53,11 +53,17 @@ describe("a held agent command in the Review Queue", () => {
     expect(content.card.suggestedBy).toBe("Claude Code");
   });
 
-  it("names an unknown agent plainly", () => {
+  it("names an unknown agent beside its slug", () => {
     expect(entryOf({ author: "agent:other-tool" }).item.agent).toEqual({
       slug: "other-tool",
-      name: "Agent",
+      name: "AI assistant (other-tool)",
     });
+  });
+
+  it("reads the old bare agent author as the unnamed AI assistant", () => {
+    const { item, content } = entryOf({ author: "agent" });
+    expect(item.agent).toEqual({ slug: "agent", name: "AI assistant" });
+    expect(content.card.suggestedBy).toBe("AI assistant");
   });
 
   it("warns when the episode changed since the proposal and when it overrides audio checks", () => {
@@ -163,11 +169,16 @@ describe("a held agent command in the Review Queue", () => {
         onBulkIds={onBulkIds}
       />,
     );
-    const buttons = screen.getAllByRole("button", {
-      name: "Approve from Agent",
-    });
-    expect(buttons).toHaveLength(2);
-    await userEvent.click(buttons[1] as HTMLElement);
+    expect(
+      screen.getByRole("button", {
+        name: "Approve from AI assistant (tool-a)",
+      }),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Approve from AI assistant (tool-b)",
+      }),
+    );
     expect(onBulkIds).toHaveBeenCalledWith(["edit:cmd_2"]);
   });
 });

@@ -1028,6 +1028,15 @@ export async function setJoinFadeLimitCommand(
   });
 }
 
+export async function setAgentReviewCommand(
+  projectPath: string,
+  mode: "off" | "required",
+): Promise<Record<string, unknown>> {
+  return submitDocumentCommand(projectPath, DocumentCommand.SetAgentReview, {
+    mode,
+  });
+}
+
 export async function setTrackMuteCommand(
   projectPath: string,
   trackId: string,

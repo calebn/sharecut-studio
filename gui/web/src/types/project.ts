@@ -172,6 +172,14 @@ export type PendingSoundKind =
   | "laugh"
   | "possible_word";
 
+export type AgentReviewMode = "required" | "off";
+
+export type AgentReviewChanged = {
+  at: string | null;
+  actor_kind: string;
+  surface: "studio" | "cli" | "file" | "unknown";
+};
+
 export interface PendingEditView {
   exact_range?: ExactRangeTarget | null;
   id: string;
@@ -537,6 +545,8 @@ export interface ProjectView
   meta: {
     name: string;
     workspace_dir: string;
+    agent_review?: AgentReviewMode;
+    agent_review_changed?: AgentReviewChanged;
     hydration?: {
       transcript_words?: boolean;
       history_groups?: boolean;

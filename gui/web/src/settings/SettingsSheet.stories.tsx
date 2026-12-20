@@ -385,3 +385,118 @@ export const Phone: Story = {
     ).toBeVisible();
   },
 };
+
+const waitingAssistants = (waiting: number) => ({
+  applying: false,
+  onChange: fn(),
+  saving: false,
+  error: null,
+  waiting,
+  onShowWaiting: fn(),
+  lastChanged: null,
+});
+
+export const AssistantsWaiting: Story = {
+  args: { agentReview: waitingAssistants(0) },
+  play: async ({ args, canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+    const toggle = within(sheet).getByRole("switch", {
+      name: "Let AI assistants apply edits without asking",
+    });
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toHaveAccessibleDescription(
+      /wait in the Review Queue/,
+    );
+    await userEvent.click(toggle);
+    await expect(args.agentReview?.onChange).toHaveBeenCalledWith(true);
+  },
+};
+
+export const AssistantsApplyWithWaiting: Story = {
+  args: {
+    agentReview: {
+      ...waitingAssistants(3),
+      applying: true,
+      lastChanged: "Last changed by you from the command line, 2:02 PM.",
+    },
+  },
+  play: async ({ args, canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+    await expect(
+      within(sheet).getByRole("switch", {
+        name: "Let AI assistants apply edits without asking",
+      }),
+    ).toBeChecked();
+    await expect(
+      within(sheet).getByText(
+        "3 edits from assistants are waiting for your review.",
+      ),
+    ).toBeVisible();
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Open Review Queue" }),
+    );
+    await expect(args.agentReview?.onShowWaiting).toHaveBeenCalledOnce();
+  },
+};
+
+export const AssistantsChangedOutsideShareCut: Story = {
+  args: {
+    agentReview: {
+      ...waitingAssistants(0),
+      applying: true,
+      lastChanged: "Last changed outside ShareCut.",
+    },
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+    await expect(
+      within(sheet).getByText("Last changed outside ShareCut."),
+    ).toBeVisible();
+  },
+};
+
+export const AssistantsSaving: Story = {
+  args: { agentReview: { ...waitingAssistants(0), saving: true } },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+    await expect(
+      within(sheet).getByRole("switch", {
+        name: "Let AI assistants apply edits without asking",
+      }),
+    ).toBeDisabled();
+  },
+};
+
+export const AssistantsRefused: Story = {
+  args: {
+    agentReview: {
+      ...waitingAssistants(0),
+      error: "Only the host person changes this.",
+    },
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+    await expect(
+      within(sheet).getByText("Only the host person changes this."),
+    ).toBeVisible();
+  },
+};
+
+export const AssistantsPhone: Story = {
+  args: { phone: true, agentReview: waitingAssistants(2) },
+  globals: { viewport: { value: "mobile360", isRotated: false } },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+    await expect(
+      within(sheet).getByRole("switch", {
+        name: "Let AI assistants apply edits without asking",
+      }),
+    ).toBeVisible();
+  },
+};

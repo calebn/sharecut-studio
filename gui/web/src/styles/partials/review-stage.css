@@ -33,7 +33,21 @@
   gap: var(--space-3);
 }
 
-.rv-bar > .rv-progress {
+.rv-bar > .rv-assistants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.rv-assistants .linkish {
+  padding-inline: 0;
+}
+
+.rv-progress {
   flex: 1 1 6rem;
   min-inline-size: 0;
 }

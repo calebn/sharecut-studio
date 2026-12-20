@@ -1,12 +1,13 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   moveProject,
   pickFolder,
   revealProject,
+  setAgentReviewCommand,
   setJoinFadeLimitCommand,
 } from "../api";
-import { runPointerCommand } from "../commands/pointer";
+import { executePointerCommand, runPointerCommand } from "../commands/pointer";
 import { desktopCloseGuardArmed } from "../desktop/useDesktopCloseGuard";
 import { useProjectMutation } from "../hooks/useProjectMutation";
 import { useTheme } from "../hooks/useTheme";
@@ -15,6 +16,7 @@ import {
   setShowOthersPointers,
   useShowOthersPointers,
 } from "../presence/pointerPreference";
+import { reviewIdOf } from "../review/reviewItems";
 import { loadHostCommandCount } from "../services/offlineQueue/offlineStore";
 import { canApplyPass12 } from "../shareMode";
 import {
@@ -25,11 +27,18 @@ import {
 } from "../state/commandSendOwnership";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
+import type { AgentReviewMode } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { projectUrl } from "../utils/projectUrl";
 import { carryStagePrefs } from "../utils/stagePref";
+import { lastChangedLine, waitingAssistantEdits } from "./agentReview";
 import { OpenH264Section } from "./OpenH264Section";
 import { SettingsSheet } from "./SettingsSheet";
+import {
+  clearAgentReviewSentHere,
+  markAgentReviewSentHere,
+  useAgentReviewNotice,
+} from "./useAgentReviewNotice";
 import { VideoStorageSection } from "./VideoStorageSection";
 
 /** The folder that holds a project file, for either path separator. */
@@ -136,6 +145,23 @@ export function SettingsHost() {
   const reveal = useProjectMutation();
   const mover = useProjectMutation();
   const limit = useProjectMutation();
+  const assistants = useProjectMutation();
+  const agentReview = useDaw((s) =>
+    s.guestMode === null ? s.project?.meta.agent_review : undefined,
+  );
+  const agentReviewChanged = useDaw(
+    (s) => s.project?.meta.agent_review_changed,
+  );
+  const pendingEdits = useDaw((s) => s.project?.pending_edits);
+  const waiting = useMemo(
+    () => waitingAssistantEdits(pendingEdits ?? []),
+    [pendingEdits],
+  );
+  const [reviewDraft, setReviewDraft] = useState<AgentReviewMode | null>(null);
+  if (reviewDraft !== null && reviewDraft === agentReview) {
+    setReviewDraft(null);
+  }
+  useAgentReviewNotice();
   const limitMs = useDaw((s) => s.project?.clips.join_fade_limit_ms ?? null);
   const limitDefaultMs = useDaw(
     (s) => s.project?.clips.join_fade_limit_default_ms,
@@ -180,6 +206,7 @@ export function SettingsHost() {
       reveal.setError(null);
       setMoveFailure(null);
       limit.setError(null);
+      assistants.setError(null);
     }
   }
   const { setSettingsSheetOpen, setModelsSheetOpen, setCommandPaletteOpen } =
@@ -266,6 +293,32 @@ export function SettingsHost() {
       }
     });
   };
+  const commitAgentReview = (apply: boolean) => {
+    const mode: AgentReviewMode = apply ? "off" : "required";
+    setReviewDraft(mode);
+    markAgentReviewSentHere(projectPath, mode);
+    void assistants.run(async () => {
+      try {
+        await setAgentReviewCommand(projectPath, mode);
+      } catch (error) {
+        setReviewDraft(null);
+        clearAgentReviewSentHere();
+        throw error;
+      }
+    });
+  };
+  const showWaiting = async () => {
+    const first = waiting[0];
+    setSettingsSheetOpen(false);
+    if (first)
+      useDawStore.getState().setPendingReviewItem(reviewIdOf(first.id));
+    const opened = await executePointerCommand("stage.review", {
+      section: "queue",
+    });
+    if (opened.status !== "ok") {
+      useDawStore.getState().setPendingReviewItem(null);
+    }
+  };
   return (
     <SettingsSheet
       open={open}
@@ -315,6 +368,21 @@ export function SettingsHost() {
       pointers={
         inProject
           ? { show: showPointers, onChange: setShowOthersPointers }
+          : undefined
+      }
+      agentReview={
+        inProject && agentReview !== undefined
+          ? {
+              applying: (reviewDraft ?? agentReview) === "off",
+              onChange: commitAgentReview,
+              saving: assistants.busy,
+              error: assistants.error,
+              waiting: waiting.length,
+              onShowWaiting: () => void showWaiting(),
+              lastChanged: agentReviewChanged
+                ? lastChangedLine(agentReviewChanged)
+                : null,
+            }
           : undefined
       }
       openH264={<OpenH264Section />}

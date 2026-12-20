@@ -3,15 +3,24 @@ const KNOWN_AGENTS: ReadonlyMap<string, string> = new Map([
   ["cursor", "Cursor"],
 ]);
 
-const UNKNOWN_AGENT = "Agent";
+const UNNAMED_AGENT = "AI assistant";
+const UNNAMED_SLUGS: ReadonlySet<string> = new Set(["agent", "http"]);
 
 export function agentDisplayName(slug: string | null | undefined): string {
-  return KNOWN_AGENTS.get((slug ?? "").trim().toLowerCase()) ?? UNKNOWN_AGENT;
+  const trimmed = (slug ?? "").trim();
+  const key = trimmed.toLowerCase();
+  const known = KNOWN_AGENTS.get(key);
+  if (known) return known;
+  return key === "" || UNNAMED_SLUGS.has(key)
+    ? UNNAMED_AGENT
+    : `${UNNAMED_AGENT} (${trimmed})`;
 }
 
+const AGENT_AUTHOR = "agent";
 const AGENT_AUTHOR_PREFIX = "agent:";
 
 export function agentSlugOf(author: string | null | undefined): string | null {
+  if (author === AGENT_AUTHOR) return AGENT_AUTHOR;
   return author?.startsWith(AGENT_AUTHOR_PREFIX)
     ? author.slice(AGENT_AUTHOR_PREFIX.length)
     : null;

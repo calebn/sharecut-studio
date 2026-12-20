@@ -199,6 +199,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Choose staged session take | project | `select_session_take_tool` | `podcast review select-session-take` | `podcast-record-session` | yes |
 | Skip staged session | project | `skip_session_suggestion_tool` | `podcast review skip-session-suggestion` | `podcast-record-session` | yes |
 | Record room state | view | `record_state_tool` | `podcast record state` | `podcast-record-session` | yes |
+| Let AI assistants apply edits without asking | project | — | `podcast episode set-agent-review` | — | yes |
 | Download or reveal exported files | view | — | — (A host agent already reads the export folder; guest agents are not given export bytes over MCP) | — | — |
 | Episode / track CRUD | project | `episode_create`, `track_set_meta_tool` | `podcast episode` | `podcast-setup` | yes |
 | Transcript layers | project | `transcribe_track`, `get_transcript`, `get_transcript_vocabulary_tool`, `set_transcript_vocabulary_tool`, `precorrect_transcript_tool`, `precorrect_report_tool`, +4 | `podcast transcript` | `podcast-transcript-workflow` | yes |
