@@ -410,8 +410,12 @@ class ReviewTriageService:
                 )
             word = tr.words[word_index]
             if action == "keep_word":
+                confirmer = "agent" if source == "agent" else "person"
                 updated = word.model_copy(
                     update={
+                        "text_source": (
+                            word.text_source if word.text_source == "person" else confirmer
+                        ),
                         "suppressed": False,
                         "audibility_status": "audible",
                         "audibility_locked": True,
