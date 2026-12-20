@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from actors import CLI_PERSON, HOST_AGENT, HOST_PERSON, HTTP_AGENT, NAMED_AGENT, guest_actor
 from fixtures.command_samples import OWN_AUTHOR, build_fixture_project
+from hold_support import host
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.mcp import server as mcp_server
@@ -148,29 +149,18 @@ def test_a_guest_is_refused_whatever_the_role(
     assert len(svc.store.commands_after(0)) == seq
 
 
-def _host(svc: DocumentSyncService, command_type: str, **payload: Any) -> Any:
-    command = DocumentCommand(
-        type=command_type,  # type: ignore[arg-type]
-        payload=dict(validate_payload(command_type, payload)),
-        client_id="host",
-        client_seq=None,
-        role="editor",
-    )
-    return svc.submit(command, actor=HOST_PERSON)
-
-
 def test_history_moves_never_change_the_setting(cell: Callable[..., DocumentSyncService]) -> None:
     svc = cell("required")
-    _host(svc, "SetClipGain", clip_id="first", gain_db=-1.0, expected={"gain_db": 0.0})
+    host(svc, "SetClipGain", clip_id="first", gain_db=-1.0, expected={"gain_db": 0.0})
     first = svc.ws.project.history.entries[-1].id
     _set(svc, "off")
-    _host(svc, "SetClipGain", clip_id="first", gain_db=-2.0, expected={"gain_db": -1.0})
+    host(svc, "SetClipGain", clip_id="first", gain_db=-2.0, expected={"gain_db": -1.0})
     head = svc.ws.project.history.head_id()
-    _host(svc, "UndoHistory", expected_head_id=head)
+    host(svc, "UndoHistory", expected_head_id=head)
     assert _stored(svc) == "off"
-    _host(svc, "RedoHistory", expected_head_id=svc.ws.project.history.head_id())
+    host(svc, "RedoHistory", expected_head_id=svc.ws.project.history.head_id())
     assert _stored(svc) == "off"
-    _host(
+    host(
         svc,
         "RestoreHistory",
         target={"entry_id": first},
@@ -218,8 +208,8 @@ def test_guests_see_neither_the_value_nor_the_event_type(
         build_project_view(svc.ws, audience="host").model_dump(mode="json")
     )
     assert "agent_review" not in guest_view["meta"]
-    guest_guest = build_project_view(svc.ws, audience="guest").model_dump(mode="json")
-    assert "agent_review" not in guest_guest["meta"]
+    audience_view = build_project_view(svc.ws, audience="guest").model_dump(mode="json")
+    assert "agent_review" not in audience_view["meta"]
     event = sanitize_guest_document_event(
         {"command": {"type": "SetAgentReview", "role": "editor", "payload": {"result": {}}}}
     )
