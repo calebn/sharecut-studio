@@ -38,8 +38,8 @@ function renderHost(video: boolean) {
         <main>
           <p>Episode content</p>
         </main>
+        <VideoStudioHost />
       </div>
-      <VideoStudioHost />
     </ModelsContext.Provider>,
   );
 }
@@ -89,7 +89,7 @@ describe("VideoStudioHost", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("mounts trigger without eager network calls, opens Video studio lazily, restores focus on close, and passes axe", async () => {
+  it("mounts inside [data-daw-app-chrome] without eager network calls, opens sheet lazily, marks chrome inert, restores focus on close, and passes axe", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
         new Response(JSON.stringify({ visible: false, cameras: [] }), {
@@ -100,8 +100,13 @@ describe("VideoStudioHost", () => {
 
     setHostProject();
     const { container } = renderHost(true);
+    const chrome = container.querySelector<HTMLElement>(
+      "[data-daw-app-chrome]",
+    );
+    expect(chrome).not.toBeNull();
 
     const trigger = screen.getByRole("button", { name: "Video" });
+    expect(chrome?.contains(trigger)).toBe(true);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(fetchSpy).not.toHaveBeenCalled();
     await expectNoA11yViolations(container);
@@ -112,6 +117,7 @@ describe("VideoStudioHost", () => {
         screen.getByRole("dialog", { name: "Video studio" }),
       ).toBeInTheDocument();
     });
+    expect(chrome?.inert).toBe(true);
     expect(screen.getByRole("tablist", { name: "Video studio" })).toBeVisible();
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -122,10 +128,11 @@ describe("VideoStudioHost", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Video studio" })).toBeNull();
     });
+    expect(chrome?.inert).toBe(false);
     expect(trigger).toHaveFocus();
   });
 
-  it("offers compact phone controls by default on phone viewports and can switch to workspace", async () => {
+  it("offers compact phone controls with empty fallback jumping cleanly to Workspace on phone viewports", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
         new Response(JSON.stringify({ visible: false, cameras: [] }), {
@@ -159,8 +166,13 @@ describe("VideoStudioHost", () => {
         "aria-checked",
         "true",
       );
+      await waitFor(() => {
+        expect(screen.getByText("No video cameras yet")).toBeInTheDocument();
+      });
 
-      await userEvent.click(screen.getByRole("radio", { name: "Workspace" }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Open Workspace" }),
+      );
       expect(
         screen.getByRole("tablist", { name: "Video studio" }),
       ).toBeInTheDocument();

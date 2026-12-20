@@ -67,11 +67,17 @@
 }
 
 .video-studio-host {
+  position: fixed;
+  inset-block-end: calc(var(--frame-bottom-chrome, 0rem) + var(--space-3));
+  inset-inline-end: calc(var(--space-3) + env(safe-area-inset-right));
+  z-index: var(--z-shell-status);
   display: inline-flex;
   align-items: center;
 }
 
-.video-studio-sheet {
+html:not([data-shell="phone"])
+  .ui-dialog-root--end:not(.ui-dialog-root--anchored)
+  > .command-palette-panel.sys-sheet-end.video-studio-sheet {
   inline-size: min(44rem, 100vw);
 }
 

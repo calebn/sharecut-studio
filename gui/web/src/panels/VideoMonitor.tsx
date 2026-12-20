@@ -390,12 +390,17 @@ export function VideoMonitor({
 } = {}) {
   const video = useModels().video;
   const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
+  const hasProject = useDaw((s) => s.project !== null);
   const projectPath = useDaw((s) => s.projectPath);
-  return video &&
+  const cleanPath = projectPath.trim();
+  const hostActive =
+    video &&
     guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
-    <VideoMonitorHost projectPath={projectPath} emptyFallback={emptyFallback} />
+    hasProject &&
+    cleanPath !== "" &&
+    !cleanPath.startsWith("share:") &&
+    !cleanPath.startsWith("record:");
+  return hostActive ? (
+    <VideoMonitorHost projectPath={cleanPath} emptyFallback={emptyFallback} />
   ) : null;
 }
