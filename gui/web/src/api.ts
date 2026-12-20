@@ -464,6 +464,33 @@ export {
   replaceTranscriptMatches,
 } from "./api/transcriptReplace";
 export type {
+  EncoderCandidateResponse,
+  ExportChunkSpecResponse,
+  ExportVideoHandoffOptions,
+  FetchVideoExportReadinessOptions,
+  FrameRateResponse,
+  IncrementalChunkEntryResponse,
+  IncrementalRenderPlanResponse,
+  PlanVideoExportOptions,
+  PlanVideoSocialClipOptions,
+  ProjectChunkExportPlanResponse,
+  SocialClipExportPlanResponse,
+  SocialClipSidecarResponse,
+  SocialVideoClipPlanResponse,
+  VideoDeliverReadinessStatus,
+  VideoEncoderTier,
+  VideoExportReadinessResponse,
+  VideoHandoffExportResponse,
+  VideoHandoffFormat,
+  VideoPresetId,
+} from "./api/videoExport";
+export {
+  exportVideoHandoff,
+  fetchVideoExportReadiness,
+  planVideoExport,
+  planVideoSocialClip,
+} from "./api/videoExport";
+export type {
   ImportVideoCamerasOptions,
   RelinkVideoCameraOptions,
   SyncVideoCamerasOptions,

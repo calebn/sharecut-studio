@@ -1,0 +1,331 @@
+import { useId } from "react";
+import type {
+  VideoDeliverReadinessStatus,
+  VideoHandoffFormat,
+  VideoPresetId,
+} from "../api";
+import { useVideoExport, type VideoExportModel } from "../hooks/useVideoExport";
+import { useModels } from "../models";
+import { useDaw } from "../state/useDaw";
+import {
+  Button,
+  InlineError,
+  Pill,
+  SegmentedControl,
+  ToggleButton,
+} from "../ui";
+import { BUSY_REASON } from "../ui/disabledReason";
+import type { PillTone } from "../ui/pillClassName";
+
+const SECTION_LABEL = "Video export";
+
+const EXPORT_PRESET_OPTIONS: readonly {
+  readonly id: VideoPresetId;
+  readonly label: string;
+}[] = [
+  { id: "youtube_4k", label: "YouTube 4K (3840x2160)" },
+  { id: "youtube_1080p", label: "YouTube 1080p (1920x1080)" },
+  { id: "social_vertical", label: "Social vertical (9:16)" },
+  { id: "social_square", label: "Social square (1:1)" },
+  { id: "social_portrait", label: "Social portrait (4:5)" },
+];
+
+const SOCIAL_PRESET_OPTIONS: readonly {
+  readonly id: VideoPresetId;
+  readonly label: string;
+}[] = [
+  { id: "social_vertical", label: "Vertical (9:16)" },
+  { id: "social_square", label: "Square (1:1)" },
+  { id: "social_portrait", label: "Portrait (4:5)" },
+];
+
+const HANDOFF_FORMAT_OPTIONS: readonly {
+  readonly id: VideoHandoffFormat;
+  readonly label: string;
+}[] = [
+  { id: "otio", label: "OTIO (.otio)" },
+  { id: "fcpxml", label: "FCPXML (.fcpxml)" },
+];
+
+function statusTone(status: VideoDeliverReadinessStatus | undefined): PillTone {
+  if (status === "ready") return "ok";
+  if (status === "warning" || status === "blocked") return "warning";
+  return "neutral";
+}
+
+function statusLabel(status: VideoDeliverReadinessStatus | undefined): string {
+  if (status === "ready") return "Ready";
+  if (status === "warning") return "Warning";
+  if (status === "blocked") return "Blocked";
+  return "Checking";
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) return `${gb.toFixed(1)} GB`;
+  const mb = bytes / (1024 * 1024);
+  return `${Math.max(1, Math.round(mb))} MB`;
+}
+
+export function VideoExportPanelView({
+  model,
+}: {
+  readonly model: VideoExportModel;
+}) {
+  const presetSelectId = useId();
+  const socialClipIdInput = useId();
+  const socialStartInput = useId();
+  const socialEndInput = useId();
+  const socialPresetSelectId = useId();
+
+  const { readiness, draft } = model;
+  const socialDisabledReason = model.busy
+    ? BUSY_REASON
+    : (model.socialRangeError ?? undefined);
+  const blockers = readiness?.blockers ?? [];
+  const warnings = readiness?.warnings ?? [];
+
+  return (
+    <section
+      className="video-export-panel"
+      aria-label={SECTION_LABEL}
+      aria-busy={model.busy || model.loading || undefined}
+    >
+      <div className="video-export-header">
+        <div className="video-export-row">
+          <h3 className="video-export-title">{SECTION_LABEL}</h3>
+          <Pill tone={statusTone(readiness?.status)}>
+            {statusLabel(readiness?.status)}
+          </Pill>
+        </div>
+        <Button
+          disabledReason={
+            model.busy || model.loading
+              ? "Checking export readiness."
+              : undefined
+          }
+          onClick={() => void model.refresh()}
+        >
+          Refresh readiness
+        </Button>
+      </div>
+
+      {readiness ? (
+        <div className="video-export-section" aria-label="Export readiness">
+          <p className="video-export-meta">
+            {`Duration: ${(readiness.duration_sec ?? 0).toFixed(1)}s · Master audio: ${readiness.master_audio_present ? "Present" : "Missing"} · Unsynced cameras: ${readiness.unsynced_cameras ?? 0} · Missing media: ${readiness.missing_media_count ?? 0}`}
+          </p>
+          <p className="video-export-meta">
+            {`Encoder: ${readiness.encoder_tier ?? "none"}${readiness.encoder_name ? ` (${readiness.encoder_name})` : ""} · Estimated output: ${formatBytes(readiness.estimated_output_bytes ?? 0)} · Available disk: ${formatBytes(readiness.available_disk_bytes ?? 0)}`}
+          </p>
+          {blockers.length > 0 ? (
+            <ul className="video-export-list" aria-label="Export blockers">
+              {blockers.map((blocker) => (
+                <li key={blocker}>{`Blocker: ${blocker}`}</li>
+              ))}
+            </ul>
+          ) : null}
+          {warnings.length > 0 ? (
+            <ul className="video-export-list" aria-label="Export warnings">
+              {warnings.map((warning) => (
+                <li key={warning}>{`Warning: ${warning}`}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="video-export-section" aria-label="Full video export plan">
+        <h4 className="video-export-section-title">Video export plan</h4>
+        <div className="video-export-row">
+          <label className="video-export-field" htmlFor={presetSelectId}>
+            <span>Export preset</span>
+            <select
+              id={presetSelectId}
+              className="video-export-input"
+              value={draft.presetId}
+              onChange={(event) =>
+                model.setPresetId(event.target.value as VideoPresetId)
+              }
+            >
+              {EXPORT_PRESET_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ToggleButton
+            pressed={draft.allowHevcHardware}
+            onClick={() => model.setAllowHevcHardware(!draft.allowHevcHardware)}
+          >
+            Allow HEVC hardware
+          </ToggleButton>
+          <Button
+            disabledReason={model.busy ? BUSY_REASON : undefined}
+            onClick={() => void model.runExportPlan()}
+          >
+            Plan video export
+          </Button>
+        </div>
+        {model.lastPlan ? (
+          <p className="video-export-meta" role="status">
+            {`Planned ${model.lastPlan.preset_id} (${model.lastPlan.width}x${model.lastPlan.height} @ ${model.lastPlan.fps.fps} fps, ${model.lastPlan.active_encoder.encoder_name}): ${model.lastPlan.total_chunks} chunks (${model.lastPlan.cached_chunks} cached, ${model.lastPlan.chunks_to_render} to render).`}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="video-export-section" aria-label="NLE handoff export">
+        <h4 className="video-export-section-title">NLE handoff</h4>
+        <div className="video-export-row">
+          <SegmentedControl label="Handoff format" role="radiogroup">
+            {HANDOFF_FORMAT_OPTIONS.map((option) => (
+              <ToggleButton
+                key={option.id}
+                role="radio"
+                aria-checked={draft.handoffFormat === option.id}
+                pressed={draft.handoffFormat === option.id}
+                onClick={() => model.setHandoffFormat(option.id)}
+              >
+                {option.label}
+              </ToggleButton>
+            ))}
+          </SegmentedControl>
+          <Button
+            disabledReason={model.busy ? BUSY_REASON : undefined}
+            onClick={() => void model.runHandoffExport()}
+          >
+            Export NLE handoff
+          </Button>
+        </div>
+        {model.lastHandoff ? (
+          <p className="video-export-meta" role="status">
+            {`Exported ${model.lastHandoff.format.toUpperCase()} to ${model.lastHandoff.output_relpath} (${model.lastHandoff.video_clip_count} video, ${model.lastHandoff.audio_clip_count} audio, ${model.lastHandoff.marker_count} markers, ${model.lastHandoff.bytes_written} bytes).`}
+          </p>
+        ) : null}
+      </div>
+
+      <form
+        className="video-export-section"
+        aria-label="Social clip plan"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void model.runSocialClipPlan();
+        }}
+      >
+        <h4 className="video-export-section-title">Social video clip</h4>
+        <div className="video-export-row">
+          <label className="video-export-field" htmlFor={socialClipIdInput}>
+            <span>Clip ID</span>
+            <input
+              id={socialClipIdInput}
+              className="video-export-input"
+              type="text"
+              value={draft.socialClipId}
+              onChange={(event) => model.setSocialClipId(event.target.value)}
+            />
+          </label>
+          <label className="video-export-field" htmlFor={socialStartInput}>
+            <span>Start (s)</span>
+            <input
+              id={socialStartInput}
+              className="video-export-input"
+              type="number"
+              min="0"
+              step="0.1"
+              value={draft.socialStartText}
+              onChange={(event) => model.setSocialStartText(event.target.value)}
+            />
+          </label>
+          <label className="video-export-field" htmlFor={socialEndInput}>
+            <span>End (s)</span>
+            <input
+              id={socialEndInput}
+              className="video-export-input"
+              type="number"
+              min="0"
+              step="0.1"
+              value={draft.socialEndText}
+              onChange={(event) => model.setSocialEndText(event.target.value)}
+            />
+          </label>
+          <label className="video-export-field" htmlFor={socialPresetSelectId}>
+            <span>Social aspect</span>
+            <select
+              id={socialPresetSelectId}
+              className="video-export-input"
+              value={draft.socialPresetId}
+              onChange={(event) =>
+                model.setSocialPresetId(event.target.value as VideoPresetId)
+              }
+            >
+              {SOCIAL_PRESET_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="video-export-row">
+          <ToggleButton
+            pressed={draft.socialWriteSidecar}
+            onClick={() =>
+              model.setSocialWriteSidecar(!draft.socialWriteSidecar)
+            }
+          >
+            Write clip sidecar
+          </ToggleButton>
+          <Button type="submit" disabledReason={socialDisabledReason}>
+            Plan social clip
+          </Button>
+        </div>
+        {model.lastSocialClip ? (
+          <p className="video-export-meta" role="status">
+            {`Social clip ${model.lastSocialClip.clip_id} (${model.lastSocialClip.plan.sidecar.aspect}, captions: ${model.lastSocialClip.plan.sidecar.captions_format}, ${model.lastSocialClip.sidecar_written ? "sidecar written" : "preview plan"}): ${model.lastSocialClip.video_relpath} · ${model.lastSocialClip.sidecar_relpath}`}
+          </p>
+        ) : null}
+      </form>
+
+      <InlineError message={model.error} />
+    </section>
+  );
+}
+
+function VideoExportPanelHost({
+  projectPath,
+}: {
+  readonly projectPath: string;
+}) {
+  const model = useVideoExport({
+    enabled: true,
+    projectPath,
+  });
+  if (!model.visible) {
+    if (!model.error) return null;
+    return (
+      <section className="video-export-panel" aria-label={SECTION_LABEL}>
+        <InlineError message={model.error} />
+      </section>
+    );
+  }
+  return <VideoExportPanelView model={model} />;
+}
+
+/**
+ * Host-only Video Export, Handoff & Social Clip panel: renders nothing when
+ * video is disabled, for guests, on Home, or when readiness.visible === false.
+ */
+export function VideoExportPanel() {
+  const video = useModels().video;
+  const guestMode = useDaw((s) => s.guestMode);
+  const project = useDaw((s) => s.project);
+  const projectPath = useDaw((s) => s.projectPath);
+  return video &&
+    guestMode === null &&
+    project !== null &&
+    projectPath !== "" ? (
+    <VideoExportPanelHost projectPath={projectPath} />
+  ) : null;
+}
