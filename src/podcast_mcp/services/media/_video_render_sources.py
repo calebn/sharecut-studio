@@ -70,6 +70,7 @@ class ResolvedSlice:
     source_start_sec: float | None
     source_mode: ChunkSourceMode = "play"
     tiles: tuple[CompositeTileSlice, ...] = ()
+    crop: PixelCrop | None = None
 
 
 def validate_cache_dir_rel(cache_dir_rel: str) -> str:
@@ -363,6 +364,8 @@ def _slices_continuous(prev: ResolvedSlice, cur: ResolvedSlice) -> bool:
         return True
     if prev.src_file != cur.src_file or prev.source_id != cur.source_id:
         return False
+    if prev.crop != cur.crop:
+        return False
     if prev.source_start_sec is None and cur.source_start_sec is None:
         return True
     if prev.source_start_sec is None or cur.source_start_sec is None:
@@ -416,6 +419,30 @@ def _resolve_composite_tile(
         source_dims=dims,
         crop=crop,
     )
+
+
+def _single_slice_crop(
+    project: EpisodeProject,
+    cam_id: str,
+    source_id: str,
+    window: tuple[float, float],
+    target: tuple[int, int, str],
+) -> PixelCrop | None:
+    dims = _camera_source_dims(project, source_id)
+    if dims is None:
+        return None
+    cw, ch, aspect = target
+    rect = CompositeTileRect(0, 0, cw, ch)
+    cam = next((c for c in project.timeline.cameras if c.id == cam_id), None)
+    shot = _active_shot(project, cam_id, window[0], window[1])
+    box = resolve_frame_box(
+        shot.framing if shot is not None else None,
+        aspect,
+        cam.framing_default if cam is not None else None,
+    )
+    if box is None:
+        return compute_tile_cover_crop(dims, rect)
+    return compute_tile_cover_crop(dims, rect, cx=box.cx, cy=box.cy, zoom=box.zoom)
 
 
 def _coalesce_slices(slices: Sequence[ResolvedSlice]) -> tuple[ResolvedSlice, ...]:
@@ -479,6 +506,11 @@ def _build_resolved_slices(
             path, sid, pts, mode = _slice_pts_from_span(
                 project, sources, cam_ids[0], fb_sid, (spans[0], q_s0)
             )
+            crop = (
+                None
+                if mode == "slate"
+                else _single_slice_crop(project, cam_ids[0], sid, (sub_s0, s1), (cw, ch, aspect))
+            )
             slices.append(
                 ResolvedSlice(
                     chunk=chunk,
@@ -486,6 +518,7 @@ def _build_resolved_slices(
                     source_id=sid,
                     source_start_sec=pts,
                     source_mode=mode,
+                    crop=crop,
                 )
             )
             continue
@@ -593,6 +626,7 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
         parts = "|".join(
             f"{sl.source_mode}:{sl.source_id}:"
             f"{'' if sl.source_start_sec is None else f'{round(sl.source_start_sec, 6):.6f}'}"
+            f"{'' if sl.crop is None else f'#{sl.crop.ffmpeg_filter()}'}"
             f"@{sl.chunk.start_sec:.6f}-{sl.chunk.end_sec:.6f}"
             for sl in slices
         )
@@ -604,6 +638,8 @@ def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str
         if not sl.tiles:
             pts_tok = "" if sl.source_start_sec is None else f"{round(sl.source_start_sec, 6):.6f}"
             tokens.extend(("single", sl.source_mode, sl.source_id, pts_tok))
+            if sl.crop is not None:
+                tokens.append(sl.crop.ffmpeg_filter())
             continue
         tokens.append(f"composite:{len(sl.tiles)}")
         for tile in sl.tiles:
