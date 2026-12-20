@@ -1,13 +1,10 @@
 import { TIME_EPS_SEC as EPS } from "../types/limits.generated";
+import type { ProgramShotView } from "../types/project.generated";
 
-export interface ProgramShot {
-  id: string;
-  start: number;
-  end: number;
-  cam: string;
-  source: "auto" | "pinned";
-  reviewed: boolean;
-}
+export type ProgramShot = Pick<
+  ProgramShotView,
+  "id" | "start" | "end" | "cam" | "source" | "reviewed"
+>;
 
 export interface ProgramOverlay {
   id: string;
@@ -17,13 +14,13 @@ export interface ProgramOverlay {
   ref: string;
 }
 
-export interface ProgramView {
+export interface RemapProgram {
   shots: ProgramShot[];
   overlays: ProgramOverlay[];
 }
 
 export interface ProgramRemap {
-  program: ProgramView;
+  program: RemapProgram;
   droppedShots: string[];
   droppedOverlays: string[];
 }
@@ -126,7 +123,7 @@ function rebuilt(
 }
 
 export function remapProgramForCut(
-  program: ProgramView,
+  program: RemapProgram,
   cutStart: number,
   cutEnd: number,
 ): ProgramRemap {
@@ -136,7 +133,7 @@ export function remapProgramForCut(
 }
 
 export function shiftProgramForInsert(
-  program: ProgramView,
+  program: RemapProgram,
   at: number,
   duration: number,
 ): ProgramRemap {
@@ -157,7 +154,7 @@ export function shiftProgramForInsert(
 }
 
 export function remapProgramForReplace(
-  program: ProgramView,
+  program: RemapProgram,
   from: number,
   to: number,
   length: number,

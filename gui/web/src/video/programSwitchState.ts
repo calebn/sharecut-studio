@@ -6,6 +6,21 @@
  * Zero DOM/window/storage dependencies.
  */
 
+import type { ProgramShotView, ProgramView } from "../types/project.generated";
+import {
+  activeShotAt,
+  anglePayload,
+  nonEmpty,
+  type PickRefusal,
+  type PickWant,
+  type PinShotPayload,
+  type ProgramPick,
+  pinPayload,
+  type ReviewShots,
+  resolvePick,
+  type SetShotAnglePayload,
+} from "./programPayloads";
+
 export const PROGRAM_GRID_CYCLE = [
   "split_2up",
   "grid_3up",
@@ -13,19 +28,12 @@ export const PROGRAM_GRID_CYCLE = [
 ] as const;
 export type ProgramGridLayout = (typeof PROGRAM_GRID_CYCLE)[number];
 
-export type ProgramPinTarget =
-  | {
-      readonly kind: "camera";
-      readonly cameraIndex: number;
-      readonly cameraId?: string;
-    }
-  | { readonly kind: "wide" }
-  | { readonly kind: "grid"; readonly layout: ProgramGridLayout };
+const GRID_SIZE = { split_2up: 2, grid_3up: 3, grid_4up: 4 } as const;
 export type ProgramSwitchState = {
   readonly hasVideo: boolean;
   readonly isPlaying: boolean;
   readonly activeLivePin: {
-    readonly target: ProgramPinTarget;
+    readonly pick: ProgramPick;
     readonly startedAtSec: number;
   } | null;
   readonly previewCameraIndex: number | null;
@@ -46,27 +54,10 @@ export type ProgramSwitchKeyIntent =
 export type ProgramSwitchKeyResolution =
   | { readonly handled: false; readonly intent: null }
   | { readonly handled: true; readonly intent: ProgramSwitchKeyIntent };
-export type PinShotCommand = {
-  readonly type: "PinShot";
-  readonly target: ProgramPinTarget;
-  readonly startSec: number;
-  readonly endSec: number;
-};
-export type SetShotAngleCommand = {
-  readonly type: "SetShotAngle";
-  readonly shotId: string | null;
-  readonly target: ProgramPinTarget;
-  readonly atSec: number;
-};
-export type ProgramSwitchCommand = PinShotCommand | SetShotAngleCommand;
-export type DirectorReviewShotInput = {
-  readonly id: string;
-  readonly startSec: number;
-  readonly endSec: number;
-  readonly origin: "auto" | "pinned";
-  readonly kind: "camera" | "hold" | "no_camera";
-  readonly reviewed?: boolean;
-};
+export type ProgramSend =
+  | { readonly kind: "pin"; readonly payload: PinShotPayload }
+  | { readonly kind: "angle"; readonly payload: SetShotAnglePayload }
+  | { readonly kind: "refused"; readonly reason: PickRefusal };
 export type DirectorReviewQueue = {
   readonly unreviewedCount: number;
   readonly totalAutoCount: number;
@@ -109,9 +100,9 @@ const INTENT_SET = new Set(
 );
 const tr = (
   state: ProgramSwitchState,
-  command: ProgramSwitchCommand | null = null,
+  send: ProgramSend | null = null,
   audio_only_blocked = false,
-) => ({ state, command, audio_only_blocked });
+) => ({ state, send, audio_only_blocked });
 const fail = (msg: string): never => {
   throw new RangeError(msg);
 };
@@ -132,11 +123,18 @@ const reqNonNeg = (v: unknown, n: string, int = false) =>
   (!int || Number.isInteger(v))
     ? v
     : fail(`${n} out of range`);
+const reqId = (v: unknown, n: string) =>
+  typeof v === "string" && v.length > 0
+    ? v
+    : fail(`${n} must be non-empty string`);
 const reqStr = (v: unknown, n: string) =>
   typeof v === "string" && v.trim().length > 0
     ? v
     : fail(`${n} must be non-empty string`);
-function reqObj<T extends Record<string, unknown>>(v: unknown, n: string): T {
+function reqObj<T extends object = Record<string, unknown>>(
+  v: unknown,
+  n: string,
+): T {
   if (v === null || typeof v !== "object" || Array.isArray(v))
     return fail(`${n} must be object`);
   return v as T;
@@ -233,36 +231,22 @@ export function resolveProgramSwitchKey(input: {
   return UNHANDLED;
 }
 
-type CamRef = { readonly cameraId?: string; readonly id?: string };
-type CamList = readonly (CamRef | string)[];
-function resolvePinTarget(
+function pickWant(
   intent: ProgramSwitchKeyIntent,
   layout: ProgramGridLayout,
-  cameras?: CamList,
-) {
+): { want: PickWant; nextGridLayout: ProgramGridLayout } {
   if (intent.kind === "pin_wide")
-    return { target: { kind: "wide" } as const, nextGridLayout: layout };
+    return { want: { kind: "wide" }, nextGridLayout: layout };
   if (intent.kind === "pin_grid") {
     const cyc = PROGRAM_GRID_CYCLE;
     const next = cyc[(cyc.indexOf(layout) + 1) % cyc.length] ?? "split_2up";
     return {
-      target: { kind: "grid", layout: next } as const,
+      want: { kind: "grid", size: GRID_SIZE[next] },
       nextGridLayout: next,
     };
   }
-  const cameraIndex = (intent as CamDigit).cameraIndex;
-  const e = cameras?.[cameraIndex];
-  const raw =
-    typeof e === "string"
-      ? e
-      : e && typeof e === "object"
-        ? (e.cameraId ?? e.id)
-        : undefined;
-  const cameraId = typeof raw === "string" && raw.trim() ? raw : undefined;
   return {
-    target: cameraId
-      ? { kind: "camera" as const, cameraIndex, cameraId }
-      : { kind: "camera" as const, cameraIndex },
+    want: { kind: "camera", index: (intent as CamDigit).cameraIndex },
     nextGridLayout: layout,
   };
 }
@@ -272,7 +256,7 @@ function validateLivePin(state: ProgramSwitchState): number | null {
   reqBool(state.hasVideo, "state.hasVideo");
   if (state.activeLivePin === null) return null;
   const pin = reqObj(state.activeLivePin, "state.activeLivePin");
-  reqObj(pin.target, "state.activeLivePin.target");
+  reqObj(pin.pick, "state.activeLivePin.pick");
   return reqNonNeg(pin.startedAtSec, "activeLivePin.startedAtSec");
 }
 
@@ -283,16 +267,14 @@ export function closeLivePinAt(state: ProgramSwitchState, endSec: number) {
   if (!state.activeLivePin || started === null) return tr(state);
   if (end < started)
     fail(`endSec (${String(end)}) < startedAtSec (${String(started)})`);
-  const cmd: PinShotCommand | null =
+  const send: ProgramSend | null =
     end > started
       ? {
-          type: "PinShot",
-          target: state.activeLivePin.target,
-          startSec: started,
-          endSec: end,
+          kind: "pin",
+          payload: pinPayload(state.activeLivePin.pick, started, end),
         }
       : null;
-  return tr({ ...state, activeLivePin: null }, cmd);
+  return tr({ ...state, activeLivePin: null }, send);
 }
 
 function checkCamDigit(
@@ -315,22 +297,16 @@ export function applyProgramSwitchIntent(input: {
   readonly state: ProgramSwitchState;
   readonly intent: ProgramSwitchKeyIntent;
   readonly playheadSec: number;
-  readonly cameras?: CamList;
-  readonly activeShotId?: string | null;
+  readonly program: Pick<ProgramView, "cameras" | "shots">;
 }) {
   reqObj(input, "input");
-  const { state, intent, cameras, activeShotId } = input;
+  const { state, intent, program } = input;
   validateLivePin(state);
   reqBool(state.isPlaying, "state.isPlaying");
   oneOf(state.activeGridLayout, PROGRAM_GRID_CYCLE, "state.activeGridLayout");
   const playheadSec = reqNonNeg(input.playheadSec, "playheadSec");
-  if (cameras !== undefined) reqArr(cameras, "cameras");
-  if (
-    activeShotId !== undefined &&
-    activeShotId !== null &&
-    typeof activeShotId !== "string"
-  )
-    fail("invalid activeShotId");
+  reqArr(program.cameras, "program.cameras");
+  reqArr(program.shots, "program.shots");
   const raw = reqObj(intent, "intent");
   if (typeof raw.kind !== "string" || !INTENT_SET.has(raw.kind))
     fail("invalid intent.kind");
@@ -346,24 +322,20 @@ export function applyProgramSwitchIntent(input: {
     return tr({ ...state, previewCameraIndex: null });
   if (intent.kind === "end_live_pin") return closeLivePinAt(state, playheadSec);
 
-  const { target, nextGridLayout } = resolvePinTarget(
-    intent,
-    state.activeGridLayout,
-    cameras,
-  );
+  const { want, nextGridLayout } = pickWant(intent, state.activeGridLayout);
+  const shot = activeShotAt(program.shots, playheadSec);
+  const pick = resolvePick(program.cameras, want, shot);
+  if (typeof pick === "string")
+    return tr(state, { kind: "refused", reason: pick });
   const nextBase = {
     activeGridLayout: nextGridLayout,
     previewCameraIndex: null,
   };
   if (!state.isPlaying) {
+    if (!shot) return tr(state, { kind: "refused", reason: "no_shot_here" });
     return tr(
       { ...state, ...nextBase },
-      {
-        type: "SetShotAngle",
-        shotId: activeShotId ?? null,
-        target,
-        atSec: playheadSec,
-      },
+      { kind: "angle", payload: anglePayload(shot.id, pick) },
     );
   }
   const closed = closeLivePinAt(state, playheadSec);
@@ -371,28 +343,26 @@ export function applyProgramSwitchIntent(input: {
     {
       ...closed.state,
       ...nextBase,
-      activeLivePin: { target, startedAtSec: playheadSec },
+      activeLivePin: { pick, startedAtSec: playheadSec },
     },
-    closed.command,
+    closed.send,
   );
 }
 
 function validateDirectorShots(
-  shots: readonly DirectorReviewShotInput[],
-): Map<string, DirectorReviewShotInput> {
+  shots: readonly ProgramShotView[],
+): Map<string, ProgramShotView> {
   reqArr(shots, "shots");
-  const byId = new Map<string, DirectorReviewShotInput>();
+  const byId = new Map<string, ProgramShotView>();
   for (let i = 0; i < shots.length; i += 1) {
     const p = `shot[${String(i)}]`;
-    const s = reqObj<DirectorReviewShotInput>(shots[i], p);
-    const id = reqStr(s.id, `${p}.id`);
+    const s = reqObj<ProgramShotView>(shots[i], p);
+    const id = reqId(s.id, `${p}.id`);
     if (byId.has(id)) fail(`duplicate shot id (${id})`);
-    const startSec = reqNonNeg(s.startSec, `${p}.startSec`);
-    if (reqNonNeg(s.endSec, `${p}.endSec`) < startSec)
-      fail(`shot ${id} endSec < startSec`);
-    oneOf(s.origin, ["auto", "pinned"], `${p}.origin`);
-    oneOf(s.kind, ["camera", "hold", "no_camera"], `${p}.kind`);
-    if (s.reviewed !== undefined) reqBool(s.reviewed, `${p}.reviewed`);
+    const start = reqNonNeg(s.start, `${p}.start`);
+    if (reqNonNeg(s.end, `${p}.end`) < start) fail(`shot ${id} end < start`);
+    oneOf(s.source, ["auto", "pinned"], `${p}.source`);
+    reqBool(s.reviewed, `${p}.reviewed`);
     byId.set(id, s);
   }
   return byId;
@@ -407,14 +377,14 @@ const cursorFields = (shotIds: readonly string[], idx: number) => ({
 });
 
 export function buildDirectorReviewQueue(
-  shots: readonly DirectorReviewShotInput[],
+  shots: readonly ProgramShotView[],
   currentShotId?: string | null,
 ): DirectorReviewQueue {
   validateDirectorShots(shots);
   let totalAutoCount = 0;
   const shotIds: string[] = [];
   for (const s of shots) {
-    if (s.origin === "auto") {
+    if (s.source === "auto") {
       totalAutoCount += 1;
       if (!s.reviewed) shotIds.push(s.id);
     }
@@ -460,21 +430,22 @@ export function stepDirectorReview(
 }
 
 export function markShotsReviewed(
-  shots: readonly DirectorReviewShotInput[],
+  shots: readonly ProgramShotView[],
   targetShotIds?: readonly string[],
-): { readonly type: "MarkShotsReviewed"; readonly shotIds: readonly string[] } {
+): ReviewShots | null {
   const byId = validateDirectorShots(shots);
   if (targetShotIds !== undefined) reqArr(targetShotIds, "targetShotIds");
   const unique = new Set<string>();
   const source =
     targetShotIds ??
-    shots.filter((s) => s.origin === "auto" && !s.reviewed).map((s) => s.id);
+    shots.filter((s) => s.source === "auto" && !s.reviewed).map((s) => s.id);
   for (let i = 0; i < source.length; i += 1) {
-    const id = reqStr(source[i], `targetShotIds[${String(i)}]`);
+    const id = reqId(source[i], `targetShotIds[${String(i)}]`);
     if (!byId.has(id)) fail(`unknown targetShotId (${id})`);
     unique.add(id);
   }
-  return { type: "MarkShotsReviewed", shotIds: [...unique] };
+  const ids = nonEmpty([...unique]);
+  return ids ? { shot_ids: ids } : null;
 }
 
 const REASON_MAP = new Map<string, readonly string[]>();
