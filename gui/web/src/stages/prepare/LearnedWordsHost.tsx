@@ -21,6 +21,7 @@ export function LearnedWordsHost() {
   if (!host) return null;
   return (
     <LearnedWords
+      key={`${projectPath}\u0000${projectEpoch}`}
       state={state}
       onRemove={remove}
       onRetry={retry}

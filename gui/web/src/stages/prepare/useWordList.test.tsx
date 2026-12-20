@@ -174,6 +174,44 @@ describe("useWordList remove", () => {
     expect(ids(result.current.state.rows)).toEqual(["c", "a"]);
   });
 
+  describe("Undo focus", () => {
+    afterEach(() => {
+      document.body.innerHTML = "";
+    });
+
+    const restore = async (markup: string) => {
+      const { result } = await ready();
+      document.body.innerHTML = markup;
+      removeFromList.mockReturnValueOnce(Promise.resolve("removed"));
+      act(() => result.current.remove(B));
+      const options = removeFromList.mock.calls.at(-1)?.[2] as {
+        returnFocus: () => HTMLElement | null;
+      };
+      return options.returnFocus();
+    };
+
+    it("gives the row's Remove button when the row is on screen", async () => {
+      const target = await restore(
+        '<div data-word-list><h3 tabindex="-1"></h3><input type="search"><ul><li data-word-id="b"><button class="sys-wordlist-remove"></button></li></ul></div>',
+      );
+      expect(target?.className).toBe("sys-wordlist-remove");
+    });
+
+    it("gives the search input when the row is hidden", async () => {
+      const target = await restore(
+        '<div data-word-list><h3 tabindex="-1"></h3><input type="search"></div>',
+      );
+      expect(target?.tagName).toBe("INPUT");
+    });
+
+    it("gives the title when there are no tools", async () => {
+      const target = await restore(
+        '<div data-word-list><h3 tabindex="-1"></h3></div>',
+      );
+      expect(target?.tagName).toBe("H3");
+    });
+  });
+
   it("ignores a second remove of the same row", async () => {
     const { result } = await ready();
     removeFromList.mockReturnValue(new Promise(() => undefined));
