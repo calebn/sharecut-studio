@@ -300,11 +300,8 @@ def video_still(
     return VideoStillResponse.model_validate(still)
 
 
-@router.api_route(
-    "/api/video/assets/{quick_fp}/{asset_path:path}",
-    methods=["GET", "HEAD"],
-    response_class=PinnedFileResponse,
-)
+@router.head("/api/video/assets/{quick_fp}/{asset_path:path}", include_in_schema=False)
+@router.get("/api/video/assets/{quick_fp}/{asset_path:path}")
 def video_asset(
     quick_fp: str,
     asset_path: str,
