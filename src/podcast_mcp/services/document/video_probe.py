@@ -5,10 +5,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import BaseModel, ConfigDict
+
 from podcast_mcp.edits.program_direct import LockedBy, duration_of, locks, switch_count
 from podcast_mcp.engines.camera_frame import CameraFrame, Hole, HoleSpan, Picture
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject
+from podcast_mcp.models.video import ShotSource
 from podcast_mcp.services.document.read_only_open import open_read_only
 from podcast_mcp.services.media import ProgramEditOutcome, ProgramMode
 from podcast_mcp.util.coded_error import CodedValueError
@@ -23,29 +26,41 @@ class CameraFrameProbe:
     picture: Picture
 
 
-@dataclass(frozen=True)
-class ProgramShotView:
+class ProgramShotView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     id: str
     start: float
     end: float
     cam: str
     also: list[str]
     layout: int
-    source: str
+    source: ShotSource
     reviewed: bool
     reason: str | None
     locked_by: LockedBy | None
 
 
-@dataclass(frozen=True)
-class ProgramView:
+class ProgramCameraView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    label: str
+    follows_track_id: str
+    wide: bool
+    synced: bool
+
+
+class ProgramView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     mode: ProgramMode
     director: dict[str, Any]
     switch_count: int
     summary: str
+    cameras: list[ProgramCameraView]
     shots: list[ProgramShotView]
     unreviewed_ids: list[str]
-    unsynced_camera_ids: list[str]
 
 
 def _video_project(project_path: Path | str) -> EpisodeProject:
@@ -73,8 +88,7 @@ def camera_frame_probe(project_path: Path | str, camera_id: str, at_sec: float) 
     )
 
 
-def program_show(project_path: Path | str) -> ProgramView:
-    project = _video_project(project_path)
+def program_view(project: EpisodeProject) -> ProgramView:
     program = project.timeline.program
     duration = duration_of(project)
     timeline = SessionTimeline(project, frozen=True)
@@ -85,6 +99,19 @@ def program_show(project_path: Path | str) -> ProgramView:
         director={name: getattr(program.director, name) for name in Director.model_fields},
         switch_count=count,
         summary=ProgramEditOutcome(changed=False, switch_count=count).summary,
+        cameras=[
+            ProgramCameraView(
+                id=cam.id,
+                label=cam.label,
+                follows_track_id=cam.follows_track_id,
+                wide=cam.wide,
+                synced=not any(
+                    isinstance(span, HoleSpan) and span.hole.reason == "unsynced"
+                    for span in timeline.camera_spans(cam, 0.0, duration)
+                ),
+            )
+            for cam in project.timeline.cameras
+        ],
         shots=[
             ProgramShotView(
                 id=s.id,
@@ -101,12 +128,8 @@ def program_show(project_path: Path | str) -> ProgramView:
             for s in program.shots
         ],
         unreviewed_ids=[s.id for s in program.shots if s.source == "auto" and not s.reviewed],
-        unsynced_camera_ids=[
-            cam.id
-            for cam in project.timeline.cameras
-            if any(
-                isinstance(span, HoleSpan) and span.hole.reason == "unsynced"
-                for span in timeline.camera_spans(cam, 0.0, duration)
-            )
-        ],
     )
+
+
+def program_show(project_path: Path | str) -> ProgramView:
+    return program_view(_video_project(project_path))
