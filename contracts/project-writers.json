@@ -33,7 +33,7 @@
     {
       "module": "services/document/edit.py",
       "primitive": "ws.mutate",
-      "count": 11,
+      "count": 9,
       "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
     },
     {
