@@ -1525,7 +1525,71 @@ export interface GuestReviewMetaResponse {
   name?: string | null;
 }
 
-export type GuestReviewPictureResponse = Record<string, unknown>;
+/** Per-link review picture egress cap state. */
+export interface GuestReviewPictureEgressBudgetResponse {
+  capBytes: number;
+  consumedBytes: number;
+  nextSegmentBytes?: number | null;
+}
+
+/** One sanitized video proxy or full-resolution still entry. */
+export interface GuestReviewPictureManifestEntryResponse {
+  tier: "proxy_360p" | "proxy_540p" | "full_res_still";
+  uri: string;
+  segmentIndex?: number | null;
+  segmentHash?: string | null;
+  bytes?: number | null;
+  startSec?: number | null;
+  endSec?: number | null;
+}
+
+/** Sanitized guest-safe proxy/still manifest. */
+export interface GuestReviewPictureManifestResponse {
+  manifestVersion: string;
+  entries: Array<GuestReviewPictureManifestEntryResponse>;
+}
+
+/** Pinned ``ReviewMixVersion`` integrity contract for frozen guest picture links. */
+export interface GuestReviewPicturePinnedVersionResponse {
+  versionId: string;
+  versionLabel?: string | null;
+  manifestVersion: string;
+  expectedSegmentHashes: Array<string>;
+}
+
+/** Sanitized Review-with-Picture payload for ``GET /api/review/{token}/project``. */
+export interface GuestReviewPictureResponse {
+  enabled?: boolean;
+  deliver_listen?: boolean;
+  manifest: GuestReviewPictureManifestResponse;
+  pinnedVersion?: GuestReviewPicturePinnedVersionResponse | null;
+  versionedManifests?: GuestReviewPictureVersionedManifestsResponse | null;
+  cameraId?: string | null;
+  egressBudget?: GuestReviewPictureEgressBudgetResponse | null;
+  egressExhausted?: boolean | null;
+}
+
+/** One content-addressed 10 s picture segment descriptor. */
+export interface GuestReviewPictureSegmentResponse {
+  index: number;
+  hash: string;
+  bytes: number;
+  startSec: number;
+  endSec: number;
+}
+
+/** Versioned segment list for ``frozenManifest`` or ``liveManifest``. */
+export interface GuestReviewPictureVersionedManifestResponse {
+  versionId?: string | null;
+  manifestVersion: string;
+  segments: Array<GuestReviewPictureSegmentResponse>;
+}
+
+/** Versioned segment manifests carried for frozen/live picture diffing. */
+export interface GuestReviewPictureVersionedManifestsResponse {
+  frozenManifest?: GuestReviewPictureVersionedManifestResponse | null;
+  liveManifest?: GuestReviewPictureVersionedManifestResponse | null;
+}
 
 /** Sanitized review mix version metadata (excludes ``object_store_*`` fields). */
 export interface GuestReviewVersionResponse {

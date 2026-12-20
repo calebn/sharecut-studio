@@ -8771,8 +8771,342 @@
         "title": "GuestReviewMetaResponse",
         "type": "object"
       },
+      "GuestReviewPictureEgressBudgetResponse": {
+        "description": "Per-link review picture egress cap state.",
+        "properties": {
+          "capBytes": {
+            "title": "Capbytes",
+            "type": "integer"
+          },
+          "consumedBytes": {
+            "title": "Consumedbytes",
+            "type": "integer"
+          },
+          "nextSegmentBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextsegmentbytes"
+          }
+        },
+        "required": [
+          "capBytes",
+          "consumedBytes"
+        ],
+        "title": "GuestReviewPictureEgressBudgetResponse",
+        "type": "object"
+      },
+      "GuestReviewPictureManifestEntryResponse": {
+        "description": "One sanitized video proxy or full-resolution still entry.",
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "endSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endsec"
+          },
+          "segmentHash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segmenthash"
+          },
+          "segmentIndex": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segmentindex"
+          },
+          "startSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startsec"
+          },
+          "tier": {
+            "enum": [
+              "proxy_360p",
+              "proxy_540p",
+              "full_res_still"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "uri": {
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "uri"
+        ],
+        "title": "GuestReviewPictureManifestEntryResponse",
+        "type": "object"
+      },
+      "GuestReviewPictureManifestResponse": {
+        "description": "Sanitized guest-safe proxy/still manifest.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/GuestReviewPictureManifestEntryResponse"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "manifestVersion": {
+            "title": "Manifestversion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifestVersion",
+          "entries"
+        ],
+        "title": "GuestReviewPictureManifestResponse",
+        "type": "object"
+      },
+      "GuestReviewPicturePinnedVersionResponse": {
+        "description": "Pinned ``ReviewMixVersion`` integrity contract for frozen guest picture links.",
+        "properties": {
+          "expectedSegmentHashes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Expectedsegmenthashes",
+            "type": "array"
+          },
+          "manifestVersion": {
+            "title": "Manifestversion",
+            "type": "string"
+          },
+          "versionId": {
+            "title": "Versionid",
+            "type": "string"
+          },
+          "versionLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versionlabel"
+          }
+        },
+        "required": [
+          "versionId",
+          "manifestVersion",
+          "expectedSegmentHashes"
+        ],
+        "title": "GuestReviewPicturePinnedVersionResponse",
+        "type": "object"
+      },
       "GuestReviewPictureResponse": {
-        "additionalProperties": true,
+        "description": "Sanitized Review-with-Picture payload for ``GET /api/review/{token}/project``.",
+        "properties": {
+          "cameraId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cameraid"
+          },
+          "deliver_listen": {
+            "default": false,
+            "title": "Deliver Listen",
+            "type": "boolean"
+          },
+          "egressBudget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestReviewPictureEgressBudgetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "egressExhausted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Egressexhausted"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/GuestReviewPictureManifestResponse"
+          },
+          "pinnedVersion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestReviewPicturePinnedVersionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versionedManifests": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestReviewPictureVersionedManifestsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "manifest"
+        ],
+        "title": "GuestReviewPictureResponse",
+        "type": "object"
+      },
+      "GuestReviewPictureSegmentResponse": {
+        "description": "One content-addressed 10 s picture segment descriptor.",
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "endSec": {
+            "title": "Endsec",
+            "type": "number"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "startSec": {
+            "title": "Startsec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "index",
+          "hash",
+          "bytes",
+          "startSec",
+          "endSec"
+        ],
+        "title": "GuestReviewPictureSegmentResponse",
+        "type": "object"
+      },
+      "GuestReviewPictureVersionedManifestResponse": {
+        "description": "Versioned segment list for ``frozenManifest`` or ``liveManifest``.",
+        "properties": {
+          "manifestVersion": {
+            "title": "Manifestversion",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/GuestReviewPictureSegmentResponse"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "versionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versionid"
+          }
+        },
+        "required": [
+          "manifestVersion",
+          "segments"
+        ],
+        "title": "GuestReviewPictureVersionedManifestResponse",
+        "type": "object"
+      },
+      "GuestReviewPictureVersionedManifestsResponse": {
+        "description": "Versioned segment manifests carried for frozen/live picture diffing.",
+        "properties": {
+          "frozenManifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestReviewPictureVersionedManifestResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "liveManifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestReviewPictureVersionedManifestResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "GuestReviewPictureVersionedManifestsResponse",
         "type": "object"
       },
       "GuestReviewVersionResponse": {

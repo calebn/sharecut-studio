@@ -66,6 +66,8 @@ def _scan_camera_assets(
         tier_segs: dict[str, list[ReviewSegmentDescriptor]] = {"proxy_540p": [], "proxy_360p": []}
         seen_fps: set[str] = set()
         still_idx = 0
+        time_offset = 0.0
+        seg_offsets: dict[ProxyTier, int] = {"proxy_540p": 0, "proxy_360p": 0}
         for media in cam.media:
             src = src_by_id.get(media.source_id)
             raw_fp = src.storage.quick_fp if src is not None and src.storage is not None else None
@@ -88,35 +90,39 @@ def _scan_camera_assets(
                 continue
             for tier in _GUEST_PROXY_TIERS:
                 spec = PROXY_TIER_SPECS[tier]
-                if spec.local_only:
-                    continue
-                for item in _tier_published(cache_loc, fp, spec):
-                    start = item.index * spec.segment_duration_sec
-                    if start >= duration:
-                        continue
-                    end = min(duration, start + spec.segment_duration_sec)
-                    key = _asset_key(spec.cache_bucket, item.name)
-                    digest = sha256_file(item.path)
-                    entries.append(
-                        ReviewPictureManifestEntry(
-                            tier=tier,
-                            uri=_picture_uri(token, fp, key),
-                            segment_index=item.index,
-                            segment_hash=digest,
-                            bytes=item.size,
-                            start_sec=start,
-                            end_sec=end,
+                if not spec.local_only:
+                    tier_offset = seg_offsets[tier]
+                    for item in _tier_published(cache_loc, fp, spec):
+                        start = item.index * spec.segment_duration_sec
+                        if start >= duration:
+                            continue
+                        end = min(duration, start + spec.segment_duration_sec)
+                        abs_idx = tier_offset + item.index
+                        abs_start = time_offset + start
+                        abs_end = time_offset + end
+                        key = _asset_key(spec.cache_bucket, item.name)
+                        digest = sha256_file(item.path)
+                        entries.append(
+                            ReviewPictureManifestEntry(
+                                tier=tier,
+                                uri=_picture_uri(token, fp, key),
+                                segment_index=abs_idx,
+                                segment_hash=digest,
+                                bytes=item.size,
+                                start_sec=abs_start,
+                                end_sec=abs_end,
+                            )
                         )
-                    )
-                    tier_segs[tier].append(
-                        ReviewSegmentDescriptor(
-                            index=item.index,
-                            hash=digest,
-                            bytes=item.size,
-                            start_sec=start,
-                            end_sec=end,
+                        tier_segs[tier].append(
+                            ReviewSegmentDescriptor(
+                                index=abs_idx,
+                                hash=digest,
+                                bytes=item.size,
+                                start_sec=abs_start,
+                                end_sec=abs_end,
+                            )
                         )
-                    )
+                seg_offsets[tier] += max(1, math.ceil(duration / spec.segment_duration_sec))
             for item in _scan_bucket(_bucket_dir(cache_loc, fp, "stills"), _STILL_RE):
                 pts_sec = item.index / 1000.0
                 if pts_sec > duration:
@@ -124,10 +130,10 @@ def _scan_camera_assets(
                 bucket_start = (
                     float(int(pts_sec // REVIEW_SEGMENT_DURATION_SEC)) * REVIEW_SEGMENT_DURATION_SEC
                 )
-                start_sec = min(duration, bucket_start)
-                end_sec = min(duration, start_sec + REVIEW_SEGMENT_DURATION_SEC)
-                if end_sec < start_sec:
-                    end_sec = start_sec
+                local_start = min(duration, bucket_start)
+                local_end = max(
+                    local_start, min(duration, local_start + REVIEW_SEGMENT_DURATION_SEC)
+                )
                 key = _asset_key("stills", item.name)
                 digest = sha256_file(item.path)
                 entries.append(
@@ -137,11 +143,12 @@ def _scan_camera_assets(
                         segment_index=still_idx,
                         segment_hash=digest,
                         bytes=item.size,
-                        start_sec=start_sec,
-                        end_sec=end_sec,
+                        start_sec=time_offset + local_start,
+                        end_sec=time_offset + local_end,
                     )
                 )
                 still_idx += 1
+            time_offset += duration
         if entries:
             return cam.id, entries, tier_segs
     return None
@@ -199,7 +206,7 @@ def build_project_guest_review_picture(
         return None
     if guest_mode is not None and guest_mode.strip().lower() in _LISTEN_ONLY_MODES:
         return None
-    if capabilities is not None and "view" not in {str(cap).strip() for cap in capabilities}:
+    if not capabilities or "view" not in {str(cap).strip() for cap in capabilities}:
         return None
     clean_vid = _clean_opt_id(review_version_id)
     if frozen_review and clean_vid is None:
