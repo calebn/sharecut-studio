@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan
+from podcast_mcp.engines.ffmpeg.video_args import ChunkSourceMode
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
@@ -42,6 +43,7 @@ class ResolvedSlice:
     src_file: Path
     source_id: str
     source_start_sec: float | None
+    source_mode: ChunkSourceMode = "play"
 
 
 def validate_cache_dir_rel(cache_dir_rel: str) -> str:
@@ -132,26 +134,36 @@ def _slice_pts_from_span(
     cam_id: str,
     fb_sid: str | None,
     span_info: tuple[CameraSpan | HoleSpan | None, float],
-) -> tuple[Path, str, float | None]:
+) -> tuple[Path, str, float | None, ChunkSourceMode]:
     sp, q_s0 = span_info
-    if isinstance(sp, CameraSpan):
-        cam = next((c for c in project.timeline.cameras if c.id == cam_id), None)
-        if cam is not None:
-            media = next((m for m in cam.media if m.id == sp.media_id), None)
-            if media is not None and media.source_id in sources:
-                src_obj = project.source_by_id(media.source_id)
-                base_pts = (
-                    src_obj.video.start_pts_sec
-                    if src_obj is not None and src_obj.video is not None
-                    else 0.0
-                )
-                sample_t = min(sp.timeline_end, max(q_s0, sp.timeline_start))
-                return (
-                    sources[media.source_id],
-                    media.source_id,
-                    max(0.0, float(sp.pts_at(sample_t)) - base_pts),
-                )
-    return _fallback_camera_source(project, sources, cam_id, fb_sid)
+    cam = next((c for c in project.timeline.cameras if c.id == cam_id), None)
+    if isinstance(sp, CameraSpan) and cam is not None:
+        media = next((m for m in cam.media if m.id == sp.media_id), None)
+        if media is not None and media.source_id in sources:
+            src_obj = project.source_by_id(media.source_id)
+            base_pts = (
+                src_obj.video.start_pts_sec
+                if src_obj is not None and src_obj.video is not None
+                else 0.0
+            )
+            sample_t = min(sp.timeline_end, max(q_s0, sp.timeline_start))
+            mode: ChunkSourceMode = "hold" if sp.how == "hold" else "play"
+            return (
+                sources[media.source_id],
+                media.source_id,
+                max(0.0, float(sp.pts_at(sample_t)) - base_pts),
+                mode,
+            )
+    if (
+        isinstance(sp, HoleSpan)
+        and sp.hole.reason != "unsynced"
+        and cam is not None
+        and any(row.usable for m in cam.media for row in m.sync)
+    ):
+        fb_path, fb_id, _pts = _fallback_camera_source(project, sources, cam_id, fb_sid)
+        return fb_path, fb_id, None, "slate"
+    fb_path, fb_id, pts = _fallback_camera_source(project, sources, cam_id, fb_sid)
+    return fb_path, fb_id, pts, "play"
 
 
 def _fill_shot_gaps(
@@ -200,12 +212,18 @@ def _expand_camera_spans(
 
 
 def _slices_continuous(prev: ResolvedSlice, cur: ResolvedSlice) -> bool:
+    if prev.source_mode != cur.source_mode:
+        return False
+    if prev.source_mode == "slate":
+        return True
     if prev.src_file != cur.src_file or prev.source_id != cur.source_id:
         return False
     if prev.source_start_sec is None and cur.source_start_sec is None:
         return True
     if prev.source_start_sec is None or cur.source_start_sec is None:
         return False
+    if prev.source_mode == "hold":
+        return abs(prev.source_start_sec - cur.source_start_sec) <= _PTS_CONT_TOL_SEC
     expected_next = prev.source_start_sec + prev.chunk.duration_sec
     return abs(expected_next - cur.source_start_sec) <= _PTS_CONT_TOL_SEC
 
@@ -263,9 +281,11 @@ def _build_resolved_slices(
             chunk_hash=chunk_hash,
         )
         consumed_f = rel_end_f
-        path, sid, pts = _slice_pts_from_span(project, sources, cam_id, fb_sid, (sp, q_s0))
+        path, sid, pts, mode = _slice_pts_from_span(project, sources, cam_id, fb_sid, (sp, q_s0))
         slices.append(
-            ResolvedSlice(chunk=chunk, src_file=path, source_id=sid, source_start_sec=pts)
+            ResolvedSlice(
+                chunk=chunk, src_file=path, source_id=sid, source_start_sec=pts, source_mode=mode
+            )
         )
     return _coalesce_slices(slices)
 
@@ -326,7 +346,8 @@ def resolve_social_shot_slices(
 def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str:
     """Fold resolved camera source ids and sync PTS offsets into the chunk cache key."""
     parts = "|".join(
-        f"{sl.source_id}:{'' if sl.source_start_sec is None else f'{round(sl.source_start_sec, 6):.6f}'}"
+        f"{sl.source_mode}:{sl.source_id}:"
+        f"{'' if sl.source_start_sec is None else f'{round(sl.source_start_sec, 6):.6f}'}"
         f"@{sl.chunk.start_sec:.6f}-{sl.chunk.end_sec:.6f}"
         for sl in slices
     )

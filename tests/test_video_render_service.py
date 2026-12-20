@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -1937,3 +1938,221 @@ def test_real_ffmpeg_intrashot_segment_switch_episode_and_social_clip(tmp_path: 
         assert int(v_stream["nb_frames"]) == expected_frames
         dur = float(info["format"]["duration"])
         assert lo <= dur <= hi
+
+
+def test_video_render_hold_and_hole_slate_slices(tmp_path: Path) -> None:
+    ws_dir = tmp_path / "ep_hold_slate"
+    ws = _setup_video_ws(ws_dir, duration_sec=1.5)
+    ws.project.sources[0].duration_sec = 5.0
+    ws.project.sources[1].duration_sec = 0.8
+    assert ws.project.sources[1].video is not None
+    ws.project.sources[1].video.duration_sec = 0.8
+    ws.project.timeline.clips = [
+        Clip(
+            id="c_a",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=0.0,
+            source_end=0.4,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="c_b",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=0.6,
+            source_end=0.8,
+            timeline_start=0.7,
+        ),
+        Clip(
+            id="c_c",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=2.0,
+            source_end=2.6,
+            timeline_start=0.9,
+        ),
+    ]
+    save_project(ws.project, ws.path)
+
+    plan = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=_HW_PROBE)
+    sources = vsrc.resolve_camera_sources(ws, ws_dir)
+    slices = vsrc.resolve_chunk_shot_slices(
+        ws.project,
+        sources,
+        SessionTimeline(ws.project),
+        plan.chunks[0],
+        plan.render_plan.entries[0],
+    )
+    assert [sl.source_mode for sl in slices] == ["play", "hold", "play", "slate"]
+    assert slices[1].source_start_sec == pytest.approx(0.4)
+    assert slices[3].source_start_sec is None
+    assert sum(sl.chunk.frame_count for sl in slices) == 45
+
+    # Cache keys separate play, hold, and slate modes even at identical timestamps
+    play_key = vsrc.chunk_sync_cache_key("h" * 64, [replace(slices[0], source_mode="play")])
+    hold_key = vsrc.chunk_sync_cache_key("h" * 64, [replace(slices[0], source_mode="hold")])
+    slate_key = vsrc.chunk_sync_cache_key(
+        "h" * 64, [replace(slices[0], source_mode="slate", source_start_sec=None)]
+    )
+    assert len({play_key, hold_key, slate_key}) == 3
+
+    # Coalescing merges matching slates / matching holds, never mixed modes or drifting holds
+    c0 = slices[0].chunk
+    c1 = replace(c0, index=1, start_frame=1, end_frame=2, frame_count=1, start_sec=0.5, end_sec=1.0)
+    assert not vsrc._slices_continuous(slices[0], replace(slices[0], source_mode="hold", chunk=c1))
+    assert vsrc._slices_continuous(
+        replace(slices[3], chunk=c0),
+        replace(slices[3], chunk=c1),
+    )
+    assert vsrc._slices_continuous(
+        replace(slices[1], chunk=c0, source_start_sec=0.4),
+        replace(slices[1], chunk=c1, source_start_sec=0.4),
+    )
+    assert not vsrc._slices_continuous(
+        replace(slices[1], chunk=c0, source_start_sec=0.4),
+        replace(slices[1], chunk=c1, source_start_sec=0.8),
+    )
+    assert not vsrc._slices_continuous(
+        replace(slices[0], chunk=c0, source_start_sec=0.0),
+        replace(slices[0], chunk=c1, source_start_sec=None),
+    )
+
+    calls: list[list[str]] = []
+    svc.render_project_video(ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg")
+    hold_fc = calls[1][calls[1].index("-filter_complex") + 1]
+    assert "tpad=stop_mode=clone" in hold_fc
+    assert calls[3][calls[3].index("-i") + 1] == "color=c=black:s=1920x1080:r=30:d=0.600000"
+
+    # Unsynced HoleSpan falls back to play instead of synthesizing black slate
+    ws.project.timeline.cameras[0].media[0].sync = []
+    save_project(ws.project, ws.path)
+    unsynced_slices = vsrc.resolve_chunk_shot_slices(
+        ws.project,
+        sources,
+        SessionTimeline(ws.project),
+        plan.chunks[0],
+        plan.render_plan.entries[0],
+    )
+    assert all(sl.source_mode == "play" for sl in unsynced_slices)
+
+
+def test_real_ffmpeg_hold_and_slate_render(tmp_path: Path) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+
+    ws_dir = tmp_path / "ep_live_hold_slate"
+    ws = _setup_video_ws(ws_dir, duration_sec=1.5, with_video_file=False, with_master_audio=False)
+    cam_a = ws_dir / "raw" / "cam_a.mp4"
+    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav.parent.mkdir(parents=True, exist_ok=True)
+    enc = live_probe.encoder or "libopenh264"
+
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=320x240:r=30:d=0.8",
+            "-c:v",
+            enc,
+            "-pix_fmt",
+            "yuv420p",
+            "-g",
+            "15",
+            str(cam_a),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.6",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            str(master_wav),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    ws.project.sources[0].duration_sec = 5.0
+    ws.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam A Short",
+        path="raw/cam_a.mp4",
+        duration_sec=0.8,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=0.8
+        ),
+    )
+    ws.project.timeline.clips = [
+        Clip(
+            id="c_live_1",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=0.0,
+            source_end=0.3,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="c_live_2",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=1.0,
+            source_end=1.1,
+            timeline_start=0.6,
+        ),
+        Clip(
+            id="c_live_3",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=2.0,
+            source_end=2.6,
+            timeline_start=0.9,
+        ),
+    ]
+    save_project(ws.project, ws.path)
+
+    res = svc.render_project_video(
+        ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
+    )
+    info = json.loads(
+        subprocess.check_output(
+            [
+                eng.ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,nb_frames:format=duration",
+                "-of",
+                "json",
+                str(ws_dir / res.output_relpath),
+            ],
+            text=True,
+            timeout=30,
+        )
+    )
+    stream_types = {st["codec_type"] for st in info["streams"]}
+    assert stream_types == {"video", "audio"}
+    v_stream = next(st for st in info["streams"] if st["codec_type"] == "video")
+    assert int(v_stream["nb_frames"]) == 45
+    assert 1.4 <= float(info["format"]["duration"]) <= 1.65

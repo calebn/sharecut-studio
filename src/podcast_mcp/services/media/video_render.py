@@ -323,6 +323,7 @@ class VideoRenderService:
             ro = ChunkRenderOptions(
                 fps=target.fps,
                 source_start_sec=sl.source_start_sec,
+                source_mode=sl.source_mode,
                 subtitles_ass_path=ass_path,
                 allow_hevc_hardware=target.allow_hevc,
                 hevc_legal_cleared=target.allow_hevc,

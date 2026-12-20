@@ -436,3 +436,119 @@ class TestChunkRenderMuxAndDigest:
         assert concat_argv[concat_argv.index("-c:v") + 1] == "copy"
         assert "-an" in concat_argv
         assert concat_argv[-1] == "cache/chunk.mp4"
+
+    def test_chunk_render_args_hold_and_slate_modes(self) -> None:
+        probe = _hw_probe()
+        preset_1080 = VIDEO_EXPORT_PRESETS["youtube_1080p"]
+        avail_30 = resolve_preset_availability(preset_1080, probe, fps=30)
+        preset_vert = VIDEO_EXPORT_PRESETS["social_vertical"]
+        avail_vert = resolve_preset_availability(preset_vert, probe, fps=30)
+        chunk = plan_export_chunks(0.5, chunk_duration_sec=0.5, fps=30).chunks[0]
+        ov = VideoOverlay(
+            overlay_id="ov1",
+            kind="broll",
+            row=0,
+            start_sec=0.0,
+            end_sec=0.5,
+            content=MediaOverlayContent(asset_id="b1", source_start_sec=0.0),
+        )
+
+        # Hold freezes the single frame at source_start_sec with tpad clone and preserves crop/overlays
+        hold_argv = build_chunk_render_args(
+            "media/master_cam.mov",
+            "staging/chunk_hold.mp4",
+            preset=preset_vert,
+            availability=avail_vert,
+            chunk=chunk,
+            probe=probe,
+            options=ChunkRenderOptions(
+                fps=30,
+                source_start_sec=12.5,
+                source_mode="hold",
+                crop=PixelCrop(240, 0, 1440, 1080),
+                overlays=(ChunkOverlayInput(ov, "media/broll.mov", OverlayRect(0, 0, 1080, 1920)),),
+            ),
+        )
+        hold_fc = hold_argv[hold_argv.index("-filter_complex") + 1]
+        assert hold_argv[hold_argv.index("-ss") + 1] == "12.000000"
+        assert hold_argv[hold_argv.index("-t") + 1] == "1.000000"
+        assert "trim=start=0.500000,setpts=PTS-STARTPTS,trim=end_frame=1" in hold_fc
+        assert "tpad=stop_mode=clone:stop_duration=0.500000,fps=30,trim=duration=0.500000" in (
+            hold_fc
+        )
+        assert "crop=1440:1080:240:0,scale=1080:1920:flags=lanczos,setsar=1[vbase]" in hold_fc
+        assert "overlay=x=0:y=0:enable='between(t,0.000000,0.500000)'" in hold_fc
+
+        # Sub-1s hold uses output-seek trim without -ss
+        hold_early_argv = build_chunk_render_args(
+            "media/master_cam.mov",
+            "staging/chunk_hold_early.mp4",
+            preset=preset_1080,
+            availability=avail_30,
+            chunk=chunk,
+            probe=probe,
+            options=ChunkRenderOptions(fps=30, source_start_sec=0.95, source_mode="hold"),
+        )
+        assert "-ss" not in hold_early_argv
+        assert hold_early_argv[hold_early_argv.index("-t") + 1] == "1.450000"
+        assert (
+            "trim=start=0.950000,setpts=PTS-STARTPTS,trim=end_frame=1"
+            in hold_early_argv[hold_early_argv.index("-filter_complex") + 1]
+        )
+
+        # Slate synthesizes black via lavfi without reading any source file
+        slate_argv = build_chunk_render_args(
+            None,
+            "staging/chunk_slate.mp4",
+            preset=preset_1080,
+            availability=avail_30,
+            chunk=chunk,
+            probe=probe,
+            options=ChunkRenderOptions(fps=30, source_mode="slate"),
+        )
+        assert slate_argv[slate_argv.index("-f") + 1] == "lavfi"
+        assert slate_argv[slate_argv.index("-i") + 1] == "color=c=black:s=1920x1080:r=30:d=0.500000"
+        assert "media/master_cam.mov" not in slate_argv
+        slate_fc = slate_argv[slate_argv.index("-filter_complex") + 1]
+        assert slate_fc == "[0:v]setsar=1[vbase]"
+
+        # Slate with explicit path still avoids reading it and supports overlays cleanly
+        slate_ov_argv = build_chunk_render_args(
+            "media/unused.mov",
+            "staging/chunk_slate_ov.mp4",
+            preset=preset_1080,
+            availability=avail_30,
+            chunk=chunk,
+            probe=probe,
+            options=ChunkRenderOptions(
+                fps=30,
+                source_mode="slate",
+                overlays=(ChunkOverlayInput(ov, "media/broll.mov", OverlayRect(0, 0, 1920, 1080)),),
+            ),
+        )
+        assert "media/unused.mov" not in slate_ov_argv
+        assert "[0:v]setsar=1[vbase];" in slate_ov_argv[slate_ov_argv.index("-filter_complex") + 1]
+
+        bad_mode: Any = "freeze"
+        with pytest.raises(CodedValueError):
+            build_chunk_render_args(
+                "media/cam.mov",
+                "staging/bad.mp4",
+                preset=preset_1080,
+                availability=avail_30,
+                chunk=chunk,
+                probe=probe,
+                options=ChunkRenderOptions(source_mode=bad_mode),
+            )
+        for req_mode in ("play", "hold"):
+            mode_typed: Any = req_mode
+            with pytest.raises(CodedValueError):
+                build_chunk_render_args(
+                    None,
+                    "staging/bad.mp4",
+                    preset=preset_1080,
+                    availability=avail_30,
+                    chunk=chunk,
+                    probe=probe,
+                    options=ChunkRenderOptions(source_mode=mode_typed),
+                )
