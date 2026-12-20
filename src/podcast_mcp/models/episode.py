@@ -78,6 +78,12 @@ from podcast_mcp.models.video import (
     VideoStreamInfo,
     omit_default,
 )
+from podcast_mcp.models.word_text_source import (
+    DELIBERATE_TEXT_SOURCES,
+    TextSource,
+    WrittenSource,
+    next_text_source,
+)
 from podcast_mcp.models.words_revision import (
     bump_words_revision,
     bumps_words_revision,
@@ -446,11 +452,6 @@ class ChapterMarker(BaseModel):
     image_url: str | None = None
 
 
-TextSource = Literal["asr", "person", "agent", "auto", "unknown"]
-WrittenSource = Literal["person", "agent", "auto"]
-DELIBERATE_TEXT_SOURCES: frozenset[str] = frozenset({"person", "agent", "unknown"})
-
-
 class TranscriptWord(BaseModel):
     text: str
     start: float
@@ -489,6 +490,29 @@ class TranscriptWord(BaseModel):
     @property
     def text_is_deliberate(self) -> bool:
         return self.text_source in DELIBERATE_TEXT_SOURCES
+
+    def rewritten(
+        self,
+        text: str,
+        *,
+        source: WrittenSource,
+        keep_evidence: bool,
+        override_deliberate: bool = False,
+    ) -> TranscriptWord:
+        changed = text != self.text
+        update: dict[str, object] = {
+            "text": text,
+            "confidence": 1.0,
+            "text_source": next_text_source(
+                [self.text_source],
+                source=source,
+                same_text=not changed,
+                override_deliberate=override_deliberate,
+            ),
+        }
+        if changed and not keep_evidence:
+            update.update(alignment_score=None, suspect_hallucination=False)
+        return self.model_copy(update=update)
 
     def retime(self, start: float, end: float, *, by_person: bool = False) -> None:
         """Set this word's source span, the one place a word's timing changes in place.

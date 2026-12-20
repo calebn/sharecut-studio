@@ -251,6 +251,7 @@ class GlossaryLearnService:
             ],
             "bleed_copies": plan.bleed_count,
             "held_back": plan.held_back,
+            "held_back_unknown": plan.held_back_unknown,
             "refine_stale": bool(gate["stale"] or (gate["clear"] and plan.count and not applied)),
             "plan_token": plan.token,
             "dry_run": dry_run,

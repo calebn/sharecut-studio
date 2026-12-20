@@ -260,13 +260,15 @@ def test_a_person_fixed_word_is_held_back_and_counted(path: Path) -> None:
     project = load_project(path)
     word = project.transcripts[1].words[0]
     word.confidence = 1.0
-    word.alignment_score = None
+    word.alignment_score = 0.9
+    word.text_source = "person"
     save_project(project)
     _learn(path, ("wazoo", "Wazzu"))
 
     result = _apply(path)
 
     assert result["held_back"] == 1
+    assert result["held_back_unknown"] == 0
     assert result["changed"] == 2
     assert _texts(path)[1] == ["wazoo", "yes"]
 
@@ -436,3 +438,48 @@ def test_the_http_command_returns_the_result_the_head_and_the_refusal_codes(path
     nothing = _post(client, path, 5, dry_run=False)
     assert nothing.status_code == 200
     assert nothing.json().get("history_head_id") is None
+
+
+def test_a_confirmation_between_preview_and_apply_makes_the_plan_stale(path: Path) -> None:
+    _learn(path, ("wazoo", "Wazzu"))
+    token = _preview(path)["plan_token"]
+    project = load_project(path)
+    project.transcripts[1].words[0].text_source = "person"
+    project.transcripts[1].words[0].confidence = 1.0
+    save_project(project)
+
+    with pytest.raises(DocumentConflictError) as refused:
+        _apply(path, expected_plan_token=token)
+
+    assert refused.value.code == "word_list_plan_stale"
+
+
+def test_an_unknown_word_is_held_and_reported_apart_in_preview_and_apply(path: Path) -> None:
+    project = load_project(path)
+    project.transcripts[1].words[0].text_source = "unknown"
+    project.transcripts[1].words[0].confidence = 1.0
+    project.transcripts[0].words[1].text_source = "person"
+    project.transcripts[0].words[1].confidence = 1.0
+    save_project(project)
+    _learn(path, ("wazoo", "Wazzu"))
+
+    preview = _preview(path)
+    result = _apply(path)
+
+    assert (preview["held_back"], preview["held_back_unknown"]) == (2, 1)
+    assert (result["held_back"], result["held_back_unknown"], result["changed"]) == (2, 1, 1)
+    assert [tr.words[0].text_source for tr in load_project(path).transcripts][1] == "unknown"
+    assert load_project(path).transcripts[2].words[0].text_source == "auto"
+
+
+def test_undo_and_redo_of_a_correction_restore_and_reapply_the_source(path: Path) -> None:
+    TranscriptService(ProjectWorkspace.open(path)).correct_word("guest", 1, "YES")
+    assert load_project(path).transcripts[1].words[1].text_source == "person"
+
+    HistoryService(ProjectWorkspace.open(path)).undo()
+    undone = load_project(path).transcripts[1].words[1]
+    assert (undone.text, undone.text_source) == ("yes", "asr")
+
+    HistoryService(ProjectWorkspace.open(path)).redo()
+    redone = load_project(path).transcripts[1].words[1]
+    assert (redone.text, redone.text_source) == ("YES", "person")

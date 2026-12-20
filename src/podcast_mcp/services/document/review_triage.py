@@ -434,16 +434,17 @@ class ReviewTriageService:
                 )
             else:
                 new_text = (replacement_text or "").strip()
-                update: dict[str, object] = {
-                    "text": new_text,
-                    "confidence": 1.0,
-                    "suspect_hallucination": False,
-                    "suppressed": False,
-                    "audibility_status": "audible",
-                }
-                if new_text != word.text:
-                    update["alignment_score"] = None
-                updated = word.model_copy(update=update)
+                updated = word.rewritten(
+                    new_text,
+                    source="agent" if source == "agent" else "person",
+                    keep_evidence=False,
+                ).model_copy(
+                    update={
+                        "suspect_hallucination": False,
+                        "suppressed": False,
+                        "audibility_status": "audible",
+                    }
+                )
                 tr.user_edited = True
             set_word(tr, word_index, updated)
             return {

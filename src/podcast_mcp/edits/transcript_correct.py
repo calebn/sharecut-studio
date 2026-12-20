@@ -6,11 +6,18 @@ from typing import Any, TypeVar
 from podcast_mcp.edits.unsure_words import is_unsure_word
 from podcast_mcp.engines.lane_words import lane_transcript
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
+from podcast_mcp.models.actor import agent_slug_of
+from podcast_mcp.models.word_text_source import TextSource, WrittenSource, next_text_source
 from podcast_mcp.models.words_revision import set_word, set_words
+from podcast_mcp.project.history.author import current_history_author
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.text import collapse_whitespace, has_meaningful_text
 
 T = TypeVar("T")
+
+
+def text_source_for_writer() -> WrittenSource:
+    return "agent" if agent_slug_of(current_history_author()) is not None else "person"
 
 
 def run_user_transcript_edit(
@@ -105,7 +112,12 @@ def correct_word(
     new_text: str,
     source_id: str | None = None,
 ) -> None:
-    correct_transcript_word(_require_transcript(project, track_id, source_id), word_index, new_text)
+    correct_transcript_word(
+        _require_transcript(project, track_id, source_id),
+        word_index,
+        new_text,
+        source=text_source_for_writer(),
+    )
 
 
 def correct_transcript_word(
@@ -113,18 +125,24 @@ def correct_transcript_word(
     word_index: int,
     new_text: str,
     *,
+    source: WrittenSource,
     keep_evidence: bool = False,
+    override_deliberate: bool = False,
 ) -> None:
     _require_word_index(tr, word_index)
     if not has_meaningful_text(new_text):
         raise CodedValueError("correction text must not be empty", code="empty_text")
     w = tr.words[word_index]
-    update: dict[str, object] = {"text": new_text, "confidence": 1.0}
-    if new_text != w.text and not keep_evidence:
-        # A person's or agent's correction invalidates the score the aligner gave the old text
-        # (#195); automated precorrect rewrites (keep_evidence) keep it, since the audio is unchanged.
-        update.update(alignment_score=None, suspect_hallucination=False)
-    set_word(tr, word_index, w.model_copy(update=update))
+    set_word(
+        tr,
+        word_index,
+        w.rewritten(
+            new_text,
+            source=source,
+            keep_evidence=keep_evidence,
+            override_deliberate=override_deliberate,
+        ),
+    )
 
 
 def correct_phrase(
@@ -140,6 +158,7 @@ def correct_phrase(
         start_word_index,
         end_word_index,
         new_text,
+        source=text_source_for_writer(),
     )
 
 
@@ -149,8 +168,10 @@ def correct_transcript_phrase(
     end_word_index: int,
     new_text: str,
     *,
+    source: WrittenSource,
     keep_evidence: bool = False,
     carry_suppression: bool = False,
+    override_deliberate: bool = False,
 ) -> None:
     _require_word_range(tr, start_word_index, end_word_index)
 
@@ -158,9 +179,11 @@ def correct_transcript_phrase(
     replacement = build_phrase_replacement(
         old_words,
         new_text,
+        source=source,
         keep_evidence=keep_evidence,
         preserve_audibility_lock=keep_evidence,
         carry_suppression=carry_suppression,
+        override_deliberate=override_deliberate,
     )
     set_words(tr, tr.words[:start_word_index] + replacement + tr.words[end_word_index + 1 :])
 
@@ -169,9 +192,11 @@ def build_phrase_replacement(
     old_words: Sequence[TranscriptWord],
     new_text: str,
     *,
+    source: WrittenSource,
     keep_evidence: bool = False,
     preserve_audibility_lock: bool = False,
     carry_suppression: bool = False,
+    override_deliberate: bool = False,
 ) -> list[TranscriptWord]:
     t0 = old_words[0].start
     t1 = old_words[-1].end
@@ -190,6 +215,12 @@ def build_phrase_replacement(
     locked = preserve_audibility_lock and any(word.audibility_locked for word in old_words)
     dominant = next((w.dominant_track for w in old_words if w.dominant_track is not None), None)
     timed, snaps = _carried_timing(old_words)
+    text_source: TextSource = next_text_source(
+        [w.text_source for w in old_words],
+        source=source,
+        same_text=len(old_words) == 1 and new_text == old_words[0].text,
+        override_deliberate=override_deliberate,
+    )
     step = span / len(tokens)
     replacement: list[TranscriptWord] = []
     for i, tok in enumerate(tokens):
@@ -207,6 +238,7 @@ def build_phrase_replacement(
                 timing_edited=timed,
                 snapped_from=snaps.get(s),
                 suppressed=carry_suppression,
+                text_source=text_source,
                 audibility_status="bleed" if carry_suppression else None,
                 dominant_track=dominant if carry_suppression else None,
             )
@@ -367,13 +399,16 @@ def verify_words(
     corrections: list[dict[str, Any]],
 ) -> int:
     """Batch correct: each entry {word_index, text}."""
-    return apply_transcript_corrections(project, track_id, words=corrections)
+    return apply_transcript_corrections(
+        project, track_id, words=corrections, source=text_source_for_writer()
+    )
 
 
 def apply_transcript_corrections(
     project: EpisodeProject,
     track_id: str,
     *,
+    source: WrittenSource,
     words: list[dict[str, Any]] | None = None,
     phrases: list[dict[str, Any]] | None = None,
     keep_evidence: bool = False,
@@ -395,6 +430,7 @@ def apply_transcript_corrections(
     """
     return apply_corrections_to_transcript(
         _require_transcript(project, track_id, source_id),
+        source=source,
         words=words,
         phrases=phrases,
         keep_evidence=keep_evidence,
@@ -404,6 +440,7 @@ def apply_transcript_corrections(
 def apply_corrections_to_transcript(
     tr: Transcript,
     *,
+    source: WrittenSource,
     words: list[dict[str, Any]] | None = None,
     phrases: list[dict[str, Any]] | None = None,
     keep_evidence: bool = False,
@@ -411,7 +448,12 @@ def apply_corrections_to_transcript(
     count = 0
     for item in sorted(words or [], key=lambda x: int(x["word_index"]), reverse=True):
         correct_transcript_word(
-            tr, int(item["word_index"]), str(item["text"]), keep_evidence=keep_evidence
+            tr,
+            int(item["word_index"]),
+            str(item["text"]),
+            source=source,
+            keep_evidence=keep_evidence,
+            override_deliberate=bool(item.get("override_deliberate")),
         )
         count += 1
     for item in sorted(phrases or [], key=lambda x: int(x["start_word_index"]), reverse=True):
@@ -420,8 +462,10 @@ def apply_corrections_to_transcript(
             int(item["start_word_index"]),
             int(item["end_word_index"]),
             str(item["text"]),
+            source=source,
             keep_evidence=keep_evidence,
             carry_suppression=bool(item.get("bleed")),
+            override_deliberate=bool(item.get("override_deliberate")),
         )
         count += 1
     return count

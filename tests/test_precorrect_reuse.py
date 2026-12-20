@@ -851,7 +851,7 @@ def test_real_ffmpeg_pipeline_runner_step_reuse(
 
 
 def test_algo_version_covers_glossary_edge_punctuation() -> None:
-    assert precorrect_reuse.ALGO_VERSION == 5
+    assert precorrect_reuse.ALGO_VERSION == 6
 
 
 def _input_digest(project: EpisodeProject, defaults: dict[str, Any]) -> str:

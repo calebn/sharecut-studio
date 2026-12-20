@@ -1906,7 +1906,7 @@ def test_learned_homophone_rule_matches_across_punctuation() -> None:
 def test_learned_rule_skips_a_word_a_person_fixed() -> None:
     p = _glossary_project("wazoo", "wazoo", "wazoo")
     words = p.transcripts[0].words
-    words[0].confidence = 1.0
+    words[0].text_source = "person"
     words[1].confidence = 1.0
     words[1].alignment_score = 0.9
     words[2].confidence = 0.9
@@ -1917,14 +1917,14 @@ def test_learned_rule_skips_a_word_a_person_fixed() -> None:
 
 def test_person_fix_guard_does_not_apply_to_hand_rules() -> None:
     p = _glossary_project("wazoo")
-    p.transcripts[0].words[0].confidence = 1.0
+    p.transcripts[0].words[0].text_source = "person"
     run_glossary_pass(p, _glossary_ctx(ReplacementRule("wazoo", "Wazzu", "word")), dry_run=False)
     assert p.transcripts[0].words[0].text == "Wazzu"
 
 
 def test_learned_phrase_hit_is_skipped_when_any_word_is_person_fixed() -> None:
     p = _glossary_project("pie", "torch")
-    p.transcripts[0].words[1].confidence = 1.0
+    p.transcripts[0].words[1].text_source = "person"
     ctx = _learned_ctx(_learned_row("pie torch", "PyTorch", "homophone"))
     assert run_glossary_pass(p, ctx, dry_run=False)["count"] == 0
 
@@ -2134,7 +2134,7 @@ def test_the_glossary_pass_leaves_bleed_twins_to_cross_track_sync() -> None:
 
 def test_two_learned_rules_over_one_person_fixed_word_hold_back_one_place() -> None:
     p = _glossary_project("pie", "torch")
-    p.transcripts[0].words[1].confidence = 1.0
+    p.transcripts[0].words[1].text_source = "person"
     ctx = _learned_ctx(
         _learned_row("torch", "Torch2"), _learned_row("pie torch", "PyTorch", "homophone")
     )
@@ -2144,14 +2144,14 @@ def test_two_learned_rules_over_one_person_fixed_word_hold_back_one_place() -> N
 def test_two_separate_person_fixed_words_hold_back_two_places() -> None:
     p = _glossary_project("wazoo", "so", "wazoo")
     for i in (0, 2):
-        p.transcripts[0].words[i].confidence = 1.0
+        p.transcripts[0].words[i].text_source = "person"
     plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
     assert plan.held_back == 2
 
 
 def test_plan_counts_a_person_fix_as_held_back() -> None:
     p = _glossary_project("wazoo", "wazoo")
-    p.transcripts[0].words[0].confidence = 1.0
+    p.transcripts[0].words[0].text_source = "person"
     plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
     assert (plan.count, plan.held_back) == (1, 1)
 
@@ -2256,3 +2256,83 @@ def test_glossary_pass_fix_rows_carry_the_source_id() -> None:
     p.transcripts[0].source_id = "take-a"
     report = run_glossary_pass(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), dry_run=True)
     assert report["fixes"][0]["source_id"] == "take-a"
+
+
+def test_a_deliberate_bleed_twin_is_untouched_and_counted() -> None:
+    p = _echo_project(("so", "wazoo,"), ("so", "Wazoo."))
+    p.transcripts[1].words[1].text_source = "person"
+    p.transcripts[1].words[1].confidence = 1.0
+    plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
+    assert (plan.count, plan.bleed_count, plan.held_back, plan.held_back_unknown) == (1, 0, 1, 0)
+    apply_glossary_plan(plan)
+    assert _texts(p, 1) == ["so", "Wazoo."]
+    p = _echo_project(("so", "wazoo,"), ("so", "Wazoo."))
+    p.transcripts[1].words[1].text_source = "unknown"
+    plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
+    assert (plan.held_back, plan.held_back_unknown) == (1, 1)
+
+
+def test_count_glossary_hits_agrees_with_the_plan_on_deliberate_words() -> None:
+    p = _glossary_project("wazoo", "wazoo", "wazoo", "wazoo")
+    words = p.transcripts[0].words
+    words[0].text_source = "person"
+    words[1].text_source = "unknown"
+    words[2].text_source = "auto"
+    ctx = _learned_ctx(_learned_row("wazoo", "Wazzu"))
+    plan = plan_glossary_fixes(p, ctx, only_learned=True)
+    assert (
+        count_glossary_hits(p, ctx, ReplacementRule("wazoo", "Wazzu", "word", learned=True))
+        == plan.count
+        == 2
+    )
+    assert plan.held_back == 2
+
+
+def test_the_glossary_pass_marks_its_writes_auto_and_leaves_a_hand_rule_over_a_person_protected() -> (
+    None
+):
+    p = _glossary_project("teh", "teh")
+    p.transcripts[0].words[1].text_source = "person"
+    run_glossary_pass(p, _glossary_ctx(ReplacementRule("teh", "the", "word")), dry_run=False)
+    assert [(w.text, w.text_source) for w in p.transcripts[0].words] == [
+        ("the", "auto"),
+        ("the", "person"),
+    ]
+
+
+@_HOST_GUEST_MEASURED
+def test_cross_track_sync_leaves_a_deliberate_loser_and_reports_it_deferred() -> None:
+    p, ctx = _two_track_words()
+    p.transcripts[1].words[0].text_source = "person"
+    pair = {
+        "track_a": "host",
+        "source_a": None,
+        "word_index_a": 0,
+        "text_a": "truth",
+        "start_a": 1.0,
+        "status_a": "audible",
+        "track_b": "guest",
+        "source_b": None,
+        "word_index_b": 0,
+        "text_b": "trooth",
+        "start_b": 1.1,
+        "status_b": "bleed",
+        "overlap_sec": 0.4,
+        "text_match": False,
+    }
+    with patch(
+        "podcast_mcp.edits.transcript_precorrect.overlap_duplicate_report",
+        return_value={"pairs": [pair]},
+    ):
+        report = run_cross_track_sync(p, ctx, dry_run=False, defaults=load_defaults())
+    assert report["count"] == 0
+    assert p.transcripts[1].words[0].text == "trooth"
+    assert [row["reason"] for row in report["deferred_low_similarity"]] == ["deliberate"]
+    p.transcripts[1].words[0].text_source = "asr"
+    with patch(
+        "podcast_mcp.edits.transcript_precorrect.overlap_duplicate_report",
+        return_value={"pairs": [pair]},
+    ):
+        report = run_cross_track_sync(p, ctx, dry_run=False, defaults=load_defaults())
+    assert report["count"] == 1
+    assert p.transcripts[1].words[0].text_source == "auto"

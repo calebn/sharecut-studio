@@ -384,13 +384,13 @@ def test_batch_phrase_words_match_existing_manual_phrase_policy(minimal_project,
         transcript = next(tr for tr in expected if tr.source_id == row.source_id)
         if len(replacement.split()) != 2:
             correct_transcript_phrase(
-                transcript, row.start_word_index, row.end_word_index, row.after
+                transcript, row.start_word_index, row.end_word_index, row.after, source="person"
             )
         else:
             from podcast_mcp.edits.transcript_correct import correct_transcript_word
 
             for index, token in enumerate(row.after.split(), row.start_word_index):
-                correct_transcript_word(transcript, index, token)
+                correct_transcript_word(transcript, index, token, source="person")
     svc.replace_transcript_matches("Ada Lovelace", replacement, preview.preview_token)
     assert [[word.model_dump() for word in tr.words] for tr in ws.project.transcripts] == [
         [word.model_dump() for word in tr.words] for tr in expected

@@ -271,6 +271,7 @@ def test_apply_transcript_corrections_word_and_phrase() -> None:
     n = apply_transcript_corrections(
         p,
         "host",
+        source="person",
         words=[{"word_index": 1, "text": "done."}],
         phrases=[{"start_word_index": 0, "end_word_index": 0, "text": "Shot of Truth"}],
     )
@@ -298,6 +299,7 @@ def test_apply_transcript_corrections_does_not_touch_combined_itself() -> None:
         apply_transcript_corrections(
             p,
             "host",
+            source="person",
             words=[{"word_index": 0, "text": "first"}, {"word_index": 1, "text": "second"}],
         )
         == 2
@@ -327,6 +329,7 @@ def test_apply_corrections_keep_evidence_carries_phrase_evidence() -> None:
     apply_transcript_corrections(
         p,
         "host",
+        source="person",
         phrases=[{"start_word_index": 0, "end_word_index": 1, "text": "x y"}],
         keep_evidence=True,
     )
@@ -342,6 +345,7 @@ def test_apply_corrections_keep_evidence_carries_phrase_evidence() -> None:
     apply_transcript_corrections(
         p,
         "host",
+        source="person",
         words=[{"word_index": 0, "text": "z"}],
         keep_evidence=True,
     )
@@ -352,6 +356,7 @@ def test_apply_corrections_keep_evidence_carries_phrase_evidence() -> None:
     apply_transcript_corrections(
         p,
         "host",
+        source="person",
         words=[{"word_index": 0, "text": "zz"}],
     )
     assert p.transcripts[0].words[0].text == "zz"
@@ -407,7 +412,9 @@ def test_edits_layer_corrections_do_not_flag_user_edited() -> None:
     p.transcripts = [
         Transcript(track_id="host", words=[TranscriptWord(text="teh", start=0.0, end=0.5)])
     ]
-    apply_transcript_corrections(p, "host", words=[{"word_index": 0, "text": "the"}])
+    apply_transcript_corrections(
+        p, "host", source="person", words=[{"word_index": 0, "text": "the"}]
+    )
     assert p.transcripts[0].words[0].text == "the"
     assert p.transcripts[0].user_edited is False
 

@@ -519,7 +519,8 @@ def repair_reused_loops(project: EpisodeProject, plan: TranscribePlan) -> list[d
         if transcript is None or not transcript.words:
             continue
         if transcript.user_edited or any(
-            w.audibility_locked or w.ignored or w.timing_edited for w in transcript.words
+            w.audibility_locked or w.ignored or w.timing_edited or w.text_is_deliberate
+            for w in transcript.words
         ):
             if drop_looped_words(transcript.words).dropped:
                 log.warning("kept a loop in %s: it holds a person's edits", job.label)

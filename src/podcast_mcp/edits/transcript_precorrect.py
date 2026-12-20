@@ -166,10 +166,11 @@ def run_glossary_pass(
     ) as task:
         scanned = 0
         for tr in project.transcripts:
-            fixes, held = plan_transcript(
+            fixes, held, held_unknown = plan_transcript(
                 tr, rules, preserve, ctx, build_token_index(tr.words), only_learned=False
             )
             plan.held_back += held
+            plan.held_back_unknown += held_unknown
             if fixes.count:
                 plan.transcripts.append(fixes)
             scanned += len(tr.words)
@@ -204,6 +205,19 @@ def _populate_pair_metadata(project: EpisodeProject, pair: dict[str, Any]) -> No
             pair[f"confidence_{side}"] = _word_confidence(w)
             pair.setdefault(f"end_{side}", w.end)
             pair.setdefault(f"start_{side}", w.start)
+
+
+def _sync_fix(
+    track_id: str, word_index: int, old_text: str, new_text: str, winner: str, sim: float
+) -> dict[str, Any]:
+    return {
+        "track_id": track_id,
+        "word_index": word_index,
+        "old_text": old_text,
+        "new_text": new_text,
+        "winner_track": winner,
+        "similarity": round(sim, 3),
+    }
 
 
 def run_cross_track_sync(
@@ -301,20 +315,18 @@ def run_cross_track_sync(
                 continue
             if normalize_token(loser_word.text) == normalize_token(source_text):
                 continue
+            if loser_word.text_is_deliberate:
+                deferred.append({**pair, "reason": "deliberate", "similarity": sim})
+                continue
 
-            fix = {
-                "track_id": loser_track,
-                "word_index": loser_idx,
-                "old_text": loser_word.text,
-                "new_text": source_text,
-                "winner_track": winner,
-                "similarity": round(sim, 3),
-            }
-            applied.append(fix)
+            applied.append(
+                _sync_fix(loser_track, loser_idx, loser_word.text, source_text, winner, sim)
+            )
             if not dry_run:
                 apply_transcript_corrections(
                     project,
                     loser_track,
+                    source="auto",
                     words=[{"word_index": loser_idx, "text": source_text}],
                     keep_evidence=True,
                     source_id=tr.source_id,

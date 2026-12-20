@@ -147,7 +147,8 @@ def apply_glossary_entries_tool(
 
     dry_run defaults to true: nothing is written and the reply carries changed (places; a
     phrase is one), transcripts (track_id, source_id, name, changed), held_back (hits left
-    alone because the word looks person-fixed) and plan_token. Ask the person, then call
+    alone because a person or agent wrote it), held_back_unknown (of those, saved by an older
+    version, which cannot tell) and plan_token. Ask the person, then call
     with dry_run=false and that plan_token as expected_plan_token; a changed transcript or
     word list refuses with word_list_plan_stale. Applies learned entries only (hand rules
     run in precorrect), skips suppressed and ignored words, and is one undoable History

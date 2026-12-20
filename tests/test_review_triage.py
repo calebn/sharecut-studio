@@ -586,6 +586,9 @@ def test_ac3_auditable_pre_resolution_persistence_undo_and_safety_gate_preservat
     )
     assert w_kept["suppressed"] is False
     assert w_kept["audibility_status"] == "audible"
+    kept_tr = load_project(project_path).transcript_for_track("host")
+    assert kept_tr is not None
+    assert kept_tr.words[echo_idx].text_source == "asr"
 
     w_corr = json.loads(
         resolve_triage_item_tool(
@@ -601,6 +604,7 @@ def test_ac3_auditable_pre_resolution_persistence_undo_and_safety_gate_preservat
     reloaded_after_corr = load_project(project_path).transcript_for_track("host")
     assert reloaded_after_corr is not None
     assert reloaded_after_corr.words[echo_idx].alignment_score is None
+    assert reloaded_after_corr.words[echo_idx].text_source == "agent"
 
     dismissed = json.loads(
         resolve_triage_item_tool(
