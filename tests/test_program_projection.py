@@ -4,10 +4,13 @@ import contextlib
 import copy
 import json
 import shutil
+import statistics
+import time
 from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from pydantic import ValidationError
 from tests.video_fixtures import (
     lead_source,
     make_camera,
@@ -15,6 +18,7 @@ from tests.video_fixtures import (
     strip_video,
     sync_to,
     talk_project,
+    video_project,
 )
 
 from actors import HOST_PERSON
@@ -40,6 +44,7 @@ from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.projection_delta import ROOTS, diff_projection
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.projections import projection_for_command
+from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 PROGRAM_COMMANDS = (
@@ -371,3 +376,48 @@ def test_a_frozen_guest_gets_no_live_patch_beside_the_frozen_project(tmp_path: P
         out = frozen_document_snapshot(frozen, projection, live)
         assert "patch" not in out
         assert "video" not in out["project"]
+
+
+_GOLDEN = json.loads(
+    (Path(__file__).parent / "fixtures" / "video_program_payloads.json").read_text()
+)
+
+
+def _cases(kind: str) -> list[tuple[str, dict[str, Any]]]:
+    return [(c, p) for c, payloads in _GOLDEN[kind].items() for p in payloads]
+
+
+@pytest.mark.parametrize(("command_type", "payload"), _cases("accepts"))
+def test_golden_payloads_the_gui_may_send_are_accepted(
+    command_type: str, payload: dict[str, Any]
+) -> None:
+    COMMANDS[command_type].payload.model_validate(payload)
+
+
+@pytest.mark.parametrize(("command_type", "payload"), _cases("rejects"))
+def test_golden_payloads_the_server_rejects_stay_rejected(
+    command_type: str, payload: dict[str, Any]
+) -> None:
+    with pytest.raises(ValidationError):
+        COMMANDS[command_type].payload.model_validate(payload)
+
+
+PROGRAM_VIEW_BUDGET = 0.20
+COST_RUNS = 7
+
+
+def _median_sec(work: Any) -> float:
+    samples = []
+    for _ in range(COST_RUNS):
+        started = time.perf_counter()
+        work()
+        samples.append(time.perf_counter() - started)
+    return statistics.median(samples)
+
+
+def test_building_the_program_stays_a_small_share_of_a_shell_build(tmp_path: Path) -> None:
+    path = _saved(tmp_path, video_project(str(tmp_path), hours=1.0, cams=3))
+    ws = ProjectWorkspace.open(path)
+    build = _median_sec(lambda: program_view(ws.project))
+    shell = _median_sec(lambda: dump_project_projection(ws, projection="shell"))
+    assert build <= PROGRAM_VIEW_BUDGET * shell, (build, shell)
