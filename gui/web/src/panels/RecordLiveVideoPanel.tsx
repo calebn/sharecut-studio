@@ -1,12 +1,49 @@
+import { useEffect, useId, useRef } from "react";
 import {
+  type CameraDeviceOption,
+  type CameraPermissionStatus,
   type LocalLiveVideoMode,
   type ParticipantAdmissionReason,
   type RecordLiveVideoModel,
   type UseRecordLiveVideoOptions,
+  type UseVideoKeeperCaptureResult,
   useRecordLiveVideo,
+  type VideoKeeperStatus,
+  type VideoPreflightReport,
 } from "../record";
-import { InlineError, Pill, SegmentedControl, ToggleButton } from "../ui";
+import {
+  Button,
+  InlineError,
+  Pill,
+  SegmentedControl,
+  ToggleButton,
+} from "../ui";
 import type { PillTone } from "../ui/pillClassName";
+
+export type RecordLiveCameraViewProps = {
+  readonly status: CameraPermissionStatus;
+  readonly copy: string | null;
+  readonly promptSlow?: boolean;
+  readonly stream: MediaStream | null;
+  readonly devices: readonly CameraDeviceOption[];
+  readonly selectedDeviceId: string;
+  readonly onRequestCamera: () => void;
+  readonly onStopCamera: () => void;
+  readonly onSelectDevice?: (deviceId: string) => void;
+};
+
+export type RecordLiveKeeperViewProps = {
+  readonly preflight: VideoPreflightReport | null;
+  readonly preflighting?: boolean;
+  readonly tier: "K1" | "K2" | "K3" | "K4" | null;
+  readonly badge: "Reduced recovery" | null;
+  readonly status: VideoKeeperStatus | null;
+  readonly pacerSnapshot: UseVideoKeeperCaptureResult["pacerSnapshot"];
+  readonly audioUploadActive: boolean;
+  readonly error: string | null;
+  readonly onRequestPersist?: () => void;
+  readonly persisting?: boolean;
+};
 
 const SECTION_LABEL = "Live room video";
 
@@ -59,20 +96,76 @@ function roomStatusLabel(model: RecordLiveVideoModel): string {
   return `${String(model.roomPlan.height)}p${String(model.roomPlan.fps)}`;
 }
 
+function keeperTierLabel(
+  tier: RecordLiveKeeperViewProps["tier"],
+  badge: RecordLiveKeeperViewProps["badge"],
+): { readonly tone: PillTone; readonly text: string } | null {
+  if (badge === "Reduced recovery" || tier === "K3") {
+    return { tone: "warning", text: "Reduced recovery" };
+  }
+  if (tier === "K2") {
+    return { tone: "ok", text: "K2 · Full recovery" };
+  }
+  if (tier === "K1") {
+    return { tone: "ok", text: "K1 · Native capture" };
+  }
+  if (tier === "K4") {
+    return { tone: "warning", text: "Audio only fallback" };
+  }
+  return null;
+}
+
+function isCameraFailureStatus(status: CameraPermissionStatus): boolean {
+  return (
+    status === "denied" ||
+    status === "unavailable" ||
+    status === "error" ||
+    status === "lost"
+  );
+}
+
 export function RecordLiveVideoBody({
   model,
   headingLevel = 3,
+  localCamera = null,
+  browserKeeper = null,
 }: {
   readonly model: RecordLiveVideoModel;
   readonly headingLevel?: 2 | 3;
+  readonly localCamera?: RecordLiveCameraViewProps | null;
+  readonly browserKeeper?: RecordLiveKeeperViewProps | null;
 }) {
   const { roomPlan, tilePlan, preflight, preflightWarnings, backlog } = model;
+  const cameraSelectId = useId();
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStream = localCamera?.stream ?? null;
+
+  useEffect(() => {
+    const el = previewVideoRef.current;
+    if (!el) return;
+    el.srcObject = cameraStream;
+    return () => {
+      el.srcObject = null;
+    };
+  }, [cameraStream]);
+
   const reservedKbps = roomPlan
     ? Math.round(roomPlan.reservedAudioAndKeeperBps / 1000)
     : 0;
   const lockedReason = model.audioOnlyLocked
     ? "Host enforced audio-priority mode."
     : undefined;
+  const keeperPill = browserKeeper
+    ? keeperTierLabel(browserKeeper.tier, browserKeeper.badge)
+    : null;
+  const hasKeeperSection = Boolean(
+    browserKeeper &&
+      (browserKeeper.preflight ||
+        browserKeeper.tier ||
+        browserKeeper.status ||
+        browserKeeper.error ||
+        browserKeeper.preflighting),
+  );
 
   return (
     <section className="record-live-video-panel" aria-label={SECTION_LABEL}>
@@ -121,6 +214,177 @@ export function RecordLiveVideoBody({
         <p className="record-live-video-meta">
           {`Preflight ${preflight.tier} · recommended ${preflight.recommendedRung} · audio reserve protected`}
         </p>
+      ) : null}
+
+      {localCamera ? (
+        <div
+          className="record-live-video-camera"
+          role="region"
+          aria-label="Local camera"
+        >
+          <div className="record-live-video-row">
+            {localCamera.stream ? (
+              <Button onClick={localCamera.onStopCamera}>
+                Turn off camera
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                disabledReason={
+                  localCamera.status === "prompting"
+                    ? "Waiting for browser camera permission."
+                    : undefined
+                }
+                onClick={localCamera.onRequestCamera}
+              >
+                {localCamera.status === "prompting"
+                  ? "Requesting camera…"
+                  : "Enable camera"}
+              </Button>
+            )}
+            {localCamera.status === "granted" ? (
+              <Pill tone="ok">Camera ready</Pill>
+            ) : null}
+            {localCamera.devices.length > 1 ? (
+              <div className="record-live-video-row">
+                <label
+                  htmlFor={cameraSelectId}
+                  className="record-live-video-label"
+                >
+                  Camera
+                </label>
+                <select
+                  id={cameraSelectId}
+                  className="record-live-video-select"
+                  value={localCamera.selectedDeviceId}
+                  onChange={(event) =>
+                    localCamera.onSelectDevice?.(event.target.value)
+                  }
+                >
+                  {localCamera.devices.map((device) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+          </div>
+
+          {localCamera.stream ? (
+            <video
+              ref={previewVideoRef}
+              className="record-live-video-preview"
+              playsInline
+              autoPlay
+              muted
+              aria-label="Local camera preview"
+            />
+          ) : null}
+
+          {isCameraFailureStatus(localCamera.status) ? (
+            <InlineError message={localCamera.copy} origin="state" />
+          ) : localCamera.copy ? (
+            <p className="record-live-video-meta" role="status">
+              {localCamera.promptSlow
+                ? "Waiting for system camera confirmation…"
+                : localCamera.copy}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {hasKeeperSection && browserKeeper ? (
+        <div
+          className="record-live-video-keeper"
+          role="region"
+          aria-label="Browser video keeper"
+        >
+          <div className="record-live-video-row">
+            {keeperPill ? (
+              <Pill tone={keeperPill.tone}>{keeperPill.text}</Pill>
+            ) : null}
+            {browserKeeper.preflight ? (
+              <Pill tone="neutral">
+                {browserKeeper.preflight.rungSelection.rung.label}
+              </Pill>
+            ) : null}
+            {browserKeeper.status?.wakeLockHeld ? (
+              <Pill tone="ok">Screen awake</Pill>
+            ) : null}
+            {browserKeeper.audioUploadActive ||
+            browserKeeper.pacerSnapshot?.videoPausedReason ===
+              "high_priority_active" ? (
+              <Pill tone="warning">Audio upload priority</Pill>
+            ) : null}
+            {browserKeeper.preflight?.storage.persisted === true ? (
+              <Pill tone="ok">Storage kept</Pill>
+            ) : null}
+            {browserKeeper.onRequestPersist &&
+            browserKeeper.preflight &&
+            browserKeeper.preflight.storage.persisted !== true &&
+            browserKeeper.tier !== "K4" ? (
+              <Button
+                disabledReason={
+                  browserKeeper.persisting
+                    ? "Requesting persistent storage."
+                    : undefined
+                }
+                onClick={browserKeeper.onRequestPersist}
+              >
+                {browserKeeper.persisting ? "Saving…" : "Keep storage"}
+              </Button>
+            ) : null}
+          </div>
+
+          {browserKeeper.preflight ? (
+            <p className="record-live-video-meta">
+              {browserKeeper.preflight.storage.freeBytes === null
+                ? "Storage estimate unavailable · audio reserve protected"
+                : `${formatByteCount(browserKeeper.preflight.storage.estimatedBytesNeeded)} estimated · ${formatByteCount(browserKeeper.preflight.storage.availableVideoBytes)} video headroom`}
+            </p>
+          ) : browserKeeper.preflighting ? (
+            <p className="record-live-video-meta">
+              Checking device video capacity…
+            </p>
+          ) : null}
+
+          {browserKeeper.preflight &&
+          !browserKeeper.preflight.storage.sufficientForExpectedTake &&
+          browserKeeper.tier !== "K4" ? (
+            <p className="record-live-video-meta" role="status">
+              Device storage is tight for a full-length video take; audio
+              recording stays protected.
+            </p>
+          ) : null}
+
+          {browserKeeper.preflight?.capabilities.tier === "K4" &&
+          browserKeeper.preflight.capabilities.k4Message &&
+          !(
+            browserKeeper.preflight.capabilities.k4Reason === "camera_denied" &&
+            localCamera &&
+            localCamera.status !== "denied"
+          ) ? (
+            <p className="record-live-video-meta">
+              {browserKeeper.preflight.capabilities.k4Message}
+            </p>
+          ) : null}
+
+          {browserKeeper.status && browserKeeper.status.notices.length > 0 ? (
+            <ul className="record-live-video-warnings">
+              {browserKeeper.status.notices.map((notice, index) => (
+                <li
+                  key={`${notice.code}-${String(index)}`}
+                  className="record-live-video-warning"
+                >
+                  {notice.message}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <InlineError message={browserKeeper.error} origin="state" />
+        </div>
       ) : null}
 
       {tilePlan ? (
@@ -188,6 +452,8 @@ export function RecordLiveVideoBody({
 export type RecordLiveVideoPanelProps = UseRecordLiveVideoOptions & {
   /** Heading level inside the host (`h3`) or page-level guest room (`h2`). */
   readonly headingLevel?: 2 | 3;
+  readonly localCamera?: RecordLiveCameraViewProps | null;
+  readonly browserKeeper?: RecordLiveKeeperViewProps | null;
 };
 
 /**
@@ -197,11 +463,20 @@ export type RecordLiveVideoPanelProps = UseRecordLiveVideoOptions & {
  */
 export function RecordLiveVideoPanel({
   headingLevel = 3,
+  localCamera = null,
+  browserKeeper = null,
   ...options
 }: RecordLiveVideoPanelProps) {
   const model = useRecordLiveVideo(options);
   if (!model.visible) {
     return null;
   }
-  return <RecordLiveVideoBody model={model} headingLevel={headingLevel} />;
+  return (
+    <RecordLiveVideoBody
+      model={model}
+      headingLevel={headingLevel}
+      localCamera={localCamera}
+      browserKeeper={browserKeeper}
+    />
+  );
 }

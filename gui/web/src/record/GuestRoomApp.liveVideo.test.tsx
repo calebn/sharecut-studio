@@ -253,6 +253,7 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
     expect(videoSection).toBeTruthy();
     expect(screen.getByText("360p15")).toBeTruthy();
     expect(screen.getByText("Camera off")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Enable camera" })).toBeTruthy();
 
     await expectNoA11yViolations(container);
 

@@ -1,11 +1,16 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { VideoPreflightReport } from "../record";
 import type {
   GuestVideoPreflightInput,
   LiveVideoParticipantInput,
 } from "../record/keeper/liveVideoPolicy";
-import { AUDIO_STORAGE_RESERVE_BYTES } from "../record/keeper/videoCapabilities";
+import {
+  AUDIO_STORAGE_RESERVE_BYTES,
+  detectVideoKeeperCapabilities,
+  selectInitialVideoRung,
+} from "../record/keeper/videoCapabilities";
 import type { VideoSegmentReclaimInput } from "../record/keeper/videoReclaim";
 import { expectNoA11yViolations } from "../test/a11y";
 import { RecordLiveVideoPanel } from "./RecordLiveVideoPanel";
@@ -152,5 +157,135 @@ describe("RecordLiveVideoPanel", () => {
         "sharecut:record-live-video-mode:room-panel-toggle",
       ),
     ).toBe("audio_only");
+  });
+
+  it("renders localCamera preview binding, camera selector, denied error, and browserKeeper K3/headroom/pacing state cleanly", async () => {
+    const user = userEvent.setup();
+    const fakeStream = { getTracks: () => [] } as unknown as MediaStream;
+    const onSelectDevice = vi.fn();
+    const onStopCamera = vi.fn();
+    const onRequestPersist = vi.fn();
+
+    const capabilities = detectVideoKeeperCapabilities({
+      cameraGranted: true,
+      workerHasMediaStreamTrackProcessor: false,
+      hasVideoEncoder: true,
+      supportsWebCodecsH264: true,
+      mediaRecorderMp4MimeType: "video/mp4",
+      opfsWritable: true,
+      storageEstimate: {
+        quotaBytes: 25 * 1024 * 1024 * 1024,
+        usageBytes: 1024 * 1024 * 1024,
+      },
+    });
+    const rungSelection = selectInitialVideoRung({
+      capabilities,
+      deviceFormFactor: "desktop",
+      cameraMaxWidth: 1920,
+      cameraMaxHeight: 1080,
+      cameraMaxFps: 30,
+    });
+    const preflightReport: VideoPreflightReport = {
+      capabilities,
+      rungSelection,
+      storage: {
+        estimate: {
+          quotaBytes: 25 * 1024 * 1024 * 1024,
+          usageBytes: 1024 * 1024 * 1024,
+        },
+        freeBytes: 24 * 1024 * 1024 * 1024,
+        availableVideoBytes:
+          24 * 1024 * 1024 * 1024 - AUDIO_STORAGE_RESERVE_BYTES,
+        estimatedBytesNeeded: 2 * 1024 * 1024 * 1024,
+        sufficientForExpectedTake: true,
+        persisted: false,
+      },
+      battery: { supported: true, level: 0.8, charging: false },
+      signals: {
+        wakeLock: true,
+        pressureObserver: false,
+        backgroundFetch: false,
+      },
+      mediaRecorderMp4MimeType: "video/mp4",
+      workerHasMediaStreamTrackProcessor: false,
+      hasVideoEncoder: true,
+      supportsWebCodecsH264: true,
+      opfsWritable: true,
+    };
+
+    const { container, unmount } = render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        headingLevel={2}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        localCamera={{
+          status: "granted",
+          copy: null,
+          stream: fakeStream,
+          devices: [
+            { deviceId: "cam-a", label: "Camera A", groupId: "g1" },
+            { deviceId: "cam-b", label: "Camera B", groupId: "g2" },
+          ],
+          selectedDeviceId: "cam-a",
+          onRequestCamera: vi.fn(),
+          onStopCamera,
+          onSelectDevice,
+        }}
+        browserKeeper={{
+          preflight: preflightReport,
+          tier: "K3",
+          badge: "Reduced recovery",
+          status: {
+            phase: "recording",
+            tier: "K3",
+            rung: "1080p30",
+            reducedRecoveryBadge: true,
+            videoStopped: false,
+            segmentIndex: 0,
+            durableLenBytes: 0,
+            pendingBytes: 0,
+            pausedReason: "high_priority_active",
+            wakeLockHeld: true,
+            storagePersisted: false,
+            notices: [
+              {
+                code: "k3_reduced_recovery",
+                audience: "guest",
+                message: "Browser video recovery is reduced to ~4s segments.",
+              },
+            ],
+          },
+          pacerSnapshot: null,
+          audioUploadActive: true,
+          error: null,
+          onRequestPersist,
+        }}
+      />,
+    );
+
+    const videoEl = screen.getByLabelText(
+      "Local camera preview",
+    ) as HTMLVideoElement;
+    expect(videoEl.srcObject).toBe(fakeStream);
+    expect(screen.getByText("Camera ready")).toBeTruthy();
+    expect(screen.getByText("Reduced recovery")).toBeTruthy();
+    expect(screen.getByText("Screen awake")).toBeTruthy();
+    expect(screen.getByText("Audio upload priority")).toBeTruthy();
+    expect(
+      screen.getByText("Browser video recovery is reduced to ~4s segments."),
+    ).toBeTruthy();
+
+    await user.selectOptions(screen.getByLabelText("Camera"), "cam-b");
+    expect(onSelectDevice).toHaveBeenCalledWith("cam-b");
+
+    await user.click(screen.getByRole("button", { name: "Keep storage" }));
+    expect(onRequestPersist).toHaveBeenCalledTimes(1);
+
+    await expectNoA11yViolations(container);
+
+    unmount();
+    expect(videoEl.srcObject).toBeNull();
   });
 });
