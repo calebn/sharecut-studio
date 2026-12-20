@@ -1,0 +1,111 @@
+import type {
+  VideoCameraMediaResponse,
+  VideoCameraResponse,
+  VideoManifestResponse,
+  VideoStillResponse,
+} from "../types/api.generated";
+
+export function videoCameraMedia(
+  overrides: Partial<VideoCameraMediaResponse> = {},
+): VideoCameraMediaResponse {
+  return {
+    media_id: "media-a",
+    source_id: "source-a",
+    kind: "video",
+    label: "Camera A",
+    display_path: "cameras/cam-a.mp4",
+    storage_mode: "linked",
+    quick_fp: "fp-cam-a",
+    size_bytes: 1_048_576,
+    duration_sec: 120,
+    width: 1920,
+    height: 1080,
+    codec: "h264",
+    synced: true,
+    sync: [
+      {
+        id: "sync-a",
+        lead_source_id: "host-mic",
+        offset_sec: 0,
+        drift_ppm: 0,
+        lip_offset_ms: 0,
+        method: "waveform",
+        confidence: 0.98,
+        confirmed: true,
+        synced: true,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function videoCamera(
+  overrides: Partial<VideoCameraResponse> = {},
+): VideoCameraResponse {
+  return {
+    camera_id: "cam-a",
+    label: "Host camera",
+    follows_track_id: "track-host",
+    wide: false,
+    media: [videoCameraMedia()],
+    ...overrides,
+  };
+}
+
+export function videoManifest(
+  overrides: Partial<VideoManifestResponse> = {},
+): VideoManifestResponse {
+  return {
+    schema_version: 1,
+    audience: "host",
+    quick_fp: "fp-cam-a",
+    duration_sec: 120,
+    tiers: {
+      "540p": [
+        {
+          index: 0,
+          start_sec: 0,
+          end_sec: 60,
+          sha256: "abc123",
+          byte_size: 512_000,
+          asset_key: "proxies/fp-cam-a/540p/0000.mp4",
+        },
+      ],
+      "360p": [
+        {
+          index: 0,
+          start_sec: 0,
+          end_sec: 60,
+          sha256: "def456",
+          byte_size: 256_000,
+          asset_key: "proxies/fp-cam-a/360p/0000.mp4",
+        },
+      ],
+    },
+    sprites: [
+      {
+        sheet_index: 0,
+        sha256: "spr000",
+        byte_size: 64_000,
+        asset_key: "sprites/fp-cam-a/0000.jpg",
+      },
+    ],
+    stills: [],
+    manifest_version: "v1",
+    ...overrides,
+  };
+}
+
+export function videoStill(
+  overrides: Partial<VideoStillResponse> = {},
+): VideoStillResponse {
+  return {
+    quick_fp: "fp-cam-a",
+    asset_key: "stills/fp-cam-a/12500.jpg",
+    pts_ms: 12500,
+    byte_size: 48_000,
+    cached: true,
+    within_budget: true,
+    ...overrides,
+  };
+}

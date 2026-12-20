@@ -1,0 +1,160 @@
+/* Desktop video monitor panel (panels/VideoMonitor.tsx). */
+.video-monitor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  min-inline-size: 0;
+}
+
+.video-monitor-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.video-monitor-title {
+  margin: 0;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.video-monitor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.video-monitor-stage-frame {
+  display: flex;
+  justify-content: center;
+  inline-size: 100%;
+  background: var(--color-bg-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.video-monitor-stage {
+  position: relative;
+  inline-size: 100%;
+  max-block-size: 24rem;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--color-bg-canvas);
+}
+
+.video-monitor-stage[data-aspect="9:16"] {
+  inline-size: auto;
+  block-size: 20rem;
+  max-inline-size: 100%;
+  aspect-ratio: 9 / 16;
+}
+
+.video-monitor-stage[data-aspect="1:1"] {
+  inline-size: auto;
+  block-size: 20rem;
+  max-inline-size: 100%;
+  aspect-ratio: 1 / 1;
+}
+
+.video-monitor-stage[data-aspect="4:5"] {
+  inline-size: auto;
+  block-size: 20rem;
+  max-inline-size: 100%;
+  aspect-ratio: 4 / 5;
+}
+
+.video-monitor-slot {
+  position: absolute;
+  inset-inline-start: var(--slot-left, 0%);
+  inset-block-start: var(--slot-top, 0%);
+  inline-size: var(--slot-width, 100%);
+  block-size: var(--slot-height, 100%);
+  z-index: var(--slot-z, 0);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--space-3);
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  overflow: hidden;
+}
+
+.video-monitor-slot[data-selected="true"] {
+  border-color: var(--color-border-strong);
+}
+
+.video-monitor-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.video-monitor-cam-select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  text-align: start;
+}
+
+.video-monitor-slot-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+}
+
+.video-monitor-asset-key {
+  font-family: var(--font-family-mono);
+  overflow-wrap: anywhere;
+}
+
+.video-monitor-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.video-monitor-sync-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.video-monitor-sync-label {
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+}
+
+.video-monitor-sync-readout {
+  min-inline-size: 4.5rem;
+  text-align: center;
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.video-monitor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: auto;
+}

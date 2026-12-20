@@ -1,0 +1,379 @@
+import { type CSSProperties, useCallback } from "react";
+import {
+  type CameraMonitorState,
+  MAX_MONITOR_LIP_OFFSET_MS,
+  MIN_MONITOR_LIP_OFFSET_MS,
+  useVideoMonitor,
+  type VideoMonitorModel,
+} from "../hooks/useVideoMonitor";
+import { useModels } from "../models";
+import { useDawStore } from "../state/dawStore";
+import { useDaw } from "../state/useDaw";
+import {
+  Button,
+  InlineError,
+  Pill,
+  type PillTone,
+  SegmentedControl,
+  ToggleButton,
+} from "../ui";
+import { BUSY_REASON } from "../ui/disabledReason";
+import type {
+  AspectRatio,
+  CompositorFramePlan,
+  CompositorLayoutKind,
+  CompositorSlotPlan,
+} from "../video/compositorLayout";
+import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
+
+const SECTION_LABEL = "Video monitor";
+const ASPECT_OPTIONS: readonly AspectRatio[] = ["16:9", "9:16", "1:1", "4:5"];
+const LAYOUT_OPTIONS: readonly {
+  readonly id: CompositorLayoutKind;
+  readonly label: string;
+}[] = [
+  { id: "single", label: "Single" },
+  { id: "split_2up", label: "Split" },
+  { id: "grid_3up", label: "3-up" },
+  { id: "grid_4up", label: "4-up" },
+  { id: "pip", label: "PiP" },
+];
+
+const TIER_META: Record<
+  VideoFrameSourceTier,
+  { readonly label: string; readonly tone: PillTone }
+> = {
+  full_res_still: { label: "Still frame", tone: "ok" },
+  sprite_scrub: { label: "Scrub sprites", tone: "neutral" },
+  proxy_360p: { label: "360p proxy", tone: "neutral" },
+  proxy_540p: { label: "540p proxy", tone: "ok" },
+  proxy_1080p_local: { label: "1080p local", tone: "ok" },
+  no_camera_slate: { label: "No camera", tone: "warning" },
+  offline_slate: { label: "Offline", tone: "warning" },
+};
+
+const SLATE_LABELS: Record<string, string> = {
+  no_camera: "No camera assigned",
+  offline: "Camera offline",
+  preparing_video: "Preparing video",
+  hole_hatch: "No signal in gap",
+};
+
+function slotStyle(
+  slot: CompositorSlotPlan,
+  plan: CompositorFramePlan,
+): CSSProperties {
+  const w = Math.max(1, plan.canvasWidth);
+  const h = Math.max(1, plan.canvasHeight);
+  return {
+    "--slot-left": `${((slot.slotRect.x / w) * 100).toFixed(4)}%`,
+    "--slot-top": `${((slot.slotRect.y / h) * 100).toFixed(4)}%`,
+    "--slot-width": `${((slot.slotRect.width / w) * 100).toFixed(4)}%`,
+    "--slot-height": `${((slot.slotRect.height / h) * 100).toFixed(4)}%`,
+    "--slot-z": String(slot.zIndex),
+  } as CSSProperties;
+}
+
+function formatLipOffsetMs(offsetMs: number): string {
+  if (offsetMs === 0) return "0 ms";
+  return offsetMs > 0 ? `+${offsetMs} ms` : `${offsetMs} ms`;
+}
+
+function activeAssetSummary(
+  entry: CameraMonitorState,
+  targetVideoSec: number,
+): string | null {
+  if (entry.still) {
+    return `${entry.still.asset_key} (${Math.round(entry.still.pts_ms)} ms)`;
+  }
+  const tier = entry.tierDecision.tier;
+  const manifest = entry.manifest;
+  if (!manifest) return null;
+  if (
+    tier === "proxy_540p" ||
+    tier === "proxy_360p" ||
+    tier === "proxy_1080p_local"
+  ) {
+    const key =
+      tier === "proxy_360p"
+        ? "360p"
+        : tier === "proxy_540p"
+          ? "540p"
+          : "1080p_local";
+    const segs = manifest.tiers[key] ?? [];
+    const match =
+      segs.find(
+        (s) => s.start_sec <= targetVideoSec && targetVideoSec <= s.end_sec,
+      ) ?? segs[0];
+    return match ? match.asset_key : null;
+  }
+  if (tier === "sprite_scrub") {
+    return manifest.sprites[0]?.asset_key ?? null;
+  }
+  return manifest.stills[0]?.asset_key ?? null;
+}
+
+export function VideoMonitorPanel({
+  model,
+}: {
+  readonly model: VideoMonitorModel;
+}) {
+  if (!model.visible) {
+    return model.error ? (
+      <section className="video-monitor" aria-label={SECTION_LABEL}>
+        <InlineError message={model.error} />
+      </section>
+    ) : null;
+  }
+
+  const cameraMap = new Map<string, CameraMonitorState>(
+    model.cameras.map((entry) => [entry.camera.camera_id, entry]),
+  );
+  const selectedEntry =
+    (model.selectedCameraId
+      ? cameraMap.get(model.selectedCameraId)
+      : undefined) ?? model.cameras[0];
+  const atMinLip = model.lipOffsetMs <= MIN_MONITOR_LIP_OFFSET_MS;
+  const atMaxLip = model.lipOffsetMs >= MAX_MONITOR_LIP_OFFSET_MS;
+
+  return (
+    <section
+      className="video-monitor"
+      aria-label={SECTION_LABEL}
+      aria-busy={model.busy || undefined}
+    >
+      <div className="video-monitor-header">
+        <h3 className="video-monitor-title">{SECTION_LABEL}</h3>
+        <div className="video-monitor-toolbar">
+          <SegmentedControl label="Monitor aspect ratio">
+            {ASPECT_OPTIONS.map((ratio) => (
+              <ToggleButton
+                key={ratio}
+                quiet
+                pressed={model.aspectRatio === ratio}
+                onClick={() => model.setAspectRatio(ratio)}
+              >
+                {ratio}
+              </ToggleButton>
+            ))}
+          </SegmentedControl>
+          {model.cameras.length > 1 ? (
+            <SegmentedControl label="Camera angle">
+              {model.cameras.map((entry) => (
+                <ToggleButton
+                  key={entry.camera.camera_id}
+                  quiet
+                  pressed={model.selectedCameraId === entry.camera.camera_id}
+                  onClick={() =>
+                    model.setSelectedCameraId(entry.camera.camera_id)
+                  }
+                >
+                  {entry.camera.label.trim() || entry.camera.camera_id}
+                </ToggleButton>
+              ))}
+            </SegmentedControl>
+          ) : null}
+          {model.cameras.length > 1 ? (
+            <SegmentedControl label="Monitor layout">
+              {LAYOUT_OPTIONS.map((option) => (
+                <ToggleButton
+                  key={option.id}
+                  quiet
+                  pressed={model.layout === option.id}
+                  onClick={() => model.setLayout(option.id)}
+                >
+                  {option.label}
+                </ToggleButton>
+              ))}
+            </SegmentedControl>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="video-monitor-stage-frame">
+        <div
+          className="video-monitor-stage"
+          data-aspect={model.aspectRatio}
+          data-layout={model.layout}
+          role="region"
+          aria-label="Compositor viewport"
+        >
+          {model.framePlan.slots.map((slot) => {
+            const entry = slot.cameraId
+              ? cameraMap.get(slot.cameraId)
+              : undefined;
+            const isSelected =
+              slot.cameraId !== null &&
+              slot.cameraId === model.selectedCameraId;
+
+            if (slot.kind === "slate") {
+              const slateLabel = SLATE_LABELS[slot.slate] ?? "No camera";
+              return (
+                <div
+                  key={`slate-${slot.slotIndex}`}
+                  className="video-monitor-slot"
+                  data-slot-kind="slate"
+                  data-slate={slot.slate}
+                  style={slotStyle(slot, model.framePlan)}
+                >
+                  <div className="video-monitor-slot-top">
+                    <span>
+                      {entry
+                        ? entry.camera.label.trim() || entry.camera.camera_id
+                        : slateLabel}
+                    </span>
+                    <Pill tone="warning">{slateLabel}</Pill>
+                  </div>
+                </div>
+              );
+            }
+
+            const tier = entry?.tierDecision.tier ?? "no_camera_slate";
+            const tierMeta = TIER_META[tier];
+            const asset = entry
+              ? activeAssetSummary(entry, model.targetVideoSec)
+              : null;
+
+            return (
+              <div
+                key={`slot-${slot.slotIndex}`}
+                className="video-monitor-slot"
+                data-slot-kind="camera"
+                data-tier={tier}
+                data-selected={isSelected ? "true" : undefined}
+                style={slotStyle(slot, model.framePlan)}
+              >
+                <div className="video-monitor-slot-top">
+                  <ToggleButton
+                    className="video-monitor-cam-select"
+                    quiet
+                    pressed={isSelected}
+                    onClick={() => model.setSelectedCameraId(slot.cameraId)}
+                  >
+                    {entry
+                      ? entry.camera.label.trim() || slot.cameraId
+                      : slot.cameraId}
+                  </ToggleButton>
+                  <Pill tone={tierMeta.tone}>{tierMeta.label}</Pill>
+                </div>
+                <div className="video-monitor-slot-meta">
+                  <span>{slot.fit}</span>
+                  {asset ? (
+                    <span className="video-monitor-asset-key">{asset}</span>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="video-monitor-footer">
+        <div
+          className="video-monitor-sync-group"
+          role="group"
+          aria-label="Lip-sync calibration"
+        >
+          <span className="video-monitor-sync-label">Lip-sync offset</span>
+          <Button
+            disabledReason={
+              atMinLip ? "Reached minimum -150 ms offset." : undefined
+            }
+            onClick={() => model.nudgeLipOffset(-10)}
+          >
+            -10 ms
+          </Button>
+          <Button
+            disabledReason={
+              atMinLip ? "Reached minimum -150 ms offset." : undefined
+            }
+            onClick={() => model.nudgeLipOffset(-5)}
+          >
+            -5 ms
+          </Button>
+          <output className="video-monitor-sync-readout" aria-live="polite">
+            {formatLipOffsetMs(model.lipOffsetMs)}
+          </output>
+          <Button
+            disabledReason={
+              atMaxLip ? "Reached maximum +150 ms offset." : undefined
+            }
+            onClick={() => model.nudgeLipOffset(5)}
+          >
+            +5 ms
+          </Button>
+          <Button
+            disabledReason={
+              atMaxLip ? "Reached maximum +150 ms offset." : undefined
+            }
+            onClick={() => model.nudgeLipOffset(10)}
+          >
+            +10 ms
+          </Button>
+          <Button
+            disabledReason={
+              model.lipOffsetMs === 0
+                ? "Offset is already centered."
+                : undefined
+            }
+            onClick={() => model.resetLipOffset()}
+          >
+            Reset
+          </Button>
+        </div>
+
+        <div className="video-monitor-actions">
+          <Button
+            disabledReason={
+              model.busy
+                ? BUSY_REASON
+                : !selectedEntry?.quickFp
+                  ? "Select a camera with video media first."
+                  : undefined
+            }
+            aria-busy={model.busy || undefined}
+            onClick={() =>
+              void model.captureStill(selectedEntry?.quickFp ?? undefined)
+            }
+          >
+            {model.busy ? "Capturing frame…" : "Capture frame"}
+          </Button>
+        </div>
+      </div>
+
+      <InlineError message={model.error} />
+    </section>
+  );
+}
+
+function VideoMonitorHost({ projectPath }: { readonly projectPath: string }) {
+  const isPlaying = useDaw((s) => s.isPlaying);
+  const readPlayheadSec = useCallback(
+    () => useDawStore.getState().playheadSec,
+    [],
+  );
+  const model = useVideoMonitor({
+    enabled: true,
+    projectPath,
+    getPlayheadSec: readPlayheadSec,
+    mode: isPlaying ? "playing" : "paused",
+  });
+  return <VideoMonitorPanel model={model} />;
+}
+
+/**
+ * Host-only desktop video monitor: renders nothing when video is disabled,
+ * for guests, on Home, or on audio-only episodes.
+ */
+export function VideoMonitor() {
+  const video = useModels().video;
+  const guestMode = useDaw((s) => s.guestMode);
+  const project = useDaw((s) => s.project);
+  const projectPath = useDaw((s) => s.projectPath);
+  return video &&
+    guestMode === null &&
+    project !== null &&
+    projectPath !== "" ? (
+    <VideoMonitorHost projectPath={projectPath} />
+  ) : null;
+}

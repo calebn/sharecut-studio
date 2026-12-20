@@ -1,0 +1,199 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fetchVideoCameras,
+  fetchVideoManifest,
+  fetchVideoStill,
+  type VideoManifestResponse,
+} from "../api";
+import { type ModelsApi, ModelsContext } from "../models/useModels";
+import { useDawStore } from "../state/dawStore";
+import { expectNoA11yViolations } from "../test/a11y";
+import { minimalProject } from "../test/fixtures";
+import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import {
+  videoCamera,
+  videoCameraMedia,
+  videoManifest,
+  videoStill,
+} from "../test/videoMonitorFixtures";
+import { VideoMonitor } from "./VideoMonitor";
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  fetchVideoCameras: vi.fn(),
+  fetchVideoManifest: vi.fn(),
+  fetchVideoStill: vi.fn(),
+}));
+
+const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
+
+function models(video: boolean): ModelsApi {
+  return {
+    ...modelsApi({ status: modelStatus(registryRows()) }),
+    video,
+  };
+}
+
+function setHostProject() {
+  useDawStore.getState().hydrate(PROJECT_PATH, minimalProject());
+  useDawStore.setState({ guestMode: null, playheadSec: 4.5, isPlaying: false });
+}
+
+function renderMonitor(video = true) {
+  return render(
+    <ModelsContext.Provider value={models(video)}>
+      <VideoMonitor />
+    </ModelsContext.Provider>,
+  );
+}
+
+function clearHostProject() {
+  useDawStore.setState({
+    project: null,
+    projectPath: "",
+    guestMode: null,
+    playheadSec: 0,
+    isPlaying: false,
+  });
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  clearHostProject();
+  vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("VideoMonitor", () => {
+  it("renders nothing and makes zero network requests when video is disabled, on Home, or for review guests", () => {
+    setHostProject();
+    const off = renderMonitor(false);
+    expect(off.container).toBeEmptyDOMElement();
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+
+    useDawStore.setState({ guestMode: "view" });
+    const guest = renderMonitor(true);
+    expect(guest.container).toBeEmptyDOMElement();
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+
+    clearHostProject();
+    const home = renderMonitor(true);
+    expect(home.container).toBeEmptyDOMElement();
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+  });
+
+  it("renders nothing on audio-only episodes when cameras API returns visible=false", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+
+    const { container } = renderMonitor(true);
+    await waitFor(() => expect(fetchVideoCameras).toHaveBeenCalledTimes(1));
+    expect(fetchVideoManifest).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders compositor viewport, aspect/layout selectors, tier pills, lip-sync calibration, and passes axe", async () => {
+    setHostProject();
+    const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
+    const camB = videoCamera({
+      camera_id: "cam-b",
+      label: "Guest",
+      media: [videoCameraMedia({ media_id: "media-b", quick_fp: "fp-cam-b" })],
+    });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camA, camB],
+    });
+    const manifestMap: Record<string, VideoManifestResponse> = {
+      "fp-cam-a": videoManifest({ quick_fp: "fp-cam-a" }),
+      "fp-cam-b": videoManifest({ quick_fp: "fp-cam-b" }),
+    };
+    vi.mocked(fetchVideoManifest).mockImplementation(
+      async (_p, fp) => manifestMap[fp] ?? videoManifest({ quick_fp: fp }),
+    );
+    vi.mocked(fetchVideoStill).mockResolvedValue(videoStill());
+
+    const user = userEvent.setup();
+    const { container } = renderMonitor(true);
+
+    const monitor = await screen.findByRole("region", {
+      name: "Video monitor",
+    });
+    const viewport = within(monitor).getByRole("region", {
+      name: "Compositor viewport",
+    });
+    expect(within(viewport).getByText("Host")).toBeInTheDocument();
+    expect(within(viewport).getByText("Still frame")).toBeInTheDocument();
+
+    const angleGroup = within(monitor).getByRole("group", {
+      name: "Camera angle",
+    });
+    const guestAngleBtn = within(angleGroup).getByRole("button", {
+      name: "Guest",
+    });
+    await user.click(guestAngleBtn);
+    expect(within(viewport).getByText("Guest")).toBeInTheDocument();
+    await user.click(within(angleGroup).getByRole("button", { name: "Host" }));
+
+    const aspectGroup = within(monitor).getByRole("group", {
+      name: "Monitor aspect ratio",
+    });
+    await user.click(within(aspectGroup).getByRole("button", { name: "9:16" }));
+    expect(viewport).toHaveAttribute("data-aspect", "9:16");
+
+    const layoutGroup = within(monitor).getByRole("group", {
+      name: "Monitor layout",
+    });
+    await user.click(
+      within(layoutGroup).getByRole("button", { name: "Split" }),
+    );
+    expect(viewport).toHaveAttribute("data-layout", "split_2up");
+    expect(within(viewport).getByText("Guest")).toBeInTheDocument();
+
+    const syncGroup = within(monitor).getByRole("group", {
+      name: "Lip-sync calibration",
+    });
+    await user.click(within(syncGroup).getByRole("button", { name: "+10 ms" }));
+    await user.click(within(syncGroup).getByRole("button", { name: "+5 ms" }));
+    expect(within(syncGroup).getByRole("status")).toHaveTextContent("+15 ms");
+
+    await user.click(within(syncGroup).getByRole("button", { name: "Reset" }));
+    expect(within(syncGroup).getByRole("status")).toHaveTextContent("0 ms");
+
+    await user.click(
+      within(monitor).getByRole("button", { name: "Capture frame" }),
+    );
+    await waitFor(() =>
+      expect(fetchVideoStill).toHaveBeenCalledWith(
+        PROJECT_PATH,
+        "fp-cam-a",
+        4.5,
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(
+      within(viewport).getByText("stills/fp-cam-a/12500.jpg (12500 ms)"),
+    ).toBeInTheDocument();
+
+    await expectNoA11yViolations(container);
+  });
+
+  it("shows an accessible inline error when loading project cameras fails", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockRejectedValue(
+      new Error("Cameras temporarily unavailable"),
+    );
+
+    renderMonitor(true);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Cameras temporarily unavailable");
+  });
+});
