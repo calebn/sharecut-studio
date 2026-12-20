@@ -602,3 +602,7 @@ unchanged guest manifest read reuses that generation without saving or rendering
 Proxy manifests serve live links (Editors and unpinned links). Pinned Viewer and Commenter links play the published review WAV and receive `403` `frozen_review_view` from `daw/proxy/manifest` when their published version is available.
 Failed preparation remains best-effort and logs a host warning. A later edit can
 require a new generation.
+
+## Settings sheet
+
+The Settings sheet (`settings/SettingsSheet.tsx`, wired in `SettingsHost.tsx`) lists Appearance, Saved in, Longest automatic join fade, Collaboration (other people's pointers), AI assistants, the video rows, and the rows that open Models, Segment library and Commands and shortcuts. AI assistants is host only: its switch, "Let AI assistants apply edits without asking", sends `SetAgentReview` with `off` or `required` (`setAgentReviewCommand`). It shows how many edits assistants left waiting in the Review Queue with a way to open it, and who last changed the value, from the host view's `meta.agent_review_changed` (`{at, actor_kind, surface}`; a value adopted from the project file reads "Last changed outside ShareCut"). The Review Queue shows "Assistants apply edits directly" while the value is `off`, and Studio toasts a change made by another client (command line, another window or a file rewrite). A guest's view carries neither field.

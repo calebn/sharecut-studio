@@ -1204,7 +1204,7 @@ enforced-by:
 -->
 
 By default (`agent_review` is `required`) a host MCP agent's document commands never change
-the saved episode directly; the host can let its assistants apply them (next decision). Each command has one agent outcome in the policy table: held (a pending item
+the saved episode directly; the host can let its assistants apply them (the next decision). Each command has one agent outcome in the policy table: held (a pending item
 credited `agent:<slug>`, answered `pending_host_approval`), proposed (a native
 pending item with the same credit), refused (`actor_not_permitted`), allowed
 (notes and proposals that change no audio), or allowed on the agent's own item
@@ -1212,7 +1212,7 @@ only. An agent cannot approve, apply suggested actions, undo or restore, and
 asking for `review_required=false` or an audio-check override does not change
 that. The host approves in Studio or with `podcast edit approve`.
 
-When the host switches `agent_review` to `off` (the next decision: `podcast episode
+When the host switches `agent_review` to `off` (the next decision: the Settings switch "Let AI assistants apply edits without asking", or `podcast episode
 set-agent-review --mode off`), the gate reads the table's second column. Held and proposed commands apply
 as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
 the agent sends `review_required: true`, and an agent may approve, update, restore, undo or redo only its
@@ -1297,8 +1297,8 @@ enforced-by:
 -->
 
 `ProjectMeta.agent_review` is `required` (the default) or `off`. Only the host person
-changes it, with the `SetAgentReview` command: `podcast episode set-agent-review --mode
-required|off`, which prints the previous and the new value. The command takes no history step
+changes it, with the `SetAgentReview` command (the Settings sheet's AI assistants switch, or `podcast episode set-agent-review --mode
+required|off`, which prints the previous and the new value). The Settings switch shows how many assistant edits wait, who last changed the value and from where, and the Review Queue shows a chip while the value is `off`. The command takes no history step
 (the typed journal row, with the actor kind `host_person`, is its record), so Undo, Redo and
 `RestoreHistory` never move it, and setting the value it already has leaves the project file as it is (the call still adds a journal row, and the CLI prints `unchanged: true`). An agent
 is refused `actor_not_permitted` at both settings, a guest is refused
@@ -1328,7 +1328,7 @@ host-retitled candidates). The gate checks the project condition again alongside
 under the project lock so an item added concurrently never gets silently dropped. At `off`,
 both apply unconditionally ([#6321](https://github.com/calebn/sharecut-studio/issues/6321)).
 
-Known limits, accepted: no MCP tool changes the value, but the CLI acts as the host person unless `PODCAST_ACTOR` names an agent, so an agent that shells out without that variable can run `podcast episode set-agent-review`; the skills tell agents never to run it. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer` ([daw-editing.md](daw-editing.md), owner credential). Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Detecting a coding agent's shell is PR 10. Studio's notice of a change (7d) reacts to any adopted change of the value, not only to a `SetAgentReview` row.
+Known limits, accepted: no MCP tool changes the value, but the CLI acts as the host person unless `PODCAST_ACTOR` names an agent, so an agent that shells out without that variable can run `podcast episode set-agent-review`; the skills tell agents never to run it. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer` ([daw-editing.md](daw-editing.md), owner credential). Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Detecting a coding agent's shell is PR 10. Studio's notice of a change reacts to any adopted change of the value, not only to a `SetAgentReview` row: the host view's `agent_review_changed` (`{at, actor_kind, surface}`, host only) reads the last journal row while the current value is the value that row set, and `{at: null, actor_kind: unknown, surface: file}` for any other value, so the Settings line says "Last changed outside ShareCut" and Studio shows a toast. A file write that restores the value the last row set cannot be told apart from that row.
 
 ### Login policy
 
