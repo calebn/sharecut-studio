@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useCallback } from "react";
+import { seekTransport } from "../commands/seek";
 import {
   type CameraMonitorState,
   MAX_MONITOR_LIP_OFFSET_MS,
@@ -25,6 +26,7 @@ import type {
 } from "../video/compositorLayout";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
+import { VideoFilmstripBar } from "./VideoFilmstripBar";
 
 const SECTION_LABEL = "Video monitor";
 const ASPECT_OPTIONS: readonly AspectRatio[] = ["16:9", "9:16", "1:1", "4:5"];
@@ -116,9 +118,13 @@ function activeAssetSummary(
 export function VideoMonitorPanel({
   model,
   emptyFallback,
+  onSeek,
+  getPlayheadSec,
 }: {
   readonly model: VideoMonitorModel;
   readonly emptyFallback?: ReactNode;
+  readonly onSeek?: (sec: number) => void;
+  readonly getPlayheadSec?: () => number;
 }) {
   if (!model.visible) {
     if (model.error) {
@@ -280,6 +286,23 @@ export function VideoMonitorPanel({
         </div>
       </div>
 
+      {selectedEntry ? (
+        <VideoFilmstripBar
+          cameraId={selectedEntry.camera.camera_id}
+          cameraLabel={
+            selectedEntry.camera.label.trim() || selectedEntry.camera.camera_id
+          }
+          manifest={selectedEntry.manifest}
+          getInitialSec={getPlayheadSec}
+          onSeek={
+            onSeek ??
+            ((sec: number) => {
+              void seekTransport(sec, null);
+            })
+          }
+        />
+      ) : null}
+
       <div className="video-monitor-footer">
         <div
           className="video-monitor-sync-group"
@@ -376,7 +399,17 @@ function VideoMonitorHost({
     getPlayheadSec: readPlayheadSec,
     mode: isPlaying ? "playing" : "paused",
   });
-  return <VideoMonitorPanel model={model} emptyFallback={emptyFallback} />;
+  const handleSeek = useCallback((sec: number) => {
+    void seekTransport(sec, null);
+  }, []);
+  return (
+    <VideoMonitorPanel
+      model={model}
+      emptyFallback={emptyFallback}
+      onSeek={handleSeek}
+      getPlayheadSec={readPlayheadSec}
+    />
+  );
 }
 
 /**
