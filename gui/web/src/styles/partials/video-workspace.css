@@ -1,0 +1,50 @@
+/* Unified Studio Video Workspace Shell (panels/VideoWorkspacePanel.tsx). */
+.video-workspace-panel {
+  container-type: inline-size;
+  container-name: video-workspace;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  min-inline-size: 0;
+}
+
+.video-workspace-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.video-workspace-title {
+  margin: 0;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.video-workspace-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+}
+
+.video-workspace-tabpanel {
+  min-inline-size: 0;
+}
+
+@container video-workspace (max-width: 28rem) {
+  .video-workspace-tablist {
+    gap: var(--space-1);
+  }
+}
