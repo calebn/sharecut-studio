@@ -8,14 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from actors import NAMED_AGENT
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.edits.glossary_learn import learned_id
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
-from podcast_mcp.services.document_sync import DocumentConflictError
+from podcast_mcp.services.document_sync import DocumentConflictError, HeldForHost
 from podcast_mcp.services.document_sync.capabilities import authorize_document_command
 from podcast_mcp.services.media import GlossaryLearnService, TranscriptContextBusyError
 from podcast_mcp.util.coded_error import CodedError
@@ -271,6 +273,25 @@ def test_the_mcp_apply_tool_previews_by_default_and_changes_nothing(project: Pat
     assert preview["dry_run"] is True and preview["changed"] == 1
     assert preview["plan_token"] and preview["held_back"] == 0
     assert project.read_bytes() == before
+
+
+def test_an_agents_apply_is_held_with_the_describer_text_while_its_preview_is_not(
+    project: Path,
+) -> None:
+    path = str(project)
+    GlossaryLearnService(ProjectWorkspace.open(project)).add("wazoo", "Wazzu")
+    before = _host_texts(project)
+
+    with acting_as(NAMED_AGENT):
+        preview = json.loads(mcp_server.apply_glossary_entries_tool(path))
+        with pytest.raises(HeldForHost) as held:
+            mcp_server.apply_glossary_entries_tool(path, dry_run=False)
+
+    assert preview["dry_run"] is True and preview["changed"] == 1
+    assert held.value.envelope["status"] == "pending_host_approval"
+    assert len(held.value.envelope["proposal_ids"]) == 1
+    assert held.value.envelope["summary"] == "Apply the word list to the transcript"
+    assert _host_texts(project) == before
 
 
 def test_the_mcp_apply_tool_applies_with_dry_run_false_and_honours_the_token(

@@ -150,6 +150,7 @@ def correct_transcript_phrase(
     new_text: str,
     *,
     keep_evidence: bool = False,
+    carry_suppression: bool = False,
 ) -> None:
     _require_word_range(tr, start_word_index, end_word_index)
 
@@ -159,6 +160,7 @@ def correct_transcript_phrase(
         new_text,
         keep_evidence=keep_evidence,
         preserve_audibility_lock=keep_evidence,
+        carry_suppression=carry_suppression,
     )
     set_words(tr, tr.words[:start_word_index] + replacement + tr.words[end_word_index + 1 :])
 
@@ -169,6 +171,7 @@ def build_phrase_replacement(
     *,
     keep_evidence: bool = False,
     preserve_audibility_lock: bool = False,
+    carry_suppression: bool = False,
 ) -> list[TranscriptWord]:
     t0 = old_words[0].start
     t1 = old_words[-1].end
@@ -185,6 +188,7 @@ def build_phrase_replacement(
         flag = any(w.suspect_hallucination for w in old_words)
 
     locked = preserve_audibility_lock and any(word.audibility_locked for word in old_words)
+    dominant = next((w.dominant_track for w in old_words if w.dominant_track is not None), None)
     timed, snaps = _carried_timing(old_words)
     step = span / len(tokens)
     replacement: list[TranscriptWord] = []
@@ -202,6 +206,9 @@ def build_phrase_replacement(
                 audibility_locked=locked,
                 timing_edited=timed,
                 snapped_from=snaps.get(s),
+                suppressed=carry_suppression,
+                audibility_status="bleed" if carry_suppression else None,
+                dominant_track=dominant if carry_suppression else None,
             )
         )
     return replacement
@@ -414,6 +421,7 @@ def apply_corrections_to_transcript(
             int(item["end_word_index"]),
             str(item["text"]),
             keep_evidence=keep_evidence,
+            carry_suppression=bool(item.get("bleed")),
         )
         count += 1
     return count

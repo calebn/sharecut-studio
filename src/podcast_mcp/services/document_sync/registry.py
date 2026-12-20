@@ -83,6 +83,7 @@ from podcast_mcp.services.document_sync.command_spec import (
 )
 from podcast_mcp.services.document_sync.command_summary import (
     describe_add_chapter,
+    describe_apply_word_list,
     describe_rename_project,
     describe_restore_clip_bleed,
     describe_split_at_time,
@@ -377,6 +378,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("apply_glossary_entries_tool"),
             cli=named("podcast transcript glossary apply"),
+            describe=describe_apply_word_list,
             agent=HOLD,
         ),
         "VerifyTranscript": CommandSpec(

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -12,16 +10,17 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.glossary_match import (
-    TokenIndex,
     build_token_index,
-    find_glossary_phrase_matches,
-    find_glossary_word_matches,
     normalised_preserve,
 )
-from podcast_mcp.edits.transcript_correct import (
-    apply_corrections_to_transcript,
-    apply_transcript_corrections,
+from podcast_mcp.edits.glossary_plan import (
+    GlossaryPlan,
+    apply_glossary_plan,
+    in_skip_span,
+    learned_ids,
+    plan_transcript,
 )
+from podcast_mcp.edits.transcript_correct import apply_transcript_corrections
 from podcast_mcp.edits.transcript_reconcile import overlap_duplicate_report
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.asr_timing import word_duration_is_anomalous
@@ -31,10 +30,9 @@ from podcast_mcp.engines.audio_audit import (
 )
 from podcast_mcp.engines.bleed_text_match import pair_word, pair_word_key
 from podcast_mcp.engines.transcribe import collect_anomalous_asr_duration_flags
-from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
+from podcast_mcp.models import EpisodeProject, TranscriptWord
 from podcast_mcp.project.transcript_context import (
     CrossTrackConfig,
-    ReplacementRule,
     TranscriptContext,
     load_transcript_context,
 )
@@ -74,10 +72,6 @@ class PrecorrectResult:
             "report_path": self.report_path,
             "report": self.report,
         }
-
-
-def _in_skip_span(start: float, ctx: TranscriptContext) -> bool:
-    return any(span.start_sec <= start < span.end_sec for span in ctx.skip_spans)
 
 
 def _is_filler(text: str, ctx: TranscriptContext) -> bool:
@@ -151,189 +145,6 @@ def _audibility_score(status: str | None) -> int:
     return 1
 
 
-def _is_person_fix(word: TranscriptWord) -> bool:
-    return word.confidence == 1.0 and word.alignment_score is None
-
-
-@dataclass(frozen=True)
-class GlossaryHit:
-    start: int
-    end: int
-    replacement: str
-
-
-def _rule_candidates(
-    tr_words: list[TranscriptWord],
-    rule: ReplacementRule,
-    preserve: set[str],
-    index: TokenIndex,
-    ctx: TranscriptContext,
-) -> list[GlossaryHit]:
-    if rule.match_type == "word":
-        found = find_glossary_word_matches(tr_words, rule, preserve, index)
-    else:
-        found = find_glossary_phrase_matches(tr_words, rule, preserve, index)
-    return [
-        GlossaryHit(start, end, repl)
-        for start, end, repl in found
-        if not _in_skip_span(tr_words[start].start, ctx)
-        and not any(w.ignored for w in tr_words[start : end + 1])
-    ]
-
-
-def _is_held_back(tr_words: list[TranscriptWord], rule: ReplacementRule, hit: GlossaryHit) -> bool:
-    return rule.learned and any(_is_person_fix(w) for w in tr_words[hit.start : hit.end + 1])
-
-
-def _rule_hits(
-    tr_words: list[TranscriptWord],
-    rule: ReplacementRule,
-    preserve: set[str],
-    index: TokenIndex,
-    ctx: TranscriptContext,
-) -> list[GlossaryHit]:
-    return [
-        hit
-        for hit in _rule_candidates(tr_words, rule, preserve, index, ctx)
-        if not _is_held_back(tr_words, rule, hit)
-    ]
-
-
-def count_glossary_hits(
-    project: EpisodeProject, ctx: TranscriptContext, rule: ReplacementRule
-) -> int:
-    preserve = normalised_preserve(ctx.preserve_tokens)
-    return sum(
-        len(_rule_hits(tr.words, rule, preserve, build_token_index(tr.words), ctx))
-        for tr in project.transcripts
-    )
-
-
-@dataclass
-class TranscriptFixes:
-    transcript: Transcript
-    words: list[dict[str, Any]] = field(default_factory=list)
-    phrases: list[dict[str, Any]] = field(default_factory=list)
-
-    @property
-    def count(self) -> int:
-        return len(self.words) + len(self.phrases)
-
-    def rows(self) -> list[dict[str, Any]]:
-        tr = self.transcript
-        ident = {"track_id": tr.track_id, "source_id": tr.source_id}
-        return [
-            *({**ident, "kind": "word", **item} for item in self.words),
-            *({**ident, "kind": "phrase", **item} for item in self.phrases),
-        ]
-
-
-def _bounds(item: Mapping[str, Any]) -> tuple[int, int]:
-    if "word_index" in item:
-        return int(item["word_index"]), int(item["word_index"])
-    return int(item["start_word_index"]), int(item["end_word_index"])
-
-
-@dataclass
-class GlossaryPlan:
-    transcripts: list[TranscriptFixes] = field(default_factory=list)
-    held_back: int = 0
-    learned_ids: tuple[str, ...] = ()
-    token: str = ""
-
-    @property
-    def count(self) -> int:
-        return sum(fixes.count for fixes in self.transcripts)
-
-    def rows(self) -> list[dict[str, Any]]:
-        return [row for fixes in self.transcripts for row in fixes.rows()]
-
-
-def _plan_token(plan: GlossaryPlan) -> str:
-    entries = []
-    for fixes in plan.transcripts:
-        tr = fixes.transcript
-        for item in (*fixes.words, *fixes.phrases):
-            first, last = _bounds(item)
-            before = " ".join(w.text for w in tr.words[first : last + 1])
-            entries.append([tr.track_id, tr.source_id or "", first, last, before, item["text"]])
-    entries.sort()
-    body = json.dumps([entries, sorted(plan.learned_ids)], ensure_ascii=False)
-    return hashlib.sha256(body.encode()).hexdigest()
-
-
-def _plan_transcript(
-    tr: Transcript,
-    rules: list[ReplacementRule],
-    preserve: set[str],
-    ctx: TranscriptContext,
-    *,
-    only_learned: bool,
-) -> tuple[TranscriptFixes, int]:
-    fixes = TranscriptFixes(tr)
-    held = 0
-    token_index = build_token_index(tr.words)
-    claimed: set[int] = set()
-    for rule in rules:
-        learned_mark: dict[str, Any] = {"learned": True} if rule.learned else {}
-        for hit in _rule_candidates(tr.words, rule, preserve, token_index, ctx):
-            span = range(hit.start, hit.end + 1)
-            if any(i in claimed for i in span):
-                continue
-            if _is_held_back(tr.words, rule, hit):
-                held += 1
-                continue
-            claimed.update(span)
-            if only_learned and not rule.learned:
-                continue
-            if rule.match_type == "word":
-                fixes.words.append(
-                    {
-                        "word_index": hit.start,
-                        "text": hit.replacement,
-                        "match": rule.match,
-                        **learned_mark,
-                    }
-                )
-            else:
-                fixes.phrases.append(
-                    {
-                        "start_word_index": hit.start,
-                        "end_word_index": hit.end,
-                        "text": hit.replacement,
-                        "match": rule.match,
-                        **learned_mark,
-                    }
-                )
-    return fixes, held
-
-
-def _learned_ids(ctx: TranscriptContext) -> tuple[str, ...]:
-    return tuple(row.id for row in ctx.learned_replacements if ctx.learned_is_active(row))
-
-
-def plan_glossary_fixes(
-    project: EpisodeProject, ctx: TranscriptContext, *, only_learned: bool = False
-) -> GlossaryPlan:
-    preserve = normalised_preserve(ctx.preserve_tokens)
-    rules = ctx.glossary_rules()
-    plan = GlossaryPlan(learned_ids=_learned_ids(ctx))
-    for tr in project.transcripts:
-        fixes, held = _plan_transcript(tr, rules, preserve, ctx, only_learned=only_learned)
-        plan.held_back += held
-        if fixes.count:
-            plan.transcripts.append(fixes)
-    plan.token = _plan_token(plan)
-    return plan
-
-
-def apply_glossary_plan(plan: GlossaryPlan) -> None:
-    for fixes in plan.transcripts:
-        apply_corrections_to_transcript(
-            fixes.transcript, words=fixes.words, phrases=fixes.phrases, keep_evidence=True
-        )
-
-
 def run_glossary_pass(
     project: EpisodeProject,
     ctx: TranscriptContext,
@@ -343,7 +154,7 @@ def run_glossary_pass(
 ) -> dict[str, Any]:
     preserve = normalised_preserve(ctx.preserve_tokens)
     rules = ctx.glossary_rules()
-    plan = GlossaryPlan(learned_ids=_learned_ids(ctx))
+    plan = GlossaryPlan(learned_ids=learned_ids(ctx))
     total_words = sum(len(tr.words) for tr in project.transcripts)
 
     with resolve_progress_task(
@@ -355,7 +166,9 @@ def run_glossary_pass(
     ) as task:
         scanned = 0
         for tr in project.transcripts:
-            fixes, held = _plan_transcript(tr, rules, preserve, ctx, only_learned=False)
+            fixes, held = plan_transcript(
+                tr, rules, preserve, ctx, build_token_index(tr.words), only_learned=False
+            )
             plan.held_back += held
             if fixes.count:
                 plan.transcripts.append(fixes)
@@ -484,7 +297,7 @@ def run_cross_track_sync(
             if not tr or tr.key != (loser_track, loser_source) or loser_idx >= len(tr.words):
                 continue
             loser_word = tr.words[loser_idx]
-            if _in_skip_span(loser_start, ctx) or _is_filler(loser_word.text, ctx):
+            if in_skip_span(loser_start, ctx) or _is_filler(loser_word.text, ctx):
                 continue
             if normalize_token(loser_word.text) == normalize_token(source_text):
                 continue

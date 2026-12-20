@@ -40,7 +40,7 @@ def _edge_outside_match(edge: str, owned: str, *, lead: bool) -> str:
     return edge
 
 
-def _carry_edges(
+def carry_edges(
     first_old: str,
     last_old: str,
     repl: str,
@@ -115,7 +115,7 @@ def find_glossary_phrase_matches(
                 continue
         elif "".join(idx.tokens[i : i + n]) != target:
             continue
-        repl = _carry_edges(
+        repl = carry_edges(
             span_tokens[0], span_tokens[-1], rule.replace, match_tokens[0], match_tokens[-1]
         )
         if " ".join(span_tokens) == repl:
@@ -141,7 +141,7 @@ def find_glossary_word_matches(
         w = words[i]
         if w.suppressed:
             continue
-        repl = _carry_edges(w.text, w.text, rule.replace, rule.match, rule.match)
+        repl = carry_edges(w.text, w.text, rule.replace, rule.match, rule.match)
         if repl == w.text:
             continue
         hits.append((i, i, repl))

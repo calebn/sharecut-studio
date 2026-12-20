@@ -13,6 +13,11 @@ from podcast_mcp.edits.glossary_match import (
     find_glossary_phrase_matches,
     find_glossary_word_matches,
 )
+from podcast_mcp.edits.glossary_plan import (
+    apply_glossary_plan,
+    count_glossary_hits,
+    plan_glossary_fixes,
+)
 from podcast_mcp.edits.transcript_precorrect import (
     PrecorrectResult,
     _audibility_score,
@@ -21,9 +26,6 @@ from podcast_mcp.edits.transcript_precorrect import (
     _scan_garble_hits,
     _should_run_speaker,
     _text_similarity,
-    apply_glossary_plan,
-    count_glossary_hits,
-    plan_glossary_fixes,
     run_cross_track_sync,
     run_glossary_pass,
     run_precorrect_transcript,
@@ -2034,6 +2036,117 @@ def test_plan_only_learned_lets_a_hand_span_block_an_overlapping_learned_hit() -
     plan = plan_glossary_fixes(p, ctx, only_learned=True)
     assert plan.count == 0
     assert _texts(p) == ["pie", "torch"]
+
+
+def _echo_project(
+    visible: tuple[str, ...],
+    twin: tuple[str, ...],
+    *,
+    dominant: str = "host",
+    twin_offset: float = 0.0,
+    ignored: bool = False,
+) -> EpisodeProject:
+    p = _glossary_project(*visible)
+    p.transcripts.append(
+        Transcript(
+            track_id="guest",
+            words=[
+                TranscriptWord(
+                    text=t,
+                    start=11.0 + twin_offset + i * 0.5,
+                    end=11.4 + twin_offset + i * 0.5,
+                    suppressed=True,
+                    audibility_status="bleed",
+                    dominant_track=dominant,
+                    audibility_locked=True,
+                    ignored=ignored,
+                )
+                for i, t in enumerate(twin)
+            ],
+        )
+    )
+    return p
+
+
+def test_a_suppressed_bleed_twin_is_rewritten_and_stays_suppressed_without_being_counted() -> None:
+    p = _echo_project(("so", "wazoo,"), ("so", "Wazoo."))
+    plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
+    assert (plan.count, plan.bleed_count) == (1, 1)
+    assert [t.transcript.track_id for t in plan.transcripts if t.count] == ["host"]
+    apply_glossary_plan(plan)
+    assert _texts(p, 0) == ["so", "Wazzu,"]
+    assert _texts(p, 1) == ["so", "Wazzu."]
+    twin = p.transcripts[1].words[1]
+    assert (twin.suppressed, twin.audibility_status, twin.dominant_track) == (True, "bleed", "host")
+    assert twin.audibility_locked is True
+
+
+def test_a_bleed_twin_is_left_alone_when_it_is_not_this_speakers_bleed() -> None:
+    ctx = _learned_ctx(_learned_row("wazoo", "Wazzu"))
+    for project in (
+        _echo_project(("wazoo",), ("wazoo",), dominant="third"),
+        _echo_project(("wazoo",), ("wazoo",), twin_offset=5.0),
+        _echo_project(("wazoo",), ("wazoo",), ignored=True),
+    ):
+        plan = plan_glossary_fixes(project, ctx, only_learned=True)
+        apply_glossary_plan(plan)
+        assert (plan.count, plan.bleed_count) == (1, 0)
+        assert _texts(project, 1) == ["wazoo"]
+
+
+def test_a_two_word_bleed_twin_of_a_phrase_hit_is_rebuilt_still_suppressed() -> None:
+    p = _echo_project(("use", "pie", "torch"), ("pie", "torch"))
+    p.transcripts[1].words[0].start = 11.5
+    p.transcripts[1].words[0].end = 11.9
+    p.transcripts[1].words[1].start = 12.0
+    p.transcripts[1].words[1].end = 12.4
+    ctx = _learned_ctx(_learned_row("pie torch", "PyTorch", "homophone"))
+    plan = plan_glossary_fixes(p, ctx, only_learned=True)
+    assert (plan.count, plan.bleed_count) == (1, 1)
+    apply_glossary_plan(plan)
+    assert _texts(p, 1) == ["PyTorch"]
+    twin = p.transcripts[1].words[0]
+    assert (twin.suppressed, twin.audibility_status, twin.dominant_track) == (True, "bleed", "host")
+    assert (twin.start, twin.end) == (11.5, 12.4)
+
+
+def test_a_bleed_twin_of_an_equal_length_phrase_keeps_each_words_timing() -> None:
+    p = _echo_project(("pie", "torch"), ("pie", "torch"))
+    ctx = _learned_ctx(_learned_row("pie torch", "Py Torch", "homophone"))
+    apply_glossary_plan(plan_glossary_fixes(p, ctx, only_learned=True))
+    assert _texts(p, 1) == ["Py", "Torch"]
+    assert [(w.start, w.suppressed) for w in p.transcripts[1].words] == [(11.0, True), (11.5, True)]
+
+
+def test_the_plan_token_changes_when_only_a_bleed_twin_changes() -> None:
+    ctx = _learned_ctx(_learned_row("wazoo", "Wazzu"))
+    with_twin = plan_glossary_fixes(_echo_project(("wazoo",), ("wazoo",)), ctx, only_learned=True)
+    without = plan_glossary_fixes(_echo_project(("wazoo",), ("so",)), ctx, only_learned=True)
+    assert with_twin.token != without.token
+
+
+def test_the_glossary_pass_leaves_bleed_twins_to_cross_track_sync() -> None:
+    p = _echo_project(("wazoo",), ("wazoo",))
+    report = run_glossary_pass(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), dry_run=False)
+    assert [row["track_id"] for row in report["fixes"]] == ["host"]
+    assert _texts(p, 1) == ["wazoo"]
+
+
+def test_two_learned_rules_over_one_person_fixed_word_hold_back_one_place() -> None:
+    p = _glossary_project("pie", "torch")
+    p.transcripts[0].words[1].confidence = 1.0
+    ctx = _learned_ctx(
+        _learned_row("torch", "Torch2"), _learned_row("pie torch", "PyTorch", "homophone")
+    )
+    assert plan_glossary_fixes(p, ctx, only_learned=True).held_back == 1
+
+
+def test_two_separate_person_fixed_words_hold_back_two_places() -> None:
+    p = _glossary_project("wazoo", "so", "wazoo")
+    for i in (0, 2):
+        p.transcripts[0].words[i].confidence = 1.0
+    plan = plan_glossary_fixes(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), only_learned=True)
+    assert plan.held_back == 2
 
 
 def test_plan_counts_a_person_fix_as_held_back() -> None:

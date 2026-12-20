@@ -238,6 +238,7 @@ SAMPLES: dict[str, Sample] = {
     "SetEffectBypass": _static(track_id="a", effect_index=0, bypass=True),
     "AddEffect": _static(track_id="a", effect="highpass", params={"frequency": 80}),
     "RemoveEffect": _static(track_id="a"),
+    "ApplyWordList": _static(dry_run=False),
     "ReconcileTranscript": _static(),
     "SuppressBleed": _static(),
     "SuppressLowAudibility": _static(),

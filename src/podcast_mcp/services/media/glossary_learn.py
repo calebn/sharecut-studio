@@ -12,7 +12,7 @@ from podcast_mcp.edits.glossary_learn import (
     Judgement,
     judge,
 )
-from podcast_mcp.edits.transcript_precorrect import (
+from podcast_mcp.edits.glossary_plan import (
     GlossaryPlan,
     count_glossary_hits,
     plan_glossary_fixes,
@@ -247,7 +247,9 @@ class GlossaryLearnService:
                     "changed": fixes.count,
                 }
                 for fixes in plan.transcripts
+                if fixes.count
             ],
+            "bleed_copies": plan.bleed_count,
             "held_back": plan.held_back,
             "refine_stale": bool(gate["stale"] or (gate["clear"] and plan.count and not applied)),
             "plan_token": plan.token,

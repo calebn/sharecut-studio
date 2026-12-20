@@ -9,6 +9,7 @@ import pytest
 
 from audibility_floors import floors_at
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.glossary_plan import apply_glossary_plan, plan_glossary_fixes
 from podcast_mcp.edits.tighten import analyze_fillers_and_pauses
 from podcast_mcp.edits.transcript_reconcile import (
     maybe_auto_reconcile,
@@ -47,6 +48,12 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.pipeline.runner import STEP_NAMES
 from podcast_mcp.project.history.session import run_mutation
+from podcast_mcp.project.transcript_context import (
+    LearnedReplacement,
+    TranscriptContext,
+    learned_id,
+    replacement_match_key,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService, TranscriptService
 from podcast_mcp.services.pipeline import PipelineService
@@ -519,6 +526,63 @@ def test_reconcile_transcript_text_match_overlap(tmp_path: Path):
     assert guest.words[1].suppressed is True
     assert guest.words[1].dominant_track == "host"
     assert any(s.get("reason") == "text_match_overlap" for s in result.suppress)
+
+
+def _reconcile_the_echo_pair(project: EpisodeProject) -> None:
+    pol = AnalysisPolicy(transcript_mode="reconcile", bleed_text_match_enabled=True)
+    with patch(
+        "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
+        side_effect=lambda _p, tid, *_a, **_kw: -31.0 if tid == "host" else -35.0,
+    ):
+        reconcile_transcript(
+            project, policy=pol, dry_run=False, update_status=True, defaults=load_defaults()
+        )
+
+
+def _learned_bleed_rule() -> TranscriptContext:
+    row = LearnedReplacement(
+        learned_id(replacement_match_key("bleed"), "Bleed2"),
+        "bleed",
+        "Bleed2",
+        "word",
+        "2026-01-01",
+    )
+    return TranscriptContext(learned_replacements=[row])
+
+
+@_ROOM_PAIR_MEASURED
+def test_a_suppressed_echo_copy_stays_suppressed_on_reconcile_after_the_word_list_applies(
+    tmp_path: Path,
+):
+    project = _two_track_project(tmp_path)
+    guest = project.transcript_for_track("guest")
+    assert guest is not None
+    guest.words.append(TranscriptWord(text="bleed", start=1.0, end=1.5, confidence=0.85))
+    _reconcile_the_echo_pair(project)
+    assert guest.words[1].suppressed is True
+
+    apply_glossary_plan(plan_glossary_fixes(project, _learned_bleed_rule(), only_learned=True))
+    _reconcile_the_echo_pair(project)
+
+    assert [w.text for w in guest.words] == ["world", "Bleed2"]
+    assert guest.words[1].suppressed is True
+    assert guest.words[1].dominant_track == "host"
+
+
+@_ROOM_PAIR_MEASURED
+def test_a_rewrite_of_only_the_clear_copy_would_let_reconcile_unsuppress_the_echo_copy(
+    tmp_path: Path,
+):
+    project = _two_track_project(tmp_path)
+    guest = project.transcript_for_track("guest")
+    assert guest is not None
+    guest.words.append(TranscriptWord(text="bleed", start=1.0, end=1.5, confidence=0.85))
+    _reconcile_the_echo_pair(project)
+
+    project.transcripts[0].words[1].text = "Bleed2"
+    _reconcile_the_echo_pair(project)
+
+    assert guest.words[1].suppressed is False
 
 
 @_ROOM_PAIR_MEASURED

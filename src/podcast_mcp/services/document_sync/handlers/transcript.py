@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from podcast_mcp.edits.transcript_precorrect import apply_glossary_plan
+from podcast_mcp.edits.glossary_plan import apply_glossary_plan
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
 from podcast_mcp.services.app import ProjectWorkspace
