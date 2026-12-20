@@ -3,6 +3,7 @@ import { useQuantizedPlayheadSec } from "../hooks/useQuantizedPlayheadSec";
 import { useModels } from "../models";
 import { canComment, isGuestSession } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { useGuestReviewPictureSeed } from "../state/reviewPictureSync";
 import type { GuestReviewPicturePayload } from "../types/project";
 import type { MonitorDeviceClass } from "../video/frameSourceTiers";
 import {
@@ -71,13 +72,14 @@ export function GuestReviewPicture({
     })),
   );
 
+  const bootstrapReviewPicture = useGuestReviewPictureSeed(projectPath);
   const isGuest = isGuestSession(projectPath, guestMode, guestShare);
   const effectiveVideoEnabled =
     videoEnabled ?? (isGuest ? shareVideoEnabled || modelsVideo : modelsVideo);
   const payload =
     reviewPictureOverride !== undefined
       ? reviewPictureOverride
-      : projectReviewPicture;
+      : (projectReviewPicture ?? bootstrapReviewPicture);
   const deliverListen = isDeliverListenShare(
     guestMode,
     shareCapabilities,

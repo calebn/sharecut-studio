@@ -8,9 +8,16 @@ import {
 } from "../frozenReview";
 import { isShareProjectKey, shareProjectKey } from "../shareMode";
 import { rememberGuestLiveApproval } from "../state/liveApprovalSync";
-import type { GuestLiveApprovalResponse } from "../types/api.generated";
+import {
+  normalizeGuestReviewPicture,
+  rememberGuestReviewPicture,
+} from "../state/reviewPictureSync";
+import type {
+  GuestLiveApprovalResponse,
+  GuestReviewPictureResponse,
+} from "../types/api.generated";
 import type { ProjectMeta } from "../types/pipeline";
-import type { HistoryDiff } from "../types/project";
+import type { GuestReviewPicturePayload, HistoryDiff } from "../types/project";
 import { withAbortTimeout } from "../utils/abortTimeout";
 import { apiFetch, HOST_KEY } from "./http";
 
@@ -40,6 +47,10 @@ type ReviewBootstrap = {
   meta: { name?: string };
   review_version?: { id?: string } | null;
   live_approval?: GuestLiveApprovalResponse | null;
+  review_picture?:
+    | GuestReviewPictureResponse
+    | GuestReviewPicturePayload
+    | null;
 };
 
 export async function loadReviewBootstrap(
@@ -52,16 +63,21 @@ export async function loadReviewBootstrap(
     { signal },
   );
   const body = (await res.json()) as ReviewBootstrap;
+  const projectKey = shareProjectKey(token);
   const versionId = body.review_version?.id;
   if (versionId) bootstrapVersionIds.set(token, versionId);
   rememberFrozenReview(token, body.frozen_review_view);
   rememberSharingPaused(token, body.sharing_paused);
   if (body.live_approval !== undefined) {
     rememberGuestLiveApproval(
-      `${shareProjectKey(token)}|${body.guest_mode ?? "view"}`,
+      `${projectKey}|${body.guest_mode ?? "view"}`,
       body.live_approval,
     );
   }
+  rememberGuestReviewPicture(
+    projectKey,
+    normalizeGuestReviewPicture(body.review_picture),
+  );
   return body;
 }
 
@@ -91,9 +107,19 @@ export async function loadReviewVersionStatus(
     sharing_paused?: boolean;
     paused_at?: string | null;
     newer_version?: { id?: string; label?: string | null } | null;
+    review_picture?:
+      | GuestReviewPictureResponse
+      | GuestReviewPicturePayload
+      | null;
   };
   rememberFrozenReview(token, body.frozen_review_view);
   rememberSharingPaused(token, body.sharing_paused);
+  if (body.review_picture !== undefined) {
+    rememberGuestReviewPicture(
+      shareProjectKey(token),
+      normalizeGuestReviewPicture(body.review_picture),
+    );
+  }
   const newer = body.newer_version;
   return {
     versionId: body.review_version?.id ?? null,

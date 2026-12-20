@@ -51,16 +51,17 @@ const TINY_MP4 = Buffer.from(
 type GumCall = { audio: boolean; video: boolean };
 
 function makeReviewPicturePayload(token: string) {
-  const base = `/api/review/${encodeURIComponent(token)}`;
+  const base = `/api/review/${encodeURIComponent(token)}/picture/camcompatfp01`;
   return {
     enabled: true,
+    deliver_listen: false,
     cameraId: "cam-compat",
     manifest: {
       manifestVersion: "rev-compat-1",
       entries: [
         {
           tier: "proxy_540p" as const,
-          uri: `${base}/540p/seg-0.mp4`,
+          uri: `${base}/proxies/540p/seg_00000.mp4`,
           segmentIndex: 0,
           segmentHash: "h-540-0",
           startSec: 0,
@@ -68,7 +69,7 @@ function makeReviewPicturePayload(token: string) {
         },
         {
           tier: "proxy_360p" as const,
-          uri: `${base}/360p/seg-0.mp4`,
+          uri: `${base}/proxies/360p/seg_00000.mp4`,
           segmentIndex: 0,
           segmentHash: "h-360-0",
           startSec: 0,
@@ -76,7 +77,7 @@ function makeReviewPicturePayload(token: string) {
         },
         {
           tier: "full_res_still" as const,
-          uri: `${base}/stills/still-0.jpg`,
+          uri: `${base}/stills/still_0000000000.jpg`,
           segmentIndex: 0,
           segmentHash: "h-still-0",
           startSec: 0,
@@ -198,6 +199,7 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
           const pageErrors: string[] = [];
           guest.on("pageerror", (error) => pageErrors.push(error.message));
 
+          const reviewPicture = makeReviewPicturePayload(token);
           const reviewProjectPath = `/api/review/${encodeURIComponent(token)}/project`;
           await guest.route(
             (url) => url.pathname === reviewProjectPath,
@@ -210,86 +212,20 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
                 body: JSON.stringify({
                   ...raw,
                   video_enabled: true,
+                  review_picture: reviewPicture,
                 }),
               });
             },
           );
-          const docStatePath = `/api/review/${encodeURIComponent(token)}/daw/document/state`;
-          const reviewPicture = makeReviewPicturePayload(token);
 
-          await guest.route(
-            (url) => url.pathname === docStatePath,
-            async (route) => {
-              const response = await route.fetch();
-              const raw = (await response.json()) as {
-                project?: Record<string, unknown>;
-              };
-              const patched = raw.project
-                ? {
-                    ...raw,
-                    project: {
-                      ...raw.project,
-                      review_picture: reviewPicture,
-                    },
-                  }
-                : raw;
-              await route.fulfill({
-                status: response.status(),
-                contentType: "application/json",
-                body: JSON.stringify(patched),
-              });
-            },
-          );
-
-          await guest.routeWebSocket(
-            (url) =>
-              url.pathname ===
-              `/api/review/${encodeURIComponent(token)}/daw/ws`,
-            (ws) => {
-              const server = ws.connectToServer();
-              server.onMessage((message) => {
-                if (typeof message === "string") {
-                  try {
-                    const parsed = JSON.parse(message) as {
-                      type?: string;
-                      plane?: string;
-                      snapshot?: {
-                        project?: Record<string, unknown>;
-                        patch?: Record<string, unknown>;
-                      };
-                    };
-                    if (
-                      parsed.plane === "document" &&
-                      (parsed.type === "Snapshot" ||
-                        parsed.type === "Applied") &&
-                      parsed.snapshot?.project
-                    ) {
-                      parsed.snapshot.project = {
-                        ...parsed.snapshot.project,
-                        review_picture: reviewPicture,
-                      };
-                      ws.send(JSON.stringify(parsed));
-                      return;
-                    }
-                  } catch {
-                    // Forward non-JSON or unexpected WS payloads verbatim.
-                  }
-                }
-                ws.send(message);
-              });
-              ws.onMessage((message) => {
-                server.send(message);
-              });
-            },
-          );
-
+          const picturePrefix = `/api/review/${encodeURIComponent(token)}/picture/`;
+          const pictureRequests: string[] = [];
           await guest.route(
             (url) =>
-              url.pathname.startsWith(
-                `/api/review/${encodeURIComponent(token)}/`,
-              ) &&
+              url.pathname.startsWith(picturePrefix) &&
               (url.pathname.endsWith(".mp4") || url.pathname.endsWith(".jpg")),
             async (route) => {
+              pictureRequests.push(new URL(route.request().url()).pathname);
               if (route.request().url().endsWith(".mp4")) {
                 const range = route.request().headers()["range"];
                 if (range) {
@@ -341,6 +277,9 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
             picturePanel.getByRole("heading", { name: "Review picture" }),
           ).toBeVisible();
           await expect(picturePanel.locator("[data-media-kind]")).toBeVisible();
+          expect(pictureRequests.some((p) => p.startsWith(picturePrefix))).toBe(
+            true,
+          );
 
           const dataSaver = picturePanel.getByRole("radiogroup", {
             name: "Data saver mode",

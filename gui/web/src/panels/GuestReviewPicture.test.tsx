@@ -1,7 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rememberFrozenReview } from "../frozenReview";
 import { useDawStore } from "../state/dawStore";
+import { rememberGuestReviewPicture } from "../state/reviewPictureSync";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
 import type { GuestReviewPicturePayload } from "../types/project";
@@ -216,5 +218,162 @@ describe("GuestReviewPicture", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "Review picture" }),
     ).toBeInTheDocument();
+  });
+
+  it("hydrates from reviewPictureSync bootstrap seed without project.review_picture, honors precedence, and stays fail-closed", () => {
+    const bootPayload: GuestReviewPicturePayload = {
+      enabled: true,
+      cameraId: "cam-boot",
+      manifest: {
+        manifestVersion: "mv-boot",
+        entries: [
+          {
+            tier: "proxy_360p",
+            uri: "/api/review/tok-boot/picture/fp1/proxies/360p/seg_00000.mp4",
+            segmentIndex: 0,
+            segmentHash: "h-boot",
+            startSec: 0,
+            endSec: 10,
+          },
+        ],
+      },
+    };
+    const projectPayload: GuestReviewPicturePayload = {
+      enabled: true,
+      cameraId: "cam-project",
+      manifest: {
+        manifestVersion: "mv-project",
+        entries: [
+          {
+            tier: "proxy_360p",
+            uri: "/api/review/tok-boot/picture/fp1/proxies/360p/seg_project.mp4",
+            segmentIndex: 0,
+            segmentHash: "h-project",
+            startSec: 0,
+            endSec: 10,
+          },
+        ],
+      },
+    };
+    const overridePayload: GuestReviewPicturePayload = {
+      enabled: true,
+      cameraId: "cam-override",
+      manifest: {
+        manifestVersion: "mv-override",
+        entries: [
+          {
+            tier: "proxy_360p",
+            uri: "/api/review/tok-boot/picture/fp1/proxies/360p/seg_override.mp4",
+            segmentIndex: 0,
+            segmentHash: "h-override",
+            startSec: 0,
+            endSec: 10,
+          },
+        ],
+      },
+    };
+
+    // Host session stays strictly fail-closed even if seed exists.
+    rememberGuestReviewPicture("/episodes/ep/episode.sharecut", bootPayload);
+    useDawStore
+      .getState()
+      .hydrate("/episodes/ep/episode.sharecut", minimalProject(), null, null);
+    const { container: hostView, unmount: unmountHost } = render(
+      <GuestReviewPicture videoEnabled />,
+    );
+    expect(hostView.querySelector("section")).toBeNull();
+    unmountHost();
+
+    // Hydrate guest store WITHOUT s.project.review_picture; bootstrap seed drives render.
+    rememberGuestReviewPicture("share:tok-boot", bootPayload);
+    useDawStore
+      .getState()
+      .hydrate(
+        "share:tok-boot",
+        minimalProject(),
+        "comment",
+        ["play", "view", "comment"],
+        null,
+        false,
+        true,
+      );
+    const { container, rerender } = render(
+      <main>
+        <GuestReviewPicture />
+      </main>,
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Review picture" }),
+    ).toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "/api/review/tok-boot/picture/fp1/proxies/360p/seg_00000.mp4",
+    );
+
+    // Clearing bootstrap seed to null unmounts cleanly.
+    act(() => {
+      rememberGuestReviewPicture("share:tok-boot", null);
+    });
+    expect(container.querySelector("section")).toBeNull();
+
+    // Re-seed -> project.review_picture takes precedence -> reviewPictureOverride takes highest precedence.
+    act(() => {
+      rememberGuestReviewPicture("share:tok-boot", bootPayload);
+    });
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "/api/review/tok-boot/picture/fp1/proxies/360p/seg_00000.mp4",
+    );
+
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(
+          "share:tok-boot",
+          minimalProject({ review_picture: projectPayload }),
+          "comment",
+          ["play", "view", "comment"],
+          null,
+          false,
+          true,
+        );
+    });
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "/api/review/tok-boot/picture/fp1/proxies/360p/seg_project.mp4",
+    );
+
+    rerender(
+      <main>
+        <GuestReviewPicture reviewPictureOverride={overridePayload} />
+      </main>,
+    );
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "/api/review/tok-boot/picture/fp1/proxies/360p/seg_override.mp4",
+    );
+
+    // Frozen share missing pinnedVersion stays hidden even when seeded.
+    rerender(
+      <main>
+        <GuestReviewPicture />
+      </main>,
+    );
+    act(() => {
+      rememberFrozenReview("tok-frozen", true);
+      rememberGuestReviewPicture("share:tok-frozen", bootPayload);
+      useDawStore
+        .getState()
+        .hydrate(
+          "share:tok-frozen",
+          minimalProject(),
+          "view",
+          ["play", "view"],
+          null,
+          false,
+          true,
+        );
+    });
+    expect(container.querySelector("section")).toBeNull();
   });
 });
