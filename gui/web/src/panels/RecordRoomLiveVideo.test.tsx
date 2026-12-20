@@ -522,4 +522,153 @@ describe("RecordRoomLiveVideo", () => {
 
     expect(await screen.findByText("Storage probe failed")).toBeTruthy();
   });
+
+  it("wires OPFS storageBackend and sealed-segment upload pacing with retry through RecordRoomLiveVideo", async () => {
+    const user = userEvent.setup();
+    const cam = makeFakeStream("cam-opfs");
+    const storage = createCrashableVideoStorage();
+    let failUpload = true;
+    const uploadedBytes: Uint8Array[] = [];
+    const recorders: {
+      state: string;
+      ondataavailable: ((ev: MediaRecorderEventLike) => void) | null;
+      onerror: ((ev: unknown) => void) | null;
+      onstop: (() => void) | null;
+      start(): void;
+      stop(): void;
+    }[] = [];
+
+    const captureFactories: BrowserVideoCaptureFactories = {
+      isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+      createMediaRecorder: () => {
+        const rec = {
+          state: "inactive",
+          ondataavailable: null as
+            | ((ev: MediaRecorderEventLike) => void)
+            | null,
+          onerror: null,
+          onstop: null as (() => void) | null,
+          start: () => {
+            rec.state = "recording";
+          },
+          stop: () => {
+            if (rec.state === "inactive") return;
+            rec.state = "inactive";
+            rec.ondataavailable?.({
+              data: {
+                size: 5,
+                arrayBuffer: async () => new Uint8Array([1, 2, 3, 4, 5]).buffer,
+              },
+              timecode: 2_000,
+            });
+            rec.onstop?.();
+          },
+        };
+        recorders.push(rec);
+        return rec;
+      },
+    };
+
+    const nav: CameraPermissionsNavigator = {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => cam.stream),
+        enumerateDevices: vi.fn(async () => [
+          {
+            kind: "videoinput",
+            deviceId: "cam-a",
+            label: "Cam A",
+          } as MediaDeviceInfo,
+        ]),
+      },
+    };
+
+    const adapter = makePreflightAdapter({
+      probeWorkerMediaStreamTrackProcessor: async () => false,
+      hasVideoEncoder: () => false,
+    });
+
+    const uploadSegment = async (
+      _seg: unknown,
+      readBytes: (start: number, end: number) => Promise<Uint8Array>,
+    ) => {
+      const bytes = await readBytes(0, 64);
+      if (failUpload) {
+        throw new Error("Segment upload error");
+      }
+      uploadedBytes.push(bytes);
+    };
+
+    const { container, rerender } = render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "recording" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        audioUploadActive={true}
+        cameraNavigator={nav}
+        preflightAdapter={adapter}
+        captureFactories={captureFactories}
+        storageBackend={storage}
+        uploadSegment={uploadSegment}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await waitFor(() => expect(recorders).toHaveLength(1));
+    expect(await screen.findByText("Durable backup")).toBeTruthy();
+
+    // Stop take so segment seals while audioUploadActive pauses video uploads.
+    rerender(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "stopped" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        audioUploadActive={true}
+        cameraNavigator={nav}
+        preflightAdapter={adapter}
+        captureFactories={captureFactories}
+        storageBackend={storage}
+        uploadSegment={uploadSegment}
+      />,
+    );
+
+    expect(
+      await screen.findByText(/Video uploads: 0 uploaded · 1 queued/),
+    ).toBeTruthy();
+    expect(uploadedBytes).toHaveLength(0);
+
+    // Clear audioUploadActive -> upload starts -> fails across retries -> retry button appears.
+    rerender(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "stopped" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        audioUploadActive={false}
+        cameraNavigator={nav}
+        preflightAdapter={adapter}
+        captureFactories={captureFactories}
+        storageBackend={storage}
+        uploadSegment={uploadSegment}
+      />,
+    );
+
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: "Retry video uploads" },
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByText("Segment upload error")).toBeTruthy();
+
+    failUpload = false;
+    await user.click(
+      screen.getByRole("button", { name: "Retry video uploads" }),
+    );
+
+    expect(await screen.findByText(/Video uploads: 1 uploaded/)).toBeTruthy();
+    expect(uploadedBytes).toEqual([new Uint8Array([1, 2, 3, 4, 5])]);
+    await expectNoA11yViolations(container);
+  });
 });

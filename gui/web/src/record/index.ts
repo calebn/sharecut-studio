@@ -84,7 +84,10 @@ export {
   startBrowserVideoCapture,
   type VideoEncoderLike,
 } from "./keeper/browserVideoCapture";
-export { type VideoWriterSink } from "./keeper/videoKeeperRuntime";
+export {
+  type SealedSegmentDescriptor,
+  type VideoWriterSink,
+} from "./keeper/videoKeeperRuntime";
 export {
   type CrashableVideoStorage,
   createCrashableVideoStorage,
@@ -235,6 +238,10 @@ export {
   type UseVideoKeeperCaptureResult,
   useVideoKeeperCapture,
   type VideoKeeperStatus,
+  type VideoKeeperStorageMode,
+  type VideoRecoveryDescriptor,
+  type VideoSegmentUploadHandler,
+  type VideoSegmentUploadStats,
 } from "./useVideoKeeperCapture";
 export {
   type AcquiredWakeLockHandle,

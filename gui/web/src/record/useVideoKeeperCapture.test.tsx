@@ -1,9 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
+  createCrashableVideoStorage,
   type MediaRecorderEventLike,
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
+  type VideoSegmentStorageBackend,
 } from "./index";
 import type { VideoWriterSink } from "./keeper/videoKeeperRuntime";
 import type { PacerClock } from "./keeper/videoUploadPacer";
@@ -472,5 +474,263 @@ describe("useVideoKeeperCapture", () => {
 
     expect(result.current.status).toBeNull();
     expect(result.current.error).toMatch(/recorder start failed/);
+  });
+
+  it("auto-wires OPFS storageBackend, falls back cleanly on invalid IDs or denied OPFS, and closes handles on rollover/disable/unmount", async () => {
+    const closeCounts: number[] = [];
+    const baseStorage = createCrashableVideoStorage();
+    const trackedBackend: VideoSegmentStorageBackend = {
+      openSegmentFile: async (segmentIndex) => {
+        const idx = closeCounts.length;
+        closeCounts.push(0);
+        const inner = await baseStorage.openSegmentFile(segmentIndex);
+        return {
+          ...inner,
+          close: async () => {
+            closeCounts[idx] = (closeCounts[idx] ?? 0) + 1;
+            await inner.close();
+          },
+        };
+      },
+    };
+
+    const { result, rerender, unmount } = renderHook(
+      ({
+        enabled,
+        takeIndex,
+        sessionId,
+        participantId,
+      }: {
+        enabled: boolean;
+        takeIndex: number;
+        sessionId: string;
+        participantId: string;
+      }) =>
+        useVideoKeeperCapture({
+          enabled,
+          sessionId,
+          participantId,
+          takeIndex,
+          cameraGranted: true,
+          adapter: makeAdapter(),
+          storageBackend: trackedBackend,
+          digestSha256: async (idx) => (idx + 1).toString(16).padStart(64, "0"),
+          pacerOptions: { clock: makeFakeClock() },
+        }),
+      {
+        initialProps: {
+          enabled: true,
+          takeIndex: 0,
+          sessionId: "room-opfs-1",
+          participantId: "p_1",
+        },
+      },
+    );
+
+    expect(result.current.storageMode).toBe("opfs");
+
+    await act(async () => {
+      await result.current.startRecording();
+      await result.current.pushFragment({
+        data: new Uint8Array([9, 8, 7, 6]),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+    });
+
+    expect(baseStorage.inspectRawFile(0)).toEqual(new Uint8Array([9, 8, 7, 6]));
+    expect(closeCounts).toEqual([0]);
+
+    await act(async () => {
+      await result.current.stopRecording();
+    });
+
+    // Take rollover must trigger closeAll() on take 0's owned writer.
+    rerender({
+      enabled: true,
+      takeIndex: 1,
+      sessionId: "room-opfs-1",
+      participantId: "p_1",
+    });
+
+    await waitFor(() => {
+      expect(closeCounts[0]).toBe(1);
+    });
+
+    // Start take 1 and verify disable closes its handle cleanly.
+    await act(async () => {
+      await result.current.startRecording();
+      await result.current.pushFragment({
+        data: new Uint8Array([1, 2, 3]),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+    });
+    expect(closeCounts).toHaveLength(2);
+    expect(closeCounts[1]).toBe(0);
+
+    rerender({
+      enabled: false,
+      takeIndex: 1,
+      sessionId: "room-opfs-1",
+      participantId: "p_1",
+    });
+
+    await waitFor(() => {
+      expect(closeCounts[1]).toBe(1);
+    });
+    expect(result.current.storageMode).toBe("memory");
+
+    unmount();
+
+    // Missing or invalid identifiers / denied OPFS fall back gracefully to memory.
+    const origNav = globalThis.navigator;
+    vi.stubGlobal("navigator", {
+      storage: {
+        getDirectory: vi.fn(async () => {
+          throw new DOMException("Denied", "SecurityError");
+        }),
+      },
+    });
+    try {
+      const invalidIds = renderHook(() =>
+        useVideoKeeperCapture({
+          enabled: true,
+          sessionId: "../escape",
+          participantId: "p_ok",
+          takeIndex: 0,
+          cameraGranted: true,
+          adapter: makeAdapter(),
+        }),
+      );
+      expect(invalidIds.result.current.storageMode).toBe("memory");
+      invalidIds.unmount();
+
+      const deniedHook = renderHook(() =>
+        useVideoKeeperCapture({
+          enabled: true,
+          sessionId: "room-denied",
+          participantId: "p_ok",
+          takeIndex: 0,
+          cameraGranted: true,
+          adapter: makeAdapter(),
+        }),
+      );
+      expect(deniedHook.result.current.storageMode).toBe("opfs");
+      await act(async () => {
+        const started = await deniedHook.result.current.startRecording();
+        expect(started?.phase).toBe("recording");
+      });
+      expect(deniedHook.result.current.storageMode).toBe("memory");
+      deniedHook.unmount();
+    } finally {
+      vi.stubGlobal("navigator", origNav);
+    }
+  });
+
+  it("enqueues sealed segments onto pacer behind audioUploadActive, tracks retry recovery, and runs OPFS crash recovery", async () => {
+    const storage = createCrashableVideoStorage();
+    const uploadedPayloads: Uint8Array[] = [];
+    let shouldFail = true;
+    let currentAudioActive = true;
+
+    const { result, rerender, unmount } = renderHook(
+      ({ audioUploadActive }: { audioUploadActive: boolean }) =>
+        useVideoKeeperCapture({
+          enabled: true,
+          sessionId: "room-pace-1",
+          participantId: "p_pace",
+          takeIndex: 0,
+          cameraGranted: true,
+          audioUploadActive,
+          adapter: makeAdapter(),
+          storageBackend: storage,
+          digestSha256: async (idx) => (idx + 1).toString(16).padStart(64, "0"),
+          pacerOptions: {
+            clock: makeFakeClock(),
+            defaultRetry: { maxAttempts: 1 },
+          },
+          uploadSegment: async (_seg, readBytes) => {
+            const bytes = await readBytes(0, 1024);
+            if (shouldFail) {
+              throw new Error("Transient upload failure");
+            }
+            uploadedPayloads.push(bytes);
+          },
+        }),
+      { initialProps: { audioUploadActive: currentAudioActive } },
+    );
+
+    await act(async () => {
+      await result.current.startRecording();
+      await result.current.pushFragment({
+        data: new Uint8Array([10, 20, 30, 40]),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+      await result.current.stopRecording();
+    });
+
+    // Video segment upload must stay queued while audioUploadActive holds the gate.
+    expect(uploadedPayloads).toHaveLength(0);
+    expect(result.current.pacerSnapshot?.queued.video).toBe(1);
+    expect(result.current.pacerSnapshot?.videoPausedReason).toBe(
+      "high_priority_active",
+    );
+
+    // Clearing audioUploadActive lets the pacer dispatch the video upload (which transiently fails).
+    currentAudioActive = false;
+    rerender({ audioUploadActive: false });
+
+    await waitFor(() => {
+      expect(result.current.uploadStats.failedCount).toBe(1);
+    });
+    expect(result.current.uploadStats.uploadedCount).toBe(0);
+    expect(result.current.uploadStats.lastUploadError).toBe(
+      "Transient upload failure",
+    );
+
+    // Recover and retry failed uploads.
+    shouldFail = false;
+    await act(async () => {
+      result.current.retryFailedUploads();
+    });
+
+    await waitFor(() => {
+      expect(result.current.uploadStats.uploadedCount).toBe(1);
+    });
+    expect(result.current.uploadStats.failedCount).toBe(0);
+    expect(result.current.uploadStats.lastUploadError).toBeNull();
+    expect(uploadedPayloads).toEqual([new Uint8Array([10, 20, 30, 40])]);
+
+    // Crash recovery truncates unflushed trailing bytes past durableLenBytes.
+    storage.simulateCrashWrite(0, new Uint8Array([99, 100, 101]));
+    expect(storage.inspectRawFile(0)).toEqual(
+      new Uint8Array([10, 20, 30, 40, 99, 100, 101]),
+    );
+
+    let reports: readonly {
+      segmentIndex: number;
+      observedBytes: number;
+      truncatedToBytes: number;
+      discardedTrailingBytes: number;
+    }[] = [];
+    await act(async () => {
+      reports = await result.current.recoverSegments([
+        { segmentIndex: 0, durableLenBytes: 4 },
+      ]);
+    });
+
+    expect(reports).toEqual([
+      {
+        segmentIndex: 0,
+        observedBytes: 7,
+        truncatedToBytes: 4,
+        discardedTrailingBytes: 3,
+      },
+    ]);
+    expect(storage.inspectRawFile(0)).toEqual(new Uint8Array([10, 20, 30, 40]));
+
+    unmount();
   });
 });
