@@ -5,20 +5,20 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { CameraMonitorState } from "../hooks/useVideoMonitor";
 import { withSessionTokenQuery } from "../sessionAuth";
 import { useDawStore } from "../state/dawStore";
 import type { FitMode } from "../video/compositorLayout";
 import { audioClockToVideoTargetSec } from "../video/lipSyncCalibration";
 import {
   computeMonitorVideoSyncAction,
+  type MonitorSlotMediaInput,
   type MonitorSlotMediaSurface,
   resolveMonitorSlotMedia,
 } from "../video/monitorSlotMedia";
 
 export type VideoMonitorSlotMediaProps = {
   readonly surface?: MonitorSlotMediaSurface;
-  readonly entry?: CameraMonitorState;
+  readonly entry?: MonitorSlotMediaInput;
   readonly fallbackTargetSec?: number;
   readonly fit: FitMode;
   readonly lipOffsetMs: number;
@@ -39,7 +39,7 @@ function surfaceKey(surface: MonitorSlotMediaSurface): string {
 
 function needsLivePlayheadSurface(
   explicitSurface: MonitorSlotMediaSurface | undefined,
-  entry: CameraMonitorState | undefined,
+  entry: MonitorSlotMediaInput | undefined,
 ): boolean {
   if (explicitSurface !== undefined || entry === undefined) {
     return false;
@@ -61,7 +61,7 @@ function needsLivePlayheadSurface(
 
 function useResolvedSlotSurface(
   explicitSurface: MonitorSlotMediaSurface | undefined,
-  entry: CameraMonitorState | undefined,
+  entry: MonitorSlotMediaInput | undefined,
   fallbackTargetSec: number,
   lipOffsetMs: number,
 ): MonitorSlotMediaSurface {

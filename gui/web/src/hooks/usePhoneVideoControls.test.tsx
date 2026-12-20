@@ -1,12 +1,21 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchVideoCameras, setCameraReframe } from "../api";
-import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import {
+  fetchVideoCameras,
+  fetchVideoManifest,
+  setCameraReframe,
+} from "../api";
+import {
+  videoCamera,
+  videoCameraMedia,
+  videoManifest,
+} from "../test/videoMonitorFixtures";
 import { usePhoneVideoControls } from "./usePhoneVideoControls";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoCameras: vi.fn(),
+  fetchVideoManifest: vi.fn(),
   setCameraReframe: vi.fn(),
 }));
 
@@ -26,10 +35,19 @@ describe("usePhoneVideoControls", () => {
         videoCamera({
           camera_id: "cam-b",
           label: "Guest cam",
-          media: [videoCameraMedia({ media_id: "m-b", synced: true })],
+          media: [
+            videoCameraMedia({
+              media_id: "m-b",
+              quick_fp: "fp-cam-b",
+              synced: true,
+            }),
+          ],
         }),
       ],
     });
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_p, fp) =>
+      videoManifest({ quick_fp: fp }),
+    );
     vi.mocked(setCameraReframe).mockResolvedValue({
       target_kind: "camera",
       target_id: "cam-a",
@@ -88,6 +106,7 @@ describe("usePhoneVideoControls", () => {
 
     await waitFor(() => {
       expect(result.current.visible).toBe(true);
+      expect(result.current.activeManifest).not.toBeNull();
     });
     expect(result.current.tierDecision.tier).toBe("proxy_360p");
     expect(result.current.angleSheet.sheet.clamped).toBe(true);
@@ -272,6 +291,119 @@ describe("usePhoneVideoControls", () => {
       rejectReframe(new Error("Stale reframe error"));
       await pendingPromise;
     });
+    expect(result.current.error).toBeNull();
+  });
+
+  it("skips manifest fetch when off, aborts stale fetches on switch, and derives 360p truthfully", async () => {
+    // Manifest with only 540p/1080p_local and no 360p stays capped off higher proxies.
+    vi.mocked(fetchVideoManifest).mockResolvedValueOnce(
+      videoManifest({
+        quick_fp: "fp-cam-a",
+        tiers: {
+          proxy_540p: [
+            {
+              index: 0,
+              start_sec: 0,
+              end_sec: 60,
+              sha256: "h540",
+              byte_size: 1000,
+              asset_key: "proxies/fp-cam-a/proxy_540p/0000.mp4",
+            },
+          ],
+        },
+        sprites: [],
+        stills: [],
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ path }: { readonly path: string }) =>
+        usePhoneVideoControls({ enabled: true, projectPath: path }),
+      { initialProps: { path: PROJECT_A } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.activeManifest).not.toBeNull();
+    });
+    expect(result.current.tierDecision.tier).toBe("no_camera_slate");
+
+    // Switching monitorSize to "off" clears manifest without fetching.
+    act(() => {
+      result.current.setMonitorSize("off");
+    });
+    expect(result.current.activeManifest).toBeNull();
+    expect(result.current.tierDecision.tier).toBe("no_camera_slate");
+
+    const callsBeforeOff = vi.mocked(fetchVideoManifest).mock.calls.length;
+    act(() => {
+      result.current.selectCamera("cam-b");
+    });
+    expect(vi.mocked(fetchVideoManifest).mock.calls.length).toBe(
+      callsBeforeOff,
+    );
+
+    // Re-enabling "mini" fetches cam-b manifest cleanly, ignoring stale aborted requests.
+    let rejectPending!: (err: Error) => void;
+    vi.mocked(fetchVideoManifest).mockImplementationOnce(
+      (_p, _fp, signal) =>
+        new Promise((_resolve, reject) => {
+          rejectPending = reject;
+          signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+    act(() => {
+      result.current.setMonitorSize("mini");
+    });
+    await waitFor(() => {
+      expect(result.current.manifestLoading).toBe(true);
+    });
+
+    // Switch project mid-flight: old manifest request aborts silently without error banner.
+    vi.mocked(fetchVideoManifest).mockResolvedValueOnce(
+      videoManifest({
+        quick_fp: "fp-cam-b",
+        tiers: {
+          proxy_360p: [
+            {
+              index: 0,
+              start_sec: 0,
+              end_sec: 60,
+              sha256: "h360b",
+              byte_size: 500,
+              asset_key: "proxies/fp-cam-b/proxy_360p/0000.mp4",
+            },
+          ],
+        },
+      }),
+    );
+    rerender({ path: PROJECT_B });
+    await act(async () => {
+      rejectPending(new DOMException("Aborted", "AbortError"));
+    });
+    await waitFor(() => {
+      expect(result.current.activeManifest?.quick_fp).toBe("fp-cam-b");
+    });
+    expect(result.current.tierDecision.tier).toBe("proxy_360p");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("fails closed when fetchVideoManifest rejects without breaking camera controls", async () => {
+    vi.mocked(fetchVideoManifest).mockRejectedValueOnce(
+      new Error("Manifest offline"),
+    );
+
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.visible).toBe(true);
+      expect(result.current.manifestLoading).toBe(false);
+    });
+    expect(result.current.activeManifest).toBeNull();
+    expect(result.current.tierDecision.tier).toBe("no_camera_slate");
     expect(result.current.error).toBeNull();
   });
 });

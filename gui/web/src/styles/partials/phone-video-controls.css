@@ -73,3 +73,55 @@
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
+
+.phone-video-preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  inline-size: 100%;
+  max-block-size: 8.5rem;
+  aspect-ratio: 16 / 9;
+  padding: var(--space-3);
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-canvas);
+  overflow: hidden;
+}
+
+.phone-video-preview[data-size="full"] {
+  max-block-size: 16rem;
+}
+
+.phone-video-preview[data-aspect="9:16"] {
+  inline-size: auto;
+  block-size: 10rem;
+  max-inline-size: 100%;
+  aspect-ratio: 9 / 16;
+}
+
+.phone-video-preview[data-size="full"][data-aspect="9:16"] {
+  block-size: 16rem;
+}
+
+.phone-video-preview[data-aspect="1:1"] {
+  inline-size: auto;
+  block-size: 8.5rem;
+  max-inline-size: 100%;
+  aspect-ratio: 1 / 1;
+}
+
+.phone-video-preview[data-size="full"][data-aspect="1:1"] {
+  block-size: 14rem;
+}
+
+.phone-video-preview-overlay {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
