@@ -190,7 +190,7 @@ def test_committed_lock_and_complete_development_corpus() -> None:
 def test_the_develop_2_20_capture_upgrades_through_the_cli_to_the_current_version() -> None:
     released = ROOT / compat.CORPUS / "released" / "develop-2-20"
     assert compat.read_json(released / compat.PROJECT)["version"] == "2.20"
-    assert compat.SUPPORTED_PROJECT_VERSION == "2.24"
+    assert compat.SUPPORTED_PROJECT_VERSION == "2.25"
     compat.assert_upgrade(released)
 
 
@@ -207,7 +207,7 @@ def test_the_develop_2_23_upgrade_rewrites_history_snapshots_with_the_project(
     shutil.copytree(ROOT / compat.CORPUS / "released" / "develop-2-23", source)
     output = tmp_path / "upgraded" / compat.PROJECT
     result = upgrade_workspace(source / compat.PROJECT, output.parent)
-    assert result.to_version == "2.24"
+    assert result.to_version == "2.25"
     reasons = {
         d["id"]: d["reason"] for d in compat.read_json(output)["editorial"]["edit_decisions"]
     }
@@ -220,6 +220,35 @@ def test_the_develop_2_23_upgrade_rewrites_history_snapshots_with_the_project(
         if d["author"] == "agent:claude-code" and d["reason"] != "nl:manual"
     }
     assert stored == {"agent:suggest"}
+
+
+def test_a_2_24_file_opens_as_2_25_without_the_agent_stamps_and_keeps_them_once_written(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.models import EditDecision, save_project
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    shutil.copytree(DEVELOPMENT, tmp_path / "ws")
+    path = tmp_path / "ws" / compat.PROJECT
+    document = compat.read_json(path)
+    document["version"] = "2.24"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    project = load_project(path)
+    assert project.version == "2.25"
+    assert all(e.queued_under is None for e in project.edit_decisions)
+    assert all(r.applied_by is None for r in project.editorial.edit_log)
+    project.edit_decisions.append(
+        EditDecision(id="stamped", start=1.0, end=2.0, author="agent:x", queued_under="off")
+    )
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project)
+    saved = compat.read_json(path)
+    rows = {d["id"]: d for d in saved["editorial"]["edit_decisions"]}
+    assert rows["stamped"]["queued_under"] == "off"
+    assert all("queued_under" in d for d in rows.values() if d["id"] == "stamped")
+    assert not any("queued_under" in d for d in rows.values() if d["id"] != "stamped")
+    assert not any("applied_by" in r for r in saved["editorial"].get("edit_log", []))
+    assert load_project(path).edit_decisions[-1].queued_under == "off"
 
 
 def _develop_2_23_copy(tmp_path: Path) -> Path:
@@ -240,7 +269,7 @@ def test_undo_and_redo_on_a_develop_2_23_project_keep_agent_suggestions_migrated
     assert reasons["pend0"] == "agent:suggest"
     assert reasons["pend1"] == "guest:suggest"
     saved = compat.read_json(path)
-    assert saved["version"] == "2.24"
+    assert saved["version"] == "2.25"
     stored = {d["id"]: d["reason"] for d in saved["editorial"]["edit_decisions"]}
     assert stored["pend0"] == "agent:suggest"
     assert stored["pend1"] == "guest:suggest"
