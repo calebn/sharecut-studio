@@ -285,6 +285,14 @@ export interface BrandTemplateResponse {
   lower_third_duration_sec: number;
 }
 
+export interface BucketLifecycleRuleSummaryResponse {
+  rule_id: string;
+  status: string;
+  prefix: string;
+  days_after_initiation?: number | null;
+  expiration_days?: number | null;
+}
+
 export interface CameraContinuityAuditResponse {
   visible?: boolean;
   take_id?: string;
@@ -486,6 +494,12 @@ export interface CommentTimeMention {
   timeline_sec: number;
   audio_removed?: boolean;
   source_anchors?: Array<CommentSourceAnchor>;
+}
+
+export interface CompleteMultipartPartResponse {
+  part_number: number;
+  etag: string;
+  checksum_sha256?: string | null;
 }
 
 export interface Credit {
@@ -1994,6 +2008,23 @@ export interface Minted {
   at: string;
 }
 
+export interface MultipartPartPlanResponse {
+  part_number: number;
+  start_byte: number;
+  end_byte_inclusive: number;
+  size_bytes: number;
+}
+
+export interface MultipartSessionQuotaResponse {
+  allowed: boolean;
+  reason: string;
+  media_kind: "video" | "audio";
+  quota_bytes?: number | null;
+  used_bytes: number;
+  candidate_bytes: number;
+  remaining_bytes?: number | null;
+}
+
 export interface NoShow {
   kind?: "none";
   suggest: ShowSuggestion;
@@ -3121,6 +3152,39 @@ export interface RecordUploadStatusResponse {
   session_id: string;
   segments: Array<RecordUploadSegmentStatusResponse>;
   room_tone_status: Array<RecordRoomToneStatusResponse>;
+}
+
+export interface RecordingBucketEvaluationResponse {
+  provider: "s3" | "r2" | "minio" | "custom";
+  ready: boolean;
+  checksum_mode?: "sha256" | "content_md5" | null;
+  cors_ok: boolean;
+  lifecycle_ok: boolean;
+  part_size_ok: boolean;
+  blockers: Array<string>;
+  warnings: Array<string>;
+  lifecycle_status: "up_to_date" | "needs_update";
+  lifecycle_prefix: string;
+  missing_rule_ids: Array<string>;
+  drifted_rule_ids: Array<string>;
+  preserved_rule_count: number;
+  expected_rules: Array<BucketLifecycleRuleSummaryResponse>;
+  merged_rule_ids: Array<string>;
+  merged_rules_count: number;
+}
+
+export interface RecordingMultipartPlanResponse {
+  object_key: string;
+  media_kind: "video" | "audio";
+  checksum_mode: "sha256" | "content_md5";
+  total_bytes: number;
+  part_size_bytes: number;
+  part_count: number;
+  quota: MultipartSessionQuotaResponse;
+  parts: Array<MultipartPartPlanResponse>;
+  missing_parts: Array<MultipartPartPlanResponse>;
+  ready_to_complete: boolean;
+  complete_manifest: Array<CompleteMultipartPartResponse>;
 }
 
 export interface RecoveryLinkSummary {
@@ -4707,6 +4771,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;
   readonly "POST /api/video/export/plan": ProjectChunkExportPlanResponse;
   readonly "POST /api/video/export/social-clip": SocialVideoClipPlanResponse;
+  readonly "POST /api/video/multipart/bucket/evaluate": RecordingBucketEvaluationResponse;
+  readonly "POST /api/video/multipart/plan": RecordingMultipartPlanResponse;
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;

@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from podcast_mcp.engines import video_multipart as _eng
 from podcast_mcp.engines import video_object_store_plan as _obj
+from podcast_mcp.engines.video_multipart import UploadedPartRecord as UploadedPartRecord
+from podcast_mcp.engines.video_object_store_plan import BucketPartLimits as BucketPartLimits
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.util.atomic_file import publish_completed_file
@@ -60,7 +62,7 @@ class MultipartUploadRequest:
     bucket_supports_sha256: bool = True
     part_size_bytes: int = _eng.MULTIPART_PART_SIZE_BYTES
     max_segment_bytes: int | None = None
-    uploaded_parts: tuple[_eng.UploadedPartRecord, ...] = ()
+    uploaded_parts: tuple[UploadedPartRecord, ...] = ()
     expected_checksums: Mapping[int, str] | None = None
 
 
@@ -175,7 +177,7 @@ class BucketEvaluationRequest:
     cors_expose_headers: Sequence[str]
     cors_allowed_origins: Sequence[str]
     existing_lifecycle_rules: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None = None
-    part_limits: _obj.BucketPartLimits | None = None
+    part_limits: BucketPartLimits | None = None
     prefix: str = _eng.REC_UPLOADS_PREFIX
     abort_incomplete_days: int = _eng.INCOMPLETE_MULTIPART_ABORT_DAYS
     expire_days: int = _eng.REC_UPLOADS_EXPIRE_DAYS
