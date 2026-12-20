@@ -8,11 +8,9 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     ProgramEditOutcome,
     apply_director_params,
-    apply_program_mode,
-)
-from podcast_mcp.services.media.video_program import (
     apply_mark_shots_reviewed,
     apply_pin_shot,
+    apply_program_mode,
     apply_set_shot_angle,
     apply_unpin_shots,
 )
