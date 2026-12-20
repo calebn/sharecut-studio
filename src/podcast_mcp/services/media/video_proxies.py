@@ -12,7 +12,6 @@ an eviction never spawn a process.
 
 from __future__ import annotations
 
-import math
 import os
 import re
 import shutil
@@ -23,14 +22,10 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.ffmpeg.video_args import (
-    build_full_res_still_args,
-    build_proxy_transcode_args,
-    build_sprite_sheet_args,
-)
+from podcast_mcp.engines.ffmpeg.video_args import build_full_res_still_args
 from podcast_mcp.engines.video_cache import (
     CACHE_BUCKET_RELPATHS,
     CacheBucket,
@@ -65,22 +60,50 @@ from podcast_mcp.engines.video_proxy_plan import (
 )
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.util import process
+from podcast_mcp.services.media._video_proxies_build import (
+    MAX_SOURCE_DIMENSION as MAX_SOURCE_DIMENSION,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    MAX_SOURCE_DURATION_SEC as MAX_SOURCE_DURATION_SEC,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    MAX_SOURCE_FPS as MAX_SOURCE_FPS,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    MIN_SOURCE_FPS as MIN_SOURCE_FPS,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    CameraVideoSource as CameraVideoSource,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    JobStatus as JobStatus,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    ProxyBuildResult as ProxyBuildResult,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    ProxyJobOutcome as ProxyJobOutcome,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    Runner as Runner,
+)
+from podcast_mcp.services.media._video_proxies_build import (
+    _default_runner,
+    _invalid,
+    _plain_path,
+    _published_size,
+    _run_and_publish,
+    build_job_argv,
+    execute_proxy_build_queue,
+    run_proxy_job,
+)
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.progress import ProgressReporter
 
-JobStatus = Literal["built", "cached", "failed"]
-Runner = Callable[[Sequence[str]], None]
-
-MAX_SOURCE_DURATION_SEC = 48 * 3600.0
-MIN_SOURCE_FPS = 1.0 / 1001.0
-MAX_SOURCE_FPS = 240.0
-MAX_SOURCE_DIMENSION = 32_768
-_RUN_TIMEOUT_SEC = 900.0
 _DEFAULT_TIERS: tuple[ProxyTier, ...] = ("proxy_540p", "proxy_360p")
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _SEG_RE = re.compile(r"seg_(\d{5})\.mp4")
 _SHEET_RE = re.compile(r"sheet_(\d{4})\.jpg")
 _STILL_RE = re.compile(r"still_(\d{10})\.jpg")
@@ -101,105 +124,6 @@ _ASSET_MIME_TYPES: Mapping[str, str] = MappingProxyType(
 )
 _ENTRY_LOCKS: dict[tuple[str, str], threading.Lock] = {}
 _ENTRY_LOCKS_GUARD = threading.Lock()
-
-
-def _invalid(message: str) -> CodedValueError:
-    return CodedValueError(message, code="invalid_arguments")
-
-
-def _positive(value: float, name: str, maximum: float, *, minimum: float = 0.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise _invalid(f"{name} must be a finite number")
-    try:
-        out = float(value)
-    except OverflowError:
-        raise _invalid(f"{name} is out of range") from None
-    too_small = out < minimum if minimum > 0.0 else out <= 0.0
-    if not math.isfinite(out) or too_small or out > maximum:
-        bound = f">= {minimum:g}" if minimum > 0.0 else "> 0"
-        raise _invalid(f"{name} must be finite, {bound} and <= {maximum:g}")
-    return out
-
-
-def _dimension(value: int, name: str) -> int:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, int)
-        or not 2 <= value <= MAX_SOURCE_DIMENSION
-    ):
-        raise _invalid(f"{name} must be an integer in [2, {MAX_SOURCE_DIMENSION}]")
-    return value
-
-
-def _plain_path(raw: object) -> Path:
-    text = str(raw) if isinstance(raw, (str, Path)) else ""
-    if (
-        not text.strip()
-        or _CONTROL_RE.search(text)
-        or text.lstrip().startswith("-")
-        or ".." in Path(text).parts
-    ):
-        raise _invalid("source_path must be a plain file path")
-    return Path(text)
-
-
-@dataclass(frozen=True, slots=True)
-class CameraVideoSource:
-    """One camera source file plus the probed facts the planners need."""
-
-    quick_fp: str
-    source_path: Path
-    duration_sec: float
-    width: int
-    height: int
-    fps: float = 30.0
-
-    def __post_init__(self) -> None:
-        validate_quick_fp(self.quick_fp)
-        set_attr = object.__setattr__
-        set_attr(self, "source_path", _plain_path(self.source_path))
-        set_attr(
-            self,
-            "duration_sec",
-            _positive(self.duration_sec, "duration_sec", MAX_SOURCE_DURATION_SEC),
-        )
-        set_attr(self, "width", _dimension(self.width, "width"))
-        set_attr(self, "height", _dimension(self.height, "height"))
-        set_attr(self, "fps", _positive(self.fps, "fps", MAX_SOURCE_FPS, minimum=MIN_SOURCE_FPS))
-
-
-@dataclass(frozen=True, slots=True)
-class ProxyJobOutcome:
-    asset_key: str
-    kind: str
-    tier: ProxyTier | None
-    status: JobStatus
-    byte_size: int
-    reason: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ProxyBuildResult:
-    quick_fp: str
-    outcomes: tuple[ProxyJobOutcome, ...]
-    cancelled: bool
-    cache_root: Path
-    redirected_for_cloud_sync: bool
-
-    def _count(self, status: JobStatus) -> int:
-        return sum(1 for outcome in self.outcomes if outcome.status == status)
-
-    @property
-    def built(self) -> int:
-        return self._count("built")
-
-    @property
-    def cached(self) -> int:
-        return self._count("cached")
-
-    @property
-    def failed(self) -> int:
-        return self._count("failed")
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,15 +190,6 @@ def _entry_lock(cache_root: Path, quick_fp: str) -> threading.Lock:
         return _ENTRY_LOCKS.setdefault((str(cache_root), quick_fp), threading.Lock())
 
 
-def _published_size(path: Path) -> int:
-    """Byte size of a regular, non-symlink file; ``0`` for anything else (or a missing path)."""
-    try:
-        info = path.lstat()
-    except OSError:
-        return 0
-    return info.st_size if stat.S_ISREG(info.st_mode) else 0
-
-
 def _scan_bucket(
     directory: Path, pattern: re.Pattern[str], max_bytes: int | None = None
 ) -> list[_Published]:
@@ -320,18 +235,6 @@ def _cached_assets(loc: VideoCacheLocation, quick_fp: str) -> Mapping[str, int]:
     for item in _scan_bucket(_bucket_dir(loc, quick_fp, "sprites"), _SHEET_RE):
         cached[_asset_key("sprites", item.name)] = item.size
     return cached
-
-
-def _failure_reason(exc: Exception) -> str:
-    if isinstance(exc, process.CalledProcessError):
-        return f"ffmpeg_exit_{exc.returncode}"
-    if isinstance(exc, process.TimeoutExpired):
-        return "ffmpeg_timeout"
-    return "ffmpeg_unavailable"
-
-
-def _default_runner(argv: Sequence[str]) -> None:
-    process.run(argv, check=True, capture_output=True, timeout=_RUN_TIMEOUT_SEC)
 
 
 def _require_source(source: CameraVideoSource) -> str:
@@ -457,47 +360,15 @@ class VideoProxyService:
     def _job_argv(
         self, job: ProxyBuildJob, source: CameraVideoSource, temp: Path, grid: SpriteGridPlan
     ) -> tuple[str, ...]:
-        if job.tier is None:
-            sheet = grid.sheets[job.index]
-            return build_sprite_sheet_args(source.source_path, temp, sheet, ffmpeg_bin=self._bin())
-        probe = self._probe()
-        if probe.tier == "none":
-            raise CodedValueError("no video encoder is available", code="video_encoder_unavailable")
-        return build_proxy_transcode_args(
-            source.source_path,
-            temp,
-            tier=job.tier,
-            source_width=source.width,
-            source_height=source.height,
-            probe=probe,
-            fps=source.fps,
-            start_sec=job.start_sec,
-            duration_sec=job.end_sec - job.start_sec,
-            ffmpeg_bin=self._bin(),
-        )
+        return build_job_argv(job, source, temp, grid, bin_fn=self._bin, probe_fn=self._probe)
 
     def _run_and_publish(
         self, argv: Sequence[str], temp: Path, dest: Path, cap: int | None
     ) -> tuple[int, str | None]:
         """Render to *temp*, then publish to *dest*; return ``(byte_size, failure_reason)``."""
-        try:
-            try:
-                temp.unlink(missing_ok=True)  # never render through a planted link or stale temp
-                self._runner(argv)
-            except (process.CalledProcessError, process.TimeoutExpired, OSError) as exc:
-                return 0, _failure_reason(exc)
-            size = _published_size(temp)
-            if size == 0:
-                return 0, "empty_output"
-            if cap is not None and size > cap:
-                return size, "segment_over_cap"
-            try:
-                publish_completed_file(temp, dest)
-            except OSError:
-                return 0, "publish_failed"
-            return size, None
-        finally:
-            temp.unlink(missing_ok=True)
+        return _run_and_publish(
+            self._runner, argv, temp, dest, cap, publish_fn=publish_completed_file
+        )
 
     def _run_job(
         self,
@@ -506,24 +377,16 @@ class VideoProxyService:
         loc: VideoCacheLocation,
         grid: SpriteGridPlan,
     ) -> ProxyJobOutcome:
-        spec = None if job.tier is None else PROXY_TIER_SPECS[job.tier]
-        bucket: CacheBucket = "sprites" if spec is None else spec.cache_bucket
-        name = job.asset_key.rsplit("/", 1)[1]
-        failure: str | None
-        size = 0
-        try:
-            dest = resolve_cache_bucket_path(
-                loc.cache_root, source.quick_fp, bucket, name, workspace_root=loc.workspace_root
-            )
-            temp = dest.with_name(f"part-{Path(name).stem}-{os.getpid()}{Path(name).suffix}")
-            argv = self._job_argv(job, source, temp, grid)
-        except CodedValueError as exc:
-            failure = exc.code
-        else:
-            cap = None if spec is None else spec.max_segment_bytes
-            size, failure = self._run_and_publish(argv, temp, dest, cap)
-        status: JobStatus = "built" if failure is None else "failed"
-        return ProxyJobOutcome(job.asset_key, job.kind, job.tier, status, size, failure)
+        return run_proxy_job(
+            job,
+            source,
+            loc,
+            grid,
+            runner=self._runner,
+            bin_fn=self._bin,
+            probe_fn=self._probe,
+            publish_fn=publish_completed_file,
+        )
 
     def build_camera_proxies(
         self,
@@ -534,6 +397,7 @@ class VideoProxyService:
         tiers: Sequence[ProxyTier] = _DEFAULT_TIERS,
         should_cancel: Callable[[], bool] | None = None,
         max_jobs: int | None = None,
+        progress: ProgressReporter | None = None,
     ) -> ProxyBuildResult:
         """Build sprites, then base proxies outward from the playhead, then optional 1080p."""
         fp = _require_source(source)
@@ -542,8 +406,6 @@ class VideoProxyService:
         ):
             raise _invalid("max_jobs must be a non-negative integer")
         loc = self.cache_location()
-        outcomes: list[ProxyJobOutcome] = []
-        cancelled = False
         with _entry_lock(loc.cache_root, fp):
             ensure_cache_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
             touch_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
@@ -556,24 +418,16 @@ class VideoProxyService:
                 include_1080p_local=include_1080p_local,
             )
             grid = plan_sprite_sheets(fp, source.duration_sec)
-            executed = 0
-            for job in queue:
-                if job.asset_key in cached:
-                    outcomes.append(
-                        ProxyJobOutcome(
-                            job.asset_key, job.kind, job.tier, "cached", cached[job.asset_key]
-                        )
-                    )
-                    continue
-                if max_jobs is not None and executed >= max_jobs:
-                    break
-                if should_cancel is not None and should_cancel():
-                    cancelled = True
-                    break
-                outcomes.append(self._run_job(job, source, loc, grid))
-                executed += 1
+            outcomes, cancelled = execute_proxy_build_queue(
+                queue,
+                cached,
+                lambda job: self._run_job(job, source, loc, grid),
+                max_jobs=max_jobs,
+                should_cancel=should_cancel,
+                progress=progress,
+            )
         return ProxyBuildResult(
-            fp, tuple(outcomes), cancelled, loc.cache_root, loc.redirected_for_cloud_sync
+            fp, outcomes, cancelled, loc.cache_root, loc.redirected_for_cloud_sync
         )
 
     @staticmethod

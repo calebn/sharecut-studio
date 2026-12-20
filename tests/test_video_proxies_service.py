@@ -33,6 +33,8 @@ from podcast_mcp.services.media.video_proxies import (
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress import RecordingProgress, bind_progress
+from podcast_mcp.util.project_state import render_cancel_scope
 
 FP = "abcd1234efgh"
 FP_B = "wxyz5678ijkl"
@@ -1111,3 +1113,104 @@ def test_resolve_guest_review_picture_asset_bucket_allowlist(tmp_path: Path) -> 
     with pytest.raises(CodedValueError) as missing_exc:
         svc.resolve_guest_review_picture_asset(FP, "stills/missing.jpg")
     assert missing_exc.value.code == "not_found"
+
+
+def _assert_no_paths(rec: RecordingProgress, ws_root: Path) -> None:
+    root_str = str(ws_root)
+    for ev in rec.events:
+        for text in (ev.label, ev.message or ""):
+            assert root_str not in text
+            assert "/" not in text and "\\" not in text
+
+
+def test_build_camera_proxies_progress_cold_warm_and_max_jobs_capped(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    ws_dir = tmp_path / "ws_prog"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    service = VideoProxyService(ws_dir, ffmpeg_bin="ffmpeg", probe=HW, runner=runner)
+    src = _source(tmp_path, duration=5.0)
+
+    # max_jobs=0 on empty cache emits honest 0/0 completion
+    rec_zero = RecordingProgress()
+    res_zero = service.build_camera_proxies(src, max_jobs=0, progress=rec_zero)
+    assert (res_zero.built, res_zero.cached, res_zero.cancelled, len(runner.calls)) == (
+        0,
+        0,
+        False,
+        0,
+    )
+    assert rec_zero.events[0].kind == "start" and rec_zero.events[0].total == 0
+    assert rec_zero.events[-1].kind == "end"
+
+    # max_jobs=2 caps total=2 and reaches 2/2 (100%)
+    rec_cap = RecordingProgress()
+    res_cap = service.build_camera_proxies(src, max_jobs=2, progress=rec_cap)
+    assert (res_cap.built, res_cap.cached, res_cap.cancelled) == (2, 0, False)
+    assert rec_cap.events[0].kind == "start" and rec_cap.events[0].task_id == "video_proxies_build"
+    assert rec_cap.events[0].total == 2
+    updates_cap = [ev for ev in rec_cap.events if ev.kind == "update"]
+    assert [ev.current for ev in updates_cap] == [1, 2]
+    assert all(ev.total == 2 for ev in updates_cap)
+    assert any("Built sprite sheet" in (ev.message or "") for ev in updates_cap)
+    assert rec_cap.events[-1].kind == "end"
+    _assert_no_paths(rec_cap, ws_dir)
+
+    # bind_progress picks up 2 cached + 1 new uncached job -> total=3 -> [1, 2, 3]
+    rec_rest = RecordingProgress()
+    with bind_progress(rec_rest):
+        res_rest = service.build_camera_proxies(src)
+    assert (res_rest.cached, res_rest.built, len(runner.calls)) == (2, 1, 3)
+    updates_rest = [ev for ev in rec_rest.events if ev.kind == "update"]
+    assert [ev.current for ev in updates_rest] == [1, 2, 3]
+    assert any("Cached " in (ev.message or "") for ev in updates_rest)
+    assert any("Built " in (ev.message or "") for ev in updates_rest)
+    assert rec_rest.events[-1].kind == "end"
+    _assert_no_paths(rec_rest, ws_dir)
+
+    # Fully warm cache run spawns 0 runner calls and still emits deterministic cached progress
+    rec_warm = RecordingProgress()
+    res_warm = service.build_camera_proxies(src, progress=rec_warm)
+    assert (res_warm.cached, res_warm.built, len(runner.calls)) == (3, 0, 3)
+    assert [ev.current for ev in rec_warm.events if ev.kind == "update"] == [1, 2, 3]
+    assert rec_warm.events[-1].kind == "end"
+    _assert_no_paths(rec_warm, ws_dir)
+
+
+def test_build_camera_proxies_cancellation_via_should_cancel_and_ambient_scope(
+    tmp_path: Path,
+) -> None:
+    runner1 = FakeRunner()
+    ws1 = tmp_path / "ws_cancel1"
+    ws1.mkdir(parents=True, exist_ok=True)
+    svc1 = VideoProxyService(ws1, ffmpeg_bin="ffmpeg", probe=HW, runner=runner1)
+    rec1 = RecordingProgress()
+    res1 = svc1.build_camera_proxies(
+        _source(tmp_path),
+        should_cancel=lambda: len(runner1.calls) >= 2,
+        progress=rec1,
+    )
+    assert res1.cancelled is True
+    assert (res1.built, len(runner1.calls)) == (2, 2)
+    assert [ev.current for ev in rec1.events if ev.kind == "update"] == [1, 2]
+    assert rec1.events[-1].kind == "cancel"
+    assert rec1.events[-1].task_id == "video_proxies_build"
+    assert not any(ev.kind in ("end", "fail") for ev in rec1.events)
+    _assert_no_paths(rec1, ws1)
+
+    # Ambient cancel scope + bind_progress stops after 1 job and leaves prior output intact
+    runner2 = FakeRunner()
+    ws2 = tmp_path / "ws_cancel2"
+    ws2.mkdir(parents=True, exist_ok=True)
+    svc2 = VideoProxyService(ws2, ffmpeg_bin="ffmpeg", probe=HW, runner=runner2)
+    rec2 = RecordingProgress()
+    src2 = _source(tmp_path)
+    with render_cancel_scope(lambda: len(runner2.calls) >= 1), bind_progress(rec2):
+        res2 = svc2.build_camera_proxies(src2)
+    assert res2.cancelled is True
+    assert (res2.built, len(runner2.calls)) == (1, 1)
+    assert [ev.current for ev in rec2.events if ev.kind == "update"] == [1]
+    assert rec2.events[-1].kind == "cancel"
+    assert rec2.events[-1].task_id == "video_proxies_build"
+    assert not any(ev.kind in ("end", "fail") for ev in rec2.events)
+    assert list(svc2.cache_location().cache_root.rglob("part-*")) == []
+    _assert_no_paths(rec2, ws2)
