@@ -49,7 +49,10 @@ function failureKey(error: unknown): FailureKey {
 
 export async function applyWordList(
   scope: Scope,
-  options: { returnFocus: AnnounceOptions["returnFocus"] },
+  options: {
+    returnFocus: AnnounceOptions["returnFocus"];
+    retry: () => Promise<unknown>;
+  },
 ): Promise<ApplyOutcome> {
   const { announceStatus } = useDawStore.getState();
   let reply: Record<string, unknown>;
@@ -67,7 +70,7 @@ export async function applyWordList(
         ? {
             label: "Try again",
             run: async () => {
-              await applyWordList(scope, options);
+              await options.retry();
             },
           }
         : undefined;

@@ -191,6 +191,12 @@ describe("historyStep", () => {
     ).toBe(`Cut "say 'hi'"`);
   });
 
+  it("names the apply word list step in the past tense", () => {
+    expect(step({ operation: "apply_word_list" }).label).toBe(
+      "Applied the word list",
+    );
+  });
+
   it("uses plain words for the operations the app itself makes", () => {
     for (const operation of [
       "roll_clip_join",

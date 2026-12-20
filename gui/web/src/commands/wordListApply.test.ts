@@ -13,6 +13,7 @@ vi.mock("../api", async (original) => ({
 const submit = vi.mocked(submitDocumentCommand);
 const SCOPE = { projectPath: "/tmp/ep", projectEpoch: 1 };
 const focusBack = () => null;
+const OPTIONS = { returnFocus: focusBack, retry: async () => undefined };
 const reply = (changed: number, head: string | null) => ({
   ok: true,
   history_head_id: head,
@@ -33,9 +34,7 @@ beforeEach(() => {
 describe("applyWordList", () => {
   it("sends the command with no token and announces the places with an Undo for that step", async () => {
     submit.mockResolvedValue(reply(3, "h-7"));
-    await expect(
-      applyWordList(SCOPE, { returnFocus: focusBack }),
-    ).resolves.toBe("applied");
+    await expect(applyWordList(SCOPE, OPTIONS)).resolves.toBe("applied");
     expect(submit).toHaveBeenCalledWith(
       "/tmp/ep",
       DocumentCommand.ApplyWordList,
@@ -49,33 +48,33 @@ describe("applyWordList", () => {
 
   it("says 1 place for one change", async () => {
     submit.mockResolvedValue(reply(1, "h-7"));
-    await applyWordList(SCOPE, { returnFocus: focusBack });
+    await applyWordList(SCOPE, OPTIONS);
     expect(toast()?.message).toBe("Applied the word list in 1 place.");
   });
 
   it("offers no Undo when nothing changed", async () => {
     submit.mockResolvedValue(reply(0, null));
-    await expect(
-      applyWordList(SCOPE, { returnFocus: focusBack }),
-    ).resolves.toBe("nothing");
+    await expect(applyWordList(SCOPE, OPTIONS)).resolves.toBe("nothing");
     expect(toast()?.message).toBe("Nothing to change in the transcript.");
     expect(toast()?.undo).toBeNull();
   });
 
   it("says it is queued when the send is held back", async () => {
     submit.mockResolvedValue({ ok: true, queued: true });
-    await expect(
-      applyWordList(SCOPE, { returnFocus: focusBack }),
-    ).resolves.toBe("queued");
+    await expect(applyWordList(SCOPE, OPTIONS)).resolves.toBe("queued");
     expect(toast()?.message).toBe("Apply queued. Still sending.");
     expect(toast()?.undo).toBeNull();
   });
 
   it("offers Try again when the episode is busy, and the retry sends again", async () => {
+    const options = {
+      returnFocus: focusBack,
+      retry: async () => {
+        await applyWordList(SCOPE, options);
+      },
+    };
     submit.mockRejectedValueOnce(new ApiError("busy", "project_busy", 503));
-    await expect(
-      applyWordList(SCOPE, { returnFocus: focusBack }),
-    ).resolves.toBe("failed");
+    await expect(applyWordList(SCOPE, options)).resolves.toBe("failed");
     expect(toast()?.message).toBe(
       "Couldn't apply the word list yet: the episode is busy.",
     );
@@ -89,7 +88,7 @@ describe("applyWordList", () => {
 
   it("names a running job without server text", async () => {
     submit.mockRejectedValue(new ApiError("server words", "job_running", 400));
-    await applyWordList(SCOPE, { returnFocus: focusBack });
+    await applyWordList(SCOPE, OPTIONS);
     expect(toast()?.message).toBe(
       "Couldn't apply the word list: wait for the run or export to finish.",
     );
@@ -100,7 +99,7 @@ describe("applyWordList", () => {
     submit.mockRejectedValue(
       new ApiError("secret detail", "word_list_plan_stale", 409),
     );
-    await applyWordList(SCOPE, { returnFocus: focusBack });
+    await applyWordList(SCOPE, OPTIONS);
     expect(toast()?.message).toBe("Couldn't apply the word list. Try again.");
     expect(toast()?.message).not.toContain("secret");
   });
@@ -110,7 +109,7 @@ describe("applyWordList", () => {
       useDawStore.setState({ projectEpoch: 2 });
       return reply(1, "h-7");
     });
-    await applyWordList(SCOPE, { returnFocus: focusBack });
+    await applyWordList(SCOPE, OPTIONS);
     expect(toast()).toBeNull();
   });
 });

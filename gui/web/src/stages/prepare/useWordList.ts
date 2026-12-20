@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { listGlossaryEntries } from "../../api";
 import { execute } from "../../commands/execute";
+import { useWordListApplying } from "../../commands/wordListApplying";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { onWordListChanged } from "../../transcript/wordListChanged";
 import { removeWordFromList } from "../../transcript/wordListOffer";
@@ -57,8 +58,8 @@ export function useWordList(
   const latest = useLatestRequest();
   const removing = useRef(new Set<string>());
   const request = useRef<() => void>(() => undefined);
-  const [applying, setApplying] = useState(false);
-  const applyingNow = useRef(false);
+  const applying = useWordListApplying();
+  const wasApplying = useRef(false);
   const scope = useRef({ projectPath, projectEpoch });
 
   useEffect(() => {
@@ -195,15 +196,13 @@ export function useWordList(
   }, []);
 
   const apply = useCallback(() => {
-    if (applyingNow.current) return;
-    applyingNow.current = true;
-    setApplying(true);
-    void execute("transcript.applyWordList", {}).finally(() => {
-      applyingNow.current = false;
-      setApplying(false);
-      request.current();
-    });
+    void execute("transcript.applyWordList", {});
   }, []);
+
+  useEffect(() => {
+    if (wasApplying.current && !applying) request.current();
+    wasApplying.current = applying;
+  }, [applying]);
 
   const state: WordListState =
     held.key === key && enabled
