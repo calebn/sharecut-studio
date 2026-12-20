@@ -245,8 +245,6 @@ def _plan_bleed_twins(
         source = fixes.transcript
         for hit, rule in fixes.hits:
             old_tokens = indexes[id(source)].tokens[hit.start : hit.end + 1]
-            if not old_tokens:
-                continue
             match_tokens = rule.match.split() if rule.match_type == "phrase" else [rule.match]
             for other in project.transcripts:
                 if other.track_id == source.track_id:
