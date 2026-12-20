@@ -264,6 +264,32 @@ describe("Backspace with only a caret", () => {
     expect(sentCuts().map((c) => c.starts)).toEqual([[10.5], [10]]);
   });
 
+  it("keeps the caret before its word when cutting shifts subsequent word_index values", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(wordButton("and"));
+    await user.keyboard("{Backspace}");
+    await waitFor(() => expect(submitDocumentCommand).toHaveBeenCalledTimes(1));
+    cutOutWord(4, "know", "h1");
+    // Simulate backend word_index renumbering on the active utterance words.
+    useDawStore.setState({
+      project: {
+        ...state().project!,
+        transcript: {
+          utterances: state().project!.transcript!.utterances.map((u) => ({
+            ...u,
+            words: u.words!.map((w, word_index) => ({ ...w, word_index })),
+          })),
+        },
+      },
+    });
+    await waitFor(() => expect(state().rangeBusy).toBe(false));
+    expect(caretBefore()).toBe("and");
+    await user.keyboard("{Backspace}");
+    await waitFor(() => expect(submitDocumentCommand).toHaveBeenCalledTimes(2));
+    expect(sentCuts().map((c) => c.starts)).toEqual([[12.5], [12]]);
+  });
+
   it("cuts one word per press when a press lands while a cut is in flight", async () => {
     const user = userEvent.setup();
     render(<Harness />);

@@ -713,7 +713,8 @@ button.sys-version-line {
   font-size: var(--font-size-small);
 }
 
-.sys-header-history {
+.sys-header-history,
+.sys-header-redo {
   display: inline-flex;
 }
 

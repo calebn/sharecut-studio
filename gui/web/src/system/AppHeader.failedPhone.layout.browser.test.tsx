@@ -33,7 +33,14 @@ async function render(
   {
     save = { state: "failed" },
     short = false,
-  }: { save?: Save; short?: boolean } = {},
+    canRedo = true,
+    redoReason,
+  }: {
+    save?: Save;
+    short?: boolean;
+    canRedo?: boolean;
+    redoReason?: string;
+  } = {},
 ) {
   await page.viewport(Math.max(width, 320), 800);
   document.documentElement.setAttribute("data-shell", "phone");
@@ -47,6 +54,8 @@ async function render(
       title: TITLE,
       save,
       compact: short,
+      canRedo,
+      ...(redoReason ? { redoReason } : {}),
       onInvite: () => {},
       onPalette: () => {},
     }),
@@ -201,4 +210,17 @@ describe("a failed save in the phone header", () => {
     const box = await render(320, 48, { save: { state: "saved" } });
     expect(box.symbol).toBeGreaterThan(0);
   });
+
+  for (const width of [360, 390, 412, 414]) {
+    it(`hides Redo and its unavailable sr-only note on failed save at ${width}px`, async () => {
+      const box = await render(width, 16, {
+        canRedo: false,
+        redoReason: "Nothing to redo.",
+      });
+      expect(box.redo, "Redo steps aside even with sr-only note").toBe(0);
+      expect(box.history, "Undo stays").toBeGreaterThan(0);
+      expect(box.title).toBeGreaterThanOrEqual(120);
+      expect(box.scrolls).toBe(false);
+    });
+  }
 });

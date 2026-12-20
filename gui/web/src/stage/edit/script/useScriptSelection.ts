@@ -21,7 +21,9 @@ import {
 
 const NO_CARETS: readonly ScriptCaret[] = [];
 
-type HostCaret = { ref: ScriptWordRef } | { index: number };
+type HostCaret = { ref: ScriptWordRef; start?: number } | { index: number };
+
+const START_TOLERANCE_SEC = 1e-6;
 
 const REFRESH_WAIT_MS = 10_000;
 
@@ -48,7 +50,50 @@ function wordKey(ref: ScriptWordRef): string {
 
 function hostCaretAt(model: ScriptModel, index: number): HostCaret {
   const ref = model.refs[index];
-  return ref && ref.wordIndex !== null ? { ref } : { index };
+  const start = model.starts[index];
+  return ref && ref.wordIndex !== null
+    ? {
+        ref,
+        ...(typeof start === "number" && Number.isFinite(start)
+          ? { start }
+          : {}),
+      }
+    : { index };
+}
+
+function resolveHostCaret(
+  model: ScriptModel,
+  caret: HostCaret,
+): number | undefined {
+  if ("index" in caret) return caret.index;
+  const byRef = model.indexOf(caret.ref);
+  if (
+    byRef !== undefined &&
+    !model.isCut(byRef) &&
+    (caret.start === undefined ||
+      Math.abs((model.starts[byRef] ?? caret.start) - caret.start) <
+        START_TOLERANCE_SEC)
+  ) {
+    return byRef;
+  }
+  // An applied cut can renumber word_index on remaining words, whereas source start stays fixed.
+  if (caret.start !== undefined) {
+    for (let i = 0; i < model.refs.length; i++) {
+      const ref = model.refs[i];
+      const start = model.starts[i];
+      if (
+        !model.isCut(i) &&
+        ref &&
+        ref.trackId === caret.ref.trackId &&
+        ref.sourceId === caret.ref.sourceId &&
+        start !== undefined &&
+        Math.abs(start - caret.start) < START_TOLERANCE_SEC
+      ) {
+        return i;
+      }
+    }
+  }
+  return byRef;
 }
 
 export type ScriptSelectionProps = {
@@ -87,7 +132,7 @@ export function useScriptSelection(
   const selection = cutting > 0 ? null : stateSelection;
   const carets = useMemo(() => {
     if (caret === null || selection) return NO_CARETS;
-    const before = "ref" in caret ? model.indexOf(caret.ref) : caret.index;
+    const before = resolveHostCaret(model, caret);
     return before === undefined ? NO_CARETS : [{ before }];
   }, [caret, model, selection]);
 

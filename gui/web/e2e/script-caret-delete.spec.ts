@@ -79,10 +79,13 @@ test("Backspace with a caret cuts the word before it, and Undo brings it back", 
 
 test("Backspace twice cuts two words", async ({ page }) => {
   const { words, pills } = await openWords(page);
+  const total = await words.count();
   await words.nth(5).click();
   await page.keyboard.press("Backspace");
+  await expect(words).toHaveCount(total - 1);
   await expect(pills).toHaveCount(1);
   await page.keyboard.press("Backspace");
+  await expect(words).toHaveCount(total - 2);
   await expect(pills).toHaveCount(2);
 });
 

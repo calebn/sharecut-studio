@@ -55,6 +55,25 @@ describe("HistoryButtons", () => {
     expect(onRedo).not.toHaveBeenCalled();
   });
 
+  it("wraps Redo and its unavailable note in .sys-header-redo as :last-child when narrowRedo is enabled", () => {
+    const { container } = render(
+      <HistoryButtons
+        narrowRedo
+        canUndo
+        canRedo={false}
+        redoReason="Nothing to redo."
+      />,
+    );
+    const redoSlot = container.querySelector(
+      ".sys-header-history > :last-child",
+    );
+    expect(redoSlot).toHaveClass("sys-header-redo");
+    expect(
+      within(redoSlot as HTMLElement).getByRole("button", { name: "Redo" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(redoSlot).toHaveTextContent("Nothing to redo.");
+  });
+
   it("runs Undo when it is available", async () => {
     const onUndo = vi.fn();
     render(<HistoryButtons onUndo={onUndo} />);

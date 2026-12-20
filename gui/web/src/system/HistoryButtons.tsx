@@ -18,31 +18,44 @@ export function HistoryVerbButton({
   reason,
   onClick,
   title,
+  className,
   ...rest
 }: HistoryVerbButtonProps) {
   const noteId = useId();
   const note = unavailable ? reason : undefined;
   const shownTitle = unavailable ? note : title;
-  return (
+  const button = (
+    <VerbButton
+      {...rest}
+      {...(unavailable ? { "aria-disabled": true } : {})}
+      {...(note ? { "aria-describedby": noteId } : {})}
+      {...(shownTitle ? { title: shownTitle } : {})}
+      onClick={
+        unavailable
+          ? note
+            ? () => useDawStore.getState().announceStatus(note)
+            : undefined
+          : onClick
+      }
+    />
+  );
+  const noteEl = note ? (
+    <span id={noteId} className="sr-only">
+      {note}
+    </span>
+  ) : null;
+  // Keep an optional slot class (like .sys-header-redo) around both the button
+  // and its sr-only note so hiding Redo in CSS hides the note too and preserves
+  // :last-child semantics inside .sys-header-history.
+  return className ? (
+    <span className={className}>
+      {button}
+      {noteEl}
+    </span>
+  ) : (
     <>
-      <VerbButton
-        {...rest}
-        {...(unavailable ? { "aria-disabled": true } : {})}
-        {...(note ? { "aria-describedby": noteId } : {})}
-        {...(shownTitle ? { title: shownTitle } : {})}
-        onClick={
-          unavailable
-            ? note
-              ? () => useDawStore.getState().announceStatus(note)
-              : undefined
-            : onClick
-        }
-      />
-      {note ? (
-        <span id={noteId} className="sr-only">
-          {note}
-        </span>
-      ) : null}
+      {button}
+      {noteEl}
     </>
   );
 }
