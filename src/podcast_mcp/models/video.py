@@ -196,6 +196,10 @@ class Camera(SparseModel):
     framing_default: FrameBox | None = None
     wide: bool = False
 
+    @property
+    def is_synced(self) -> bool:
+        return any(row.usable for media in self.media for row in media.sync)
+
     def unsynced_for(self, lead_source_id: str) -> bool:
         return not self.media or any(media.unsynced_for(lead_source_id) for media in self.media)
 

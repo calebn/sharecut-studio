@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from tests.video_fixtures import (
     lane_clip,
     lane_project,
@@ -9,13 +10,15 @@ from tests.video_fixtures import (
     talk_project,
 )
 
-from podcast_mcp.models import Shot
+from podcast_mcp.models import EpisodeProject, Shot
 from podcast_mcp.services.document.video_probe import (
     ProgramCameraView,
     ProgramShotView,
     ProgramView,
     program_view,
 )
+from podcast_mcp.services.media.video_program import _check_cameras
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _with_unsynced_camera():
@@ -64,3 +67,52 @@ def test_program_view_is_frozen() -> None:
         assert type(exc).__name__ == "ValidationError"
     else:
         raise AssertionError("ProgramShotView must be frozen")
+
+
+def _no_media():
+    cams = [make_camera("camA", [], wide=True)]
+    return lane_project([lane_clip("c0", 0.0, 0.0, 30.0)], cameras=cams)
+
+
+def _only_low_confidence():
+    return _with_unsynced_camera()
+
+
+def _usable_source_plus_unsynced_lead():
+    media = media_file("camA-m0", sync_to("camA-m0"), sync_to("camA-m0", "lead-1", confidence=2.0))
+    clips = [
+        lane_clip("c0", 0.0, 0.0, 30.0),
+        lane_clip("c1", 40.0, 40.0, 70.0, source_id="lead-1"),
+    ]
+    return lane_project(clips, cameras=[make_camera("camA", [media])], leads=2)
+
+
+def _no_clips_no_usable_rows():
+    media = media_file("camA-m0", sync_to("camA-m0", confidence=2.0))
+    return lane_project([], cameras=[make_camera("camA", [media])])
+
+
+def _pin_refused_as_unsynced(project: EpisodeProject, camera_id: str) -> bool:
+    try:
+        _check_cameras(project, [camera_id], 1.0, 4.0)
+    except CodedValueError as exc:
+        return exc.code == "camera_unsynced"
+    return False
+
+
+@pytest.mark.parametrize(
+    ("build", "expected"),
+    [
+        (_no_media, {"camA": False}),
+        (_only_low_confidence, {"camA": True, "camB": False}),
+        (_usable_source_plus_unsynced_lead, {"camA": True}),
+        (_no_clips_no_usable_rows, {"camA": False}),
+    ],
+)
+def test_synced_is_the_servers_pin_gate(build, expected) -> None:
+    project = build()
+    view = {cam.id: cam.synced for cam in program_view(project).cameras}
+
+    assert view == expected
+    for camera_id, synced in view.items():
+        assert _pin_refused_as_unsynced(project, camera_id) is (not synced)

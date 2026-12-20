@@ -27,7 +27,7 @@ from podcast_mcp.edits.program_direct import (
 from podcast_mcp.engines import video_director as vd
 from podcast_mcp.engines.camera_frame import CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import Camera, Director, EpisodeProject, Shot
+from podcast_mcp.models import Director, EpisodeProject, Shot
 from podcast_mcp.models.video import ShotSource
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -179,10 +179,6 @@ def _mutate(
     return _submit(ws, label, op, apply)
 
 
-def _synced(cam: Camera) -> bool:
-    return any(row.usable for media in cam.media for row in media.sync)
-
-
 def _holes(shots: Sequence[Shot], duration: float) -> tuple[vd.TimeSpan, ...]:
     holes: list[vd.TimeSpan] = []
     cursor = 0.0
@@ -224,7 +220,7 @@ def direct_project_program(
             switch_count(prog.shots, duration),
             len(shots),
             sum(s.id in before for s in prog.shots),
-            tuple(c.id for c in project.timeline.cameras if not _synced(c)),
+            tuple(c.id for c in project.timeline.cameras if not c.is_synced),
             _holes(prog.shots, duration),
             shots,
         )
@@ -380,7 +376,7 @@ def _check_cameras(
     for camera_id in camera_ids:
         if camera_id not in cameras:
             raise _refuse(f"No camera {camera_id!r}.", code="camera_not_found")
-        if not _synced(cameras[camera_id]):
+        if not cameras[camera_id].is_synced:
             raise _refuse(f"Camera {camera_id!r} is unsynced.", code="camera_unsynced")
     timeline = SessionTimeline(project, frozen=True)
     for camera_id in camera_ids:
