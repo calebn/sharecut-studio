@@ -288,6 +288,7 @@ export function VideoMonitorPanel({
 
       {selectedEntry ? (
         <VideoFilmstripBar
+          key={selectedEntry.camera.camera_id}
           cameraId={selectedEntry.camera.camera_id}
           cameraLabel={
             selectedEntry.camera.label.trim() || selectedEntry.camera.camera_id

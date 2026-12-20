@@ -200,6 +200,8 @@ const SURFACE_GESTURES: Record<string, string> = {
     "slider commit: a drag previews locally and saves one value on release",
   "feedback/FeedbackToast.tsx":
     "a press outside a toast dismisses it; it starts no gesture",
+  "panels/VideoFilmstripBar.tsx":
+    "filmstrip scrub: pointer press or drag on the range over the camera's sprite tiles previews and commits transport seeks while native range keeps the keyboard and screen-reader path",
   "ui/useOutsidePointerDown.ts":
     "a press outside an open popover closes it; it starts no gesture",
   "ui/Menu.tsx":

@@ -9,7 +9,7 @@
 import type {
   VideoManifestResponse,
   VideoManifestSpriteResponse,
-} from "../api/videoMonitor";
+} from "../api";
 import {
   FILMSTRIP_TRACK_HEIGHT_PX,
   type FilmstripTileSlot,
@@ -21,7 +21,6 @@ export const DEFAULT_SPRITE_TILE_WIDTH_PX = 160;
 export const DEFAULT_SPRITE_TILE_HEIGHT_PX = 90;
 export const DEFAULT_SPRITE_COLS = 10;
 export const DEFAULT_SPRITE_ROWS = 10;
-export const DEFAULT_FILMSTRIP_BAR_WIDTH_PX = 960;
 export const DEFAULT_MAX_BAR_TILES = 64;
 
 const SCHEME_OR_DRIVE_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|[a-z]:[\\/])/i;
