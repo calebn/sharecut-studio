@@ -33,7 +33,7 @@
   gap: var(--space-3);
 }
 
-.rv-bar > .rv-assistants {
+.rv-assistants {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -47,7 +47,7 @@
   padding-inline: 0;
 }
 
-.rv-progress {
+.rv-bar > .rv-progress {
   flex: 1 1 6rem;
   min-inline-size: 0;
 }

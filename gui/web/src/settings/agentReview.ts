@@ -7,9 +7,9 @@ import { agentSlugOf } from "../utils/agentDisplayName";
 
 export const AGENT_REVIEW_LABEL =
   "Let AI assistants apply edits without asking";
-export const AGENT_REVIEW_ON =
+const AGENT_REVIEW_ON =
   "Edits from connected assistants take effect right away and show who made them. You can undo them in History. Anything already waiting in the Review Queue stays there until you decide it.";
-export const AGENT_REVIEW_OFF =
+const AGENT_REVIEW_OFF =
   "Edits from connected assistants wait in the Review Queue until you approve them.";
 export const AGENT_REVIEW_ALWAYS =
   "Assistants can still ask for your review, and they can't approve, reject or undo anything you or a guest did.";
