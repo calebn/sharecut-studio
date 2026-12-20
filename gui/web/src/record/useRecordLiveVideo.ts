@@ -8,10 +8,14 @@ import {
   type GuestVideoPreflightResult,
   type LiveVideoParticipantInput,
   type LiveVideoRoomPlan,
+  type ParticipantAdmissionReason,
   planLiveVideoRoom,
   planRecordRoomVideoTiles,
   type RecordRoomTilePlan,
 } from "./keeper/liveVideoPolicy";
+
+export type { ParticipantAdmissionReason };
+
 import type { ComputePressureLevel } from "./keeper/pressureLadder";
 import type { VideoRungId } from "./keeper/videoCapabilities";
 import {
@@ -142,7 +146,7 @@ function normalizeParticipants(
       id,
       displayName: sanitizeParticipantDisplayName(
         entry.displayName,
-        entry.isLocal,
+        isTargetLocal,
       ),
       cameraEnabled,
     });
@@ -225,8 +229,11 @@ function evaluateRoomState(options: {
   readonly preflightInput: GuestVideoPreflightInput | null;
   readonly keeperSegments: readonly VideoSegmentReclaimInput[];
 }): EvaluatedLiveVideoState {
+  const errors: string[] = [];
+  let roomPlan: LiveVideoRoomPlan | null = null;
+  let tilePlan: RecordRoomTilePlan | null = null;
   try {
-    const roomPlan = planLiveVideoRoom({
+    roomPlan = planLiveVideoRoom({
       availableUplinkBps: options.availableUplinkBps,
       audioBitrateBps: options.audioBitrateBps,
       keeperUploadReserveBps: options.keeperUploadReserveBps,
@@ -236,7 +243,7 @@ function evaluateRoomState(options: {
       online: options.online,
       videoCapabilityEnabled: true,
     });
-    const tilePlan = planRecordRoomVideoTiles({
+    tilePlan = planRecordRoomVideoTiles({
       participants: options.participants,
       roomWidthPx: options.roomWidthPx,
       roomHeightPx: options.roomHeightPx,
@@ -248,21 +255,39 @@ function evaluateRoomState(options: {
           ? roomPlan.disableReason
           : undefined,
     });
-    const preflight =
-      options.preflightInput !== null
-        ? evaluateGuestVideoPreflight(options.preflightInput)
-        : null;
-    const backlog = computeVideoBacklog(options.keeperSegments);
-    return { roomPlan, tilePlan, preflight, backlog, error: null };
   } catch (failure: unknown) {
-    return {
-      roomPlan: null,
-      tilePlan: null,
-      preflight: null,
-      backlog: null,
-      error: errorMessage(failure, "Unable to evaluate live room video state."),
-    };
+    errors.push(
+      errorMessage(failure, "Unable to evaluate live room video state."),
+    );
   }
+
+  let preflight: GuestVideoPreflightResult | null = null;
+  if (options.preflightInput !== null) {
+    try {
+      preflight = evaluateGuestVideoPreflight(options.preflightInput);
+    } catch (failure: unknown) {
+      errors.push(
+        errorMessage(failure, "Unable to evaluate guest video preflight."),
+      );
+    }
+  }
+
+  let backlog: VideoBacklogSummary | null = null;
+  try {
+    backlog = computeVideoBacklog(options.keeperSegments);
+  } catch (failure: unknown) {
+    errors.push(
+      errorMessage(failure, "Unable to inspect local video backlog."),
+    );
+  }
+
+  return {
+    roomPlan,
+    tilePlan,
+    preflight,
+    backlog,
+    error: errors[0] ?? null,
+  };
 }
 
 /**
@@ -311,8 +336,7 @@ export function useRecordLiveVideo(
   const audioOnlyLocked = audioPriorityOnlyOverride === true;
   const localMode: LocalLiveVideoMode = audioOnlyLocked
     ? "audio_only"
-    : (storedOrOverriddenMode ??
-      (audioPriorityOnlyOverride === false ? "camera_on" : "camera_on"));
+    : (storedOrOverriddenMode ?? "camera_on");
   const audioPriorityOnly = localMode === "audio_only";
 
   const setLocalMode = (mode: LocalLiveVideoMode) => {

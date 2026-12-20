@@ -149,6 +149,14 @@ export { useInputPeakDb } from "./useInputPeakDb";
 export { useLastEndedSession } from "./useLastEndedSession";
 export { useMutedSpeech } from "./useMutedSpeech";
 export { useOpenSessionName } from "./useOpenSessionName";
+export {
+  type LocalLiveVideoMode,
+  type ParticipantAdmissionReason,
+  type RecordLiveVideoModel,
+  type RecordPreflightWarning,
+  type UseRecordLiveVideoOptions,
+  useRecordLiveVideo,
+} from "./useRecordLiveVideo";
 export { useRecordSessionFeed } from "./useRecordSessionFeed";
 export {
   usePreRollAnnouncement,
