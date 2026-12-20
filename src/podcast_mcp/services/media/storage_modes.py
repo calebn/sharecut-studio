@@ -7,8 +7,12 @@ written to ``storage``; what it gets (``effective_mode``) is computed and never 
 
 from __future__ import annotations
 
+import logging
+import os
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 from typing_extensions import TypedDict
@@ -26,7 +30,10 @@ from podcast_mcp.models.storage import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.bucket_setup import BucketSetupError, part_checksum_support
 from podcast_mcp.services.media.storage_profiles import SECRETS_FILENAME, ByoProfileStore
+from podcast_mcp.services.media.storage_record import freed_remotes
 from podcast_mcp.util.coded_error import CodedValueError
+
+log = logging.getLogger(__name__)
 
 LOCAL, HYBRID, VAULT = ProjectStorageMode
 
@@ -227,6 +234,65 @@ def plan_storage(
     return ProjectStorage(mode=mode, target=StorageTarget.BYO, byo_profile=byo_profile)
 
 
+def _require_originals_here(project: EpisodeProject, proposed: ProjectStorage | None) -> None:
+    freed = freed_remotes(project)
+    keeps_bucket = proposed is not None and all(r.profile == proposed.byo_profile for r in freed)
+    if freed and not keeps_bucket:
+        raise _refusal(
+            "storage_released_sources",
+            f"{len(freed)} original(s) were freed from this computer and live only in your "
+            "bucket. Bring them back first: podcast storage restore-local, then change the "
+            "storage mode.",
+        )
+
+
+def _blocker(name: str, path: str) -> str | None:
+    """Why the hold on ``path`` must stay, or None when the project is positively done with it."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        if Path(path).parent.is_dir():
+            return None
+        return f"{path} (not reachable)"
+    except OSError:
+        return f"{path} (not reachable)"
+    try:
+        project = ProjectWorkspace.open(path, adopt=False).project
+    except Exception:
+        log.warning("Could not read project %s during the byo remove guard", path, exc_info=True)
+        return f"{path} (could not be read)"
+    return path if any(r.profile == name for r in freed_remotes(project)) else None
+
+
+def remove_profile(name: str, *, profiles: ByoProfileStore | None = None) -> bool:
+    """Forget a profile, refusing while a project's freed originals live only in its bucket.
+
+    The profile store holds the project files that freed originals to this profile. Each is read
+    again here under the holds lock. A hold is dropped only when the file is gone from a folder
+    that still exists or the project has none freed; a project that is unreachable, unreadable or
+    still has freed originals blocks the removal with its path.
+    """
+    store = profiles or ByoProfileStore()
+    blocking: list[str] = []
+
+    def blocked(path: str) -> bool:
+        reason = _blocker(name, path)
+        if reason is not None:
+            blocking.append(reason)
+        return reason is not None
+
+    for path in store.holds(name):
+        store.unhold(name, path, unless=partial(blocked, path))
+    if blocking:
+        raise _refusal(
+            "storage_released_sources",
+            f"Originals of {', '.join(blocking)} were freed from this computer and live only in "
+            f"the bucket of profile {name}. Bring them back first: podcast storage restore-local, "
+            "then remove the profile.",
+        )
+    return store.remove(name)
+
+
 def _block(storage: ProjectStorage | None) -> Mapping[str, Any] | None:
     return None if storage is None else storage.model_dump(mode="json", exclude_none=True)
 
@@ -247,10 +313,13 @@ def set_mode(
     current = ws.project.storage
     proposed = plan_storage(current, mode, target=target, byo_profile=byo_profile, profiles=store)
     changed = proposed != current
+    if changed:
+        _require_originals_here(ws.project, proposed)
     if apply and changed:
         from podcast_mcp.services.document_sync import submit_system_mutation
 
         def write(project: EpisodeProject) -> None:
+            _require_originals_here(project, proposed)
             project.storage = proposed
 
         submit_system_mutation(

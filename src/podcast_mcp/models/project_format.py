@@ -699,13 +699,13 @@ def apply_editable_snapshot(
         MixSection,
         ReviewSection,
         SocialSection,
-        SourceRecording,
         TimelineSection,
         TranscriptsSection,
     )
     from podcast_mcp.models.feed import FeedSection
+    from podcast_mcp.models.storage_carry import keep_remote_copies
 
-    project.sources = [SourceRecording.model_validate(s) for s in snap.get("sources", [])]
+    project.sources = keep_remote_copies(project.sources, snap.get("sources", []))
     project.timeline = TimelineSection.model_validate(snap["timeline"])
     project.editorial = EditorialSection.model_validate(snap["editorial"])
     project.transcript_data = TranscriptsSection.model_validate(snap["transcripts"])

@@ -55,7 +55,7 @@ from podcast_mcp.engines.varispeed import drift_body, source_frames
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, FadeCurve, Track
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import run
-from podcast_mcp.util.workspace_paths import resolve_under_workspace
+from podcast_mcp.util.workspace_paths import missing_source_error, resolve_under_workspace
 
 RENDER_SEMANTICS_REV = 29
 WINDOW_RENDER_SEMANTICS_REV = 3
@@ -103,7 +103,7 @@ def _source_audio_path(
             )
         path = resolve_under_workspace(project, src.path)
         if not path.is_file():
-            raise FileNotFoundError(f"{owner} source {source_id!r} is missing: {path}")
+            raise missing_source_error(src, owner, path)
         return path
     if not track.media:
         raise CodedValueError(

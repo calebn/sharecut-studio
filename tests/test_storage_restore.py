@@ -179,7 +179,18 @@ def test_a_deleted_original_comes_back_byte_identical(
     assert result.failures == 0
     assert (raw / "a.wav").read_bytes() == ALPHA
     assert sorted(p.name for p in raw.iterdir()) == ["a.wav", "b.wav"]
-    assert project.read_bytes() == project_bytes
+    before, after = json.loads(project_bytes), json.loads(project.read_bytes())
+    recorded = next(s for s in after["sources"] if s["id"] == "a").pop("storage")
+    assert not recorded["remote"].get("released") and recorded["remote"]["profile"] == "studio"
+    assert recorded["mode"] == "copy" and set(recorded) == {
+        "mode",
+        "sha256",
+        "size_bytes",
+        "remote",
+    }
+    assert after.pop("document_sync")["last_command"]["client_id"] == "system:storage"
+    before.pop("document_sync")
+    assert after == before
     assert ledger_path(load_project(project)).read_bytes() == ledger_bytes
 
 

@@ -15,6 +15,7 @@ from podcast_mcp.services.media import (
     parse_mode,
     parse_target,
     read_status,
+    release_local,
     restore_local,
     set_mode,
     sync_project,
@@ -79,10 +80,15 @@ def storage_sync_tool(project_path: str, verify_only: bool = False) -> CallToolR
     key and counts as stored only after the bucket shows the same size and sha256; no local file
     is ever changed or deleted. ``verify_only=true`` re-checks files already stored and uploads
     nothing. Video, proxies, snapshots and review media are not synced yet. Returns
-    ``{profile, verify_only, uploaded, already_stored, verified, failed, pending, skipped_video,
-    warnings, items}``; each item is ``{path, state, action, key, error}`` with ``state`` one of
-    ``uploading``, ``stored``, ``failed``. A failed file keeps its ``error`` code; run again to
-    retry. Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``project_not_found``.
+    ``{profile, verify_only, uploaded, already_stored, verified, failed, pending, missing_local,
+    skipped_video, warnings, items}``; each item is ``{path, state, action, key, error}`` with
+    ``state`` one of ``uploading``, ``stored``, ``failed``. A file stored earlier whose local copy
+    is gone is first re-adopted as a freed original when the bucket still shows its size and
+    sha256 (the project record is written again, ``verify_only`` never writes it; a deliberate
+    deletion looks the same, and ``storage_restore_tool`` brings the file back); otherwise it
+    is ``missing_local``: it stays stored and is not a failure; bring it back with
+    ``storage_restore_tool``. A failed file keeps its ``error`` code; run again to retry.
+    Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``project_not_found``.
     """
     wire = sync_project(project_path, verify_only=verify_only).wire()
     return _outcome(wire, wire["failed"])
@@ -96,8 +102,11 @@ def storage_restore_tool(project_path: str, verify_only: bool = False) -> CallTo
     copy record. A file already here with the recorded sha256 and size is ``present`` and left
     alone. A file here with other bytes is ``local_changed`` and is never overwritten. A missing
     file is downloaded to a temporary file, checked against the recorded sha256 and size, then
-    moved into place; nothing is deleted or released and the project file is not written.
-    ``verify_only=true`` checks the bucket and reports ``would_restore`` without writing. Returns
+    moved into place. Nothing is ever deleted. The project file is written only to record a stored file
+    absent here as freed (adopted after a fresh HEAD) and to set ``released`` false for a freed
+    source verified back here; if that write fails the item is ``failed`` with
+    ``storage_restore_record_failed``. ``verify_only=true`` checks the bucket and reports
+    ``would_restore`` without writing anything. Returns
     ``{profile, verify_only, present, restored, would_restore, missing_remote,
     checksum_mismatch, local_changed, skipped_reference, not_synced, failed, failures, warnings,
     items}``; each item is ``{path, status, key, error}``. ``not_synced`` is a source missing here
@@ -107,6 +116,40 @@ def storage_restore_tool(project_path: str, verify_only: bool = False) -> CallTo
     """
     wire = restore_local(project_path, verify_only=verify_only).wire()
     return _outcome(wire, wire["failures"])
+
+
+def storage_release_tool(
+    project_path: str, apply: bool = False, sources: list[str] | None = None
+) -> CallToolResult:
+    """Free up space: delete originals whose verified copy is in the bucket (``podcast storage release-local``).
+
+    A dry run unless ``apply=true`` (an agent's ``apply=true`` is refused): it lists each source
+    with its status and the bytes that would be freed, and writes and deletes nothing.
+    ``sources`` limits it to those source paths (default: every source). Hybrid or Vault on a bring-your-own bucket only. A source is freed
+    only when its sync ledger entry is ``stored``, a fresh HEAD shows the same size and sha256 in
+    the bucket, the local file hashes to that sha256 and size and does not change while it is
+    read, and it is not a ``reference`` or a link; any doubt skips it with a code and deletes
+    nothing. The project record (``storage.remote.released``) is saved before the one verified
+    file is deleted. Proxies and waveforms stay. Not an undo step; undo never drops the record.
+    A freed original needs ``storage_restore_tool`` before play, export, share or transcribe
+    until those read it from the bucket themselves. Returns ``{profile, apply, would_release,
+    released, already_released, skipped_reference, skipped_video, local_missing, not_synced,
+    local_changed, missing_remote, checksum_mismatch, failed, failures, bytes_freed,
+    bytes_to_free, warnings, items}``; each item is ``{path, status, key, bytes, error}``. The
+    result is text content with ``isError`` set when ``apply`` is true and ``failures`` is above
+    zero. Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``project_not_found``,
+    ``storage_release_unknown_source``. Item codes: ``storage_release_remote_missing``,
+    ``storage_release_checksum_mismatch``, ``storage_release_local_changed``,
+    ``storage_release_local_missing``, ``storage_release_not_synced``,
+    ``storage_release_linked``, ``storage_release_head_failed``,
+    ``storage_release_profile_mismatch``, ``storage_release_source_outside_workspace``,
+    ``storage_release_record_failed``, ``storage_release_unlink_failed``,
+    ``storage_release_video_not_synced``.
+    """
+    if apply:
+        refuse_host_agent("storage_release_tool")
+    result = release_local(project_path, sources=sources, apply=apply)
+    return _outcome(result.wire(), int(result.failed_run))
 
 
 def storage_byo_list_tool() -> str:
@@ -133,6 +176,7 @@ def register(mcp: MCPServer) -> None:
         storage_status_tool,
         storage_set_mode_tool,
         storage_sync_tool,
+        storage_release_tool,
         storage_restore_tool,
         storage_byo_list_tool,
         storage_byo_check_tool,

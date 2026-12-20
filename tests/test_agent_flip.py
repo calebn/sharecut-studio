@@ -354,6 +354,7 @@ def _stage_cut(project: Path) -> str:
             "storage_set_mode_tool",
             {"mode": "hybrid", "target": "byo", "byo_profile": "studio", "apply": True},
         ),
+        ("storage_release_tool", {"apply": True}),
     ],
 )
 async def test_host_only_tools_refuse_an_agent(
@@ -402,6 +403,16 @@ def test_a_host_storage_apply_still_changes_the_project(project: Path) -> None:
     with without_actor(), acting_as(HOST_PERSON):
         storage_tools.storage_set_mode_tool(str(project), "local", apply=True)
     assert load_project(project).storage is None
+
+
+@pytest.mark.asyncio
+async def test_an_agent_storage_release_dry_run_is_allowed_and_writes_nothing(
+    project: Path,
+) -> None:
+    bytes_before = project.read_bytes()
+    reply = await _agent_call("storage_release_tool", {"project_path": str(project)})
+    assert "is the host's to run" not in reply.content[0].text
+    assert project.read_bytes() == bytes_before
 
 
 @pytest.mark.asyncio

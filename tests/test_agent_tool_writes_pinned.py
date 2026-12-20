@@ -51,6 +51,7 @@ AGENT_REFUSED_TOOLS = (
     "kit_apply_tool",
     "join_label_tool",
     "storage_set_mode_tool",
+    "storage_release_tool",
 )
 
 AGENT_HELD_TOOLS = ("precorrect_transcript_tool",)

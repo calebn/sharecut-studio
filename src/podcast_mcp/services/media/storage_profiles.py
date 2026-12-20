@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,9 +24,11 @@ from podcast_mcp.config.runtime import ObjectStoreConfig
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError, HostSetupError
+from podcast_mcp.util.file_locks import hold_shared_file_lock
 
 PROFILES_FILENAME = "storage-profiles.json"
 SECRETS_FILENAME = "storage-profile-secrets.json"
+HOLDS_FILENAME = "storage-release-holds.json"
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _FIELDS = ("endpoint_url", "region", "bucket")
 
@@ -70,6 +73,7 @@ class ByoProfileStore:
         base = root or settings.config_dir()
         self._profiles = base / PROFILES_FILENAME
         self._secrets = base / SECRETS_FILENAME
+        self._holds = base / HOLDS_FILENAME
 
     def _read(self, path: Path) -> Mapping[str, Any]:
         try:
@@ -179,6 +183,48 @@ class ByoProfileStore:
             (self._secrets, None, secrets_after, 0o600),
         )
         return True
+
+    def holds(self, profile: str) -> tuple[str, ...]:
+        """Project files that have originals freed to this profile's bucket. Paths only, no secrets."""
+        rows = self._read(self._holds).get(profile)
+        return tuple(p for p in rows if isinstance(p, str)) if isinstance(rows, list) else ()
+
+    def hold(
+        self, profile: str, project_path: str, *, record: Callable[[], None] = lambda: None
+    ) -> None:
+        """Add the hold, then run ``record``, both under the holds lock so no unhold slips between."""
+        with self._holds_lock():
+            self._change_holds(profile, lambda paths: (*paths, project_path))
+            record()
+
+    def unhold(
+        self, profile: str, project_path: str, *, unless: Callable[[], bool] = lambda: False
+    ) -> bool:
+        """Drop the hold unless ``unless()`` says the project still needs it.
+
+        ``unless`` runs under the holds lock, so it reads the project's state at the moment of
+        the decision. Returns whether the hold was dropped.
+        """
+        with self._holds_lock():
+            if unless():
+                return False
+            self._change_holds(profile, lambda paths: tuple(p for p in paths if p != project_path))
+            return True
+
+    def _holds_lock(self) -> AbstractContextManager[object]:
+        return hold_shared_file_lock(self._holds.with_name(HOLDS_FILENAME + ".lock"), timeout=10)
+
+    def _change_holds(
+        self, profile: str, change: Callable[[tuple[str, ...]], tuple[str, ...]]
+    ) -> None:
+        with self._holds_lock():
+            rows = dict(self._read(self._holds))
+            paths = sorted(set(change(self.holds(profile))))
+            if paths:
+                rows[profile] = paths
+            else:
+                rows.pop(profile, None)
+            write_json_atomic(self._holds, rows)
 
     def object_store_config(self, name: str) -> ObjectStoreConfig | None:
         profile = self.get(name)
