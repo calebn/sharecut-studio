@@ -569,6 +569,8 @@ def build_mux_master_args(
     audio_sample_rate: int = 48_000,
     shortest: bool = False,
     ffmpeg_bin: str = "ffmpeg",
+    audio_start_sec: float | None = None,
+    audio_duration_sec: float | None = None,
 ) -> tuple[str, ...]:
     """Build final concat + sovereign ``mastered.wav`` AAC mux argv with ``+faststart`` & ``elst``."""
     concat_p = validate_cli_path(concat_list_path, "concat_list_path")
@@ -578,6 +580,25 @@ def build_mux_master_args(
     br = _int(audio_bitrate_kbps, "audio_bitrate_kbps", minimum=64, maximum=512)
     sr = _int(audio_sample_rate, "audio_sample_rate", minimum=8_000, maximum=192_000)
     _bool(shortest, "shortest")
+    a_start = None if audio_start_sec is None else _flt(audio_start_sec, "audio_start_sec")
+    a_dur = (
+        None
+        if audio_duration_sec is None
+        else _flt(audio_duration_sec, "audio_duration_sec", positive=True)
+    )
+
+    audio_input_args: list[str] = []
+    audio_filter_args: list[str] = []
+    if a_start is not None or a_dur is not None:
+        start_val = a_start if a_start is not None else 0.0
+        end_val = None if a_dur is None else start_val + a_dur
+        seek = MediaSeek.at(start_val, lead_sec=0.0)
+        audio_input_args = seek.input_args(end_sec=end_val)
+        atrim_parts = [f"atrim=start={seek.offset(start_val)}"]
+        if a_dur is not None:
+            atrim_parts[0] = f"{atrim_parts[0]}:duration={a_dur:.6f}"
+        atrim_parts.append("asetpts=PTS-STARTPTS")
+        audio_filter_args = ["-af", ",".join(atrim_parts)]
 
     argv: list[str] = [
         bin_cmd,
@@ -588,6 +609,7 @@ def build_mux_master_args(
         "0",
         "-i",
         concat_p,
+        *audio_input_args,
         "-i",
         audio_p,
         "-map",
@@ -596,6 +618,7 @@ def build_mux_master_args(
         "1:a:0",
         "-c:v",
         "copy",
+        *audio_filter_args,
         "-c:a",
         "aac",
         "-b:a",

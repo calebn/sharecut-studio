@@ -333,3 +333,77 @@ class TestChunkRenderMuxAndDigest:
         assert d1 != ffmpeg_args_digest((*argv[:-1], "export/other.mp4"))
         with pytest.raises(CodedValueError):
             ffmpeg_args_digest(())
+
+        # Mid-episode audio window < 1s preroll emits bounded -t before -i and exact atrim
+        win_early = build_mux_master_args(
+            "staging/chunks.txt",
+            "export/mastered.wav",
+            "export/clip.mp4",
+            shortest=True,
+            audio_start_sec=0.5,
+            audio_duration_sec=1.0,
+        )
+        idx_audio = win_early.index("export/mastered.wav")
+        assert win_early[idx_audio - 3 : idx_audio] == ("-t", "1.500000", "-i")
+        assert "-ss" not in win_early
+        assert win_early[win_early.index("-af") + 1] == (
+            "atrim=start=0.500000:duration=1.000000,asetpts=PTS-STARTPTS"
+        )
+        assert "-shortest" in win_early
+
+        # Mid-episode audio window > 1s uses MediaSeek input -ss/-t strictly before -i master_audio
+        win_mid = build_mux_master_args(
+            "staging/chunks.txt",
+            "export/mastered.wav",
+            "export/clip_mid.mp4",
+            audio_start_sec=65.0,
+            audio_duration_sec=10.0,
+        )
+        idx_mid_audio = win_mid.index("export/mastered.wav")
+        assert win_mid[idx_mid_audio - 5 : idx_mid_audio] == (
+            "-ss",
+            "64.000000",
+            "-t",
+            "11.000000",
+            "-i",
+        )
+        assert win_mid[win_mid.index("-af") + 1] == (
+            "atrim=start=1.000000:duration=10.000000,asetpts=PTS-STARTPTS"
+        )
+
+        # Open-ended seek and duration-only window
+        seek_only = build_mux_master_args(
+            "staging/chunks.txt",
+            "export/mastered.wav",
+            "export/clip_seek.mp4",
+            audio_start_sec=5.0,
+        )
+        assert seek_only[seek_only.index("-af") + 1] == "atrim=start=1.000000,asetpts=PTS-STARTPTS"
+        dur_only = build_mux_master_args(
+            "staging/chunks.txt",
+            "export/mastered.wav",
+            "export/clip_dur.mp4",
+            audio_duration_sec=2.0,
+        )
+        assert dur_only[
+            dur_only.index("export/mastered.wav") - 3 : dur_only.index("export/mastered.wav")
+        ] == (
+            "-t",
+            "2.000000",
+            "-i",
+        )
+
+        for bad_kw in (
+            {"audio_start_sec": -0.1},
+            {"audio_start_sec": True},
+            {"audio_duration_sec": 0.0},
+            {"audio_duration_sec": float("nan")},
+            {"audio_duration_sec": False},
+        ):
+            with pytest.raises(CodedValueError):
+                build_mux_master_args(
+                    "staging/chunks.txt",
+                    "export/mastered.wav",
+                    "export/bad.mp4",
+                    **bad_kw,
+                )
