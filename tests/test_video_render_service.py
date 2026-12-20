@@ -2171,7 +2171,10 @@ def test_real_ffmpeg_hold_and_slate_render(tmp_path: Path) -> None:
     assert 1.4 <= float(info["format"]["duration"]) <= 1.65
 
 
-def test_video_render_overlay_resolution_gating_and_cache_invalidation(tmp_path: Path) -> None:
+def test_video_render_overlay_resolution_gating_and_cache_invalidation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
     ws_dir = tmp_path / "ep_ov_unit"
     ws = _setup_video_ws(ws_dir, duration_sec=2.0)
     broll_file = ws_dir / "raw" / "broll_clip.mp4"
@@ -2260,7 +2263,7 @@ def test_video_render_overlay_resolution_gating_and_cache_invalidation(tmp_path:
     )
     assert r3.chunks_rendered == 1 and r3.cache_hits == 0 and len(calls) == 5
 
-    # Updating timing or framing invalidates cache cleanly too
+    # Updating timing or framing invalidates cache AND changes FFmpeg crop= filter cleanly
     ws.project.timeline.program.overlays[2].framing = {
         "16:9": FrameBox(aspect="16:9", cx=0.3, cy=0.5, zoom=1.6)
     }
@@ -2268,9 +2271,11 @@ def test_video_render_overlay_resolution_gating_and_cache_invalidation(tmp_path:
     r4 = svc.render_project_video(
         ws, probe=_HW_PROBE, runner=_fake_runner(calls), ffmpeg_bin="ffmpeg"
     )
-    assert r4.chunks_rendered == 1 and r4.cache_hits == 0
+    assert r4.chunks_rendered == 1 and r4.cache_hits == 0 and len(calls) == 7
+    ov_fc = calls[5][calls[5].index("-filter_complex") + 1]
+    assert "crop=1200:676:0:202,scale=1920:1080:flags=lanczos[ov1]" in ov_fc
 
-    # Social clip render also includes active overlays cleanly
+    # Social clip render also includes active overlays cleanly with 9:16 aspect-cover crop
     clip_calls: list[list[str]] = []
     svc.render_project_social_clip(
         ws,
@@ -2285,6 +2290,10 @@ def test_video_render_overlay_resolution_gating_and_cache_invalidation(tmp_path:
     assert len(clip_calls) == 2  # chunk + mux
     assert str(broll_file.resolve()) in clip_calls[0]
     assert str(still_file.resolve()) in clip_calls[0]
+    assert (
+        "crop=608:1080:656:0,scale=1080:1920:flags=lanczos[ov1]"
+        in clip_calls[0][clip_calls[0].index("-filter_complex") + 1]
+    )
 
     # 4. Containment & missing-media failure modes fail closed with CodedValueError
     ws.project.timeline.program.overlays = [
@@ -2422,7 +2431,15 @@ def test_real_ffmpeg_project_broll_and_still_overlays(tmp_path: Path) -> None:
     )
     ws.project.timeline.program.overlays = [
         Overlay(id="ov_lt", kind="lower_third", start=0.0, end=1.0, ref="host", z=3),
-        Overlay(id="ov_broll", kind="broll", start=0.2, end=0.5, ref="src_broll", z=1),
+        Overlay(
+            id="ov_broll",
+            kind="broll",
+            start=0.2,
+            end=0.5,
+            ref="src_broll",
+            z=1,
+            framing={"16:9": FrameBox(aspect="16:9", cx=0.3, cy=0.5, zoom=1.5)},
+        ),
         Overlay(id="ov_still", kind="still", start=0.6, end=0.9, ref="src_still", z=2),
     ]
     save_project(ws.project, ws.path)

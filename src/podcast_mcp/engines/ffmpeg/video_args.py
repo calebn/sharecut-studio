@@ -376,6 +376,7 @@ class ChunkOverlayInput:
     overlay: VideoOverlay
     media_path: str | Path
     rect: OverlayRect
+    crop: PixelCrop | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.overlay, VideoOverlay):
@@ -386,6 +387,8 @@ class ChunkOverlayInput:
             raise _invalid("ChunkOverlayInput supports broll or still MediaOverlayContent only")
         if not isinstance(self.rect, OverlayRect):
             raise _invalid("rect must be an OverlayRect")
+        if self.crop is not None and not isinstance(self.crop, PixelCrop):
+            raise _invalid("crop must be a PixelCrop or None")
         object.__setattr__(self, "media_path", validate_cli_path(self.media_path, "media_path"))
 
 
@@ -483,8 +486,10 @@ def _build_chunk_filtergraph(
             )
             ov_trim = ""
         ov_lbl, next_lbl = f"ov{idx}", f"vc{idx}"
+        crop_step = f"{item.crop.ffmpeg_filter()}," if item.crop is not None else ""
         chains.append(
-            f"[{idx}:v]{ov_trim}scale={item.rect.width}:{item.rect.height}:flags=lanczos[{ov_lbl}]"
+            f"[{idx}:v]{ov_trim}{crop_step}scale={item.rect.width}:{item.rect.height}:"
+            f"flags=lanczos[{ov_lbl}]"
         )
         chains.append(
             f"[{cur_label}][{ov_lbl}]overlay=x={item.rect.x}:y={item.rect.y}:"
