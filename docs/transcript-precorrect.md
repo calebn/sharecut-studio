@@ -105,12 +105,15 @@ again when you fix it again.
   through the `ApplyWordList` document command (host only; never sent by guests or relayed
   callers). `--dry-run` (the MCP tool defaults to `dry_run=true`) writes nothing and returns
   `changed` (places; a phrase counts once), `transcripts` (`track_id`, `source_id`, `name`,
-  `changed`), `bleed_copies`, `held_back` (places left alone because the word looks
-  person-fixed), `refine_stale` (a finished refine needs a new pass; true also if it already
+  `changed`), `bleed_copies`, `held_back` (places left alone because a person or agent wrote the word, or
+  an older version saved it and cannot tell), `held_back_unknown` (the part of `held_back` where
+  every held word was saved by an older version: no person or agent word is in the span; data
+  only, Studio does not show it), `refine_stale` (a finished refine needs a new pass; true also if it already
   did) and a `plan_token`. Pass that token as `--plan-token` /
   `expected_plan_token` to apply exactly the previewed plan; a changed transcript or word list
   refuses with `word_list_plan_stale` (409). It applies learned rows only (hand rules run in
-  precorrect), skips suppressed and ignored words, keeps each word's timing (a phrase's new words
+  precorrect, where they still apply over a word a person wrote and leave it marked as the
+  person's), skips suppressed and ignored words, keeps each word's timing (a phrase's new words
   share the old phrase's span, as in cleanup), alignment scores and hallucination flags, and
   leaves `user_edited` alone. A suppressed bleed copy of a changed word on another mic gets the
   same spelling, so the pair stays matched (`bleed_copies`); it is not counted in `changed`.
@@ -187,6 +190,8 @@ Runs after glossary and **before** the optional speaker pass so `low_similarity`
 | `max_word_duration_sec` | 2.0 | Skip rewrite when either word exceeds this unless both are well-covered by overlap (same default as `max_word_audibility_sec`) |
 | `min_overlap_of_both_frac` | 0.5 | Overlap-as-fraction-of-each-word escape hatch for the duration gates |
 | `confidence_margin` | 0.15 | Winner = higher audibility score + word confidence |
+
+A loser word that a person or agent wrote (`text_source` `person`, `agent` or `unknown`) is never rewritten: its pair is deferred with reason `deliberate`.
 
 Winner audibility scores: `audible` (3) &gt; `deferred` (2) &gt; `bleed` (1) &gt; `inaudible` (0). Tied totals → deferred as `ambiguous_audibility`. Duration mismatches → deferred as `duration_mismatch` (refine can still review), except when either word is a stretched ASR token (`end - start` &gt; `max_word_audibility_sec`): that word is enqueued once as `anomalous_word_duration` without rewriting timestamps, and its overlap pairs add nothing to review (#774: the lab's 2–5 s host tokens over the co-host's speech made most of the queue, which went from 70 items to 19: 6 `duration_mismatch` between normal-length words on the flagged pair plus the 13 stretched tokens).
 
