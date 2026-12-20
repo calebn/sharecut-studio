@@ -174,7 +174,7 @@ export function VideoMultipartPanelView({
               id={projectedBytesId}
               className="video-multipart-input"
               type="number"
-              min={0}
+              min={planDraft.mediaKind === "video" ? 1 : 0}
               step={1}
               value={planDraft.projectedSessionBytesText}
               onChange={(event) =>
@@ -425,8 +425,20 @@ export function VideoMultipartPanelView({
                 aria-label="Lifecycle rules to apply"
               >
                 {missingOrDrifted.map((item) => (
-                  <li key={item.id} className="video-multipart-meta">
+                  <li key={item.label} className="video-multipart-meta">
                     {item.label}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {bucketResult.warnings.length > 0 ? (
+              <ul
+                className="video-multipart-list"
+                aria-label="Bucket capability warnings"
+              >
+                {bucketResult.warnings.map((warning) => (
+                  <li key={warning} className="video-multipart-meta">
+                    {warning}
                   </li>
                 ))}
               </ul>

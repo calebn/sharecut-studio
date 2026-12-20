@@ -192,7 +192,7 @@ describe("videoMultipart API client", () => {
       supportsMultipart: true,
       supportsSha256Checksum: false,
       supportsContentMd5: true,
-      corsAllowedMethods: ["GET", "PUT"],
+      corsAllowedMethods: ["GET", "HEAD", "PUT"],
       corsExposeHeaders: [],
       corsAllowedOrigins: ["https://studio.sharecut.example"],
       abortIncompleteDays: 3,

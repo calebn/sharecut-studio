@@ -124,15 +124,18 @@ function validatePlanDraft(draft: MultipartPlanDraft):
       reason: "Segment bytes must be a positive whole number.",
     };
   }
+  const projectedMin = draft.mediaKind === "video" ? 1 : 0;
   const projectedSessionBytes = parseIntText(
     draft.projectedSessionBytesText,
-    0,
+    projectedMin,
   );
   if (projectedSessionBytes === null) {
     return {
       ok: false,
       reason:
-        "Projected session bytes must be zero or a positive whole number.",
+        draft.mediaKind === "video"
+          ? "Projected video session bytes must be a positive whole number."
+          : "Projected session bytes must be zero or a positive whole number.",
     };
   }
   return {
@@ -155,8 +158,12 @@ function validateBucketDraft(draft: BucketEvaluateDraft):
     }
   | { readonly ok: false; readonly reason: string } {
   const prefix = draft.prefix.trim();
-  if (!prefix) {
-    return { ok: false, reason: "Enter a bucket object prefix." };
+  if (!prefix || prefix.startsWith("/") || !prefix.endsWith("/")) {
+    return {
+      ok: false,
+      reason:
+        "Enter a relative slash-terminated bucket prefix (e.g. rec-uploads/).",
+    };
   }
   const abortIncompleteDays = parseIntText(draft.abortIncompleteDaysText, 1);
   if (abortIncompleteDays === null) {
@@ -170,6 +177,12 @@ function validateBucketDraft(draft: BucketEvaluateDraft):
     return {
       ok: false,
       reason: "Expire days must be a positive whole number.",
+    };
+  }
+  if (expireDays < abortIncompleteDays) {
+    return {
+      ok: false,
+      reason: "Expire days must be greater than or equal to abort days.",
     };
   }
   return { ok: true, prefix, abortIncompleteDays, expireDays };
@@ -365,13 +378,13 @@ export function useVideoMultipart(
           supportsMultipart: draft.supportsMultipart,
           supportsSha256Checksum: draft.supportsSha256Checksum,
           supportsContentMd5: draft.supportsContentMd5,
-          corsAllowedMethods: ["GET", "PUT"],
+          corsAllowedMethods: ["GET", "HEAD", "PUT"],
           corsExposeHeaders: draft.corsExposeEtag ? ["ETag"] : [],
           corsAllowedOrigins: ["https://studio.sharecut.example"],
           existingLifecycleRules: draft.includeLifecycleRules
             ? [
                 {
-                  ID: "abort-incomplete-3d",
+                  ID: "sharecut-abort-incomplete-multipart",
                   Status: "Enabled",
                   Filter: { Prefix: prefix },
                   AbortIncompleteMultipartUpload: {
@@ -379,7 +392,7 @@ export function useVideoMultipart(
                   },
                 },
                 {
-                  ID: "expire-rec-uploads-14d",
+                  ID: "sharecut-expire-rec-uploads",
                   Status: "Enabled",
                   Filter: { Prefix: prefix },
                   Expiration: { Days: expireDays },
