@@ -588,7 +588,7 @@ def test_ac3_auditable_pre_resolution_persistence_undo_and_safety_gate_preservat
     assert w_kept["audibility_status"] == "audible"
     kept_tr = load_project(project_path).transcript_for_track("host")
     assert kept_tr is not None
-    assert kept_tr.words[echo_idx].text_source == "asr"
+    assert kept_tr.words[echo_idx].text_source == "agent"
 
     w_corr = json.loads(
         resolve_triage_item_tool(

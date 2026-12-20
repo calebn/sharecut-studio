@@ -23,8 +23,14 @@ from podcast_mcp.edits.transcript_correct import (
     set_words_ignored,
     text_source_for_writer,
 )
-from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
-from podcast_mcp.models.actor import HostAgent, System, acting_as
+from podcast_mcp.models import (
+    EpisodeProject,
+    Transcript,
+    TranscriptWord,
+    load_project,
+    save_project,
+)
+from podcast_mcp.models.actor import HostAgent, HostPerson, System, acting_as
 from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.models.word_text_source import (
     TextSource,
@@ -32,12 +38,17 @@ from podcast_mcp.models.word_text_source import (
     next_text_source,
 )
 from podcast_mcp.project.history.author import history_author
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import (
     LearnedReplacement,
     ReplacementRule,
     TranscriptContext,
     replacement_match_key,
 )
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.review_triage import ReviewTriageService
+from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.media import GlossaryLearnService
 from podcast_mcp.util.coded_error import CodedError
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp"
@@ -476,3 +487,53 @@ def test_the_pending_preview_digest_ignores_the_text_source(
     p.transcripts[0].words[0].text_source = "person"
     p.transcripts[0].words[1].text_source = "unknown"
     assert suggested_transcript_digest(p, edit, window, defaults) == first
+
+
+def _keep_word(
+    tmp_path: Path, sources: list[TextSource], source: str, *, conf: float = 0.5
+) -> Path:
+    p = EpisodeProject.create("t", str(tmp_path))
+    p.ensure_dirs()
+    words = [_word("wazoo", i * 0.5, confidence=conf, text_source=s) for i, s in enumerate(sources)]
+    p.transcripts = [_tr(*words)]
+    path = save_project(p)
+    with acting_as(HostPerson("cli", "tester")), write_grant(WriteGrantKind.DISPATCHER):
+        ReviewTriageService(ProjectWorkspace.open(path)).resolve_item(
+            "word:host:0",
+            "keep_word",
+            "checked",
+            source=source,  # type: ignore[arg-type]
+        )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("old", "source", "expected"),
+    [
+        ("asr", "human", "person"),
+        ("asr", "agent", "agent"),
+        ("auto", "human", "person"),
+        ("auto", "agent", "agent"),
+        ("unknown", "human", "person"),
+        ("person", "agent", "person"),
+        ("person", "human", "person"),
+        ("agent", "human", "person"),
+        ("agent", "agent", "agent"),
+    ],
+)
+def test_keep_word_records_who_confirmed_the_word(
+    tmp_path: Path, old: TextSource, source: str, expected: TextSource
+) -> None:
+    path = _keep_word(tmp_path, [old], source)
+    kept = load_project(path).transcripts[0].words[0]
+    assert (kept.text, kept.confidence, kept.text_source) == ("wazoo", 1.0, expected)
+
+
+def test_a_kept_word_is_held_back_from_the_word_list(tmp_path: Path) -> None:
+    path = _keep_word(tmp_path, ["asr", "asr"], "human")
+    with acting_as(HostPerson("cli", "tester")), write_grant(WriteGrantKind.DISPATCHER):
+        GlossaryLearnService(ProjectWorkspace.open(path)).add("wazoo", "Wazuh")
+        result = dict(submit_host_command_result(path, "ApplyWordList", {"dry_run": False}))
+    assert (result["changed"], result["held_back"]) == (1, 1)
+    words = load_project(path).transcripts[0].words
+    assert [(w.text, w.text_source) for w in words] == [("wazoo", "person"), ("Wazuh", "auto")]
