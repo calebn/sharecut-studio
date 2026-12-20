@@ -1,0 +1,112 @@
+/* Video Reframe & Captions panel (panels/VideoReframePanel.tsx). */
+.video-reframe-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  min-inline-size: 0;
+}
+
+.video-reframe-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.video-reframe-title {
+  margin: 0;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.video-reframe-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.video-reframe-preview {
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: 24rem;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-sunken);
+  overflow: hidden;
+}
+
+.video-reframe-crop-box {
+  position: absolute;
+  inset-inline-start: var(--crop-left, 0%);
+  inset-block-start: var(--crop-top, 0%);
+  inline-size: var(--crop-width, 100%);
+  block-size: var(--crop-height, 100%);
+  box-sizing: border-box;
+  border: 1px solid var(--color-accent);
+  background: var(--color-bg-elevated);
+  opacity: 0.7;
+}
+
+.video-reframe-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.video-reframe-readout {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.video-reframe-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-small);
+}
+
+.video-reframe-input {
+  inline-size: 8rem;
+  min-block-size: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-field);
+}
+
+.video-reframe-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.video-reframe-output {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-canvas);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-block-size: 10rem;
+  overflow-y: auto;
+}

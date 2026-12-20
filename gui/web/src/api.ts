@@ -480,6 +480,29 @@ export {
   fetchVideoStill,
 } from "./api/videoMonitor";
 export type {
+  AutoReframeCameraOptions,
+  AutoReframeResponse,
+  CaptionFormat,
+  CaptionsConfigResponse,
+  ConfigureVideoCaptionsOptions,
+  CropReframeAspect,
+  FrameBoxPayload,
+  PixelCropResponse,
+  ReframeUpdateResponse,
+  RenderedCaptionsResponse,
+  RenderVideoCaptionsOptions,
+  SetCameraReframeOptions,
+  SetShotReframeOptions,
+  WireReframeAspect,
+} from "./api/videoReframe";
+export {
+  autoReframeCamera,
+  configureVideoCaptions,
+  renderVideoCaptions,
+  setCameraReframe,
+  setShotReframe,
+} from "./api/videoReframe";
+export type {
   EvictVideoStorageOptions,
   VideoCacheEvictionResponse,
   VideoProxyStorageResponse,
