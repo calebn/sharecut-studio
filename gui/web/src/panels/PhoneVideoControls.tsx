@@ -1,3 +1,4 @@
+import { type ReactNode } from "react";
 import {
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
@@ -246,28 +247,39 @@ export function PhoneVideoControlsView({
 
 function PhoneVideoControlsHost({
   projectPath,
+  emptyFallback,
 }: {
   readonly projectPath: string;
+  readonly emptyFallback?: ReactNode;
 }) {
   const model = usePhoneVideoControls({
     enabled: true,
     projectPath,
   });
   if (!model.visible) {
-    if (!model.error) return null;
-    return (
-      <section className="phone-video-panel" aria-label={SECTION_LABEL}>
-        <InlineError message={model.error} />
-        <div className="phone-video-row">
-          <Button
-            disabledReason={model.loading ? "Refreshing cameras." : undefined}
-            onClick={() => void model.refresh()}
-          >
-            Retry
-          </Button>
-        </div>
-      </section>
-    );
+    if (model.error) {
+      return (
+        <section className="phone-video-panel" aria-label={SECTION_LABEL}>
+          <InlineError message={model.error} />
+          <div className="phone-video-row">
+            <Button
+              disabledReason={model.loading ? "Refreshing cameras." : undefined}
+              onClick={() => void model.refresh()}
+            >
+              Retry
+            </Button>
+          </div>
+        </section>
+      );
+    }
+    if (model.loading && emptyFallback) {
+      return (
+        <section className="phone-video-panel" aria-label={SECTION_LABEL}>
+          <p className="phone-video-meta">Checking cameras…</p>
+        </section>
+      );
+    }
+    return emptyFallback ? <>{emptyFallback}</> : null;
   }
   return <PhoneVideoControlsView model={model} />;
 }
@@ -276,15 +288,27 @@ function PhoneVideoControlsHost({
  * Host-only Phone Edit Video Controls: renders nothing when video is disabled,
  * for guests, on Home, or when `visible === false`.
  */
-export function PhoneVideoControls() {
+export function PhoneVideoControls({
+  emptyFallback,
+}: {
+  readonly emptyFallback?: ReactNode;
+} = {}) {
   const video = useModels().video;
   const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
+  const hasProject = useDaw((s) => s.project !== null);
   const projectPath = useDaw((s) => s.projectPath);
-  return video &&
+  const cleanPath = projectPath.trim();
+  const hostActive =
+    video &&
     guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
-    <PhoneVideoControlsHost projectPath={projectPath} />
+    hasProject &&
+    cleanPath !== "" &&
+    !cleanPath.startsWith("share:") &&
+    !cleanPath.startsWith("record:");
+  return hostActive ? (
+    <PhoneVideoControlsHost
+      projectPath={cleanPath}
+      emptyFallback={emptyFallback}
+    />
   ) : null;
 }

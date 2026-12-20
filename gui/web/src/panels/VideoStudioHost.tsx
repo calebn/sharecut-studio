@@ -62,7 +62,23 @@ function VideoStudioHostContent() {
                 </ToggleButton>
               </SegmentedControl>
               {compactView === "phone" ? (
-                <PhoneVideoControls />
+                <PhoneVideoControls
+                  emptyFallback={
+                    <div className="video-workspace-empty">
+                      <h4 className="video-workspace-empty-title">
+                        No video cameras yet
+                      </h4>
+                      <p className="video-workspace-empty-copy">
+                        Open Workspace to add or link a camera.
+                      </p>
+                      <div>
+                        <Button onClick={() => setCompactView("workspace")}>
+                          Open Workspace
+                        </Button>
+                      </div>
+                    </div>
+                  }
+                />
               ) : (
                 <VideoWorkspacePanel />
               )}

@@ -363,6 +363,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
                     </StageFrame>
                   </ProfilePreparationProvider>
                 </EditorCutTotalProvider>
+                <VideoStudioHost />
               </div>
               <CommandPalette />
               <HostMcpDialog
@@ -372,7 +373,6 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
               />
               <HelpHost />
               <SettingsHost />
-              <VideoStudioHost />
               <SaveSegmentHost />
               <InsertSegmentHost />
               {syncEnabled ? (
