@@ -45,7 +45,7 @@ export function registerApplyWordListCommand(): void {
             { projectPath, projectEpoch },
             {
               returnFocus: applyButton,
-              retry: () => retryApply(),
+              retry: retryApply,
             },
           );
         } finally {
