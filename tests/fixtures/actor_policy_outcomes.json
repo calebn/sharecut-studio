@@ -107,7 +107,7 @@
   "DebleedTracks|guest_commenter": "refused:share_capability_required",
   "DebleedTracks|guest_editor": "refused:share_capability_required",
   "DebleedTracks|guest_viewer": "refused:share_capability_required",
-  "DebleedTracks|host_person": "unchanged",
+  "DebleedTracks|host_person": "handler_error:debleed_stale",
   "DeleteChapter|guest_commenter": "refused:share_capability_required",
   "DeleteChapter|guest_editor": "applied",
   "DeleteChapter|guest_viewer": "refused:share_capability_required",

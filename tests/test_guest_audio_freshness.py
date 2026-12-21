@@ -58,7 +58,12 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import SpeakerIdConfig, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import sanitize_guest_document_event
-from podcast_mcp.services.document import FeedService, TranscriptService, preview_segment_update
+from podcast_mcp.services.document import (
+    FeedService,
+    TranscriptService,
+    prepare_debleed,
+    preview_segment_update,
+)
 from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
 from podcast_mcp.services.document.boundary import (
     RollBoundaryTarget,
@@ -454,6 +459,10 @@ def _link_feed_show(rig: Rig, t: Target) -> None:
 
 def _add_action_item(rig: Rig, t: Target) -> None:
     rig.host("AddComment", {**COMMENT, "action_texts": ["do"]})
+
+
+def _prepare_debleed(rig: Rig, _target: Target) -> None:
+    prepare_debleed(rig.ws, "DebleedTracks", {"force": True})
 
 
 def _precorrect_bleed(rig: Rig, _target: Target) -> None:
@@ -1008,7 +1017,7 @@ CASES: dict[str, Case] = {
     "AddGlossaryEntry": _once(lambda r, t: {"heard": "wazoo", "corrected": "Wazzu"}),
     "RemoveGlossaryEntry": _once(lambda r, t: {"entry_id": "none"}),
     "SetExpectedSpeakerCount": _once(lambda r, t: {"count": 2}),
-    "DebleedTracks": _once(lambda r, t: {"force": True}),
+    "DebleedTracks": _once(lambda r, t: {"force": True}, _prepare_debleed),
     "SetTrackDebleed": _once(lambda r, t: {"track_id": "guest", "enabled": False}),
     "ApplySpeakerPlan": _once(_gate_plan_payload, seams=_speaker_seams),
     "MoveLaneSpan": _once(

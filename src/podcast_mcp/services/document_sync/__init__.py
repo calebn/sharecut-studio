@@ -53,6 +53,7 @@ if TYPE_CHECKING:
         submit_generic_document_command,
     )
     from podcast_mcp.services.document_sync.held import HeldForHost, held_cause
+    from podcast_mcp.services.document_sync.held_runs import prepare_unless_held
     from podcast_mcp.services.document_sync.host_submit import (
         host_command_result,
         submit_guest_comment_command,
@@ -271,6 +272,7 @@ __all__ = [
     "parse_document_command",
     "parse_view_projection",
     "policy_matrix",
+    "prepare_unless_held",
     "submit_generic_document_command",
     "submit_guest_comment_command",
     "submit_host_command_result",
@@ -397,6 +399,7 @@ _MODULE_BY_NAME = {
     "parse_document_command": "payloads",
     "parse_view_projection": "projection_types",
     "policy_matrix": "actor_policy",
+    "prepare_unless_held": "held_runs",
     "submit_generic_document_command": "generic",
     "submit_guest_comment_command": "host_submit",
     "submit_host_command_result": "host_submit",
