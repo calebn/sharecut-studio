@@ -56,6 +56,15 @@ describe("word list touch styles", () => {
     );
   });
 
+  it("takes an empty status row out of the list's gap while keeping it mounted", () => {
+    const block =
+      /\.sys-wordlist-feedback:not\(:has\(\.sys-wordlist-clear\)\):has\(\s*\.sys-wordlist-count:empty\s*\)\s*\{([^}]*)\}/.exec(
+        css,
+      )?.[1];
+    expect(block).toMatch(/position:\s*absolute/);
+    expect(block).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+  });
+
   it("lets a long word wrap instead of cutting it short", () => {
     expect(rule(css, ".sys-wordlist-text")).toMatch(
       /overflow-wrap:\s*anywhere/,

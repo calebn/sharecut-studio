@@ -118,6 +118,12 @@
   flex: none;
 }
 
+.sys-wordlist-feedback:not(:has(.sys-wordlist-clear)):has(
+  .sys-wordlist-count:empty
+) {
+  position: absolute;
+}
+
 @media (pointer: coarse) {
   .sys-wordlist-search input,
   .sys-wordlist-sort select,
