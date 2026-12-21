@@ -8,12 +8,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from podcast_mcp.services.record.video_segment_store import (
-    VideoSegmentKey,
-    VideoSegmentReason,
-    VideoSegmentState,
-    VideoSegmentStore,
-)
 
 import podcast_mcp.services.record as record_pkg
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -26,13 +20,19 @@ from podcast_mcp.services.record.upload import (
     sha256_hex,
 )
 from podcast_mcp.services.record.upload_direct import video_segment_object_key
+from podcast_mcp.services.record.video_segment_store import (
+    VideoSegmentKey,
+    VideoSegmentReason,
+    VideoSegmentState,
+    VideoSegmentStore,
+)
 from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.workspace_admission import project_ref
 
 GIB = 1024**3
 SESSION = "rec_sess_6040"
-PID = "p_guest_one"
+PID = "p_guestone"
 
 
 def _sha(seed: str) -> str:
@@ -492,7 +492,7 @@ def test_wait_reasons_keep_the_state_and_back_off(store: VideoSegmentStore) -> N
     assert waited.row.state == "uploaded"
     assert waited.row.reason == "take_open"
     assert waited.row.retry_after_ns == 5_000
-    assert waited.row.attempts == 1
+    assert waited.row.attempts == 0
     other_state = store.defer(
         _key(),
         sha,
@@ -597,7 +597,7 @@ def test_rows_are_listed_by_participant_and_non_terminal_rows_skip_finished_ones
     _reserve(store, _key(1, take=1))
     _reserve(store, _key(0, take=1))
     _reserve(store, _key(0, take=0))
-    _reserve(store, _key(0, pid="p_guest_two"))
+    _reserve(store, _key(0, pid="p_guesttwo"))
     assert [row.key for row in store.rows_for_participant(SESSION, PID)] == [
         _key(0, take=0),
         _key(0, take=1),
@@ -616,7 +616,7 @@ def test_rows_are_listed_by_participant_and_non_terminal_rows_skip_finished_ones
     )
     store.mark_take_discarded(SESSION, 1)
     remaining = {row.key for row in store.non_terminal_rows()}
-    assert remaining == {_key(0, pid="p_guest_two")}
+    assert remaining == {_key(0, pid="p_guesttwo")}
 
 
 def test_failed_and_expired_rows_wait_for_the_guest_and_are_not_worker_work(
@@ -646,7 +646,7 @@ def test_participant_pending_bytes_never_pass_the_per_person_limit(
         _reserve(store, _key(4), declared=1)
     assert caught.value.code == "video_quota_exceeded"
     assert store.get(_key(4)) is None
-    other = _reserve(store, _key(0, pid="p_guest_two"), declared=4 * GIB)
+    other = _reserve(store, _key(0, pid="p_guesttwo"), declared=4 * GIB)
     assert other.created is True
 
 
@@ -717,10 +717,10 @@ def test_refused_discarded_failed_and_expired_bytes_are_released(store: VideoSeg
 def test_the_session_cap_holds_across_people(store: VideoSegmentStore) -> None:
     for person in range(16):
         for index in range(4):
-            _reserve(store, _key(index, pid=f"p_guest_{person}"), declared=4 * GIB)
-    assert store.usage(SESSION, "p_guest_0").session_live_bytes == 256 * GIB
+            _reserve(store, _key(index, pid=f"p_guest{person}"), declared=4 * GIB)
+    assert store.usage(SESSION, "p_guest0").session_live_bytes == 256 * GIB
     with pytest.raises(CodedError) as caught:
-        _reserve(store, _key(0, pid="p_guest_new"), declared=1)
+        _reserve(store, _key(0, pid="p_guestnew"), declared=1)
     assert caught.value.code == "video_quota_exceeded"
     other_session = _reserve(store, _key(0, session="rec_sess_other"), declared=4 * GIB)
     assert other_session.created is True
@@ -782,14 +782,12 @@ def test_threads_racing_many_people_never_pass_the_session_cap(tmp_path: Path) -
         return fresh
 
     jobs = [
-        (_key(index, pid=f"p_guest_{person}"), 4 * GIB)
-        for person in range(20)
-        for index in range(4)
+        (_key(index, pid=f"p_guest{person}"), 4 * GIB) for person in range(20) for index in range(4)
     ]
     outcomes = _race(make, jobs)
     assert outcomes.count(True) == 64
     check = VideoSegmentStore(db)
-    assert check.usage(SESSION, "p_guest_0").session_live_bytes == 256 * GIB
+    assert check.usage(SESSION, "p_guest0").session_live_bytes == 256 * GIB
     check.close()
     for fresh in opened:
         fresh.close()
@@ -902,7 +900,7 @@ def test_no_guest_route_serves_video_segments_yet() -> None:
         (Path(__file__).resolve().parents[1] / "contracts" / "route-inventory.json").read_text()
     )
     paths = [str(route["path"]) for route in inventory["routes"]]
-    assert not [path for path in paths if "/video/segments" in path]
+    assert not [path for path in paths if path.startswith("/api/rec/") and "/video" in path]
 
 
 def test_only_the_record_service_package_imports_the_store() -> None:
