@@ -2,291 +2,13 @@ import { devices, expect, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "../e2e/axe";
 import { openHostProject } from "../e2e/overlayReachability";
 import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
+import { enableVideoCapabilityAndStubApi } from "./videoStudioFixtures";
 
 // Borrow phone viewport and touch traits without overriding each project's pinned engine.
 const { defaultBrowserType: _phoneEngine, ...phone } = devices["iPhone 13"];
 
 /** Subpixel rounding can place a right edge a fraction past the viewport. */
 const SUBPIXEL_TOLERANCE = 1;
-
-const TINY_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-  "base64",
-);
-
-const STUDIO_CAMERAS = [
-  {
-    camera_id: "cam-a",
-    label: "Host camera",
-    follows_track_id: "track-0",
-    wide: false,
-    media: [
-      {
-        media_id: "media-a",
-        source_id: "src-a",
-        kind: "video",
-        label: "Camera A",
-        display_path: "cameras/cam-a.mp4",
-        storage_mode: "linked",
-        quick_fp: "fp-cam-a",
-        size_bytes: 1_048_576,
-        duration_sec: 120,
-        width: 1920,
-        height: 1080,
-        codec: "h264",
-        synced: true,
-        sync: [
-          {
-            id: "sync-a",
-            lead_source_id: "host-mic",
-            offset_sec: 0,
-            drift_ppm: 0,
-            lip_offset_ms: 0,
-            method: "waveform",
-            confidence: 0.98,
-            confirmed: true,
-            synced: true,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    camera_id: "cam-b",
-    label: "Guest camera",
-    follows_track_id: "track-1",
-    wide: true,
-    media: [
-      {
-        media_id: "media-b",
-        source_id: "src-b",
-        kind: "video",
-        label: "Camera B",
-        display_path: "cameras/cam-b.mp4",
-        storage_mode: "linked",
-        quick_fp: "fp-cam-b",
-        size_bytes: 1_048_576,
-        duration_sec: 120,
-        width: 1920,
-        height: 1080,
-        codec: "h264",
-        synced: true,
-        sync: [
-          {
-            id: "sync-b",
-            lead_source_id: "host-mic",
-            offset_sec: 0,
-            drift_ppm: 0,
-            lip_offset_ms: 0,
-            method: "waveform",
-            confidence: 0.95,
-            confirmed: true,
-            synced: true,
-          },
-        ],
-      },
-    ],
-  },
-] as const;
-
-function makeManifest(quickFp: string) {
-  return {
-    schema_version: 1,
-    audience: "host",
-    quick_fp: quickFp,
-    duration_sec: 120,
-    tiers: {
-      proxy_540p: [
-        {
-          index: 0,
-          start_sec: 0,
-          end_sec: 120,
-          sha256: "abc123",
-          byte_size: 512_000,
-          asset_key: `proxies/${quickFp}/540p/0000.mp4`,
-        },
-      ],
-      proxy_360p: [
-        {
-          index: 0,
-          start_sec: 0,
-          end_sec: 120,
-          sha256: "def456",
-          byte_size: 256_000,
-          asset_key: `proxies/${quickFp}/360p/0000.mp4`,
-        },
-      ],
-    },
-    sprites: [
-      {
-        sheet_index: 0,
-        sha256: "spr000",
-        byte_size: 64_000,
-        asset_key: `sprites/${quickFp}/0000.jpg`,
-      },
-    ],
-    stills: [
-      {
-        pts_ms: 0,
-        sha256: "stl000",
-        byte_size: 48_000,
-        asset_key: `stills/${quickFp}/0000.jpg`,
-      },
-    ],
-    manifest_version: "v1",
-  };
-}
-
-async function enableVideoCapabilityAndStubApi(page: Page): Promise<void> {
-  await page.route(
-    (url) => url.pathname === "/api/bootstrap/status",
-    async (route) => {
-      const response = await route.fetch();
-      const raw = (await response.json()) as {
-        readonly host?: Record<string, unknown>;
-      } & Record<string, unknown>;
-      await route.fulfill({
-        response,
-        contentType: "application/json",
-        body: JSON.stringify({
-          ...raw,
-          host: { ...(raw.host ?? {}), video: true },
-        }),
-      });
-    },
-  );
-
-  await page.route("**/api/video/**", async (route) => {
-    const url = new URL(route.request().url());
-    const pathname = url.pathname;
-
-    if (pathname === "/api/video/cameras") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ visible: true, cameras: STUDIO_CAMERAS }),
-      });
-      return;
-    }
-
-    if (pathname.startsWith("/api/video/manifest/")) {
-      const encodedFp = pathname.slice("/api/video/manifest/".length);
-      const quickFp = decodeURIComponent(encodedFp) || "fp-cam-a";
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(makeManifest(quickFp)),
-      });
-      return;
-    }
-
-    if (pathname.startsWith("/api/video/still/")) {
-      const encodedFp = pathname.slice("/api/video/still/".length);
-      const quickFp = decodeURIComponent(encodedFp) || "fp-cam-a";
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          quick_fp: quickFp,
-          asset_key: `stills/${quickFp}/0.jpg`,
-          pts_ms: 0,
-          byte_size: 48_000,
-          cached: true,
-          within_budget: true,
-        }),
-      });
-      return;
-    }
-
-    if (pathname.startsWith("/api/video/assets/")) {
-      if (pathname.endsWith(".mp4")) {
-        await route.fulfill({ status: 204, body: "" });
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "image/png",
-        body: TINY_PNG,
-      });
-      return;
-    }
-
-    if (pathname === "/api/video/overlays") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          visible: true,
-          overlays: [],
-          total_count: 0,
-          counts_by_kind: { lower_third: 0, broll: 0, still: 0 },
-          aspect: "16:9",
-          width: 1920,
-          height: 1080,
-          overlays_digest: "empty",
-          brand_template: {
-            name: "Default",
-            font_family: "IBM Plex Sans",
-            primary_color: "#ff6d48",
-            secondary_color: "#1e1c1a",
-            text_color: "#f1efe8",
-            background_color: "#181614",
-            background_opacity: 0.85,
-            corner_radius_px: 8,
-            lower_third_duration_sec: 4,
-            caption_style_preset: "default",
-          },
-        }),
-      });
-      return;
-    }
-
-    if (pathname === "/api/video/export/readiness") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          visible: true,
-          preset_id: "youtube_1080p",
-          status: "ready",
-          blockers: [],
-          warnings: [],
-          master_audio_present: true,
-          unsynced_cameras: 0,
-          missing_media_count: 0,
-          estimated_output_bytes: 256_000_000,
-          required_disk_bytes: 512_000_000,
-          available_disk_bytes: 10_000_000_000,
-          encoder_tier: "openh264",
-          encoder_name: "libopenh264",
-          duration_sec: 120,
-        }),
-      });
-      return;
-    }
-
-    if (pathname === "/api/video/storage") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          visible: true,
-          total_bytes: 1_024_000,
-          budget_bytes: 2_000_000_000,
-          cache_dir: "video_cache",
-          buckets: [],
-        }),
-      });
-      return;
-    }
-
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ visible: false }),
-    });
-  });
-}
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const dims = await page.evaluate(() => ({
@@ -384,6 +106,221 @@ test.describe("video studio cross-browser compatibility", () => {
     // Second Escape closes the Video studio sheet cleanly.
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("exercises Monitor proxy build, live lower-third overlay, and Reframe crop, captions, and arrow keys on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+
+    const stub = await enableVideoCapabilityAndStubApi(page, {
+      initialOverlays: [
+        {
+          id: "ov-1",
+          kind: "lower_third",
+          start_sec: 0,
+          end_sec: 5,
+          duration_sec: 5,
+          ref: "speaker-1",
+          z: 0,
+          fade_sec: 0,
+          display_name: "Host",
+        },
+      ],
+    });
+    await openHostProject(page);
+
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Video studio" });
+    await expect(dialog).toBeVisible();
+
+    const monitorRegion = dialog.getByRole("region", { name: "Video monitor" });
+    await expect(monitorRegion).toBeVisible();
+
+    const stage = monitorRegion.locator(".video-monitor-stage");
+    await expect(stage).toBeVisible();
+    const overlaysLayer = stage.locator(".video-monitor-overlays");
+    await expect(overlaysLayer).toBeVisible();
+    await expect(
+      overlaysLayer.locator(
+        '.video-monitor-overlay-layer--lower-third[data-overlay-kind="lower_third"]',
+      ),
+    ).toBeVisible();
+
+    const overlaysToggle = monitorRegion.getByRole("button", {
+      name: "Overlays",
+      exact: true,
+    });
+    await expect(overlaysToggle).toHaveAttribute("aria-pressed", "true");
+    await overlaysToggle.click();
+    await expect(overlaysToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(overlaysLayer).toHaveCount(0);
+    await overlaysToggle.click();
+    await expect(overlaysToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(overlaysLayer).toBeVisible();
+
+    const manifestCountBeforeBuild = stub.manifestFetchCount;
+    await monitorRegion
+      .getByRole("button", { name: "Build proxies", exact: true })
+      .click();
+    const proxyStatus = monitorRegion.locator(".video-monitor-proxy-status");
+    await expect(proxyStatus).toBeVisible();
+    await expect(proxyStatus).toContainText("1 built");
+    expect(stub.proxyBuildCalls).toHaveLength(1);
+    expect(stub.manifestFetchCount).toBeGreaterThan(manifestCountBeforeBuild);
+
+    await monitorRegion
+      .getByRole("button", { name: "Reframe", exact: true })
+      .click();
+    await expect(
+      dialog.getByRole("tab", { name: "Reframe", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    const reframeRegion = dialog.getByRole("region", {
+      name: "Video reframe and captions",
+    });
+    await expect(reframeRegion).toBeVisible();
+    await expect(
+      reframeRegion
+        .getByRole("group", { name: "Reframe camera" })
+        .getByRole("button", { name: "Host camera", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    const aspectGroup = reframeRegion.getByRole("group", {
+      name: "Reframe aspect",
+    });
+    const cropBox = reframeRegion.locator(".video-reframe-crop-box");
+    await aspectGroup
+      .getByRole("button", { name: "16:9", exact: true })
+      .click();
+    await expect(cropBox).toHaveAttribute("style", /--crop-width:\s*100\.00%/);
+    await aspectGroup
+      .getByRole("button", { name: "9:16", exact: true })
+      .click();
+    await expect(cropBox).toHaveAttribute("style", /--crop-width:\s*31\.60%/);
+
+    const captionPreview = cropBox.locator(".video-reframe-caption-preview");
+    const captionsOnButton = reframeRegion.getByRole("button", {
+      name: "Captions on",
+      exact: true,
+    });
+    await expect(captionsOnButton).toHaveAttribute("aria-pressed", "true");
+    await expect(captionPreview).toBeVisible();
+    await captionsOnButton.click();
+    const captionsOffButton = reframeRegion.getByRole("button", {
+      name: "Captions off",
+      exact: true,
+    });
+    await expect(captionsOffButton).toHaveAttribute("aria-pressed", "false");
+    await expect(captionPreview).toHaveCount(0);
+    await captionsOffButton.click();
+    await expect(captionsOnButton).toHaveAttribute("aria-pressed", "true");
+    await expect(captionPreview).toBeVisible();
+
+    const cropSlider = reframeRegion.getByRole("slider", {
+      name: "Crop frame controls",
+    });
+    await cropSlider.focus();
+    await cropSlider.press("ArrowRight");
+    await expect(
+      reframeRegion.locator(".video-reframe-readout").first(),
+    ).toContainText("cx=0.55");
+
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("fills overlay playhead/speaker quick-picks, saves inline PATCH edit, and jumps to Monitor on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+
+    const stub = await enableVideoCapabilityAndStubApi(page, {
+      initialOverlays: [
+        {
+          id: "ov-1",
+          kind: "lower_third",
+          start_sec: 2,
+          end_sec: 6,
+          duration_sec: 4,
+          ref: "speaker-1",
+          z: 0,
+        },
+      ],
+    });
+    await openHostProject(page);
+
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Video studio" });
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole("tab", { name: "Overlays", exact: true }).click();
+    const overlaysRegion = dialog.getByRole("region", {
+      name: "Video overlays",
+    });
+    await expect(overlaysRegion).toBeVisible();
+
+    const addForm = overlaysRegion.locator(
+      'form[aria-label="Add video overlay"]',
+    );
+    await addForm
+      .getByRole("button", { name: "Use playhead", exact: true })
+      .click();
+    await expect(addForm.getByLabel("Start (s)")).toHaveValue("0.0");
+    await expect(addForm.getByLabel("End (s)")).toHaveValue("4.0");
+
+    const quickPick = addForm.getByRole("group", {
+      name: "Speaker quick-pick",
+    });
+    const firstSpeakerButton = quickPick.getByRole("button").first();
+    const expectedSpeaker = (await firstSpeakerButton.innerText()).trim();
+    await firstSpeakerButton.click();
+    await expect(addForm.getByLabel("Speaker ID")).toHaveValue(expectedSpeaker);
+    await expect(addForm.getByLabel("Display name")).toHaveValue(
+      expectedSpeaker,
+    );
+
+    await overlaysRegion
+      .getByRole("button", { name: "Edit overlay ov-1", exact: true })
+      .click();
+    const editForm = overlaysRegion.locator(
+      'form[aria-label="Edit overlay ov-1"]',
+    );
+    await expect(editForm).toBeVisible();
+    await editForm.getByLabel("End (s)").fill("8.5");
+    await editForm.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(editForm).toHaveCount(0);
+    expect(stub.overlayPatchCalls).toHaveLength(1);
+    expect(stub.overlayPatchCalls[0]?.overlayId).toBe("ov-1");
+    await expect(
+      overlaysRegion.getByRole("list", { name: "Overlay timeline items" }),
+    ).toContainText("2.0s–8.5s");
+
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
+
+    await overlaysRegion
+      .getByRole("button", {
+        name: "Preview overlay ov-1 in Monitor",
+        exact: true,
+      })
+      .click();
+    await expect(
+      dialog.getByRole("tab", { name: "Monitor", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.locator(".video-monitor-stage")).toBeVisible();
+
+    await expectNoHorizontalOverflow(page);
     expect(pageErrors).toEqual([]);
   });
 
