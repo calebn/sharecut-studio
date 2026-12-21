@@ -17,6 +17,7 @@ from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.service import document_hub_key
+from podcast_mcp.services.record import RecordSessionService
 from podcast_mcp.services.session_sync.authz import AuthzDecision
 from podcast_mcp.services.session_sync.hub import get_hub
 from podcast_mcp.services.session_sync.service import SessionSyncService
@@ -432,7 +433,7 @@ def test_background_close_finishes_before_startup_teardown(
 
     monkeypatch.setattr(hub, "unsubscribe", unsubscribe)
     monkeypatch.setattr(WebSocket, "close", delayed_close)
-    monkeypatch.setattr(host.RecordSessionService, "active_session_id", active_session)
+    monkeypatch.setattr(RecordSessionService, "active_session_id", active_session)
     monkeypatch.setattr(
         host, "authorize_client", lambda **kwargs: AuthzDecision(not revoked.is_set(), "revoked")
     )
@@ -486,7 +487,7 @@ def test_undeliverable_background_close_bounds_host_teardown(minimal_project, mo
         return result
 
     monkeypatch.setattr(WebSocket, "close", blocked_close)
-    monkeypatch.setattr(host.RecordSessionService, "active_session_id", active_session)
+    monkeypatch.setattr(RecordSessionService, "active_session_id", active_session)
     monkeypatch.setattr(SessionSyncService, "remove_client", remove)
     monkeypatch.setattr(
         guest_ws_common, "SerializedWsWriter", partial(SerializedWsWriter, timeout=0.05)
