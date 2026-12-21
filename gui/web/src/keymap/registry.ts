@@ -139,7 +139,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "editorFocused",
+    when: "transportKeys",
     notes: "Plays from any focused item (Enter selects); Shift+Space is Hear",
   },
   {

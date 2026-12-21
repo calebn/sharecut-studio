@@ -31,6 +31,8 @@ const WHEN_HINTS: Record<string, string> = {
   layoutShell:
     "Desktop or tablet shell (when not typing in a field or on a focused Scrub field)",
   editorFocused: "Timeline or Script focused",
+  transportKeys:
+    "Timeline or Script focused, the Video studio open, or reviewing switches",
   timelineFocused: "Timeline focused",
   timelineItemFocused: "A clip, suggestion or one of its handles focused",
   canSuggestStructural: "Structural edits allowed",
@@ -66,9 +68,12 @@ const WHEN_HINTS: Record<string, string> = {
   programShown: "A project with cameras and a Program",
   programKeysActive:
     "A project with cameras, in Edit or with the Video studio open (desktop or tablet)",
+  programPreviewActive:
+    "A project with cameras and the Video studio open (desktop or tablet)",
   programLivePin: "A live camera switch is running",
   shotSelected: "A shot selected in a project with cameras",
-  programReviewing: "While reviewing the director's switches",
+  programReviewing:
+    "While reviewing the director's switches, in Edit or with the Video studio open (desktop or tablet)",
   programHasUnreviewed: "The director made switches you have not reviewed",
   programCanDirect: "Two synced cameras, manual mode and no shots yet",
 };

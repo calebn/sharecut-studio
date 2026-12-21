@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
 import { useProgramSession } from "../hooks/useProgramSession";
+import { ProgramBar } from "../stage/edit/ProgramBar";
 import { useDawStore } from "../state/dawStore";
 import { Sheet } from "../system/Sheet";
 import { minimalProject, sampleTrack } from "../test/fixtures";
@@ -200,6 +201,7 @@ describe("Program keys through the keymap listener", () => {
 
   it("previews a camera while Alt is held and drops it when the digit is released", async () => {
     setup(VIDEO);
+    act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));
     press(screen.getByTestId("canvas"), {
       key: "2",
       code: "Digit2",
@@ -293,6 +295,105 @@ describe("a shot selection lives only while something shows it", () => {
       kind: "angle",
       payload: { shot_id: "shot-1", cam: "cam-2" },
     });
+  });
+});
+
+describe("every Program key follows the Program surface", () => {
+  const AUTO = programView({
+    mode: "auto",
+    cameras: VIDEO.cameras,
+    shots: VIDEO.shots,
+  });
+  const reviewing = (id = "shot-1") =>
+    act(() => {
+      useDawStore.getState().patchProgramSession({ reviewShotId: id });
+      useDawStore.getState().setSelection({ kind: "shot", id }, null);
+    });
+  const openStudio = () =>
+    act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));
+
+  it("leaves Enter and the arrows to their owners on Record with the studio closed", () => {
+    setup(AUTO, { stage: "record" });
+    reviewing();
+    const canvas = screen.getByTestId("canvas");
+    const before = useDawStore.getState().playheadSec;
+    press(canvas, { key: "Enter", code: "Enter" });
+    press(canvas, { key: "ArrowRight", code: "ArrowRight" });
+    press(canvas, { key: "ArrowLeft", code: "ArrowLeft" });
+    expect(sent).not.toHaveBeenCalled();
+    expect(useDawStore.getState().programSession?.reviewShotId).toBe("shot-1");
+    expect(useDawStore.getState().playheadSec).toBe(before);
+  });
+
+  it("does nothing from the keys on the phone layout, and the bar's buttons still work", async () => {
+    setup(AUTO, { shellBreakpoint: "phone" });
+    reviewing();
+    render(<ProgramBar />);
+    press(screen.getByTestId("canvas"), { key: "Enter", code: "Enter" });
+    expect(sent).not.toHaveBeenCalled();
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /^Next switch/ }));
+    });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.reviewShotId).toBe(
+        "shot-2",
+      ),
+    );
+  });
+
+  it("plays and pauses on Space while Mark reviewed has focus and sends nothing", () => {
+    setup(AUTO);
+    reviewing();
+    render(<ProgramBar />);
+    const mark = screen.getByRole("button", { name: /^Mark reviewed/ });
+    mark.focus();
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    press(mark, { key: " ", code: "Space" });
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("plays and pauses on Space inside the Video studio when the timeline has no focus", () => {
+    setup(AUTO, { stage: "deliver", timelineFocused: false }, vi.fn());
+    openStudio();
+    press(screen.getByRole("dialog", { name: "Video studio" }), {
+      key: " ",
+      code: "Space",
+    });
+    expect(useDawStore.getState().isPlaying).toBe(true);
+  });
+
+  it("sends one mark when Enter is pressed twice before the reply", async () => {
+    sent.mockReset();
+    sent.mockReturnValue(new Promise(() => undefined));
+    setup(AUTO);
+    reviewing();
+    const canvas = screen.getByTestId("canvas");
+    press(canvas, { key: "Enter", code: "Enter" });
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    press(canvas, { key: "Enter", code: "Enter" });
+    await Promise.resolve();
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves Alt+2 alone in Edit with the studio closed and previews it in the studio", async () => {
+    setup(AUTO);
+    const canvas = screen.getByTestId("canvas");
+    let notPrevented = true;
+    act(() => {
+      notPrevented = fireEvent.keyDown(canvas, {
+        key: "2",
+        code: "Digit2",
+        altKey: true,
+      });
+    });
+    expect(notPrevented).toBe(true);
+    expect(useDawStore.getState().programSession?.previewIndex).toBeNull();
+    openStudio();
+    press(canvas, { key: "2", code: "Digit2", altKey: true });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.previewIndex).toBe(1),
+    );
   });
 });
 

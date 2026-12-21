@@ -16,7 +16,7 @@ export const VIDEO_COMMANDS: Record<string, CommandDef> = {
     category: "video",
     label: "Preview camera while held",
     keywords: ["camera", "angle", "audition"],
-    when: "programKeysActive",
+    when: "programPreviewActive",
     notes:
       "Shows a camera in the Monitor while the key is held. Writes nothing.",
     paletteRunnable: false,

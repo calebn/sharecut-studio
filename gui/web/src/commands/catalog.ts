@@ -20,7 +20,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     category: "transport",
     label: "Play / pause",
     keywords: ["listen", "start"],
-    when: "editorFocused",
+    when: "transportKeys",
     breaksFollow: true,
   },
   "transport.seek": {

@@ -20,6 +20,7 @@ export type ProgramContext = {
 const PROGRAM_PREDICATES = [
   "programShown",
   "programKeysActive",
+  "programPreviewActive",
   "programLivePin",
   "shotSelected",
   "programReviewing",
@@ -59,12 +60,21 @@ export function programContext(s: DawStore): ProgramContext {
 
 type Gate = { ok: true } | { ok: false; reason: string };
 
+type ProgramGateContext = ProgramContext & {
+  stage: string;
+  shellBreakpoint: ShellBreakpoint;
+};
+
+function onProgramSurface(ctx: ProgramGateContext): boolean {
+  return (
+    (ctx.stage === "edit" || ctx.programStudioOpen) &&
+    ctx.shellBreakpoint !== "phone"
+  );
+}
+
 export function evaluateProgramWhen(
   when: ProgramPredicateId,
-  ctx: ProgramContext & {
-    stage: string;
-    shellBreakpoint: ShellBreakpoint;
-  },
+  ctx: ProgramGateContext,
 ): Gate {
   if (!ctx.programShown) {
     return { ok: false, reason: "This project has no Program to switch" };
@@ -73,19 +83,22 @@ export function evaluateProgramWhen(
     case "programShown":
       return { ok: true };
     case "programKeysActive":
-      return (ctx.stage === "edit" || ctx.programStudioOpen) &&
-        ctx.shellBreakpoint !== "phone"
+      return onProgramSurface(ctx)
         ? { ok: true }
         : {
             ok: false,
             reason: "Open Edit or the Video studio to switch cameras",
           };
+    case "programPreviewActive":
+      return onProgramSurface(ctx) && ctx.programStudioOpen
+        ? { ok: true }
+        : { ok: false, reason: "Open the Video studio to preview a camera" };
     case "shotSelected":
       return ctx.shotSelected
         ? { ok: true }
         : { ok: false, reason: "Select a shot first" };
     case "programReviewing":
-      return ctx.programReviewing
+      return ctx.programReviewing && onProgramSurface(ctx)
         ? { ok: true }
         : { ok: false, reason: "Not reviewing switches" };
     case "programHasUnreviewed":

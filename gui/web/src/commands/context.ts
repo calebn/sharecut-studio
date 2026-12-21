@@ -336,6 +336,10 @@ export function evaluateWhen(
       return ctx.editorFocused
         ? { ok: true }
         : { ok: false, reason: "Timeline or transcript not focused" };
+    case "transportKeys":
+      return ctx.editorFocused || ctx.programStudioOpen || ctx.programReviewing
+        ? { ok: true }
+        : { ok: false, reason: "Timeline or transcript not focused" };
     case "timelineFocused":
       return ctx.timelineFocused
         ? { ok: true }
@@ -703,6 +707,7 @@ export function gateNeverRuns(
     case "focusedTrimHandle":
     case "always":
     case "editorFocused":
+    case "transportKeys":
     case "hasProject":
     case "hasInspectorSelection":
     case "afterCutActive":

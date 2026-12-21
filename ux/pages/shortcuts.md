@@ -22,7 +22,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 
 | Shortcut | Command | When | Notes |
 |----------|---------|------|-------|
-| `Space` | Play / pause (`transport.togglePlay`) | Timeline or Script focused | Plays from any focused item (Enter selects); Shift+Space is Hear |
+| `Space` | Play / pause (`transport.togglePlay`) | Timeline or Script focused, the Video studio open, or reviewing switches | Plays from any focused item (Enter selects); Shift+Space is Hear |
 | `K` | Pause and return (`transport.stop`) | Always (when not typing in a field or on a focused Scrub field) | K alone pauses and returns; Mod+K splits at the playhead |
 | `J` | Play in reverse (-1×, -2×, -4×) (`transport.shuttleBack`) | Always (when not typing in a field or on a focused Scrub field) | Plays in reverse at -1×, then -2× and -4× on repeats; L, K or Space returns to your speed |
 | `L` | Speed up (your speed, 2×, 4×) (`transport.shuttleForward`) | Always (when not typing in a field or on a focused Scrub field) | Plays at your playback speed, then 2× and 4× on repeats; K or Space stops at it and J plays in reverse |
@@ -140,14 +140,14 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | Shortcut | Command | When | Notes |
 |----------|---------|------|-------|
 | `1–9` | Switch to camera (`video.switchAngle`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | 1–9 by key position, number pad too. Where that key types a shortcut on your layout (AZERTY -), hold Shift for the camera. Playing: from the playhead until the next key, a pause, a seek or Esc. Paused: from the playhead to the next cut. With a range selected: over the range. While reviewing or with a shot selected: that shot's angle |
-| `Alt+1–9` | Preview camera while held (`video.previewAngle`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | Alt+1–9. Chrome on Linux may keep Alt+1–8 for tab switching (desktop app unaffected) |
+| `Alt+1–9` | Preview camera while held (`video.previewAngle`) | A project with cameras and the Video studio open (desktop or tablet) | Alt+1–9. Chrome on Linux may keep Alt+1–8 for tab switching (desktop app unaffected) |
 | `W` | Switch to the wide (`video.wide`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | Same rules as 1–9 |
 | `G` | Switch to a grid (`video.grid`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | G again cycles 2-up, 3-up, 4-up |
 | `Escape` | End live switch (`video.endLivePin`) | A live camera switch is running | Keeps what was switched up to the playhead |
-| `Escape` | Done reviewing (`video.endReview`) | While reviewing the director's switches | Stops stepping through the director's switches |
-| `ArrowLeft` | Previous switch (`video.reviewPrev`) | While reviewing the director's switches | Goes back one unreviewed switch and plays it |
-| `ArrowRight` | Next switch (`video.reviewNext`) | While reviewing the director's switches | Goes on to the next unreviewed switch and plays it. Does not mark it |
-| `Enter` | Mark reviewed (`video.markReviewed`) | While reviewing the director's switches | Keeps this switch and goes to the next |
+| `Escape` | Done reviewing (`video.endReview`) | While reviewing the director's switches, in Edit or with the Video studio open (desktop or tablet) | Stops stepping through the director's switches |
+| `ArrowLeft` | Previous switch (`video.reviewPrev`) | While reviewing the director's switches, in Edit or with the Video studio open (desktop or tablet) | Goes back one unreviewed switch and plays it |
+| `ArrowRight` | Next switch (`video.reviewNext`) | While reviewing the director's switches, in Edit or with the Video studio open (desktop or tablet) | Goes on to the next unreviewed switch and plays it. Does not mark it |
+| `Enter` | Mark reviewed (`video.markReviewed`) | While reviewing the director's switches, in Edit or with the Video studio open (desktop or tablet) | Keeps this switch and goes to the next |
 
 ## Commands without default keys
 

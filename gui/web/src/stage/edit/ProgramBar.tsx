@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SPACE_PLAYS } from "../../keymap/typing";
 import { useDawStore } from "../../state/dawStore";
 import { Button, Pill } from "../../ui";
 import { CommandButton } from "../../ui/CommandButton";
@@ -104,7 +105,7 @@ export function ProgramBar({
         <Pill tone="warning">
           {`Live · ${cam?.label.trim() || "camera"} since ${formatTimeShort(pin.startedAtSec)}`}
         </Pill>
-        <CommandButton commandId="video.endLivePin">
+        <CommandButton commandId="video.endLivePin" {...SPACE_PLAYS}>
           End <Cap keys="Esc" />
         </CommandButton>
       </>
@@ -118,10 +119,10 @@ export function ProgramBar({
         <span className="program-bar-text" aria-live="polite">
           {`Switch ${String((position?.index ?? 0) + 1)} of ${String(position?.total ?? totals.total)} · ${formatTimeShort(review.start)} · ${cam?.label.trim() || "Camera"}${review.reason ? ` · ${review.reason.replaceAll("_", " ")}` : ""}`}
         </span>
-        <CommandButton commandId="video.reviewPrev">
+        <CommandButton commandId="video.reviewPrev" {...SPACE_PLAYS}>
           Previous switch <Cap keys="←" />
         </CommandButton>
-        <CommandButton commandId="video.reviewNext">
+        <CommandButton commandId="video.reviewNext" {...SPACE_PLAYS}>
           Next switch <Cap keys="→" />
         </CommandButton>
         <ShotAngleChips shot={review} cameras={cams} saving={held} />
@@ -130,10 +131,11 @@ export function ProgramBar({
           variant="primary"
           disabledReason={held ? SAVING : undefined}
           autoFocus
+          {...SPACE_PLAYS}
         >
           Mark reviewed <Cap keys="Enter" />
         </CommandButton>
-        <CommandButton commandId="video.endReview">
+        <CommandButton commandId="video.endReview" {...SPACE_PLAYS}>
           Done <Cap keys="Esc" />
         </CommandButton>
       </>

@@ -27,7 +27,7 @@ export const VIDEO_KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     bareKey: false,
     requireAlt: true,
     release: true,
-    when: "programKeysActive",
+    when: "programPreviewActive",
     notes:
       "Alt+1–9. Chrome on Linux may keep Alt+1–8 for tab switching (desktop app unaffected)",
   },
