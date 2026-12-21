@@ -954,14 +954,13 @@ def test_every_command_describes_its_payload_for_the_host() -> None:
 
 @pytest.mark.parametrize(
     "command_type",
-    [
-        "SetProgramMode",
-        "SetDirectorParams",
-        "PinShot",
-        "UnpinShots",
-        "SetShotAngle",
-        "MarkShotsReviewed",
-    ],
+    ["SetProgramMode", "PinShot", "UnpinShots", "SetShotAngle", "MarkShotsReviewed"],
 )
-def test_no_program_command_is_gui_sent_until_the_web_client_sends_it(command_type: str) -> None:
-    assert COMMANDS[command_type].gui is NO_GUI_SENDER
+def test_the_program_panel_sends_every_program_command_but_the_director_settings(
+    command_type: str,
+) -> None:
+    assert COMMANDS[command_type].gui is GUI_SENT
+
+
+def test_no_gui_sends_the_director_settings() -> None:
+    assert COMMANDS["SetDirectorParams"].gui is NO_GUI_SENDER
