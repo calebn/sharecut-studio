@@ -508,8 +508,11 @@ export const CHECKED_MEANS =
 export function checkEntryOf(
   status: TranscriptCheckStatus,
   activeWordCount: number | null,
+  utterances?: readonly unknown[] | null,
 ): ReviewEntry | null {
   if (status.clear || status.status !== "pending") return null;
+  if (utterances !== undefined && !hasTranscriptToCheck(utterances))
+    return null;
   const words = activeWordCount;
   const detail =
     words !== null && words > 0
@@ -545,9 +548,7 @@ export const isTranscriptCheckOpen = (
   status: TranscriptCheckStatus | null | undefined,
   utterances: readonly unknown[] | null | undefined,
 ): boolean =>
-  hasTranscriptToCheck(utterances) &&
-  status != null &&
-  checkEntryOf(status, null) !== null;
+  status != null && checkEntryOf(status, null, utterances ?? null) !== null;
 
 export const needsReview = (e: PendingEditView) =>
   !e.applied && e.review_required;

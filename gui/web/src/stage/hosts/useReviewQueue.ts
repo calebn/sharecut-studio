@@ -32,7 +32,6 @@ import {
   commentItemId,
   editIdOf,
   hasTakeSwitcher,
-  hasTranscriptToCheck,
   pickupConfirmation,
   type ReviewEntry,
   reviewEntriesOf,
@@ -244,7 +243,7 @@ export function useReviewQueue(guestShare = false) {
     });
   }
 
-  const utterances = guest ? undefined : project?.transcript?.utterances;
+  const utterances = guest ? null : (project?.transcript?.utterances ?? null);
   const detail = useTranscriptDetail();
   const activeWordCount =
     detail.kind === "ready" && !guest
@@ -321,10 +320,7 @@ export function useReviewQueue(guestShare = false) {
             },
           };
     });
-    const check =
-      status &&
-      hasTranscriptToCheck(utterances) &&
-      checkEntryOf(status, activeWordCount);
+    const check = status && checkEntryOf(status, activeWordCount, utterances);
     const pickups = sessionEntriesOf(
       sessions ?? [],
       tracks ?? [],
