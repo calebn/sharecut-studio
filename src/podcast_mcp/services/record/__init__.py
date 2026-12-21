@@ -142,6 +142,14 @@ if TYPE_CHECKING:
         video_part_count,
         video_pending_quota,
     )
+    from podcast_mcp.services.record.video_upload_multipart import (
+        PresignedVideoPart,
+        PresignedVideoPartsResult,
+        VideoMultipartSegmentTarget,
+        abort_video_multipart,
+        complete_and_land_video_multipart,
+        presign_video_multipart_parts,
+    )
 
 __all__ = [
     "CLIENT_VISIBLE_AUTHZ_CODES",
@@ -170,6 +178,8 @@ __all__ = [
     "LandConflictEntry",
     "LandConflictMode",
     "LeaseInUseError",
+    "PresignedVideoPart",
+    "PresignedVideoPartsResult",
     "RecordAuthzError",
     "RecordCommand",
     "RecordControlService",
@@ -197,10 +207,13 @@ __all__ = [
     "Unsaved",
     "UploadPartExtras",
     "VideoMultipartPlan",
+    "VideoMultipartSegmentTarget",
+    "abort_video_multipart",
     "apply_record_ws_message",
     "assert_no_open_take",
     "begin_record_session",
     "check_video_segment",
+    "complete_and_land_video_multipart",
     "connection_holds",
     "describe_unsaved_takes",
     "direct_upload_object_key",
@@ -228,6 +241,7 @@ __all__ = [
     "parse_upload_kind",
     "persist_session_summary",
     "plan_video_multipart",
+    "presign_video_multipart_parts",
     "prior_bed_path",
     "purge_session_land_rollbacks",
     "record_hub_key",
@@ -369,6 +383,12 @@ _MODULE_BY_NAME = {
     "video_pending_quota": "video_upload_caps",
     "direct_upload_object_key": "upload_direct",
     "verify_direct_upload_key": "upload_direct",
+    "PresignedVideoPart": "video_upload_multipart",
+    "PresignedVideoPartsResult": "video_upload_multipart",
+    "VideoMultipartSegmentTarget": "video_upload_multipart",
+    "abort_video_multipart": "video_upload_multipart",
+    "complete_and_land_video_multipart": "video_upload_multipart",
+    "presign_video_multipart_parts": "video_upload_multipart",
 }
 
 
