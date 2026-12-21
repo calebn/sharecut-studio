@@ -112,6 +112,7 @@ class SocialClipRenderOptions:
     require_master_audio: bool = True
     allow_hevc_hardware: bool = False
     brand_template: _vo.BrandTemplate | None = None
+    master_audio_path: Path | str | None = None
 
 
 @dataclass(frozen=True)
@@ -282,7 +283,7 @@ class VideoRenderService:
         opts: VideoRenderOptions,
         target: RenderTarget,
         *,
-        prog: ProgressTask | None = None,
+        prog: ProgressTask,
         cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[list[Path], int, int]:
         ws_root = ws.path.parent.expanduser().resolve()
@@ -303,13 +304,11 @@ class VideoRenderService:
             if _published_size(cpath) > 0:
                 cache_hits += 1
                 chunk_paths.append(cpath)
-                if prog is not None:
-                    detail = f"Reused cached chunk {pos} of {total_chunks}"
-                    prog.set_phase("render_chunks", detail)
-                    prog.advance(1, message=detail)
+                detail = f"Reused cached chunk {pos} of {total_chunks}"
+                prog.set_phase("render_chunks", detail)
+                prog.advance(1, message=detail)
                 continue
-            if prog is not None:
-                prog.set_phase("render_chunks", f"Rendering chunk {pos} of {total_chunks}")
+            prog.set_phase("render_chunks", f"Rendering chunk {pos} of {total_chunks}")
             render_slices_to_dest(
                 self._runner,
                 bin_cmd,
@@ -321,8 +320,7 @@ class VideoRenderService:
             )
             chunks_rendered += 1
             chunk_paths.append(cpath)
-            if prog is not None:
-                prog.advance(1, message=f"Rendered chunk {pos} of {total_chunks}")
+            prog.advance(1, message=f"Rendered chunk {pos} of {total_chunks}")
         return chunk_paths, cache_hits, chunks_rendered
 
     def render_project_video(
@@ -414,7 +412,7 @@ class VideoRenderService:
         out_media: tuple[Path, Path | None, tuple[float, float]],
         opts: SocialClipRenderOptions,
         *,
-        prog: ProgressTask | None = None,
+        prog: ProgressTask,
         cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[int, str, bool]:
         out_dest, master_audio, audio_window = out_media
@@ -436,8 +434,7 @@ class VideoRenderService:
             chunk_temp = Path(cf.name)
         bin_cmd = self._bin()
         try:
-            if prog is not None:
-                prog.set_phase("render", "Rendering social clip video")
+            prog.set_phase("render", "Rendering social clip video")
             raise_if_cancel_requested(cancel_check, "Social clip render cancelled")
             _, clip_digest = render_slices_to_dest(
                 self._runner,
@@ -448,9 +445,8 @@ class VideoRenderService:
                 ass_cb=ass_cb,
                 cancel_check=cancel_check,
             )
-            if prog is not None:
-                prog.advance(1, message="Rendered social clip video")
-                prog.set_phase("mux", "Muxing social clip audio")
+            prog.advance(1, message="Rendered social clip video")
+            prog.set_phase("mux", "Muxing social clip audio")
             raise_if_cancel_requested(cancel_check, "Social clip render cancelled")
             size, mux_digest, muxed = mux_chunks_to_dest(
                 self._runner,
@@ -461,8 +457,7 @@ class VideoRenderService:
                 out_dest.parent,
                 audio_window=audio_window,
             )
-            if prog is not None:
-                prog.advance(1, message="Social clip ready")
+            prog.advance(1, message="Social clip ready")
         finally:
             with contextlib.suppress(OSError):
                 chunk_temp.unlink(missing_ok=True)
@@ -499,6 +494,9 @@ class VideoRenderService:
             end_sec=end_sec,
             preset_id=opts.preset_id,
             write_sidecar=False,
+            probe=self._probe,
+            allow_hevc_hardware=opts.allow_hevc_hardware,
+            master_audio_path=opts.master_audio_path,
         )
         ws_root = ws.path.parent.expanduser().resolve()
         sc_dest: Path | None = None
@@ -538,7 +536,7 @@ class VideoRenderService:
             canvas=(avail.effective_width, avail.effective_height, preset.aspect),
         )
         master_audio = resolve_master_audio(
-            ws, ws_root, None, require_master_audio=opts.require_master_audio
+            ws, ws_root, opts.master_audio_path, require_master_audio=opts.require_master_audio
         )
         target = RenderTarget(
             preset,

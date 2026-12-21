@@ -595,6 +595,9 @@ def plan_project_social_clip(
     end_sec: float,
     preset_id: _vp.PresetId | str = "social_vertical",
     write_sidecar: bool = False,
+    probe: EncoderProbeInput = None,
+    allow_hevc_hardware: bool = False,
+    master_audio_path: Path | str | None = None,
 ) -> SocialVideoClipPlanResult:
     """Plan a social video clip export and optionally publish its JSON sidecar atomically."""
     project, preset = _require_video(ws), _resolve_preset(preset_id)
@@ -615,12 +618,13 @@ def plan_project_social_clip(
     )
     if bad_win:
         raise _invalid(f"Clip range [{s0}, {s1}) is outside episode duration {dur_ep}.")
-    enc = _resolve_encoder_ladder(probe_video_encoder_tier(), preset)[0]
+    p = _resolve_probe(probe)
+    enc = _resolve_encoder_ladder(p, preset, allow_hevc_hardware=allow_hevc_hardware)[0]
     fps, cdur = _program_fps(project, preset), s1 - s0
     nf = max(1, round(Fraction(str(cdur)) * fps.fraction))
     chunk = _build_window_chunk(project, (0, s0, s1, nf), preset, fps)
     ws_root = ws.path.parent
-    mfile = _master_audio_file(project, ws_root, None)
+    mfile = _master_audio_file(project, ws_root, master_audio_path)
     cfmt: Literal["none", "burned_in"] = (
         "burned_in" if project.timeline.program.captions.enabled else "none"
     )
