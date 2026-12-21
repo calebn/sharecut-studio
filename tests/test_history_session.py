@@ -611,16 +611,16 @@ def test_failed_save_restores_memory_and_index(minimal_project, monkeypatch, rol
     assert rollback_outcomes == [RollbackOutcome.RESTORED]
 
 
-def test_failed_transcript_mirror_after_save_keeps_the_saved_state(
+def test_failed_snapshot_pruning_after_save_keeps_the_saved_state(
     minimal_project, monkeypatch, rollback_outcomes
 ):
     path, proj, _index_path = _setup(minimal_project)
 
     def broken(*_a, **_k):
-        raise RuntimeError("mirror")
+        raise RuntimeError("pruning")
 
-    monkeypatch.setattr(ProjectStore, "_mirror_transcript_cache", broken)
-    with pytest.raises(RuntimeError, match="mirror"):
+    monkeypatch.setattr(ProjectStore, "_remove_pruned_snapshots", broken)
+    with pytest.raises(RuntimeError, match="pruning"):
         _run(path, proj, "before", "after", _append_new, defaults=load_defaults())
 
     assert _ids(proj) == ["unrecorded", "new"]

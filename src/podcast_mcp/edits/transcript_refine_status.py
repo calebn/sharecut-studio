@@ -79,7 +79,6 @@ def build_refine_brief(project: EpisodeProject, defaults: EffectiveConfig) -> di
             if is_unsure_word(w, unsure_line):
                 low_conf += 1
 
-    combined = project.transcripts_dir() / "combined.json"
     return {
         "status": REFINE_GATE.report(project, defaults),
         "show_title": ctx.show_title,
@@ -92,7 +91,6 @@ def build_refine_brief(project: EpisodeProject, defaults: EffectiveConfig) -> di
         "low_confidence_open_words": low_conf,
         "suspect_hallucination_open_words": suspect_count,
         "suspect_hallucination_sample": suspect_sample,
-        "combined_transcript_path": str(combined) if combined.is_file() else None,
         "precorrect_report_path": str(report_path) if report_path.is_file() else None,
         "track_ids": [t.track_id for t in project.transcripts],
         "word_counts": {t.track_id: len(t.words or []) for t in project.transcripts},

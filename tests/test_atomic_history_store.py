@@ -47,26 +47,3 @@ def test_write_snapshot_failure_keeps_previous_and_leaves_no_temp(minimal_projec
         write_snapshot(project, snapshot, "entry-b")
     assert path.read_text(encoding="utf-8") == "previous"
     assert _leftovers(path.parent) == []
-
-
-def test_write_cache_bytes_and_mode_match_plain_write(tmp_path: Path) -> None:
-    target = tmp_path / "sub" / "combined.json"
-    content = b'{"utterances": []}\r\n\xc3\xa9'
-    ProjectStore._write_cache_if_changed(target, content)
-    assert target.read_bytes() == content
-    plain = tmp_path / "plain.json"
-    plain.write_bytes(content)
-    if os.name == "posix":
-        assert target.stat().st_mode & 0o777 == plain.stat().st_mode & 0o777
-
-
-def test_write_cache_failure_keeps_previous_and_leaves_no_temp(tmp_path: Path) -> None:
-    target = tmp_path / "combined.json"
-    target.write_bytes(b"previous")
-    with (
-        patch.object(atomic_file.os, "replace", side_effect=OSError("disk full")),
-        pytest.raises(OSError),
-    ):
-        ProjectStore._write_cache_if_changed(target, b"new")
-    assert target.read_bytes() == b"previous"
-    assert _leftovers(tmp_path) == []

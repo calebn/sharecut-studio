@@ -9,7 +9,6 @@ from combined_contract_helpers import (
     head_snapshot_combined,
     merged,
     open_workspace,
-    read_combined_json,
     saved_combined,
 )
 from podcast_mcp.gui.assembler import _raw_transcript
@@ -24,13 +23,11 @@ def test_insert_gap_preserves_stored_transcript(
 ) -> None:
     ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, state)
     before = ws.project.combined_transcript
-    cache = read_combined_json(ws)
     with write_grant(WriteGrantKind.DISPATCHER):
         TimelineService(ws).insert_gap(2.0, 1.0)
     assert ws.project.combined_transcript == before
     assert saved_combined(ws) == before
     assert head_snapshot_combined(ws) == before
-    assert read_combined_json(ws) == cache
 
 
 def test_foreign_words_do_not_repair_this_project(
@@ -60,20 +57,17 @@ def test_read_projection_never_initializes_missing_combined(
     assert [x["text"] for x in view["utterances"]] == [x.text for x in expected.utterances]
     assert ws.project.combined_transcript is None
     assert saved_combined(ws) is None
-    assert read_combined_json(ws) is None
 
 
 def test_export_does_not_repair_stored_stale_combined(
     tmp_path: Path, ten_second_silence_wav: Path
 ) -> None:
     ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, State.STALE)
-    cache = read_combined_json(ws)
     with write_grant(WriteGrantKind.DISPATCHER):
         result = TranscriptService(ws).export(["readable.txt"], with_text=True)
     assert result.text and "hello there friend" in result.text
     assert ws.project.combined_transcript == STALE_COMBINED
     assert saved_combined(ws) == STALE_COMBINED
-    assert read_combined_json(ws) == cache
 
 
 def test_last_source_removal_publishes_explicit_empty(
@@ -90,7 +84,6 @@ def test_last_source_removal_publishes_explicit_empty(
     assert combined is not None and not combined.utterances
     assert saved_combined(ws) == combined
     assert head_snapshot_combined(ws) == combined
-    assert read_combined_json(ws) == combined.model_dump(mode="json", by_alias=True)
 
 
 def test_explicit_pipeline_merge_initializes_and_mirrors(
@@ -105,7 +98,6 @@ def test_explicit_pipeline_merge_initializes_and_mirrors(
     assert ws.project.combined_transcript == expected
     assert saved_combined(ws) == expected
     assert head_snapshot_combined(ws) == expected
-    assert read_combined_json(ws) == expected.model_dump(mode="json", by_alias=True)
 
 
 def test_pipeline_merge_preserves_legacy_combined_only(
@@ -119,10 +111,8 @@ def test_pipeline_merge_preserves_legacy_combined_only(
         State.STALE,
         arrange=lambda project: setattr(project, "transcripts", []),
     )
-    cache = read_combined_json(ws)
     with write_grant(WriteGrantKind.DISPATCHER):
         PipelineService(ws).run(only_step="merge_transcript")
     assert ws.project.combined_transcript == STALE_COMBINED
     assert saved_combined(ws) == STALE_COMBINED
     assert head_snapshot_combined(ws) == STALE_COMBINED
-    assert read_combined_json(ws) == cache

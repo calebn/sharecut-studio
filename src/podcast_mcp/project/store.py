@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import json
 import logging
 import os
@@ -13,15 +12,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import chain, compress, repeat
 from pathlib import Path
 from types import FrameType
 from typing import Any, Literal
 
 from podcast_mcp.models import (
-    CombinedTranscript,
     EpisodeProject,
-    Transcript,
     load_project,
     project_file_path,
     save_project,
@@ -40,7 +36,7 @@ from podcast_mcp.models.project_format import (
     snapshot_editable_state_with_hint,
 )
 from podcast_mcp.project.invariants import validate_project_invariants
-from podcast_mcp.util.atomic_file import atomic_write, read_text_shared
+from podcast_mcp.util.atomic_file import read_text_shared
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
@@ -75,59 +71,6 @@ class TranscriptVocabularyState:
 
 
 _FileSignature = tuple[int, int, int, int, int]
-_CACHE_BULK_FIELDS = frozenset({"words", "utterances"})
-
-
-@dataclass(frozen=True, slots=True)
-class _CacheMirror:
-    """What a transcript cache file was last checked against: the model state it was dumped from."""
-
-    state: dict[str, Any]
-    signature: _FileSignature | None
-
-
-_SCALAR_TYPE_IDS: dict[type, int] = {type(None): 0, bool: 1, int: 2, float: 3, str: 4}
-_NON_SCALAR_TYPE_ID = 255
-
-
-def _bulk_signature(dicts: list[dict[str, Any]]) -> tuple[bytes, str]:
-    """Type tags of every field value, plus the repr of the non-scalar ones.
-
-    ``==`` alone treats ``0`` / ``0.0`` / ``False`` as equal though they dump differently.
-    """
-    values = chain.from_iterable(map(dict.values, dicts))
-    tags = bytes(map(_SCALAR_TYPE_IDS.get, map(type, values), repeat(_NON_SCALAR_TYPE_ID)))
-    if _NON_SCALAR_TYPE_ID not in tags:
-        return tags, ""
-    values = chain.from_iterable(map(dict.values, dicts))
-    return tags, repr(list(compress(values, map(_NON_SCALAR_TYPE_ID.__eq__, tags))))
-
-
-def _cache_state(model: Transcript | CombinedTranscript, *, detach: bool) -> dict[str, Any]:
-    """Comparable view of a cached model; ``detach`` copies it so later edits cannot alias it.
-
-    A word or utterance is snapshotted as one dict copy whose non-scalar field values are
-    deep-copied, so an in-place edit of a nested value is seen. Equality is type-strict for
-    scalars (``0``, ``0.0``, ``False`` differ) via ``_bulk_signature``; ``-0.0`` against
-    ``0.0`` is the one pair it cannot tell apart, as ``==`` cannot. Other fields
-    (``archived_words``, scalars) are deep-copied.
-    """
-    state: dict[str, Any] = {}
-    for name, value in model.__dict__.items():
-        if name in _CACHE_BULK_FIELDS:
-            dicts = [dict(item.__dict__) if detach else item.__dict__ for item in value]
-            signature = _bulk_signature(dicts)
-            if detach and _NON_SCALAR_TYPE_ID in signature[0]:
-                for fields in dicts:
-                    for key, item_value in fields.items():
-                        if type(item_value) not in _SCALAR_TYPE_IDS:
-                            fields[key] = copy.deepcopy(item_value)
-            state[name] = (dicts, signature)
-        else:
-            state[name] = copy.deepcopy(value) if detach else value
-    return state
-
-
 _VocabularyCacheKey = tuple[Path, _FileSignature, _FileSignature | None]
 _VOCABULARY_CACHE: BoundedCache[_VocabularyCacheKey, TranscriptVocabularyState] = BoundedCache(16)
 _SnapshotCacheKey = tuple[str, _FileSignature]
@@ -598,7 +541,6 @@ class ProjectStore:
         self.project_path = Path(project_path).expanduser().resolve()
         if self.project_path.is_dir():
             self.project_path = project_file_path(self.project_path)
-        self._cache_mirror: dict[Path, _CacheMirror] = {}
 
     def load(self) -> EpisodeProject:
         if not self.project_path.is_file():
@@ -655,7 +597,6 @@ class ProjectStore:
             self._sync_history_index_to_project(project)
             path = save_project(project, self.project_path)
             self._remove_pruned_snapshots(project, pruned_ids)
-            self._mirror_transcript_cache(project)
             return path
 
     def _trim_history(self, project: EpisodeProject) -> set[str]:
@@ -746,54 +687,3 @@ class ProjectStore:
                 current = None
             if current != desired:
                 write_json_atomic(index_path, desired)
-
-    @staticmethod
-    def _write_cache_if_changed(path: Path, content: bytes) -> None:
-        try:
-            if path.read_bytes() == content:
-                return
-        except FileNotFoundError:
-            pass
-        # creation_mode 0o666 keeps the umask-governed mode Path.write_bytes created.
-        atomic_write(path, lambda handle: handle.write(content), creation_mode=0o666)
-
-    @staticmethod
-    def _transcript_cache_sources(
-        project: EpisodeProject,
-    ) -> dict[Path, Transcript | CombinedTranscript]:
-        directory = project.transcripts_dir()
-        sources: dict[Path, Transcript | CombinedTranscript] = {}
-        combined = project.transcript_data.combined
-        if combined is not None:
-            sources[directory / "combined.json"] = combined
-        for transcript in project.transcript_data.per_track:
-            if transcript.words:
-                sources[directory / f"{transcript.track_id}.json"] = transcript
-        return sources
-
-    @staticmethod
-    def _cache_signature(path: Path) -> _FileSignature | None:
-        try:
-            return _file_signature(path)
-        except OSError:
-            return None
-
-    def _mirror_transcript_cache(self, project: EpisodeProject) -> None:
-        """Write-through optional caches; canonical data lives in episode.sharecut."""
-        mirrored: dict[Path, _CacheMirror] = {}
-        for path, model in self._transcript_cache_sources(project).items():
-            entry = self._cache_mirror.get(path)
-            if (
-                entry is not None
-                and entry.signature is not None
-                and entry.signature == self._cache_signature(path)
-                and _cache_state(model, detach=False) == entry.state
-            ):
-                mirrored[path] = entry
-                continue
-            state = _cache_state(model, detach=True)
-            self._write_cache_if_changed(
-                path, model.model_dump_json(indent=2, by_alias=True).encode("utf-8")
-            )
-            mirrored[path] = _CacheMirror(state, self._cache_signature(path))
-        self._cache_mirror = mirrored

@@ -117,7 +117,7 @@ If the fix must match on **both tracks** (user chose aligned wording), apply **o
 After the host approves the held correction (or once the call applied with no `status: pending_host_approval`):
 
 - Grep old garbled string for this span → zero hits
-- Spot-check `combined.json` around that time
+- Spot-check the combined transcript around that time
 
 ### Step 5 — Next issue
 

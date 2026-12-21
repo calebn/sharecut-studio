@@ -15,7 +15,6 @@ from combined_contract_helpers import (
     head_snapshot_combined,
     merged,
     open_workspace,
-    read_combined_json,
     saved_combined,
 )
 from podcast_mcp.config.defaults import load_defaults
@@ -81,7 +80,6 @@ def test_moved_inputs_store_the_merge_before_snapshot_and_file(
     assert ws.project.combined_transcript == expected
     assert saved_combined(ws) == expected
     assert head_snapshot_combined(ws) == expected
-    assert read_combined_json(ws) == expected.model_dump(by_alias=True, mode="json")
 
 
 @pytest.mark.parametrize("state", list(State), ids=str)
@@ -90,11 +88,9 @@ def test_unmoved_inputs_leave_combined_byte_identical(
 ) -> None:
     ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, state)
     entry = ws.project.combined_transcript
-    entry_json = read_combined_json(ws)
     _mutate(ws, _edit_clip_only)
     assert ws.project.combined_transcript == entry
     assert saved_combined(ws) == entry
-    assert read_combined_json(ws) == entry_json
     assert (ws.project.combined_transcript is None) == (entry is None)
 
 
@@ -125,7 +121,6 @@ def test_equal_semantic_copy_skips_the_merge_and_assignment(
     assert saved_combined(ws) == before
     assert head_snapshot_combined(ws) == before
     assert before is not None
-    assert read_combined_json(ws) == before.model_dump(mode="json")
 
 
 def test_history_moves_never_rebuild(
@@ -383,7 +378,6 @@ def test_foreign_revision_bump_preserves_a_stale_combined(
     assert ws.project.combined_transcript == STALE_COMBINED
     assert saved_combined(ws) == STALE_COMBINED
     assert head_snapshot_combined(ws) == STALE_COMBINED
-    assert read_combined_json(ws) == STALE_COMBINED.model_dump(mode="json")
 
 
 def test_mutation_on_another_project_preserves_a_stale_combined(
@@ -397,7 +391,6 @@ def test_mutation_on_another_project_preserves_a_stale_combined(
     assert ws.project.combined_transcript == STALE_COMBINED
     assert saved_combined(ws) == STALE_COMBINED
     assert head_snapshot_combined(ws) == STALE_COMBINED
-    assert read_combined_json(ws) == STALE_COMBINED.model_dump(mode="json")
 
 
 def test_foreign_revision_bump_leaves_a_fresh_combined_equal(
@@ -500,17 +493,14 @@ def test_removing_all_sources_publishes_explicit_empty_and_history(
     assert ws.project.combined_transcript == empty
     assert saved_combined(ws) == empty
     assert head_snapshot_combined(ws) == empty
-    assert read_combined_json(ws) == empty.model_dump(mode="json")
     with write_grant(WriteGrantKind.DISPATCHER):
         ws.undo()
         assert ws.project.combined_transcript == before
         assert saved_combined(ws) == before
         assert before is not None
-        assert read_combined_json(ws) == before.model_dump(mode="json")
         ws.redo()
         assert ws.project.combined_transcript == empty
         assert saved_combined(ws) == empty
-        assert read_combined_json(ws) == empty.model_dump(mode="json")
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["success", "partial-failure"])

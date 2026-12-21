@@ -576,8 +576,7 @@ Podcast MCP treats **all editable project state** as undoable unless explicitly 
 4. **Batch work** (e.g. transcript cleanup, multi-cut approve) should use **one** `mutate` per user-confirmed step so a single undo reverts the whole batch.
    A bulk transcript correction leaves the combined transcript to the mutation hook, which
    re-merges it once per mutation when the combined transcript exists and its inputs moved;
-   keep per-step canonical commits for pipeline crash resume. The project store skips
-   unchanged mirror writes and trims old undo history toward 400 snapshots without
+   keep per-step canonical commits for pipeline crash resume. The project store trims old undo history toward 400 snapshots without
    removing redo entries.
 5. **Skills** that orchestrate mutations must mention `history_undo` as host only (an agent cannot run it by default) and prefer batch tools where they exist. Individual Restore supports records with a typed `inverse`: ordinary source MUTE archives, exact-range and off-speaker mutes that restore exactly, and auto-applied ripple cuts (`ReinsertClips`, conflicts as data with `blocked_by`). Trims, moves, `ripple_delete_clips`, a timeline range Cut that leaves a gap and range mutes that overlapped an existing mute return the `local_restore_requires_history` conflict before history starts. Whole-action History Undo also undoes other edits in the action and may require undoing later actions first. Restore plans every id (including overlap and presence checks) before history or subtraction. Do not recreate recordings from archive clocks or perform a hidden Undo.
 
@@ -608,7 +607,7 @@ Operations that change audible output (gain, mute, FX, cuts, clips, envelopes, b
 
 - Call domain functions in `edits/` directly from adapters or agent scripts on a loaded project.
 - Use `ws.save()` / `save_project()` alone when transcript, edit, mix, or timeline fields changed.
-- Hand-edit `transcripts/*.json`; always go through the project store.
+- Hand-edit `episode.sharecut` or the caches under `transcripts/`; always go through the project store.
 - Bypass reconciliation by mutating `EpisodeProject` outside `run_mutation` when audio-affecting fields change.
 
 ### Tests

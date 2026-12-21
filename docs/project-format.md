@@ -16,7 +16,7 @@ a UTF-8 name and open it again.
 my_episode/
 ├── episode.sharecut
 ├── raw/                 # Source recordings (never overwritten)
-├── transcripts/         # Per-track and combined JSON
+├── transcripts/         # ASR and prosody caches
 ├── history/             # Undo/redo snapshots (editable state only)
 ├── artifacts/           # Renders, waveform pyramids (peaks/*.wfpk), pipeline logs
 └── export/              # Final audio (WAV + configured formats), SRT, MD

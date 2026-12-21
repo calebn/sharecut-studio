@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import wave
 
 import pytest
@@ -250,9 +249,6 @@ def test_retiming_invalidates_automatic_verdict_but_preserves_choices(
         saved = load_project(ws.path)
         assert saved.combined_transcript == expected
         assert saved.transcripts == ws.project.transcripts
-        assert json.loads(
-            (ws.project.transcripts_dir() / "combined.json").read_text(encoding="utf-8")
-        ) == expected.model_dump(by_alias=True, mode="json")
 
     assert_saved_combined(before_combined)
     target = WordTimingTarget("host", None, 0)

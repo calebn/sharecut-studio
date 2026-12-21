@@ -103,7 +103,7 @@ For older saved histories, Undo and Redo skip a legacy `after publish review ver
 
 An Undo or Redo with nothing to move to raises `CodedValueError` with code `nothing_to_undo` or `nothing_to_redo` (host route 400, MCP `error_code`, guest 400 with "There is nothing to undo." / "There is nothing to redo."; a guest whose latest step is someone else's gets `nothing_of_yours_to_undo` / `nothing_of_yours_to_redo`, below), and a refused Undo leaves the in-memory cursor where it was.
 
-Snapshot files and the project store's transcript cache are written atomically (a temp file in the same directory, then a replace), so a crash leaves the old file or the new one and never a truncated one. Normalized snapshot comparison state is cached in memory per `(resolved_path, file_stamp)` (`read_history_snapshot_normalized`) so warm commits avoid re-reading and re-dumping unchanged snapshot files while out-of-band modifications, corruption, or deletion still miss the cache and trigger `STATE_DIFFERS` / `SNAPSHOT_UNREADABLE`.
+Snapshot files are written atomically (a temp file in the same directory, then a replace), so a crash leaves the old file or the new one and never a truncated one. Normalized snapshot comparison state is cached in memory per `(resolved_path, file_stamp)` (`read_history_snapshot_normalized`) so warm commits avoid re-reading and re-dumping unchanged snapshot files while out-of-band modifications, corruption, or deletion still miss the cache and trigger `STATE_DIFFERS` / `SNAPSHOT_UNREADABLE`.
 
 History normally retains up to 400 recent snapshots (`HISTORY_ENTRY_LIMIT = 400`; `baseline_entry_id` identifies the preserved initial snapshot while `entries[0].label == "initial"` or fewer than 400 entries exist). Pruning removes only the oldest
 undo entries, keeps adjacent `before …` / `after …` edit pairs together, and never
@@ -130,7 +130,7 @@ an edit records a new step when the current step's file is gone (`HistoryManager
 and an Undo, Redo or jump to a step whose file is gone is refused with `history_step_missing`
 (host route 400, guest "That step's saved state is missing, so it can't be undone or redone.")
 and changes nothing.
-The separate history index and transcript caches are rewritten only when their desired
+The separate history index is rewritten only when its desired
 contents differ; a missing or damaged mirror is repaired on the next commit. A project
 whose saved history is empty (never recorded, or a legacy `"history": null`) adopts
 `history/index.json` on load and commit only when the index's current entry snapshots the
@@ -517,9 +517,9 @@ date: 2026-12-06
 decided-by: Caleb, issue #1849 comment 7462211265
 evidence:
 - tests/test_semantic_combined_lifecycle.py verifies ordinary placement, read/export, last-source empty and explicit pipeline initialization.
-- tests/test_combined_commit_contract.py checks real command snapshots, mirrors and Undo/Redo.
+- tests/test_combined_commit_contract.py checks real command snapshots and Undo/Redo.
 - tests/test_combined_inputs_key.py and tests/test_combined_rebuild_hook.py enforce project-local input equality and publication.
-manual-review: verify current derived text and stored transcript remain separate; canonical empty replaces its mirror while None and legacy combined-only data retain their defined behavior.
+manual-review: verify current derived text and stored transcript remain separate; canonical empty replaces the stored value while None and legacy combined-only data retain their defined behavior.
 -->
 
  The stored combined transcript is a source-clock artifact, distinct from a current read projection. Before a mutation, `combined_inputs_key` captures immutable ordered transcript track/source identities, resolved speaker labels, and active word source times, text and suppression. Identical values compare equal even across copies or another project's word edits. The process-wide words revision only invalidates the memo used to build that value. Pure placement and non-merge metadata changes never normalize a stale stored artifact or initialize an absent one.
