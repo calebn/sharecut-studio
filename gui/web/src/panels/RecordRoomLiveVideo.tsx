@@ -4,7 +4,9 @@ import {
   type BrowserVideoCaptureFactories,
   type CameraPermissionsNavigator,
   cameraGrantFailed,
+  canRecordLocalRoomVideo,
   defaultBrowserVideoAdapter,
+  type LocalLiveVideoMode,
   mapRoomToLiveVideo,
   prefersReducedMotionNow,
   type RecordSnapshot,
@@ -73,6 +75,8 @@ function RecordRoomLiveVideoActive({
   );
   const [persisting, setPersisting] = useState(false);
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
+  const [effectiveVideoMode, setEffectiveVideoMode] =
+    useState<LocalLiveVideoMode | null>(null);
 
   const camera = useCameraPermission({
     enabled: true,
@@ -156,8 +160,17 @@ function RecordRoomLiveVideoActive({
     void keeperActionsRef.current.runPreflight();
   }, [preflightCameraGranted, snapshot.session_id, snapshot.take_index]);
 
+  const localVideoConsented = canRecordLocalRoomVideo(
+    snapshot,
+    normalizedLocalId,
+  );
+  const cameraActiveInRoom =
+    cameraGranted && effectiveVideoMode === "camera_on";
   const recordingActive =
-    snapshot.state === "recording" && cameraGranted && cameraStream !== null;
+    snapshot.state === "recording" &&
+    localVideoConsented &&
+    cameraActiveInRoom &&
+    cameraStream !== null;
   const takeKey = `${snapshot.session_id}:${String(snapshot.take_index)}`;
 
   useEffect(() => {
@@ -261,13 +274,14 @@ function RecordRoomLiveVideoActive({
         : "prompt";
 
   const participantOverrides =
-    normalizedLocalId && cameraGranted
+    normalizedLocalId && cameraActiveInRoom
       ? { [normalizedLocalId]: { cameraEnabled: true } }
       : undefined;
 
   return (
     <RecordLiveVideoPanel
       headingLevel={headingLevel}
+      onEffectiveModeChange={setEffectiveVideoMode}
       {...mapRoomToLiveVideo({
         videoEnabled: effectiveVideoEnabled,
         roomCapabilityVideo,

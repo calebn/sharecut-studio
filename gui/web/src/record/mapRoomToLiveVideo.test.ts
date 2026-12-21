@@ -1,11 +1,74 @@
 import { describe, expect, it } from "vitest";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
+  canRecordLocalRoomVideo,
   mapRoomToLiveVideo,
   resolveLiveVideoRoomGate,
   roomHasVideoCapability,
   roomViewportDimensions,
 } from "./mapRoomToLiveVideo";
+
+describe("canRecordLocalRoomVideo", () => {
+  it("allows only non-declined hosts and consented guests while rejecting producers, unconsented guests, and removed participants", () => {
+    const snap = recordSnapshot({
+      participants: [
+        recordParticipant({
+          participant_id: "p_host",
+          role: "host",
+          consented: true,
+        }),
+        recordParticipant({
+          participant_id: "p_host_null",
+          role: "host",
+          consented: null,
+        }),
+        recordParticipant({
+          participant_id: "p_host_off",
+          role: "host",
+          consented: false,
+        }),
+        recordParticipant({
+          participant_id: "p_guest_ok",
+          role: "guest",
+          consented: true,
+        }),
+        recordParticipant({
+          participant_id: "p_guest_pending",
+          role: "guest",
+          consented: null,
+        }),
+        recordParticipant({
+          participant_id: "p_guest_declined",
+          role: "guest",
+          consented: false,
+        }),
+        recordParticipant({
+          participant_id: "p_guest_removed",
+          role: "guest",
+          consented: true,
+          removed: true,
+        }),
+        recordParticipant({
+          participant_id: "p_producer",
+          role: "producer",
+          consented: true,
+        }),
+      ],
+    });
+
+    expect(canRecordLocalRoomVideo(null, "p_host")).toBe(false);
+    expect(canRecordLocalRoomVideo(snap, "")).toBe(false);
+    expect(canRecordLocalRoomVideo(snap, "p_unknown")).toBe(false);
+    expect(canRecordLocalRoomVideo(snap, "p_host")).toBe(true);
+    expect(canRecordLocalRoomVideo(snap, "p_host_null")).toBe(true);
+    expect(canRecordLocalRoomVideo(snap, "p_host_off")).toBe(false);
+    expect(canRecordLocalRoomVideo(snap, "p_guest_ok")).toBe(true);
+    expect(canRecordLocalRoomVideo(snap, "p_guest_pending")).toBe(false);
+    expect(canRecordLocalRoomVideo(snap, "p_guest_declined")).toBe(false);
+    expect(canRecordLocalRoomVideo(snap, "p_guest_removed")).toBe(false);
+    expect(canRecordLocalRoomVideo(snap, "p_producer")).toBe(false);
+  });
+});
 
 describe("roomHasVideoCapability", () => {
   it("returns true only when capabilities include video or explicit hint is set", () => {

@@ -104,6 +104,34 @@ export function roomHasVideoCapability(
   return videoEnabledHint === true;
 }
 
+/**
+ * True only when the local participant is a non-declined host (`consented !== false`)
+ * or a consented recorded guest (`consented === true`). Producers, unconsented/declined
+ * guests, removed participants, and unknown ids never record local video (`VID-16` Slice 5).
+ */
+export function canRecordLocalRoomVideo(
+  snapshot: Pick<RecordSnapshot, "participants"> | null | undefined,
+  localParticipantId?: string | null,
+): boolean {
+  const cleanId = localParticipantId?.trim() ?? "";
+  if (!snapshot || !cleanId) {
+    return false;
+  }
+  const participant = snapshot.participants.find(
+    (entry) => entry.participant_id === cleanId,
+  );
+  if (!participant || participant.removed) {
+    return false;
+  }
+  if (participant.role === "host") {
+    return participant.consented !== false;
+  }
+  if (participant.role === "guest") {
+    return participant.consented === true;
+  }
+  return false;
+}
+
 /** Reads `prefers-reduced-motion: reduce` safely in browser or JSDOM test environments. */
 export function prefersReducedMotionNow(): boolean {
   if (
