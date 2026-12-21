@@ -10,9 +10,17 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any, overload
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_samples import (
+    Allocate,
+    MutableSamples,
+    Samples,
+    copy_float32,
+    in_memory,
+)
 from podcast_mcp.engines.level_profile import LevelProfile, track_profile
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, DIGITAL_SILENCE_RMS, db_to_amplitude
 
@@ -512,37 +520,64 @@ def resolve_pair_couplings(
     return resolved
 
 
+@overload
 def apply_windowed_blocks(
-    tracks: Mapping[str, np.ndarray],
+    tracks: Mapping[str, Samples],
     sample_rate: int,
     block_fn: Callable[[dict[str, np.ndarray]], dict[str, np.ndarray]],
     *,
     block_sec: float = 16.0,
-) -> dict[str, np.ndarray]:
+) -> dict[str, np.ndarray]: ...
+
+
+@overload
+def apply_windowed_blocks(
+    tracks: Mapping[str, Samples],
+    sample_rate: int,
+    block_fn: Callable[[dict[str, np.ndarray]], dict[str, np.ndarray]],
+    *,
+    block_sec: float = 16.0,
+    allocate: Allocate,
+) -> dict[str, MutableSamples]: ...
+
+
+def apply_windowed_blocks(
+    tracks: Mapping[str, Samples],
+    sample_rate: int,
+    block_fn: Callable[[dict[str, np.ndarray]], dict[str, np.ndarray]],
+    *,
+    block_sec: float = 16.0,
+    allocate: Allocate = in_memory,
+) -> Any:
     """Run ``block_fn`` over 50%-overlapping raised-cosine blocks for mid-episode path changes.
 
     Tracks shorter than ``1.25 * block_sec`` run in a single pass with zero overhead.
     Longer tracks re-estimate local lag, transfer path, and bleed ratio per block and
     crossfade cleanly so mid-episode speaker-to-headphone switches never inject inverted bleed.
+
+    Block starts only increase, so once block ``k`` is added every sample before the next
+    start is final. Only a one-block float64 tail stays in memory; finished samples go to
+    ``allocate``'s output.
     """
     track_ids = list(tracks.keys())
     if not track_ids or sample_rate <= 0:
-        return {tid: np.asarray(arr, dtype=np.float32).copy() for tid, arr in tracks.items()}
-    total_samples = min(np.asarray(tracks[tid]).size for tid in track_ids)
+        return {tid: copy_float32(tracks[tid], allocate) for tid in track_ids}
+    total_samples = min(tracks[tid].size for tid in track_ids)
     block_len = max(1, round(block_sec * sample_rate))
     if block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
         trimmed = {
             tid: np.asarray(tracks[tid][:total_samples], dtype=np.float32) for tid in track_ids
         }
-        return block_fn(trimmed)
+        return {tid: copy_float32(arr, allocate) for tid, arr in block_fn(trimmed).items()}
 
     hop = max(1, block_len // 2)
     starts = list(range(0, max(1, total_samples - block_len + 1), hop))
     if starts[-1] + block_len < total_samples:
         starts.append(max(0, total_samples - block_len))
 
-    accum = {tid: np.zeros(total_samples, dtype=np.float64) for tid in track_ids}
-    weight_sum = np.zeros(total_samples, dtype=np.float64)
+    out = {tid: allocate(total_samples, np.float32) for tid in track_ids}
+    accum = {tid: np.zeros(block_len, dtype=np.float64) for tid in track_ids}
+    weight_sum = np.zeros(block_len, dtype=np.float64)
     for idx, start in enumerate(starts):
         end = min(total_samples, start + block_len)
         seg_len = end - start
@@ -556,14 +591,17 @@ def apply_windowed_blocks(
             win[:half] = 1.0
         if idx == len(starts) - 1:
             win[half:] = 1.0
-        weight_sum[start:end] += win
+        weight_sum[:seg_len] += win
         for tid in track_ids:
-            accum[tid][start:end] += np.asarray(proc_sub[tid][:seg_len], dtype=np.float64) * win
+            accum[tid][:seg_len] += np.asarray(proc_sub[tid][:seg_len], dtype=np.float64) * win
 
-    valid = weight_sum > _NUM_GUARD
-    out: dict[str, np.ndarray] = {}
-    for tid in track_ids:
-        arr = accum[tid]
-        arr[valid] /= weight_sum[valid]
-        out[tid] = arr.astype(np.float32)
+        final_end = starts[idx + 1] if idx + 1 < len(starts) else total_samples
+        count = final_end - start
+        valid = weight_sum[:count] > _NUM_GUARD
+        for tid in track_ids:
+            done = accum[tid][:count]
+            done[valid] /= weight_sum[:count][valid]
+            out[tid][start:final_end] = done.astype(np.float32)
+            accum[tid] = np.concatenate((accum[tid][count:], np.zeros(count)))
+        weight_sum = np.concatenate((weight_sum[count:], np.zeros(count)))
     return out
