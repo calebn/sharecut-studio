@@ -134,6 +134,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "schedule_stem_waveforms": "waveform",
     "live_key": "waveform",
     "media_index": "waveform",
+    "DownloadBusy": "streamed_download",
     "DownloadCancelled": "streamed_download",
     "DownloadHashMismatch": "streamed_download",
     "DownloadObjectChanged": "streamed_download",

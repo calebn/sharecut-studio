@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Query, Request
@@ -35,9 +36,11 @@ from podcast_mcp.services.record import (
     RecordSessionService,
     RecordUploadService,
     SessionSuggestionClosedError,
+    StreamedPartSpec,
     UploadPartExtras,
     find_participant,
     guest_upload_consented,
+    ingest_part_from_file,
     load_session_recovery_state,
     parse_input_device,
     parse_participant_id,
@@ -364,6 +367,66 @@ async def _land_after_ack(
         _report_failed(uploader, meta=meta, parsed_kind=parsed_kind, result=result, reason=None)
 
 
+async def finalize_record_upload_part_ack(
+    uploader: RecordUploadService,
+    *,
+    meta: RecordUploadPartMeta,
+    ack: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Trigger timeline landing when a committed part newly ACKs or rearms a segment."""
+    parsed_kind = parse_upload_kind(meta.kind)
+    result: dict[str, Any] = dict(ack)
+    if (result.get("newly_acked") or result.get("rearmed")) and meta.workspace is not None:
+        await _land_after_ack(uploader, meta=meta, parsed_kind=parsed_kind, result=result)
+    elif meta.final and parsed_kind == UPLOAD_KIND_ROOM_TONE:
+        reason = _waiting_reason(uploader, meta=meta, parsed_kind=parsed_kind)
+        if reason is not None:
+            result["land_conflict_reason"] = reason
+    return result
+
+
+async def complete_record_upload_part_file(
+    uploader: RecordUploadService,
+    *,
+    meta: RecordUploadPartMeta,
+    part_path: Path | None,
+    byte_length: int | None = None,
+    consume_staged: bool = False,
+    digest_verified: bool = False,
+) -> dict[str, Any]:
+    """Ingest a verified part file on disk and trigger timeline landing when newly ACKed."""
+    parsed_kind = parse_upload_kind(meta.kind)
+    input_device = (
+        meta.input_device if meta.input_device and parsed_kind == UPLOAD_KIND_ROOM_TONE else None
+    )
+    spec = StreamedPartSpec(
+        session_id=meta.session_id,
+        take_index=meta.take_index,
+        participant_id=meta.participant_id,
+        segment_index=meta.segment_index,
+        part_seq=meta.part_seq,
+        digest=meta.sha256,
+        file_sha256=meta.file_sha256,
+        final=meta.final,
+        expected_parts=meta.expected_parts,
+        join_offset_ms=meta.join_offset_ms,
+        kind=parsed_kind,
+        clipping=meta.clipping,
+        clipping_truncated=meta.clipping_truncated,
+        input_device=input_device,
+    )
+    ack = await asyncio.to_thread(
+        ingest_part_from_file,
+        uploader,
+        spec,
+        part_path=part_path,
+        byte_length=byte_length,
+        consume_staged=consume_staged,
+        digest_verified=digest_verified,
+    )
+    return await finalize_record_upload_part_ack(uploader, meta=meta, ack=ack)
+
+
 async def complete_record_upload_part(
     uploader: RecordUploadService,
     *,
@@ -393,14 +456,7 @@ async def complete_record_upload_part(
         clipping_truncated=meta.clipping_truncated,
         **extras,
     )
-    result: dict[str, Any] = dict(ack)
-    if (result.get("newly_acked") or result.get("rearmed")) and meta.workspace is not None:
-        await _land_after_ack(uploader, meta=meta, parsed_kind=parsed_kind, result=result)
-    elif meta.final and parsed_kind == UPLOAD_KIND_ROOM_TONE:
-        reason = _waiting_reason(uploader, meta=meta, parsed_kind=parsed_kind)
-        if reason is not None:
-            result["land_conflict_reason"] = reason
-    return result
+    return await finalize_record_upload_part_ack(uploader, meta=meta, ack=ack)
 
 
 async def ingest_record_upload_request(
