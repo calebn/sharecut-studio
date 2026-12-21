@@ -153,15 +153,6 @@ class VideoLandingCycle:
     def probe(self, path: Path) -> VideoSegmentFacts:
         return self._probe(path, cancel=self._cancel)
 
-    def defer(self, row: VideoSegmentRow, reason: VideoSegmentReason) -> None:
-        self._defer(row, reason)
-
-    def verdict(self, row: VideoSegmentRow) -> Verdict | None:
-        return self._verdict(row)
-
-    def apply_verdict(self, row: VideoSegmentRow, verdict: Verdict) -> Verdict | None:
-        return self._apply_verdict(row, verdict)
-
     def workspace(self) -> ProjectWorkspace:
         return ProjectWorkspace.open(self._path)
 
@@ -206,11 +197,9 @@ class VideoLandingCycle:
             return False
         sweep_video_staging(self._root)
         store = self.store()
-        moved = 0
         for row in store.non_terminal_rows():
             if row.state is _S.LAND_FAILED and row.land_attempts < LAND_RETRY_LIMIT:
-                done = store.transition(row.key, row.sha256, _S.LAND_FAILED, _S.STAGED)
-                moved += 1 if done.applied else 0
+                store.transition(row.key, row.sha256, _S.LAND_FAILED, _S.STAGED)
         self._mem.primed.add(self._root)
         return False
 
@@ -336,7 +325,7 @@ class VideoLandingCycle:
             if row.state in states and self._due(row)
         ]
 
-    def _defer(self, row: VideoSegmentRow, reason: VideoSegmentReason) -> None:
+    def defer(self, row: VideoSegmentRow, reason: VideoSegmentReason) -> None:
         now = self.now()
         ident = row_id(row)
         count = self._mem.attempts.get(ident, 0)
@@ -355,11 +344,11 @@ class VideoLandingCycle:
         self._mem.rechecks.pop(row_id(row), None)
         return True
 
-    def _verdict(self, row: VideoSegmentRow) -> Verdict | None:
+    def verdict(self, row: VideoSegmentRow) -> Verdict | None:
         verdict = decide(self.workspace().project, row)
-        return self._apply_verdict(row, verdict)
+        return self.apply_verdict(row, verdict)
 
-    def _apply_verdict(self, row: VideoSegmentRow, verdict: Verdict) -> Verdict | None:
+    def apply_verdict(self, row: VideoSegmentRow, verdict: Verdict) -> Verdict | None:
         store = self.store()
         if verdict.kind is VerdictKind.GO:
             return verdict
@@ -389,7 +378,7 @@ class VideoLandingCycle:
                     return self._progressed(row)
             except Exception as exc:
                 log.warning("video landing deferred (%s)", type(exc).__name__)
-                self._defer(row, _R.PROJECT_BUSY)
+                self.defer(row, _R.PROJECT_BUSY)
         return False
 
     def _stage(self) -> bool:
@@ -399,7 +388,7 @@ class VideoLandingCycle:
                     return self._progressed(row)
             except Exception as exc:
                 log.warning("video staging deferred (%s)", type(exc).__name__)
-                self._defer(row, _R.STORE_UNREACHABLE)
+                self.defer(row, _R.STORE_UNREACHABLE)
         return False
 
     def _target(self, row: VideoSegmentRow) -> VideoMultipartSegmentTarget:
@@ -413,11 +402,11 @@ class VideoLandingCycle:
         )
 
     def _stage_row(self, row: VideoSegmentRow) -> bool:
-        if self._verdict(row) is None:
+        if self.verdict(row) is None:
             return False
         client = self.client()
         if client is None:
-            self._defer(row, _R.STORE_UNREACHABLE)
+            self.defer(row, _R.STORE_UNREACHABLE)
             return False
         store = self.store()
 
@@ -455,10 +444,10 @@ class VideoLandingCycle:
         except NotVideoError:
             return self._reject_not_video(row, client)
         except ProbeToolMissingError:
-            self._defer(row, _R.PROBE_TOOL_MISSING)
+            self.defer(row, _R.PROBE_TOOL_MISSING)
             return False
         except ProbeUnavailableError:
-            self._defer(row, _R.PROBE_UNREADABLE)
+            self.defer(row, _R.PROBE_UNREADABLE)
             return False
         except DownloadCancelled:
             return False
@@ -467,16 +456,16 @@ class VideoLandingCycle:
         except DownloadObjectRejected:
             return self._fail(row, _R.OBJECT_REJECTED)
         except DownloadPaused:
-            self._defer(row, _R.DISK_FULL)
+            self.defer(row, _R.DISK_FULL)
             return False
         except (DownloadBusy, DownloadObjectChanged, DownloadRangeFailed):
-            self._defer(row, _R.STORE_UNREACHABLE)
+            self.defer(row, _R.STORE_UNREACHABLE)
             return False
         except VideoSegmentConflictError:
-            self._defer(row, _R.SEGMENT_CONFLICT)
+            self.defer(row, _R.SEGMENT_CONFLICT)
             return False
         except OSError as exc:
-            self._defer(row, _R.DISK_FULL if is_disk_full(exc) else _R.STORE_UNREACHABLE)
+            self.defer(row, _R.DISK_FULL if is_disk_full(exc) else _R.STORE_UNREACHABLE)
             return False
         return True
 
@@ -491,7 +480,7 @@ class VideoLandingCycle:
             client.delete_object(row.object_key)
         except Exception as exc:
             log.warning("rejected video object not deleted (%s)", type(exc).__name__)
-            self._defer(row, _R.STORE_UNREACHABLE)
+            self.defer(row, _R.STORE_UNREACHABLE)
             return False
         purge_video_segment_files(
             self._root,
@@ -510,16 +499,16 @@ class VideoLandingCycle:
                     return self._progressed(row)
             except Exception as exc:
                 log.warning("video settle deferred (%s)", type(exc).__name__)
-                self._defer(row, _R.STORE_UNREACHABLE)
+                self.defer(row, _R.STORE_UNREACHABLE)
         return False
 
     def _settle_row(self, row: VideoSegmentRow) -> bool:
-        verdict = self._verdict(row)
+        verdict = self.verdict(row)
         if verdict is None:
             return False
         client = self.client()
         if client is None:
-            self._defer(row, _R.STORE_UNREACHABLE)
+            self.defer(row, _R.STORE_UNREACHABLE)
             return False
         if row.state is _S.COMPLETING:
             return self._complete(row, client)
@@ -530,7 +519,8 @@ class VideoLandingCycle:
             )
             if not moved.applied or moved.row is None:
                 return False
-            return self._complete(moved.row, client) or True
+            self._complete(moved.row, client)
+            return True
         if verdict.removed:
             done = self.store().transition(
                 row.key,
@@ -578,7 +568,7 @@ class VideoLandingCycle:
                 client.delete_object(row.object_key)
             except Exception as exc:
                 log.warning("rejected video object not deleted (%s)", type(exc).__name__)
-                self._defer(row, _R.STORE_UNREACHABLE)
+                self.defer(row, _R.STORE_UNREACHABLE)
                 return False
             return self._fail(row, _R.OBJECT_REJECTED)
         done = store.transition(row.key, row.sha256, _S.COMPLETING, _S.UPLOADED, now_ns=self.now())
