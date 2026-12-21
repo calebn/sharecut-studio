@@ -407,7 +407,7 @@ re-transcribed; transcripts re-timed before scores existed, or scored under an o
 The flag is informational and nothing filters on it. Reconcile, merge, tighten and exports
 treat a flagged word like any other (reconcile's inaudible pass often suppresses it anyway).
 Review flagged words with `transcript_refine_brief_tool` (`suspect_hallucination_open_words`,
-`suspect_hallucination_sample`, limited to the first ten records) or Studio's Script (dotted underline, tooltip "Possible transcription with no matching speech", screen reader status and the same line in the word sheet on unsuppressed, unignored flagged words), and suppress real
+`suspect_hallucination_sample`, limited to the first ten records, each with its `text_source` so a word a person or agent wrote is not suppressed on a guess) or Studio's Script (dotted underline, tooltip "Possible transcription with no matching speech", screen reader status and the same line in the word sheet on unsuppressed, unignored flagged words), and suppress real
 hallucinations with `set_word_suppressed_tool`. If a track still loops, set
 `transcribe.decode.condition_on_previous_text: false`.
 
@@ -421,14 +421,14 @@ already exists for the same audio. Studio's **Re-transcribe** (`force_transcribe
 CLI `--force`, or `transcribe.overwrite: true` replace it explicitly; forcing skips
 the ASR disk cache and re-runs Whisper. Changed
 media re-transcribes automatically. Transcripts edited through `correct_word`,
-`correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript` or transcript
+`correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, a word action in `resolve_triage_item_tool` (keep, suppress or correct) or transcript
 cleanup are flagged `user_edited`. An unattended (Batch) run refuses to replace one, before
 any ASR, both when overwrite was requested and when its audio changed (its word
 times are stale); the error names each track and reason. Run attended to replace
 them with a warning, or use Studio Re-transcribe, which names the edited tracks and asks before replacing them.
 
 **What counts as an edit:** `user_edited` is set by `TranscriptService` (`correct_word`,
-`correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, transcript cleanup),
+`correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, transcript cleanup), and by `resolve_triage_item_tool` for keep, suppress and correct on a word,
 which MCP tools, CLI (`podcast transcript correct`, `correct-phrase`, `suppress-word`,
 `cleanup-batch`) and Studio all reach through their named document commands.
 The commands validate the same typed payloads on each surface (for example, correction

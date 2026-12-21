@@ -27,6 +27,9 @@
 
 * The word list no longer leaves an extra gap above its words while the search box is empty (#4455).
 * Searching the word list finds Ł, Ø, Đ, ß, æ and similar letters from their plain forms, matching how A to Z orders them (#4455).
+* Keeping or suppressing a word from Review triage now counts the track as hand-edited, so Re-transcribe asks before replacing it (#4455).
+* A word with a broken start time no longer stops the Review triage list from loading (#4455).
+* The refine brief now shows who wrote each word in its suspect-word sample, so a word a person or agent wrote is not suppressed on a guess (#4455).
 * The word list no longer briefly drops a word you just put back (Undo of a removal), or shows one you just removed, when a list refresh that started earlier finishes late (#4455).
 * When the Script is narrower than 28.5 rem (456 px at default text size; it scales with text size), each turn shows the speaker, time and any (muted) note on one row above the text, so the text uses the full width; the default 400 px pane always does. When the Script is wide enough (about 55 rem), the 68-character text column is centred with the speaker to its left (#5061 slice 16).
 * A muted track's turns now read grey in the Script, and the speaker margin and the turn's accessible name say "(muted)", for a track muted in the mix or for you only (#5061 slice 15). A track silent only because another is soloed is not marked in the Script, though the lane still greys it.

@@ -48,8 +48,8 @@ Never call `correct_word` / `correct_phrase` outside `ProjectWorkspace.mutate`.
 
 | Tool | Use |
 |------|-----|
-| `transcript_refine_brief_tool` | Start here — glossary, deferred/garble counts, low-confidence and `suspect_hallucination` counts (with a sample to review / suppress), combined path |
-| `triage_review_queue_tool` / `resolve_triage_item_tool` (resolving is host only; an agent is refused) | Single-call ranked bundle combining `deferred_queue`, `low_confidence` / suspect words, and pending edit holds with surrounding cross-track audible + suppressed bleed captions, acoustic `floor_margin_db`, and optional bounded `AudioContent` clips; `resolve_triage_item_tool` records word/edit pre-resolutions and is host only (an agent reads the queue and proposes); resolve word items with the listing's `item_ref` so a moved or changed word refuses with `triage_item_stale` |
+| `transcript_refine_brief_tool` | Start here — glossary, deferred/garble counts, low-confidence and `suspect_hallucination` counts (with a sample to review / suppress; each sample word carries `text_source`), combined path |
+| `triage_review_queue_tool` / `resolve_triage_item_tool` (resolving is host only; an agent is refused) | Single-call ranked bundle combining `deferred_queue`, `low_confidence` / suspect words, and pending edit holds with surrounding cross-track audible + suppressed bleed captions, acoustic `floor_margin_db`, and optional bounded `AudioContent` clips; `resolve_triage_item_tool` records word/edit pre-resolutions and is host only (an agent reads the queue and proposes); resolve word items by passing the listing's `item_ref` as `item_id` (or `expected_text` with a bare id) so a moved or changed word refuses with `triage_item_stale`; `audio_item_ids` accepts an `item_ref` too |
 | `low_confidence_words_tool` | Work queue (`threshold` is any float; the default is the one unsure line, config `analysis.unsure_word_confidence`, 0.7 as shipped, which is also the brief's count; suppressed words are not listed) |
 | `search_transcript_tool` | Find garbled patterns before fixing |
 | `apply_transcript_cleanup_tool` | Batch words + phrases (one undo step) |
