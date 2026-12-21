@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useCallback,
+  useMemo,
   useState,
 } from "react";
 import type { VideoProxyBuildResponse } from "../api";
@@ -14,6 +15,7 @@ import {
   type VideoMonitorModel,
 } from "../hooks/useVideoMonitor";
 import { useVideoMonitorOverlays } from "../hooks/useVideoMonitorOverlays";
+import { withSessionTokenQuery } from "../sessionAuth";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
@@ -36,9 +38,12 @@ import {
   EMPTY_MONITOR_OVERLAY_BUNDLE,
   type MonitorOverlayPreviewBundle,
 } from "../video/monitorOverlays";
-import { manifestTierSegments } from "../video/monitorSlotMedia";
+import {
+  buildMonitorAssetUrl,
+  manifestTierSegments,
+} from "../video/monitorSlotMedia";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
-import { VideoFilmstripBar } from "./VideoFilmstripBar";
+import { ConnectedVideoFilmstripBar } from "./VideoFilmstripBar";
 import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
@@ -75,6 +80,15 @@ const SLATE_LABELS: Record<string, string> = {
   preparing_video: "Preparing video",
   hole_hatch: "No signal in gap",
 };
+
+function createSpriteUrlResolver(
+  quickFp: string | null,
+): (safeAssetKey: string) => string | null {
+  return (safeAssetKey: string): string | null => {
+    const assetUrl = buildMonitorAssetUrl(quickFp, safeAssetKey);
+    return assetUrl ? withSessionTokenQuery(assetUrl) : null;
+  };
+}
 
 function slotStyle(
   slot: CompositorSlotPlan,
@@ -183,6 +197,17 @@ export function VideoMonitorPanel({
 }) {
   const [showOverlays, setShowOverlays] = useState(true);
   const hasOverlays = overlayBundle.overlays.length > 0;
+  const selectedEntry =
+    (model.selectedCameraId
+      ? model.cameras.find(
+          (entry) => entry.camera.camera_id === model.selectedCameraId,
+        )
+      : undefined) ?? model.cameras[0];
+  const selectedQuickFp = selectedEntry?.quickFp ?? null;
+  const resolveSpriteUrl = useMemo(
+    () => createSpriteUrlResolver(selectedQuickFp),
+    [selectedQuickFp],
+  );
   if (!model.visible) {
     if (model.error) {
       return (
@@ -204,10 +229,6 @@ export function VideoMonitorPanel({
   const cameraMap = new Map<string, CameraMonitorState>(
     model.cameras.map((entry) => [entry.camera.camera_id, entry]),
   );
-  const selectedEntry =
-    (model.selectedCameraId
-      ? cameraMap.get(model.selectedCameraId)
-      : undefined) ?? model.cameras[0];
   const atMinLip = model.lipOffsetMs <= MIN_MONITOR_LIP_OFFSET_MS;
   const atMaxLip = model.lipOffsetMs >= MAX_MONITOR_LIP_OFFSET_MS;
 
@@ -380,14 +401,16 @@ export function VideoMonitorPanel({
       </div>
 
       {selectedEntry ? (
-        <VideoFilmstripBar
+        <ConnectedVideoFilmstripBar
           key={selectedEntry.camera.camera_id}
           cameraId={selectedEntry.camera.camera_id}
           cameraLabel={
             selectedEntry.camera.label.trim() || selectedEntry.camera.camera_id
           }
           manifest={selectedEntry.manifest}
+          explicitPlayheadSec={playheadSec}
           getInitialSec={getPlayheadSec}
+          resolveSpriteUrl={resolveSpriteUrl}
           onSeek={
             onSeek ??
             ((sec: number) => {

@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -446,6 +447,23 @@ describe("VideoMonitor", () => {
 
     await user.click(screen.getByRole("button", { name: "Reframe" }));
     expect(onOpenReframe).toHaveBeenCalledWith("cam-b");
+
+    // Filmstrip inside VideoMonitor resolves authenticated sprite URLs and tracks live playheadSec.
+    const strip = screen.getByRole("region", { name: "Guest Cam filmstrip" });
+    const tile = strip.querySelector<HTMLElement>(".video-filmstrip-tile");
+    expect(tile?.dataset.hasImage).toBe("true");
+    expect(tile?.style.getPropertyValue("--filmstrip-sheet-url")).toContain(
+      "/api/video/assets/fp-cam-b/sprites/fp-cam-a/0000.jpg",
+    );
+    const slider = within(strip).getByRole("slider", {
+      name: "Scrub Guest Cam filmstrip",
+    });
+    expect(slider).toHaveValue("2");
+    act(() => {
+      useDawStore.setState({ playheadSec: 4.4 });
+    });
+    expect(slider).toHaveValue("4.4");
+
     await expectNoA11yViolations(container);
   });
 });
