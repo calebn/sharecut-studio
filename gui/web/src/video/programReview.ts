@@ -21,21 +21,46 @@ export function stepReviewId(
   video: Shots,
   fromId: string,
   direction: "prev" | "next",
+  playheadSec = 0,
 ): string | null {
+  const at =
+    video.shots.find((shot) => shot.id === fromId)?.start ?? playheadSec;
   const queue = unreviewed(video);
-  const at = queue.findIndex((shot) => shot.id === fromId);
-  if (at < 0) return queue[0]?.id ?? null;
-  const to = direction === "prev" ? at - 1 : at + 1;
-  return queue[to]?.id ?? null;
+  const found =
+    direction === "next"
+      ? queue.find((shot) => shot.start > at)
+      : queue.filter((shot) => shot.start < at).at(-1);
+  return found?.id ?? null;
 }
 
-export function nextAfterId(video: Shots, id: string): string | null {
+export interface ReviewAfterMark {
+  readonly id: string | null;
+  readonly wrapped: boolean;
+}
+
+export function nextAfterId(video: Shots, id: string): ReviewAfterMark {
   const from = video.shots.find((shot) => shot.id === id);
-  if (!from) return null;
-  return (
-    unreviewed(video).find((shot) => shot.id !== id && shot.start >= from.start)
-      ?.id ?? null
-  );
+  const rest = unreviewed(video).filter((shot) => shot.id !== id);
+  const ahead = from
+    ? rest.find((shot) => shot.start >= from.start)
+    : undefined;
+  if (ahead) return { id: ahead.id, wrapped: false };
+  return { id: rest[0]?.id ?? null, wrapped: rest.length > 0 };
+}
+
+export function reviewPosition(
+  video: Shots,
+  id: string,
+): { readonly index: number; readonly total: number } | null {
+  const rows = video.shots
+    .filter((shot) => shot.source === "auto" || shot.id === id)
+    .sort((a, b) => a.start - b.start);
+  const index = rows.findIndex((shot) => shot.id === id);
+  return index < 0 ? null : { index, total: rows.length };
+}
+
+export function allReviewedText(total: number): string {
+  return `All ${String(total)} ${total === 1 ? "switch" : "switches"} reviewed`;
 }
 
 export function reviewTotals(video: Shots): {

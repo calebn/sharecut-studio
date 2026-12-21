@@ -4,7 +4,11 @@ import { Button, Pill } from "../../ui";
 import { CommandButton } from "../../ui/CommandButton";
 import { formatTimeShort } from "../../utils/time";
 import { dismissCard, isCardDismissed } from "../../video/programCardDismissal";
-import { reviewTotals } from "../../video/programReview";
+import {
+  allReviewedText,
+  reviewPosition,
+  reviewTotals,
+} from "../../video/programReview";
 import {
   canDirect,
   hasUnreviewed,
@@ -106,15 +110,13 @@ export function ProgramBar({
       </>
     );
   } else if (review) {
-    const index = video.shots
-      .filter((shot) => shot.source === "auto" && !shot.reviewed)
-      .findIndex((shot) => shot.id === review.id);
+    const position = reviewPosition(video, review.id);
     const cam = cams.find((c) => c.id === review.cam);
     const held = saving && session.inFlightShotId === review.id;
     body = (
       <>
         <span className="program-bar-text" aria-live="polite">
-          {`Switch ${String(index + 1)} of ${String(totals.left)} · ${formatTimeShort(review.start)} · ${cam?.label.trim() || "Camera"}${review.reason ? ` · ${review.reason.replaceAll("_", " ")}` : ""}`}
+          {`Switch ${String((position?.index ?? 0) + 1)} of ${String(position?.total ?? totals.total)} · ${formatTimeShort(review.start)} · ${cam?.label.trim() || "Camera"}${review.reason ? ` · ${review.reason.replaceAll("_", " ")}` : ""}`}
         </span>
         <CommandButton commandId="video.reviewPrev">
           Previous switch <Cap keys="←" />
@@ -152,7 +154,7 @@ export function ProgramBar({
     );
   } else if (totals.total > 0) {
     body = (
-      <span className="program-bar-text">{`All ${plural(totals.total, "switch", "switches")} reviewed`}</span>
+      <span className="program-bar-text">{allReviewedText(totals.total)}</span>
     );
   } else {
     const pinned = video.shots.filter((s) => s.source === "pinned").length;
