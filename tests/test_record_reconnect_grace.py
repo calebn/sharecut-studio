@@ -119,6 +119,13 @@ def _ws_join(client, token: str, *, name: str, pid: str | None = None, lease: st
     return sock, echo
 
 
+def _ws_join_accepted(client, token: str, *, name: str):
+    sock, echo = _ws_join(client, token, name=name)
+    _send(sock, "Consent", {"accepted": True}, 2)
+    _until(sock, lambda m: m.get("command_type") == "Consent")
+    return sock, echo
+
+
 def _close(sock) -> None:
     sock.__exit__(None, None, None)
 
@@ -152,7 +159,7 @@ def test_rejoin_inside_the_grace_keeps_the_guest_in_place(
 ):
     ws, room, client = _room(minimal_project, sample_wav)
     token = room["guest"]["token"]
-    sock, echo = _ws_join(client, token, name="Ava")
+    sock, echo = _ws_join_accepted(client, token, name="Ava")
     pid, lease = echo["participant_id"], echo["lease"]
     svc = _svc(ws, room)
     joined_at = _person(svc, pid)["connected_wall_ms"]
@@ -397,7 +404,7 @@ def test_the_real_timer_leaves_after_the_grace(minimal_project, sample_wav, monk
     monkeypatch.setattr(leave_grace, "_schedule_leave", schedule)
     monkeypatch.setattr(leave_grace, "RECORDED_RECONNECT_HOLD_MS", 20)
     ws, room, client = _room(minimal_project, sample_wav)
-    sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
+    sock, echo = _ws_join_accepted(client, room["guest"]["token"], name="Ava")
     pid = echo["participant_id"]
     svc = _svc(ws, room)
     _close(sock)
@@ -501,7 +508,7 @@ def test_a_recorded_guest_reads_reconnecting_for_30_s_then_leaves(
     minimal_project, sample_wav, captured_leaves, published
 ):
     ws, room, client = _room(minimal_project, sample_wav)
-    sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
+    sock, echo = _ws_join_accepted(client, room["guest"]["token"], name="Ava")
     pid = echo["participant_id"]
     svc = _svc(ws, room)
     published.clear()
@@ -525,7 +532,7 @@ def test_a_rejoin_inside_the_hold_clears_reconnecting_without_a_left(
 ):
     ws, room, client = _room(minimal_project, sample_wav)
     token = room["guest"]["token"]
-    sock, echo = _ws_join(client, token, name="Ava")
+    sock, echo = _ws_join_accepted(client, token, name="Ava")
     pid, lease = echo["participant_id"], echo["lease"]
     svc = _svc(ws, room)
     _close(sock)
@@ -584,7 +591,7 @@ def test_a_hold_that_fires_while_the_workspace_is_quiescing_tries_again(
     minimal_project, sample_wav, captured_leaves, monkeypatch
 ):
     ws, room, client = _room(minimal_project, sample_wav)
-    sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
+    sock, echo = _ws_join_accepted(client, room["guest"]["token"], name="Ava")
     pid = echo["participant_id"]
     svc = _svc(ws, room)
     _close(sock)
@@ -621,3 +628,75 @@ def test_a_failed_room_read_still_schedules_the_drop_off(
     assert [leave.delay_s for leave in captured_leaves.leaves] == [5.0]
     captured_leaves.fire_all()
     assert _person(svc, pid)["connected"] is False
+
+
+def test_a_guest_who_never_accepted_is_gone_at_5_s_and_stops_blocking_the_start(
+    minimal_project, sample_wav, captured_leaves, published
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    sock, echo = _ws_join(client, room["guest"]["token"], name="Ben")
+    pid = echo["participant_id"]
+    svc = _svc(ws, room)
+    assert [row["participant_id"] for row in svc.snapshot()["start_blockers"]] == [pid]
+    published.clear()
+    _close(sock)
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [5.0]
+    assert _held_since(svc.snapshot(), pid) is None
+    assert _snapshots(published) == []
+    captured_leaves.fire_all()
+    assert _person(svc, pid)["connected"] is False
+    assert svc.snapshot()["start_blockers"] == [{"code": "no_recorder"}]
+
+
+def _take_one_with_ava(client, ws, room, svc):
+    sock, echo = _ws_join_accepted(client, room["guest"]["token"], name="Ava")
+    ctrl = RecordControlService(ws)
+    ctrl.submit_host("Join", {"display_name": "Host"})
+    ctrl.submit_host("Start", {})
+    return sock, echo, ctrl
+
+
+def test_a_guest_who_took_part_in_a_take_is_held_30_s_even_when_pending_again(
+    minimal_project, sample_wav, captured_leaves
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    svc = _svc(ws, room)
+    sock, echo, ctrl = _take_one_with_ava(client, ws, room, svc)
+    pid, lease = echo["participant_id"], echo["lease"]
+    ctrl.stop()
+    _close(sock)
+    captured_leaves.leaves.clear()
+    sock, _again = _ws_join(client, room["guest"]["token"], name="Ava", pid=pid, lease=lease)
+    assert _person(svc, pid)["consented"] is None
+    _close(sock)
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [30.0]
+    assert _held_since(svc.snapshot(), pid) is not None
+
+
+def test_a_guest_who_declined_after_recording_is_held_30_s(
+    minimal_project, sample_wav, captured_leaves
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    svc = _svc(ws, room)
+    sock, echo, _ctrl = _take_one_with_ava(client, ws, room, svc)
+    pid = echo["participant_id"]
+    _send(sock, "Consent", {"accepted": False}, 3)
+    _until(sock, lambda m: m.get("command_type") == "Consent")
+    assert _person(svc, pid)["consented"] is False
+    captured_leaves.leaves.clear()
+    _close(sock)
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [30.0]
+
+
+def test_a_guest_who_never_accepted_is_held_5_s_while_a_take_runs_without_them(
+    minimal_project, sample_wav, captured_leaves
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    svc = _svc(ws, room)
+    _sock, _echo, ctrl = _take_one_with_ava(client, ws, room, svc)
+    ben, ben_echo = _ws_join(client, room["guest"]["token"], name="Ben")
+    captured_leaves.leaves.clear()
+    _close(ben)
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [5.0]
+    assert _held_since(svc.snapshot(), ben_echo["participant_id"]) is None
+    ctrl.stop()
