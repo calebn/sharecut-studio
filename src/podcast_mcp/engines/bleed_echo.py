@@ -44,6 +44,7 @@ from podcast_mcp.engines.bleed_delay import (
 )
 from podcast_mcp.engines.bleed_echo_lag import consistent_copies, steady_or_drift
 from podcast_mcp.engines.bleed_echo_ncc import frame_lag_copy_rows
+from podcast_mcp.engines.debleed_samples import Samples, iter_spans
 from podcast_mcp.engines.envelope_lag import OPEN_UNDER_VOICE_DB
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import file_level_profile
@@ -684,6 +685,7 @@ def echo_profiles(
 LOCAL_BLEED_MAX_LAG_SEC = 0.50
 _LOCAL_PEAK_EXCLUSION_SEC = 0.010
 _LOCAL_MIN_OVERLAP_SEC = 0.10
+LAG_SUM_CHUNK = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -698,43 +700,117 @@ class LocalBleedEchoResult:
     measured_samples: int
 
 
+def _lag_sums_single(
+    v: Samples, p: Samples, m: Samples | None, n: int, lags: np.ndarray
+) -> tuple[np.ndarray, ...]:
+    """Lag sums over the whole signal with one FFT per quantity."""
+    vv = np.asarray(v[:n], dtype=np.float64)
+    pp = np.asarray(p[:n], dtype=np.float64)
+    mm = np.ones(n, dtype=np.float64) if m is None else np.asarray(m[:n], dtype=np.float64)
+    vm = vv * mm
+    fft_n = 1 << (2 * n - 1).bit_length()
+    spec_p = np.fft.rfft(pp, fft_n)
+    spec_m = np.fft.rfft(mm, fft_n)
+    idx = np.where(lags >= 0, lags, fft_n + lags)
+    raw_dot = np.fft.irfft(np.fft.rfft(vm, fft_n) * np.conj(spec_p), fft_n)[idx]
+    sp = np.fft.irfft(spec_m * np.conj(spec_p), fft_n)[idx]
+    sqp = np.fft.irfft(spec_m * np.conj(np.fft.rfft(pp * pp, fft_n)), fft_n)[idx]
+    v_lo, v_hi = np.maximum(0, lags), np.minimum(n, n + lags)
+    m_cs = np.cumsum(np.r_[0.0, mm])
+    vm_cs = np.cumsum(np.r_[0.0, vm])
+    vm2_cs = np.cumsum(np.r_[0.0, vm * vm])
+    return (
+        raw_dot,
+        sp,
+        sqp,
+        m_cs[v_hi] - m_cs[v_lo],
+        vm_cs[v_hi] - vm_cs[v_lo],
+        vm2_cs[v_hi] - vm2_cs[v_lo],
+    )
+
+
+def _lag_sums_chunked(
+    v: Samples, p: Samples, m: Samples | None, n: int, lags: np.ndarray
+) -> tuple[np.ndarray, ...]:
+    """Overlap-save lag sums, ``LAG_SUM_CHUNK`` victim samples at a time.
+
+    A chunk ``[a, b)`` of the masked victim meets the peer over ``[a - L, b + L)`` (zero outside
+    the signal), so each chunk's lag sums are one linear correlation inside an FFT that cannot
+    wrap. Window sums need the cumulative sums only at the few indices the lags select; they
+    carry from chunk to chunk, so they equal the one-pass cumulative sums exactly.
+    """
+    max_lag = int(lags[-1])
+    span = 2 * max_lag
+    chunk = LAG_SUM_CHUNK
+    fft_n = 1 << (chunk + span - 1).bit_length()
+    reverse = max_lag - lags
+    raw_dot = np.zeros(lags.size, dtype=np.float64)
+    sp = np.zeros_like(raw_dot)
+    sqp = np.zeros_like(raw_dot)
+    v_lo, v_hi = np.maximum(0, lags), np.minimum(n, n + lags)
+    need = np.unique(np.r_[v_lo, v_hi])
+    prefix = np.zeros((3, need.size), dtype=np.float64)
+    carry = np.zeros(3, dtype=np.float64)
+    for a, b in iter_spans(n, chunk):
+        vc = np.asarray(v[a:b], dtype=np.float64)
+        mc = np.ones(b - a, dtype=np.float64) if m is None else np.asarray(m[a:b], dtype=np.float64)
+        vmc = vc * mc
+        p_lo, p_hi = max(a - max_lag, 0), min(b + max_lag, n)
+        pc = np.zeros(b - a + span, dtype=np.float64)
+        pc[p_lo - (a - max_lag) : p_hi - (a - max_lag)] = p[p_lo:p_hi]
+        spec_p = np.fft.rfft(pc, fft_n)
+        spec_m = np.fft.rfft(mc, fft_n)
+        raw_dot += np.fft.irfft(spec_p * np.conj(np.fft.rfft(vmc, fft_n)), fft_n)[reverse]
+        sp += np.fft.irfft(spec_p * np.conj(spec_m), fft_n)[reverse]
+        sqp += np.fft.irfft(np.fft.rfft(pc * pc, fft_n) * np.conj(spec_m), fft_n)[reverse]
+        first, last = np.searchsorted(need, a, "left"), np.searchsorted(need, b, "right")
+        for row, series in enumerate((mc, vmc, vmc * vmc)):
+            running = np.cumsum(np.r_[carry[row], series])
+            prefix[row, first:last] = running[need[first:last] - a]
+            carry[row] = running[-1]
+    lo, hi = np.searchsorted(need, v_lo), np.searchsorted(need, v_hi)
+    return (
+        raw_dot,
+        sp,
+        sqp,
+        prefix[0, hi] - prefix[0, lo],
+        prefix[1, hi] - prefix[1, lo],
+        prefix[2, hi] - prefix[2, lo],
+    )
+
+
+def _lag_sums(
+    v: Samples, p: Samples, m: Samples | None, n: int, lags: np.ndarray
+) -> tuple[np.ndarray, ...]:
+    """Per lag: ``sum m*v*p``, ``sum m*p``, ``sum m*p^2`` and the window's ``sum m``, ``sum m*v``, ``sum m*v^2``."""
+    if n <= LAG_SUM_CHUNK:
+        return _lag_sums_single(v, p, m, n, lags)
+    return _lag_sums_chunked(v, p, m, n, lags)
+
+
 def overlap_normalized_ncc(
-    victim_samples: np.ndarray,
-    peer_samples: np.ndarray,
+    victim_samples: Samples,
+    peer_samples: Samples,
     sample_rate: int,
     *,
     max_lag_sec: float = LOCAL_BLEED_MAX_LAG_SEC,
-    mask: np.ndarray | None = None,
+    mask: Samples | None = None,
     signed: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Compute zero-mean overlap-normalized ``|NCC|`` across ``[-max_lag_sec, +max_lag_sec]``.
 
     ``signed=True`` keeps the sign, for envelopes: a victim that gets quieter whenever the
     peer talks (a ducked noise floor) is anti-correlated, which is not bleed.
+
+    Inputs up to ``LAG_SUM_CHUNK`` samples use one FFT. Longer ones are correlated a chunk at
+    a time, so memory does not grow with the signal.
     """
     n = min(victim_samples.size, peer_samples.size)
     if sample_rate <= 0 or max_lag_sec <= 0.0 or n < 16:
         return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64)
     max_lag = min(max(1, round(max_lag_sec * sample_rate)), n // 2)
     lags = np.arange(-max_lag, max_lag + 1, dtype=np.int64)
-    v = np.asarray(victim_samples[:n], dtype=np.float64)
-    p = np.asarray(peer_samples[:n], dtype=np.float64)
-    m = np.ones(n, dtype=np.float64) if mask is None else np.asarray(mask[:n], dtype=np.float64)
-    vm = v * m
-    fft_n = 1 << (2 * n - 1).bit_length()
-    spec_p = np.fft.rfft(p, fft_n)
-    spec_m = np.fft.rfft(m, fft_n)
-    idx = np.where(lags >= 0, lags, fft_n + lags)
-    raw_dot = np.fft.irfft(np.fft.rfft(vm, fft_n) * np.conj(spec_p), fft_n)[idx]
-    sp = np.fft.irfft(spec_m * np.conj(spec_p), fft_n)[idx]
-    sqp = np.fft.irfft(spec_m * np.conj(np.fft.rfft(p * p, fft_n)), fft_n)[idx]
-    v_lo, v_hi = np.maximum(0, lags), np.minimum(n, n + lags)
-    m_cs = np.cumsum(np.r_[0.0, m])
-    vm_cs = np.cumsum(np.r_[0.0, vm])
-    vm2_cs = np.cumsum(np.r_[0.0, vm * vm])
-    cnt = m_cs[v_hi] - m_cs[v_lo]
-    sv = vm_cs[v_hi] - vm_cs[v_lo]
-    sqv = vm2_cs[v_hi] - vm2_cs[v_lo]
+    raw_dot, sp, sqp, cnt, sv, sqv = _lag_sums(victim_samples, peer_samples, mask, n, lags)
     min_overlap = max(16.0, min(float(n) * 0.25, _LOCAL_MIN_OVERLAP_SEC * sample_rate))
     safe_cnt = np.maximum(cnt, 1.0)
     var_v = np.maximum(0.0, sqv - (sv * sv) / safe_cnt)
@@ -749,17 +825,21 @@ def overlap_normalized_ncc(
     return lags, scores
 
 
+def _count_nonzero(samples: Samples, n: int) -> int:
+    return sum(int(np.count_nonzero(samples[a:b])) for a, b in iter_spans(n, LAG_SUM_CHUNK))
+
+
 def measure_local_bleed_echo(
-    victim_samples: np.ndarray,
-    peer_samples: np.ndarray,
+    victim_samples: Samples,
+    peer_samples: Samples,
     sample_rate: int,
     *,
     max_lag_sec: float = LOCAL_BLEED_MAX_LAG_SEC,
-    mask: np.ndarray | None = None,
+    mask: Samples | None = None,
 ) -> LocalBleedEchoResult:
     """Measure peak overlap-normalized local NCC and lag z-score over ``±max_lag_sec``."""
     n = min(victim_samples.size, peer_samples.size)
-    measured = int(np.count_nonzero(mask[:n])) if mask is not None else n
+    measured = _count_nonzero(mask, n) if mask is not None else n
     lags, scores = overlap_normalized_ncc(
         victim_samples, peer_samples, sample_rate, max_lag_sec=max_lag_sec, mask=mask
     )
@@ -779,13 +859,13 @@ def measure_local_bleed_echo(
 
 
 def ncc_at_lag(
-    victim_samples: np.ndarray,
-    peer_samples: np.ndarray,
+    victim_samples: Samples,
+    peer_samples: Samples,
     sample_rate: int,
     lag_ms: float,
     *,
     tolerance_ms: float = 2.0,
-    mask: np.ndarray | None = None,
+    mask: Samples | None = None,
 ) -> float:
     """Evaluate overlap-normalized ``|NCC|`` around a known ``lag_ms`` (±``tolerance_ms``)."""
     max_lag_sec = max(abs(lag_ms) + tolerance_ms, 5.0) / 1000.0
