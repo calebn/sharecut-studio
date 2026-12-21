@@ -675,6 +675,7 @@ master mux), `_video_render_sources.py`, `_video_render_overlays.py`,
 | `GET` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | `video_proxies:video_asset` |
 | `HEAD` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | `video_proxies:video_asset` |
 | `GET` | `/api/video/cameras` | `host_gate` | `video_ingest:video_cameras_list` |
+| `POST` | `/api/video/cameras/discover-folder` | `host_gate` | `video_ingest:video_cameras_discover_folder` |
 | `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |

@@ -166,6 +166,11 @@ for _mod, _syms in (
         "relink_camera_media sync_camera_to_track",
     ),
     (
+        "_video_ingest_folder",
+        "VendorChapterGroupView VendorFolderDiscoveryResult VendorPersonCandidate "
+        "plan_vendor_video_folder",
+    ),
+    (
         "video_overlays",
         "BrandTemplate TimelineCut TimelineInsert OverlayAddOptions OverlayUpdateSpec "
         "OverlayPlanOptions OverlayEntryView OverlayListResult OverlayMutationResult "

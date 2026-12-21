@@ -3,6 +3,12 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.media._video_ingest_folder import (
+        VendorChapterGroupView,
+        VendorFolderDiscoveryResult,
+        VendorPersonCandidate,
+        plan_vendor_video_folder,
+    )
     from podcast_mcp.services.media.bounce import (
         BounceRequest,
         BounceService,
@@ -467,6 +473,9 @@ __all__ = [
     "UploadChunkStaged",
     "UploadedFile",
     "UploadedPartRecord",
+    "VendorChapterGroupView",
+    "VendorFolderDiscoveryResult",
+    "VendorPersonCandidate",
     "VideoExportReadinessResult",
     "VideoHandoffExportResult",
     "VideoImportOptions",
@@ -549,6 +558,7 @@ __all__ = [
     "plan_project_video_export",
     "plan_recording_multipart_upload",
     "plan_storage",
+    "plan_vendor_video_folder",
     "presigned_proxy_urls",
     "presigned_review_audio_url",
     "probe_guest_put_cors",

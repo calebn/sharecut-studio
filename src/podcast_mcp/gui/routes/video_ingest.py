@@ -18,6 +18,7 @@ from podcast_mcp.services.media import (
     SyncEvidence,
     VideoImportOptions,
     import_video_camera,
+    plan_vendor_video_folder,
     relink_camera_media,
     sync_camera_to_track,
 )
@@ -37,6 +38,10 @@ _NOT_FOUND_CODES = frozenset({"relink_missing"})
 
 class _FromAttr(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+class _StrictInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
 class VideoCameraImportRequest(BaseModel):
@@ -158,6 +163,33 @@ class VideoCameraSyncItemResponse(_FromAttr):
 
 class VideoCameraSyncResponse(BaseModel):
     results: list[VideoCameraSyncItemResponse]
+
+
+class VideoFolderDiscoveryRequest(_StrictInput):
+    folder_path: StrictStr = Field(..., min_length=1)
+
+
+class VideoChapterGroupResponse(BaseModel):
+    group_key: str
+    camera_family: Literal["gopro", "chapter_suffix", "single"]
+    file_relpaths: list[str]
+
+
+class VideoFolderPersonResponse(BaseModel):
+    speaker_label: str
+    audio_relpaths: list[str]
+    video_relpaths: list[str]
+    chapter_groups: list[VideoChapterGroupResponse]
+    suggested_track_id: str | None = None
+
+
+class VideoFolderDiscoveryResponse(BaseModel):
+    vendor: Literal["riverside", "zoom", "squadcast", "zencastr", "unknown"]
+    folder_relpath: str
+    people: list[VideoFolderPersonResponse]
+    unmatched_relpaths: list[str]
+    scanned_files: int
+    truncated: bool = False
 
 
 def _require_video_enabled() -> None:
@@ -512,3 +544,45 @@ def video_cameras_sync(
         return items
 
     return VideoCameraSyncResponse(results=_call(_run_sync))
+
+
+@router.post("/api/video/cameras/discover-folder", response_model=VideoFolderDiscoveryResponse)
+def video_cameras_discover_folder(
+    body: VideoFolderDiscoveryRequest,
+    request: Request,
+    path: str | None = Query(None),
+) -> VideoFolderDiscoveryResponse:
+    _require_video_enabled()
+    project_path = _require_active_project_path(request, path)
+    workspace = project_path.parent
+    result = _call(
+        lambda: plan_vendor_video_folder(
+            ProjectWorkspace.open(project_path),
+            body.folder_path,
+        )
+    )
+    people = [
+        VideoFolderPersonResponse(
+            speaker_label=person.speaker_label,
+            audio_relpaths=[_scrub_display_path(p, workspace) for p in person.audio_relpaths],
+            video_relpaths=[_scrub_display_path(p, workspace) for p in person.video_relpaths],
+            chapter_groups=[
+                VideoChapterGroupResponse(
+                    group_key=group.group_key,
+                    camera_family=group.camera_family,
+                    file_relpaths=[_scrub_display_path(f, workspace) for f in group.file_relpaths],
+                )
+                for group in person.chapter_groups
+            ],
+            suggested_track_id=person.suggested_track_id,
+        )
+        for person in result.people
+    ]
+    return VideoFolderDiscoveryResponse(
+        vendor=result.vendor,
+        folder_relpath=_scrub_display_path(result.folder_relpath, workspace),
+        people=people,
+        unmatched_relpaths=[_scrub_display_path(p, workspace) for p in result.unmatched_relpaths],
+        scanned_files=result.scanned_files,
+        truncated=result.truncated,
+    )

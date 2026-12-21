@@ -2,6 +2,7 @@ import type {
   VideoCameraImportResponse,
   VideoCameraRelinkResponse,
   VideoCameraSyncResponse,
+  VideoFolderDiscoveryResponse,
 } from "../types/api.generated";
 
 export function videoCameraImportResult(
@@ -62,6 +63,34 @@ export function videoCameraSyncResult(
         detail: "Waveform correlation aligned",
       },
     ],
+    ...overrides,
+  };
+}
+
+export function videoFolderDiscoveryResult(
+  overrides: Partial<VideoFolderDiscoveryResponse> = {},
+): VideoFolderDiscoveryResponse {
+  return {
+    vendor: "riverside",
+    folder_relpath: "imports/riverside",
+    people: [
+      {
+        speaker_label: "Alice",
+        audio_relpaths: ["imports/riverside/Alice_audio.wav"],
+        video_relpaths: ["imports/riverside/Alice_video.mp4"],
+        chapter_groups: [
+          {
+            group_key: "single:Alice_video.mp4",
+            camera_family: "single",
+            file_relpaths: ["imports/riverside/Alice_video.mp4"],
+          },
+        ],
+        suggested_track_id: "track-alice",
+      },
+    ],
+    unmatched_relpaths: [],
+    scanned_files: 2,
+    truncated: false,
     ...overrides,
   };
 }

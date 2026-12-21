@@ -4497,6 +4497,12 @@ export interface VideoCamerasResponse {
   cameras?: Array<VideoCameraResponse>;
 }
 
+export interface VideoChapterGroupResponse {
+  group_key: string;
+  camera_family: "gopro" | "chapter_suffix" | "single";
+  file_relpaths: Array<string>;
+}
+
 export interface VideoExportReadinessResponse {
   visible?: boolean;
   preset_id?:
@@ -4536,6 +4542,23 @@ export interface VideoExportRenderResponse {
   bytes_written: number;
   duration_sec: number;
   master_audio_muxed: boolean;
+}
+
+export interface VideoFolderDiscoveryResponse {
+  vendor: "riverside" | "zoom" | "squadcast" | "zencastr" | "unknown";
+  folder_relpath: string;
+  people: Array<VideoFolderPersonResponse>;
+  unmatched_relpaths: Array<string>;
+  scanned_files: number;
+  truncated?: boolean;
+}
+
+export interface VideoFolderPersonResponse {
+  speaker_label: string;
+  audio_relpaths: Array<string>;
+  video_relpaths: Array<string>;
+  chapter_groups: Array<VideoChapterGroupResponse>;
+  suggested_track_id?: string | null;
 }
 
 export interface VideoHandoffExportResponse {
@@ -4967,6 +4990,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;
   readonly "POST /api/transcript/replacement-preview": TranscriptReplacementPreview;
   readonly "POST /api/transcript/word-timing-context": WordTimingContext;
+  readonly "POST /api/video/cameras/discover-folder": VideoFolderDiscoveryResponse;
   readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;

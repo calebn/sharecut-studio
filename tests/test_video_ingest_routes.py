@@ -172,6 +172,7 @@ def test_video_gate_disabled_hides_cameras_and_refuses_mutations(
             "/api/video/cameras/import",
             {"source_paths": ["raw/cam.mov"], "follows_track_id": "host"},
         ),
+        ("/api/video/cameras/discover-folder", {"folder_path": "imports"}),
         (
             "/api/video/cameras/cam1/relink",
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
@@ -201,6 +202,7 @@ def test_no_open_project_hides_cameras_and_refuses_mutations(
             "/api/video/cameras/import",
             {"source_paths": ["raw/cam.mov"], "follows_track_id": "host"},
         ),
+        ("/api/video/cameras/discover-folder", {"folder_path": "imports"}),
         (
             "/api/video/cameras/cam1/relink",
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
@@ -762,6 +764,12 @@ def test_path_traversal_control_chars_and_symlinks_rejected(
         ("/api/video/cameras/sync", json.dumps({"manual_offset_sec": True})),
         ("/api/video/cameras/sync", '{"manual_offset_sec": NaN}'),
         ("/api/video/cameras/sync", json.dumps({"lip_offset_ms": False})),
+        ("/api/video/cameras/discover-folder", json.dumps({"folder_path": ""})),
+        ("/api/video/cameras/discover-folder", json.dumps({"folder_path": 123})),
+        (
+            "/api/video/cameras/discover-folder",
+            json.dumps({"folder_path": "imports", "extra": 1}),
+        ),
     ],
 )
 def test_hostile_request_payloads_rejected_422(
@@ -800,6 +808,7 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
             "/api/video/cameras/import",
             {"source_paths": ["raw/a.mov"], "follows_track_id": "host"},
         ),
+        ("POST", "/api/video/cameras/discover-folder", {"folder_path": "imports"}),
         (
             "POST",
             "/api/video/cameras/cam1/relink",
@@ -1047,3 +1056,78 @@ def test_get_video_cameras_exposes_persisted_framing_default_roundtrip(
         "cy": auto_body["cy"],
         "zoom": auto_body["zoom"],
     }
+
+
+def test_discover_folder_route_works_before_first_camera_import_and_refuses_escapes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    workspace = tmp_path / "ep_discover"
+    # Audio-only project has 0 cameras yet (pre-import onboarding).
+    proj_path = _save_audio_project(workspace)
+    folder = workspace / "imports" / "squadcast_take"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "Host_SquadCast_2026-04-01_video.mp4").write_bytes(b"v1")
+    (folder / "Host_SquadCast_2026-04-01_audio.wav").write_bytes(b"a1")
+    (folder / "Guest_part_1.mp4").write_bytes(b"g1")
+    (folder / "Guest_part_2.mp4").write_bytes(b"g2")
+    (folder / "Music_ignored.txt").write_text("m", encoding="utf-8")
+
+    client, _ = _make_client(served_project=proj_path)
+
+    resp = client.post(
+        "/api/video/cameras/discover-folder",
+        json={"folder_path": str(folder)},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["vendor"] == "squadcast"
+    assert body["folder_relpath"] == "imports/squadcast_take"
+    assert body["scanned_files"] == 5
+    assert body["truncated"] is False
+    assert body["unmatched_relpaths"] == ["imports/squadcast_take/Music_ignored.txt"]
+    by_label = {p["speaker_label"]: p for p in body["people"]}
+    assert set(by_label) == {"Guest Part", "Host"}
+    assert by_label["Host"]["suggested_track_id"] == "host"
+    assert by_label["Host"]["audio_relpaths"] == [
+        "imports/squadcast_take/Host_SquadCast_2026-04-01_audio.wav"
+    ]
+    assert by_label["Guest Part"]["chapter_groups"][0]["camera_family"] == "chapter_suffix"
+    assert str(tmp_path) not in resp.text
+
+    # Escape & missing folder refused cleanly with 400 invalid_arguments and scrubbed error detail.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    for bad_folder in ("../outside", str(outside), "imports/missing"):
+        err = client.post("/api/video/cameras/discover-folder", json={"folder_path": bad_folder})
+        assert err.status_code == 400
+        assert err.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+        assert str(tmp_path) not in err.text
+
+    # Strict remote authz rejects anonymous & guest tokens while permitting host token.
+    monkeypatch.setenv("PODCAST_SESSION_AUTHZ", "strict")
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", "host-secret")
+    remote = TestClient(client.app, client=("203.0.113.10", 50000))
+    assert (
+        remote.post(
+            "/api/video/cameras/discover-folder",
+            json={"folder_path": "imports/squadcast_take"},
+        ).status_code
+        == 403
+    )
+    assert (
+        remote.post(
+            "/api/video/cameras/discover-folder",
+            json={"folder_path": "imports/squadcast_take"},
+            headers={"X-Podcast-Token": "guest-share-token"},
+        ).status_code
+        == 403
+    )
+    assert (
+        remote.post(
+            "/api/video/cameras/discover-folder",
+            json={"folder_path": "imports/squadcast_take"},
+            headers={"X-Podcast-Token": "host-secret"},
+        ).status_code
+        == 200
+    )
