@@ -362,42 +362,97 @@ def test_completing_goes_back_to_open_when_parts_are_missing(store: VideoSegment
     assert back.applied and back.row.state == "open"
 
 
-ILLEGAL = [
-    (VideoSegmentState.OPEN, VideoSegmentState.UPLOADED),
-    (VideoSegmentState.OPEN, VideoSegmentState.STAGED),
-    (VideoSegmentState.OPEN, VideoSegmentState.LANDED),
-    (VideoSegmentState.OPEN, VideoSegmentState.FAILED),
-    (VideoSegmentState.COMPLETING, VideoSegmentState.STAGED),
-    (VideoSegmentState.UPLOADED, VideoSegmentState.OPEN),
-    (VideoSegmentState.UPLOADED, VideoSegmentState.LANDED),
-    (VideoSegmentState.STAGED, VideoSegmentState.UPLOADED),
-    (VideoSegmentState.STAGED, VideoSegmentState.OPEN),
-    (VideoSegmentState.LANDED, VideoSegmentState.STAGED),
-    (VideoSegmentState.LANDED, VideoSegmentState.REFUSED),
-    (VideoSegmentState.LANDED, VideoSegmentState.DISCARDED),
-    (VideoSegmentState.REFUSED, VideoSegmentState.OPEN),
-    (VideoSegmentState.DISCARDED, VideoSegmentState.OPEN),
-    (VideoSegmentState.EXPIRED, VideoSegmentState.UPLOADED),
-]
+_S = VideoSegmentState
+_ALLOWED = {
+    _S.OPEN: {_S.COMPLETING, _S.EXPIRED, _S.REFUSED, _S.DISCARDED},
+    _S.COMPLETING: {_S.UPLOADED, _S.OPEN, _S.FAILED, _S.REFUSED, _S.DISCARDED},
+    _S.UPLOADED: {_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED},
+    _S.STAGED: {_S.LANDED, _S.LAND_FAILED, _S.REFUSED, _S.DISCARDED},
+    _S.LAND_FAILED: {_S.STAGED, _S.REFUSED, _S.DISCARDED},
+    _S.FAILED: {_S.REFUSED, _S.DISCARDED},
+    _S.EXPIRED: {_S.REFUSED, _S.DISCARDED},
+    _S.LANDED: set(),
+    _S.REFUSED: set(),
+    _S.DISCARDED: set(),
+}
 
 
-@pytest.mark.parametrize(("source", "target"), ILLEGAL, ids=lambda s: s.value)
-def test_illegal_transitions_change_nothing(
-    store: VideoSegmentStore, source: VideoSegmentState, target: VideoSegmentState
+@pytest.mark.parametrize("target", list(_S), ids=lambda s: s.value)
+@pytest.mark.parametrize("source", list(_S), ids=lambda s: s.value)
+def test_every_pair_of_states_follows_the_written_table(
+    tmp_path: Path, source: VideoSegmentState, target: VideoSegmentState
+) -> None:
+    opened = VideoSegmentStore(tmp_path / "sync.db")
+    _reserve(opened, _key())
+    with sqlite3.connect(tmp_path / "sync.db") as raw:
+        raw.execute(
+            "UPDATE record_video_segments SET state = ?, relpath = ?, media_id = NULL",
+            (source.value, _relpath(_key())),
+        )
+    before = opened.get(_key())
+    outcome = opened.transition(
+        _key(), _sha("a"), source, target, relpath=_relpath(_key()), media_id="vid_m"
+    )
+    after = opened.get(_key())
+    if target in _ALLOWED[source]:
+        assert outcome.applied is True
+        assert after.state is target
+    else:
+        assert outcome.applied is False
+        assert outcome.row == before and after == before
+    opened.close()
+
+
+@pytest.mark.parametrize("closed", ["failed", "expired"])
+def test_a_closed_row_cannot_be_reopened_around_the_quota(
+    store: VideoSegmentStore, closed: str
+) -> None:
+    for index in range(4):
+        _reserve(store, _key(index), declared=4 * GIB)
+    with sqlite3.connect(store.db_path) as raw:
+        raw.execute("UPDATE record_video_segments SET state = ? WHERE segment_index = 0", (closed,))
+    _reserve(store, _key(5), declared=4 * GIB)
+    before = store.usage(SESSION, PID)
+    result = store.transition(_key(0), _sha("a"), VideoSegmentState(closed), VideoSegmentState.OPEN)
+    assert result.applied is False
+    assert store.usage(SESSION, PID) == before
+    assert _state(store, _key(0)) is VideoSegmentState(closed)
+
+
+def test_two_failed_landing_rounds_count_as_landing_tries_and_not_as_attempts(
+    store: VideoSegmentStore,
 ) -> None:
     _reserve(store, _key())
     sha = _sha("a")
-    if source in _PATH:
-        _walk(store, _key(), sha, source)
-    else:
-        store.transition(_key(), sha, VideoSegmentState.OPEN, source)
-    before = store.get(_key())
-    outcome = store.transition(
-        _key(), sha, source, target, relpath=_relpath(_key()), media_id="vid_y"
+    _walk(store, _key(), sha, VideoSegmentState.STAGED)
+    for _ in range(2):
+        failed = store.transition(
+            _key(),
+            sha,
+            VideoSegmentState.STAGED,
+            VideoSegmentState.LAND_FAILED,
+            reason=VideoSegmentReason.PROJECT_BUSY,
+        )
+        assert failed.applied
+        store.transition(_key(), sha, VideoSegmentState.LAND_FAILED, VideoSegmentState.STAGED)
+    row = store.get(_key())
+    assert row.land_attempts == 2 and row.attempts == 0
+
+
+def test_a_segment_that_fails_while_completing_is_closed_with_an_attempt(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key())
+    sha = _sha("a")
+    store.transition(_key(), sha, VideoSegmentState.OPEN, VideoSegmentState.COMPLETING)
+    failed = store.transition(
+        _key(),
+        sha,
+        VideoSegmentState.COMPLETING,
+        VideoSegmentState.FAILED,
+        reason=VideoSegmentReason.OBJECT_REJECTED,
     )
-    assert outcome.applied is False
-    assert outcome.row == before
-    assert store.get(_key()) == before
+    assert failed.applied and failed.row.attempts == 1 and failed.row.reason == "object_rejected"
 
 
 def test_a_lost_race_returns_the_current_row_and_does_not_raise(
@@ -988,3 +1043,167 @@ def test_landing_without_a_media_id_changes_nothing(store: VideoSegmentStore) ->
         )
         assert result.applied is False
         assert store.get(_key()) == before
+
+
+_BEFORE_THIS_ROUND = """
+CREATE TABLE record_video_segments (
+  session_id TEXT NOT NULL,
+  take_index INTEGER NOT NULL,
+  participant_id TEXT NOT NULL,
+  segment_index INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  declared_bytes INTEGER NOT NULL,
+  object_key TEXT NOT NULL,
+  upload_id TEXT,
+  start_session_sec REAL NOT NULL,
+  duration_sec REAL NOT NULL,
+  rung_id TEXT NOT NULL,
+  state TEXT NOT NULL,
+  reason TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  retry_after_ns INTEGER NOT NULL DEFAULT 0,
+  probe_json TEXT,
+  relpath TEXT,
+  media_id TEXT,
+  created_ns INTEGER NOT NULL,
+  updated_ns INTEGER NOT NULL,
+  acked_ns INTEGER,
+  landed_ns INTEGER,
+  PRIMARY KEY (session_id, take_index, participant_id, segment_index)
+);
+"""
+
+
+def test_a_table_from_before_the_new_columns_gains_them_on_open(tmp_path: Path) -> None:
+    db = tmp_path / "sync.db"
+    raw = sqlite3.connect(db)
+    raw.executescript(_BEFORE_THIS_ROUND)
+    sha = _sha("a")
+    raw.execute(
+        "INSERT INTO record_video_segments (session_id, take_index, participant_id, "
+        "segment_index, sha256, declared_bytes, object_key, upload_id, start_session_sec, "
+        "duration_sec, rung_id, state, created_ns, updated_ns) "
+        "VALUES (?, 0, ?, 0, ?, 99, ?, 'up-old', 1.0, 2.0, '1080p', 'open', 5, 77)",
+        (SESSION, PID, sha, video_segment_object_key(SESSION, PID, 0, 0, sha)),
+    )
+    raw.commit()
+    raw.close()
+    opened = VideoSegmentStore(db)
+    row = opened.get(_key())
+    assert row is not None
+    assert (row.upload_id, row.updated_ns, row.resumed_ns) == ("up-old", 77, 77)
+    assert (row.purge_owed, row.land_attempts) == (False, 0)
+    again = _reserve(opened, _key(), declared=99)
+    assert again.created is False
+    opened.close()
+    reopened = VideoSegmentStore(db)
+    assert reopened.get(_key()) is not None
+    reopened.close()
+
+
+def test_a_new_table_has_the_columns_for_the_clock_the_purge_and_the_landing_tries(
+    store: VideoSegmentStore,
+) -> None:
+    row = _reserve(store, _key(), now_ns=123).row
+    assert row.resumed_ns == 123
+    assert row.purge_owed is False
+    assert row.land_attempts == 0
+
+
+def _fill_pending(store: VideoSegmentStore, *, used_by_others: int = 13 * GIB) -> None:
+    for index in range(1, 4):
+        _reserve(store, _key(index), seed="o", declared=4 * GIB)
+    _reserve(store, _key(4), seed="o", declared=used_by_others - 12 * GIB)
+
+
+def test_the_same_sha_with_a_new_size_is_a_replacement_charged_to_the_quota(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key(), declared=1)
+    store.set_upload_id(_key(), _sha("a"), "upload-1")
+    bigger = _reserve(store, _key(), declared=4 * GIB)
+    assert bigger.created is True
+    assert bigger.row.declared_bytes == 4 * GIB
+    assert bigger.row.upload_id is None
+    assert bigger.replaced is not None
+    assert bigger.replaced.declared_bytes == 1 and bigger.replaced.upload_id == "upload-1"
+    assert store.get(_key()) == bigger.row
+
+
+def test_a_new_size_that_does_not_fit_the_quota_leaves_the_row_alone(
+    store: VideoSegmentStore,
+) -> None:
+    _fill_pending(store)
+    _reserve(store, _key(), declared=1)
+    store.set_upload_id(_key(), _sha("a"), "upload-1")
+    before = store.get(_key())
+    with pytest.raises(CodedError) as caught:
+        _reserve(store, _key(), declared=4 * GIB)
+    assert caught.value.code == "video_quota_exceeded"
+    assert store.get(_key()) == before
+
+
+@pytest.mark.parametrize("closed", ["failed", "expired"])
+def test_reopening_a_closed_row_with_a_new_size_is_checked_against_the_quota(
+    store: VideoSegmentStore, closed: str
+) -> None:
+    _fill_pending(store)
+    _reserve(store, _key(), declared=1, now_ns=1_000)
+    with sqlite3.connect(store.db_path) as raw:
+        raw.execute("UPDATE record_video_segments SET state = ? WHERE segment_index = 0", (closed,))
+    before = store.get(_key())
+    with pytest.raises(CodedError) as caught:
+        _reserve(store, _key(), declared=4 * GIB)
+    assert caught.value.code == "video_quota_exceeded"
+    assert store.get(_key()) == before
+    reopened = _reserve(store, _key(), declared=1)
+    assert reopened.created is True and reopened.row.state == "open"
+    assert reopened.replaced is not None and reopened.replaced.state == closed
+
+
+@pytest.mark.parametrize("last", _PATH, ids=lambda s: s.value)
+def test_a_new_size_is_refused_once_the_upload_is_past_open(
+    store: VideoSegmentStore, last: VideoSegmentState
+) -> None:
+    _reserve(store, _key(), declared=10)
+    _walk(store, _key(), _sha("a"), last)
+    before = store.get(_key())
+    with pytest.raises(CodedError) as caught:
+        _reserve(store, _key(), declared=11)
+    assert caught.value.code == "video_segment_conflict"
+    assert store.get(_key()) == before
+
+
+def test_a_resume_stores_the_new_timing_and_rung_and_keeps_the_upload_id(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key(), start=1.0, duration=2.0, rung="1080p", now_ns=1_000)
+    store.set_upload_id(_key(), _sha("a"), "upload-1")
+    resumed = _reserve(store, _key(), start=9.0, duration=4.0, rung="720p", now_ns=5_000)
+    assert resumed.created is False and resumed.replaced is None
+    row = store.get(_key())
+    assert resumed.row == row
+    assert (row.start_session_sec, row.duration_sec, row.rung_id) == (9.0, 4.0, "720p")
+    assert row.upload_id == "upload-1"
+    assert row.resumed_ns == 5_000 and row.created_ns == 1_000
+
+
+def test_a_resume_past_open_changes_nothing(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    _walk(store, _key(), _sha("a"), VideoSegmentState.UPLOADED)
+    before = store.get(_key())
+    again = _reserve(store, _key(), start=9.0, duration=4.0, rung="720p", now_ns=10**15)
+    assert again.created is False
+    assert again.row == before and store.get(_key()) == before
+
+
+def test_a_reopened_row_starts_with_clean_counters(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    sha = _sha("a")
+    _walk(store, _key(), sha, VideoSegmentState.UPLOADED)
+    store.transition(_key(), sha, VideoSegmentState.UPLOADED, VideoSegmentState.FAILED)
+    reopened = _reserve(store, _key(), now_ns=9_000)
+    assert reopened.row.upload_id is None
+    assert (reopened.row.land_attempts, reopened.row.attempts) == (0, 1)
+    assert reopened.row.resumed_ns == 9_000
+    assert reopened.row.purge_owed is False

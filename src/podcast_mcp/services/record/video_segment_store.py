@@ -67,18 +67,34 @@ CREATE TABLE IF NOT EXISTS record_video_segments (
   updated_ns INTEGER NOT NULL,
   acked_ns INTEGER,
   landed_ns INTEGER,
+  resumed_ns INTEGER NOT NULL DEFAULT 0,
+  purge_owed INTEGER NOT NULL DEFAULT 0,
+  land_attempts INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (session_id, take_index, participant_id, segment_index)
 );
 """
+
+_ADDED_COLUMNS = (
+    ("resumed_ns", "INTEGER NOT NULL DEFAULT 0"),
+    ("purge_owed", "INTEGER NOT NULL DEFAULT 0"),
+    ("land_attempts", "INTEGER NOT NULL DEFAULT 0"),
+)
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> None:
+    present = {str(row[1]) for row in conn.execute("PRAGMA table_info(record_video_segments)")}
+    for name, definition in _ADDED_COLUMNS:
+        if name not in present:
+            conn.execute(f"ALTER TABLE record_video_segments ADD COLUMN {name} {definition}")
+            if name == "resumed_ns":
+                conn.execute("UPDATE record_video_segments SET resumed_ns = updated_ns")
+    conn.commit()
+
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _RUNG = re.compile(r"[A-Za-z0-9_-]+")
 _SELECT_SLOT = (
     "SELECT * FROM record_video_segments WHERE session_id = ? AND take_index = ? "
-    "AND participant_id = ? AND segment_index = ?"
-)
-_TOUCH_OPEN = (
-    "UPDATE record_video_segments SET updated_ns = ? WHERE session_id = ? AND take_index = ? "
     "AND participant_id = ? AND segment_index = ?"
 )
 _SUM_PENDING = (
@@ -146,12 +162,13 @@ _S = VideoSegmentState
 
 _TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
     _S.OPEN: frozenset({_S.COMPLETING, _S.EXPIRED, _S.REFUSED, _S.DISCARDED}),
-    _S.COMPLETING: frozenset({_S.UPLOADED, _S.OPEN, _S.REFUSED, _S.DISCARDED}),
+    _S.COMPLETING: frozenset({_S.UPLOADED, _S.OPEN, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
     _S.UPLOADED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
     _S.STAGED: frozenset({_S.LANDED, _S.LAND_FAILED, _S.REFUSED, _S.DISCARDED}),
     _S.LAND_FAILED: frozenset({_S.STAGED, _S.REFUSED, _S.DISCARDED}),
-    _S.FAILED: frozenset({_S.OPEN, _S.REFUSED, _S.DISCARDED}),
-    _S.EXPIRED: frozenset({_S.OPEN, _S.REFUSED, _S.DISCARDED}),
+    _S.FAILED: frozenset({_S.REFUSED, _S.DISCARDED}),
+    _S.EXPIRED: frozenset({_S.REFUSED, _S.DISCARDED}),
+    # landed leaves only through mark_take_discarded
     _S.LANDED: frozenset(),
     _S.REFUSED: frozenset(),
     _S.DISCARDED: frozenset(),
@@ -196,6 +213,9 @@ class VideoSegmentRow:
     updated_ns: int
     acked_ns: int | None
     landed_ns: int | None
+    resumed_ns: int
+    purge_owed: bool
+    land_attempts: int
 
     @property
     def key(self) -> VideoSegmentKey:
@@ -260,6 +280,9 @@ def _row(raw: sqlite3.Row) -> VideoSegmentRow:
         updated_ns=int(raw["updated_ns"]),
         acked_ns=None if raw["acked_ns"] is None else int(raw["acked_ns"]),
         landed_ns=None if raw["landed_ns"] is None else int(raw["landed_ns"]),
+        resumed_ns=int(raw["resumed_ns"]),
+        purge_owed=bool(raw["purge_owed"]),
+        land_attempts=int(raw["land_attempts"]),
     )
 
 
@@ -338,7 +361,7 @@ class VideoSegmentStore:
             self._workspace_ref = admitted
             db_path.parent.mkdir(parents=True, exist_ok=True)
             self._lock = threading.RLock()
-            self._conn = connect_session_db(db_path, schema=_SCHEMA)
+            self._conn = connect_session_db(db_path, schema=_SCHEMA, migrate=_add_missing_columns)
             self._connection_finalizer = sqlite_connection_finalizer(
                 self, self._conn, lock=self._lock
             )
@@ -405,14 +428,24 @@ class VideoSegmentStore:
         now = time.time_ns() if now_ns is None else now_ns
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             existing = self._fetch(slot)
-            if existing is not None and existing.sha256 == digest:
-                if existing.state not in {_S.FAILED, _S.EXPIRED}:
-                    if existing.state is _S.OPEN:
-                        self._conn.execute(_TOUCH_OPEN, (now, *slot))
-                        existing = self._fetch(slot)
-                        assert existing is not None
-                    return ReserveResult(existing, False)
-            elif existing is not None and existing.state not in _REPLACEABLE:
+            same = (
+                existing is not None
+                and existing.sha256 == digest
+                and existing.declared_bytes == declared
+            )
+            if existing is not None and same and existing.state not in {_S.FAILED, _S.EXPIRED}:
+                if existing.state is _S.OPEN:
+                    self._conn.execute(
+                        "UPDATE record_video_segments SET start_session_sec = ?, "
+                        "duration_sec = ?, rung_id = ?, resumed_ns = ?, updated_ns = ? "
+                        "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
+                        "AND segment_index = ?",
+                        (start, duration, rung, now, now, *slot),
+                    )
+                    existing = self._fetch(slot)
+                    assert existing is not None
+                return ReserveResult(existing, False)
+            if existing is not None and not same and existing.state not in _REPLACEABLE:
                 raise VideoSegmentConflictError("video segment already uploaded with other bytes")
             if (
                 existing is not None
@@ -425,19 +458,20 @@ class VideoSegmentStore:
                 self._conn.execute(
                     "INSERT INTO record_video_segments (session_id, take_index, participant_id, "
                     "segment_index, sha256, declared_bytes, object_key, start_session_sec, "
-                    "duration_sec, rung_id, state, created_ns, updated_ns) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)",
-                    (*slot, digest, declared, object_key, start, duration, rung, now, now),
+                    "duration_sec, rung_id, state, created_ns, updated_ns, resumed_ns) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
+                    (*slot, digest, declared, object_key, start, duration, rung, now, now, now),
                 )
             else:
                 self._conn.execute(
                     "UPDATE record_video_segments SET sha256 = ?, declared_bytes = ?, "
                     "object_key = ?, upload_id = NULL, start_session_sec = ?, duration_sec = ?, "
                     "rung_id = ?, state = 'open', reason = NULL, retry_after_ns = 0, "
-                    "probe_json = NULL, relpath = NULL, media_id = NULL, updated_ns = ? "
-                    "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
-                    "AND segment_index = ?",
-                    (digest, declared, object_key, start, duration, rung, now, *slot),
+                    "probe_json = NULL, relpath = NULL, media_id = NULL, acked_ns = NULL, "
+                    "landed_ns = NULL, purge_owed = 0, land_attempts = 0, resumed_ns = ?, "
+                    "updated_ns = ? WHERE session_id = ? AND take_index = ? "
+                    "AND participant_id = ? AND segment_index = ?",
+                    (digest, declared, object_key, start, duration, rung, now, now, *slot),
                 )
             created = self._fetch(slot)
             assert created is not None
@@ -504,7 +538,7 @@ class VideoSegmentStore:
                 return TransitionResult(current, False)
             self._conn.execute(
                 "UPDATE record_video_segments SET state = ?, reason = ?, retry_after_ns = ?, "
-                "attempts = attempts + ?, probe_json = COALESCE(?, probe_json), "
+                "attempts = attempts + ?, land_attempts = land_attempts + ?, probe_json = COALESCE(?, probe_json), "
                 "relpath = COALESCE(?, relpath), media_id = COALESCE(?, media_id), "
                 "updated_ns = ?, acked_ns = CASE WHEN ? THEN COALESCE(acked_ns, ?) ELSE acked_ns END, "
                 "landed_ns = CASE WHEN ? THEN ? ELSE landed_ns END "
@@ -515,6 +549,7 @@ class VideoSegmentStore:
                     reason_text,
                     retry_after_ns,
                     1 if target is _S.FAILED else 0,
+                    1 if target is _S.LAND_FAILED else 0,
                     probe_json,
                     path,
                     media,
