@@ -1167,11 +1167,13 @@ def test_build_camera_proxies_progress_cold_warm_and_max_jobs_capped(tmp_path: P
     assert rec_rest.events[-1].kind == "end"
     _assert_no_paths(rec_rest, ws_dir)
 
-    # Fully warm cache run spawns 0 runner calls and still emits deterministic cached progress
+    # Fully warm cache run spawns 0 runner calls, coalesces phase transitions, and completes 3/3
     rec_warm = RecordingProgress()
     res_warm = service.build_camera_proxies(src, progress=rec_warm)
     assert (res_warm.cached, res_warm.built, len(runner.calls)) == (3, 0, 3)
-    assert [ev.current for ev in rec_warm.events if ev.kind == "update"] == [1, 2, 3]
+    updates_warm = [ev for ev in rec_warm.events if ev.kind == "update"]
+    assert updates_warm[0].current == 1 and updates_warm[-1].current == 3
+    assert [ev.phase for ev in rec_warm.events if ev.kind == "message"] == ["sprites", "proxies"]
     assert rec_warm.events[-1].kind == "end"
     _assert_no_paths(rec_warm, ws_dir)
 
@@ -1214,3 +1216,32 @@ def test_build_camera_proxies_cancellation_via_should_cancel_and_ambient_scope(
     assert not any(ev.kind in ("end", "fail") for ev in rec2.events)
     assert list(svc2.cache_location().cache_root.rglob("part-*")) == []
     _assert_no_paths(rec2, ws2)
+
+
+def test_warm_cache_proxy_build_coalesces_duplicate_set_phase_calls(tmp_path: Path) -> None:
+    ws_dir = tmp_path / "ws_warm_phases"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    runner = FakeRunner()
+    service = VideoProxyService(ws_dir, ffmpeg_bin="ffmpeg", probe=HW, runner=runner)
+    # 250s duration spans >= 2 sprite sheets (200s/sheet) and many proxy segments.
+    src = _source(tmp_path, duration=250.0)
+
+    first = service.build_camera_proxies(src)
+    sprite_jobs = sum(1 for o in first.outcomes if o.tier is None)
+    proxy_jobs = sum(1 for o in first.outcomes if o.tier is not None)
+    assert sprite_jobs >= 2 and proxy_jobs >= 2
+    assert first.built == len(first.outcomes)
+
+    calls_before = len(runner.calls)
+    rec_warm = RecordingProgress()
+    warm = service.build_camera_proxies(src, progress=rec_warm)
+    assert (warm.cached, warm.built, len(runner.calls)) == (len(first.outcomes), 0, calls_before)
+
+    phase_messages = [ev for ev in rec_warm.events if ev.kind == "message"]
+    assert [ev.phase for ev in phase_messages] == ["sprites", "proxies"]
+    updates = [ev for ev in rec_warm.events if ev.kind == "update"]
+    currents = [ev.current for ev in updates if ev.current is not None]
+    assert currents[0] == 1 and currents[-1] == len(first.outcomes)
+    assert currents == sorted(set(currents))
+    assert rec_warm.events[-1].kind == "end"
+    _assert_no_paths(rec_warm, ws_dir)

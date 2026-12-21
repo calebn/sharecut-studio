@@ -304,6 +304,7 @@ def execute_proxy_build_queue(
             or (ambient_cancel is not None and ambient_cancel())
         )
 
+    last_phase: str | None = None
     with resolve_progress_task(
         "video_proxies_build",
         "Building video proxies",
@@ -320,7 +321,9 @@ def execute_proxy_build_queue(
                     )
                 )
                 detail = f"Cached {noun} ({pos} of {planned_total})"
-                prog.set_phase(phase, detail)
+                if phase != last_phase:
+                    prog.set_phase(phase, detail)
+                    last_phase = phase
                 prog.advance(1, message=detail)
                 continue
             if _cancel_requested():
@@ -328,6 +331,7 @@ def execute_proxy_build_queue(
                 cancelled = True
                 break
             prog.set_phase(phase, f"Building {noun} ({pos} of {planned_total})")
+            last_phase = phase
             outcome = run_job(job)
             outcomes.append(outcome)
             verb = "Built" if outcome.status == "built" else "Failed"

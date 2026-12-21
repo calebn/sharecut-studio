@@ -466,3 +466,34 @@ class TestYuNetDecodeAndSession:
         assert len(dets) == 1
         assert math.isclose(dets[0].center_x, 0.5, abs_tol=1e-4)
         assert math.isclose(dets[0].center_y, 0.5, abs_tol=1e-4)
+
+    def test_yunet_session_inference_exception_maps_to_face_model_invalid(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class _FakeOrtInvalidArgument(Exception):
+            pass
+
+        class _FakeInput:
+            name = "input"
+
+        class _BadRunOnnxModel:
+            def __init__(self, path: Path, **_kwargs: Any) -> None:
+                self.path = path
+
+            def get_inputs(self) -> list[_FakeInput]:
+                return [_FakeInput()]
+
+            def run(self, _out: Any, _feed: dict[str, np.ndarray]) -> list[np.ndarray]:
+                raise _FakeOrtInvalidArgument("ORT invalid graph input shape")
+
+        onnx_file = tmp_path / "nested/yunet_bad_op.onnx"
+        onnx_file.parent.mkdir(parents=True, exist_ok=True)
+        onnx_file.write_bytes(b"fake-onnx")
+        monkeypatch.setattr(yunet, "OnnxModel", _BadRunOnnxModel)
+
+        sess = YuNetSession(onnx_file)
+        with pytest.raises(CodedValueError) as exc:
+            sess.detect_bgr(np.zeros((360, 640, 3), dtype=np.uint8))
+        assert exc.value.code == "face_model_invalid"
+        assert onnx_file.name in str(exc.value)
+        assert str(onnx_file.parent) not in str(exc.value)

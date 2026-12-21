@@ -423,8 +423,12 @@ def _render_synthetic_mp4(
     width: int,
     height: int,
     duration_sec: float = 1.0,
+    rotate: int | None = None,
 ) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
+    input_opts = (
+        ["-noautorotate", "-display_rotation:v:0", str(rotate)] if rotate is not None else []
+    )
     subprocess.run(
         [
             eng.ffmpeg,
@@ -432,6 +436,7 @@ def _render_synthetic_mp4(
             "-hide_banner",
             "-loglevel",
             "error",
+            *input_opts,
             "-f",
             "lavfi",
             "-i",
@@ -500,22 +505,28 @@ def test_auto_reframe_camera_real_ffmpeg_frame_sampling_and_persistence(
     assert persisted is not None
     assert persisted.cx == res.cx and persisted.cy == res.cy and persisted.zoom == res.zoom
 
-    # Rotated camera metadata yields portrait display-oriented BGR frames (H > W).
+    # Real 90-degree displaymatrix-rotated MP4 yields portrait display-oriented BGR frames (H > W).
+    from podcast_mcp.engines.video_probe_parser import parse_video_probe_payload
+
     ws_rot = _workspace(tmp_path / "ep_rot")
     rot_cam = ws_rot.path.parent / "raw/video/cam1.mp4"
-    _render_synthetic_mp4(eng, encoder, rot_cam, width=320, height=180, duration_sec=1.0)
+    _render_synthetic_mp4(eng, encoder, rot_cam, width=320, height=180, duration_sec=1.0, rotate=90)
+    probe_meta = parse_video_probe_payload(eng.probe_video_json(rot_cam))
+    assert probe_meta.rotation_deg == 90
+    assert (probe_meta.coded_width, probe_meta.coded_height) == (320, 180)
+    assert (probe_meta.display_width, probe_meta.display_height) == (180, 320)
     rot_src = ws_rot.project.source_by_id("cam1_src")
     assert rot_src is not None
     rot_src.path = "raw/video/cam1.mp4"
     rot_src.duration_sec = 1.0
     rot_src.video = VideoStreamInfo(
         codec="h264",
-        width=320,
-        height=180,
+        width=probe_meta.coded_width,
+        height=probe_meta.coded_height,
         fps_num=15,
         fps_den=1,
         duration_sec=1.0,
-        rotation=90,
+        rotation=probe_meta.rotation_deg,
     )
     save_project(ws_rot.project, ws_rot.path)
     rot_shapes: list[tuple[int, ...]] = []
@@ -532,7 +543,7 @@ def test_auto_reframe_camera_real_ffmpeg_frame_sampling_and_persistence(
         apply_to_camera=False,
         face_detector=_detect_portrait,
     )
-    assert rot_shapes == [(320, 180, 3)] * 5
+    assert rot_shapes == [(probe_meta.display_height, probe_meta.display_width, 3)] * 5
     assert rot_res.source == "yunet"
     assert rot_res.cx == 0.5
     assert rot_res.cy < 0.45
@@ -648,3 +659,51 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
     ):
         with pytest.raises(CodedValueError):
             bad_call()
+
+
+def test_auto_reframe_camera_fails_closed_on_yunet_inference_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines import video_face_yunet as yunet
+
+    class _FakeOrtFail(Exception):
+        pass
+
+    class _FakeInput:
+        name = "input"
+
+    class _BadRunModel:
+        def __init__(self, path: Path, **_kwargs: Any) -> None:
+            self.path = path
+
+        def get_inputs(self) -> list[_FakeInput]:
+            return [_FakeInput()]
+
+        def run(self, _out: Any, _feed: dict[str, np.ndarray]) -> Any:
+            raise _FakeOrtFail("simulated ORT C++ inference failure")
+
+    fake_onnx = tmp_path / "incompatible_yunet.onnx"
+    fake_onnx.write_bytes(b"fake-onnx-bytes")
+    monkeypatch.setattr(yunet, "OnnxModel", _BadRunModel)
+
+    ws = _workspace(tmp_path / "ep_ort_fail")
+    cam_src = ws.project.source_by_id("cam1_src")
+    assert cam_src is not None
+    cam_src.path = "raw/video/cam1.mp4"
+    raw_cam = ws.path.parent / "raw/video/cam1.mp4"
+    raw_cam.parent.mkdir(parents=True, exist_ok=True)
+    raw_cam.write_bytes(b"placeholder")
+    save_project(ws.project, ws.path)
+
+    res = auto_reframe_camera(
+        ws,
+        camera_id="cam1",
+        detections=(),
+        aspect="9:16",
+        apply_to_camera=False,
+        model_path=fake_onnx,
+        frame_sampler=lambda _p, _t, _s: ((0.0, np.zeros((16, 16, 3), dtype=np.uint8)),),
+    )
+    assert res.source == "fallback"
+    assert res.cx == 0.5
+    assert res.face_frames == 0
