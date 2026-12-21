@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { OverlayEntryResponse } from "../src/api/videoOverlays";
+import type { ProgramView } from "../src/types/project.generated";
 
 export const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
@@ -115,11 +116,41 @@ export type SocialClipStub = {
   readonly title_suggestion?: string;
 };
 
+export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
+  mode: "auto",
+  director: {},
+  switch_count: 1,
+  summary: "2 cameras · 1 shot",
+  cameras: STUDIO_CAMERAS.map((cam) => ({
+    id: cam.camera_id,
+    label: cam.label,
+    follows_track_id: cam.follows_track_id,
+    wide: cam.wide,
+    synced: cam.media.some((m) => m.synced),
+  })),
+  shots: [
+    {
+      id: "shot-1",
+      start: 0,
+      end: 120,
+      cam: "cam-a",
+      also: [],
+      layout: 1,
+      source: "auto",
+      reviewed: false,
+      reason: "active_speaker",
+      locked_by: null,
+    },
+  ],
+  unreviewed_ids: ["shot-1"],
+};
+
 export type VideoStudioStubOptions = {
   readonly initialOverlays?: readonly StubOverlayEntry[];
   readonly cameraFramingDefault?: FramingDefaultStub | null;
   readonly captionsConfig?: CaptionsConfigStub;
   readonly socialClips?: readonly SocialClipStub[];
+  readonly programVideo?: ProgramView | null;
 };
 
 export type ProxyBuildCall = {
@@ -229,40 +260,34 @@ function strField(
   return typeof val === "string" && val.length > 0 ? val : fallback;
 }
 
-function injectSocialClips(
+function patchDocumentEnvelope(
   raw: Record<string, unknown>,
-  socialClips: readonly SocialClipStub[],
+  sections: readonly { readonly key: string; readonly value: unknown }[],
 ): Record<string, unknown> {
+  if (sections.length === 0) return raw;
+  const patchMap = Object.fromEntries(sections.map((s) => [s.key, s.value]));
   const next: Record<string, unknown> = { ...raw };
   if (typeof raw.project === "object" && raw.project !== null) {
-    next.project = {
-      ...(raw.project as Record<string, unknown>),
-      social_clips: socialClips,
-    };
+    next.project = { ...(raw.project as Record<string, unknown>), ...patchMap };
   }
   if (typeof raw.patch === "object" && raw.patch !== null) {
-    next.patch = {
-      ...(raw.patch as Record<string, unknown>),
-      social_clips: socialClips,
-    };
+    next.patch = { ...(raw.patch as Record<string, unknown>), ...patchMap };
   }
   if (typeof raw.delta === "object" && raw.delta !== null) {
     const delta = raw.delta as Record<string, unknown>;
     if (Array.isArray(delta.operations)) {
+      const keys = new Set(sections.map((s) => s.key));
       const ops = delta.operations.filter(
         (op) =>
           !(
             typeof op === "object" &&
             op !== null &&
-            (op as Record<string, unknown>).section === "social_clips"
+            keys.has(String((op as Record<string, unknown>).section))
           ),
       );
-      ops.push({
-        type: "replace",
-        section: "social_clips",
-        parent: null,
-        value: socialClips,
-      });
+      for (const { key, value } of sections) {
+        ops.push({ type: "replace", section: key, parent: null, value });
+      }
       next.delta = { ...delta, operations: ops };
     }
   }
@@ -284,37 +309,54 @@ export async function enableVideoCapabilityAndStubApi(
     manifestFetchCount: 0,
   };
 
-  if (options.socialClips !== undefined) {
-    const socialClips = options.socialClips;
-    await page.route(
-      (url) => url.pathname === "/api/document/state",
-      async (route) => {
+  const docSections: { readonly key: string; readonly value: unknown }[] = [
+    {
+      key: "video",
+      value:
+        options.programVideo === undefined
+          ? DEFAULT_STUDIO_PROGRAM
+          : options.programVideo,
+    },
+    ...(options.socialClips !== undefined
+      ? [{ key: "social_clips", value: options.socialClips }]
+      : []),
+  ];
+  await page.route(
+    (url) => url.pathname === "/api/document/state",
+    async (route) => {
+      try {
         const response = await route.fetch();
         const raw = parseJsonBody(await response.json());
         await route.fulfill({
           response,
           contentType: "application/json",
-          body: JSON.stringify(injectSocialClips(raw, socialClips)),
+          body: JSON.stringify(patchDocumentEnvelope(raw, docSections)),
         });
-      },
-    );
-  }
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
+    },
+  );
 
   await page.route(
     (url) => url.pathname === "/api/bootstrap/status",
     async (route) => {
-      const response = await route.fetch();
-      const raw = (await response.json()) as {
-        readonly host?: Record<string, unknown>;
-      } & Record<string, unknown>;
-      await route.fulfill({
-        response,
-        contentType: "application/json",
-        body: JSON.stringify({
-          ...raw,
-          host: { ...(raw.host ?? {}), video: true },
-        }),
-      });
+      try {
+        const response = await route.fetch();
+        const raw = (await response.json()) as {
+          readonly host?: Record<string, unknown>;
+        } & Record<string, unknown>;
+        await route.fulfill({
+          response,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ...raw,
+            host: { ...(raw.host ?? {}), video: true },
+          }),
+        });
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
     },
   );
 
