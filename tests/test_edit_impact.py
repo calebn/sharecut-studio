@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import pytest
 
+from podcast_mcp.edits import edit_impact_report
 from podcast_mcp.edits.edit_impact import ImpactKind, record_impact
-from podcast_mcp.models import AppliedEditRecord
+from podcast_mcp.models import AppliedEditRecord, EpisodeProject, ProjectMeta
+from podcast_mcp.services.collaboration.guest_insight_ops import _frozen_edit_impact_report
 
 
 def _record(
@@ -93,3 +95,45 @@ def test_exact_range_and_track_scope_open_no_pad():
     track = _impact(_record(replace_gap_sec=0.4, scope="track"))
     assert track.pad_sec == 0.0
     assert track.net_sec == pytest.approx(2.0)
+
+
+def _padded(record_id: str, start: float, end: float, track: str = "host") -> AppliedEditRecord:
+    return AppliedEditRecord(
+        id=record_id,
+        applied_at="2026-01-01T00:00:00Z",
+        operation="approve_edits",
+        decision_ids=["d1"],
+        track_ids=[track],
+        timeline_start=start,
+        timeline_end=end,
+        reason="r",
+        params={"replace_gap_sec": 0.5},
+    )
+
+
+def test_edit_log_pad_counts_once_per_decision_group_in_host_and_guest_reports():
+    records = [
+        _padded("a", 1.0, 3.0),
+        _padded("b", 5.0, 6.0, track="guest"),
+        _record(mute=True, tracks=("guest",), start=8.0, end=9.0),
+    ]
+    project = EpisodeProject(meta=ProjectMeta(name="t", workspace_dir="w"))
+    project.editorial.edit_log = records
+    host = edit_impact_report(project)
+    guest = _frozen_edit_impact_report(
+        {"applied_edits": {"records": [r.model_dump(exclude={"applied_at"}) for r in records]}}
+    )
+
+    for report in (host, guest):
+        assert report["applied_count"] == 3
+        assert report["total_removed_sec"] == pytest.approx(1.5 + 1.0)
+        assert report["by_track_sec"] == pytest.approx({"host": 1.5, "guest": 1.0})
+        assert [
+            (s["id"], s["track_id"], s["start"], s["end"], s["duration_sec"])
+            for s in report["segments"]
+        ] == [
+            ("a", "host", 1.0, 3.0, pytest.approx(1.5)),
+            ("b", "guest", 5.0, 6.0, pytest.approx(1.0)),
+            ("alog_x", "guest", 8.0, 9.0, pytest.approx(1.0)),
+        ]
+        assert all(s["applied"] and not s["review_required"] for s in report["segments"])

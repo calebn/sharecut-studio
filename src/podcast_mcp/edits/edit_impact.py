@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any
 
@@ -113,3 +113,19 @@ def record_impact(record: AppliedEditRecord) -> RecordImpact | None:
         spans_by_track=_record_spans(record),
         pad_sec=_kept_pad_sec(record) if kind is ImpactKind.CUT else 0.0,
     )
+
+
+def logged_impacts(
+    records: Iterable[AppliedEditRecord],
+) -> Iterator[tuple[AppliedEditRecord, RecordImpact]]:
+    padded_edits: set[tuple[str, ...]] = set()
+    for record in records:
+        impact = record_impact(record)
+        if impact is None:
+            continue
+        edit_key = tuple(record.decision_ids)
+        if edit_key and edit_key in padded_edits:
+            impact = replace(impact, pad_sec=0.0)
+        if impact.kind is ImpactKind.CUT and impact.pad_sec:
+            padded_edits.add(edit_key)
+        yield record, impact

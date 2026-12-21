@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from itertools import pairwise
 from typing import Annotated, Any, Literal
 
@@ -14,7 +14,7 @@ from podcast_mcp.edits.cut_speech import (
     RecordingSourceExtent,
     SourceExtent,
 )
-from podcast_mcp.edits.edit_impact import ImpactKind, record_impact
+from podcast_mcp.edits.edit_impact import ImpactKind, logged_impacts
 from podcast_mcp.edits.pending_ops import HeldEdit as HeldEdit
 from podcast_mcp.edits.pending_ops import is_pending_op
 from podcast_mcp.engines.clips_ops import clips_abut, clips_for_track
@@ -251,18 +251,9 @@ def edit_impact_report(project: EpisodeProject) -> dict[str, Any]:
                 review_required=e.review_required,
             )
         )
-    padded_edits: set[tuple[str, ...]] = set()
-    for record in project.editorial.edit_log:
-        impact = record_impact(record)
-        if impact is None:
-            continue
+    for record, impact in logged_impacts(project.editorial.edit_log):
         applied += 1
-        edit_key = tuple(record.decision_ids)
-        if edit_key and edit_key in padded_edits:
-            impact = replace(impact, pad_sec=0.0)
         if impact.kind is ImpactKind.CUT:
-            if impact.pad_sec:
-                padded_edits.add(edit_key)
             total_removed += impact.net_sec
             for tid in impact.spans_by_track:
                 by_track[tid] = by_track.get(tid, 0.0) + impact.net_track_sec(tid)

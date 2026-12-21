@@ -10,8 +10,8 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1161,21 +1161,27 @@ class DiagnosticsOutboxService:
                 updated_count += 1
         return updated_count
 
-    def cancel(self, entry_id: str) -> OutboxEntrySummary:
-        """Atomically cancel a pending upload or stop future retries if already in flight."""
+    @contextmanager
+    def _swept_entry(
+        self, entry_id: str
+    ) -> Iterator[tuple[Path, _OutboxManifestModel, _OutboxEntryModel, float]]:
         valid_id = _validate_entry_id(entry_id)
         root = self._root()
         if not os.path.lexists(root):
             raise OutboxError("Report not found.", code="outbox_entry_not_found")
         _ensure_private_root(root, create_lock=True)
         now = self._now()
-
         with hold_shared_file_lock(self._lock_path(root), timeout=OUTBOX_LOCK_TIMEOUT_SEC):
             manifest = _load_manifest_unlocked(root)
             _sweep_entries_unlocked(root, manifest, now=now)
             entry = next((item for item in manifest.entries if item.id == valid_id), None)
             if entry is None:
                 raise OutboxError("Report not found.", code="outbox_entry_not_found")
+            yield root, manifest, entry, now
+
+    def cancel(self, entry_id: str) -> OutboxEntrySummary:
+        """Atomically cancel a pending upload or stop future retries if already in flight."""
+        with self._swept_entry(entry_id) as (root, manifest, entry, now):
             if entry.state in {"received", "published", "cancelled", "expired"}:
                 raise OutboxError(
                     "This report can no longer be cancelled.", code="outbox_invalid_state"
@@ -1204,19 +1210,7 @@ class DiagnosticsOutboxService:
 
     def discard_local_payload(self, entry_id: str) -> OutboxEntrySummary:
         """Purge local ZIP and description while keeping minimal reconciliation metadata."""
-        valid_id = _validate_entry_id(entry_id)
-        root = self._root()
-        if not os.path.lexists(root):
-            raise OutboxError("Report not found.", code="outbox_entry_not_found")
-        _ensure_private_root(root, create_lock=True)
-        now = self._now()
-
-        with hold_shared_file_lock(self._lock_path(root), timeout=OUTBOX_LOCK_TIMEOUT_SEC):
-            manifest = _load_manifest_unlocked(root)
-            _sweep_entries_unlocked(root, manifest, now=now)
-            entry = next((item for item in manifest.entries if item.id == valid_id), None)
-            if entry is None:
-                raise OutboxError("Report not found.", code="outbox_entry_not_found")
+        with self._swept_entry(entry_id) as (root, manifest, entry, now):
             if entry.state not in {"uncertain", "needs_attention"}:
                 raise OutboxError(
                     "Local files can only be discarded for reports that need attention or could not be confirmed.",
@@ -1310,26 +1304,14 @@ class DiagnosticsOutboxService:
 
     def delete_entry(self, entry_id: str) -> None:
         """Remove a settled report record from outbox.json and purge any lingering files."""
-        valid_id = _validate_entry_id(entry_id)
-        root = self._root()
-        if not os.path.lexists(root):
-            raise OutboxError("Report not found.", code="outbox_entry_not_found")
-        _ensure_private_root(root, create_lock=True)
-        now = self._now()
-
-        with hold_shared_file_lock(self._lock_path(root), timeout=OUTBOX_LOCK_TIMEOUT_SEC):
-            manifest = _load_manifest_unlocked(root)
-            _sweep_entries_unlocked(root, manifest, now=now)
-            entry = next((item for item in manifest.entries if item.id == valid_id), None)
-            if entry is None:
-                raise OutboxError("Report not found.", code="outbox_entry_not_found")
+        with self._swept_entry(entry_id) as (root, manifest, entry, _):
             if not _can_delete(entry):
                 raise OutboxError(
                     "Cancel this pending report before deleting it.",
                     code="outbox_invalid_state",
                 )
             _purge_entry_payloads(root, entry.id)
-            manifest.entries = [item for item in manifest.entries if item.id != valid_id]
+            manifest.entries = [item for item in manifest.entries if item.id != entry.id]
             _save_manifest_unlocked(root, manifest)
 
     def bundle_download(self, entry_id: str) -> OutboxBundleDownload:

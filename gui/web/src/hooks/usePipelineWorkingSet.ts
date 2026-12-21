@@ -81,6 +81,36 @@ export function usePipelineWorkingSet(
     [],
   );
 
+  const fetchConfig = useCallback(
+    (token: number) => {
+      if (!owner.enabled) return;
+      void loadPipelineConfig(owner.projectPath)
+        .then((next) => {
+          if (!request.isCurrent(token)) return;
+          confirmed.current = next;
+          confirmedToken.current = token;
+          setRead((current) =>
+            current.owner === owner && current.requestToken <= token
+              ? { ...current, requestToken: token, cfg: next }
+              : current,
+          );
+        })
+        .catch((error: unknown) => {
+          if (!request.isCurrent(token)) return;
+          setRead((current) =>
+            current.owner === owner && current.requestToken <= token
+              ? {
+                  ...current,
+                  requestToken: token,
+                  loadError: errorMessage(error),
+                }
+              : current,
+          );
+        });
+    },
+    [owner, request],
+  );
+
   const reload = useCallback(() => {
     if (activeOwner.current !== owner) return;
     writeEpoch.current += 1;
@@ -99,32 +129,8 @@ export function usePipelineWorkingSet(
           }
         : current,
     );
-    if (owner.enabled) {
-      void loadPipelineConfig(owner.projectPath)
-        .then((next) => {
-          if (!request.isCurrent(token)) return;
-          confirmed.current = next;
-          confirmedToken.current = token;
-          setRead((current) =>
-            current.owner === owner && current.requestToken <= token
-              ? { ...current, requestToken: token, cfg: next }
-              : current,
-          );
-        })
-        .catch((error: unknown) => {
-          if (!request.isCurrent(token)) return;
-          setRead((current) =>
-            current.owner === owner && current.requestToken <= token
-              ? {
-                  ...current,
-                  requestToken: token,
-                  loadError: errorMessage(error),
-                }
-              : current,
-          );
-        });
-    }
-  }, [owner, request]);
+    fetchConfig(token);
+  }, [owner, request, fetchConfig]);
 
   useEffect(() => {
     activeOwner.current = owner;
@@ -132,37 +138,13 @@ export function usePipelineWorkingSet(
     const token = request.begin();
     confirmedToken.current = token;
     confirmed.current = null;
-    if (owner.enabled) {
-      void loadPipelineConfig(owner.projectPath)
-        .then((next) => {
-          if (!request.isCurrent(token)) return;
-          confirmed.current = next;
-          confirmedToken.current = token;
-          setRead((current) =>
-            current.owner === owner && current.requestToken <= token
-              ? { ...current, requestToken: token, cfg: next }
-              : current,
-          );
-        })
-        .catch((error: unknown) => {
-          if (!request.isCurrent(token)) return;
-          setRead((current) =>
-            current.owner === owner && current.requestToken <= token
-              ? {
-                  ...current,
-                  requestToken: token,
-                  loadError: errorMessage(error),
-                }
-              : current,
-          );
-        });
-    }
+    fetchConfig(token);
     return () => {
       request.invalidate();
       activeOwner.current = null;
       writeEpoch.current += 1;
     };
-  }, [owner, request]);
+  }, [owner, request, fetchConfig]);
 
   const update = useCallback(
     async (recipe: PipelineWorkingSetRecipe): Promise<boolean> => {
