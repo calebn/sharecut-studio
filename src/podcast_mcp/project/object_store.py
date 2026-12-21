@@ -1,0 +1,130 @@
+"""A content-addressed store of immutable blobs beside a project (#6495).
+
+``<workspace>/objects/<sha256>`` holds one blob. The name is the sha256 of the
+uncompressed bytes, so a zlib version can never change a name; the file holds the
+zlib-compressed bytes (disk size is the cost this store exists to cut).
+
+* ``put`` is idempotent. An object that already exists and reads back clean only has
+  its modified time refreshed; a missing or damaged one is written again, so an
+  ordinary save repairs damage to the words it holds.
+* A write goes to a temp file that is fsynced, renamed into place and followed by a
+  directory fsync (``util.atomic_file.atomic_write``), so a crash leaves the old state
+  or the complete new object, never a partial one.
+* ``get`` inflates at most ``MAX_OBJECT_BYTES`` and checks the sha256, so a damaged or
+  hostile file is a coded refusal (``project_unreadable``), never an empty transcript.
+* A symlinked ``objects/`` folder (or object file) is refused: the store never follows
+  a link out of the workspace.
+
+The store does not decide what is still referenced; sweeping unreferenced objects is a
+separate step.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import zlib
+from pathlib import Path
+
+from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.coded_error import CodedError
+
+OBJECTS_DIRNAME = "objects"
+MAX_OBJECT_BYTES = 64 * 1024 * 1024
+COMPRESS_LEVEL = 1
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+class ObjectUnavailableError(CodedError, ValueError):
+    """An object is missing, damaged or unsafe to read; the project cannot be opened as is."""
+
+    code = "project_unreadable"
+
+
+def _unavailable(reason: str) -> ObjectUnavailableError:
+    return ObjectUnavailableError(
+        f"The project's stored data is damaged or incomplete ({reason}). "
+        "Restore the project folder from a backup, or open a copy of it."
+    )
+
+
+def object_sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _inflate(blob: bytes) -> bytes:
+    inflater = zlib.decompressobj()
+    try:
+        data = inflater.decompress(blob, MAX_OBJECT_BYTES + 1)
+        data += inflater.flush()
+    except zlib.error as exc:
+        raise _unavailable("an object is not valid compressed data") from exc
+    if len(data) > MAX_OBJECT_BYTES or inflater.unconsumed_tail or not inflater.eof:
+        raise _unavailable("an object is too large or cut short")
+    if inflater.unused_data:
+        raise _unavailable("an object has data after its end")
+    return data
+
+
+class ObjectStore:
+    def __init__(self, workspace: Path) -> None:
+        self.directory = workspace / OBJECTS_DIRNAME
+
+    def path(self, sha256: str) -> Path:
+        if not _SHA256.fullmatch(sha256):
+            raise _unavailable("an object name is not a sha256")
+        return self.directory / sha256
+
+    def _check_directory(self) -> None:
+        if self.directory.is_symlink():
+            raise _unavailable("the objects folder is a symbolic link")
+
+    def _read_clean(self, sha256: str) -> bytes | None:
+        """The verified bytes of ``sha256``, ``None`` when absent; a damaged object raises."""
+        path = self.path(sha256)
+        if path.is_symlink():
+            raise _unavailable("an object is a symbolic link")
+        try:
+            blob = path.read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise _unavailable("an object could not be read") from exc
+        data = _inflate(blob)
+        if object_sha256(data) != sha256:
+            raise _unavailable("an object does not match its name")
+        return data
+
+    def exists(self, sha256: str) -> bool:
+        """True when the object is present and reads back clean."""
+        self._check_directory()
+        try:
+            return self._read_clean(sha256) is not None
+        except ObjectUnavailableError:
+            return False
+
+    def get(self, sha256: str) -> bytes:
+        self._check_directory()
+        data = self._read_clean(sha256)
+        if data is None:
+            raise _unavailable("an object is missing")
+        return data
+
+    def put(self, data: bytes) -> str:
+        """Store ``data`` and return its sha256; the same bytes are never written twice."""
+        if len(data) > MAX_OBJECT_BYTES:
+            raise _unavailable("an object is too large to store")
+        self._check_directory()
+        sha256 = object_sha256(data)
+        path = self.path(sha256)
+        try:
+            present = self._read_clean(sha256) is not None
+        except ObjectUnavailableError:
+            present = False
+        if present:
+            os.utime(path)
+            return sha256
+        compressed = zlib.compress(data, COMPRESS_LEVEL)
+        atomic_write(path, lambda handle: handle.write(compressed), creation_mode=0o666)
+        return sha256
