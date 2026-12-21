@@ -150,7 +150,7 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
     [isHost, transcriptWordsReady, pendingEdits, utterances],
   );
   const openTranscriptCheckCount =
-    isHost && isTranscriptCheckOpen(transcriptCheck) ? 1 : 0;
+    isHost && isTranscriptCheckOpen(transcriptCheck, utterances) ? 1 : 0;
   return stageBadges({
     pipelineJob,
     activityJob,

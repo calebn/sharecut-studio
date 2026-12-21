@@ -173,39 +173,34 @@ const reopens: {
 const stillUnsure = (index: number) =>
   !server.confirmedNow.has(index) && (server.words[index]?.unsure ?? true);
 
-const transcriptOf = (all = server.words) =>
-  all.length === 0
-    ? null
-    : {
-        utterances: [
-          {
-            track_id: "host",
-            speaker: "Jon",
-            start: 0,
-            end: 60,
-            text: "",
-            mappable: true,
-            words: all.flatMap((w, i) =>
-              w.listed
-                ? [
-                    {
-                      text: w.text,
-                      start: w.at,
-                      end: w.at + 0.5,
-                      timeline_start: w.mappable === false ? null : w.at,
-                      timeline_end: w.mappable === false ? null : w.at + 0.5,
-                      ...(w.mappable === undefined
-                        ? {}
-                        : { mappable: w.mappable }),
-                      word_index: i,
-                      unsure: w.unsure,
-                    },
-                  ]
-                : [],
-            ),
-          },
-        ],
-      };
+const transcriptOf = (all = server.words) => ({
+  utterances: [
+    {
+      track_id: "host",
+      speaker: "Jon",
+      start: 0,
+      end: 60,
+      text: "",
+      mappable: true,
+      words: all.flatMap((w, i) =>
+        w.listed
+          ? [
+              {
+                text: w.text,
+                start: w.at,
+                end: w.at + 0.5,
+                timeline_start: w.mappable === false ? null : w.at,
+                timeline_end: w.mappable === false ? null : w.at + 0.5,
+                ...(w.mappable === undefined ? {} : { mappable: w.mappable }),
+                word_index: i,
+                unsure: w.unsure,
+              },
+            ]
+          : [],
+      ),
+    },
+  ],
+});
 
 const projectOf = (all = server.words) =>
   minimalProject({
@@ -938,6 +933,19 @@ describe("Review host opening selection", () => {
     await waitFor(() =>
       expect(heading()).toBe("Check the transcript before cutting"),
     );
+  });
+
+  it("shows no Check for a never-transcribed episode even while the check is pending", async () => {
+    server.status = "pending";
+    server.pending = [F1];
+    useDawStore.getState().hydrate(PATH, { ...projectOf(), transcript: null });
+    useDawStore.setState({ stage: "review", guestMode: null });
+    render(<App />);
+    await waitFor(() => expect(heading()).toBe("filler f1"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      screen.queryByText("Check the transcript before cutting"),
+    ).toBeNull();
   });
 
   it("keeps the card after a key was pressed on it before the Check arrived", async () => {

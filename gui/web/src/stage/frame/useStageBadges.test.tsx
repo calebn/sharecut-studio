@@ -416,6 +416,17 @@ describe("useStageBadges transcript check and unsure words", () => {
     },
   ];
 
+  /** A transcript with words and none unsure: the check has something to read. */
+  const transcribed = () =>
+    minimalProject({
+      transcript: {
+        utterances: unsureUtterances().map((u) => ({
+          ...u,
+          words: u.words?.map((w) => ({ ...w, unsure: false })),
+        })),
+      },
+    });
+
   const stubCheckFetch = (
     responder: (
       url: string,
@@ -445,7 +456,7 @@ describe("useStageBadges transcript check and unsure words", () => {
       () =>
         new Response(JSON.stringify(checkPayload("pending")), { status: 200 }),
     );
-    useDawStore.getState().hydrate(HOST_PATH, minimalProject());
+    useDawStore.getState().hydrate(HOST_PATH, transcribed());
     useDawStore.setState({ guestMode: null });
 
     const { result } = renderHook(() => useStageBadges(), {
@@ -455,6 +466,24 @@ describe("useStageBadges transcript check and unsure words", () => {
     await waitFor(() =>
       expect(result.current.review).toEqual({ kind: "needs-you", count: 1 }),
     );
+  });
+
+  it("shows no Review badge for a never-transcribed episode with a pending check", async () => {
+    stubCheckFetch(
+      () =>
+        new Response(JSON.stringify(checkPayload("pending")), { status: 200 }),
+    );
+    useDawStore.getState().hydrate(HOST_PATH, minimalProject());
+    useDawStore.setState({ guestMode: null });
+
+    const { result } = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current.review).toBeUndefined();
   });
 
   it("counts host open check and unsure words without double-counting words covered by a pending cut", async () => {
@@ -520,7 +549,7 @@ describe("useStageBadges transcript check and unsure words", () => {
       return new Response(JSON.stringify(serverStatus), { status: 200 });
     });
 
-    useDawStore.getState().hydrate(HOST_PATH, minimalProject());
+    useDawStore.getState().hydrate(HOST_PATH, transcribed());
     useDawStore.setState({ guestMode: null });
     const epoch = useDawStore.getState().projectEpoch;
 
@@ -562,7 +591,7 @@ describe("useStageBadges transcript check and unsure words", () => {
       return slowGet.promise;
     });
 
-    useDawStore.getState().hydrate(HOST_PATH, minimalProject());
+    useDawStore.getState().hydrate(HOST_PATH, transcribed());
     useDawStore.setState({ guestMode: null });
     const epoch = useDawStore.getState().projectEpoch;
 
