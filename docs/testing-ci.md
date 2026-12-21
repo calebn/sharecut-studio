@@ -577,6 +577,10 @@ with axe before the collected results are asserted.
 | recovers VideoMonitor via Retry after initial cameras failure and refreshes cameras via toolbar Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-monitor-consent-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | recovers VideoIngestPanel via Refresh cameras after initial cameras failure and renders camera cards cleanly on Chromium and WebKit | `gui/web/e2e-compat/video-monitor-consent-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders video-aware JoinSheet consent copy when video-capable, keeps audio-only copy for J3 rooms, and enforces reduced-motion tile guard on Chromium and WebKit | `gui/web/e2e-compat/video-monitor-consent-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| shows zero-camera fallback with Open Cameras on Reframe, Overlays, and Export tabs and switches to Cameras on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| recovers VideoReframePanel via Retry after initial cameras failure and updates cameras via toolbar Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| recovers failed VideoMonitor slot still image on the exact same URL via toolbar Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| recovers failed PhoneVideoControls preview still image on the exact same URL via Refresh cameras on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 
