@@ -4,9 +4,59 @@
  */
 
 import type { VideoCameraResponse, VideoManifestResponse } from "../api";
+import type { AspectRatio, CompositorLayoutKind } from "./compositorLayout";
 import type { AvailableVideoTiers } from "./frameSourceTiers";
-import { audioClockToVideoTargetSec } from "./lipSyncCalibration";
+import {
+  audioClockToVideoTargetSec,
+  clampLipOffsetMs,
+} from "./lipSyncCalibration";
 import { manifestTierSegments } from "./monitorSlotMedia";
+
+export const MIN_MONITOR_LIP_OFFSET_MS = -150;
+export const MAX_MONITOR_LIP_OFFSET_MS = 150;
+
+const VALID_ASPECT_RATIOS: readonly AspectRatio[] = [
+  "16:9",
+  "9:16",
+  "1:1",
+  "4:5",
+];
+const MONITOR_LAYOUTS: readonly CompositorLayoutKind[] = [
+  "single",
+  "split_2up",
+  "grid_3up",
+  "grid_4up",
+  "pip",
+];
+
+export function parseStoredAspectRatio(raw: string | null): AspectRatio {
+  for (const candidate of VALID_ASPECT_RATIOS) {
+    if (raw === candidate) return candidate;
+  }
+  return "16:9";
+}
+
+export function parseStoredLayout(raw: string | null): CompositorLayoutKind {
+  for (const candidate of MONITOR_LAYOUTS) {
+    if (raw === candidate) return candidate;
+  }
+  return "single";
+}
+
+export function clampMonitorLipOffsetMs(value: number): number {
+  const clamped = clampLipOffsetMs(value);
+  return Math.max(
+    MIN_MONITOR_LIP_OFFSET_MS,
+    Math.min(MAX_MONITOR_LIP_OFFSET_MS, Math.round(clamped)),
+  );
+}
+
+export function parseStoredLipOffset(raw: string | null): number {
+  if (raw === null) return 0;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 0;
+  return clampMonitorLipOffsetMs(parsed);
+}
 
 export function liveTargetVideoSec(
   getPlayheadSec: (() => number) | undefined,

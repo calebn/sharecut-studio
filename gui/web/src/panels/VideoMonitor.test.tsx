@@ -14,6 +14,7 @@ import {
   fetchVideoManifest,
   fetchVideoOverlays,
   fetchVideoStill,
+  type VideoCamerasSnapshot,
   type VideoManifestResponse,
   type VideoProxyBuildResponse,
 } from "../api";
@@ -41,6 +42,16 @@ vi.mock("../api", async (importOriginal) => ({
 }));
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
+
+function deferredPromise<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function models(video: boolean): ModelsApi {
   return {
@@ -547,6 +558,92 @@ describe("VideoMonitor", () => {
     expect(guestMedia).not.toHaveAttribute("data-framed");
     expect(guestMedia).not.toHaveAttribute("style");
 
+    await expectNoA11yViolations(container);
+  });
+
+  it("shows status checking message without flashing emptyFallback, recovers via Retry after load error, and disables Refresh while refreshing", async () => {
+    setHostProject();
+    const initialLoad = deferredPromise<VideoCamerasSnapshot>();
+    const retryLoad = deferredPromise<VideoCamerasSnapshot>();
+    const refreshLoad = deferredPromise<VideoCamerasSnapshot>();
+
+    vi.mocked(fetchVideoCameras)
+      .mockReturnValueOnce(initialLoad.promise)
+      .mockReturnValueOnce(retryLoad.promise)
+      .mockReturnValueOnce(refreshLoad.promise);
+    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoMonitor emptyFallback={<p>No cameras connected</p>} />
+      </ModelsContext.Provider>,
+    );
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveTextContent("Checking cameras…");
+    expect(screen.queryByText("No cameras connected")).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Video monitor" }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => {
+      initialLoad.reject(new Error("Camera endpoint down"));
+    });
+
+    expect(await screen.findByText("Camera endpoint down")).toBeInTheDocument();
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    await expectNoA11yViolations(container);
+
+    await user.click(retryButton);
+    const busyRetry = screen.getByRole("button", { name: "Retry" });
+    expect(busyRetry).toBeDisabled();
+    expect(busyRetry).toHaveAttribute("title", "Refreshing cameras.");
+    expect(busyRetry).toHaveAttribute("aria-busy", "true");
+    expect(
+      screen.getByRole("region", { name: "Video monitor" }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => {
+      retryLoad.resolve({
+        visible: true,
+        cameras: [videoCamera({ camera_id: "cam-a", label: "Host Cam" })],
+      });
+    });
+
+    const monitor = await screen.findByRole("region", {
+      name: "Video monitor",
+    });
+    expect(monitor).not.toHaveAttribute("aria-busy");
+    expect(within(monitor).getByText("Host Cam")).toBeInTheDocument();
+
+    const refreshBtn = within(monitor).getByRole("button", { name: "Refresh" });
+    await user.click(refreshBtn);
+    const busyRefresh = within(monitor).getByRole("button", {
+      name: "Refresh",
+    });
+    expect(busyRefresh).toBeDisabled();
+    expect(busyRefresh).toHaveAttribute("title", "Refreshing cameras.");
+    expect(busyRefresh).toHaveAttribute("aria-busy", "true");
+    expect(monitor).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => {
+      refreshLoad.resolve({
+        visible: true,
+        cameras: [
+          videoCamera({ camera_id: "cam-a", label: "Host Cam" }),
+          videoCamera({ camera_id: "cam-b", label: "Guest Cam" }),
+        ],
+      });
+    });
+
+    await waitFor(() => {
+      expect(within(monitor).getByText("Guest Cam")).toBeInTheDocument();
+    });
+    expect(monitor).not.toHaveAttribute("aria-busy");
+    expect(
+      within(monitor).getByRole("button", { name: "Refresh" }),
+    ).not.toBeDisabled();
     await expectNoA11yViolations(container);
   });
 });

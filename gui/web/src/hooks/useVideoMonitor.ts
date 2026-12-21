@@ -25,15 +25,18 @@ import {
   type MonitorInteractionMode,
   selectFrameSourceTier,
 } from "../video/frameSourceTiers";
-import {
-  audioClockToVideoTargetSec,
-  clampLipOffsetMs,
-} from "../video/lipSyncCalibration";
+import { audioClockToVideoTargetSec } from "../video/lipSyncCalibration";
 import {
   availableTiersFor,
+  clampMonitorLipOffsetMs,
   liveTargetVideoSec,
+  MAX_MONITOR_LIP_OFFSET_MS,
+  MIN_MONITOR_LIP_OFFSET_MS,
   omitRecordKey,
   ownGet,
+  parseStoredAspectRatio,
+  parseStoredLayout,
+  parseStoredLipOffset,
   primaryMediaDimensions,
   primaryQuickFp,
 } from "../video/monitorHelpers";
@@ -44,8 +47,7 @@ import {
 } from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
 
-export const MIN_MONITOR_LIP_OFFSET_MS = -150;
-export const MAX_MONITOR_LIP_OFFSET_MS = 150;
+export { MAX_MONITOR_LIP_OFFSET_MS, MIN_MONITOR_LIP_OFFSET_MS };
 
 const ASPECT_STORAGE_KEY = "sharecut:videoMonitor:aspectRatio";
 const LAYOUT_STORAGE_KEY = "sharecut:videoMonitor:layout";
@@ -55,15 +57,6 @@ const PROXY_BUILD_FAILED = "Couldn't build video proxies. Try again.";
 const PROXY_REFRESH_FAILED =
   "Built proxies, but couldn't refresh the camera frames. Try again.";
 const CANVAS_SCALE = 40;
-
-const VALID_ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:5"] as const;
-const MONITOR_LAYOUTS: readonly CompositorLayoutKind[] = [
-  "single",
-  "split_2up",
-  "grid_3up",
-  "grid_4up",
-  "pip",
-];
 
 type MonitorSnapshot = {
   readonly projectPath: string;
@@ -130,38 +123,12 @@ export type VideoMonitorModel = {
   readonly refresh: () => Promise<void>;
 };
 
-function readStoredAspectRatio(): AspectRatio {
-  const raw = readLocal(ASPECT_STORAGE_KEY);
-  for (const candidate of VALID_ASPECT_RATIOS) {
-    if (raw === candidate) return candidate;
-  }
-  return "16:9";
-}
-
-function readStoredLayout(): CompositorLayoutKind {
-  const raw = readLocal(LAYOUT_STORAGE_KEY);
-  for (const candidate of MONITOR_LAYOUTS) {
-    if (raw === candidate) return candidate;
-  }
-  return "single";
-}
-
-function clampMonitorLipOffsetMs(value: number): number {
-  const clamped = clampLipOffsetMs(value);
-  return Math.max(
-    MIN_MONITOR_LIP_OFFSET_MS,
-    Math.min(MAX_MONITOR_LIP_OFFSET_MS, Math.round(clamped)),
-  );
-}
-
 function readStoredLipOffset(projectPath: string): number {
   const clean = projectPath.trim();
   if (!clean) return 0;
-  const raw = readLocal(`${LIP_OFFSET_STORAGE_PREFIX}${clean}`);
-  if (raw === null) return 0;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed)) return 0;
-  return clampMonitorLipOffsetMs(parsed);
+  return parseStoredLipOffset(
+    readLocal(`${LIP_OFFSET_STORAGE_PREFIX}${clean}`),
+  );
 }
 
 async function loadMonitorSnapshot(
@@ -238,14 +205,16 @@ export function useVideoMonitor(
   const [snapshot, setSnapshot] = useState<MonitorSnapshot | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [reloadEpoch, setReloadEpoch] = useState(0);
   const [proxyBuildState, setProxyBuildState] =
     useState<ProxyBuildState | null>(null);
-  const [aspectRatio, setAspectRatioState] = useState<AspectRatio>(
-    readStoredAspectRatio,
+  const [aspectRatio, setAspectRatioState] = useState<AspectRatio>(() =>
+    parseStoredAspectRatio(readLocal(ASPECT_STORAGE_KEY)),
   );
-  const [layout, setLayoutState] =
-    useState<CompositorLayoutKind>(readStoredLayout);
+  const [layout, setLayoutState] = useState<CompositorLayoutKind>(() =>
+    parseStoredLayout(readLocal(LAYOUT_STORAGE_KEY)),
+  );
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
   >({});
@@ -357,6 +326,9 @@ export function useVideoMonitor(
         if (loadControllerRef.current === controller) {
           loadControllerRef.current = null;
         }
+        if (mountedRef.current && requestIdRef.current === requestId) {
+          setLoadingPath((cur) => (cur === projectPath ? null : cur));
+        }
       });
 
     return () => {
@@ -376,35 +348,44 @@ export function useVideoMonitor(
     loadControllerRef.current = controller;
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
+    const targetPath = projectPath;
+    setLoadingPath(targetPath);
 
     const isCurrent = () =>
       mountedRef.current &&
       requestIdRef.current === requestId &&
-      !controller.signal.aborted;
+      !controller.signal.aborted &&
+      projectPathRef.current === targetPath;
 
     try {
-      const loaded = await loadMonitorSnapshot(projectPath, controller.signal);
+      const loaded = await loadMonitorSnapshot(targetPath, controller.signal);
       if (!isCurrent()) return;
       setSnapshot((prev) => ({
         ...loaded,
-        stills: prev?.projectPath === projectPath ? prev.stills : {},
+        stills: prev?.projectPath === targetPath ? prev.stills : {},
       }));
       setErrorOwner(null);
       setError(null);
     } catch (failure: unknown) {
       if (!isCurrent() || isAbortError(failure)) return;
-      setErrorOwner(projectPath);
+      setErrorOwner(targetPath);
       setError(errorMessage(failure, LOAD_FAILED));
     } finally {
       if (loadControllerRef.current === controller) {
         loadControllerRef.current = null;
+      }
+      if (mountedRef.current && requestIdRef.current === requestId) {
+        setLoadingPath((cur) => (cur === targetPath ? null : cur));
       }
     }
   }, [active, projectPath, setError]);
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
-  const loading = active && scoped === null && errorOwner !== projectPath;
+  const loading =
+    active &&
+    (loadingPath === projectPath ||
+      (scoped === null && errorOwner !== projectPath));
 
   const cameraStates = useMemo<readonly CameraMonitorState[]>(() => {
     if (!scoped || !scoped.visible) return [];
@@ -671,6 +652,13 @@ export function useVideoMonitor(
       const targetPath = projectPath;
       const targetScope = proxyScopeKey;
       const sec = liveTargetVideoSec(getPlayheadSec, playheadSec, lipOffsetMs);
+
+      if (loadControllerRef.current !== null) {
+        requestIdRef.current += 1;
+        loadControllerRef.current.abort();
+        loadControllerRef.current = null;
+        setLoadingPath((cur) => (cur === targetPath ? null : cur));
+      }
 
       const isCurrent = () =>
         mountedRef.current &&
