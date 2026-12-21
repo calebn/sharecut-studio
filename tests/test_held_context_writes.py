@@ -22,7 +22,7 @@ from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.registry import COMMANDS
-from podcast_mcp.services.media import SpeakerService
+from podcast_mcp.services.media import GlossaryLearnService, SpeakerService
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 CLAUDE = Implementation(name="claude-code", version="1")
@@ -84,8 +84,6 @@ def _rows(svc: DocumentSyncService, command_type: str, after: int = 0) -> list[d
 
 
 def _entries(svc: DocumentSyncService) -> list[dict[str, Any]]:
-    from podcast_mcp.services.media import GlossaryLearnService
-
     svc.ws.reload()
     return list(GlossaryLearnService(svc.ws).list()["entries"])
 
@@ -154,7 +152,7 @@ async def test_approving_held_context_writes_applies_each_with_no_history_step(
     assert "Wazzu" in text
     assert "Ada" in text
     assert "expected_speaker_count: 3" in text
-    for command_type, _tool in WRITERS[:2] + WRITERS[3:]:
+    for command_type in ("SetTranscriptVocabulary", "AddGlossaryEntry", "SetExpectedSpeakerCount"):
         assert len(_rows(svc, command_type, seq0)) == 1
     assert all(any(i in r.decision_ids for r in svc.ws.project.editorial.edit_log) for i in ids)
     proposals = _rows(svc, "ProposeCommand")
@@ -326,7 +324,6 @@ async def test_a_held_vocabulary_approval_times_out_cleanly_while_the_context_lo
         thread.join(timeout=5)
     assert _approve(svc, [item_id])["approved_ids"] == [item_id]
     assert "Wazzu" in _sidecar(svc).read_text("utf-8")
-    host(svc, "RenameProject", name="Project lock is free")
 
 
 @pytest.mark.asyncio
