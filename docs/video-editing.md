@@ -479,7 +479,9 @@ enforced-by:
 - tests/test_program_projection.py::test_the_guest_sanitizer_drops_video_and_an_emptied_patch
 - tests/test_program_projection.py::test_a_pin_in_a_two_thousand_shot_program_is_a_small_rows_op
 - tests/test_program_projection.py::test_projection_roots_equal_project_view_fields
-- tests/test_command_registry.py::test_no_program_command_is_gui_sent_until_the_web_client_sends_it
+- tests/test_command_registry.py::test_the_program_panel_sends_every_program_command_but_the_director_settings
+- gui/web/src/video/programCommands.test.ts::sends each Program command under its document command type with the built payload
+- gui/web/src/hooks/useVideoProgram.test.tsx::directs the show with SetProgramMode auto, reads the shots back from the Program and reviews them
 - gui/web/src/video/programPayloads.test.ts::every payload the pure modules produce equals the golden accepts and validates
 - gui/web/src/video/programSwitchState.test.ts::refuses what the server would reject and never builds a null shot id
 - gui/web/src/video/videoProgramViewModel.test.ts::shows for a fresh manual project with two synced cameras and no shots
@@ -525,7 +527,7 @@ source jumps), and a dialogue track with no transcript words counts its clips as
 speech.
 
 Built in VID-09 slice 4a: the Program reaches the host GUI as document state and
-the GUI has schema-true payload types for its commands. Nothing is visible yet.
+the GUI has schema-true payload types for its commands, and the Video studio Program panel works from them.
 `ProjectView.video` is the one `ProgramView` that MCP, the CLI and the GUI read
 (`program_view` in `services/document/video_probe.py`), with `cameras[].synced`
 in place of the old `unsynced_camera_ids`. `synced` means the camera has a usable
@@ -533,10 +535,21 @@ sync row, the same test `PinShot` and the director apply; the server refuses a p
 over a range without media separately, as `camera_has_no_media_here`. It rides in SHELL and FULL for the host,
 in a `PROGRAM` patch for the six Program commands, and in the `comments`
 snapshot so an open comment's lock arrives with it; a share guest never receives it.
-`PinShot`, `SetShotAngle` and `MarkShotsReviewed` are `NO_GUI_SENDER` again: the
-web client sends no Program command in 4a, and a command flips to `GUI_SENT`
-with its first caller. The pure switch and view-model modules read the generated
-server types, and the `assisted` mode and the fake command literals are gone.
+The pure switch and view-model modules read the generated server types, and the
+`assisted` mode and the fake command literals are gone.
+
+The Video studio Program panel (`panels/VideoProgramPanel.tsx`, driven by
+`hooks/useVideoProgram.ts`) reads this Program from `ProjectView.video` and runs no
+director of its own. It sends `SetProgramMode` (the mode toggle and **Direct the show**),
+`PinShot` (a live pin, sent once when it ends), `SetShotAngle` (a paused re-angle, and
+**Pin shot**), `UnpinShots` (**Unpin shot**) and `MarkShotsReviewed` (one shot, or every
+unreviewed director shot) through `video/programCommands.ts`, with payloads built by
+`video/programPayloads.ts`. Those five commands are `GUI_SENT`. `SetDirectorParams` stays
+`NO_GUI_SENDER`: the panel has no director settings. A reply with `changed: false` says
+nothing. A reply that reports `still_locked` shows the server's `summary`, which names
+the comment holding the shot. A refusal such as `camera_has_no_media_here` shows the
+server's message. The panel's keys 1 to 9, Alt+1 to 9, W, G and Esc work only inside the
+focused panel and are not global shortcuts, so no keymap row exists.
 
 | Switch rule | Value |
 | --- | --- |
