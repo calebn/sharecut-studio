@@ -204,11 +204,11 @@ describe("useWordList remove", () => {
       expect(target?.tagName).toBe("INPUT");
     });
 
-    it("gives the title when there are no tools", async () => {
+    it("gives nothing when there are no tools", async () => {
       const target = await restore(
         '<div data-word-list><h3 tabindex="-1"></h3></div>',
       );
-      expect(target?.tagName).toBe("H3");
+      expect(target).toBeNull();
     });
   });
 
