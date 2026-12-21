@@ -7,6 +7,7 @@ import {
   importVideoCameras,
   relinkVideoCamera,
   syncVideoCameras,
+  type VideoCamerasSnapshot,
 } from "../api";
 import { useVideoIngest } from "../hooks/useVideoIngest";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -33,6 +34,16 @@ vi.mock("../api", async (importOriginal) => ({
 }));
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
+
+function deferredPromise<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function models(video: boolean): ModelsApi {
   return {
@@ -120,7 +131,7 @@ describe("VideoIngestPanel", () => {
 
     const panel = await screen.findByRole("region", { name: "Video cameras" });
     expect(
-      within(panel).getByText("No cameras imported yet."),
+      await within(panel).findByText("No cameras imported yet."),
     ).toBeInTheDocument();
     expect(
       within(panel).getByRole("button", { name: "Sync all cameras" }),
@@ -646,5 +657,86 @@ describe("VideoIngestPanel", () => {
         name: /Use .* for import/,
       }),
     ).toBeNull();
+  });
+
+  it("shows Checking cameras status while loading, supports Refresh cameras recovery and reload, and sets aria-busy", async () => {
+    setHostProject();
+    const initialLoad = deferredPromise<VideoCamerasSnapshot>();
+    const retryLoad = deferredPromise<VideoCamerasSnapshot>();
+    const reload = deferredPromise<VideoCamerasSnapshot>();
+
+    vi.mocked(fetchVideoCameras)
+      .mockReturnValueOnce(initialLoad.promise)
+      .mockReturnValueOnce(retryLoad.promise)
+      .mockReturnValueOnce(reload.promise);
+
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+
+    const panel = screen.getByRole("region", { name: "Video cameras" });
+    expect(panel).toHaveAttribute("aria-busy", "true");
+    expect(within(panel).getByRole("status")).toHaveTextContent(
+      "Checking cameras…",
+    );
+    expect(within(panel).queryByText("No cameras imported yet.")).toBeNull();
+    expect(
+      within(panel).getByRole("group", { name: "Discover vendor folder" }),
+    ).toBeInTheDocument();
+
+    const refreshBtn = within(panel).getByRole("button", {
+      name: "Refresh cameras",
+    });
+    expect(refreshBtn).toBeDisabled();
+    expect(refreshBtn).toHaveAttribute("title", "Refreshing cameras.");
+    expect(refreshBtn).toHaveAttribute("aria-busy", "true");
+
+    initialLoad.reject(new Error("Cameras offline"));
+    expect(
+      await within(panel).findByText("Cameras offline"),
+    ).toBeInTheDocument();
+    expect(panel).not.toHaveAttribute("aria-busy");
+    expect(
+      within(panel).getByRole("button", { name: "Refresh cameras" }),
+    ).toBeEnabled();
+    await expectNoA11yViolations(container);
+
+    // Clicking Refresh cameras after initial error recovers to loaded camera list.
+    await user.click(
+      within(panel).getByRole("button", { name: "Refresh cameras" }),
+    );
+    expect(panel).toHaveAttribute("aria-busy", "true");
+    expect(
+      within(panel).getByRole("button", { name: "Refresh cameras" }),
+    ).toBeDisabled();
+    expect(
+      within(panel).getByRole("button", { name: "Refresh cameras" }),
+    ).toHaveAttribute("title", "Refreshing cameras.");
+
+    retryLoad.resolve({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Host Cam" })],
+    });
+    expect(await within(panel).findByText("Host Cam")).toBeInTheDocument();
+    expect(panel).not.toHaveAttribute("aria-busy");
+
+    // Clicking Refresh cameras while cameras are loaded refreshes cleanly.
+    await user.click(
+      within(panel).getByRole("button", { name: "Refresh cameras" }),
+    );
+    expect(panel).toHaveAttribute("aria-busy", "true");
+    expect(
+      within(panel).getByRole("button", { name: "Refresh cameras" }),
+    ).toBeDisabled();
+
+    reload.resolve({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Host Cam" }),
+        videoCamera({ camera_id: "cam-b", label: "Guest Cam" }),
+      ],
+    });
+    expect(await within(panel).findByText("Guest Cam")).toBeInTheDocument();
+    expect(panel).not.toHaveAttribute("aria-busy");
+    await expectNoA11yViolations(container);
   });
 });
