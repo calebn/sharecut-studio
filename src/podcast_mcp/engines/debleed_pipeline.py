@@ -493,7 +493,7 @@ def _write_debleed_outputs(
     regime: str,
     sample_rate: int,
 ) -> dict[str, TrackDebleed | None]:
-    """Write attenuated source-clock WAVs; return each track's ``TrackDebleed`` (``None`` if clean)."""
+    """Write attenuated source-clock WAVs; return each track's ``TrackDebleed`` or ``None``."""
     out_dir = project.artifacts_dir() / "debleed"
     out_dir.mkdir(parents=True, exist_ok=True)
     ws_root = project.workspace_path().resolve()

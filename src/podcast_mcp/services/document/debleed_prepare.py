@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from podcast_mcp.engines.debleed_plan import prepare_project_debleed
 from podcast_mcp.services.app import ProjectWorkspace
@@ -12,7 +12,7 @@ from podcast_mcp.util.project_state import snapshot_project
 from podcast_mcp.util.tracks import existing_stem_path
 
 DebleedCommand = Literal["DebleedTracks", "SetTrackDebleed"]
-PREPARED_COMMANDS = frozenset({"DebleedTracks", "SetTrackDebleed"})
+PREPARED_COMMANDS = frozenset(get_args(DebleedCommand))
 
 
 def prepare_debleed(

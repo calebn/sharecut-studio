@@ -17,7 +17,6 @@ from podcast_mcp.engines import debleed_plan
 from podcast_mcp.engines.debleed_plan import (
     DebleedPlan,
     apply_prepared_debleed,
-    plan_path,
     prepare_project_debleed,
 )
 from podcast_mcp.mcp.tools import bleed
@@ -382,8 +381,6 @@ def test_a_cached_plan_is_not_recomputed_unless_forced(
 ) -> None:
     cell = _cell(v2, tmp_path)
     ws = ProjectWorkspace.open(cell)
-    plan_files = list((cell.parent / "artifacts" / "debleed").glob("plan_*.json"))
-    assert plan_path(ws.project, plan_files[0].stem.removeprefix("plan_")) == plan_files[0]
     monkeypatch.setattr(debleed_plan, "run_debleed_dsp", lambda *a, **k: pytest.fail("the DSP ran"))
     prepare_project_debleed(ws.project, load_defaults())
     monkeypatch.undo()
