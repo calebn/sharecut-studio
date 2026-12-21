@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from podcast_mcp.edits.review_gate import ReviewGate, ReviewSource, check_gate_text_length
+from podcast_mcp.edits.review_gate import (
+    ReviewGate,
+    ReviewSource,
+    ReviewStatus,
+    check_gate_text_length,
+    check_stamp_text,
+)
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 
@@ -50,6 +56,24 @@ class ReviewGateService:
             label=f"waive {self.gate.name}",
             before_write=before_write,
         )
+
+    def stamp_payload(
+        self, status: ReviewStatus, text: str | None, *, expected_fingerprint: str | None = None
+    ) -> Mapping[str, Any]:
+        """The ``StampReviewGate`` payload for this gate, pinned to what the caller reviewed."""
+        check_stamp_text(self.gate.name, status, text)
+        self.ws.reload()
+        project = self.ws.project
+        return {
+            "gate": self.gate.name,
+            "status": status,
+            "text": text,
+            "expected_fingerprint": expected_fingerprint or self.gate.fingerprint(project),
+            **self._plan_pin(project),
+        }
+
+    def _plan_pin(self, _project: EpisodeProject) -> Mapping[str, Any]:
+        return {}
 
     @staticmethod
     def check_notes(notes: str | None) -> None:

@@ -6,6 +6,7 @@ from typing import Any
 
 from pause_policy_public_helpers import room, write_wav
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import (
     ChapterMarker,
     Clip,
@@ -315,6 +316,12 @@ SAMPLES: dict[str, Sample] = {
     "RippleDeleteText": _static(query="welcome"),
     "RenameProject": _static(name="Renamed"),
     "SetAgentReview": _static(mode="off"),
+    "StampReviewGate": lambda p: {
+        "gate": "refine",
+        "status": "done",
+        "text": "checked",
+        "expected_fingerprint": REFINE_GATE.fingerprint(p),
+    },
     "ProposeCommand": _static(
         command_type="RenameProject",
         proposed_command_id="held-sample",

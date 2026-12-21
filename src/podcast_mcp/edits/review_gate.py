@@ -47,6 +47,13 @@ def check_gate_text_length(text: str | None, *, subject: str) -> None:
         )
 
 
+def check_stamp_text(gate: str, status: ReviewStatus, text: str | None) -> None:
+    """Refuse gate text the way a direct done or waive does, before any command exists."""
+    check_gate_text_length(text, subject="The notes are" if status == "done" else "The reason is")
+    if status == "waived" and not (text or "").strip():
+        raise CodedValueError(f"{gate} waive requires a non-empty reason", code="empty_text")
+
+
 _MODES: tuple[ReviewMode, ...] = ("require", "waive_unattended", "off")
 _CLEARING: tuple[ReviewStatus, ...] = ("done", "waived")
 

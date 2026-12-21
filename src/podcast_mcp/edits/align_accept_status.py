@@ -408,6 +408,12 @@ def _unattended_check(
         )
 
 
+def current_plan_digest(project: EpisodeProject) -> str | None:
+    """Identity of the align plan artifact on disk now, or None when there is none."""
+    artifact = load_align_artifact(project)
+    return None if artifact is None else _plan_digest(artifact)
+
+
 def _payload_extras(
     project: EpisodeProject, status: ReviewStatus, source: ReviewSource
 ) -> dict[str, Any]:
@@ -415,10 +421,8 @@ def _payload_extras(
     extras: dict[str, Any] = {}
     if status == "done" or (status == "waived" and source != "unattended"):
         extras["accepted_drift"] = _current_drift_rows(project)
-    if status in ("done", "waived"):
-        artifact = load_align_artifact(project)
-        if artifact is not None:
-            extras["accepted_plan_digest"] = _plan_digest(artifact)
+    if status in ("done", "waived") and (digest := current_plan_digest(project)) is not None:
+        extras["accepted_plan_digest"] = digest
     return extras
 
 

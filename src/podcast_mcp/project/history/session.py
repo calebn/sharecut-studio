@@ -56,6 +56,12 @@ _epilogue: ContextVar[list[Callable[[EpisodeProject], object]] | None] = Context
 )
 
 
+def run_pending_epilogue(project: EpisodeProject) -> None:
+    """Run the replay's settle hook once, if one is pending (``mutation_epilogue``)."""
+    if pending := _epilogue.get():
+        pending.pop()(project)
+
+
 @contextmanager
 def mutation_epilogue(fn: Callable[[EpisodeProject], object]) -> Iterator[None]:
     token = _epilogue.set([fn])
@@ -153,8 +159,7 @@ def _run_mutation_locked(
             result = mutate(project)
         if spans:
             redirect_after_edit(project, spans)
-        if pending_epilogue := _epilogue.get():
-            pending_epilogue.pop()(project)
+        run_pending_epilogue(project)
         override = active_override()
         if override is not None:
             for record in project.editorial.edit_log[log_len_before:]:

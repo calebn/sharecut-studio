@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Literal
 
 from mcp.server import MCPServer
 
@@ -212,6 +213,18 @@ def transcript_refine_brief_tool(project_path: str) -> str:
     return to_json(TranscriptRefineService(ws).brief())
 
 
+def _stamp_refine(
+    project_path: str,
+    status: Literal["done", "waived"],
+    text: str | None,
+    fingerprint: str | None = None,
+) -> str:
+    payload = TranscriptRefineService(ProjectWorkspace.open(project_path)).stamp_payload(
+        status, text, expected_fingerprint=fingerprint
+    )
+    return to_json(submit_host_command_result(project_path, "StampReviewGate", payload))
+
+
 def transcript_refine_done_tool(
     project_path: str,
     notes: str | None = None,
@@ -220,20 +233,19 @@ def transcript_refine_done_tool(
     """Mark transcript refinement done, with optional notes.
 
     Pass the status ``fingerprint`` you reviewed as ``expected_fingerprint`` to refuse if the
-    transcript changed since.
+    transcript changed since. An agent's call is held for the host by default and the gate
+    stays closed until the host approves; stop and wait, do not retry.
     """
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(
-        TranscriptRefineService(ws).mark_done(
-            notes=notes, source="mcp", expected_fingerprint=expected_fingerprint
-        )
-    )
+    return _stamp_refine(project_path, "done", notes, expected_fingerprint)
 
 
 def transcript_refine_waive_tool(project_path: str, reason: str) -> str:
-    """Waive transcript refinement with a recorded reason."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(TranscriptRefineService(ws).waive(reason=reason, source="mcp"))
+    """Waive transcript refinement with a recorded reason.
+
+    An agent's call is held for the host by default and the gate stays closed until the host
+    approves; stop and wait, do not retry.
+    """
+    return _stamp_refine(project_path, "waived", reason, None)
 
 
 def correct_transcript_tool(

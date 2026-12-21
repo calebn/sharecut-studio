@@ -96,7 +96,7 @@ def test_cli_limit(minimal_project, args, refused) -> None:
         ("align_waive_tool", "reason"),
     ],
 )
-async def test_mcp_limit(minimal_project, tool, field) -> None:
+async def test_mcp_limit(minimal_project, tool, field, mcp_acts_as_host) -> None:
     pytest.importorskip("mcp.client")
     from mcp.client import Client
 

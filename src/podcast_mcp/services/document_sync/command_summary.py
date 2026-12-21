@@ -126,3 +126,18 @@ def describe_restore_clip_bleed(payload: Mapping[str, Any]) -> Summary:
     track_ids = _track_ids(target)
     where = f" on track {track_ids[0]}" if track_ids else ""
     return Summary(f"Restore {target.get('kind')} bleed{where}", span, track_ids)
+
+
+def describe_stamp_review_gate(payload: Mapping[str, Any]) -> Summary:
+    gate, waived = payload.get("gate"), payload.get("status") == "waived"
+    text = str(payload.get("text") or "").strip()
+    if gate == "align":
+        lead = "Skip the alignment check. Reason:" if waived else "Accept the alignment:"
+    else:
+        lead = (
+            "Skip the transcript check and allow cuts. Reason:"
+            if waived
+            else "Mark the transcript check done:"
+        )
+    line = f"{lead} {text}".rstrip()
+    return Summary(line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…", None, ())

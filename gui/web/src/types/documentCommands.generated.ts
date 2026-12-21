@@ -106,6 +106,7 @@ export type DocumentCommandType =
   | "StageTimeRangeCut"
   | "StageUtteranceCut"
   | "StageWordsCut"
+  | "StampReviewGate"
   | "StripSilence"
   | "SuggestPendingEdit"
   | "SuppressBleed"
@@ -229,6 +230,7 @@ export const DocumentCommand = {
   StageTimeRangeCut: "StageTimeRangeCut",
   StageUtteranceCut: "StageUtteranceCut",
   StageWordsCut: "StageWordsCut",
+  StampReviewGate: "StampReviewGate",
   StripSilence: "StripSilence",
   SuggestPendingEdit: "SuggestPendingEdit",
   SuppressBleed: "SuppressBleed",

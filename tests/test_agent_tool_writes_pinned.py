@@ -54,7 +54,13 @@ AGENT_REFUSED_TOOLS = (
     "storage_release_tool",
 )
 
-AGENT_HELD_TOOLS = ("precorrect_transcript_tool",)
+AGENT_HELD_TOOLS = (
+    "precorrect_transcript_tool",
+    "transcript_refine_done_tool",
+    "transcript_refine_waive_tool",
+    "align_done_tool",
+    "align_waive_tool",
+)
 
 AGENT_UNGATED_TOOLS = {
     **dict.fromkeys(
@@ -68,10 +74,6 @@ AGENT_UNGATED_TOOLS = {
             "set_transcript_vocabulary_tool",
             "add_glossary_entry_tool",
             "remove_glossary_entry_tool",
-            "transcript_refine_done_tool",
-            "transcript_refine_waive_tool",
-            "align_done_tool",
-            "align_waive_tool",
             "speaker_set_count_tool",
             "speaker_enroll_tool",
             "propose_grounded_copy_tool",

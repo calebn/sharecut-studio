@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AlignAcceptService
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 
 def align_status_tool(project_path: str) -> str:
@@ -21,16 +24,27 @@ def align_brief_tool(project_path: str) -> str:
     return to_json(AlignAcceptService(ws).brief())
 
 
+def _stamp_align(project_path: str, status: Literal["done", "waived"], text: str | None) -> str:
+    payload = AlignAcceptService(ProjectWorkspace.open(project_path)).stamp_payload(status, text)
+    return to_json(submit_host_command_result(project_path, "StampReviewGate", payload))
+
+
 def align_done_tool(project_path: str, notes: str | None = None) -> str:
-    """Mark the conversation-clock alignment acceptance gate done, with optional notes."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(AlignAcceptService(ws).mark_done(notes=notes, source="mcp"))
+    """Mark the conversation-clock alignment acceptance gate done, with optional notes.
+
+    An agent's call is held for the host by default and the gate stays closed until the host
+    approves; stop and wait, do not retry.
+    """
+    return _stamp_align(project_path, "done", notes)
 
 
 def align_waive_tool(project_path: str, reason: str) -> str:
-    """Waive the alignment acceptance gate with a recorded reason."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(AlignAcceptService(ws).waive(reason=reason, source="mcp"))
+    """Waive the alignment acceptance gate with a recorded reason.
+
+    An agent's call is held for the host by default and the gate stays closed until the host
+    approves; stop and wait, do not retry.
+    """
+    return _stamp_align(project_path, "waived", reason)
 
 
 def register(mcp: MCPServer) -> None:

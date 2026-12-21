@@ -94,6 +94,7 @@ DocumentCommandType = Literal[
     "ClearExtractedRoomToneBed",
     "ReplaceRoomToneBed",
     "KeepRoomToneBed",
+    "StampReviewGate",
     "SetProgramMode",
     "SetDirectorParams",
     "PinShot",

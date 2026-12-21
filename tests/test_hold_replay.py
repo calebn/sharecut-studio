@@ -26,6 +26,7 @@ from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync import service as service_module
 from podcast_mcp.services.document_sync.actor_policy import verdict
+from podcast_mcp.services.document_sync.command_spec import NO_HISTORY_AT_OFF
 from podcast_mcp.services.document_sync.commands import INTERACTIVE_COMMAND, DocumentCommand
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.services.session_sync.hub import get_hub
@@ -438,7 +439,8 @@ def test_every_held_type_settles_in_its_own_single_step(
     assert result["held"] == [], result
     assert result["approved_ids"] == [item_id]
     assert held_items(svc) == []
-    assert len(svc.ws.project.history.entries) == steps + 1
+    settled = 0 if COMMANDS[command_type].agent_off is NO_HISTORY_AT_OFF else 1
+    assert len(svc.ws.project.history.entries) == steps + settled
     inner = [r for r in journal(svc, seq0) if r["type"] == command_type]
     assert len(inner) == 1
     assert any(item_id in r.decision_ids for r in svc.ws.project.editorial.edit_log)

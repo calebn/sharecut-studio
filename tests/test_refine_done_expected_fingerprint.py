@@ -127,7 +127,7 @@ def test_cli_refuses_a_changed_transcript(project) -> None:
 
 
 @pytest.mark.asyncio
-async def test_mcp_refuses_a_changed_transcript(project) -> None:
+async def test_mcp_refuses_a_changed_transcript(project, mcp_acts_as_host) -> None:
     pytest.importorskip("mcp.client")
     from mcp.client import Client
 

@@ -486,12 +486,15 @@ def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
         "UpdateSocialClipDetails",
         "DeleteSocialClip",
         "RestoreClipBleed",
+        "StampReviewGate",
     }
     for key, verdict_required in required.items():
         if key[1] != "host_agent":
             assert off[key] is verdict_required
         elif key[0] == "EditSelectedRange":
             assert off[key] is Verdict.PROPOSE
+        elif key[0] == "StampReviewGate":
+            assert off[key] is Verdict.ALLOW
         elif key[0] in explicit:
             assert off[key] is Verdict.ALLOW_OWN
         elif verdict_required in (Verdict.HOLD, Verdict.PROPOSE):
