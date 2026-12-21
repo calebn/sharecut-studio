@@ -5,7 +5,7 @@ import type {
 } from "../video/programSwitchState";
 import type { DawStore } from "./types";
 
-export type LivePin = NonNullable<ProgramSwitchState["activeLivePin"]>;
+type LivePin = NonNullable<ProgramSwitchState["activeLivePin"]>;
 
 export const NO_SHOT_IN_FLIGHT = "none";
 

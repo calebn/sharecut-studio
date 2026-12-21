@@ -17,7 +17,7 @@ export type ProgramContext = {
   programCanDirect: boolean;
 };
 
-export const PROGRAM_PREDICATES = [
+const PROGRAM_PREDICATES = [
   "programShown",
   "programKeysActive",
   "programLivePin",
@@ -27,7 +27,7 @@ export const PROGRAM_PREDICATES = [
   "programCanDirect",
 ] as const satisfies readonly ContextPredicateId[];
 
-export type ProgramPredicateId = (typeof PROGRAM_PREDICATES)[number];
+type ProgramPredicateId = (typeof PROGRAM_PREDICATES)[number];
 
 export function isProgramPredicate(
   when: ContextPredicateId,

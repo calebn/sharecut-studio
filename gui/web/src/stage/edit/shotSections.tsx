@@ -31,7 +31,7 @@ export type ShotHandlers = {
   readonly onReframe?: (shot: ProgramShotView) => void;
 };
 
-export function buildShotSections(input: {
+function buildShotSections(input: {
   readonly handlers?: ShotHandlers;
   readonly shot: ProgramShotView;
   readonly cameras: readonly ProgramCameraView[];
