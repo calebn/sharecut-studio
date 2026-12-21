@@ -40,7 +40,6 @@ import {
   currentExportState,
   exportBlocker,
   exportRequest,
-  readinessRows,
   sentenceStarts,
 } from "./deliverLogic";
 import {
@@ -61,6 +60,7 @@ import { useDeliverItemTarget } from "./useDeliverItemTarget";
 import { useDeliverNotices } from "./useDeliverNotices";
 import { copyShowNotes, useDeliverOutputs } from "./useDeliverOutputs";
 import { useDeliverPageMode } from "./useDeliverPageMode";
+import { useReadinessRows } from "./useDeliverVideoReadiness";
 import { useEpisodeSettings } from "./useEpisodeSettings";
 import { useFocusRecovery } from "./useFocusRecovery";
 import { useSkipOutput } from "./useSkipOutput";
@@ -429,6 +429,7 @@ export function DeliverStage({
     setLocalTranscriptFocus(false);
     transcriptOnFocused?.();
   }, [transcriptOnFocused]);
+  const rows = useReadinessRows(facts, projectPath, canAdd, editorReadiness);
 
   if (guest) {
     return (
@@ -456,7 +457,6 @@ export function DeliverStage({
     );
   }
 
-  const rows = readinessRows(facts, { editorOnly: editorReadiness });
   addRef.current = () => {
     outputs.openOutput("chapters", pageMode);
     chapterEdits.add();
