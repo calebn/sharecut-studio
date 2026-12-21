@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.video_encoder_tier import probe_video_encoder_tier
 from podcast_mcp.engines.video_face_yunet import FaceDetection, FaceLandmarks, Point2D
 from podcast_mcp.engines.video_reframe import ReframeConfig, SampledFrameDetections
 from podcast_mcp.models import (
@@ -22,12 +26,14 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
     VideoStreamInfo,
+    save_project,
 )
 from podcast_mcp.models.episode import MediaAsset
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
+from podcast_mcp.services.media import _video_reframe_sample as sample_mod
 from podcast_mcp.services.media.video_reframe import (
     auto_reframe_camera,
     configure_program_captions,
@@ -35,6 +41,7 @@ from podcast_mcp.services.media.video_reframe import (
     set_camera_reframe,
     set_shot_reframe,
 )
+from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -406,3 +413,237 @@ def test_reframe_and_captions_hostile_inputs_fail_cleanly(tmp_path: Path) -> Non
     for fn in hostile:
         with pytest.raises(CodedValueError):
             fn()
+
+
+def _render_synthetic_mp4(
+    eng: FFmpegEngine,
+    encoder: str,
+    dest: Path,
+    *,
+    width: int,
+    height: int,
+    duration_sec: float = 1.0,
+) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=size={width}x{height}:r=15:d={duration_sec}",
+            "-c:v",
+            encoder,
+            "-pix_fmt",
+            "yuv420p",
+            str(dest),
+        ],
+        check=True,
+        timeout=30,
+    )
+
+
+def test_auto_reframe_camera_real_ffmpeg_frame_sampling_and_persistence(
+    tmp_path: Path,
+) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+    encoder = live_probe.encoder or "libopenh264"
+
+    ws = _workspace(tmp_path / "ep_live")
+    raw_cam = ws.path.parent / "raw/video/cam1.mp4"
+    _render_synthetic_mp4(eng, encoder, raw_cam, width=320, height=240, duration_sec=1.0)
+    cam_src = ws.project.source_by_id("cam1_src")
+    assert cam_src is not None and cam_src.video is not None
+    cam_src.path = "raw/video/cam1.mp4"
+    cam_src.duration_sec = 1.0
+    cam_src.video.width = 320
+    cam_src.video.height = 240
+    cam_src.video.rotation = 0
+    cam_src.video.duration_sec = 1.0
+    save_project(ws.project, ws.path)
+
+    seen_shapes: list[tuple[int, ...]] = []
+
+    def _detect_offcenter(frame_bgr: np.ndarray) -> tuple[FaceDetection, ...]:
+        assert isinstance(frame_bgr, np.ndarray)
+        assert frame_bgr.dtype == np.uint8
+        assert frame_bgr.ndim == 3 and frame_bgr.shape[2] == 3
+        assert float(frame_bgr.std()) > 1.0
+        seen_shapes.append(frame_bgr.shape)
+        return (_face(0.25, 0.36),)
+
+    res = auto_reframe_camera(
+        ws,
+        camera_id="cam1",
+        detections=(),
+        aspect="9:16",
+        apply_to_camera=True,
+        face_detector=_detect_offcenter,
+    )
+    assert seen_shapes == [(240, 320, 3)] * 5
+    assert res.source == "yunet"
+    assert res.applied is True
+    assert res.sampled_frames == 5
+    assert res.face_frames == 5
+    assert abs(res.cx - 0.25) < 0.04
+    persisted = ProjectWorkspace.open(ws.path).project.timeline.cameras[0].framing_default
+    assert persisted is not None
+    assert persisted.cx == res.cx and persisted.cy == res.cy and persisted.zoom == res.zoom
+
+    # Rotated camera metadata yields portrait display-oriented BGR frames (H > W).
+    ws_rot = _workspace(tmp_path / "ep_rot")
+    rot_cam = ws_rot.path.parent / "raw/video/cam1.mp4"
+    _render_synthetic_mp4(eng, encoder, rot_cam, width=320, height=180, duration_sec=1.0)
+    rot_src = ws_rot.project.source_by_id("cam1_src")
+    assert rot_src is not None
+    rot_src.path = "raw/video/cam1.mp4"
+    rot_src.duration_sec = 1.0
+    rot_src.video = VideoStreamInfo(
+        codec="h264",
+        width=320,
+        height=180,
+        fps_num=15,
+        fps_den=1,
+        duration_sec=1.0,
+        rotation=90,
+    )
+    save_project(ws_rot.project, ws_rot.path)
+    rot_shapes: list[tuple[int, ...]] = []
+
+    def _detect_portrait(frame_bgr: np.ndarray) -> tuple[FaceDetection, ...]:
+        rot_shapes.append(frame_bgr.shape)
+        return (_face(0.68, 0.34),)
+
+    rot_res = auto_reframe_camera(
+        ws_rot,
+        camera_id="cam1",
+        detections=(),
+        aspect="1:1",
+        apply_to_camera=False,
+        face_detector=_detect_portrait,
+    )
+    assert rot_shapes == [(320, 180, 3)] * 5
+    assert rot_res.source == "yunet"
+    assert rot_res.cx == 0.5
+    assert rot_res.cy < 0.45
+
+    # Caller-supplied detections bypass frame sampling & YuNet completely.
+    def _never_called(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("sampler/detector must not run when detections are supplied")
+
+    explicit = auto_reframe_camera(
+        ws,
+        camera_id="cam1",
+        detections=[SampledFrameDetections(0.0, (_face(0.75, 0.38),))],
+        aspect="9:16",
+        apply_to_camera=False,
+        frame_sampler=_never_called,
+        face_detector=_never_called,
+    )
+    assert explicit.source == "face"
+    assert abs(explicit.cx - 0.75) < 0.04
+
+
+def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty_cache = tmp_path / "nonexistent_cache"
+    monkeypatch.delenv("PODCAST_MCP_YUNET_MODEL", raising=False)
+    monkeypatch.setattr(sample_mod, "_cache_root", lambda: empty_cache)
+
+    ws = _workspace(tmp_path / "ep_fallback")
+    raw_cam = ws.path.parent / "raw/video/cam1.mp4"
+    raw_cam.parent.mkdir(parents=True, exist_ok=True)
+    raw_cam.write_bytes(b"not a valid mp4 container")
+    fb_src = ws.project.source_by_id("cam1_src")
+    assert fb_src is not None
+    fb_src.path = "raw/video/cam1.mp4"
+    save_project(ws.project, ws.path)
+
+    # Missing model fails closed to center fallback and NEVER creates cache directories.
+    no_model = auto_reframe_camera(
+        ws, camera_id="cam1", detections=(), aspect="9:16", apply_to_camera=False
+    )
+    assert no_model.source == "fallback"
+    assert no_model.cx == 0.5
+    assert not empty_cache.exists()
+
+    # Explicit missing model path fails closed cleanly.
+    missing_explicit = auto_reframe_camera(
+        ws,
+        camera_id="cam1",
+        detections=(),
+        aspect="9:16",
+        apply_to_camera=False,
+        model_path=tmp_path / "missing_yunet.onnx",
+    )
+    assert missing_explicit.source == "fallback"
+
+    # Corrupt ONNX weights file fails closed cleanly.
+    corrupt_onnx = tmp_path / "corrupt_yunet.onnx"
+    corrupt_onnx.write_bytes(b"corrupt onnx bytes")
+    bad_model = auto_reframe_camera(
+        ws,
+        camera_id="cam1",
+        detections=(),
+        aspect="9:16",
+        apply_to_camera=False,
+        model_path=corrupt_onnx,
+    )
+    assert bad_model.source == "fallback"
+
+    # Corrupt video bytes fail closed even when a detector callable is present.
+    bad_media = auto_reframe_camera(
+        ws,
+        camera_id="cam1",
+        detections=(),
+        aspect="9:16",
+        apply_to_camera=False,
+        face_detector=lambda _frame: (_face(0.2, 0.3),),
+    )
+    assert bad_media.source == "fallback"
+
+    # Uncontained traversal media path refuses read and falls back cleanly.
+    outside = tmp_path / "outside/secret.mp4"
+    outside.parent.mkdir(parents=True, exist_ok=True)
+    outside.write_bytes(b"outside")
+    fb_src = ws.project.source_by_id("cam1_src")
+    assert fb_src is not None
+    fb_src.path = "../outside/secret.mp4"
+    save_project(ws.project, ws.path)
+    traversed = auto_reframe_camera(
+        ws,
+        camera_id="cam1",
+        detections=(),
+        aspect="9:16",
+        apply_to_camera=False,
+        face_detector=lambda _frame: (_face(0.2, 0.3),),
+    )
+    assert traversed.source == "fallback"
+
+    # Sampler helpers & hook validation fail with CodedValueError.
+    assert sample_mod.sample_timestamps(0.0, 5) == (0.0,)
+    assert sample_mod.bounded_sample_dimensions(1920, 1080) == (640, 360)
+    assert sample_mod.bounded_sample_dimensions(1080, 1920) == (360, 640)
+    bad_sampler: Any = "not-callable"
+    bad_detector: Any = 123
+    bad_path: Any = True
+    for bad_call in (
+        lambda: sample_mod.sample_timestamps(10.0, sample_count=bad_path),
+        lambda: sample_mod.bounded_sample_dimensions(0, 100),
+        lambda: auto_reframe_camera(ws, camera_id="cam1", frame_sampler=bad_sampler),
+        lambda: auto_reframe_camera(ws, camera_id="cam1", face_detector=bad_detector),
+        lambda: auto_reframe_camera(ws, camera_id="cam1", model_path=bad_path),
+    ):
+        with pytest.raises(CodedValueError):
+            bad_call()
