@@ -184,7 +184,10 @@ export function useShotSectionsFor(
     const shot = video?.shots.find((entry) => entry.id === shotId);
     if (!video || !shot) {
       return [
-        { id: "gone", rows: [{ id: "gone", control: note("Shot not found") }] },
+        {
+          id: "gone",
+          rows: [{ id: "gone", control: note("That shot can't be found") }],
+        },
       ];
     }
     const cam = video.cameras.find((c) => c.id === shot.cam);

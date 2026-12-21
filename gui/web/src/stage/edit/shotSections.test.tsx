@@ -219,6 +219,6 @@ describe("Shot sections", () => {
 
   it("says when the shot is gone", () => {
     open(VIDEO, "missing");
-    expect(screen.getByText("Shot not found")).toBeInTheDocument();
+    expect(screen.getByText("That shot can't be found")).toBeInTheDocument();
   });
 });
