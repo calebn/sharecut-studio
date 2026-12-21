@@ -455,8 +455,8 @@ export function buildShotInspectorModel(input: {
     return {
       ...BASE_INSPECTOR,
       visible: true,
-      title: "No shot selected",
-      explanation: "Move the playhead to a shot to inspect its angle choice.",
+      title: "No shot at the playhead",
+      explanation: "Move the playhead onto a shot to inspect its angle choice.",
       overlayPlaceholderVisible: true,
     };
   }

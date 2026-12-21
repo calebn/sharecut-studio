@@ -6,8 +6,9 @@ vi.mock("../api", () => ({ submitDocumentCommand: vi.fn() }));
 
 const PATH = "/episodes/ep/episode.sharecut";
 
-const envelope = (result: Record<string, unknown>) => ({
+const envelope = (result: Record<string, unknown>, extra = {}) => ({
   command: { payload: { result } },
+  ...extra,
 });
 
 beforeEach(() => {
@@ -55,13 +56,16 @@ describe("sendProgramCommand", () => {
 
   it("returns the parsed reply and lets a refusal reach the caller", async () => {
     vi.mocked(submitDocumentCommand).mockResolvedValueOnce(
-      envelope({
-        changed: true,
-        switch_count: 3,
-        summary: "Director made 3 switches",
-        still_locked: ["s4"],
-        shot_id: "s9",
-      }),
+      envelope(
+        {
+          changed: true,
+          switch_count: 3,
+          summary: "Director made 3 switches",
+          still_locked: ["s4"],
+          shot_id: "s9",
+        },
+        { history_head_id: "head-3" },
+      ),
     );
     await expect(
       sendProgramCommand(PATH, { kind: "mode", payload: { mode: "auto" } }),
@@ -72,6 +76,7 @@ describe("sendProgramCommand", () => {
       stillLocked: ["s4"],
       queued: false,
       shotId: "s9",
+      historyHead: "head-3",
     });
 
     vi.mocked(submitDocumentCommand).mockRejectedValueOnce(new Error("nope"));
@@ -90,6 +95,7 @@ describe("parseProgramReply", () => {
       stillLocked: [],
       queued: true,
       shotId: null,
+      historyHead: null,
     });
     expect(
       parseProgramReply(envelope({ changed: "yes", still_locked: [1, "a"] })),
@@ -100,6 +106,7 @@ describe("parseProgramReply", () => {
       stillLocked: ["a"],
       queued: false,
       shotId: null,
+      historyHead: null,
     });
     expect(parseProgramReply(envelope({ shot_id: 4 })).shotId).toBeNull();
   });

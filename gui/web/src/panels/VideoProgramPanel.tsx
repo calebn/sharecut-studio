@@ -16,6 +16,7 @@ import { formatTimecodeCompact } from "../utils/time";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Program director";
+const SAVING = "Saving…";
 const GRID_LAYOUT_LABELS: Readonly<Record<string, string>> = {
   split_2up: "2-up",
   grid_3up: "3-up",
@@ -84,6 +85,7 @@ export function VideoProgramPanelView({
 
   const queue = model.reviewQueue;
   const activeShot = model.activeShot;
+  const saving = activeShot !== null && model.inFlightShotId === activeShot.id;
   const singleOrUnsyncedNotice =
     model.cameras.length === 1
       ? "Single camera connected. Add a second synced camera for automatic director cuts."
@@ -339,11 +341,17 @@ export function VideoProgramPanelView({
 
           {model.inspector.hasShot && activeShot ? (
             <div className="video-program-inspector-actions">
-              <Button onClick={() => model.toggleShotPin(activeShot.id)}>
+              <Button
+                disabledReason={saving ? SAVING : undefined}
+                onClick={() => model.toggleShotPin(activeShot.id)}
+              >
                 {model.inspector.canUnpin ? "Unpin shot" : "Pin shot"}
               </Button>
               {model.inspector.canMarkReviewed ? (
-                <Button onClick={() => model.markShotReviewed(activeShot.id)}>
+                <Button
+                  disabledReason={saving ? SAVING : undefined}
+                  onClick={() => model.markShotReviewed(activeShot.id)}
+                >
                   Mark shot reviewed
                 </Button>
               ) : null}

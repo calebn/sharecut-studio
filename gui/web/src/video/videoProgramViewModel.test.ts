@@ -388,8 +388,9 @@ describe("videoProgramViewModel", () => {
         whyHeading: "Why this angle",
         shotId: null,
         source: null,
-        title: "No shot selected",
-        explanation: "Move the playhead to a shot to inspect its angle choice.",
+        title: "No shot at the playhead",
+        explanation:
+          "Move the playhead onto a shot to inspect its angle choice.",
         lockedBy: null,
         canPin: false,
         canUnpin: false,

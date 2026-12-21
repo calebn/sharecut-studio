@@ -581,6 +581,11 @@ const HOT_FIELD_ALLOWLIST: readonly AllowEntry[] = [
       "TimelineScrollSync and FixedPlayheadRecenter alone select hot scroll and transport fields; the parent hook selects only actions",
   },
   {
+    file: "hooks/useVideoProgram.ts",
+    reason:
+      "the selector returns only the id of the shot under the playhead, so it re-renders at shot changes and not at 60 Hz",
+  },
+  {
     file: "hooks/useProgramSession.ts",
     reason:
       "reads the live playhead only inside a store subscription that ends an open pin on a playback break, never in render",

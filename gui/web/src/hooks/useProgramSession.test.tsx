@@ -45,6 +45,7 @@ beforeEach(() => {
     stillLocked: [],
     queued: false,
     shotId: null,
+    historyHead: null,
   });
   seed();
 });

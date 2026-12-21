@@ -1,8 +1,7 @@
 import { useEffect } from "react";
 import { useDawStore } from "../state/dawStore";
 import { emptyProgramSession } from "../state/programSessionSlice";
-import { errorMessage } from "../utils/apiError";
-import { sendProgramCommand } from "../video/programCommands";
+import { sendProgram } from "../video/programSend";
 import {
   dropLivePin,
   type ProgramOpResult,
@@ -10,15 +9,13 @@ import {
 } from "../video/programSessionOps";
 import { programShown } from "../video/videoProgramViewModel";
 
-const SEND_FAILED = "Couldn't update the Program. Try again.";
-
 export function endOpenPin(endSec?: number): void {
   const result: ProgramOpResult | null = runEndLivePin(endSec);
   if (!result?.send) return;
-  sendProgramCommand(result.path, result.send).catch((err: unknown) => {
-    useDawStore
-      .getState()
-      .announceStatus(errorMessage(err, SEND_FAILED), { tone: "error" });
+  sendProgram(result.path, result.send).then((outcome) => {
+    if (outcome.status === "refused" && !outcome.told) {
+      useDawStore.getState().announceStatus(outcome.message, { tone: "error" });
+    }
   });
 }
 
