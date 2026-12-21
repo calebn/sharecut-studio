@@ -290,6 +290,11 @@ export interface AddEffectPayload {
   params?: Record<string, unknown> | null;
 }
 
+export interface AddGlossaryEntryPayload {
+  heard: string;
+  corrected: string;
+}
+
 export interface AddReplyPayload {
   comment_id: string;
   body: string;
@@ -887,6 +892,12 @@ export interface RemoveEffectPayload {
   effect?: string | null;
 }
 
+export interface RemoveGlossaryEntryPayload {
+  entry_id: string;
+  match: string;
+  replace: string;
+}
+
 export interface RemoveTrackPayload {
   track_id: string;
 }
@@ -1078,6 +1089,11 @@ export interface SetEnvelopePayload {
   expected_points: Array<ExpectedEnvelopePoint>;
 }
 
+export interface SetExpectedSpeakerCountPayload {
+  /** How many people speak in the episode. */
+  count: number;
+}
+
 /** Pin one podcast-listing value for this episode; ``key`` is a ``feed fields`` key. */
 export interface SetFeedFieldPayload {
   key: string;
@@ -1139,6 +1155,13 @@ export interface SetTrackMetaPayload {
 export interface SetTrackMutePayload {
   track_id: string;
   muted: boolean;
+}
+
+export interface SetTranscriptVocabularyPayload {
+  terms: Array<string>;
+  guest_names: Array<string>;
+  /** The vocabulary revision the caller read; null only when that read had none. */
+  base_revision: string | null;
 }
 
 export interface SetTranscriptWordAutomaticPayload {
@@ -1234,6 +1257,17 @@ export interface StageWordsCutPayload {
   source_id?: string | null;
   review_required?: boolean;
   use_inaudible_opt?: boolean | null;
+}
+
+export interface StampReviewGatePayload {
+  gate: "refine" | "align";
+  status: "done" | "waived";
+  /** Notes for done, the reason for waived. */
+  text?: string | null;
+  /** The status fingerprint the caller reviewed. */
+  expected_fingerprint: string;
+  /** Align only: the plan digest the caller reviewed, null when none existed. */
+  expected_plan_digest?: string | null;
 }
 
 export interface StripSilencePayload {
@@ -1384,6 +1418,7 @@ export type DocumentCommandPayloads = {
   AddChapter: AddChapterPayload;
   AddComment: AddCommentPayload;
   AddEffect: AddEffectPayload;
+  AddGlossaryEntry: AddGlossaryEntryPayload;
   AddReply: AddReplyPayload;
   AddSocialClip: AddSocialClipPayload;
   AddTrack: AddTrackPayload;
@@ -1436,6 +1471,7 @@ export type DocumentCommandPayloads = {
   RejectEdits: RejectEditsPayload;
   RejectSocialClips: RejectSocialClipsPayload;
   RemoveEffect: RemoveEffectPayload;
+  RemoveGlossaryEntry: RemoveGlossaryEntryPayload;
   RemoveTrack: RemoveTrackPayload;
   RenameProject: RenameProjectPayload;
   RenameSnapshot: RenameSnapshotPayload;
@@ -1462,6 +1498,7 @@ export type DocumentCommandPayloads = {
   SetDirectorParams: SetDirectorParamsPayload;
   SetEffectBypass: SetEffectBypassPayload;
   SetEnvelope: SetEnvelopePayload;
+  SetExpectedSpeakerCount: SetExpectedSpeakerCountPayload;
   SetFeedField: SetFeedFieldPayload;
   SetFeedShow: SetFeedShowPayload;
   SetJoinFadeLimit: SetJoinFadeLimitPayload;
@@ -1473,6 +1510,7 @@ export type DocumentCommandPayloads = {
   SetTrackMedia: SetTrackMediaPayload;
   SetTrackMeta: SetTrackMetaPayload;
   SetTrackMute: SetTrackMutePayload;
+  SetTranscriptVocabulary: SetTranscriptVocabularyPayload;
   SetTranscriptWordAutomatic: SetTranscriptWordAutomaticPayload;
   SetTranscriptWordSuppressed: SetTranscriptWordSuppressedPayload;
   SetTranscriptWordTiming: SetTranscriptWordTimingPayload;
@@ -1484,6 +1522,7 @@ export type DocumentCommandPayloads = {
   StageTimeRangeCut: StageTimeRangeCutPayload;
   StageUtteranceCut: StageUtteranceCutPayload;
   StageWordsCut: StageWordsCutPayload;
+  StampReviewGate: StampReviewGatePayload;
   StripSilence: StripSilencePayload;
   SuggestPendingEdit: SuggestPendingEditPayload;
   SuppressBleed: SuppressBleedPayload;
