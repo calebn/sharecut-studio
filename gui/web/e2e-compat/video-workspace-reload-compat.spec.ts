@@ -29,6 +29,38 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   );
 }
 
+async function routeFailingStillOnce(page: Page): Promise<{
+  readonly stillUrls: string[];
+  readonly allowSuccess: () => void;
+}> {
+  let failStill = true;
+  const stillUrls: string[] = [];
+  await page.route(
+    (url) =>
+      url.pathname.startsWith("/api/video/assets/") &&
+      url.pathname.includes("/stills/") &&
+      url.pathname.endsWith(".jpg"),
+    async (route) => {
+      stillUrls.push(new URL(route.request().url()).pathname);
+      if (failStill) {
+        await route.fulfill({ status: 500, body: "Transient still error" });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: TINY_PNG,
+      });
+    },
+  );
+  return {
+    stillUrls,
+    allowSuccess: () => {
+      failStill = false;
+    },
+  };
+}
+
 async function expectImageRecoveredOnSameUrl(
   container: Locator,
   stillUrls: readonly string[],
@@ -38,6 +70,7 @@ async function expectImageRecoveredOnSameUrl(
   await expect.poll(() => stillUrls.length).toBeGreaterThanOrEqual(1);
   await expect(img).toHaveCount(0);
   const failedPathname = stillUrls[0];
+  const countBeforeRefresh = stillUrls.length;
 
   await triggerRefresh();
 
@@ -50,7 +83,8 @@ async function expectImageRecoveredOnSameUrl(
       ),
     )
     .toBe(true);
-  expect(stillUrls.at(-1)).toBe(failedPathname);
+  await expect.poll(() => stillUrls.length).toBeGreaterThan(countBeforeRefresh);
+  expect(stillUrls.every((pathname) => pathname === failedPathname)).toBe(true);
 }
 
 test.describe("video workspace emptyFallback, reframe retry, and slot reload compat (Chromium & WebKit)", () => {
@@ -238,26 +272,7 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
     page.on("pageerror", (error) => pageErrors.push(error));
 
     await enableVideoCapabilityAndStubApi(page);
-
-    let failStill = true;
-    const stillUrls: string[] = [];
-    await page.route(
-      (url) =>
-        url.pathname.startsWith("/api/video/assets/") &&
-        url.pathname.endsWith(".jpg"),
-      async (route) => {
-        stillUrls.push(new URL(route.request().url()).pathname);
-        if (failStill) {
-          await route.fulfill({ status: 500, body: "Transient still error" });
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: "image/png",
-          body: TINY_PNG,
-        });
-      },
-    );
+    const { stillUrls, allowSuccess } = await routeFailingStillOnce(page);
 
     await openHostProject(page);
     await page.getByRole("button", { name: "Video", exact: true }).click();
@@ -270,7 +285,7 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
     ).toBeVisible();
 
     await expectImageRecoveredOnSameUrl(monitor, stillUrls, async () => {
-      failStill = false;
+      allowSuccess();
       await monitor
         .getByRole("button", { name: "Refresh", exact: true })
         .click();
@@ -294,26 +309,7 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
       page.on("pageerror", (error) => pageErrors.push(error));
 
       await enableVideoCapabilityAndStubApi(page);
-
-      let failStill = true;
-      const stillUrls: string[] = [];
-      await page.route(
-        (url) =>
-          url.pathname.startsWith("/api/video/assets/") &&
-          url.pathname.endsWith(".jpg"),
-        async (route) => {
-          stillUrls.push(new URL(route.request().url()).pathname);
-          if (failStill) {
-            await route.fulfill({ status: 500, body: "Transient still error" });
-            return;
-          }
-          await route.fulfill({
-            status: 200,
-            contentType: "image/png",
-            body: TINY_PNG,
-          });
-        },
-      );
+      const { stillUrls, allowSuccess } = await routeFailingStillOnce(page);
 
       await openHostProject(page);
       await page.getByRole("button", { name: "Video", exact: true }).click();
@@ -330,7 +326,7 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
       await expect(preview).toBeVisible();
 
       await expectImageRecoveredOnSameUrl(preview, stillUrls, async () => {
-        failStill = false;
+        allowSuccess();
         await controls
           .getByRole("button", { name: "Refresh cameras", exact: true })
           .click();
