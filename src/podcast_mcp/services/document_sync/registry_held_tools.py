@@ -10,12 +10,14 @@ from podcast_mcp.services.document_sync.command_spec import (
 )
 from podcast_mcp.services.document_sync.command_summary import (
     describe_add_glossary_entry,
+    describe_debleed_tracks,
     describe_remove_glossary_entry,
     describe_set_expected_speaker_count,
+    describe_set_track_debleed,
     describe_set_transcript_vocabulary,
     describe_stamp_review_gate,
 )
-from podcast_mcp.services.document_sync.handlers import context_writes, gates
+from podcast_mcp.services.document_sync.handlers import context_writes, debleed, gates
 
 HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
     "StampReviewGate": CommandSpec(
@@ -82,5 +84,27 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         agent=HOLD,
         agent_off=NO_HISTORY_AT_OFF,
         describe=describe_set_expected_speaker_count,
+    ),
+    "DebleedTracks": CommandSpec(
+        payload=p.DebleedTracksPayload,
+        handler=debleed.debleed_tracks,
+        host_only_reason="de-bleed rewrites every dialogue track's audio; a share link never runs it",
+        gui=NO_GUI_SENDER,
+        mcp=named("debleed_tracks_tool"),
+        cli=named("podcast edit debleed"),
+        agent=HOLD,
+        render_lock=True,
+        describe=describe_debleed_tracks,
+    ),
+    "SetTrackDebleed": CommandSpec(
+        payload=p.SetTrackDebleedPayload,
+        handler=debleed.set_track_debleed,
+        host_only_reason="de-bleed changes the audio of a track; a share link never switches it",
+        gui=NO_GUI_SENDER,
+        mcp=named("set_track_debleed_tool"),
+        cli=named("podcast edit set-debleed"),
+        agent=HOLD,
+        render_lock=True,
+        describe=describe_set_track_debleed,
     ),
 }

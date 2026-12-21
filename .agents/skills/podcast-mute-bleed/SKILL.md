@@ -22,22 +22,22 @@ Pre-compression acoustic de-bleed (`debleed_tracks`, #5631, #5695) runs automati
 
 | Tool | Use |
 |------|-----|
-| `debleed_tracks_tool` | Run pre-compression hybrid Dugan + lag-compensated expander + spectral de-bleed across aligned dialogue tracks, writing `artifacts/debleed/<track_id>_<hash>.wav` and recording `Track.debleed` + `RestoreDebleed` undo inverse |
-| `set_track_debleed_tool` | Enable or bypass (`enabled=false`) pre-compression de-bleed on one track without touching raw media |
+| `debleed_tracks_tool` | An agent's call is held for the host by default (`pending_host_approval`; stop and wait, do not retry; applied at once at agent review `off`). Run pre-compression hybrid Dugan + lag-compensated expander + spectral de-bleed across aligned dialogue tracks, writing `artifacts/debleed/<track_id>_<hash>.wav` and recording `Track.debleed` + `RestoreDebleed` undo inverse |
+| `set_track_debleed_tool` | Enable or bypass (`enabled=false`) pre-compression de-bleed on one track without touching raw media (held for an agent by default, applied at once at `off`) |
 | `set_clip_auto_reduction_tool` | Enable or bypass (`auto_reduction=false`) track-level automatic reduction on one clip while keeping sibling clips de-bled (an agent's call is held for the host by default; applied at once at agent review `off`) |
 | `track_topology_tool` | Not a guest tool, read-only: finds a dialogue track that carries its peer's voice at full level (a combined call recording) or two copies of one mix, with the fix (`track_set_media_tool` to swap in a solo file, recommended; `debleed_tracks_tool` to extract using the peer) and a 10 s listen span. Clean mics and bleed need nothing. CLI: `podcast bleed topology <project>` |
 | `diagnose_bleed_tool` | Not a guest tool, read-only before-vs-after acoustic bleed verification: peer-only residual bleed, ±500 ms overlap-normalized NCC (`comb_filter_risk`, `echo_risk`, `clean`), room-floor continuity / pumping / dropout scores, own-speech preservation, worst-first residual windows, and opt-in raw-vs-processed A/B audio (`include_audio=true`, `boost_db`). CLI: `podcast bleed diagnose <project>` |
 | `inspect_clip_bleed_tool` / `restore_clip_bleed_tool` | Inspect attenuated `Track.debleed` spans on a clip and save clip-local `bleed_restore` bypass spans that blend untouched raw audio back pre-FX (an agent's restore is held for the host by default; applied at once at agent review `off`) |
 | `play_audio_tool` / `play_compose_tool` | Audition processed vs raw audio in bleed or double-talk passages |
 
-**CLI:** `podcast edit debleed`, `podcast edit set-debleed --track <id> [--disabled|--enabled]`, `podcast edit set-clip-auto-reduction --clip <id> --enabled|--disabled`, `podcast bleed diagnose <project>`
+**CLI (the host's; an agent uses the tools above and never runs these):** `podcast edit debleed`, `podcast edit set-debleed --track <id> [--disabled|--enabled]`, `podcast edit set-clip-auto-reduction --clip <id> --enabled|--disabled`, `podcast bleed diagnose <project>`
 
 ## Workflow
 
 1. Confirm track alignment (`align_tracks` / `require_align_accept`).
-2. Run `debleed_tracks_tool` (or the default pipeline, which runs `debleed_tracks` automatically after alignment).
+2. Run `debleed_tracks_tool` (an agent's call replies `pending_host_approval` and changes no audio until the host approves, so stop and wait, do not retry; or the default pipeline, which runs `debleed_tracks` automatically after alignment).
 3. Verify with `diagnose_bleed_tool` — inspect peer-only bleed reduction, comb-filter/echo NCC risk, room-floor continuity, and own-speech preservation.
-4. If an entire clip needs untouched raw audio, call `set_clip_auto_reduction_tool(..., auto_reduction=false)` (or `podcast edit set-clip-auto-reduction --clip <id> --disabled`); if a specific passage within a clip needs raw audio, inspect with `inspect_clip_bleed_tool` and restore that span via `restore_clip_bleed_tool` (or Studio's Clip inspector **Restore original audio**), or bypass the track with `set_track_debleed_tool(..., enabled=false)`. An agent's `set_clip_auto_reduction_tool` and `restore_clip_bleed_tool` calls are held for the host by default (applied at once at agent review `off`), so verify once they have applied; its `set_track_debleed_tool` call applies at once for now (the host can undo).
+4. If an entire clip needs untouched raw audio, call `set_clip_auto_reduction_tool(..., auto_reduction=false)` (or `podcast edit set-clip-auto-reduction --clip <id> --disabled`); if a specific passage within a clip needs raw audio, inspect with `inspect_clip_bleed_tool` and restore that span via `restore_clip_bleed_tool` (or Studio's Clip inspector **Restore original audio**), or bypass the track with `set_track_debleed_tool(..., enabled=false)`. An agent's `set_clip_auto_reduction_tool`, `restore_clip_bleed_tool`, `debleed_tracks_tool` and `set_track_debleed_tool` calls are held for the host by default (applied at once at agent review `off`), so verify once they have applied.
 5. Re-render stems/premix (`render_preview`) if running outside a full pipeline run.
 
 ## Design

@@ -56,6 +56,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `CorrectTranscriptWord` | `text` (string), `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `CrossfadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `CutRange` | `end` (number), `mode` (ripple \| gap), `start` (number) | `override_audio_checks` (boolean), `track_ids` (array[string]), `use_inaudible_opt` (boolean \| null) |
+| `DebleedTracks` | — | `force` (boolean) |
 | `DeleteChapter` | `time` (number), `title` (string) | — |
 | `DeleteClip` | `mode` (ripple \| gap) | `clip_id` (string \| null), `clip_ids` (array \| null), `override_audio_checks` (boolean), `reason` (string \| null) |
 | `DeleteComment` | `comment_id` (string) | — |
@@ -124,6 +125,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetProgramMode` | `mode` (auto \| manual) | — |
 | `SetRecordSessionName` | `name` (string), `session_id` (string) | — |
 | `SetShotAngle` | `cam` (string), `shot_id` (string) | `also` (array[string]) |
+| `SetTrackDebleed` | `enabled` (boolean), `track_id` (string) | — |
 | `SetTrackFader` | `fader_db` (number), `track_id` (string) | — |
 | `SetTrackMedia` | `rel_path` (string), `track_id` (string) | — |
 | `SetTrackMeta` | `track_id` (string) | `label` (string \| null), `role` (string \| null), `speaker` (string \| null) |
@@ -157,7 +159,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 125 command types._
+_Generated 127 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

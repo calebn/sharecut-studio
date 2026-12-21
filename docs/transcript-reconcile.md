@@ -183,8 +183,8 @@ Reconcile updates **transcript metadata only** by default. For acoustic follow-u
 
 Acoustic bleed reduction runs independently of transcript reconciliation in the `debleed_tracks` pipeline step immediately after `require_align_accept` and before `extract_room_tone_beds` / `clean_audio` / `compress_tracks` ([audio-engineering.md § Pre-compression hybrid acoustic de-bleed](audio-engineering.md#decision-pre-compression-hybrid-acoustic-de-bleed-5631)):
 
-1. `podcast edit debleed <project>` (or MCP `debleed_tracks_tool`) runs the phase-invariant two-stage hybrid engine on aligned raw dialogue tracks and writes `artifacts/debleed/<track_id>.wav`.
-2. `podcast edit set-debleed <project> <track_id> --disabled|--enabled` (or MCP `set_track_debleed_tool`) bypasses or re-enables de-bleed for a specific track non-destructively (history-snapshotted).
+1. `podcast edit debleed <project>` (or MCP `debleed_tracks_tool`; an agent's call is held for the host by default) runs the phase-invariant two-stage hybrid engine on aligned raw dialogue tracks and writes `artifacts/debleed/<track_id>.wav`.
+2. `podcast edit set-debleed <project> <track_id> --disabled|--enabled` (or MCP `set_track_debleed_tool`; held for an agent by default) bypasses or re-enables de-bleed for a specific track non-destructively (history-snapshotted).
 3. `inspect_clip_bleed_tool` / `restore_clip_bleed_tool` restores raw source audio over any specific attenuated passage on a clip without disabling de-bleed for the rest of the track.
 4. Audition with `play --compare`; `reconcile_transcript` then audits the resulting stems to keep transcript suppression metadata in sync.
 relative to the lane's voice level, not dBFS, so the same recording at any gain

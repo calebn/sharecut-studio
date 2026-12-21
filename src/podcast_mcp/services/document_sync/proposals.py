@@ -33,6 +33,7 @@ from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSumm
 from podcast_mcp.services.document_sync.expected_file import check_expected_file
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
+from podcast_mcp.services.document_sync.render_locks import held_render_lock
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 if TYPE_CHECKING:
@@ -155,7 +156,7 @@ def approve_held(
 ) -> Mapping[str, Any] | None:
     from podcast_mcp.services.document_sync.service import _file_wire, existing_document_command
 
-    with svc._project_ownership():
+    with held_render_lock(svc.ws.project, command), svc._project_ownership():
         store = svc._existing_store()
         if not approves_commands(command, actor, svc.ws.project) or (
             store is not None and existing_document_command(store, command) is not None

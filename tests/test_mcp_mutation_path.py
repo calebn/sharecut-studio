@@ -99,7 +99,10 @@ def test_mcp_tools_call_edit_service_only_for_reads() -> None:
 
 _AUDIO_EDIT_METHODS = frozenset({"debleed_tracks", "set_track_debleed"})
 _SRC = _MCP.parent.parent
-_AUDIO_EDIT_BODY = "podcast_mcp/services/jobs/audio_edits.py"
+_AUDIO_EDIT_BODIES = {
+    "podcast_mcp/services/jobs/audio_edits.py",
+    "podcast_mcp/services/document_sync/handlers/debleed.py",
+}
 
 
 def _applying_audio_edit_calls(source: str) -> int:
@@ -118,11 +121,11 @@ def _applying_audio_edit_calls(source: str) -> int:
     return count
 
 
-def test_only_the_shared_audio_edit_body_applies_bleed_edits_outside_the_cli() -> None:
+def test_only_the_audio_edit_body_and_the_held_handlers_apply_bleed_edits_outside_the_cli() -> None:
     callers = {
         path.relative_to(_SRC).as_posix()
         for path in _SRC.rglob("*.py")
         if "cli" not in path.relative_to(_SRC).parts
         and _applying_audio_edit_calls(path.read_text(encoding="utf-8"))
     }
-    assert callers == {_AUDIO_EDIT_BODY}
+    assert callers == _AUDIO_EDIT_BODIES

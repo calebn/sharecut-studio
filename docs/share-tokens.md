@@ -1255,10 +1255,10 @@ accepted plan digest) pinned in the payload. `set_transcript_vocabulary_tool`,
 `base_revision` the agent read, a held glossary add has no `entry.id` until the host approves
 (list the entries afterwards), and an agent's speaker count is recorded with the source
 `agent`, so `speaker_split_tool` does not trust it and the split must pass `speaker_count`.
-`speaker_enroll_tool` writes only a voiceprint cache (derived), so it stays open to an
+`debleed_tracks_tool` and `set_track_debleed_tool` submit `DebleedTracks` and `SetTrackDebleed`, held for an agent by default (the host's approval runs the de-bleed under the render lock and one History step, and `set_track_debleed_tool` pins the track id the agent named). `speaker_enroll_tool` writes only a voiceprint cache (derived), so it stays open to an
 agent, and `propose_grounded_copy_tool` already writes only pending proposals the host decides,
 so it is not held a second time; its `replace_pending` drops only agent-authored pending rows (all assistants share that author) and never a row the host wrote; an identical agent proposal leaves the host's row as it is. The tools below are not
-yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
+yet gated and stay open to an agent. PR 8 holds
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`
 and `speaker_move_lane_span_tool`. PR 9 decides jobs, publication, shares, the record
 room and storage sync: `pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,

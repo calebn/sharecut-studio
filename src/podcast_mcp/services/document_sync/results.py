@@ -99,6 +99,8 @@ DocumentCommandType = Literal[
     "AddGlossaryEntry",
     "RemoveGlossaryEntry",
     "SetExpectedSpeakerCount",
+    "DebleedTracks",
+    "SetTrackDebleed",
     "SetProgramMode",
     "SetDirectorParams",
     "PinShot",

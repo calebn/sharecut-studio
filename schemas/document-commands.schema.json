@@ -4092,6 +4092,125 @@
       "title": "CutRangePayload",
       "type": "object"
     },
+    "DebleedTracksCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/DebleedTracksPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "DebleedTracks",
+          "default": "DebleedTracks",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "DebleedTracksCommand",
+      "type": "object"
+    },
+    "DebleedTracksPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "default": false,
+          "description": "Recompute tracks whose cached result is current.",
+          "title": "Force",
+          "type": "boolean"
+        }
+      },
+      "title": "DebleedTracksPayload",
+      "type": "object"
+    },
     "DeleteChapterCommand": {
       "properties": {
         "causation_id": {
@@ -13921,6 +14040,135 @@
       "title": "SetShotAnglePayload",
       "type": "object"
     },
+    "SetTrackDebleedCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetTrackDebleedPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetTrackDebleed",
+          "default": "SetTrackDebleed",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetTrackDebleedCommand",
+      "type": "object"
+    },
+    "SetTrackDebleedPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "False bypasses acoustic de-bleed on the track.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "track_id": {
+          "description": "The track, never a speaker name.",
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Track Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "track_id",
+        "enabled"
+      ],
+      "title": "SetTrackDebleedPayload",
+      "type": "object"
+    },
     "SetTrackFaderCommand": {
       "properties": {
         "causation_id": {
@@ -18789,6 +19037,7 @@
       "CorrectTranscriptWord": "#/$defs/CorrectTranscriptWordCommand",
       "CrossfadeJoins": "#/$defs/CrossfadeJoinsCommand",
       "CutRange": "#/$defs/CutRangeCommand",
+      "DebleedTracks": "#/$defs/DebleedTracksCommand",
       "DeleteChapter": "#/$defs/DeleteChapterCommand",
       "DeleteClip": "#/$defs/DeleteClipCommand",
       "DeleteComment": "#/$defs/DeleteCommentCommand",
@@ -18857,6 +19106,7 @@
       "SetProgramMode": "#/$defs/SetProgramModeCommand",
       "SetRecordSessionName": "#/$defs/SetRecordSessionNameCommand",
       "SetShotAngle": "#/$defs/SetShotAngleCommand",
+      "SetTrackDebleed": "#/$defs/SetTrackDebleedCommand",
       "SetTrackFader": "#/$defs/SetTrackFaderCommand",
       "SetTrackMedia": "#/$defs/SetTrackMediaCommand",
       "SetTrackMeta": "#/$defs/SetTrackMetaCommand",
@@ -19186,6 +19436,12 @@
     },
     {
       "$ref": "#/$defs/SetExpectedSpeakerCountCommand"
+    },
+    {
+      "$ref": "#/$defs/DebleedTracksCommand"
+    },
+    {
+      "$ref": "#/$defs/SetTrackDebleedCommand"
     },
     {
       "$ref": "#/$defs/SetAgentReviewCommand"
