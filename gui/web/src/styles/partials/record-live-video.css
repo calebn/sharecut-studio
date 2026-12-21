@@ -91,6 +91,13 @@
   outline: 1px solid var(--color-accent);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .record-live-tile--pulse {
+    outline: none;
+    animation: none;
+  }
+}
+
 .record-live-tile-name {
   margin: 0;
   font-size: var(--font-size-small);

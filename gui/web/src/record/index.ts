@@ -107,10 +107,12 @@ export {
   postLiveComment,
 } from "./liveCommentQueue";
 export {
+  type LiveVideoRoomGateInput,
   type MapRoomToLiveVideoInput,
   mapRoomToLiveVideo,
   prefersReducedMotionNow,
   type RoomVideoParticipantOverrides,
+  resolveLiveVideoRoomGate,
   roomHasVideoCapability,
   roomViewportDimensions,
 } from "./mapRoomToLiveVideo";

@@ -339,4 +339,80 @@ describe("GuestRoomApp live video wiring (VID-16 Slice 2)", () => {
     ).toBeTruthy();
     expect(screen.queryByText("Audio upload priority")).toBeNull();
   });
+
+  it("shows video-aware JoinSheet consent copy only when both PODCAST_VIDEO and room video capability are enabled", async () => {
+    const waitingUnconsented = {
+      ...BASE_SNAPSHOT,
+      state: "lobby" as const,
+      participants: BASE_SNAPSHOT.participants.map((p) =>
+        p.participant_id === "p_g" ? { ...p, consented: null } : p,
+      ),
+    };
+
+    // 1. Video-capable room: video consent copy + Details, passes axe.
+    stubRoom(
+      {
+        ...BASE_BOOTSTRAP,
+        capabilities: ["join", "monitor", "comment", "video"],
+        video_enabled: true,
+      },
+      waitingUnconsented,
+    );
+    const { container, unmount } = render(
+      <GuestRoomApp token="guest-tok-consent-video" />,
+    );
+    expect(
+      await screen.findByText(
+        /Your audio and camera \(when on\) are recorded in full quality on this device/,
+      ),
+    ).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Details" }));
+    expect(
+      screen.getByText(
+        /Your audio and camera video \(when your camera is on\) are saved on this device first/,
+      ),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+    unmount();
+
+    // 2. Missing "video" capability: keeps exact audio-only consent copy.
+    stubRoom(
+      {
+        ...BASE_BOOTSTRAP,
+        capabilities: ["join", "monitor", "comment"],
+        video_enabled: true,
+      },
+      waitingUnconsented,
+    );
+    const capOff = render(
+      <GuestRoomApp token="guest-tok-consent-cap-off" videoEnabled={true} />,
+    );
+    expect(
+      await screen.findByText(
+        /You'll be recorded in full quality on this device/,
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Details" }));
+    expect(
+      screen.getByText(/Your audio is saved on this device first/),
+    ).toBeInTheDocument();
+    capOff.unmount();
+
+    // 3. PODCAST_VIDEO disabled: keeps exact audio-only consent copy.
+    stubRoom(
+      {
+        ...BASE_BOOTSTRAP,
+        capabilities: ["join", "monitor", "comment", "video"],
+        video_enabled: false,
+      },
+      waitingUnconsented,
+    );
+    render(<GuestRoomApp token="guest-tok-consent-flag-off" />);
+    expect(
+      await screen.findByText(
+        /You'll be recorded in full quality on this device/,
+      ),
+    ).toBeInTheDocument();
+  });
 });

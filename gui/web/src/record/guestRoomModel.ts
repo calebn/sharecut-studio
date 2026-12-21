@@ -767,3 +767,24 @@ export function guestCoverProps(
     onRetry: options.onRetry,
   });
 }
+
+export function bootRecoveryNotice(
+  failure: BootFailure,
+  hasUnsentFiles: boolean,
+  unreadable: boolean,
+): { readonly heading: string; readonly detail: string } | null {
+  if (failure !== "not-found") return null;
+  if (hasUnsentFiles) {
+    return {
+      heading: "Recordings to send",
+      detail:
+        "Your recording is still on this device. Ask the host for a fresh recovery link and open it in this same browser and device, or save a local copy now.",
+    };
+  }
+  if (!unreadable) return null;
+  return {
+    heading: "Recordings to send",
+    detail:
+      "Browser storage couldn't be read in this browser or profile. If you recorded in this room, ask the host for a fresh recovery link and open it in the browser and device you recorded on.",
+  };
+}

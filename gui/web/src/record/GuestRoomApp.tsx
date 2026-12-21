@@ -29,6 +29,7 @@ import { deviceMic, deviceTone, useSheetMic } from "./deviceSheet";
 import { type GuestCoverRecoveryNotice, GuestCovers } from "./GuestCovers";
 import { GuestLoadingView } from "./GuestLoadingView";
 import {
+  bootRecoveryNotice,
   guestCoverProps,
   guestCovers,
   guestHostName,
@@ -89,6 +90,7 @@ import { useLateRoomTone } from "./useLateRoomTone";
 import { useMutedSpeech } from "./useMutedSpeech";
 import { useProducerGuestsSeeNotes } from "./useProducerGuestsSeeNotes";
 import { recordSyncErrorCopy } from "./useRecordSync";
+import { useRoomLiveVideoCapable } from "./useRoomLiveVideoCapable";
 import {
   usePreRollAnnouncement,
   useRoomToneAnnouncement,
@@ -240,22 +242,11 @@ function GuestBootFailureCover({
   }, [opfsCheck, runDownload, mountedRef]);
 
   const hasUnsentFiles = failure === "not-found" && opfsCheck.files.length > 0;
-  const recoveryNotice: GuestCoverRecoveryNotice | null =
-    failure !== "not-found"
-      ? null
-      : hasUnsentFiles
-        ? {
-            heading: "Recordings to send",
-            detail:
-              "Your recording is still on this device. Ask the host for a fresh recovery link and open it in this same browser and device, or save a local copy now.",
-          }
-        : opfsCheck.unreadable
-          ? {
-              heading: "Recordings to send",
-              detail:
-                "Browser storage couldn't be read in this browser or profile. If you recorded in this room, ask the host for a fresh recovery link and open it in the browser and device you recorded on.",
-            }
-          : null;
+  const recoveryNotice = bootRecoveryNotice(
+    failure,
+    hasUnsentFiles,
+    opfsCheck.unreadable,
+  );
 
   const cover = baseCover
     ? {
@@ -695,6 +686,12 @@ function GuestRoomSession({
       episode: episodeName,
     }),
   );
+  const videoCapable = useRoomLiveVideoCapable({
+    videoEnabled: videoEnabledProp,
+    bootstrapVideoEnabled: initialBootstrap.video_enabled,
+    bootstrapCapabilities: initialBootstrap.capabilities,
+    snapshot,
+  });
   if (cover) {
     return (
       <GuestCovers
@@ -843,6 +840,7 @@ function GuestRoomSession({
           onMicAction={micAction}
           onInputChange={setDeviceId}
           joining={producer ? producerJoined : joining && consented !== true}
+          videoCapable={videoCapable}
           notice={
             producer && !producerJoined
               ? (recordSyncErrorCopy(error) ?? undefined)

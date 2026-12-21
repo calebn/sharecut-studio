@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
   mapRoomToLiveVideo,
+  resolveLiveVideoRoomGate,
   roomHasVideoCapability,
   roomViewportDimensions,
 } from "./mapRoomToLiveVideo";
@@ -16,6 +17,35 @@ describe("roomHasVideoCapability", () => {
     expect(roomHasVideoCapability(["join", "video"])).toBe(true);
     expect(roomHasVideoCapability(undefined, true)).toBe(true);
     expect(roomHasVideoCapability(null, true)).toBe(true);
+  });
+});
+
+describe("resolveLiveVideoRoomGate", () => {
+  it("requires both global video enablement and room video capability", () => {
+    expect(
+      resolveLiveVideoRoomGate({
+        bootstrapVideoEnabled: true,
+        bootstrapCapabilities: ["join", "video"],
+      }),
+    ).toEqual({
+      effectiveVideoEnabled: true,
+      roomCapabilityVideo: true,
+      videoCapable: true,
+    });
+    expect(
+      resolveLiveVideoRoomGate({
+        videoEnabled: false,
+        bootstrapVideoEnabled: true,
+        bootstrapCapabilities: ["join", "video"],
+      }).videoCapable,
+    ).toBe(false);
+    expect(
+      resolveLiveVideoRoomGate({
+        bootstrapVideoEnabled: true,
+        bootstrapCapabilities: ["join", "monitor"],
+        snapshot: { capabilities: ["join", "video"], video_enabled: true },
+      }).videoCapable,
+    ).toBe(false);
   });
 });
 

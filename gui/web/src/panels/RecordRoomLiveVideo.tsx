@@ -8,7 +8,7 @@ import {
   mapRoomToLiveVideo,
   prefersReducedMotionNow,
   type RecordSnapshot,
-  roomHasVideoCapability,
+  resolveLiveVideoRoomGate,
   useCameraPermission,
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
@@ -318,12 +318,14 @@ function RecordRoomLiveVideoActive({
  */
 export function RecordRoomLiveVideo(props: RecordRoomLiveVideoProps) {
   const modelsVideo = useModels().video;
-  const effectiveVideoEnabled =
-    props.videoEnabled ?? props.bootstrapVideoEnabled ?? modelsVideo;
-  const roomCapabilityVideo = roomHasVideoCapability(
-    props.bootstrapCapabilities ?? props.snapshot?.capabilities,
-    props.snapshot?.video_enabled,
-  );
+  const { effectiveVideoEnabled, roomCapabilityVideo } =
+    resolveLiveVideoRoomGate({
+      videoEnabled: props.videoEnabled,
+      bootstrapVideoEnabled: props.bootstrapVideoEnabled,
+      modelsVideo,
+      bootstrapCapabilities: props.bootstrapCapabilities,
+      snapshot: props.snapshot,
+    });
   if (!props.snapshot || !effectiveVideoEnabled || !roomCapabilityVideo) {
     return null;
   }

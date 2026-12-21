@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { at, first } from "../test/at";
 import {
+  consentDetails,
   consentLine,
   DECLINED_TEXT,
   declinedPeek,
@@ -94,8 +95,37 @@ describe("listenersLine with people looking in", () => {
 
 describe("consentLine", () => {
   it("names the host's project, or the host when unnamed", () => {
-    expect(consentLine("Maya Okafor")).toContain("saves to Maya's project");
-    expect(consentLine(" ")).toContain("saves to the host's project");
+    expect(consentLine("Maya Okafor")).toBe(
+      "You'll be recorded in full quality on this device. It saves to Maya's project when the take ends.",
+    );
+    expect(consentLine("Maya Okafor", false)).toBe(consentLine("Maya Okafor"));
+    expect(consentLine(" ")).toBe(
+      "You'll be recorded in full quality on this device. It saves to the host's project when the take ends.",
+    );
+  });
+
+  it("adds camera and audio-only choice copy when videoCapable is true", () => {
+    expect(consentLine("Maya Okafor", true)).toBe(
+      "Your audio and camera (when on) are recorded in full quality on this device. It saves to Maya's project when the take ends, and you can stay audio-only or turn your camera off at any time.",
+    );
+    expect(consentLine(" ", true)).toContain("saves to the host's project");
+  });
+});
+
+describe("consentDetails", () => {
+  it("keeps the audio-only details unchanged when videoCapable is omitted or false", () => {
+    expect(consentDetails("Maya Okafor")).toBe(
+      "Recording starts when Maya starts a take and stops when the take ends. Your audio is saved on this device first, then sent to Maya's project. Joining means you agree to be recorded.",
+    );
+    expect(consentDetails("Maya Okafor", false)).toBe(
+      consentDetails("Maya Okafor"),
+    );
+  });
+
+  it("explains audio and camera local recording and staying audio-only when videoCapable is true", () => {
+    expect(consentDetails("Maya Okafor", true)).toBe(
+      "Recording starts when Maya starts a take and stops when the take ends. Your audio and camera video (when your camera is on) are saved on this device first, then sent to Maya's project. You can stay audio-only or turn your camera off at any time. Joining means you agree to be recorded.",
+    );
   });
 });
 
