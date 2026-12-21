@@ -129,6 +129,48 @@
       "id": "develop-2-25",
       "project_version": "2.25",
       "source_commit": "48ca507d5f4fd6bb9344fe4498401974b6682ba1"
+    },
+    {
+      "build": "sharecut-studio 0.1.6 (tag v0.1.6, commit 1d86b8444f32bf1092e55ea7804cdc630c69e6c6, project format 2.15)",
+      "captured_at": "2026-12-21T23:10:00Z",
+      "files": {
+        "episode.sharecut": "eeae67bdb28484e42c5bd9f8d2771ed5bb132e4a2a605fcc4ca92c09b6d00181",
+        "history/index.json": "ed51cf517eb858f91bf36a2dde4ebc6112ab6f1dca4bf4ab7952584c1151ab04",
+        "history/saved/253a39f5d58b.json": "6b5e943d330a8f15649e3008bc645e1dde6ff613c2624649b24fc7f88c908d3b",
+        "history/snapshots/0e411aa1ebc1.json": "df8f86818317c7181cc15e5c9d96d52fd2844dda48fb51238cc21266f884f633",
+        "history/snapshots/30f231279716.json": "33563ecb635cd07f287760aac51cb05c33d982669ac201a792465b61244e3971",
+        "history/snapshots/31cf006f6648.json": "6b5e943d330a8f15649e3008bc645e1dde6ff613c2624649b24fc7f88c908d3b",
+        "history/snapshots/f6412e3c9569.json": "2dee0cccd5d942c12f8a0b143f72a8a58e25be5e45c4893cc7adeb10bd2f209a",
+        "raw/guest.wav": "9c138a20c1c7ab0815e2621bfe97470d5fd59251266478cf966dbcf9cc3c0b41",
+        "raw/host-take2.wav": "9c138a20c1c7ab0815e2621bfe97470d5fd59251266478cf966dbcf9cc3c0b41",
+        "raw/host.wav": "9c138a20c1c7ab0815e2621bfe97470d5fd59251266478cf966dbcf9cc3c0b41",
+        "raw/room.wav": "9c138a20c1c7ab0815e2621bfe97470d5fd59251266478cf966dbcf9cc3c0b41",
+        "shape.lock.json": "b1fa62a8315423b71de6d4b9e736980cee9ee3ad2281655e578bdd8d8b1ab21f"
+      },
+      "id": "v0-1-6",
+      "project_version": "2.15",
+      "source_commit": "1d86b8444f32bf1092e55ea7804cdc630c69e6c6"
+    },
+    {
+      "build": "develop checkout a14d74a7, format 2.27, not a product release",
+      "captured_at": "2026-12-21T23:10:00Z",
+      "files": {
+        "episode.sharecut": "b6ba92575f00acbbcb5ff7012394f07a3f64defd91af167d1b8adbd3cf2f292d",
+        "history/index.json": "6b76e62b452ede396a6d0865cf1a234354558dae5b1274bd9f8865032632017c",
+        "history/saved/ba372ec0c18f.json": "c076387e594e1c3859a6b1fefd468632884585521f89e714a99b68501f315fe6",
+        "history/snapshots/86f89afd9105.json": "33563ecb635cd07f287760aac51cb05c33d982669ac201a792465b61244e3971",
+        "history/snapshots/e70de7bb3ba3.json": "c076387e594e1c3859a6b1fefd468632884585521f89e714a99b68501f315fe6",
+        "history/snapshots/f3f0570109d1.json": "df8f86818317c7181cc15e5c9d96d52fd2844dda48fb51238cc21266f884f633",
+        "history/snapshots/f859fccf1109.json": "2dee0cccd5d942c12f8a0b143f72a8a58e25be5e45c4893cc7adeb10bd2f209a",
+        "raw/guest.wav": "9c138a20c1c7ab0815e2621bfe97470d5fd59251266478cf966dbcf9cc3c0b41",
+        "raw/host-take2.wav": "9c138a20c1c7ab0815e2621bfe97470d5fd59251266478cf966dbcf9cc3c0b41",
+        "raw/host.wav": "9c138a20c1c7ab0815e2621bfe97470d5fd59251266478cf966dbcf9cc3c0b41",
+        "raw/room.wav": "9c138a20c1c7ab0815e2621bfe97470d5fd59251266478cf966dbcf9cc3c0b41",
+        "shape.lock.json": "aeca003a519f0a5aa1556588e722fee8c0de796a1310ee948903cb0cca25e4cc"
+      },
+      "id": "develop-2-27",
+      "project_version": "2.27",
+      "source_commit": "a14d74a74b72c378c736ca13354fc0a6bd4697af"
     }
   ]
 }

@@ -1,0 +1,56 @@
+{
+  "cursor": 2,
+  "entries": [
+    {
+      "id": "30f231279716",
+      "label": "initial",
+      "created_at": "2026-12-21T23:02:38.554666+00:00",
+      "snapshot_file": "history/snapshots/30f231279716.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "f6412e3c9569",
+      "label": "after seed words",
+      "created_at": "2026-12-21T23:02:39.132194+00:00",
+      "snapshot_file": "history/snapshots/f6412e3c9569.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "0e411aa1ebc1",
+      "label": "after cut words",
+      "created_at": "2026-12-21T23:02:40.124900+00:00",
+      "snapshot_file": "history/snapshots/0e411aa1ebc1.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": "host"
+    },
+    {
+      "id": "31cf006f6648",
+      "label": "after correct word",
+      "created_at": "2026-12-21T23:02:41.106202+00:00",
+      "snapshot_file": "history/snapshots/31cf006f6648.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": "host"
+    }
+  ],
+  "snapshots": [
+    {
+      "id": "253a39f5d58b",
+      "name": "after the cut",
+      "created_at": "2026-12-21T23:02:41.111833+00:00",
+      "author": "host",
+      "entry_id": "31cf006f6648",
+      "snapshot_file": "history/saved/253a39f5d58b.json",
+      "deleted_at": null
+    }
+  ]
+}
