@@ -574,6 +574,9 @@ with axe before the collected results are asserted.
 | recovers Export readiness via Retry and forwards optional output_path on Render video on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Guest Review portrait 9:16 stage and recovers still image via Retry picture on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | recovers Settings -> Video cache via Retry and updates usage via Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| recovers VideoMonitor via Retry after initial cameras failure and refreshes cameras via toolbar Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-monitor-consent-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| recovers VideoIngestPanel via Refresh cameras after initial cameras failure and renders camera cards cleanly on Chromium and WebKit | `gui/web/e2e-compat/video-monitor-consent-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| renders video-aware JoinSheet consent copy when video-capable, keeps audio-only copy for J3 rooms, and enforces reduced-motion tile guard on Chromium and WebKit | `gui/web/e2e-compat/video-monitor-consent-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 
