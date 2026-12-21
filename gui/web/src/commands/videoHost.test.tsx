@@ -364,7 +364,7 @@ describe("a selected shot", () => {
       useDawStore.getState().patchProgramSession({ reviewShotId: "shot-1" }),
     );
     act(() => useDawStore.setState({ timelineFocused: false }));
-    const ctx = () => buildCommandContext(useDawStore.getState());
+    const ctx = () => buildCommandContext();
     expect(evaluateWhen("transportKeys", ctx()).ok).toBe(true);
     act(() => useDawStore.setState({ stage: "deliver" }));
     expect(evaluateWhen("transportKeys", ctx()).ok).toBe(false);
