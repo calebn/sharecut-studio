@@ -195,8 +195,13 @@ describe("video.switchAngle", () => {
 });
 
 describe("video.previewAngle", () => {
-  it("shows a camera while held and writes nothing", async () => {
+  const mountInStudio = () => {
     mount();
+    act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));
+  };
+
+  it("shows a camera while held and writes nothing", async () => {
+    mountInStudio();
     await run("video.previewAngle", { index: 1, on: true });
     expect(session()?.previewIndex).toBe(1);
     await run("video.previewAngle", { index: 1, on: false });
@@ -205,7 +210,7 @@ describe("video.previewAngle", () => {
   });
 
   it("says an unsynced camera is still syncing", async () => {
-    mount();
+    mountInStudio();
     await run("video.previewAngle", { index: 2, on: true });
     expect(session()?.previewIndex).toBeNull();
     expect(useDawStore.getState().statusAnnouncement).toBe(

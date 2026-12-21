@@ -69,6 +69,8 @@ export type ContextPredicateId =
   | "canRedo"
   | "programShown"
   | "programKeysActive"
+  | "programPreviewActive"
+  | "transportKeys"
   | "programLivePin"
   | "shotSelected"
   | "programReviewing"

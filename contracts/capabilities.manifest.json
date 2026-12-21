@@ -308,7 +308,7 @@
       "service": "ShareCut Studio command bus \u2192 services/document",
       "industry_standard_key": true,
       "gates": [
-        "editorFocused"
+        "transportKeys"
       ],
       "surfaces": {
         "command": "transport.togglePlay",
@@ -5492,7 +5492,7 @@
       "service": "ShareCut Studio command bus",
       "industry_standard_key": false,
       "gates": [
-        "programKeysActive"
+        "programPreviewActive"
       ],
       "surfaces": {
         "command": "video.previewAngle",

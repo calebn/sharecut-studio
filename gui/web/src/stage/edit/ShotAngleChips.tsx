@@ -1,3 +1,4 @@
+import { SPACE_PLAYS } from "../../keymap/typing";
 import type {
   ProgramCameraView,
   ProgramShotView,
@@ -72,6 +73,7 @@ export function ShotAngleChips({
                 : { shotId: shot.id, cam: pick.cam, also: pick.also }
             }
             aria-pressed={isActiveChip(chip, shot)}
+            {...SPACE_PLAYS}
             disabledReason={refused ?? (saving ? SAVING : undefined)}
           >
             {chip.want.kind === "camera" && key !== undefined

@@ -65,6 +65,7 @@ async function markReviewed(): Promise<ExecuteResult> {
   const video = project?.video;
   const id = programSession?.reviewShotId;
   if (!programSession || !video || !id) return OK;
+  if (programSession.inFlightShotId === id) return OK;
   const next = nextAfterId(video, id);
   const total = reviewTotals(video).total;
   const send = reviewCommand(video.shots, [id]);
