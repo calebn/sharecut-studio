@@ -1283,3 +1283,38 @@ def test_land_video_segment_constant_fractional_fps_has_no_false_rung_transition
         )
     assert res.continuity.rung_transition_count == 0
     assert all(not span.is_rung_transition for span in res.continuity.spans)
+
+    # Overlapping next segment must fail BEFORE persisting to project or wedging continuity audit.
+    sources_before = len(ws.project.sources)
+    cam_media_before = len(ws.project.timeline.cameras[0].media)
+    bad_seg, bad_sha, bad_bytes = _write_seg(
+        ws.path.parent, "raw/segments/ntsc_overlap.mp4", b"ntsc-bytes-overlap"
+    )
+    with pytest.raises(CodedValueError) as exc_overlap:
+        land_video_segment(
+            ws,
+            segment=VideoSegmentSpec(
+                take_id="take_ntsc",
+                participant_id="p_host",
+                camera_id="cam_host",
+                segment_index=2,
+                rung_id="1080p",
+                width=1920,
+                height=1080,
+                fps=29.97,
+                start_session_sec=6.0,
+                duration_sec=4.0,
+                sha256=bad_sha,
+                expected_bytes=bad_bytes,
+            ),
+            segment_path=bad_seg,
+        )
+    assert exc_overlap.value.code == "conflict"
+    assert len(ws.project.sources) == sources_before
+    assert len(ws.project.timeline.cameras[0].media) == cam_media_before
+    reloaded = ProjectWorkspace.open(ws.path)
+    assert len(reloaded.project.sources) == sources_before
+    audit_after = audit_camera_segment_continuity(
+        reloaded, camera_id="cam_host", take_id="take_ntsc"
+    )
+    assert len(audit_after.spans) == 2
