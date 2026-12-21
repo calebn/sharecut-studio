@@ -426,7 +426,16 @@ class YuNetSession:
                 code="invalid_frame_shape",
             )
         session = self._load()
-        raw = session.run(None, {self._input_name: np.ascontiguousarray(tensor, dtype=np.float32)})
+        feed = {self._input_name: np.ascontiguousarray(tensor, dtype=np.float32)}
+        try:
+            raw = session.run(None, feed)
+        except CodedValueError:
+            raise
+        except Exception as exc:
+            raise CodedValueError(
+                f"YuNet face model inference failed ({self._path.name}): {exc}",
+                code="face_model_invalid",
+            ) from exc
         return decode_yunet_outputs(
             raw,
             transform=transform,
