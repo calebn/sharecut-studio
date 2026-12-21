@@ -30,6 +30,8 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media import (
+    DownloadBusy,
+    DownloadCancelled,
     DownloadHashMismatch,
     DownloadPaused,
     VideoSegmentSpec,
@@ -48,6 +50,14 @@ from podcast_mcp.services.record import (
     presign_video_multipart_parts,
     stage_video_segment,
     video_segment_object_key,
+)
+from podcast_mcp.services.record import video_upload_multipart as multipart
+from podcast_mcp.services.record.video_upload_multipart import (
+    VideoUploadReadiness,
+    purge_video_segment_files,
+    sweep_video_staging,
+    video_staging_path,
+    video_upload_ready,
 )
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -1219,3 +1229,154 @@ def test_a_full_disk_while_linking_is_raised_and_nothing_is_claimed(
             slot.stage(tmp_path, client)
         assert not _final_for(tmp_path, slot).exists()
         assert client.head_object(slot.object_key) is not None
+
+
+def test_the_staging_file_has_a_name_made_from_the_slot(tmp_path: Path) -> None:
+    sha = hashlib.sha256(b"x").hexdigest()
+    path = video_staging_path(
+        tmp_path,
+        session_id=_SESSION,
+        participant_id=_PID,
+        take_index=2,
+        segment_index=3,
+        sha256=sha,
+    )
+    assert path.name == f"{_SESSION}-{_PID}-t2-s3-{sha[:16]}.stage"
+    assert path.parent == record_artifacts_dir(tmp_path) / "video_direct_staging"
+
+
+def test_a_cancelled_download_leaves_no_files_and_keeps_the_object(tmp_path: Path) -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, b"cancel-me" * 300)
+        with pytest.raises(DownloadCancelled):
+            stage_video_segment(
+                tmp_path,
+                client,
+                target=slot.target,
+                object_key=slot.object_key,
+                on_staged=lambda _s: None,
+                cancel=lambda: True,
+            )
+        assert _staging_leftovers(tmp_path) == []
+        assert not _final_for(tmp_path, slot).exists()
+        assert client.head_object(slot.object_key) is not None
+
+
+def test_a_busy_slot_leaves_the_winners_files_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, b"busy-slot" * 300)
+        staging = video_staging_path(
+            tmp_path,
+            session_id=_SESSION,
+            participant_id=_PID,
+            take_index=0,
+            segment_index=0,
+            sha256=slot.sha,
+        )
+        staging.parent.mkdir(parents=True)
+        winner = staging.with_name(staging.name + ".partial")
+        winner.write_bytes(b"winner")
+
+        def busy(*_args: Any, **_kw: Any) -> Any:
+            raise DownloadBusy("busy")
+
+        monkeypatch.setattr(multipart, "download_object_to_file", busy)
+        with pytest.raises(DownloadBusy):
+            slot.stage(tmp_path, client)
+        assert winner.read_bytes() == b"winner"
+        assert client.head_object(slot.object_key) is not None
+
+
+def test_the_sweep_clears_everything_left_in_the_staging_folder(tmp_path: Path) -> None:
+    staging = record_artifacts_dir(tmp_path) / "video_direct_staging"
+    staging.mkdir(parents=True)
+    (staging / "a.stage").write_bytes(b"1")
+    (staging / "a.stage.partial").write_bytes(b"2")
+    (staging / "a.stage.partial.lock").write_bytes(b"")
+    assert sweep_video_staging(tmp_path) == 3
+    assert _staging_leftovers(tmp_path) == []
+    assert sweep_video_staging(tmp_path / "nowhere") == 0
+
+
+def test_new_parent_folders_are_synced_when_the_file_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    synced: list[Path] = []
+    real = multipart._fsync_dir
+    monkeypatch.setattr(multipart, "_fsync_dir", lambda path: (synced.append(path), real(path)))
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, b"sync-parents" * 100)
+        slot.stage(tmp_path, client)
+    session_dir = tmp_path / "media" / "video_segments" / _SESSION
+    assert session_dir in synced
+    assert session_dir.parent in synced
+    assert _final_dir(tmp_path) in synced
+
+
+def test_purge_removes_the_slot_files_and_can_keep_the_final_one(tmp_path: Path) -> None:
+    sha = hashlib.sha256(b"purge").hexdigest()
+    final = _final_dir(tmp_path) / f"take-0-seg-0-{sha[:16]}.mp4"
+    final.parent.mkdir(parents=True)
+    final.write_bytes(b"final")
+    mismatch = final.with_name(final.name + ".mismatch")
+    mismatch.write_bytes(b"bad")
+    staging = video_staging_path(
+        tmp_path,
+        session_id=_SESSION,
+        participant_id=_PID,
+        take_index=0,
+        segment_index=0,
+        sha256=sha,
+    )
+    staging.parent.mkdir(parents=True)
+    staging.write_bytes(b"s")
+    slot = {
+        "session_id": _SESSION,
+        "participant_id": _PID,
+        "take_index": 0,
+        "segment_index": 0,
+        "sha256": sha,
+    }
+    purge_video_segment_files(tmp_path, keep_final=True, **slot)
+    assert final.exists() and not mismatch.exists() and not staging.exists()
+    purge_video_segment_files(tmp_path, **slot)
+    assert not final.exists()
+    purge_video_segment_files(tmp_path, **slot)
+
+
+def test_ready_missing_and_gone_are_told_apart_without_changing_the_upload() -> None:
+    payload = b"r" * (VIDEO_PART_BYTES + 5)
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        assert (
+            video_upload_ready(
+                client, target=slot.target, object_key=slot.object_key, upload_id=slot.upload_id
+            )
+            is VideoUploadReadiness.MISSING
+        )
+        slot.upload(client)
+        ready = video_upload_ready(
+            client, target=slot.target, object_key=slot.object_key, upload_id=slot.upload_id
+        )
+        assert ready is VideoUploadReadiness.READY
+        assert client.head_object(slot.object_key) is None
+        slot.complete(client)
+        assert (
+            video_upload_ready(
+                client, target=slot.target, object_key=slot.object_key, upload_id=slot.upload_id
+            )
+            is VideoUploadReadiness.READY
+        )
+        client.delete_object(slot.object_key)
+        assert (
+            video_upload_ready(
+                client, target=slot.target, object_key=slot.object_key, upload_id=slot.upload_id
+            )
+            is VideoUploadReadiness.GONE
+        )

@@ -428,8 +428,8 @@ _ALLOWED = {
     _S.OPEN: {_S.COMPLETING, _S.EXPIRED, _S.REFUSED, _S.DISCARDED},
     _S.COMPLETING: {_S.UPLOADED, _S.OPEN, _S.FAILED, _S.REFUSED, _S.DISCARDED},
     _S.UPLOADED: {_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED},
-    _S.STAGED: {_S.LANDED, _S.LAND_FAILED, _S.REFUSED, _S.DISCARDED},
-    _S.LAND_FAILED: {_S.STAGED, _S.REFUSED, _S.DISCARDED},
+    _S.STAGED: {_S.LANDED, _S.LAND_FAILED, _S.FAILED, _S.REFUSED, _S.DISCARDED},
+    _S.LAND_FAILED: {_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED},
     _S.FAILED: {_S.REFUSED, _S.DISCARDED},
     _S.EXPIRED: {_S.REFUSED, _S.DISCARDED},
     _S.LANDED: set(),
@@ -1207,6 +1207,78 @@ def test_a_table_from_before_the_new_columns_gains_them_on_open(tmp_path: Path) 
     reopened = VideoSegmentStore(db)
     assert reopened.get(_key()) is not None
     reopened.close()
+
+
+def _indexes(db: Path) -> set[str]:
+    with sqlite3.connect(db) as raw:
+        rows = raw.execute("PRAGMA index_list(record_video_segments)").fetchall()
+    return {str(row[1]) for row in rows}
+
+
+def test_an_old_table_gains_the_state_and_purge_indexes(tmp_path: Path) -> None:
+    db = tmp_path / "sync.db"
+    raw = sqlite3.connect(db)
+    raw.executescript(_BEFORE_THIS_ROUND)
+    raw.commit()
+    raw.close()
+    VideoSegmentStore(db).close()
+    assert {"record_video_segments_state", "record_video_segments_purge"} <= _indexes(db)
+    VideoSegmentStore(db).close()
+
+
+@pytest.mark.parametrize("source", [VideoSegmentState.STAGED, VideoSegmentState.LAND_FAILED])
+def test_a_missing_file_clears_the_ack_and_lets_the_slot_presign_again(
+    store: VideoSegmentStore, source: VideoSegmentState
+) -> None:
+    _reserve(store, _key())
+    sha = _sha("a")
+    _walk(store, _key(), sha, VideoSegmentState.STAGED)
+    if source is VideoSegmentState.LAND_FAILED:
+        store.transition(
+            _key(),
+            sha,
+            VideoSegmentState.STAGED,
+            VideoSegmentState.LAND_FAILED,
+            reason=VideoSegmentReason.PROJECT_REFUSED,
+        )
+    gone = store.transition(
+        _key(), sha, source, VideoSegmentState.FAILED, reason=VideoSegmentReason.FILE_MISSING
+    )
+    assert gone.applied is True
+    row = gone.row
+    assert row is not None
+    assert (row.relpath, row.acked_ns, row.probe_json) == (None, None, None)
+    assert row.reason == "file_missing" and row.file_ack is False and row.attempts == 1
+    again = _reserve(store, _key())
+    assert again.created is True and again.row.state == "open"
+
+
+def test_the_two_new_reasons_are_accepted(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    sha = _sha("a")
+    _walk(store, _key(), sha, VideoSegmentState.UPLOADED)
+    for reason in (VideoSegmentReason.PROBE_UNREADABLE, VideoSegmentReason.FILE_MISSING):
+        deferred = store.defer(
+            _key(), sha, VideoSegmentState.UPLOADED, reason=reason, retry_after_ns=9
+        )
+        assert deferred.applied and deferred.row.reason == reason.value
+
+
+def test_expire_open_with_a_key_expires_only_that_row_after_the_age_test(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key(0), now_ns=1)
+    _reserve(store, _key(1), now_ns=1)
+    day = 86400 * 10**9
+    _reserve(store, _key(1), now_ns=10 * day)
+    expired = store.expire_open(now_ns=4 * day, max_age_s=3 * 86400, key=_key(1))
+    assert expired == []
+    expired = store.expire_open(now_ns=40 * day, max_age_s=3 * 86400, key=_key(0))
+    assert [row.segment_index for row in expired] == [0]
+    other = store.get(_key(1))
+    assert other is not None and other.state == "open"
+    mine = store.get(_key(0))
+    assert mine is not None and mine.state == "expired" and mine.purge_owed is True
 
 
 def test_a_new_table_has_the_columns_for_the_clock_the_purge_and_the_landing_tries(
