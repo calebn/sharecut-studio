@@ -39,7 +39,7 @@ from podcast_mcp.models.word_text_source import (
     next_text_source,
 )
 from podcast_mcp.project.history.author import history_author
-from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.project.store import TranscriptVocabularyState, WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import (
     LearnedReplacement,
     ReplacementRule,
@@ -491,7 +491,10 @@ def test_the_pending_preview_digest_ignores_the_text_source(
 
 
 def _keep_word(
-    tmp_path: Path, sources: list[TextSource], source: Literal["agent", "human"]
+    tmp_path: Path,
+    sources: list[TextSource],
+    source: Literal["agent", "human"],
+    action: Literal["keep_word", "suppress_word"] = "keep_word",
 ) -> Path:
     p = EpisodeProject.create("t", str(tmp_path))
     p.ensure_dirs()
@@ -501,7 +504,7 @@ def _keep_word(
     with acting_as(HostPerson("cli", "tester")), write_grant(WriteGrantKind.DISPATCHER):
         ReviewTriageService(ProjectWorkspace.open(path)).resolve_item(
             "word:host:0",
-            "keep_word",
+            action,
             "checked",
             source=source,
         )
@@ -526,6 +529,18 @@ def test_keep_word_records_who_confirmed_the_word(
     path = _keep_word(tmp_path, [old], source)
     kept = load_project(path).transcripts[0].words[0]
     assert (kept.text, kept.confidence, kept.text_source) == ("wazoo", 1.0, expected)
+
+
+@pytest.mark.parametrize("action", ["keep_word", "suppress_word"])
+@pytest.mark.parametrize("source", ["human", "agent"])
+def test_a_triage_word_decision_flags_the_transcript_edited(
+    tmp_path: Path, source: Literal["agent", "human"], action: Literal["keep_word", "suppress_word"]
+) -> None:
+    path = _keep_word(tmp_path, ["asr"], source, action)
+    project = load_project(path)
+    assert project.transcripts[0].user_edited is True
+    rows = TranscriptVocabularyState.from_project(project).transcripts
+    assert [row.user_edited for row in rows] == [True]
 
 
 def test_a_kept_word_is_held_back_from_the_word_list(tmp_path: Path) -> None:
