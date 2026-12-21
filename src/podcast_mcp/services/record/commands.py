@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypeGuard
+from typing import Annotated, Any, Literal, TypeGuard
 from uuid import uuid4
 
 from pydantic import (
@@ -15,6 +15,7 @@ from pydantic import (
     StrictInt,
     ValidationError,
     field_validator,
+    model_validator,
 )
 
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
@@ -176,10 +177,25 @@ class SetGuestsSeeNotesPayload(BaseModel):
     enabled: StrictBool
 
 
-class StartPayload(BaseModel):
+MAX_WITHOUT_IDS = 16
+
+
+class PreRollPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
+    without: list[Annotated[str, Field(min_length=1)]] = Field(
+        default_factory=list, max_length=MAX_WITHOUT_IDS
+    )
+
+
+class StartPayload(PreRollPayload):
     #: Compare-and-set: the take index the sender saw (-1 before the first take).
     expected_take_index: StrictInt | None = Field(default=None, ge=-1)
+
+    @model_validator(mode="after")
+    def _skip_names_its_take(self) -> StartPayload:
+        if self.without and self.expected_take_index is None:
+            raise ValueError("a skip names the take it expects")
+        return self
 
 
 class SetPreRollPayload(BaseModel):
@@ -258,6 +274,7 @@ _PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "StorageBlocked": StorageBlockedPayload,
     "SetTarget": SetTargetPayload,
     "Start": StartPayload,
+    "PreRoll": PreRollPayload,
     "SetPreRoll": SetPreRollPayload,
     "SetGuestsSeeNotes": SetGuestsSeeNotesPayload,
     "RemoveParticipant": RemoveParticipantPayload,

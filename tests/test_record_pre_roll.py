@@ -84,6 +84,7 @@ def test_pre_roll_announces_without_touching_the_take() -> None:
         "round": 1,
         "requested_wall_ms": 100,
         "duration_ms": PRE_ROLL_MS,
+        "participant_ids": ["p_host", "p_g"],
     }
     assert (out.state, out.takes, out.take_index) == ("lobby", [], -1)
     assert pre_roll_left_ms(out, now_wall_ms=100) == PRE_ROLL_MS
@@ -177,12 +178,20 @@ def test_start_compare_and_set() -> None:
 
 
 def test_start_payload_validation() -> None:
-    assert validate_record_payload("Start", {}) == {"expected_take_index": None}
+    assert validate_record_payload("Start", {}) == {"expected_take_index": None, "without": []}
     assert validate_record_payload("Start", {"expected_take_index": 2})["expected_take_index"] == 2
     for bad in (-2, "1", 1.5, True):
         with pytest.raises(CodedValueError):
             validate_record_payload("Start", {"expected_take_index": bad})
-    assert validate_record_payload("PreRoll", {"x": 1}) == {}
+    assert validate_record_payload("PreRoll", {"x": 1}) == {"without": []}
+    assert validate_record_payload("PreRoll", {"without": ["p_2"]}) == {"without": ["p_2"]}
+    for bad_ids in (["p_2"] * 17, [""], "p_2", [1]):
+        with pytest.raises(CodedValueError):
+            validate_record_payload("PreRoll", {"without": bad_ids})
+    with pytest.raises(CodedValueError):
+        validate_record_payload("Start", {"without": ["p_2"]})
+    skipped = validate_record_payload("Start", {"without": ["p_2"], "expected_take_index": -1})
+    assert skipped["without"] == ["p_2"]
     with pytest.raises(CodedValueError):
         validate_record_payload("SetPreRoll", {"enabled": "yes"})
 

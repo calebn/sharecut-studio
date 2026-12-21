@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Container
 from typing import Annotated, Any, Literal, NotRequired
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
@@ -30,6 +31,7 @@ ROOM_TONE_DURATION_SEC = 60
 ROOM_TONE_COUNTDOWN_MS = ROOM_TONE_DURATION_SEC * 1000
 #: The first take's "Quiet please" countdown; the web client's PRE_ROLL_MS must match.
 PRE_ROLL_MS = 3_000
+PRE_ROLL_START_GRACE_MS = 5_000
 #: Host land is refused while a take is open; ShareCut Studio words the same reason in `landGate`.
 LAND_TAKE_OPEN_MSG = "Stop the take to land it on the timeline."
 
@@ -162,6 +164,7 @@ class PreRollRound(BaseModel):
     round: int
     requested_wall_ms: int
     duration_ms: int = PRE_ROLL_MS
+    participant_ids: list[str] = Field(default_factory=list)
 
 
 class ParticipantState(BaseModel):
@@ -367,15 +370,62 @@ def start_blockers(snap: RecordSnapshot) -> list[StartBlocker]:
     ]
 
 
-def describe_start_blockers(blockers: list[StartBlocker]) -> str:
-    """One sentence for a refused Start (CLI, MCP and HTTP errors)."""
-    parts = [
-        "nobody has joined the room"
+def took_part(snap: RecordSnapshot, participant_id: str) -> bool:
+    return any(
+        participant_id in take.consented_participant_ids or participant_id in take.consent_windows
+        for take in snap.takes
+    )
+
+
+def recording_at_stake(snap: RecordSnapshot, person: ParticipantState) -> bool:
+    return person.consented is True or took_part(snap, person.participant_id)
+
+
+def pre_roll_open(snap: RecordSnapshot, *, now_wall_ms: int) -> bool:
+    round_ = snap.pre_roll
+    return (
+        snap.state == "lobby"
+        and round_ is not None
+        and now_wall_ms < round_.requested_wall_ms + round_.duration_ms + PRE_ROLL_START_GRACE_MS
+    )
+
+
+def unmet_start_blockers(
+    snap: RecordSnapshot,
+    *,
+    without: Container[str] = (),
+    now_wall_ms: int,
+    relax_for_count: bool = True,
+) -> list[StartBlocker]:
+    roster = snap.pre_roll.participant_ids if snap.pre_roll is not None else []
+    counting = relax_for_count and bool(roster) and pre_roll_open(snap, now_wall_ms=now_wall_ms)
+    return [
+        row
+        for row in start_blockers(snap)
         if row["code"] == "no_recorder"
-        else f"{row.get('display_name', '')} has not accepted recording"
-        for row in blockers
+        or not (
+            row["participant_id"] in without or (counting and row["participant_id"] not in roster)
+        )
     ]
-    return "cannot start: " + "; ".join(parts)
+
+
+def describe_start_blockers(
+    blockers: list[StartBlocker], *, skip_with: Callable[[list[str]], str] | None = None
+) -> str:
+    """One sentence for a refused Start (CLI, MCP and HTTP errors)."""
+    parts = []
+    for row in blockers:
+        if row["code"] == "no_recorder":
+            parts.append("nobody has joined the room")
+            continue
+        name = row.get("display_name", "")
+        who = name if skip_with is None else f"{name} ({row.get('participant_id', '')})"
+        parts.append(f"{who} has not accepted recording")
+    text = "cannot start: " + "; ".join(parts)
+    pending = [row["participant_id"] for row in blockers if "participant_id" in row]
+    if skip_with is not None and pending:
+        text += ". To start without them, pass " + skip_with(pending)
+    return text
 
 
 def take_consented_participant_ids(snap: RecordSnapshot) -> list[str]:

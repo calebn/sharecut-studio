@@ -32,14 +32,16 @@ def _invoke(project: Path, op: Callable[[RecordControlService], Any]) -> None:
     typer.echo(json.dumps(shown, indent=2))
 
 
-def _run(project: Path, op: str, *, quiet_please: bool = False) -> None:
+def _run(
+    project: Path, op: str, *, quiet_please: bool = False, without: list[str] | None = None
+) -> None:
     def call(ctrl: RecordControlService) -> Any:
         if op == "state":
             return ctrl.snapshot()
         if op == "roster":
             return {"participants": ctrl.roster()}
         if op == "start":
-            return ctrl.start(quiet_please=quiet_please)
+            return ctrl.start(quiet_please=quiet_please, without=without or [])
         if op == "pause":
             return ctrl.pause()
         if op == "resume":
@@ -71,9 +73,14 @@ def record_start(
         "--quiet-please",
         help="Run the 3-second Quiet please countdown first (first take, when the room setting is on).",
     ),
+    without: list[str] = typer.Option(
+        [],
+        "--without",
+        help="Start without this guest, who has not accepted and will not be recorded. Repeat for more.",
+    ),
 ) -> None:
     """Start a take (host only); immediate unless --quiet-please."""
-    _run(project, "start", quiet_please=quiet_please)
+    _run(project, "start", quiet_please=quiet_please, without=without)
 
 
 @record_app.command("pause")

@@ -21,9 +21,13 @@ def record_state_tool(project_path: str) -> str:
     return to_json({"available": True, **snap})
 
 
-def record_start_tool(project_path: str, quiet_please: bool = False) -> str:
-    """Host Start for the current record room (a solo take works; blocked while a joined guest has not consented). It starts at once; with quiet_please=true the first take first runs the 3-second "Quiet please" countdown shown to the whole room (when the room's setting is on), and the call returns after it."""
-    return to_json(_ctrl(project_path).start(quiet_please=quiet_please))
+def record_start_tool(
+    project_path: str, quiet_please: bool = False, without: list[str] | None = None
+) -> str:
+    """Host Start for the current record room (a solo take works; blocked while a joined guest has not consented). It starts at once; with quiet_please=true the first take first runs the 3-second "Quiet please" countdown shown to the whole room (when the room's setting is on), and the call returns after it. A refusal names each guest who has not accepted with an id. To start without them, pass those ids as without; they are not recorded, but can still join during the take and are recorded from that moment. Ask the host before skipping someone."""
+    return to_json(
+        _ctrl(project_path).start(quiet_please=quiet_please, without=without or [], surface="mcp")
+    )
 
 
 def record_pause_tool(project_path: str) -> str:
