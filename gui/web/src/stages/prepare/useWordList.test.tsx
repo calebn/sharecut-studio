@@ -346,6 +346,111 @@ describe("useWordList freshness", () => {
     expect(ids(result.current.state.rows)).toEqual(["c", "b", "a"]);
   });
 
+  describe("a reply that was already in flight when a change event fired", () => {
+    const entryOf = (one: GlossaryListEntryResponse) => ({
+      id: one.id,
+      match: one.match,
+      replace: one.replace,
+      match_type: "word" as const,
+      scope: "episode" as const,
+      added_at: one.added_at,
+    });
+    const removed = (id: string) =>
+      act(() => notifyWordListChanged("/p", { kind: "removed", id }));
+    const added = (one: GlossaryListEntryResponse) =>
+      act(() =>
+        notifyWordListChanged("/p", { kind: "added", entry: entryOf(one) }),
+      );
+
+    async function removedAndRefreshed(id: string, rest: (typeof A)[]) {
+      list.mockResolvedValueOnce(reply(rest));
+      removed(id);
+      await act(async () => undefined);
+    }
+
+    function startInFlight() {
+      const stale = deferred<GlossaryListResponse>();
+      list.mockReturnValueOnce(stale.promise);
+      list.mockReturnValue(new Promise(() => undefined));
+      removed("unrelated");
+      return stale;
+    }
+
+    it("keeps a restored row when the older reply lacks it", async () => {
+      const { result } = await ready();
+      await removedAndRefreshed("b", [A, C]);
+      const stale = startInFlight();
+      added(B);
+      expect(ids(result.current.state.rows)).toContain("b");
+      await act(async () => stale.resolve(reply([A, C])));
+      expect(ids(result.current.state.rows)).toEqual(["c", "b", "a"]);
+    });
+
+    it("keeps a removed row out when the older reply still lists it", async () => {
+      const { result } = await ready();
+      const stale = startInFlight();
+      removed("b");
+      await act(async () => stale.resolve(reply([A, B, C])));
+      expect(ids(result.current.state.rows)).toEqual(["c", "a"]);
+    });
+
+    it("still applies unrelated rows from the older reply", async () => {
+      const { result } = await ready();
+      const fresh = row("n", "2026-02-01T00:00:00Z");
+      const stale = startInFlight();
+      removed("b");
+      await act(async () => stale.resolve(reply([A, B, C, fresh])));
+      expect(ids(result.current.state.rows)).toEqual(["n", "c", "a"]);
+    });
+
+    it("lets a reply sent after the change win over it", async () => {
+      const { result } = await ready();
+      const first = deferred<GlossaryListResponse>();
+      const second = deferred<GlossaryListResponse>();
+      list.mockReturnValueOnce(first.promise);
+      list.mockReturnValueOnce(second.promise);
+      removed("unrelated");
+      removed("b");
+      await act(async () => first.resolve(reply([A, B, C])));
+      expect(ids(result.current.state.rows)).toEqual(["c", "a"]);
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+      await act(async () => second.resolve(reply([A, B, C])));
+      expect(ids(result.current.state.rows)).toEqual(["c", "b", "a"]);
+    });
+
+    it("follows the last change when a row is removed and then restored", async () => {
+      const { result } = await ready();
+      const stale = startInFlight();
+      removed("b");
+      added(B);
+      await act(async () => stale.resolve(reply([A, C])));
+      expect(ids(result.current.state.rows)).toEqual(["c", "b", "a"]);
+    });
+
+    it("follows the last change when a row is restored and then removed", async () => {
+      const { result } = await ready();
+      await removedAndRefreshed("b", [A, C]);
+      const stale = startInFlight();
+      added(B);
+      removed("b");
+      await act(async () => stale.resolve(reply([A, B, C])));
+      expect(ids(result.current.state.rows)).toEqual(["c", "a"]);
+    });
+
+    it("shows a row again after its removal failed, even for an older reply", async () => {
+      const { result } = await ready();
+      const failing = deferred<"failed">();
+      removeFromList.mockReturnValueOnce(failing.promise);
+      const stale = startInFlight();
+      act(() => result.current.remove(B));
+      expect(ids(result.current.state.rows)).toEqual(["c", "a"]);
+      await act(async () => failing.resolve("failed"));
+      expect(ids(result.current.state.rows)).toEqual(["c", "b", "a"]);
+      await act(async () => stale.resolve(reply([A, B, C])));
+      expect(ids(result.current.state.rows)).toEqual(["c", "b", "a"]);
+    });
+  });
+
   it("stops listening after unmount", async () => {
     const hook = await ready();
     hook.unmount();
