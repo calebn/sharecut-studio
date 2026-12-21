@@ -4,8 +4,6 @@ import {
   useVideoMultipart,
   type VideoMultipartModel,
 } from "../hooks/useVideoMultipart";
-import { useModels } from "../models";
-import { useDaw } from "../state/useDaw";
 import {
   Button,
   InlineError,
@@ -14,6 +12,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Multipart upload & bucket readiness";
 
@@ -479,14 +478,8 @@ function VideoMultipartPanelHost({
  * when video is disabled, for guests, or on Home.
  */
 export function VideoMultipartPanel() {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
-  const projectPath = useDaw((s) => s.projectPath);
-  return video &&
-    guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
-    <VideoMultipartPanelHost projectPath={projectPath} />
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
+    <VideoMultipartPanelHost projectPath={hostPath} />
   ) : null;
 }

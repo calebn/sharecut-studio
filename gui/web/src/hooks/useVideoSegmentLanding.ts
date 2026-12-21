@@ -10,6 +10,8 @@ import {
   type VideoCameraResponse,
 } from "../api";
 import { ApiError, errorMessage, isAbortError } from "../utils/apiError";
+import { omitRecordKey, ownGet } from "../video/monitorHelpers";
+import { normalizeFocusId } from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
 
 function emptyContinuity(cameraId: string): CameraSegmentContinuitySnapshot {
@@ -148,6 +150,8 @@ export type SegmentReclaimDraft = {
 export type UseVideoSegmentLandingOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
+  readonly initialCameraId?: string | null;
+  readonly onSelectCamera?: (cameraId: string) => void;
 };
 
 export type VideoSegmentLandingModel = {
@@ -191,10 +195,6 @@ function defaultReclaimDraft(takeId: string): SegmentReclaimDraft {
     alreadyReclaimed: false,
     verifyDiskSha256: true,
   };
-}
-
-function ownGet<V>(record: Readonly<Record<string, V>>, key: string): V | null {
-  return Object.hasOwn(record, key) ? (record[key] ?? null) : null;
 }
 
 function parseNonNegIntText(value: string): number | null {
@@ -253,12 +253,25 @@ function pickCameraId(
 export function useVideoSegmentLanding(
   options: UseVideoSegmentLandingOptions,
 ): VideoSegmentLandingModel {
-  const { enabled, projectPath } = options;
+  const {
+    enabled,
+    projectPath,
+    initialCameraId = null,
+    onSelectCamera,
+  } = options;
+  const normalizedInitialCameraId = normalizeFocusId(initialCameraId);
 
   const [snapshot, setSnapshot] = useState<SegmentLandingSnapshot | null>(null);
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
   >({});
+  const [prevInitialCameraByPath, setPrevInitialCameraByPath] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
+  const [pendingCameraEcho, setPendingCameraEcho] = useState<{
+    readonly projectPath: string;
+    readonly expected: string | null;
+  } | null>(null);
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
@@ -289,8 +302,32 @@ export function useVideoSegmentLanding(
   const projectPathRef = useRef(projectPath);
 
   const active = enabled && projectPath.trim() !== "";
+  if (active) {
+    const hasSeenCamera = Object.hasOwn(prevInitialCameraByPath, projectPath);
+    const prevCam = ownGet(prevInitialCameraByPath, projectPath);
+    if (!hasSeenCamera || prevCam !== normalizedInitialCameraId) {
+      setPrevInitialCameraByPath((prev) => ({
+        ...prev,
+        [projectPath]: normalizedInitialCameraId,
+      }));
+      const isOwnCamEcho =
+        pendingCameraEcho !== null &&
+        pendingCameraEcho.projectPath === projectPath &&
+        pendingCameraEcho.expected === normalizedInitialCameraId;
+      if (isOwnCamEcho) {
+        setPendingCameraEcho(null);
+      } else if (hasSeenCamera) {
+        if (pendingCameraEcho?.projectPath === projectPath) {
+          setPendingCameraEcho(null);
+        }
+        if (Object.hasOwn(selectedCameraByPath, projectPath)) {
+          setSelectedCameraByPath((prev) => omitRecordKey(prev, projectPath));
+        }
+      }
+    }
+  }
   const preferredCameraId = active
-    ? ownGet(selectedCameraByPath, projectPath)
+    ? (ownGet(selectedCameraByPath, projectPath) ?? normalizedInitialCameraId)
     : null;
   const activeScopeRequestKey = scopeKey(projectPath, preferredCameraId);
 
@@ -396,6 +433,11 @@ export function useVideoSegmentLanding(
     const clean = cameraId.trim();
     if (!clean || clean === selectedCameraId) return;
     setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: clean }));
+    const expected = normalizeFocusId(clean);
+    if (onSelectCamera && expected !== normalizedInitialCameraId) {
+      setPendingCameraEcho({ projectPath, expected });
+    }
+    onSelectCamera?.(clean);
   };
 
   const updateTransportDraft = (patch: Partial<SegmentTransportDraft>) => {

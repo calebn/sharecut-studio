@@ -153,6 +153,52 @@ describe("useVideoSegmentLanding", () => {
     ]);
   });
 
+  it("syncs initialCameraId and onSelectCamera without clobbering manual selection on parent echo", async () => {
+    const camA = videoCamera({ camera_id: "cam-a", label: "Cam A" });
+    const camB = videoCamera({ camera_id: "cam-b", label: "Cam B" });
+    vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
+      visible: true,
+      cameras: [camA, camB],
+    });
+    vi.spyOn(api, "fetchCameraSegmentContinuity").mockImplementation(
+      async ({ cameraId }) => makeContinuity(cameraId),
+    );
+    const onSelectCamera = vi.fn();
+
+    const { result, rerender } = renderHook(
+      (props: {
+        readonly path: string;
+        readonly initialCameraId: string | null;
+      }) =>
+        useVideoSegmentLanding({
+          enabled: true,
+          projectPath: props.path,
+          initialCameraId: props.initialCameraId,
+          onSelectCamera,
+        }),
+      { initialProps: { path: PROJECT_A, initialCameraId: "cam-b" } },
+    );
+    await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-b"));
+
+    act(() => {
+      result.current.selectCamera("cam-a");
+    });
+    expect(onSelectCamera).toHaveBeenCalledWith("cam-a");
+    await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-a"));
+
+    // Parent echoing the user's own selection does not reset or stall manual choice.
+    rerender({ path: PROJECT_A, initialCameraId: "cam-a" });
+    expect(result.current.selectedCameraId).toBe("cam-a");
+
+    // External parent update switches selection cleanly.
+    rerender({ path: PROJECT_A, initialCameraId: "cam-b" });
+    await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-b"));
+
+    // Switching projects resets to the new project's initialCameraId.
+    rerender({ path: PROJECT_B, initialCameraId: "cam-a" });
+    await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-a"));
+  });
+
   it("isolates state across project switches and swallows aborted in-flight mutations", async () => {
     vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
       visible: true,

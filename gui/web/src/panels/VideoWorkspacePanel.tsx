@@ -25,6 +25,21 @@ export type VideoWorkspacePanelProps = {
   readonly renderPanel?: (tab: VideoWorkspaceTabId) => ReactNode;
 };
 
+function renderEmptyCamerasFallback(
+  copy: string,
+  onOpenCameras: () => void,
+): ReactNode {
+  return (
+    <div className="video-workspace-empty">
+      <h4 className="video-workspace-empty-title">No video cameras yet</h4>
+      <p className="video-workspace-empty-copy">{copy}</p>
+      <div>
+        <Button onClick={onOpenCameras}>Open Cameras</Button>
+      </div>
+    </div>
+  );
+}
+
 function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
   switch (model.activeTab) {
     case "monitor":
@@ -33,21 +48,10 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
           initialCameraId={model.focusedCameraId}
           onSelectCamera={model.selectCamera}
           onOpenReframe={model.openReframeForCamera}
-          emptyFallback={
-            <div className="video-workspace-empty">
-              <h4 className="video-workspace-empty-title">
-                No video cameras yet
-              </h4>
-              <p className="video-workspace-empty-copy">
-                Add or link a camera in Cameras to preview video here.
-              </p>
-              <div>
-                <Button onClick={() => model.selectTab("cameras")}>
-                  Open Cameras
-                </Button>
-              </div>
-            </div>
-          }
+          emptyFallback={renderEmptyCamerasFallback(
+            "Add or link a camera in Cameras to preview video here.",
+            () => model.selectTab("cameras"),
+          )}
         />
       );
     case "cameras":
@@ -85,7 +89,18 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
     case "export":
       return <VideoExportPanel />;
     case "segments":
-      return <VideoSegmentLandingPanel />;
+      return (
+        <VideoSegmentLandingPanel
+          initialCameraId={model.focusedCameraId}
+          onSelectCamera={model.selectCamera}
+          onOpenMonitor={model.openMonitorForCamera}
+          onOpenReframe={model.openReframeForCamera}
+          emptyFallback={renderEmptyCamerasFallback(
+            "Add or link a camera in Cameras to inspect landed video segments.",
+            () => model.selectTab("cameras"),
+          )}
+        />
+      );
     case "multipart":
       return <VideoMultipartPanel />;
     case "capture":
