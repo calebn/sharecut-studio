@@ -60,7 +60,15 @@ def test_reusable_workflow_declares_call_inputs_and_secrets() -> None:
         "required": False,
         "default": "",
     }
+    assert inputs["extension_from_store"] == {
+        "description": inputs["extension_from_store"]["description"],
+        "type": "boolean",
+        "required": False,
+        "default": False,
+    }
+    assert "extension_object_key" not in inputs
     secrets = call["secrets"]
+    assert "EXTENSION_STORE_OBJECT_KEY" in secrets
     for name in REQUIRED_SECRETS:
         assert name in secrets
         assert secrets[name].get("required") is not True
@@ -394,7 +402,8 @@ def test_extension_wheel_freeze_isolated_from_signing_jobs() -> None:
     assert prepare["needs"] == "verify-source"
     assert prepare["permissions"] == {}
     assert prepare["environment"] == (
-        "${{ inputs.extension_object_key != '' && inputs.extension_environment || '' }}"
+        "${{ needs.verify-source.outputs.trusted == 'true' && inputs.extension_from_store "
+        "&& inputs.extension_environment || '' }}"
     )
     prepare_checkout = prepare["steps"][0]
     assert prepare_checkout["with"]["ssh-key"] == "${{ secrets.SOURCE_REPOSITORY_SSH_KEY }}"
@@ -404,24 +413,32 @@ def test_extension_wheel_freeze_isolated_from_signing_jobs() -> None:
         for step in prepare["steps"]
         if step.get("name") == "Fetch private extension wheel from the object store"
     )
-    assert fetch["if"] == "inputs.extension_object_key != ''"
+    assert fetch["if"] == "inputs.extension_from_store"
     install = next(
         step for step in prepare["steps"] if step.get("name") == "Install object-store client"
     )
-    assert install["if"] == "inputs.extension_object_key != ''"
+    assert install["if"] == "inputs.extension_from_store"
     assert "secrets." not in str(install)
     assert re.search(r"boto3==\d+\.\d+\.\d+", install["run"])
     assert prepare["steps"].index(install) < prepare["steps"].index(fetch)
     artifact_download = next(
         step for step in prepare["steps"] if step.get("name") == "Download private extension wheel"
     )
-    assert artifact_download["if"] == "inputs.extension_object_key == ''"
+    assert artifact_download["if"] == "${{ !inputs.extension_from_store }}"
     assert all(
         "secrets.EXTENSION_STORE_" in value
         for value in fetch["env"].values()
         if "secrets." in value
     )
     assert "set +x" in fetch["run"]
+    assert fetch["env"]["EXTENSION_OBJECT_KEY"] == "${{ secrets.EXTENSION_STORE_OBJECT_KEY }}"
+    assert "python3 -I" in fetch["run"]
+    assert "python3 - " not in fetch["run"]
+    assert "object-store fetch failed" in fetch["run"]
+    mask = fetch["run"].index("::add-mask::")
+    assert mask < fetch["run"].index("boto3.client")
+    assert "posixpath.basename(key)" in fetch["run"][:mask]
+    assert "inputs.extension_object_key" not in BUILD.read_text(encoding="utf-8")
     assert "secrets." not in str([step for step in prepare["steps"][1:] if step is not fetch])
     assert (
         prepare["strategy"]["matrix"]
@@ -1176,6 +1193,9 @@ def test_public_release_entry_builds_only_from_main_dispatch() -> None:
     assert build["with"]["source_repository"] == "calebn/sharecut-studio"
     assert build["with"]["source_ref"] == "${{ github.sha }}"
     assert build["with"]["extension_environment"] == "desktop-extension"
+    assert build["with"]["extension_from_store"] is True
+    assert "extension_object_key" not in data["on"]["workflow_dispatch"]["inputs"]
+    assert "extension_object_key" not in build["with"]
     assert "environment" not in build
     assert "secrets: inherit" not in text
     assert "upload_release" not in text
