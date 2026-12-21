@@ -5,11 +5,15 @@ import {
   fetchVideoExportReadiness,
   planVideoExport,
   planVideoSocialClip,
+  renderVideoExport,
+  renderVideoSocialClip,
 } from "../api";
 import {
   socialVideoClipPlanResult,
+  socialVideoClipRenderResult,
   videoExportPlanResult,
   videoExportReadiness,
+  videoExportRenderResult,
   videoHandoffResult,
 } from "../test/videoExportFixtures";
 import { useVideoExport } from "./useVideoExport";
@@ -20,6 +24,8 @@ vi.mock("../api", async (importOriginal) => ({
   exportVideoHandoff: vi.fn(),
   planVideoExport: vi.fn(),
   planVideoSocialClip: vi.fn(),
+  renderVideoExport: vi.fn(),
+  renderVideoSocialClip: vi.fn(),
 }));
 
 const PROJECT_A = "/episodes/ep-a/episode.sharecut";
@@ -195,5 +201,100 @@ describe("useVideoExport", () => {
     });
 
     expect(result.current.error).toBeNull();
+  });
+
+  it("renders full export and social clip with options, validation, and cross-project isolation", async () => {
+    vi.mocked(renderVideoExport).mockResolvedValue(
+      videoExportRenderResult({
+        preset_id: "youtube_4k",
+        output_relpath: "export/youtube_4k.mp4",
+      }),
+    );
+    vi.mocked(renderVideoSocialClip).mockResolvedValue(
+      socialVideoClipRenderResult({
+        clip_id: "clip-1",
+        captions_burned_in: true,
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ path }: { readonly path: string }) =>
+        useVideoExport({ enabled: true, projectPath: path }),
+      { initialProps: { path: PROJECT_A } },
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+
+    act(() => {
+      result.current.setPresetId("youtube_4k");
+      result.current.setAllowHevcHardware(true);
+      result.current.setSocialClipId("clip-1");
+      result.current.setSocialStartText("5");
+      result.current.setSocialEndText("20");
+      result.current.setSocialWriteSidecar(true);
+      result.current.setSocialBurnCaptions(true);
+    });
+
+    await waitFor(() =>
+      expect(fetchVideoExportReadiness).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectPath: PROJECT_A,
+          presetId: "youtube_4k",
+        }),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.renderExport();
+    });
+    expect(renderVideoExport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        presetId: "youtube_4k",
+        allowHevcHardware: true,
+      }),
+    );
+    expect(result.current.lastRender?.output_relpath).toBe(
+      "export/youtube_4k.mp4",
+    );
+
+    await act(async () => {
+      await result.current.renderSocialClip();
+    });
+    expect(renderVideoSocialClip).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        clipId: "clip-1",
+        startSec: 5,
+        endSec: 20,
+        presetId: "social_vertical",
+        burnCaptions: true,
+        writeSidecar: true,
+        allowHevcHardware: true,
+      }),
+    );
+    expect(result.current.lastSocialRender?.captions_burned_in).toBe(true);
+
+    // Switching projects clears lastRender and lastSocialRender cleanly.
+    rerender({ path: PROJECT_B });
+    await waitFor(() =>
+      expect(fetchVideoExportReadiness).toHaveBeenCalledWith(
+        expect.objectContaining({ projectPath: PROJECT_B }),
+      ),
+    );
+    expect(result.current.lastRender).toBeNull();
+    expect(result.current.lastSocialRender).toBeNull();
+
+    // Invalid bounds do not invoke renderVideoSocialClip.
+    act(() => {
+      result.current.setSocialStartText("30");
+      result.current.setSocialEndText("10");
+    });
+    await act(async () => {
+      await result.current.renderSocialClip();
+    });
+    expect(renderVideoSocialClip).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBe(
+      "Social clip end time must be after start time.",
+    );
   });
 });

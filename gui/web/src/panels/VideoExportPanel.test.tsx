@@ -6,6 +6,8 @@ import {
   fetchVideoExportReadiness,
   planVideoExport,
   planVideoSocialClip,
+  renderVideoExport,
+  renderVideoSocialClip,
 } from "../api";
 import { useVideoExport } from "../hooks/useVideoExport";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -15,8 +17,10 @@ import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   socialVideoClipPlanResult,
+  socialVideoClipRenderResult,
   videoExportPlanResult,
   videoExportReadiness,
+  videoExportRenderResult,
   videoHandoffResult,
 } from "../test/videoExportFixtures";
 import { VideoExportPanel, VideoExportPanelView } from "./VideoExportPanel";
@@ -27,6 +31,8 @@ vi.mock("../api", async (importOriginal) => ({
   exportVideoHandoff: vi.fn(),
   planVideoExport: vi.fn(),
   planVideoSocialClip: vi.fn(),
+  renderVideoExport: vi.fn(),
+  renderVideoSocialClip: vi.fn(),
 }));
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
@@ -343,5 +349,117 @@ describe("VideoExportPanel", () => {
       screen.getAllByRole("button", { name: "Use playhead" }),
     ).toHaveLength(1);
     unmount();
+  });
+
+  it("renders full export and social clip with Burn captions, gates blocked readiness, and passes axe", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoExportReadiness)
+      .mockResolvedValueOnce(
+        videoExportReadiness({
+          status: "blocked",
+          blockers: ["Master audio export required"],
+        }),
+      )
+      .mockResolvedValue(
+        videoExportReadiness({ status: "ready", blockers: [] }),
+      );
+
+    vi.mocked(renderVideoExport).mockResolvedValue(
+      videoExportRenderResult({
+        preset_id: "youtube_1080p",
+        output_relpath: "export/episode.mp4",
+        chunks_rendered: 3,
+        total_chunks: 4,
+        cache_hits: 1,
+        bytes_written: 10 * 1024 * 1024,
+        duration_sec: 95.2,
+        encoder_used: "h264_videotoolbox",
+        master_audio_muxed: true,
+      }),
+    );
+    vi.mocked(renderVideoSocialClip).mockResolvedValue(
+      socialVideoClipRenderResult({
+        clip_id: "clip-1",
+        video_relpath: "export/clips/clip-1.mp4",
+        sidecar_relpath: null,
+        captions_burned_in: true,
+        bytes_written: 2 * 1024 * 1024,
+        duration_sec: 15,
+        encoder_used: "h264_videotoolbox",
+        master_audio_muxed: false,
+      }),
+    );
+
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext.Provider>,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "Video export" }),
+      ).toBeInTheDocument(),
+    );
+
+    const renderVideoBtn = screen.getByRole("button", { name: "Render video" });
+    const renderSocialBtn = screen.getByRole("button", {
+      name: "Render social clip",
+    });
+    expect(renderVideoBtn).toBeDisabled();
+    expect(renderVideoBtn).toHaveAttribute(
+      "title",
+      "Master audio export required",
+    );
+    expect(renderSocialBtn).toBeDisabled();
+    expect(renderSocialBtn).toHaveAttribute(
+      "title",
+      "Master audio export required",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Refresh readiness" }));
+    await waitFor(() => expect(renderVideoBtn).not.toBeDisabled());
+    expect(renderSocialBtn).not.toBeDisabled();
+
+    await user.click(renderVideoBtn);
+    await waitFor(() =>
+      expect(renderVideoExport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectPath: PROJECT_PATH,
+          presetId: "youtube_1080p",
+          allowHevcHardware: false,
+        }),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "Rendered youtube_1080p to export/episode.mp4 (10 MB, 95.2s, 3/4 rendered, 1 cached, h264_videotoolbox, master audio muxed).",
+      ),
+    ).toHaveAttribute("role", "status");
+
+    await user.click(screen.getByRole("button", { name: "Burn captions" }));
+    await user.click(renderSocialBtn);
+    await waitFor(() =>
+      expect(renderVideoSocialClip).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectPath: PROJECT_PATH,
+          clipId: "clip-1",
+          startSec: 0,
+          endSec: 15,
+          presetId: "social_vertical",
+          burnCaptions: true,
+          writeSidecar: false,
+          allowHevcHardware: false,
+        }),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "Rendered social clip clip-1 to export/clips/clip-1.mp4 (2 MB, 15.0s, h264_videotoolbox, captions: burned in, no master audio).",
+      ),
+    ).toHaveAttribute("role", "status");
+
+    await expectNoA11yViolations(container);
   });
 });
