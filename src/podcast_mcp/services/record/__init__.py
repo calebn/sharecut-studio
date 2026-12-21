@@ -126,6 +126,7 @@ if TYPE_CHECKING:
         verify_direct_upload_key,
         verify_video_segment_key,
         video_segment_object_key,
+        video_segment_relpath,
         video_session_prefix,
     )
     from podcast_mcp.services.record.upload_stream import (
@@ -323,6 +324,7 @@ __all__ = [
     "video_pending_quota",
     "video_projected_bytes",
     "video_segment_object_key",
+    "video_segment_relpath",
     "video_session_prefix",
     "with_unsaved_takes",
 ]
@@ -428,6 +430,7 @@ _MODULE_BY_NAME = {
     "plan_video_multipart": "upload_direct",
     "verify_video_segment_key": "upload_direct",
     "video_segment_object_key": "upload_direct",
+    "video_segment_relpath": "upload_direct",
     "video_session_prefix": "upload_direct",
     "VIDEO_MAX_PARTS": "video_upload_caps",
     "VIDEO_PART_BYTES": "video_upload_caps",

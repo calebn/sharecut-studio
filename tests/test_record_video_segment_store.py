@@ -19,7 +19,10 @@ from podcast_mcp.services.record.upload import (
     RecordUploadStore,
     sha256_hex,
 )
-from podcast_mcp.services.record.upload_direct import video_segment_object_key
+from podcast_mcp.services.record.upload_direct import (
+    video_segment_object_key,
+    video_segment_relpath,
+)
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
     VideoSegmentReason,
@@ -84,6 +87,12 @@ def _state(store: VideoSegmentStore, key: VideoSegmentKey) -> VideoSegmentState:
     return VideoSegmentState(row.state)
 
 
+def _relpath(key: VideoSegmentKey, seed: str = "a") -> str:
+    return video_segment_relpath(
+        key.session_id, key.participant_id, key.take_index, key.segment_index, _sha(seed)
+    )
+
+
 _PATH = (
     VideoSegmentState.COMPLETING,
     VideoSegmentState.UPLOADED,
@@ -102,7 +111,8 @@ def _walk(
             sha,
             previous,
             target,
-            relpath="media/video_segments/x.mp4" if target is VideoSegmentState.STAGED else None,
+            relpath=_relpath(key) if target is VideoSegmentState.STAGED else None,
+            media_id="vid_walk" if target is VideoSegmentState.LANDED else None,
         )
         assert result.applied, (previous, target)
         previous = target
@@ -300,13 +310,13 @@ def test_the_happy_path_walks_every_state_and_stamps_the_marks(store: VideoSegme
         sha,
         VideoSegmentState.UPLOADED,
         VideoSegmentState.STAGED,
-        relpath="media/video_segments/s/p/take-0-seg-0-abc.mp4",
+        relpath=_relpath(_key()),
         probe_json=json.dumps({"fps": 30.0}),
     )
     assert staged.applied
     assert staged.row.file_ack is True
     assert staged.row.acked_ns is not None
-    assert staged.row.relpath == "media/video_segments/s/p/take-0-seg-0-abc.mp4"
+    assert staged.row.relpath == _relpath(_key())
     assert json.loads(staged.row.probe_json or "{}") == {"fps": 30.0}
     landed = store.transition(
         _key(), sha, VideoSegmentState.STAGED, VideoSegmentState.LANDED, media_id="vid_1"
@@ -382,7 +392,9 @@ def test_illegal_transitions_change_nothing(
     else:
         store.transition(_key(), sha, VideoSegmentState.OPEN, source)
     before = store.get(_key())
-    outcome = store.transition(_key(), sha, source, target, relpath="media/video_segments/y.mp4")
+    outcome = store.transition(
+        _key(), sha, source, target, relpath=_relpath(_key()), media_id="vid_y"
+    )
     assert outcome.applied is False
     assert outcome.row == before
     assert store.get(_key()) == before
@@ -829,3 +841,150 @@ def test_only_the_record_service_package_imports_the_store() -> None:
 def test_the_package_dropped_the_landing_function() -> None:
     assert hasattr(record_pkg, "stage_video_segment")
     assert not hasattr(record_pkg, "complete_and_land_video_multipart")
+
+
+def test_the_segment_path_is_built_beside_the_object_key() -> None:
+    sha = _sha("a")
+    assert video_segment_relpath(SESSION, PID, 2, 7, sha) == (
+        f"media/video_segments/{SESSION}/{PID}/take-2-seg-7-{sha[:16]}.mp4"
+    )
+    with pytest.raises(RecordUploadError):
+        video_segment_relpath(SESSION, PID, 0, 0, "not-a-sha")
+    assert hasattr(record_pkg, "video_segment_relpath")
+
+
+def test_an_uppercase_sha_is_read_as_lowercase_by_every_call(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    upper = _sha("a").upper()
+    set_id = store.set_upload_id(_key(), upper, "upload-1")
+    assert set_id is not None and set_id.upload_id == "upload-1"
+    deferred = store.defer(
+        _key(),
+        upper,
+        VideoSegmentState.OPEN,
+        reason=VideoSegmentReason.TAKE_OPEN,
+        retry_after_ns=5,
+    )
+    assert deferred.applied and deferred.row.reason == "take_open"
+    moved = store.transition(_key(), upper, VideoSegmentState.OPEN, VideoSegmentState.COMPLETING)
+    assert moved.applied and moved.row.state == "completing"
+
+
+def test_a_padded_session_id_reads_the_same_rows_everywhere(store: VideoSegmentStore) -> None:
+    _reserve(store, _key(0, take=1))
+    _reserve(store, _key(1, take=1))
+    padded = f"  {SESSION} "
+    assert store.usage(padded, PID) == store.usage(SESSION, PID)
+    assert store.rows_for_participant(padded, f" {PID} ") == store.rows_for_participant(
+        SESSION, PID
+    )
+    assert len(store.non_terminal_rows(padded)) == 2
+    assert store.mark_take_discarded(padded, 1) == 2
+    assert _state(store, _key(0, take=1)) is VideoSegmentState.DISCARDED
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda s: s.get(VideoSegmentKey(SESSION, 0, "bad id", 0)),
+        lambda s: s.set_upload_id(_key(), None, "upload-1"),
+        lambda s: s.set_upload_id(_key(), _sha("a"), None),
+        lambda s: s.set_upload_id(_key(), _sha("a"), "   "),
+        lambda s: s.transition(_key(), None, VideoSegmentState.OPEN, VideoSegmentState.COMPLETING),
+        lambda s: s.defer(
+            _key(),
+            "xyz",
+            VideoSegmentState.OPEN,
+            reason=VideoSegmentReason.TAKE_OPEN,
+            retry_after_ns=1,
+        ),
+        lambda s: s.rows_for_participant("bad id", PID),
+        lambda s: s.non_terminal_rows("bad id"),
+        lambda s: s.mark_take_discarded(SESSION, -1),
+        lambda s: s.mark_take_discarded(None, 0),
+    ],
+    ids=range(10),
+)
+def test_bad_input_raises_a_coded_error_and_never_an_attribute_error(
+    store: VideoSegmentStore, call: Callable[[VideoSegmentStore], object]
+) -> None:
+    _reserve(store, _key())
+    before = store.get(_key())
+    with pytest.raises(RecordUploadError):
+        call(store)
+    assert store.get(_key()) == before
+
+
+def test_a_missing_sha_or_rung_and_a_huge_start_are_refused_by_reserve(
+    store: VideoSegmentStore,
+) -> None:
+    sha = _sha("a")
+    object_key = video_segment_object_key(SESSION, PID, 0, 0, sha)
+    good = {
+        "declared_bytes": 10,
+        "object_key": object_key,
+        "start_session_sec": 0.0,
+        "duration_sec": 1.0,
+        "rung_id": "1080p",
+    }
+    for override in ({"sha256": None}, {"rung_id": None}, {"start_session_sec": 10**400}):
+        arguments = {"sha256": sha, **good, **override}
+        with pytest.raises(RecordUploadError):
+            store.reserve(_key(), **arguments)
+    assert store.rows_for_participant(SESSION, PID) == []
+
+
+@pytest.mark.parametrize(
+    ("overrides", "target"),
+    [
+        ({"reason": "/home/x"}, VideoSegmentState.REFUSED),
+        ({"reason": 5}, VideoSegmentState.REFUSED),
+        ({"relpath": "../../etc/x"}, VideoSegmentState.STAGED),
+        ({"relpath": ""}, VideoSegmentState.STAGED),
+    ],
+    ids=["reason-path", "reason-int", "relpath-escape", "relpath-blank"],
+)
+def test_free_text_the_ledger_would_store_is_refused(
+    store: VideoSegmentStore, overrides: dict[str, object], target: VideoSegmentState
+) -> None:
+    _reserve(store, _key())
+    _walk(store, _key(), _sha("a"), VideoSegmentState.UPLOADED)
+    source = VideoSegmentState.UPLOADED
+    before = store.get(_key())
+    with pytest.raises(RecordUploadError):
+        store.transition(_key(), _sha("a"), source, target, **overrides)
+    assert store.get(_key()) == before
+
+
+def test_a_wait_reason_must_be_a_known_reason(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    before = store.get(_key())
+    with pytest.raises(RecordUploadError):
+        store.defer(_key(), _sha("a"), VideoSegmentState.OPEN, reason="/home/x", retry_after_ns=1)
+    assert store.get(_key()) == before
+
+
+def test_a_path_that_belongs_to_another_slot_is_refused(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    _walk(store, _key(), _sha("a"), VideoSegmentState.UPLOADED)
+    with pytest.raises(RecordUploadError):
+        store.transition(
+            _key(),
+            _sha("a"),
+            VideoSegmentState.UPLOADED,
+            VideoSegmentState.STAGED,
+            relpath=_relpath(_key(1)),
+        )
+    assert _state(store, _key()) is VideoSegmentState.UPLOADED
+
+
+def test_landing_without_a_media_id_changes_nothing(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    _walk(store, _key(), _sha("a"), VideoSegmentState.STAGED)
+    before = store.get(_key())
+    for blank in (None, "", "  "):
+        result = store.transition(
+            _key(), _sha("a"), VideoSegmentState.STAGED, VideoSegmentState.LANDED, media_id=blank
+        )
+        assert result.applied is False
+        assert store.get(_key()) == before

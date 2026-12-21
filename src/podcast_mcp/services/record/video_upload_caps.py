@@ -64,13 +64,16 @@ def parse_video_index(value: object, *, name: str) -> int:
     return value
 
 
+def _is_finite(value: float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def check_video_timing(start_session_sec: float, duration_sec: float) -> tuple[float, float]:
     for label, value in (("start_session_sec", start_session_sec), ("duration_sec", duration_sec)):
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, int | float)
-            or not math.isfinite(value)
-        ):
+        if isinstance(value, bool) or not isinstance(value, int | float) or not _is_finite(value):
             raise RecordUploadError(f"invalid {label}")
     if not 0 <= start_session_sec <= VIDEO_START_MAX_SEC:
         raise RecordUploadError("invalid start_session_sec")
