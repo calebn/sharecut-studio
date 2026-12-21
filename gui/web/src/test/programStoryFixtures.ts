@@ -1,15 +1,11 @@
 import {
   emptyProgramSession,
   type ProgramSession,
-} from "../../state/programSessionSlice";
-import { episode, MIRA, TOMAS } from "../../test/episodeFixture";
-import {
-  programCamera,
-  programShot,
-  programView,
-} from "../../test/programFixtures";
-import type { ProjectView } from "../../types/project";
-import type { ProgramView } from "../../types/project.generated";
+} from "../state/programSessionSlice";
+import type { ProjectView } from "../types/project";
+import type { ProgramView } from "../types/project.generated";
+import { episode, MIRA, TOMAS } from "./episodeFixture";
+import { programCamera, programShot, programView } from "./programFixtures";
 
 export const STORY_PATH = "/episodes/after-hours/episode.sharecut";
 

@@ -1,8 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
-import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
-import { ProgramBar } from "./ProgramBar";
 import {
   DIRECTED,
   FRESH,
@@ -10,7 +8,9 @@ import {
   REVIEWED,
   sessionWith,
   withVideo,
-} from "./programStoryFixtures";
+} from "../../test/programStoryFixtures";
+import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
+import { ProgramBar } from "./ProgramBar";
 
 const meta: Meta<typeof ProgramBar> = {
   title: "Stages/Edit/ProgramBar",

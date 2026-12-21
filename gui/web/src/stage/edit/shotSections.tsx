@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { seekTransport } from "../../commands/seek";
 import { useDawStore } from "../../state/dawStore";
 import type { InspectorSection } from "../../system/InspectorSheet";
 import { selectCommentOnTimeline } from "../../timeline/selectOnTimeline";
@@ -152,12 +153,14 @@ function buildShotSections(input: {
           id: "overlay-open",
           control: (
             <Button
-              onClick={() =>
-                openStudioFor(
-                  { tab: "overlays", shotId: shot.id, cameraId: null },
-                  shot.start,
-                )
-              }
+              onClick={() => {
+                openStudioFor({
+                  tab: "overlays",
+                  shotId: shot.id,
+                  cameraId: null,
+                });
+                void seekTransport(shot.start, null);
+              }}
             >
               Open Overlays
             </Button>

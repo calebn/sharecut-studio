@@ -5,6 +5,7 @@ import type {
   SetShotAnglePayload,
   UnpinShotsPayload,
 } from "../types/documentCommands.generated";
+import type { PickWant, ProgramPick } from "../types/programSwitch";
 import type {
   ProgramCameraView,
   ProgramShotView,
@@ -12,7 +13,9 @@ import type {
 
 export type {
   MarkShotsReviewedPayload,
+  PickWant,
   PinShotPayload,
+  ProgramPick,
   SetProgramModePayload,
   SetShotAnglePayload,
   UnpinShotsPayload,
@@ -25,14 +28,6 @@ export type UnpinShots =
   | { readonly shot_ids: NonEmpty<string> }
   | { readonly start: number; readonly end: number };
 
-export type ProgramPick = {
-  readonly cam: string;
-  readonly also: readonly string[];
-};
-export type PickWant =
-  | { readonly kind: "camera"; readonly index: number }
-  | { readonly kind: "wide" }
-  | { readonly kind: "grid"; readonly size: 2 | 3 | 4 };
 export type PickRefusal =
   | "camera_unsynced"
   | "no_wide_camera"

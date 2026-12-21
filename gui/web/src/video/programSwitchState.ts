@@ -6,6 +6,7 @@
  * Zero DOM/window/storage dependencies.
  */
 
+import type { ProgramGridLayout, ProgramLivePin } from "../types/programSwitch";
 import type {
   ProgramCameraView,
   ProgramShotView,
@@ -17,7 +18,6 @@ import {
   type PickRefusal,
   type PickWant,
   type PinShotPayload,
-  type ProgramPick,
   pinPayload,
   type ReviewShots,
   resolvePick,
@@ -27,19 +27,15 @@ export const PROGRAM_GRID_CYCLE = [
   "split_2up",
   "grid_3up",
   "grid_4up",
-] as const;
-export type ProgramGridLayout = (typeof PROGRAM_GRID_CYCLE)[number];
+] as const satisfies readonly ProgramGridLayout[];
+export type { ProgramGridLayout };
 
 const GRID_SIZE = { split_2up: 2, grid_3up: 3, grid_4up: 4 } as const;
 const PICK_KINDS = ["camera", "wide", "grid"] as const;
 export type ProgramSwitchState = {
   readonly hasVideo: boolean;
   readonly isPlaying: boolean;
-  readonly activeLivePin: {
-    readonly kind: PickWant["kind"];
-    readonly pick: ProgramPick;
-    readonly startedAtSec: number;
-  } | null;
+  readonly activeLivePin: ProgramLivePin | null;
   readonly previewCameraIndex: number | null;
   readonly activeGridLayout: ProgramGridLayout | null;
 };

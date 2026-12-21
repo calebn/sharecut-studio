@@ -1,5 +1,5 @@
-import type { ExecuteResult } from "../commands/types";
 import { useDawStore } from "../state/dawStore";
+import type { ExecuteResult } from "../types/executeResult";
 import type { ProgramView } from "../types/project.generated";
 import { formatTimeShort } from "../utils/time";
 import { toastCopy } from "../utils/toastCatalog";

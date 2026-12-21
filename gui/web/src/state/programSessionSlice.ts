@@ -1,11 +1,6 @@
 import type { StateCreator } from "zustand";
-import type {
-  ProgramGridLayout,
-  ProgramSwitchState,
-} from "../video/programSwitchState";
+import type { ProgramGridLayout, ProgramLivePin } from "../types/programSwitch";
 import type { DawStore } from "./types";
-
-type LivePin = NonNullable<ProgramSwitchState["activeLivePin"]>;
 
 export const NO_SHOT_IN_FLIGHT = "none";
 
@@ -17,7 +12,7 @@ export type StudioIntent = Readonly<{
 
 export type ProgramSession = Readonly<{
   hostPath: string;
-  livePin: LivePin | null;
+  livePin: ProgramLivePin | null;
   previewIndex: number | null;
   gridLayout: ProgramGridLayout | null;
   reviewShotId: string | null;

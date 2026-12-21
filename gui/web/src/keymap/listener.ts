@@ -7,13 +7,13 @@ import { announceFailure } from "../commands/refusal";
 import { useDawStore } from "../state/dawStore";
 import { usesListenLayout } from "../state/stageRoutes";
 import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
-import { hasInlineConfirm } from "../ui/inlineConfirmGate";
 import {
   claimEscape,
   keymapHandoff,
   overlayOpen,
   subscribeModalOpen,
 } from "../ui/modalGate";
+import { hasInlineConfirm } from "../utils/inlineConfirmGate";
 import {
   argsFromKeyEvent,
   ignoresKeyRepeat,

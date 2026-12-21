@@ -3,6 +3,11 @@ import { SPACE_PLAYS } from "../../keymap/typing";
 import { useDawStore } from "../../state/dawStore";
 import { Button, Pill } from "../../ui";
 import { CommandButton } from "../../ui/CommandButton";
+import {
+  allReviewedText,
+  reviewPosition,
+  reviewTotals,
+} from "../../utils/programReview";
 import { formatTimeShort } from "../../utils/time";
 import {
   directorStateText,
@@ -10,11 +15,6 @@ import {
   summaryText,
 } from "../../video/programBarCopy";
 import { dismissCard, isCardDismissed } from "../../video/programCardDismissal";
-import {
-  allReviewedText,
-  reviewPosition,
-  reviewTotals,
-} from "../../video/programReview";
 import {
   canDirect,
   hasUnreviewed,

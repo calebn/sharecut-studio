@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef } from "react";
+import { registerInlineConfirm } from "../utils/inlineConfirmGate";
 import { useStableCallback } from "../utils/useStableCallback";
 import { Button } from "./Button";
 import { unavailableReason } from "./disabledReason";
-import { registerInlineConfirm } from "./inlineConfirmGate";
 
 type Props = {
   /** Names the target and the consequence, e.g. "Stop this take? What was recorded so far is kept." */

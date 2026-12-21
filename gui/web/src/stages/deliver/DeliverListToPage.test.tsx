@@ -12,7 +12,7 @@ import {
   stubResizeObserver,
 } from "../../test/resizeObserver";
 import { Dialog } from "../../ui/Dialog";
-import { registerInlineConfirm } from "../../ui/inlineConfirmGate";
+import { registerInlineConfirm } from "../../utils/inlineConfirmGate";
 import { writeDeliverOutput } from "../../utils/stagePref";
 import { DeliverStage, type DeliverStageProps } from "./DeliverStage";
 import { dismissOpenOverlay, hasOpenOverlay } from "./deliverBenchHeading";

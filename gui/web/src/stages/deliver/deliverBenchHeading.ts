@@ -5,11 +5,11 @@ import {
   type Ref,
 } from "react";
 import { useDawStore } from "../../state/dawStore";
+import { overlayOpen } from "../../ui/modalGate";
 import {
   cancelInlineConfirm,
   hasInlineConfirm,
-} from "../../ui/inlineConfirmGate";
-import { overlayOpen } from "../../ui/modalGate";
+} from "../../utils/inlineConfirmGate";
 
 export type BenchHeading = {
   level: 2 | 3;
