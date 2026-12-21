@@ -20,6 +20,7 @@ ALLOWED = frozenset(
         "tests/test_project_io.py",  # asserts the fallback text literally
         "gui/web/src/utils/projectFile.ts",  # mirrors the retired name for Home's rename copy
         "gui/web/src/stages/home/HomeScreen.test.tsx",  # asserts that copy literally
+        "contracts/persistent-stores.json",  # ignore row for the retired name the scan sees in io.py
     }
 )
 
