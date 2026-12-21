@@ -1,4 +1,9 @@
-import type { OverlayKindWire } from "../api";
+import type {
+  OverlayCanvasAspect,
+  OverlayEntryResponse,
+  OverlayKindWire,
+  UpdateVideoOverlayOptions,
+} from "../api";
 import type { TrackView } from "../types/project";
 
 export type VideoOverlayEditDraft = {
@@ -118,7 +123,7 @@ export function extractTrackSpeakerOptions(
   const seen = new Set<string>();
   const options: VideoOverlaySpeakerOption[] = [];
   for (const track of tracks) {
-    if (track.role === "music" || track.role === "sfx") continue;
+    if (track.role !== "dialogue") continue;
     const id = track.speaker?.trim() || track.id.trim();
     if (!id || hasControlChars(id) || seen.has(id)) continue;
     seen.add(id);
@@ -146,5 +151,47 @@ export function formatPlayheadRange(
   return {
     startText: start.toFixed(1),
     endText: end.toFixed(1),
+  };
+}
+
+const TIMING_EPS_SEC = 1e-6;
+
+/**
+ * Build PATCH options for an overlay edit so duration-preserving shifts use `moveToSec`
+ * (preventing false `trim_overlay` / source-start rejections on b-roll), unchanged
+ * timing omits timing fields, and unchanged `ref` avoids re-resolving media.
+ */
+export function buildOverlayPatchOptions(params: {
+  readonly projectPath: string;
+  readonly overlay: OverlayEntryResponse;
+  readonly ref: string;
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly z: number;
+  readonly aspect: OverlayCanvasAspect;
+  readonly signal?: AbortSignal;
+}): UpdateVideoOverlayOptions {
+  const { projectPath, overlay, ref, startSec, endSec, z, aspect, signal } =
+    params;
+  const origStart = overlay.start_sec;
+  const origEnd = overlay.end_sec;
+  const origDur = origEnd - origStart;
+  const newDur = endSec - startSec;
+  const sameStart = Math.abs(startSec - origStart) <= TIMING_EPS_SEC;
+  const sameEnd = Math.abs(endSec - origEnd) <= TIMING_EPS_SEC;
+  const sameDuration = Math.abs(newDur - origDur) <= TIMING_EPS_SEC;
+
+  return {
+    projectPath,
+    overlayId: overlay.id,
+    ...(sameStart && sameEnd
+      ? {}
+      : sameDuration
+        ? { moveToSec: startSec }
+        : { startSec, endSec }),
+    z,
+    ...(ref !== overlay.ref ? { ref } : {}),
+    aspect,
+    signal,
   };
 }

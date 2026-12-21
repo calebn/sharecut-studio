@@ -15,6 +15,7 @@ import {
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import {
+  buildOverlayPatchOptions,
   type VideoOverlayEditDraft,
   type VideoOverlaySpeakerOption,
   validateAddInputs,
@@ -619,20 +620,22 @@ export function useVideoOverlays(
       setError(editValidation.reason);
       return;
     }
-    const overlayId = activeEditingOverlay.id;
+    const overlaySnapshot = activeEditingOverlay;
     const { ref, startSec, endSec, z } = editValidation;
     await runAction(
       (targetPath, signal) =>
-        updateVideoOverlay({
-          projectPath: targetPath,
-          overlayId,
-          startSec,
-          endSec,
-          z,
-          ref,
-          aspect: draft.layoutAspect,
-          signal,
-        }),
+        updateVideoOverlay(
+          buildOverlayPatchOptions({
+            projectPath: targetPath,
+            overlay: overlaySnapshot,
+            ref,
+            startSec,
+            endSec,
+            z,
+            aspect: draft.layoutAspect,
+            signal,
+          }),
+        ),
       (targetPath, mutResp) => {
         setSnapshot((prev) => ({
           projectPath: targetPath,

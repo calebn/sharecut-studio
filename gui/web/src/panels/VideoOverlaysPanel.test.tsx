@@ -47,6 +47,7 @@ function setHostProject() {
         sampleTrack({ id: "track-1", label: "Host", speaker: "ada" }),
         sampleTrack({ id: "track-2", label: "Guest", speaker: "grace" }),
         sampleTrack({ id: "track-music", label: "Theme", role: "music" }),
+        sampleTrack({ id: "track-intro", label: "Intro", role: "intro" }),
       ],
     }),
   );
@@ -306,6 +307,9 @@ describe("VideoOverlaysPanel", () => {
     });
     expect(
       within(speakerGroup).queryByRole("button", { name: "Theme" }),
+    ).toBeNull();
+    expect(
+      within(speakerGroup).queryByRole("button", { name: "Intro" }),
     ).toBeNull();
     await user.click(
       within(speakerGroup).getByRole("button", { name: "Guest" }),
