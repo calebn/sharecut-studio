@@ -34,7 +34,14 @@ vi.mock("../video/programCommands", () => ({
 
 const PROJECT_PATH = "/episodes/ep-prog/episode.sharecut";
 const sent = vi.mocked(sendProgramCommand);
-const REPLY = { changed: true, switchCount: 2, summary: "", stillLocked: [] };
+const REPLY = {
+  changed: true,
+  switchCount: 2,
+  summary: "",
+  stillLocked: [],
+  queued: false,
+  shotId: null,
+};
 const CAMERAS = [
   programCamera("cam-1", { label: "Host Cam", follows_track_id: "t-host" }),
   programCamera("cam-2", { label: "Guest Cam", follows_track_id: "t-guest" }),
@@ -166,8 +173,8 @@ describe("VideoProgramPanel", () => {
       within(strip).getByRole("button", { name: /Grid layout/ }),
     );
     expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
-      kind: "angle",
-      payload: { shot_id: "shot-auto-1", cam: "cam-1", also: ["cam-2"] },
+      kind: "pin",
+      payload: { cam: "cam-1", start: 5, also: ["cam-2"] },
     });
     serverProgram(
       programView({
@@ -231,7 +238,7 @@ describe("VideoProgramPanel", () => {
     );
     expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
       kind: "review",
-      payload: { shot_ids: ["shot-auto-2"] },
+      payload: {},
     });
     serverProgram(
       programView({
@@ -245,6 +252,31 @@ describe("VideoProgramPanel", () => {
     ).toBeInTheDocument();
 
     await expectNoA11yViolations(container);
+  });
+
+  it("ends a live pin at the last second played when Stop goes through the store", () => {
+    setHostProject(DIRECTED);
+    renderPanel();
+    act(() => {
+      useDawStore.setState({ isPlaying: true, playheadSec: 9 });
+    });
+    const deck = screen.getByRole("toolbar", {
+      name: "Program switching controls",
+    });
+    fireEvent.keyDown(deck, { code: "Digit2", key: "2" });
+    act(() => {
+      useDawStore.getState().setPlayheadSec(11, "playback");
+    });
+    expect(sent).not.toHaveBeenCalled();
+
+    act(() => {
+      useDawStore.getState().stopPlayback();
+    });
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
+      kind: "pin",
+      payload: { cam: "cam-2", start: 9, end: 11 },
+    });
   });
 
   it("shows an honest empty state for audio-only episodes and dismisses Direct the show via Keep manual", async () => {

@@ -7,7 +7,11 @@ import {
 } from "../test/programFixtures";
 import type { ProgramView } from "../types/project.generated";
 import { sendProgramCommand } from "../video/programCommands";
-import { useVideoProgram } from "./useVideoProgram";
+import {
+  type TransportSample,
+  type UseVideoProgramOptions,
+  useVideoProgram,
+} from "./useVideoProgram";
 
 vi.mock("../video/programCommands", () => ({
   sendProgramCommand: vi.fn(),
@@ -15,7 +19,87 @@ vi.mock("../video/programCommands", () => ({
 
 const PROJECT_PATH = "/episodes/ep-program/episode.sharecut";
 const sent = vi.mocked(sendProgramCommand);
-const REPLY = { changed: true, switchCount: 2, summary: "", stillLocked: [] };
+const REPLY = {
+  changed: true,
+  switchCount: 2,
+  summary: "",
+  stillLocked: [],
+  queued: false,
+  shotId: null,
+};
+const OTHER_PATH = "/episodes/ep-other/episode.sharecut";
+
+function fakeTransport(start: Partial<TransportSample> = {}) {
+  let sample: TransportSample = {
+    playheadSec: 0,
+    isPlaying: true,
+    seekRevision: 0,
+    ...start,
+  };
+  const listeners = new Set<
+    (now: TransportSample, before: TransportSample) => void
+  >();
+  const emit = (patch: Partial<TransportSample>) => {
+    const before = sample;
+    sample = { ...sample, ...patch };
+    act(() => {
+      for (const listener of listeners) listener(sample, before);
+    });
+  };
+  return {
+    subscribe: (
+      listener: (now: TransportSample, before: TransportSample) => void,
+    ) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    playhead: () => sample.playheadSec,
+    tick: (sec: number) => emit({ playheadSec: sec }),
+    pause: () => emit({ isPlaying: false }),
+    seek: (sec: number) =>
+      emit({ playheadSec: sec, seekRevision: sample.seekRevision + 1 }),
+    stop: (to: number) =>
+      emit({
+        isPlaying: false,
+        playheadSec: to,
+        seekRevision: sample.seekRevision + 1,
+      }),
+  };
+}
+
+type Transport = ReturnType<typeof fakeTransport>;
+
+type RenderProps = Partial<UseVideoProgramOptions> & {
+  readonly playing: boolean;
+};
+
+function renderProgram(
+  transport: Transport,
+  extra: Partial<UseVideoProgramOptions> = {},
+  playing = true,
+) {
+  return renderHook(
+    ({ playing: isPlaying, ...rest }: RenderProps) =>
+      useVideoProgram({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        program: DIRECTED,
+        isPlaying,
+        getPlayheadSec: transport.playhead,
+        subscribeTransport: transport.subscribe,
+        ...extra,
+        ...rest,
+      }),
+    { initialProps: { playing } as RenderProps },
+  );
+}
+
+const pins = () =>
+  sent.mock.calls.flatMap(([path, command]) =>
+    command.kind === "pin" ? [{ path, ...command.payload }] : [],
+  );
 
 const TWO_CAMERAS = [
   programCamera("cam-1", { label: "Host", follows_track_id: "t-host" }),
@@ -138,7 +222,7 @@ describe("useVideoProgram", () => {
     });
     expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
       kind: "review",
-      payload: { shot_ids: ["shot-1", "shot-2"] },
+      payload: {},
     });
   });
 
@@ -169,19 +253,9 @@ describe("useVideoProgram", () => {
     expect(result.current.notice).toBeNull();
   });
 
-  it("records a live pin as one PinShot when it ends and ends it when playback stops", async () => {
-    let playhead = 8;
-    const { result, rerender } = renderHook(
-      ({ playing }: { readonly playing: boolean }) =>
-        useVideoProgram({
-          enabled: true,
-          projectPath: PROJECT_PATH,
-          program: DIRECTED,
-          isPlaying: playing,
-          getPlayheadSec: () => playhead,
-        }),
-      { initialProps: { playing: true } },
-    );
+  it("records a live pin as one PinShot when Esc ends it", () => {
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result } = renderProgram(transport);
 
     act(() => {
       expect(result.current.handleSwitchKey({ code: "Digit2", key: "2" })).toBe(
@@ -191,31 +265,16 @@ describe("useVideoProgram", () => {
     expect(result.current.hasActivePin).toBe(true);
     expect(sent).not.toHaveBeenCalled();
 
-    playhead = 11;
+    transport.tick(11);
     act(() => {
       expect(
         result.current.handleSwitchKey({ code: "Escape", key: "Escape" }),
       ).toBe(true);
     });
     expect(result.current.hasActivePin).toBe(false);
-    expect(sent).toHaveBeenCalledWith(PROJECT_PATH, {
-      kind: "pin",
-      payload: { cam: "cam-2", start: 8, end: 11 },
-    });
-
-    sent.mockClear();
-    playhead = 12;
-    act(() => {
-      result.current.handleSwitchKey({ code: "Digit1", key: "1" });
-    });
-    playhead = 15;
-    rerender({ playing: false });
-    expect(result.current.hasActivePin).toBe(false);
-    expect(sent).toHaveBeenCalledWith(PROJECT_PATH, {
-      kind: "pin",
-      payload: { cam: "cam-1", start: 12, end: 15 },
-    });
-
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 8, end: 11 },
+    ]);
     expect(
       result.current.handleSwitchKey({
         code: "Digit1",
@@ -224,39 +283,363 @@ describe("useVideoProgram", () => {
     ).toBe(false);
   });
 
-  it("selects the pinned shot once the Program shows it", async () => {
-    const pinnedProgram = programView({
+  it("ends the pin at the last second played when Stop rewinds the playhead", () => {
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result, rerender } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(11);
+    transport.stop(2);
+    rerender({ playing: false });
+
+    expect(result.current.hasActivePin).toBe(false);
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 8, end: 11 },
+    ]);
+  });
+
+  it("ends the pin on pause at the last second played", () => {
+    const transport = fakeTransport({ playheadSec: 12 });
+    const { result, rerender } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit1", key: "1" });
+    });
+    transport.tick(15);
+    transport.pause();
+    rerender({ playing: false });
+    expect(result.current.hasActivePin).toBe(false);
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-1", start: 12, end: 15 },
+    ]);
+  });
+
+  it("never lets a pin span a forward seek", () => {
+    const transport = fakeTransport({ playheadSec: 10 });
+    const { result } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(12);
+    transport.seek(300);
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 10, end: 12 },
+    ]);
+    expect(result.current.hasActivePin).toBe(false);
+
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit1", key: "1" });
+    });
+    transport.tick(304);
+    act(() => {
+      result.current.endLivePin();
+    });
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 10, end: 12 },
+      { path: PROJECT_PATH, cam: "cam-1", start: 300, end: 304 },
+    ]);
+  });
+
+  it("ends the pin on a backward seek and says nothing before the reply", () => {
+    sent.mockReturnValue(new Promise(() => undefined));
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(9);
+    transport.seek(3);
+
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 8, end: 9 },
+    ]);
+    expect(result.current.hasActivePin).toBe(false);
+    expect(result.current.notice).toBeNull();
+  });
+
+  it("ends the pin when the playhead jumps back without a seek", () => {
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(9);
+    transport.tick(4);
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 8, end: 9 },
+    ]);
+  });
+
+  it("sends an open pin when the panel unmounts", () => {
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result, unmount } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(11);
+    unmount();
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 8, end: 11 },
+    ]);
+  });
+
+  it("sends an open pin against its own episode when the path changes, and never brings it back", () => {
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result, rerender } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(11);
+    rerender({ playing: true, projectPath: OTHER_PATH });
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 8, end: 11 },
+    ]);
+    expect(result.current.hasActivePin).toBe(false);
+
+    rerender({ playing: true, projectPath: PROJECT_PATH });
+    expect(result.current.hasActivePin).toBe(false);
+    transport.tick(14);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit1", key: "1" });
+    });
+    transport.tick(16);
+    act(() => {
+      result.current.endLivePin();
+    });
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 8, end: 11 },
+      { path: PROJECT_PATH, cam: "cam-1", start: 14, end: 16 },
+    ]);
+  });
+
+  it("sends the pin once against the old path when a project switch stops playback first", () => {
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result, rerender } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(11);
+    transport.stop(0);
+    rerender({ playing: false, projectPath: OTHER_PATH });
+    expect(pins()).toEqual([
+      { path: PROJECT_PATH, cam: "cam-2", start: 8, end: 11 },
+    ]);
+  });
+
+  it("drops an open pin without a send when the video goes away, for good", () => {
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result, rerender } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(11);
+    rerender({ playing: true, program: null });
+    expect(result.current.hasActivePin).toBe(false);
+    transport.stop(0);
+    rerender({ playing: false, program: DIRECTED });
+    expect(result.current.hasActivePin).toBe(false);
+    expect(result.current.notice).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("keeps the server's message and no success notice when a pin is refused", async () => {
+    sent.mockRejectedValueOnce(new Error("Camera cam-2 has no media here"));
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(11);
+    act(() => {
+      result.current.endLivePin();
+    });
+    await waitFor(() =>
+      expect(result.current.error).toBe("Camera cam-2 has no media here"),
+    );
+    expect(result.current.notice).not.toBe("Pinned live switch.");
+    expect(result.current.hasActivePin).toBe(false);
+  });
+
+  it("words a reply that changed nothing, a comment lock, and a queued send", async () => {
+    const program = programView({
+      cameras: TWO_CAMERAS,
+      shots: [programShot("s1", 0, 5, "cam-1", { source: "pinned" })],
+    });
+    const transport = fakeTransport({ playheadSec: 8 });
+    const { result } = renderProgram(transport, { program });
+
+    sent.mockResolvedValueOnce({ ...REPLY, changed: false });
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(11);
+    act(() => {
+      result.current.endLivePin();
+    });
+    await waitFor(() =>
+      expect(result.current.notice).toBe("That switch is already pinned."),
+    );
+
+    sent.mockResolvedValueOnce({
+      ...REPLY,
+      changed: false,
+      summary: "Resolve the comment to free s1",
+      stillLocked: ["s1"],
+    });
+    act(() => {
+      result.current.toggleShotPin("s1");
+    });
+    await waitFor(() =>
+      expect(result.current.notice).toBe("Resolve the comment to free s1"),
+    );
+
+    sent.mockResolvedValueOnce({ ...REPLY, changed: false, queued: true });
+    act(() => {
+      result.current.toggleShotPin("s1");
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.notice).toBe("Resolve the comment to free s1");
+  });
+
+  it("pins by time from a paused key and makes distinct manual shots in an empty Program", () => {
+    const program = programView({
+      mode: "manual",
+      cameras: [
+        programCamera("cam-1", { wide: true }),
+        ...TWO_CAMERAS.slice(1),
+      ],
+      shots: [],
+    });
+    let playhead = 0;
+    const { result } = renderHook(() =>
+      useVideoProgram({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        program,
+        getPlayheadSec: () => playhead,
+      }),
+    );
+    for (const [sec, code] of [
+      [0, "Digit1"],
+      [4, "Digit2"],
+      [12, "KeyW"],
+    ] as const) {
+      playhead = sec;
+      act(() => {
+        result.current.handleSwitchKey({ code });
+      });
+    }
+    expect(sent.mock.calls.map(([, command]) => command)).toEqual([
+      { kind: "pin", payload: { cam: "cam-1", start: 0 } },
+      { kind: "pin", payload: { cam: "cam-2", start: 4 } },
+      { kind: "pin", payload: { cam: "cam-1", start: 12 } },
+    ]);
+  });
+
+  it("pins a paused key from the playhead, not into the shot a live pin just made", () => {
+    const transport = fakeTransport({ playheadSec: 4 });
+    const { result, rerender } = renderProgram(transport);
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    transport.tick(8);
+    transport.pause();
+    rerender({ playing: false });
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit1", key: "1" });
+    });
+    expect(sent.mock.calls.map(([, command]) => command)).toEqual([
+      { kind: "pin", payload: { cam: "cam-2", start: 4, end: 8 } },
+      { kind: "pin", payload: { cam: "cam-1", start: 8 } },
+    ]);
+  });
+
+  it("selects the shot the reply names even when an earlier pin overlaps its start", async () => {
+    const before = programView({
       mode: "manual",
       cameras: TWO_CAMERAS,
       shots: [
-        programShot("shot-1", 0, 8, "cam-1"),
-        programShot("shot-3", 8, 11, "cam-2", { source: "pinned" }),
+        programShot("shot-old", 1, 3.000001, "cam-1", { source: "pinned" }),
+        programShot("shot-9", 3.000001, 9, "cam-1"),
       ],
     });
-    const playhead = { current: 8 };
-    const playing = renderHook(
+    const after = programView({
+      mode: "manual",
+      cameras: TWO_CAMERAS,
+      shots: [
+        programShot("shot-old", 1, 3.000001, "cam-1", { source: "pinned" }),
+        programShot("shot-new", 3.000001, 9, "cam-2", { source: "pinned" }),
+      ],
+    });
+    sent.mockResolvedValueOnce({ ...REPLY, shotId: "shot-new" });
+    const { result, rerender } = renderHook(
       ({ program }: { readonly program: ProgramView }) =>
         useVideoProgram({
           enabled: true,
           projectPath: PROJECT_PATH,
           program,
-          isPlaying: true,
-          getPlayheadSec: () => playhead.current,
+          getPlayheadSec: () => 3.0000006,
         }),
-      { initialProps: { program: DIRECTED } },
+      { initialProps: { program: before } },
     );
     act(() => {
-      playing.result.current.handleSwitchKey({ code: "Digit2", key: "2" });
-    });
-    playhead.current = 11;
-    act(() => {
-      playing.result.current.endLivePin();
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
     });
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
-    playing.rerender({ program: pinnedProgram });
-    await waitFor(() =>
-      expect(playing.result.current.activeShot?.id).toBe("shot-3"),
+    rerender({ program: after });
+    await waitFor(() => expect(result.current.activeShot?.id).toBe("shot-new"));
+  });
+
+  it("does not let a shot id that never shows up steal a later selection", async () => {
+    const view = (...ids: string[]) =>
+      programView({
+        mode: "manual",
+        cameras: TWO_CAMERAS,
+        shots: ids.map((id, i) => programShot(id, i * 5, i * 5 + 5, "cam-1")),
+      });
+    sent.mockResolvedValueOnce({ ...REPLY, shotId: "ghost" });
+    const { result, rerender } = renderHook(
+      ({ program }: { readonly program: ProgramView }) =>
+        useVideoProgram({
+          enabled: true,
+          projectPath: PROJECT_PATH,
+          program,
+          getPlayheadSec: () => 1,
+        }),
+      { initialProps: { program: view("a", "b") } },
     );
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    rerender({ program: view("a", "b", "c") });
+    rerender({ program: view("a", "b", "ghost") });
+    expect(result.current.activeShot?.id).toBe("a");
+  });
+
+  it("drops a selection whose shot is gone so it does not come back", () => {
+    const view = (...ids: string[]) =>
+      programView({
+        mode: "manual",
+        cameras: TWO_CAMERAS,
+        shots: ids.map((id, i) => programShot(id, i * 5, i * 5 + 5, "cam-1")),
+      });
+    const { result, rerender } = renderHook(
+      ({ program }: { readonly program: ProgramView }) =>
+        useVideoProgram({ enabled: true, projectPath: PROJECT_PATH, program }),
+      { initialProps: { program: view("s1", "s2") } },
+    );
+    act(() => {
+      result.current.selectShot("s2");
+    });
+    expect(result.current.activeShot?.id).toBe("s2");
+    rerender({ program: view("s1") });
+    expect(result.current.activeShot?.id).toBe("s1");
+    rerender({ program: view("s1", "s2") });
+    expect(result.current.activeShot?.id).toBe("s1");
   });
 
   it("keeps Keep manual per episode in storage and waits for unsynced cameras", () => {
@@ -299,30 +682,23 @@ describe("useVideoProgram", () => {
     expect(result.current.directShowCard.hiddenReason).toBe("waiting_for_sync");
   });
 
-  it("refuses an unsynced key press without sending, and survives a backward seek during a live pin", () => {
+  it("refuses an unsynced key press without sending", () => {
     const program = programView({
       mode: "manual",
       cameras: [
         programCamera("cam-1", { synced: false }),
         programCamera("cam-2", { label: "Guest" }),
-        programCamera("cam-3", { label: "Third" }),
       ],
-      shots: [
-        programShot("shot-1", 0, 5, "cam-2", { source: "pinned" }),
-        programShot("shot-2", 5, 10, "cam-3"),
-      ],
+      shots: [programShot("shot-1", 0, 5, "cam-2", { source: "pinned" })],
     });
-    let playhead = 8;
-    const { result, rerender } = renderHook(
-      ({ playing }: { readonly playing: boolean }) =>
-        useVideoProgram({
-          enabled: true,
-          projectPath: PROJECT_PATH,
-          program,
-          isPlaying: playing,
-          getPlayheadSec: () => playhead,
-        }),
-      { initialProps: { playing: true } },
+    const { result } = renderHook(() =>
+      useVideoProgram({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        program,
+        isPlaying: true,
+        getPlayheadSec: () => 8,
+      }),
     );
 
     act(() => {
@@ -332,29 +708,7 @@ describe("useVideoProgram", () => {
     });
     expect(result.current.hasActivePin).toBe(false);
     expect(result.current.notice).toContain("still syncing");
-
-    act(() => {
-      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
-    });
-    expect(result.current.hasActivePin).toBe(true);
-    playhead = 3;
-    act(() => {
-      result.current.handleSwitchKey({ code: "Digit3", key: "3" });
-    });
-    expect(result.current.hasActivePin).toBe(true);
     expect(sent).not.toHaveBeenCalled();
-
-    playhead = 3;
-    rerender({ playing: false });
-    expect(sent).not.toHaveBeenCalled();
-    act(() => {
-      result.current.handleSwitchKey({ code: "Digit3", key: "3" });
-    });
-    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
-      kind: "angle",
-      payload: { shot_id: "shot-1", cam: "cam-3" },
-    });
-    expect(result.current.activeShot?.id).toBe("shot-1");
   });
 
   it("pins and unpins a shot through SetShotAngle and UnpinShots", () => {
@@ -395,7 +749,7 @@ describe("useVideoProgram", () => {
     );
 
     sent.mockResolvedValueOnce({
-      changed: true,
+      ...REPLY,
       switchCount: 1,
       summary: "Director made 1 switch. Resolve the comment to free shot-1",
       stillLocked: ["shot-1"],

@@ -310,7 +310,7 @@ describe("programSwitchState", () => {
           program: THREE,
         });
         expect(pausedCommitted.state.previewCameraIndex).toBeNull();
-        expect(pausedCommitted.send?.kind).toBe("angle");
+        expect(pausedCommitted.send?.kind).toBe("pin");
       }
     });
 
@@ -431,13 +431,9 @@ describe("programSwitchState", () => {
         reason: "too_few_cameras",
       });
       expect(refused.state).toEqual(PLAYING);
-      expect(press(digit(0), THREE, false, 25).send).toEqual({
-        kind: "refused",
-        reason: "no_shot_here",
-      });
     });
 
-    it("re-angles the shot under the playhead when paused", () => {
+    it("pins from the playhead with no end when paused, in a shot or in a gap", () => {
       const res = applyProgramSwitchIntent({
         state: PAUSED,
         intent: digit(1),
@@ -446,8 +442,19 @@ describe("programSwitchState", () => {
       });
       expect(res.state.activeLivePin).toBeNull();
       expect(res.send).toEqual({
-        kind: "angle",
-        payload: { shot_id: "s1", cam: "camB" },
+        kind: "pin",
+        payload: { cam: "camB", start: 5 },
+      });
+
+      const gap = applyProgramSwitchIntent({
+        state: PAUSED,
+        intent: digit(0),
+        playheadSec: 90,
+        program: THREE,
+      });
+      expect(gap.send).toEqual({
+        kind: "pin",
+        payload: { cam: "camA", start: 90 },
       });
 
       const grid = applyProgramSwitchIntent({
@@ -458,8 +465,8 @@ describe("programSwitchState", () => {
       });
       expect(grid.state.activeGridLayout).toBe("split_2up");
       expect(grid.send).toEqual({
-        kind: "angle",
-        payload: { shot_id: "s2", cam: "camA", also: ["camB"] },
+        kind: "pin",
+        payload: { cam: "camA", start: 15, also: ["camB"] },
       });
     });
 
@@ -491,8 +498,7 @@ describe("programSwitchState", () => {
           state = out.state;
           seen.push({
             layout: state.activeGridLayout,
-            also:
-              out.send?.kind === "angle" ? (out.send.payload.also ?? []) : [],
+            also: out.send?.kind === "pin" ? (out.send.payload.also ?? []) : [],
           });
         }
         return seen;
@@ -715,9 +721,7 @@ describe("programSwitchState", () => {
       });
       expect(stepDirectorReview(none, "next").currentShotId).toBeNull();
 
-      expect(markShotsReviewed(SAMPLE_SHOTS)).toEqual({
-        shot_ids: ["s3", "s4", "s5"],
-      });
+      expect(markShotsReviewed(SAMPLE_SHOTS)).toEqual({});
       expect(markShotsReviewed(SAMPLE_SHOTS, ["s4", "s4", "s3"])).toEqual({
         shot_ids: ["s4", "s3"],
       });

@@ -13,7 +13,6 @@ import type {
 } from "../types/project.generated";
 import {
   activeShotAt,
-  anglePayload,
   nonEmpty,
   type PickRefusal,
   type PickWant,
@@ -22,7 +21,6 @@ import {
   pinPayload,
   type ReviewShots,
   resolvePick,
-  type SetShotAnglePayload,
 } from "./programPayloads";
 
 export const PROGRAM_GRID_CYCLE = [
@@ -62,7 +60,6 @@ export type ProgramSwitchKeyResolution =
   | { readonly handled: true; readonly intent: ProgramSwitchKeyIntent };
 export type ProgramSend =
   | { readonly kind: "pin"; readonly payload: PinShotPayload }
-  | { readonly kind: "angle"; readonly payload: SetShotAnglePayload }
   | { readonly kind: "refused"; readonly reason: PickRefusal };
 export type DirectorReviewQueue = {
   readonly unreviewedCount: number;
@@ -333,12 +330,12 @@ export function applyProgramSwitchIntent(input: {
     checkCamDigit(raw, false);
 
   if (!state.hasVideo) return tr(state, null, true);
-  if (intent.kind === "camera_out_of_range") return tr(state);
+  if (intent.kind === "camera_out_of_range" || intent.kind === "end_live_pin")
+    return tr(state);
   if (intent.kind === "preview_camera")
     return tr({ ...state, previewCameraIndex: intent.cameraIndex });
   if (intent.kind === "clear_preview")
     return tr({ ...state, previewCameraIndex: null });
-  if (intent.kind === "end_live_pin") return closeLivePinAt(state, playheadSec);
 
   const { want, nextGridLayout: nextGrid } = pickWant(
     intent,
@@ -357,10 +354,9 @@ export function applyProgramSwitchIntent(input: {
     previewCameraIndex: null,
   };
   if (!state.isPlaying) {
-    if (!shot) return tr(state, { kind: "refused", reason: "no_shot_here" });
     return tr(
       { ...state, ...nextBase },
-      { kind: "angle", payload: anglePayload(shot.id, pick) },
+      { kind: "pin", payload: pinPayload(pick, playheadSec) },
     );
   }
   const closed = closeLivePinAt(state, playheadSec);
@@ -459,13 +455,13 @@ export function markShotsReviewed(
   targetShotIds?: readonly string[],
 ): ReviewShots | null {
   const byId = validateDirectorShots(shots);
-  if (targetShotIds !== undefined) reqArr(targetShotIds, "targetShotIds");
+  if (targetShotIds === undefined) {
+    return shots.some((s) => s.source === "auto" && !s.reviewed) ? {} : null;
+  }
+  reqArr(targetShotIds, "targetShotIds");
   const unique = new Set<string>();
-  const source =
-    targetShotIds ??
-    shots.filter((s) => s.source === "auto" && !s.reviewed).map((s) => s.id);
-  for (let i = 0; i < source.length; i += 1) {
-    const id = reqId(source[i], `targetShotIds[${String(i)}]`);
+  for (let i = 0; i < targetShotIds.length; i += 1) {
+    const id = reqId(targetShotIds[i], `targetShotIds[${String(i)}]`);
     if (!byId.has(id)) fail(`unknown targetShotId (${id})`);
     unique.add(id);
   }

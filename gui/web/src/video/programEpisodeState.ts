@@ -33,7 +33,16 @@ const REFUSAL_NOTICE: Readonly<Record<PickRefusal, string>> = {
   camera_unsynced: "",
   no_wide_camera: "No synced wide camera is set.",
   too_few_cameras: "A grid needs at least 2 synced cameras.",
-  no_shot_here: "Move the playhead onto a shot to change its angle.",
+};
+
+const NO_CHANGE_NOTICE: Readonly<
+  Record<ProgramCommand["kind"], string | null>
+> = {
+  mode: null,
+  pin: "That switch is already pinned.",
+  angle: "That shot already shows this angle.",
+  unpin: "Nothing to unpin.",
+  review: "Already reviewed.",
 };
 
 const cameraName = (cam: ProgramCameraView, index: number): string =>
@@ -59,16 +68,6 @@ export function createUiState(
 const toCommand = (send: ProgramSend | null): ProgramCommand | null =>
   send === null || send.kind === "refused" ? null : send;
 
-function dropStaleLivePin(
-  state: ProgramSwitchState,
-  playheadSec: number,
-): ProgramSwitchState {
-  const pin = state.activeLivePin;
-  return pin && playheadSec < pin.startedAtSec
-    ? closeLivePinAt(state, pin.startedAtSec).state
-    : state;
-}
-
 export function reduceEndLivePin(
   prev: ProgramUiState,
   playheadSec: number,
@@ -82,7 +81,7 @@ export function reduceEndLivePin(
   const closed = closeLivePinAt(prev.switchState, endSec);
   if (closed.audio_only_blocked) return { state: prev, send: null };
   return {
-    state: { ...prev, switchState: closed.state, notice: "Ended live pin." },
+    state: { ...prev, switchState: closed.state },
     send: toCommand(closed.send),
   };
 }
@@ -104,13 +103,7 @@ export function reduceSwitchIntent(
   playheadSec: number,
   program: Pick<ProgramView, "cameras" | "shots">,
 ): ProgramStep {
-  const base = {
-    ...prev,
-    switchState: dropStaleLivePin(prev.switchState, playheadSec),
-  };
-  if (!base.switchState.isPlaying && base.switchState.activeLivePin) {
-    return reduceEndLivePin(base, playheadSec);
-  }
+  const base = prev;
   if (intent.kind === "preview_camera") {
     const cam = program.cameras[intent.cameraIndex];
     if (cam && !cam.synced) {
@@ -129,7 +122,6 @@ export function reduceSwitchIntent(
   if (result.audio_only_blocked) return { state: base, send: null };
 
   let notice = base.notice;
-  let selectedShotId = base.selectedShotId;
   if (intent.kind === "camera_out_of_range") {
     notice = `Camera ${String(intent.digit)} is not configured (${String(intent.cameraCount)} available).`;
   } else if (result.send?.kind === "refused") {
@@ -143,11 +135,8 @@ export function reduceSwitchIntent(
   } else if (intent.kind === "clear_preview") {
     notice = null;
   }
-  if (result.send?.kind === "angle") {
-    selectedShotId = result.send.payload.shot_id;
-  }
   return {
-    state: { ...base, switchState: result.state, selectedShotId, notice },
+    state: { ...base, switchState: result.state, notice },
     send: toCommand(result.send),
   };
 }
@@ -174,7 +163,9 @@ export function replyNotice(
   command: ProgramCommand,
   reply: ProgramReply,
 ): string | null {
-  if (!reply.changed) return null;
+  if (reply.queued) return null;
+  if (reply.stillLocked.length > 0) return reply.summary;
+  if (!reply.changed) return NO_CHANGE_NOTICE[command.kind];
   switch (command.kind) {
     case "mode":
       return command.payload.mode === "auto"
@@ -185,9 +176,9 @@ export function replyNotice(
     case "angle":
       return "Updated shot angle.";
     case "unpin":
-      return reply.stillLocked.length > 0 ? reply.summary : "Unpinned shot.";
+      return "Unpinned shot.";
     case "review":
-      return command.payload.shot_ids.length === 1
+      return command.payload.shot_ids?.length === 1
         ? "Marked shot reviewed."
         : "All director switches reviewed.";
   }

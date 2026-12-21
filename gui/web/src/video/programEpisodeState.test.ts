@@ -36,17 +36,28 @@ const reply = (over: Partial<ProgramReply> = {}): ProgramReply => ({
   switchCount: 2,
   summary: "Director made 2 switches",
   stillLocked: [],
+  queued: false,
+  shotId: null,
   ...over,
 });
 
 describe("reduceSwitchIntent", () => {
-  it("paused digit re-angles the shot under the playhead and selects it", () => {
+  it("paused digit pins that camera from the playhead with no end and selects nothing", () => {
     const step = reduceSwitchIntent(state(false), digit(1), 2, PROGRAM);
     expect(step.send).toEqual({
-      kind: "angle",
-      payload: { shot_id: "s1", cam: "camB" },
+      kind: "pin",
+      payload: { cam: "camB", start: 2 },
     });
-    expect(step.state.selectedShotId).toBe("s1");
+    expect(step.state.selectedShotId).toBeNull();
+  });
+
+  it("paused digit in a gap pins from the playhead too", () => {
+    const step = reduceSwitchIntent(state(false), digit(0), 40, PROGRAM);
+    expect(step.send).toEqual({
+      kind: "pin",
+      payload: { cam: "camA", start: 40 },
+    });
+    expect(step.state.notice).toBeNull();
   });
 
   it("playing digit starts a live pin and the next key sends the closed span", () => {
@@ -77,11 +88,6 @@ describe("reduceSwitchIntent", () => {
     );
     expect(preview.state.notice).toBe("Third is still syncing.");
     expect(preview.state.switchState.previewCameraIndex).toBeNull();
-    const gap = reduceSwitchIntent(state(false), digit(0), 40, PROGRAM);
-    expect(gap.send).toBeNull();
-    expect(gap.state.notice).toBe(
-      "Move the playhead onto a shot to change its angle.",
-    );
     const wide = reduceSwitchIntent(
       state(false),
       { kind: "pin_wide" },
@@ -125,39 +131,17 @@ describe("reduceSwitchIntent", () => {
     expect(cleared.state.switchState.previewCameraIndex).toBeNull();
     expect(cleared.state.notice).toBeNull();
   });
-
-  it("drops a live pin the playhead has moved behind instead of throwing", () => {
-    const started = reduceSwitchIntent(state(true), digit(1), 8, PROGRAM);
-    const after = reduceSwitchIntent(started.state, digit(0), 3, PROGRAM);
-    expect(after.send).toBeNull();
-    expect(after.state.switchState.activeLivePin?.pick.cam).toBe("camA");
-    expect(after.state.switchState.activeLivePin?.startedAtSec).toBe(3);
-  });
-
-  it("closes a live pin that outlived playback instead of acting on the press", () => {
-    const started = reduceSwitchIntent(state(true), digit(1), 2, PROGRAM);
-    const paused = {
-      ...started.state,
-      switchState: { ...started.state.switchState, isPlaying: false },
-    };
-    const step = reduceSwitchIntent(paused, digit(0), 6, PROGRAM);
-    expect(step.send).toEqual({
-      kind: "pin",
-      payload: { cam: "camB", start: 2, end: 6 },
-    });
-    expect(step.state.switchState.activeLivePin).toBeNull();
-  });
 });
 
 describe("reduceEndLivePin", () => {
-  it("sends the pinned span and says the pin ended", () => {
+  it("sends the pinned span and sets no notice before the reply", () => {
     const started = reduceSwitchIntent(state(true), digit(0), 1, PROGRAM);
     const ended = reduceEndLivePin(started.state, 4);
     expect(ended.send).toEqual({
       kind: "pin",
       payload: { cam: "camA", start: 1, end: 4 },
     });
-    expect(ended.state.notice).toBe("Ended live pin.");
+    expect(ended.state.notice).toBeNull();
     expect(reduceEndLivePin(ended.state, 9).send).toBeNull();
   });
 
@@ -177,7 +161,7 @@ describe("shot commands", () => {
     });
     expect(reviewCommand(PROGRAM.shots)).toEqual({
       kind: "review",
-      payload: { shot_ids: ["s1"] },
+      payload: {},
     });
     expect(
       reviewCommand([programShot("s1", 0, 5, "camA", { reviewed: true })]),
@@ -200,13 +184,42 @@ describe("shot commands", () => {
 });
 
 describe("replyNotice", () => {
-  it("stays silent when nothing changed", () => {
+  it("says what a no-op reply left alone, and nothing for a mode that did not change", () => {
+    const noop = (command: Parameters<typeof replyNotice>[0]) =>
+      replyNotice(command, reply({ changed: false }));
+    expect(noop({ kind: "mode", payload: { mode: "auto" } })).toBeNull();
+    expect(
+      noop({ kind: "pin", payload: { cam: "camA", start: 0, end: 1 } }),
+    ).toBe("That switch is already pinned.");
+    expect(
+      noop({ kind: "angle", payload: { shot_id: "s1", cam: "camA" } }),
+    ).toBe("That shot already shows this angle.");
+    expect(noop({ kind: "unpin", payload: { shot_ids: ["s1"] } })).toBe(
+      "Nothing to unpin.",
+    );
+    expect(noop({ kind: "review", payload: {} })).toBe("Already reviewed.");
+  });
+
+  it("says nothing for a queued reply, whatever else it holds", () => {
     expect(
       replyNotice(
-        { kind: "mode", payload: { mode: "auto" } },
-        reply({ changed: false }),
+        { kind: "pin", payload: { cam: "camA", start: 0 } },
+        reply({ queued: true, changed: false, stillLocked: ["s1"] }),
       ),
     ).toBeNull();
+  });
+
+  it("shows the summary for a comment lock even when nothing changed", () => {
+    expect(
+      replyNotice(
+        { kind: "unpin", payload: { shot_ids: ["s1"] } },
+        reply({
+          changed: false,
+          summary: "Resolve the comment to free s1",
+          stillLocked: ["s1"],
+        }),
+      ),
+    ).toBe("Resolve the comment to free s1");
   });
 
   it("uses the server summary for the director and for a comment lock", () => {
@@ -243,6 +256,9 @@ describe("replyNotice", () => {
       "Marked shot reviewed.",
     );
     expect(say({ kind: "review", payload: { shot_ids: ["s1", "s2"] } })).toBe(
+      "All director switches reviewed.",
+    );
+    expect(say({ kind: "review", payload: {} })).toBe(
       "All director switches reviewed.",
     );
   });
