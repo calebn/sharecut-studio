@@ -84,50 +84,73 @@ def _clamp_source_start(
     return raw_clamped, eff_dur_f
 
 
-def _handoff_timeline(project: EpisodeProject, ep_dur: float) -> SessionTimeline:
-    """Return a SessionTimeline, supplying synthetic 1:1 lead clips when ``timeline.clips`` is empty."""
-    if project.timeline.clips:
-        return SessionTimeline(project)
-    lead_ids = list(
-        dict.fromkeys(
-            row.lead_source_id
-            for cam in project.timeline.cameras
-            for media in cam.media
-            for row in media.sync
-        )
-    )
-    if not lead_ids:
-        return SessionTimeline(project)
-    max_shot_end = max((s.end for s in project.timeline.program.shots), default=0.0)
-    max_src_dur = max((float(s.duration_sec or 0.0) for s in project.sources), default=0.0)
-    lead_end = max(ep_dur, max_shot_end, max_src_dur, 1.0)
-    sources = list(project.sources)
+def _handoff_timeline(project: EpisodeProject, ep_dur: float) -> tuple[SessionTimeline, float]:
+    """Build a SessionTimeline with lead clips bound to each synced camera's ``follows_track_id``."""
+    clips = list(project.timeline.clips)
     tracks = list(project.timeline.tracks)
-    clips: list[Clip] = []
-    for idx, lid in enumerate(lead_ids):
-        if project.source_by_id(lid) is None:
-            sources.append(
-                SourceRecording(id=lid, path=f"raw/_handoff_{idx}.wav", duration_sec=lead_end)
+    sources = list(project.sources)
+    clipped_tracks = {c.track_id for c in clips}
+    empty_tracks = {t.id for t in tracks if t.timeline_empty}
+    clips_by_src: dict[str, list[Clip]] = {}
+    for c in clips:
+        if c.source_id:
+            clips_by_src.setdefault(c.source_id, []).append(c)
+
+    max_shot_end = max((s.end for s in project.timeline.program.shots), default=0.0)
+    max_src_dur = max((float(s.duration_sec or 0.0) for s in sources), default=0.0)
+    probe_end = max(ep_dur, max_shot_end, max_src_dur, 1.0) + 86400.0
+    known_tracks = {t.id for t in tracks}
+    added = False
+
+    for cam in project.timeline.cameras:
+        tid = cam.follows_track_id
+        if tid in clipped_tracks or tid in empty_tracks:
+            continue
+        lead_ids = list(dict.fromkeys(row.lead_source_id for m in cam.media for row in m.sync))
+        if not lead_ids:
+            continue
+        if tid not in known_tracks:
+            tracks.append(Track(id=tid, label=cam.label or tid))
+            known_tracks.add(tid)
+        chosen_lid = next((lid for lid in lead_ids if lid in clips_by_src), lead_ids[0])
+        if chosen_lid in clips_by_src:
+            for idx, orig in enumerate(clips_by_src[chosen_lid]):
+                clips.append(
+                    orig.model_copy(update={"id": f"__handoff_{tid}_{idx}", "track_id": tid})
+                )
+        else:
+            if project.source_by_id(chosen_lid) is None and all(
+                s.id != chosen_lid for s in sources
+            ):
+                sources.append(
+                    SourceRecording(
+                        id=chosen_lid,
+                        path=f"raw/_handoff_{len(sources)}.wav",
+                        duration_sec=probe_end,
+                    )
+                )
+            clips.append(
+                Clip(
+                    id=f"__handoff_lead_{tid}",
+                    track_id=tid,
+                    source_id=chosen_lid,
+                    source_start=0.0,
+                    source_end=probe_end,
+                    timeline_start=0.0,
+                )
             )
-        tid = f"__handoff_lead_track_{idx}"
-        tracks.append(Track(id=tid, label=f"Lead {idx}"))
-        clips.append(
-            Clip(
-                id=f"__handoff_lead_clip_{idx}",
-                track_id=tid,
-                source_id=lid,
-                source_start=0.0,
-                source_end=lead_end,
-                timeline_start=0.0,
-            )
-        )
+        clipped_tracks.add(tid)
+        added = True
+
+    if not added:
+        return SessionTimeline(project), probe_end
     shadow = project.model_copy(
         update={
             "sources": sources,
             "timeline": project.timeline.model_copy(update={"tracks": tracks, "clips": clips}),
         }
     )
-    return SessionTimeline(shadow)
+    return SessionTimeline(shadow), probe_end
 
 
 def _media_asset(
@@ -164,6 +187,55 @@ def _media_asset(
     return asset, base_pts
 
 
+def _resolve_synced_outside_media(
+    *,
+    project: EpisodeProject,
+    timeline: SessionTimeline,
+    cam: Camera,
+    resolved_media: list[tuple[CameraMedia, _vh.HandoffMediaAsset, float]],
+    shot_bounds: tuple[float, float],
+    rate: Fraction,
+    probe_end: float,
+) -> list[tuple[_vh.HandoffMediaAsset, float, float, float]]:
+    shot_start, shot_end = shot_bounds
+    s0_f, s1_f = _to_frames(shot_start, rate), _to_frames(shot_end, rate)
+    dur_f = s1_f - s0_f
+    if dur_f <= 0:
+        return []
+    tl_s0 = _frames_to_sec(s0_f, rate)
+    by_id = {m.id: (asset, base_pts) for m, asset, base_pts in resolved_media}
+    full_spans = [
+        sp for sp in timeline.camera_spans(cam.id, 0.0, probe_end) if isinstance(sp, CameraSpan)
+    ]
+    if full_spans:
+        if shot_end <= full_spans[0].timeline_start:
+            chosen = full_spans[0]
+            raw_src = 0.0
+        else:
+            chosen = full_spans[-1]
+            asset_tmp, base_tmp = by_id.get(
+                chosen.media_id, (resolved_media[-1][1], resolved_media[-1][2])
+            )
+            del asset_tmp
+            raw_src = max(0.0, float(chosen.pts_at(tl_s0)) - base_tmp)
+        asset, _base_pts = by_id.get(chosen.media_id, (resolved_media[0][1], resolved_media[0][2]))
+    else:
+        usable = next(
+            (
+                (asset, base_pts)
+                for m, asset, base_pts in resolved_media
+                if any(r.usable for r in m.sync)
+            ),
+            (resolved_media[0][1], resolved_media[0][2]),
+        )
+        asset, _base_pts = usable
+        raw_src = tl_s0
+    src_s, eff_dur_f = _clamp_source_start(raw_src, asset, dur_f, rate)
+    if eff_dur_f <= 0:
+        return []
+    return [(asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s)]
+
+
 def _resolve_camera_shot_segments(
     project: EpisodeProject,
     timeline: SessionTimeline,
@@ -172,6 +244,8 @@ def _resolve_camera_shot_segments(
     defaults: tuple[Fraction, int, int, float],
     assets: dict[str, _vh.HandoffMediaAsset],
     shot_bounds: tuple[float, float],
+    *,
+    probe_end: float,
 ) -> list[tuple[_vh.HandoffMediaAsset, float, float, float]]:
     if not cam.media:
         raise _invalid(f"Camera {cam.id!r} has no media for hand-off export.")
@@ -202,6 +276,21 @@ def _resolve_camera_shot_segments(
                 segments.append((asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s))
         if segments:
             return segments
+
+    has_usable_sync = any(row.usable for m in cam.media for row in m.sync) and any(
+        (s := project.source_by_id(m.source_id)) is not None and s.video is not None
+        for m in cam.media
+    )
+    if has_usable_sync:
+        return _resolve_synced_outside_media(
+            project=project,
+            timeline=timeline,
+            cam=cam,
+            resolved_media=resolved_media,
+            shot_bounds=shot_bounds,
+            rate=rate,
+            probe_end=probe_end,
+        )
 
     if len(resolved_media) > 1:
         cursor = 0.0
@@ -275,7 +364,7 @@ def _handoff_video_parts(
     shots = sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)) or [
         Shot(id="fallback_shot_1", start=0.0, end=defaults[3], cam=project.timeline.cameras[0].id)
     ]
-    timeline = _handoff_timeline(project, defaults[3])
+    timeline, probe_end = _handoff_timeline(project, defaults[3])
     aspect = _canvas_aspect(defaults[1], defaults[2])
     assets: dict[str, _vh.HandoffMediaAsset] = {}
     clips: list[_vh.HandoffClip] = []
@@ -290,7 +379,7 @@ def _handoff_video_parts(
         ]
         layout = layout_for(len(known_cams))
         pri_segments = _resolve_camera_shot_segments(
-            project, timeline, cam, ws_root, defaults, assets, (s.start, s.end)
+            project, timeline, cam, ws_root, defaults, assets, (s.start, s.end), probe_end=probe_end
         )
         trk = project.track_by_id(cam.follows_track_id)
         meta = _framing_meta(resolve_frame_box(s.framing, aspect, cam.framing_default))
@@ -308,7 +397,14 @@ def _handoff_video_parts(
         for lane_idx, sec_id in enumerate(known_cams[1:], start=1):
             sec_cam = cams[sec_id]
             sec_segments = _resolve_camera_shot_segments(
-                project, timeline, sec_cam, ws_root, defaults, assets, (s.start, s.end)
+                project,
+                timeline,
+                sec_cam,
+                ws_root,
+                defaults,
+                assets,
+                (s.start, s.end),
+                probe_end=probe_end,
             )
             sec_trk = project.track_by_id(sec_cam.follows_track_id)
             sec_meta = _framing_meta(resolve_frame_box(None, aspect, sec_cam.framing_default))

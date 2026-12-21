@@ -400,7 +400,7 @@ def test_lip_offset_ms_multi_anchor_sync_steps_and_clamping(tmp_path: Path) -> N
         project.timeline.program.shots = [
             Shot(id="sh_early", start=4.0, end=6.0, cam="cam1"),
             Shot(id="sh_step", start=7.0, end=11.0, cam="cam1"),
-            Shot(id="sh_clamp", start=0.0, end=2.0, cam="cam2"),
+            Shot(id="sh_clamp", start=1.0, end=3.0, cam="cam2"),
         ]
         project.timeline.cameras[1].media = [
             CameraMedia(
@@ -423,7 +423,7 @@ def test_lip_offset_ms_multi_anchor_sync_steps_and_clamping(tmp_path: Path) -> N
     spec = build_handoff_spec(ws.project, ws.path.parent, None)
 
     by_id = {c.clip_id: c for c in spec.video_clips}
-    # At t=0..2s cam2 has offset=-5.0 - 0.25 -> HoleSpan, so falls back cleanly to clamped 0.0 >= 0.0.
+    # At tl=1..3s cam2 has offset=-5.0 - 0.25 -> HoleSpan, clamped lower to 0.0 (not fallback tl_s0=1.0).
     assert by_id["sh_clamp"].source_start_sec == pytest.approx(0.0)
     # At tl=4.0, lead=2.0+4.0=6.0 (<10.0 step): 6.0 + 1.0 + 0.04 = 7.04s.
     assert by_id["sh_early"].source_start_sec == pytest.approx(7.04)
@@ -435,3 +435,58 @@ def test_lip_offset_ms_multi_anchor_sync_steps_and_clamping(tmp_path: Path) -> N
         3.0,
     )
     assert by_id["sh_step__part2"].source_start_sec == pytest.approx(12.54)
+
+
+def test_unclipped_project_applies_offset_lip_offset_ms_and_upper_clamping(tmp_path: Path) -> None:
+    ws = _seed_multiseg_workspace(tmp_path, with_clips=False)
+
+    def configure(project: EpisodeProject) -> None:
+        assert project.timeline.clips == []
+        src1 = project.source_by_id("src_cam1_0")
+        assert src1 is not None and src1.video is not None
+        src1.duration_sec = 20.0
+        src1.video.duration_sec = 20.0
+        project.timeline.cameras[0].media = [
+            CameraMedia(
+                id="cam1_m0",
+                source_id="src_cam1_0",
+                sync=[
+                    CameraSync(
+                        id="s1_lip",
+                        lead_source_id="audio_host",
+                        offset_sec=2.0,
+                        lip_offset_ms=40.0,
+                        method="audio",
+                        confidence=5.0,
+                    )
+                ],
+            )
+        ]
+        project.timeline.cameras[1].media = [
+            CameraMedia(
+                id="cam2_m0",
+                source_id="src_cam2_0",
+                sync=[
+                    CameraSync(
+                        id="s2_upper",
+                        lead_source_id="audio_host",
+                        offset_sec=8.0,
+                        method="audio",
+                        confidence=5.0,
+                    )
+                ],
+            )
+        ]
+        project.timeline.program.shots = [
+            Shot(id="sh_unclipped_lip", start=4.0, end=6.0, cam="cam1"),
+            Shot(id="sh_upper_clamp", start=6.0, end=8.0, cam="cam2"),
+        ]
+
+    submit_system_mutation(
+        ws, "configure unclipped lip and upper clamp", configure, client_id="test:6454"
+    )
+    spec = build_handoff_spec(ws.project, ws.path.parent, None)
+    by_id = {c.clip_id: c for c in spec.video_clips}
+    assert by_id["sh_unclipped_lip"].source_start_sec == pytest.approx(6.04)
+    # Asset duration is 10.0, clip duration is 2.0 -> max clamped start is 8.0 (not fallback 6.0).
+    assert by_id["sh_upper_clamp"].source_start_sec == pytest.approx(8.0)
