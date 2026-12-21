@@ -9,6 +9,7 @@ import {
 } from "./liveProject";
 import { switchE2eProject } from "./shareableProject";
 import { openPanel, openProject } from "./stageNav";
+import { setWordConfidence } from "./projectWords";
 import { setTheme, type Theme } from "./theme";
 
 function seedUnsureWords(projectPath: string): void {
@@ -16,12 +17,8 @@ function seedUnsureWords(projectPath: string): void {
   for (const [trackId, indices] of [
     ["reference", [3, 24]],
     ["guest", [12]],
-  ] as const) {
-    const transcript = data.transcripts.per_track.find(
-      (track: { track_id: string }) => track.track_id === trackId,
-    );
-    for (const index of indices) transcript.words[index].confidence = 0.4;
-  }
+  ] as const)
+    setWordConfidence(data, path.dirname(projectPath), trackId, indices, 0.4);
   fs.writeFileSync(projectPath, `${JSON.stringify(data, null, 2)}\n`);
 }
 

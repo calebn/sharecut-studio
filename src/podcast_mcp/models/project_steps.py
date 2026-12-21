@@ -48,6 +48,13 @@ def add_word_text_source(data: dict[str, Any]) -> None:
                 _mark_unknown_text_source(entry.get("word"))
 
 
+def transcripts_to_objects(data: dict[str, Any]) -> None:
+    """2.27 to 2.28: inline words, archived words and combined utterances become object refs (#6495)."""
+    from podcast_mcp.project.transcript_objects import pack_raw_document
+
+    pack_raw_document(data)
+
+
 def strip_legacy_bleed_fields(data: dict[str, Any]) -> None:
     """Strip retired acoustic bleed fields from a project or history snapshot dict in place."""
     timeline = data.get("timeline")

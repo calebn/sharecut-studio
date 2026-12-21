@@ -28,9 +28,11 @@ from podcast_mcp.models.editorial import (
 )
 from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.models.history import ProjectHistory
+from podcast_mcp.models.project_errors import ProjectUnreadableError
 from podcast_mcp.models.project_format import (
     SUPPORTED_PROJECT_VERSION,
-    portable_project_json_chunks,
+    PackedProject,
+    pack_project,
     require_v2_document,
     safe_location,
     write_json_chunks_atomic,
@@ -53,9 +55,11 @@ from podcast_mcp.models.transcript import (
     TranscriptKey,
     TranscriptsSection,
 )
+from podcast_mcp.project.object_store import ObjectStore
+from podcast_mcp.project.transcript_objects import hydrate_document
 from podcast_mcp.util.atomic_file import read_text_shared
 from podcast_mcp.util.batch_scope import scoped
-from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError
+from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
 from podcast_mcp.util.workspace_admission import WorkspaceRef, creation, operation, project_ref
@@ -452,12 +456,6 @@ def project_not_found(path: Path | str) -> CodedFileNotFoundError:
     return CodedFileNotFoundError(f"Project not found: {path}", code="project_not_found")
 
 
-class ProjectUnreadableError(CodedError, ValueError):
-    """The project file exists but is not valid project JSON (damaged or truncated)."""
-
-    code = "project_unreadable"
-
-
 def _unreadable_project(reason: str) -> ProjectUnreadableError:
     return ProjectUnreadableError(
         f"The project file is damaged and could not be read ({reason}). "
@@ -489,6 +487,7 @@ def _load_admitted_project(path: Path) -> EpisodeProject:
     if not isinstance(data, dict):
         raise _unreadable_project("not a JSON object")
     require_v2_document(data)
+    hydrate_document(data, path.parent)
     try:
         project = EpisodeProject.model_validate(data)
     except ValidationError as exc:
@@ -504,6 +503,12 @@ def _load_admitted_project(path: Path) -> EpisodeProject:
     return project
 
 
+def _publish(out: Path, packed: PackedProject) -> Path:
+    """Blobs first, then the file that refers to them: a crash never leaves a dangling ref."""
+    ObjectStore(out.parent).put_all(packed.objects)
+    return write_json_chunks_atomic(out, (packed.data,), creation_mode=0o666)
+
+
 def save_project(project: EpisodeProject, path: Path | None = None) -> Path:
     out = path or project_file_path(project.workspace_path())
     bound = project.workspace_ref
@@ -511,22 +516,16 @@ def save_project(project: EpisodeProject, path: Path | None = None) -> Path:
         # A portable copy snapshots the admitted source, then explicitly creates its output.
         # The two scopes do not overlap, and the caller's loaded workspace stays bound.
         with operation(project_ref(project)) if bound is not None else nullcontext():
-            chunks = portable_project_json_chunks(project)
+            packed = pack_project(project)
         with creation(out.parent):
-            return write_json_chunks_atomic(out, chunks, creation_mode=0o666)
+            return _publish(out, packed)
     admission = (
         creation(out.parent)
         if bound is None and not out.parent.exists()
         else operation(project_ref(project) if bound else out.parent)
     )
     with admission as ref:
-        saved = write_json_chunks_atomic(
-            out, portable_project_json_chunks(project), creation_mode=0o666
-        )
+        saved = _publish(out, pack_project(project))
         if bound is None or bound.entry is None:
             project.bind_workspace(WorkspaceRef(ref.path, ref.generation, out.name))
         return saved
-
-
-def _portable_project_json(project: EpisodeProject) -> str:
-    return b"".join(portable_project_json_chunks(project)).decode("utf-8")

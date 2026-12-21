@@ -27,6 +27,17 @@ def episode_init(
     typer.echo(f"Created {ws.path}")
 
 
+@episode_app.command("cat")
+def episode_cat(
+    project: Path = typer.Option(..., "--project", help="episode.sharecut"),
+) -> None:
+    """Print the project as readable JSON, transcripts included (the file itself is compact)."""
+    from podcast_mcp.project.io import open_project
+
+    _, loaded = open_project(project)
+    typer.echo(json.dumps(loaded.model_dump(mode="json", by_alias=True), indent=2))
+
+
 @episode_app.command("add-track")
 def track_add(
     project: Path = typer.Option(..., "--project", help="episode.sharecut"),

@@ -18,7 +18,9 @@ from podcast_mcp.models.project_format import (
     migrate_document,
 )
 from podcast_mcp.models.project_steps import migrate_snapshot_dict
-from podcast_mcp.util.atomic_json import write_text_atomic
+from podcast_mcp.project.object_store import ObjectStore
+from podcast_mcp.project.transcript_objects import take_migrated_objects
+from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
 from podcast_mcp.util.workspace_admission import creation
@@ -56,10 +58,14 @@ def upgrade_workspace(project_file: Path, output_dir: Path) -> UpgradeResult:
         with project_commit_lock(lock_key):
             data = _read_document(project_file)
             from_version = _upgrade_document(data, project_file)
+            objects = take_migrated_objects(data)
             shutil.copytree(source_dir, staging, symlinks=True, ignore=_skip_lock_files)
-        write_text_atomic(
+        ObjectStore(staging).put_all(objects.blobs)
+        write_json_atomic(
             staging / EPISODE_PROJECT_FILENAME,
-            json.dumps(data, indent=2, ensure_ascii=False),
+            data,
+            compact=True,
+            ensure_ascii=False,
             creation_mode=0o666,
         )
         _migrate_staged_snapshots(staging)

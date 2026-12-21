@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { createRelocatedE2eProject } from "./liveProject";
+import { setWordConfidence } from "./projectWords";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openPanel, openProject, stageTab } from "./stageNav";
 import { selectWord } from "./transcriptEdit";
@@ -27,11 +28,13 @@ function unsureProject(prefix: string) {
     },
   ];
   data.editorial.edit_log = [];
-  const track = data.transcripts.per_track.find(
-    (t: { track_id: string }) => t.track_id === "reference",
+  setWordConfidence(
+    data,
+    copy.workspaceDir,
+    "reference",
+    [INSIDE_CUT, OUTSIDE_CUT],
+    0.4,
   );
-  for (const index of [INSIDE_CUT, OUTSIDE_CUT])
-    track.words[index].confidence = 0.4;
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }
@@ -42,11 +45,13 @@ function unsureOnlyProject(prefix: string) {
   data.editorial.edit_decisions = [];
   data.editorial.edit_log = [];
   if (data.review) data.review.comments = [];
-  const track = data.transcripts.per_track.find(
-    (t: { track_id: string }) => t.track_id === "reference",
+  setWordConfidence(
+    data,
+    copy.workspaceDir,
+    "reference",
+    [INSIDE_CUT, OUTSIDE_CUT],
+    0.4,
   );
-  for (const index of [INSIDE_CUT, OUTSIDE_CUT])
-    track.words[index].confidence = 0.4;
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   fs.rmSync(
     path.join(copy.workspaceDir, "artifacts", "transcript_refine_status.json"),

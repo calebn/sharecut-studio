@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from podcast_mcp.models import EpisodeProject, save_project
+from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.history import HistoryEntry, ProjectHistory
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.store import (
@@ -348,9 +348,12 @@ def test_commit_and_history_record_invalidate_transcript_cache_across_edits(
         portable = project.model_copy(
             update={"meta": project.meta.model_copy(update={"workspace_dir": "."})}
         )
-        assert store.project_path.read_bytes() == portable.model_dump_json(
-            indent=2, by_alias=True
-        ).encode("utf-8")
+        saved = json.loads(store.project_path.read_bytes())
+        expected = json.loads(portable.model_dump_json(by_alias=True))
+        assert {k: v for k, v in saved.items() if k != "transcripts"} == {
+            k: v for k, v in expected.items() if k != "transcripts"
+        }
+        assert load_project(store.project_path).transcript_data == project.transcript_data
         snap_path = project.workspace_path() / entry.snapshot_file
         snap = history._read_snapshot(project, entry)
         assert snap_path.read_bytes() == snap.model_dump_json(indent=2, by_alias=True).encode(

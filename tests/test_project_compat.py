@@ -360,7 +360,7 @@ def test_release_capture_preserves_bytes_and_producer(synthetic_repo, harmless_p
     expected = {
         name: digest
         for name, digest in before.items()
-        if name == compat.PROJECT or name.startswith(("raw/", "history/"))
+        if name == compat.PROJECT or name.startswith(("raw/", "history/", "objects/"))
     }
     assert {
         name: digest for name, digest in frozen.items() if name != "shape.lock.json"

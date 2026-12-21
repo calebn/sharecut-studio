@@ -27,6 +27,7 @@ from podcast_mcp.models.project_format import (
 from podcast_mcp.models.render import RenderSection
 from podcast_mcp.project.history.manager import apply_snapshot_to_project
 from podcast_mcp.project.store import read_history_snapshot, snapshot_from_project
+from podcast_mcp.project.transcript_objects import StoredTranscripts
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.atomic_json import write_text_atomic
 
@@ -97,6 +98,24 @@ def snapshot_model() -> type[BaseModel]:
     return model
 
 
+def stored_project_model() -> type[BaseModel]:
+    """``EpisodeProject`` as it is written: the transcripts are references, not inline words."""
+    fields: dict[str, Any] = {}
+    for name, field in EpisodeProject.model_fields.items():
+        if name == "transcript_data":
+            fields[name] = (
+                StoredTranscripts,
+                Field(
+                    default_factory=StoredTranscripts,
+                    validation_alias="transcripts",
+                    serialization_alias="transcripts",
+                ),
+            )
+        else:
+            fields[name] = (field.annotation, field)
+    return create_model("StoredEpisodeProject", **fields)
+
+
 def structural_schema(schema: dict[str, Any]) -> dict[str, Any]:
     result = {}
     for key, value in schema.items():
@@ -133,6 +152,7 @@ def shape_lock() -> dict[str, Any]:
     )
     models = {
         "project": EpisodeProject,
+        "stored_project": stored_project_model(),
         "history": ProjectHistory,
         "snapshot": ProjectStateSnapshot,
         "snapshot_sections": snapshot_model(),
@@ -202,6 +222,8 @@ def assert_workspace(path: Path) -> None:
     """Validate original bytes before history adoption can repair their disagreement."""
     require(not path.is_symlink(), f"Corpus project is a symlink: {path}")
     inventory(path.parent / "history")
+    if (path.parent / "objects").exists():
+        inventory(path.parent / "objects")
     require((path.parent / "raw").is_dir(), f"{path}: complete corpus requires raw/")
     inventory(path.parent / "raw")
     assert_project_roundtrip(path)
@@ -527,6 +549,8 @@ def freeze(root: Path, source: Path, release: ReleaseProvenance) -> None:
         shutil.copyfile(source / PROJECT, staged / PROJECT)
         for name in ("history", "raw"):
             shutil.copytree(source / name, staged / name)
+        if (source / "objects").is_dir():
+            shutil.copytree(source / "objects", staged / "objects")
         shutil.copyfile(root / LOCK, staged / "shape.lock.json")
         assert_workspace(staged / PROJECT)
         ledger.releases.append(CapturedRelease(**release.model_dump(), files=inventory(staged)))

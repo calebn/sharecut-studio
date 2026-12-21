@@ -655,6 +655,7 @@ def test_a_saved_snapshot_matches_the_project_it_came_from(tmp_path, fixture):
     """Every editable field survives the snapshot file's JSON round trip (#589)."""
     source = Path(__file__).parent / "fixtures" / fixture / "episode.sharecut"
     shutil.copy(source, tmp_path / "episode.sharecut")
+    shutil.copytree(source.parent / "objects", tmp_path / "objects")
     project = load_project(tmp_path / "episode.sharecut")
     rel = write_snapshot(project, snapshot_from_project(project), "roundtrip")
     history = ProjectHistory(

@@ -29,8 +29,8 @@ const project = {
     clips: [{ id: "one" }],
   },
   transcripts: {
-    combined: { utterances: ["one"] },
-    per_track: [{ words: ["one"] }],
+    combined: { sha256: "c".repeat(64), count: 1 },
+    per_track: [{ words_ref: { sha256: "a".repeat(64), count: 1 } }],
   },
   history: {
     entries: [
@@ -164,12 +164,12 @@ describe("editor profile evidence", () => {
       shaped.timeline.clips = Array.from({ length: clips }, (_, i) => ({
         id: `clip-${i}`,
       }));
-      shaped.transcripts.combined.utterances = Array.from(
-        { length: utterances },
-        (_, i) => `word-${i}`,
-      );
+      shaped.transcripts.combined = {
+        sha256: "c".repeat(64),
+        count: utterances,
+      };
       shaped.transcripts.per_track = [
-        { words: shaped.transcripts.combined.utterances },
+        { words_ref: { sha256: "a".repeat(64), count: utterances } },
       ];
       shaped.history.entries = Array.from({ length: history }, (_, i) => ({
         created_at: "generated",

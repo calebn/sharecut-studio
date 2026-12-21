@@ -2722,6 +2722,25 @@
           },
           "type": "object"
         },
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "maximum": 5000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "count"
+          ],
+          "type": "object"
+        },
         "Overlay": {
           "properties": {
             "align": {
@@ -4940,6 +4959,231 @@
           ],
           "type": "string"
         },
+        "StoredEpisodeProject": {
+          "properties": {
+            "document_sync": {
+              "$ref": "#/$defs/DocumentSyncSection"
+            },
+            "editorial": {
+              "$ref": "#/$defs/EditorialSection"
+            },
+            "feed": {
+              "$ref": "#/$defs/FeedSection"
+            },
+            "history": {
+              "$ref": "#/$defs/ProjectHistory"
+            },
+            "meta": {
+              "$ref": "#/$defs/ProjectMeta"
+            },
+            "mix": {
+              "$ref": "#/$defs/MixSection"
+            },
+            "render": {
+              "$ref": "#/$defs/RenderSection"
+            },
+            "review": {
+              "$ref": "#/$defs/ReviewSection"
+            },
+            "social": {
+              "$ref": "#/$defs/SocialSection"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/SourceRecording"
+              },
+              "type": "array"
+            },
+            "storage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ProjectStorage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "timeline": {
+              "$ref": "#/$defs/TimelineSection"
+            },
+            "transcripts": {
+              "$ref": "#/$defs/StoredTranscripts"
+            },
+            "version": {
+              "default": "2.28",
+              "type": "string"
+            }
+          },
+          "required": [
+            "meta"
+          ],
+          "type": "object"
+        },
+        "StoredTranscript": {
+          "properties": {
+            "alignment_score_method": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "archived": {
+              "items": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "asr_language": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_mtime_ns": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_sha256": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_size": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "language": {
+              "default": "en",
+              "type": "string"
+            },
+            "silence_filter_fingerprint": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "track_id": {
+              "type": "string"
+            },
+            "user_edited": {
+              "default": false,
+              "type": "boolean"
+            },
+            "vocabulary_revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "word_aligner": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "words_ref": {
+              "$ref": "#/$defs/ObjectRef"
+            }
+          },
+          "required": [
+            "track_id",
+            "words_ref"
+          ],
+          "type": "object"
+        },
+        "StoredTranscripts": {
+          "properties": {
+            "combined": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ObjectRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "per_track": {
+              "items": {
+                "$ref": "#/$defs/StoredTranscript"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
         "SyncStep": {
           "properties": {
             "at_sec": {
@@ -6036,10 +6280,14 @@
         },
         "snapshot_sections": {
           "$ref": "#/$defs/ConcreteEditableSnapshot"
+        },
+        "stored_project": {
+          "$ref": "#/$defs/StoredEpisodeProject"
         }
       },
       "required": [
         "project",
+        "stored_project",
         "history",
         "snapshot",
         "snapshot_sections"
@@ -8767,6 +9015,25 @@
           },
           "type": "object"
         },
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "maximum": 5000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "count"
+          ],
+          "type": "object"
+        },
         "Overlay": {
           "properties": {
             "align": {
@@ -11081,6 +11348,231 @@
           ],
           "type": "string"
         },
+        "StoredEpisodeProject": {
+          "properties": {
+            "document_sync": {
+              "$ref": "#/$defs/DocumentSyncSection"
+            },
+            "editorial": {
+              "$ref": "#/$defs/EditorialSection"
+            },
+            "feed": {
+              "$ref": "#/$defs/FeedSection"
+            },
+            "history": {
+              "$ref": "#/$defs/ProjectHistory"
+            },
+            "meta": {
+              "$ref": "#/$defs/ProjectMeta"
+            },
+            "mix": {
+              "$ref": "#/$defs/MixSection"
+            },
+            "render": {
+              "$ref": "#/$defs/RenderSection"
+            },
+            "review": {
+              "$ref": "#/$defs/ReviewSection"
+            },
+            "social": {
+              "$ref": "#/$defs/SocialSection"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/SourceRecording"
+              },
+              "type": "array"
+            },
+            "storage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ProjectStorage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "timeline": {
+              "$ref": "#/$defs/TimelineSection"
+            },
+            "transcripts": {
+              "$ref": "#/$defs/StoredTranscripts"
+            },
+            "version": {
+              "default": "2.28",
+              "type": "string"
+            }
+          },
+          "required": [
+            "meta"
+          ],
+          "type": "object"
+        },
+        "StoredTranscript": {
+          "properties": {
+            "alignment_score_method": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "archived": {
+              "items": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "asr_language": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_mtime_ns": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_sha256": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_size": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "language": {
+              "default": "en",
+              "type": "string"
+            },
+            "silence_filter_fingerprint": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "track_id": {
+              "type": "string"
+            },
+            "user_edited": {
+              "default": false,
+              "type": "boolean"
+            },
+            "vocabulary_revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "word_aligner": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "words_ref": {
+              "$ref": "#/$defs/ObjectRef"
+            }
+          },
+          "required": [
+            "track_id",
+            "words_ref"
+          ],
+          "type": "object"
+        },
+        "StoredTranscripts": {
+          "properties": {
+            "combined": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ObjectRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "per_track": {
+              "items": {
+                "$ref": "#/$defs/StoredTranscript"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
         "SyncStep": {
           "properties": {
             "at_sec": {
@@ -12177,10 +12669,14 @@
         },
         "snapshot_sections": {
           "$ref": "#/$defs/ConcreteEditableSnapshot"
+        },
+        "stored_project": {
+          "$ref": "#/$defs/StoredEpisodeProject"
         }
       },
       "required": [
         "project",
+        "stored_project",
         "history",
         "snapshot",
         "snapshot_sections"
@@ -12241,6 +12737,7 @@
     "MediaAsset": "ignore",
     "MediaStorage": "ignore",
     "MixSection": "ignore",
+    "ObjectRef": "forbid",
     "Overlay": "ignore",
     "Pin": "ignore",
     "PipelineRun": "ignore",
@@ -12295,6 +12792,9 @@
     "StagedComment": "ignore",
     "StagedRoomTone": "ignore",
     "StagedTake": "ignore",
+    "StoredEpisodeProject": "ignore",
+    "StoredTranscript": "ignore",
+    "StoredTranscripts": "ignore",
     "SyncStep": "ignore",
     "TimelineComment": "ignore",
     "TimelineSection": "ignore",

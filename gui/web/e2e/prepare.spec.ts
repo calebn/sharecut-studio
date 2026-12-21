@@ -16,6 +16,7 @@ import type {
 import { e2eProjectPath, repoRoot } from "./env";
 import { createRelocatedE2eProject } from "./liveProject";
 import { mockBootstrap, ROWS } from "./modelsMock";
+import { clearTranscripts, type StoredProject } from "./projectWords";
 import { withShareableProject } from "./shareableProject";
 import { openProject } from "./stageNav";
 import { setTheme } from "./theme";
@@ -247,28 +248,24 @@ test("Prepare: a completed transcribe run that found zero words explains the res
       const fixture = createRelocatedE2eProject(prefix);
       const project = JSON.parse(
         fs.readFileSync(fixture.projectPath, "utf8"),
-      ) as {
+      ) as StoredProject & {
         timeline: { tracks: { id: string; media: { path: string } }[] };
         transcripts: {
           per_track: {
             track_id: string;
-            words: unknown[];
-            archived_words: unknown[];
             audio_sha256: string | null;
             audio_size: number | null;
             audio_mtime_ns: number | null;
             user_edited: boolean;
           }[];
-          combined: { utterances: unknown[] };
         };
       };
+      clearTranscripts(project, fixture.workspaceDir);
       for (const transcript of project.transcripts.per_track) {
         const track = project.timeline.tracks.find(
           (track) => track.id === transcript.track_id,
         )!;
         const media = path.join(fixture.workspaceDir, track.media.path);
-        transcript.words = [];
-        transcript.archived_words = [];
         transcript.audio_sha256 = createHash("sha256")
           .update(fs.readFileSync(media))
           .digest("hex");
@@ -276,7 +273,6 @@ test("Prepare: a completed transcribe run that found zero words explains the res
         transcript.audio_mtime_ns = null;
         transcript.user_edited = false;
       }
-      project.transcripts.combined.utterances = [];
       fs.writeFileSync(fixture.projectPath, JSON.stringify(project));
       return fixture;
     },
