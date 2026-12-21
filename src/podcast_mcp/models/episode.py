@@ -36,7 +36,7 @@ from podcast_mcp.models.project_format import (
     write_json_chunks_atomic,
 )
 from podcast_mcp.models.render import PipelineRun, RenderSection
-from podcast_mcp.models.social import SocialClipCandidate as SocialClipCandidate
+from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.models.storage import ProjectStorage, omit_absent_storage
 from podcast_mcp.models.timeline import (
     AutomationEnvelope,
