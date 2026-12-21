@@ -197,6 +197,45 @@ export function useRecoveryUpload(
       }, delayMs);
     };
 
+    const failRun = (err: unknown) => {
+      if (cancelled) return;
+      if (isAbortError(err)) {
+        if (pausedRef.current) {
+          setState((prev) => ({
+            ...prev,
+            phase: "paused",
+            etaSeconds: null,
+          }));
+        }
+        return;
+      }
+      if (isPermanentUploadRefusal(err)) {
+        setState((prev) => ({
+          ...prev,
+          phase: "link-ended",
+          etaSeconds: null,
+          errorDetail: null,
+        }));
+        return;
+      }
+      if (isHostOfflineError(err)) {
+        setState((prev) => ({
+          ...prev,
+          phase: "host-offline",
+          etaSeconds: null,
+          errorDetail: null,
+        }));
+        scheduleNext(offlinePollMs);
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        phase: "error",
+        etaSeconds: null,
+        errorDetail: errorMessage(err),
+      }));
+    };
+
     const onWindowOnline = () => {
       if (!cancelled && !pausedRef.current) {
         window.clearTimeout(pollTimer);
@@ -601,42 +640,7 @@ export function useRecoveryUpload(
           });
         }
       } catch (err) {
-        if (cancelled) return;
-        if (isAbortError(err)) {
-          if (pausedRef.current) {
-            setState((prev) => ({
-              ...prev,
-              phase: "paused",
-              etaSeconds: null,
-            }));
-          }
-          return;
-        }
-        if (isPermanentUploadRefusal(err)) {
-          setState((prev) => ({
-            ...prev,
-            phase: "link-ended",
-            etaSeconds: null,
-            errorDetail: null,
-          }));
-          return;
-        }
-        if (isHostOfflineError(err)) {
-          setState((prev) => ({
-            ...prev,
-            phase: "host-offline",
-            etaSeconds: null,
-            errorDetail: null,
-          }));
-          scheduleNext(offlinePollMs);
-          return;
-        }
-        setState((prev) => ({
-          ...prev,
-          phase: "error",
-          etaSeconds: null,
-          errorDetail: errorMessage(err),
-        }));
+        failRun(err);
         return;
       }
 
@@ -719,42 +723,7 @@ export function useRecoveryUpload(
           scheduleNext(verifyPollMs);
         }
       } catch (err) {
-        if (cancelled) return;
-        if (isAbortError(err)) {
-          if (pausedRef.current) {
-            setState((prev) => ({
-              ...prev,
-              phase: "paused",
-              etaSeconds: null,
-            }));
-          }
-          return;
-        }
-        if (isPermanentUploadRefusal(err)) {
-          setState((prev) => ({
-            ...prev,
-            phase: "link-ended",
-            etaSeconds: null,
-            errorDetail: null,
-          }));
-          return;
-        }
-        if (isHostOfflineError(err)) {
-          setState((prev) => ({
-            ...prev,
-            phase: "host-offline",
-            etaSeconds: null,
-            errorDetail: null,
-          }));
-          scheduleNext(offlinePollMs);
-          return;
-        }
-        setState((prev) => ({
-          ...prev,
-          phase: "error",
-          etaSeconds: null,
-          errorDetail: errorMessage(err),
-        }));
+        failRun(err);
       }
     };
 

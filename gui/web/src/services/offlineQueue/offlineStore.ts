@@ -270,52 +270,37 @@ async function readOfflineAttention(
   }
 }
 
-function settleOfflineOutcome(
+function rewriteQueueAndConflicts<Result>(
   queueKeyValue: string,
   conflictKeyValue: string,
-  commandId: string,
-  outcome: OfflineConflict | null,
-  removeFromQueue: boolean,
-): Promise<void> {
+  rewrite: (
+    queue: QueuedCommand[],
+    conflicts: OfflineConflict[],
+  ) => {
+    queue: QueuedCommand[];
+    conflicts: OfflineConflict[];
+    result: Result;
+  },
+): Promise<Result> {
   return openDb().then(
     (db) =>
-      new Promise((resolve, reject) => {
+      new Promise<Result>((resolve, reject) => {
         const tx = db.transaction(STORE, "readwrite");
         const store = tx.objectStore(STORE);
         const queueRequest = store.get(queueKeyValue);
         const conflictRequest = store.get(conflictKeyValue);
         let queue: QueuedCommand[] | undefined;
         let conflicts: OfflineConflict[] | undefined;
+        let settled: { result: Result } | undefined;
         let written = false;
         const write = () => {
           if (written || queue === undefined || conflicts === undefined) return;
           written = true;
-          const nextQueue = removeFromQueue
-            ? queue.filter((command) => command.command_id !== commandId)
-            : queue;
-          const previous = conflicts.find(
-            (conflict) => conflict.command.command_id === commandId,
-          );
-          const nextConflicts = conflicts.filter(
-            (conflict) => conflict.command.command_id !== commandId,
-          );
-          if (outcome) {
-            const keepsDismissal =
-              previous?.dismissed &&
-              previous.command.client_id === outcome.command.client_id &&
-              previous.command.client_seq === outcome.command.client_seq &&
-              previous.kind === outcome.kind &&
-              previous.recovery === outcome.recovery &&
-              (outcomeIdentity(previous) === outcomeIdentity(outcome) ||
-                (outcome.kind === "unknown" &&
-                  outcome.recovery === "inspect-history"));
-            nextConflicts.push(
-              keepsDismissal ? { ...outcome, dismissed: true } : outcome,
-            );
-          }
+          const next = rewrite(queue, conflicts);
+          settled = { result: next.result };
           try {
-            store.put(parseCommandList(nextQueue), queueKeyValue);
-            store.put(parseConflictList(nextConflicts), conflictKeyValue);
+            store.put(parseCommandList(next.queue), queueKeyValue);
+            store.put(parseConflictList(next.conflicts), conflictKeyValue);
           } catch (error) {
             reject(error);
             tx.abort();
@@ -341,7 +326,13 @@ function settleOfflineOutcome(
         };
         tx.oncomplete = () => {
           db.close();
-          resolve();
+          if (settled === undefined) {
+            reject(
+              new Error("IndexedDB transaction completed without a write"),
+            );
+          } else {
+            resolve(settled.result);
+          }
         };
         tx.onabort = () => {
           db.close();
@@ -352,6 +343,45 @@ function settleOfflineOutcome(
           reject(tx.error);
         };
       }),
+  );
+}
+
+function settleOfflineOutcome(
+  queueKeyValue: string,
+  conflictKeyValue: string,
+  commandId: string,
+  outcome: OfflineConflict | null,
+  removeFromQueue: boolean,
+): Promise<void> {
+  return rewriteQueueAndConflicts(
+    queueKeyValue,
+    conflictKeyValue,
+    (queue, conflicts) => {
+      const nextQueue = removeFromQueue
+        ? queue.filter((command) => command.command_id !== commandId)
+        : queue;
+      const previous = conflicts.find(
+        (conflict) => conflict.command.command_id === commandId,
+      );
+      const nextConflicts = conflicts.filter(
+        (conflict) => conflict.command.command_id !== commandId,
+      );
+      if (outcome) {
+        const keepsDismissal =
+          previous?.dismissed &&
+          previous.command.client_id === outcome.command.client_id &&
+          previous.command.client_seq === outcome.command.client_seq &&
+          previous.kind === outcome.kind &&
+          previous.recovery === outcome.recovery &&
+          (outcomeIdentity(previous) === outcomeIdentity(outcome) ||
+            (outcome.kind === "unknown" &&
+              outcome.recovery === "inspect-history"));
+        nextConflicts.push(
+          keepsDismissal ? { ...outcome, dismissed: true } : outcome,
+        );
+      }
+      return { queue: nextQueue, conflicts: nextConflicts, result: undefined };
+    },
   );
 }
 
@@ -747,105 +777,57 @@ function dismissOfflineOutcomes(
   includeQueuedIds = false,
 ): Promise<DismissalResult> {
   const identities = new Set(captured.map(outcomeIdentity));
-  return openDb().then(
-    (db) =>
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, "readwrite");
-        const store = tx.objectStore(STORE);
-        const queueRequest = store.get(queueKeyValue);
-        const conflictRequest = store.get(conflictKeyValue);
-        let queue: QueuedCommand[] | undefined;
-        let conflicts: OfflineConflict[] | undefined;
-        let result: DismissalResult | undefined;
-        let written = false;
-        const write = () => {
-          if (written || queue === undefined || conflicts === undefined) return;
-          written = true;
-          const currentIds = new Set(
-            conflicts.map((conflict) => conflict.command.command_id),
-          );
-          const additions = captured.filter(
-            (conflict) => !currentIds.has(conflict.command.command_id),
-          );
-          const nextConflicts = [...conflicts, ...additions].map((conflict) =>
-            identities.has(outcomeIdentity(conflict))
-              ? { ...conflict, dismissed: true }
-              : conflict,
-          );
-          const retired = new Set(
-            captured
-              .filter((conflict) => conflict.kind === "refused")
-              .filter((conflict) =>
-                nextConflicts.some(
-                  (current) =>
-                    current.kind === "refused" &&
-                    outcomeIdentity(current) === outcomeIdentity(conflict) &&
-                    current.dismissed,
-                ),
-              )
-              .map((conflict) => conflict.command.command_id),
-          );
-          const nextQueue = queue.filter((command) => {
-            if (!retired.has(command.command_id)) return true;
-            const capturedRefusal = captured.find(
-              (conflict) =>
-                conflict.kind === "refused" &&
-                conflict.command.command_id === command.command_id &&
-                conflict.command.client_id === command.client_id &&
-                conflict.command.client_seq === command.client_seq,
-            );
-            return !capturedRefusal;
-          });
-          result = {
-            pending: nextQueue.length,
-            conflicts: nextConflicts,
-            ...(includeQueuedIds
-              ? { queuedCommandIds: nextQueue.map((row) => row.command_id) }
-              : {}),
-          };
-          try {
-            store.put(parseCommandList(nextQueue), queueKeyValue);
-            store.put(parseConflictList(nextConflicts), conflictKeyValue);
-          } catch (error) {
-            reject(error);
-            tx.abort();
-          }
-        };
-        queueRequest.onsuccess = () => {
-          try {
-            queue = parseCommandList(queueRequest.result);
-            write();
-          } catch (error) {
-            reject(error);
-            tx.abort();
-          }
-        };
-        conflictRequest.onsuccess = () => {
-          try {
-            conflicts = parseConflictList(conflictRequest.result);
-            write();
-          } catch (error) {
-            reject(error);
-            tx.abort();
-          }
-        };
-        tx.oncomplete = () => {
-          db.close();
-          if (result === undefined) {
-            reject(new Error("Dismissal completed without a snapshot"));
-          } else {
-            resolve(result);
-          }
-        };
-        tx.onabort = () => {
-          db.close();
-          reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-        };
-        tx.onerror = () => {
-          db.close();
-          reject(tx.error);
-        };
-      }),
+  return rewriteQueueAndConflicts(
+    queueKeyValue,
+    conflictKeyValue,
+    (queue, conflicts) => {
+      const currentIds = new Set(
+        conflicts.map((conflict) => conflict.command.command_id),
+      );
+      const additions = captured.filter(
+        (conflict) => !currentIds.has(conflict.command.command_id),
+      );
+      const nextConflicts = [...conflicts, ...additions].map((conflict) =>
+        identities.has(outcomeIdentity(conflict))
+          ? { ...conflict, dismissed: true }
+          : conflict,
+      );
+      const retired = new Set(
+        captured
+          .filter((conflict) => conflict.kind === "refused")
+          .filter((conflict) =>
+            nextConflicts.some(
+              (current) =>
+                current.kind === "refused" &&
+                outcomeIdentity(current) === outcomeIdentity(conflict) &&
+                current.dismissed,
+            ),
+          )
+          .map((conflict) => conflict.command.command_id),
+      );
+      const nextQueue = queue.filter((command) => {
+        if (!retired.has(command.command_id)) return true;
+        const capturedRefusal = captured.find(
+          (conflict) =>
+            conflict.kind === "refused" &&
+            conflict.command.command_id === command.command_id &&
+            conflict.command.client_id === command.client_id &&
+            conflict.command.client_seq === command.client_seq,
+        );
+        return !capturedRefusal;
+      });
+      return {
+        queue: nextQueue,
+        conflicts: nextConflicts,
+        result: {
+          pending: nextQueue.length,
+          conflicts: nextConflicts,
+          ...(includeQueuedIds
+            ? { queuedCommandIds: nextQueue.map((row) => row.command_id) }
+            : {}),
+        },
+      };
+    },
   );
 }
 

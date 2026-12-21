@@ -11,7 +11,6 @@ host path (null in JSON, ``(withheld)`` in Markdown). Nothing here writes.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
 from itertools import pairwise
 from typing import Any
 
@@ -19,7 +18,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.clips import list_social_clips
 from podcast_mcp.edits import edit_impact_report, format_edit_impact_markdown
-from podcast_mcp.edits.edit_impact import ImpactKind, record_impact
+from podcast_mcp.edits.edit_impact import ImpactKind, logged_impacts
 from podcast_mcp.edits.edit_reasons import guest_edit_reason
 from podcast_mcp.engines.clips_ops import JOIN_GAP_TOLERANCE_SEC
 from podcast_mcp.models import AppliedEditRecord
@@ -226,21 +225,14 @@ def _frozen_edit_impact_report(view: Mapping[str, Any]) -> _FrozenEditImpactRepo
 
     applied_field = view.get("applied_edits")
     records = applied_field.get("records") if isinstance(applied_field, Mapping) else None
-    padded_edits: set[tuple[str, ...]] = set()
-    for raw_record in records or []:
-        if not isinstance(raw_record, Mapping):
-            continue
-        record = AppliedEditRecord.model_validate({"applied_at": "", **raw_record})
-        impact = record_impact(record)
-        if impact is None:
-            continue
+    logged = (
+        AppliedEditRecord.model_validate({"applied_at": "", **raw_record})
+        for raw_record in records or []
+        if isinstance(raw_record, Mapping)
+    )
+    for record, impact in logged_impacts(logged):
         applied += 1
-        edit_key = tuple(record.decision_ids)
-        if edit_key and edit_key in padded_edits:
-            impact = replace(impact, pad_sec=0.0)
         if impact.kind is ImpactKind.CUT:
-            if impact.pad_sec:
-                padded_edits.add(edit_key)
             total_removed += impact.net_sec
             for tid in impact.spans_by_track:
                 by_track[tid] = by_track.get(tid, 0.0) + impact.net_track_sec(tid)
