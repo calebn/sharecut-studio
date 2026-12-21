@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { lookingInCount, lookingInLine } from "../system/roomViewModel";
 import { MARKER_BODY } from "./liveCommentQueue";
 import { preRollOpen } from "./preRollClock";
@@ -73,9 +73,25 @@ type RosterObservation = {
   comments: ReadonlySet<string> | null;
   lookingIn: LookingInWatch;
   announcement: string;
+  spoken: number;
   /** Counts the looking-in arrivals spoken, so the page can render a new note for each. */
   lookingSeq: number;
 };
+
+const ANNOUNCEMENT_CLEAR_MS = 5000;
+
+function useClearedAfterSpoken(text: string, spoken: number): string {
+  const [clearedFor, setClearedFor] = useState(0);
+  useEffect(() => {
+    if (!text) return;
+    const timer = setTimeout(
+      () => setClearedFor(spoken),
+      ANNOUNCEMENT_CLEAR_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [text, spoken]);
+  return clearedFor === spoken ? "" : text;
+}
 
 function sameOrder(before: ReadonlySet<string>, now: ReadonlySet<string>) {
   if (before.size !== now.size) return false;
@@ -149,6 +165,7 @@ function observeRoster(
     comments,
     lookingIn: looking.watch,
     announcement: lines.length ? lines.join(". ") : before.announcement,
+    spoken: lines.length ? before.spoken + 1 : before.spoken,
     lookingSeq: looking.line ? before.lookingSeq + 1 : before.lookingSeq,
   };
 }
@@ -168,6 +185,7 @@ export function useRosterAnnouncer(
     comments: null,
     lookingIn: NO_LOOKING_IN,
     announcement: "",
+    spoken: 0,
     lookingSeq: 0,
   }));
   const next = useMemo(
@@ -175,7 +193,11 @@ export function useRosterAnnouncer(
     [observation, snapshot, meId],
   );
   if (next !== observation) setObservation(next);
-  return { text: observation.announcement, seq: observation.lookingSeq };
+  const text = useClearedAfterSpoken(
+    observation.announcement,
+    observation.spoken,
+  );
+  return { text, seq: observation.lookingSeq };
 }
 
 /**
@@ -259,5 +281,6 @@ export function useHostRosterAnnouncer(snapshot: RecordSnapshot | null): {
       });
     }
   }
-  return { text: seen.announcement, seq: seen.seq };
+  const text = useClearedAfterSpoken(seen.announcement, seen.seq);
+  return { text, seq: seen.seq };
 }
