@@ -58,7 +58,16 @@ export async function sendProgram(
     const code = err instanceof ApiError ? err.code : null;
     const copy = code === null ? undefined : PROGRAM_REFUSAL_COPY[code];
     if (copy !== undefined) {
-      useDawStore.getState().announceStatus(copy, { tone: "error" });
+      const live = useDawStore.getState();
+      live.announceStatus(copy, { tone: "error" });
+      const { selection } = live;
+      if (
+        code === "shot_not_found" &&
+        selection?.kind === "shot" &&
+        selection.id === shotIdOf(command)
+      ) {
+        live.setSelection(null, null);
+      }
     }
     return {
       status: "refused",

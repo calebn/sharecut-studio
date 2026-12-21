@@ -172,6 +172,8 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | View this point | `history.preview` | Loaded host project | Shows an earlier step or a snapshot in the banner without changing the project. Host only. |
 | Go back to this | `history.goBack` | Viewing an earlier point from History (host) | Makes the point you are viewing the project again, as one new step that Undo reverses. Host only. |
 | Save a snapshot… | `history.saveSnapshot` | Loaded host project | Names the current state (or the point you are viewing) so you can go back to it later. Adds no step. Host only. |
+| Pin or unpin the shot | `video.togglePin` | A shot selected in a project with cameras | Pins the selected shot to its camera so the director leaves it alone, or gives a pinned shot back. |
+| Change a shot's angle | `video.setShotAngle` | A shot selected in a project with cameras | Shows another camera, the wide or a grid in the selected shot and pins it. |
 | Play range | `range.play` | Project loaded |  |
 | Cut selected range | `range.cut` | Edit stage, or a link that suggests edits |  |
 | Mute selected range | `range.mute` | Edit stage, or a link that suggests edits |  |

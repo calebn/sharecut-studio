@@ -727,6 +727,8 @@ export type Selection =
       regionKey: string | null;
     }
   | { kind: "pending"; id: string; trackId: string }
+  /** A Program shot by its id; local only, never sent over the wire. */
+  | { kind: "shot"; id: string }
   /** `id` is the server's edit boundary id (`eb:{left}:{right}`). */
   | { kind: "seam"; id: string; trackId: string }
   /** `id` is the applied edit record id in `project.applied_edits.records`. */

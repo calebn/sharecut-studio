@@ -1,7 +1,13 @@
 import { selectionSpan } from "../edit/editSelection";
 import { useDawStore } from "../state/dawStore";
+import { toastCopy } from "../utils/toastCatalog";
 import { dispatchProgram } from "../video/programDispatch";
-import { outOfRangeNotice, reduceRangePin } from "../video/programEpisodeState";
+import {
+  outOfRangeNotice,
+  reduceRangePin,
+  togglePinCommand,
+} from "../video/programEpisodeState";
+import { anglePayload } from "../video/programPayloads";
 import {
   dropPreview,
   readPlayheadSec,
@@ -36,6 +42,24 @@ async function switchTo(
   const { programSession, project, selection } = s;
   const video = project?.video;
   if (!programSession || !project || !video) return { status: "ok" };
+  if (selection?.kind === "shot") {
+    const shot = video.shots.find((x) => x.id === selection.id);
+    if (shot) {
+      const step = reduceRangePin(
+        programSession,
+        intent,
+        { start: shot.start, end: shot.end },
+        video,
+        shot.id,
+      );
+      s.setProgramSession(step.session);
+      return dispatchProgram({
+        path: programSession.hostPath,
+        send: step.send,
+        notice: step.notice,
+      });
+    }
+  }
   if (selection?.kind === "range" || selection?.kind === "transcriptRange") {
     const span = selectionSpan(selection, project);
     if (span) {
@@ -56,7 +80,62 @@ async function switchTo(
   return dispatchProgram(runSwitchIntent(intent));
 }
 
+function shotOf(args: Record<string, unknown>) {
+  const { project, selection } = useDawStore.getState();
+  const id =
+    typeof args.shotId === "string"
+      ? args.shotId
+      : selection?.kind === "shot"
+        ? selection.id
+        : null;
+  return project?.video?.shots.find((shot) => shot.id === id) ?? null;
+}
+
+function togglePin(args: Record<string, unknown>): Promise<ExecuteResult> {
+  const { programSession } = useDawStore.getState();
+  const shot = shotOf(args);
+  if (!programSession || !shot) return Promise.resolve({ status: "ok" });
+  return dispatchProgram({
+    path: programSession.hostPath,
+    send: togglePinCommand(shot),
+    notice: null,
+    done: toastCopy(
+      shot.source === "pinned" ? "program.unpinned" : "program.pinned",
+    ),
+  });
+}
+
+function setShotAngle(args: Record<string, unknown>): Promise<ExecuteResult> {
+  const { programSession, project } = useDawStore.getState();
+  const shot = shotOf(args);
+  const cameras = project?.video?.cameras ?? [];
+  const cam = cameras.find((c) => c.id === args.cam);
+  const also = Array.isArray(args.also)
+    ? args.also.filter((id): id is string => typeof id === "string")
+    : [];
+  if (!programSession || !shot || !cam)
+    return Promise.resolve({ status: "ok" });
+  const blocked = [cam, ...cameras.filter((c) => also.includes(c.id))].find(
+    (c) => !c.synced,
+  );
+  if (blocked) {
+    const note = `${blocked.label.trim() || "That camera"} is still syncing.`;
+    useDawStore.getState().announceStatus(note, { toast: false });
+    return Promise.resolve({ status: "disabled", reason: note, told: true });
+  }
+  return dispatchProgram({
+    path: programSession.hostPath,
+    send: {
+      kind: "angle",
+      payload: anglePayload(shot.id, { cam: cam.id, also }),
+    },
+    notice: null,
+  });
+}
+
 export function registerVideoCommands(): void {
+  registerCommand("video.togglePin", togglePin);
+  registerCommand("video.setShotAngle", setShotAngle);
   registerCommand("video.switchAngle", (args) => {
     const intent = cameraIntent(args);
     if (intent === null) {

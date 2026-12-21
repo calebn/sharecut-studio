@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useDawStore } from "../state/dawStore";
 import { readLocal, writeLocal } from "../utils/storage";
 import { normalizeFocusId } from "../video/videoReframeMath";
 
@@ -116,6 +117,19 @@ export function useVideoWorkspace(
     setTabByPath((prev) => ({ ...prev, [cleanPath]: tab }));
     writeLocal(storageKey(cleanPath), tab);
   };
+
+  const intent = useDawStore((s) => s.programSession?.studioIntent ?? null);
+  useEffect(() => {
+    if (!active || !intent) return;
+    useDawStore.getState().patchProgramSession({ studioIntent: null });
+    setFocusedShotByPath((prev) => ({ ...prev, [cleanPath]: intent.shotId }));
+    if (intent.cameraId !== null) {
+      const cameraId = intent.cameraId;
+      setFocusedCameraByPath((prev) => ({ ...prev, [cleanPath]: cameraId }));
+    }
+    setTabByPath((prev) => ({ ...prev, [cleanPath]: intent.tab }));
+    writeLocal(storageKey(cleanPath), intent.tab);
+  }, [active, cleanPath, intent]);
 
   const selectTab = (tab: VideoWorkspaceTabId) => {
     if (!active || !isVideoWorkspaceTabId(tab)) return;

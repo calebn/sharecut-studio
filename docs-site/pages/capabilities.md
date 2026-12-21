@@ -181,11 +181,13 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Inspect | session | `edit.inspect` | `I` | — | `actionBar` | — | — | — | — | none · none |
 | More | session | `edit.more` | `.` | — | `actionBar` | — | — | — | — | none · none |
 | Mute | project | `edit.mute` | `M` | — | `actionBar` | `propose_range_mute_tool`, `track_set_mute_tool` | `podcast episode set-track-mute` | — | — | anchor · hear |
-| Switch to camera | project | `video.switchAngle` | `1–9` | — | `videoProgram.angleStrip` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
-| Switch to the wide | project | `video.wide` | `W` | — | `videoProgram.angleStrip` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
-| Switch to a grid | project | `video.grid` | `G` | — | `videoProgram.angleStrip` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
+| Switch to camera | project | `video.switchAngle` | `1–9` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
+| Switch to the wide | project | `video.wide` | `W` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
+| Switch to a grid | project | `video.grid` | `G` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
 | Preview camera while held | view | `video.previewAngle` | `Alt+1–9` | — | — | — | — | — | — | none · none |
 | End live switch | project | `video.endLivePin` | `Escape` | — | `videoProgram.angleStrip` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
+| Pin or unpin the shot | project | `video.togglePin` | — (A button in the Shot section; CLI and MCP) | — | `shotInspector` | `video_program_tool` | `podcast video program unpin` | — | — | none · none |
+| Change a shot's angle | project | `video.setShotAngle` | — (The angle chips in the Shot section; while a shot is selected, 1-9, W and G do it through Switch to camera; CLI and MCP) | — | `shotInspector` | `video_program_tool` | `podcast video program angle` | — | — | none · none |
 
 ## Agent workflows
 
@@ -237,8 +239,6 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Show the camera Program | view | `video_program_tool` | `podcast video program show` | — | — |
 | Set the director mode | project | `video_program_tool` | `podcast video program mode` | — | — |
 | Change director settings | project | `video_program_tool` | `podcast video program params` | — | — |
-| Unpin shots | project | `video_program_tool` | `podcast video program unpin` | — | — |
-| Change a shot's angle | project | `video_program_tool` | `podcast video program angle` | — | — |
 | Mark shots reviewed | project | `video_program_tool` | `podcast video program review` | — | — |
 
 ## Hub skills

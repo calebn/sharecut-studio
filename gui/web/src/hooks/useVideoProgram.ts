@@ -35,13 +35,11 @@ import {
 
 type LocalState = {
   readonly path: string;
-  readonly selectedShotId: string | null;
   readonly notice: string | null;
 };
 
 const freshLocal = (path: string): LocalState => ({
   path,
-  selectedShotId: null,
   notice: null,
 });
 
@@ -104,6 +102,10 @@ export type VideoProgramModel = {
   readonly markAllReviewed: () => void;
   readonly toggleShotPin: (shotId: string) => void;
 };
+
+function selectShotNow(id: string): void {
+  useDawStore.getState().setSelection({ kind: "shot", id }, null);
+}
 
 function isActiveHostPath(enabled: boolean, projectPath: string): boolean {
   return (
@@ -192,9 +194,6 @@ export function useVideoProgram(
       void sendProgram(path, command).then((outcome) => {
         if (!isCurrent() || outcome.status === "queued") return;
         if (outcome.status === "refused") {
-          if (outcome.code === "shot_not_found") {
-            patchLocal({ selectedShotId: null });
-          }
           setErrorState({ path, message: outcome.message });
           return;
         }
@@ -222,18 +221,24 @@ export function useVideoProgram(
     }
     if (shots.some((s) => s.id === pendingShot.id)) {
       setPendingShot(null);
-      patchLocal({ selectedShotId: pendingShot.id });
+      selectShotNow(pendingShot.id);
       return;
     }
     if (program !== pendingShot.base) setPendingShot(null);
   }, [cleanPath, patchLocal, pendingShot, program, shots]);
 
-  const selectedId = local.selectedShotId;
+  const selectedId = useDawStore((s) =>
+    s.selection?.kind === "shot" ? s.selection.id : null,
+  );
   useEffect(() => {
-    if (selectedId !== null && !shots.some((s) => s.id === selectedId)) {
-      patchLocal({ selectedShotId: null });
+    if (
+      visible &&
+      selectedId !== null &&
+      !shots.some((s) => s.id === selectedId)
+    ) {
+      useDawStore.getState().setSelection(null, null);
     }
-  }, [patchLocal, selectedId, shots]);
+  }, [selectedId, shots, visible]);
 
   const cardDismissed = active
     ? (ownGet(dismissedByPath, cleanPath) ??
@@ -255,10 +260,8 @@ export function useVideoProgram(
       activeShotAt(s.project?.video?.shots ?? [], s.playheadSec)?.id ?? null,
   );
   const activeShot = useMemo(
-    () =>
-      shots.find((s) => s.id === (local.selectedShotId ?? playheadShotId)) ??
-      null,
-    [local.selectedShotId, playheadShotId, shots],
+    () => shots.find((s) => s.id === (selectedId ?? playheadShotId)) ?? null,
+    [selectedId, playheadShotId, shots],
   );
   const activeCameraId =
     activeShot?.cam ?? cameras.find((c) => c.synced)?.id ?? null;
@@ -332,20 +335,20 @@ export function useVideoProgram(
     (shotId: string) => {
       const target = shots.find((s) => s.id === shotId);
       if (!visible || !target) return;
-      patchLocal({ selectedShotId: shotId });
+      selectShotNow(shotId);
       onSeek?.(target.start);
     },
-    [onSeek, patchLocal, shots, visible],
+    [onSeek, shots, visible],
   );
 
   const seekReviewShot = useCallback(
     (targetId: string | null) => {
       const target = shots.find((s) => s.id === targetId);
       useDawStore.getState().patchProgramSession({ reviewShotId: targetId });
-      if (targetId !== null) patchLocal({ selectedShotId: targetId });
+      if (targetId !== null) selectShotNow(targetId);
       if (target) onSeek?.(target.start);
     },
-    [onSeek, patchLocal, shots],
+    [onSeek, shots],
   );
 
   const stepReview = useCallback(

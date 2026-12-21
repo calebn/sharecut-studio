@@ -164,7 +164,12 @@ describe("VideoProgramPanel", () => {
     const inspector = within(panel).getByRole("region", {
       name: "Shot inspector",
     });
-    expect(within(inspector).getByText("Why this angle:")).toBeInTheDocument();
+    expect(
+      within(inspector).getByRole("heading", { name: "Why this angle" }),
+    ).toBeInTheDocument();
+    expect(
+      within(inspector).getByRole("heading", { name: "Overlay" }),
+    ).toBeInTheDocument();
 
     const strip = within(panel).getByRole("group", {
       name: "Camera angle strip",
@@ -173,8 +178,8 @@ describe("VideoProgramPanel", () => {
       within(strip).getByRole("button", { name: /Grid layout/ }),
     );
     expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
-      kind: "pin",
-      payload: { cam: "cam-1", start: 5, also: ["cam-2"] },
+      kind: "angle",
+      payload: { shot_id: "shot-auto-1", cam: "cam-1", also: ["cam-2"] },
     });
     serverProgram(
       programView({
@@ -203,6 +208,7 @@ describe("VideoProgramPanel", () => {
     });
 
     act(() => {
+      useDawStore.getState().setSelection(null, null);
       useDawStore.setState({ isPlaying: true, playheadSec: 9 });
     });
     const deck = within(panel).getByRole("group", {
@@ -345,9 +351,7 @@ describe("VideoProgramPanel", () => {
     const shotButtons = within(shotsGroup).getAllByRole("button");
     await user.click(shotButtons[1]!);
 
-    await user.click(
-      within(panel).getByRole("button", { name: "Reframe shot" }),
-    );
+    await user.click(within(panel).getByRole("button", { name: "Reframe…" }));
     expect(onOpenReframe).toHaveBeenCalledWith("shot-auto-2", "cam-2");
   });
 

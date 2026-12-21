@@ -170,6 +170,16 @@ const COVERED: Record<string, Proof> = {
     test: "pins a grid over a selected range and cycles the layout",
     shows: /Switched to a 2-up grid/,
   },
+  "video.togglePin": {
+    file: "commands/videoHost.test.tsx",
+    test: "video.togglePin pins an auto shot and gives a pinned one back",
+    shows: /undo: HEAD/,
+  },
+  "video.setShotAngle": {
+    file: "commands/videoHost.test.tsx",
+    test: "takes the camera keys as its angle and pins it",
+    shows: /undo: HEAD/,
+  },
   "video.endLivePin": {
     file: "commands/videoHost.test.tsx",
     test: "keeps the pin up to the playhead and offers Undo",

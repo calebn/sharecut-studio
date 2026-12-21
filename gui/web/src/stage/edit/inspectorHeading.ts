@@ -150,6 +150,8 @@ export function inspectorHeading(
       return { icon: "send", name: "Social clip" };
     case "comment":
       return { icon: "message-square", name: "Comment" };
+    case "shot":
+      return { icon: "camera", name: "Shot" };
     case "bleedAttenuation":
       return { icon: "shield-check", name: "Auto reduction" };
     case "envelope":

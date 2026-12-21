@@ -961,6 +961,7 @@ export const WIRED_VERBS: Readonly<Record<EditKind, readonly BarId[]>> = {
   envelope: ["inspect"],
   envelopePoint: ["hear", "remove", "inspect"],
   bleed: ["hearBefore", "hearAfter", "keep", "inspect"],
+  shot: [],
 };
 
 const WIRED_MORE: ReadonlySet<string> = new Set([

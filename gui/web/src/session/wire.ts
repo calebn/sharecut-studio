@@ -12,7 +12,12 @@ export function selectionToWire(
   sel: Selection,
   envelopes?: AutomationEnvelope[],
 ): ViewerSessionSnapshot["selection"] {
-  if (!sel || sel.kind === "bleedAttenuation" || sel.kind === "appliedMute") {
+  if (
+    !sel ||
+    sel.kind === "bleedAttenuation" ||
+    sel.kind === "appliedMute" ||
+    sel.kind === "shot"
+  ) {
     return null;
   }
   if (sel.kind === "clip") {
@@ -90,6 +95,7 @@ function selectionExists(
   switch (sel.kind) {
     case "bleedAttenuation":
     case "appliedMute":
+    case "shot":
       return false;
     case "clip":
       return Object.values(project.clips.tracks).some((clips) =>

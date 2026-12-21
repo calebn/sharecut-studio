@@ -20,6 +20,11 @@ import {
   sampleComment,
   sampleTrack,
 } from "../../test/fixtures";
+import {
+  programCamera,
+  programShot,
+  programView,
+} from "../../test/programFixtures";
 import type { Selection } from "../../types/project";
 import { wordSelection } from "../../utils/rangeSelect";
 import { StageFrame } from "../frame/StageFrame";
@@ -85,6 +90,10 @@ const hostClips = [
 
 const project = () =>
   minimalProject({
+    video: programView({
+      cameras: [programCamera("cam-1"), programCamera("cam-2")],
+      shots: [programShot("shot-1", 0, 6, "cam-1")],
+    }),
     tracks: [sampleTrack({ id: "host" }), sampleTrack({ id: "guest" })],
     edit_boundaries: editBoundaries(hostClips),
     clips: {
@@ -206,6 +215,7 @@ const SELECTIONS: Record<SelectionKind, NonNullable<Selection>> = {
   chapter: { kind: "chapter", id: "Intro", time: 3 },
   social: { kind: "social", id: "s1" },
   comment: { kind: "comment", id: "k1" },
+  shot: { kind: "shot", id: "shot-1" },
   envelope: { kind: "envelope", trackId: "host" },
   envelopePoint: { kind: "envelopePoint", trackId: "host", pointId: "e1" },
 };
@@ -241,6 +251,7 @@ const REACH: Record<SelectionKind, Reach[]> = {
   chapter: [{ role: "spinbutton", name: "Time" }],
   social: [{ role: "spinbutton", name: "End" }],
   comment: [{ role: "button", name: "Reply" }],
+  shot: [{ role: "button", name: "Pin shot" }],
   envelope: [{ role: "button", name: "Show volume envelope" }],
   envelopePoint: [
     { role: "spinbutton", name: "Time" },
@@ -262,6 +273,7 @@ const AGENT_RANGE_ADOPTION: Record<SelectionKind, boolean> = {
   chapter: true,
   social: true,
   comment: true,
+  shot: true,
   envelope: true,
   envelopePoint: true,
 };

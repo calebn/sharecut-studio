@@ -60,6 +60,11 @@ describe("selection wire", () => {
       pendingWireSelection: null,
     });
   });
+  it("keeps shot selections local and rejects them from the wire", () => {
+    expect(selectionToWire({ kind: "shot", id: "shot-1" })).toBeNull();
+    const wire = { kind: "shot", id: "shot-1" } as never;
+    expect(selectionFromWire(wire, project)).toBeNull();
+  });
   it("keeps appliedMute selections local and rejects them from the wire", () => {
     expect(
       selectionToWire({

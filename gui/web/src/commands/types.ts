@@ -70,6 +70,7 @@ export type ContextPredicateId =
   | "programShown"
   | "programKeysActive"
   | "programLivePin"
+  | "shotSelected"
   | `stageAllowed:${StageId}`;
 
 export type ExecuteResult =

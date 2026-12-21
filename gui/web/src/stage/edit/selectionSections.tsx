@@ -9,6 +9,7 @@ import { useCommentSections } from "./commentSections";
 import { usePendingSections } from "./pendingSections";
 import { rangeSection } from "./rangeSection";
 import { useSeamSections } from "./seamSections";
+import { useShotSections } from "./shotSections";
 import { useSocialSections } from "./socialSections";
 import { useTrackSections } from "./trackSections";
 import { useWordSections } from "./wordSections";
@@ -29,6 +30,7 @@ export function useSelectionSections(
   const track = useTrackSections(selection);
   const chapter = useChapterSections(selection);
   const social = useSocialSections(selection);
+  const shot = useShotSections(selection);
   if (word) return word;
   const rest =
     seam ??
@@ -39,7 +41,8 @@ export function useSelectionSections(
     pending ??
     track ??
     chapter ??
-    social;
+    social ??
+    shot;
   if (!rest) return null;
   return rangeActionsInSheet && showRange ? [rangeSection, ...rest] : rest;
 }
