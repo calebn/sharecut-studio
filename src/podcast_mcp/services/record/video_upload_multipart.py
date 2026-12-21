@@ -5,36 +5,40 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
+import logging
 import os
 import uuid
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from podcast_mcp.models import record_artifacts_dir
-from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import (
-    DownloadResult,
-    LandVideoSegmentResult,
-    VideoSegmentSpec,
-    download_object_to_file,
-    land_video_segment,
-)
+from podcast_mcp.services.media import DownloadResult, download_object_to_file
 from podcast_mcp.services.record.upload import (
     RecordUploadError,
     parse_participant_id,
     parse_session_id,
-    parse_upload_index,
 )
 from podcast_mcp.services.record.upload_direct import verify_video_segment_key
 from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PART_BYTES,
     VIDEO_PRESIGN_TTL_S,
     VIDEO_SEGMENT_MAX_BYTES,
+    VideoPartsMissingError,
+    VideoSegmentConflictError,
     check_video_declared,
+    parse_video_index,
     video_part_count,
 )
-from podcast_mcp.util.object_store import MultipartPart, ObjectStoreClient, PartChecksumMode
+from podcast_mcp.util.object_store import (
+    MultipartIncompleteError,
+    MultipartPart,
+    MultipartUploadGoneError,
+    ObjectStoreClient,
+    PartChecksumMode,
+)
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,14 @@ class VideoMultipartSegmentTarget:
     segment_index: int
     sha256: str
     declared_bytes: int
+
+
+@dataclass(frozen=True)
+class StagedVideoSegment:
+    relpath: str
+    sha256: str
+    size: int
+    reused: bool
 
 
 @dataclass(frozen=True)
@@ -95,7 +107,7 @@ def _verify_target_and_key(
 def _parse_non_bool_index(value: int, *, name: str) -> int:
     if isinstance(value, bool):
         raise RecordUploadError(f"invalid {name}")
-    return parse_upload_index(value, name=name)
+    return parse_video_index(value, name=name)
 
 
 def _clean_upload_id(upload_id: str) -> str:
@@ -241,90 +253,62 @@ def presign_video_multipart_parts(
     )
 
 
-def _validate_and_align_segment(
-    segment: VideoSegmentSpec,
-    *,
-    participant_id: str,
-    segment_index: int,
-    sha256: str,
-    declared_bytes: int,
-) -> VideoSegmentSpec:
-    if not isinstance(segment, VideoSegmentSpec):
-        raise RecordUploadError("segment must be a VideoSegmentSpec")
-    if segment.participant_id.strip() != participant_id:
-        raise RecordUploadError("segment participant_id does not match target")
-    if segment.segment_index != segment_index:
-        raise RecordUploadError("segment_index does not match target")
-    if not isinstance(segment.sha256, str) or segment.sha256.strip().lower() != sha256:
-        raise RecordUploadError("segment sha256 does not match target")
-    if segment.expected_bytes is not None and segment.expected_bytes != declared_bytes:
-        raise RecordUploadError("segment expected_bytes disagrees with declared_bytes")
-    return replace(segment, expected_bytes=declared_bytes)
-
-
-def _move_staged_to_final(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
-    if final_path.is_file() and hmac.compare_digest(_sha256_file(final_path), expected_sha256):
-        return False
+def _install_staged(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
     final_path.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(staged_path, final_path)
+    try:
+        os.link(staged_path, final_path)
+    except FileExistsError:
+        _require_same_bytes(final_path, expected_sha256)
+        return False
+    except OSError:
+        if final_path.exists():
+            _require_same_bytes(final_path, expected_sha256)
+            return False
+        os.replace(staged_path, final_path)
     _fsync_dir(final_path.parent)
     return True
 
 
-def complete_and_land_video_multipart(
-    ws: ProjectWorkspace,
+def _require_same_bytes(final_path: Path, expected_sha256: str) -> None:
+    if not hmac.compare_digest(_sha256_file(final_path), expected_sha256):
+        raise VideoSegmentConflictError("a staged video segment with other bytes already exists")
+
+
+def _delete_object(client: ObjectStoreClient, object_key: str) -> None:
+    try:
+        client.delete_object(object_key)
+    except Exception as exc:
+        log.warning("staged object not deleted: %s", type(exc).__name__)
+
+
+def stage_video_segment(
+    root: Path,
     client: ObjectStoreClient,
     *,
     target: VideoMultipartSegmentTarget,
     object_key: str,
-    upload_id: str,
-    parts: Sequence[MultipartPart],
-    segment: VideoSegmentSpec,
-    complete_upload: bool = True,
-    expected_segment_count: int | None = None,
-) -> LandVideoSegmentResult:
-    """Complete a multipart video upload, stream-verify to disk, land, and delete staged copy."""
+    on_staged: Callable[[StagedVideoSegment], None],
+) -> StagedVideoSegment:
     sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(target, object_key)
-    aligned_segment = _validate_and_align_segment(
-        segment,
-        participant_id=pid,
-        segment_index=seg_idx,
-        sha256=sha_lower,
-        declared_bytes=declared,
+    seg_rel = (
+        f"media/video_segments/{sid}/{pid}/"
+        f"take-{take_idx}-seg-{seg_idx}-{sha_lower[:16]}{_segment_suffix(object_key)}"
     )
-    if complete_upload:
-        clean_upload_id = _clean_upload_id(upload_id)
-        if isinstance(parts, str | bytes) or not isinstance(parts, Sequence) or not parts:
-            raise RecordUploadError("parts must be a non-empty sequence")
-        if not all(isinstance(part, MultipartPart) for part in parts):
-            raise RecordUploadError("parts must contain MultipartPart items")
-        ordered_parts = sorted(parts, key=lambda part: part.part_number)
-        client.complete(object_key, clean_upload_id, ordered_parts, expected_size=declared)
-
-    seg_rel = f"media/video_segments/{sid}/{pid}/take-{take_idx}-seg-{seg_idx}{_segment_suffix(object_key)}"
-    final_path = ws.path.parent / seg_rel
-    staging_dest = (
-        record_artifacts_dir(ws.project.workspace_dir)
-        / "video_direct_staging"
-        / f"{uuid.uuid4().hex}.stage"
-    )
-    landed_out: list[LandVideoSegmentResult] = []
+    final_path = root / seg_rel
+    if final_path.is_file():
+        _require_same_bytes(final_path, sha_lower)
+        staged = StagedVideoSegment(seg_rel, sha_lower, final_path.stat().st_size, True)
+        on_staged(staged)
+        _delete_object(client, object_key)
+        return staged
+    staging_dest = record_artifacts_dir(root) / "video_direct_staging" / f"{uuid.uuid4().hex}.stage"
+    staged_out: list[StagedVideoSegment] = []
 
     def ack(result: DownloadResult) -> None:
-        moved_new = _move_staged_to_final(result.path, final_path, result.sha256)
-        try:
-            landed = land_video_segment(
-                ws,
-                segment=aligned_segment,
-                segment_path=seg_rel,
-                expected_segment_count=expected_segment_count,
-            )
-        except BaseException:
-            if moved_new:
-                with contextlib.suppress(OSError):
-                    final_path.unlink(missing_ok=True)
-            raise
-        landed_out.append(landed)
+        _install_staged(result.path, final_path, result.sha256)
+        staged = StagedVideoSegment(seg_rel, result.sha256, result.size, False)
+        staged_out.append(staged)
+        on_staged(staged)
 
     try:
         download_object_to_file(
@@ -338,7 +322,41 @@ def complete_and_land_video_multipart(
         )
     finally:
         _cleanup_staging_files(staging_dest)
-    return landed_out[0]
+    return staged_out[0]
+
+
+def complete_video_multipart(
+    client: ObjectStoreClient,
+    *,
+    target: VideoMultipartSegmentTarget,
+    object_key: str,
+    upload_id: str,
+) -> None:
+    _sid, _pid, _take, _seg, _sha, declared = _verify_target_and_key(target, object_key)
+    clean_upload_id = _clean_upload_id(upload_id)
+    total_parts = video_part_count(declared)
+
+    def object_is_whole() -> bool:
+        head = client.head_object(object_key)
+        return head is not None and head.size == declared
+
+    try:
+        parts = client.list_parts(object_key, clean_upload_id)
+    except MultipartUploadGoneError as exc:
+        if object_is_whole():
+            return
+        raise VideoPartsMissingError("the upload is gone and no whole object is stored") from exc
+    ordered = sorted(parts, key=lambda part: part.part_number)
+    if [part.part_number for part in ordered] != list(range(1, total_parts + 1)):
+        raise VideoPartsMissingError("not every part of the segment is stored yet")
+    try:
+        client.complete(object_key, clean_upload_id, ordered, expected_size=declared)
+    except MultipartIncompleteError as exc:
+        raise VideoPartsMissingError("not every part of the segment is stored yet") from exc
+    except MultipartUploadGoneError as exc:
+        if object_is_whole():
+            return
+        raise VideoPartsMissingError("the upload is gone and no whole object is stored") from exc
 
 
 def abort_video_multipart(
@@ -368,8 +386,10 @@ def abort_video_multipart(
 __all__ = [
     "PresignedVideoPart",
     "PresignedVideoPartsResult",
+    "StagedVideoSegment",
     "VideoMultipartSegmentTarget",
     "abort_video_multipart",
-    "complete_and_land_video_multipart",
+    "complete_video_multipart",
     "presign_video_multipart_parts",
+    "stage_video_segment",
 ]
