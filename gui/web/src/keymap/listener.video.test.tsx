@@ -12,6 +12,7 @@ import {
   programView,
 } from "../test/programFixtures";
 import type { ProgramView } from "../types/project.generated";
+import { registerInlineConfirm } from "../ui/inlineConfirmGate";
 import { sendProgramCommand } from "../video/programCommands";
 import { useDawKeymapListener } from "./listener";
 import { VIDEO_SHEET_SHORTCUTS } from "./registryVideo";
@@ -133,6 +134,22 @@ describe("Program keys through the keymap listener", () => {
     });
   });
 
+  it("zooms out on an AZERTY minus and sends no Program command", async () => {
+    setup(VIDEO);
+    const before = useDawStore.getState().zoomPxPerSec;
+    press(screen.getByTestId("canvas"), { key: "-", code: "Digit6" });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().zoomPxPerSec).not.toBe(before),
+    );
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("leaves a number pad with NumLock off to End and sends no camera", () => {
+    setup(VIDEO);
+    press(screen.getByTestId("canvas"), { key: "End", code: "Numpad1" });
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it("does nothing on an audio-only project", () => {
     setup(null);
     press(screen.getByTestId("canvas"), { key: "2", code: "Digit2" });
@@ -206,6 +223,42 @@ describe("Program keys through the keymap listener", () => {
   });
 });
 
+describe("held camera preview", () => {
+  it("announces once while Alt+2 repeats", async () => {
+    setup(VIDEO);
+    act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));
+    const canvas = screen.getByTestId("canvas");
+    const init = { key: "2", code: "Digit2", altKey: true };
+    press(canvas, init);
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.previewIndex).toBe(1),
+    );
+    act(() =>
+      useDawStore.getState().patchProgramSession({ previewIndex: null }),
+    );
+    press(canvas, { ...init, repeat: true });
+    press(canvas, { ...init, repeat: true });
+    await Promise.resolve();
+    expect(useDawStore.getState().programSession?.previewIndex).toBeNull();
+  });
+
+  it("ends the preview when Alt is released first", async () => {
+    setup(VIDEO);
+    act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));
+    const canvas = screen.getByTestId("canvas");
+    press(canvas, { key: "2", code: "Digit2", altKey: true });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.previewIndex).toBe(1),
+    );
+    act(() => {
+      fireEvent.keyUp(canvas, { key: "Alt", code: "AltLeft" });
+    });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.previewIndex).toBeNull(),
+    );
+  });
+});
+
 describe("review keys and the Esc ladder", () => {
   const pin = {
     kind: "camera",
@@ -262,6 +315,25 @@ describe("review keys and the Esc ladder", () => {
     expect(onClose).not.toHaveBeenCalled();
     press(dialog, { key: "Escape", code: "Escape" });
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("cancels an open inline confirm on Escape and keeps the live switch running", async () => {
+    setup(VIDEO, { stage: "record" }, vi.fn());
+    act(() => {
+      useDawStore
+        .getState()
+        .patchProgramSession({ studioOpen: true, livePin: pin });
+      useDawStore.setState({ isPlaying: true, playheadSec: 6 });
+    });
+    const keep = vi.fn();
+    const unregister = registerInlineConfirm(keep);
+    press(screen.getByRole("dialog", { name: "Video studio" }), {
+      key: "Escape",
+      code: "Escape",
+    });
+    await Promise.resolve();
+    expect(useDawStore.getState().programSession?.livePin).not.toBeNull();
+    unregister();
   });
 
   it("leaves Left and Right to a focused tab", () => {

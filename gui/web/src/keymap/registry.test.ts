@@ -919,6 +919,82 @@ describe("Program keys", () => {
     expect(argsFromKeyEvent(second, "video.switchAngle")).toEqual({ index: 1 });
   });
 
+  it("lets a key's own character beat its digit position on every layout", () => {
+    expect(ids(keyEvent({ key: "-", code: "Digit6" }))).toEqual([
+      "view.zoomOut",
+    ]);
+    const azertyShift6 = keyEvent({
+      key: "6",
+      code: "Digit6",
+      shiftKey: true,
+    });
+    expect(ids(azertyShift6)).toEqual(["video.switchAngle"]);
+    expect(argsFromKeyEvent(azertyShift6, "video.switchAngle")).toEqual({
+      index: 5,
+    });
+    expect(ids(keyEvent({ key: "/", code: "Digit7", shiftKey: true }))).toEqual(
+      ["ui.toggleCommandPalette"],
+    );
+    expect(ids(keyEvent({ key: "+", code: "Digit1" }))).toEqual([
+      "view.zoomIn",
+    ]);
+    expect(ids(keyEvent({ key: "[", code: "Digit2" }))).toEqual([
+      "timeline.focusPreviousHandle",
+    ]);
+    expect(ids(keyEvent({ key: "!", code: "Digit1", shiftKey: true }))).toEqual(
+      [],
+    );
+    expect(ids(keyEvent({ key: "&", code: "Digit1" }))).toEqual([
+      "video.switchAngle",
+    ]);
+    expect(ids(keyEvent({ key: "1", code: "Digit1", shiftKey: true }))).toEqual(
+      ["video.switchAngle"],
+    );
+  });
+
+  it("lets a key's own character beat its digit position with Alt held", () => {
+    expect(ids(keyEvent({ key: "-", code: "Digit6", altKey: true }))).toEqual([
+      "view.trackHeightDecrease",
+    ]);
+    const mac = keyEvent({ key: "™", code: "Digit2", altKey: true });
+    expect(matchKeymapCommands(mac, true).map((c) => c.id)).toEqual([
+      "video.previewAngle",
+    ]);
+    expect(argsFromKeyEvent(mac, "video.previewAngle")).toEqual({ index: 1 });
+  });
+
+  it("never gives a digit position to a character a shortcut already binds", () => {
+    const codes = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Digit${n}`);
+    const bound = KEYMAP_COMMANDS.filter(
+      (cmd) =>
+        !cmd.physical &&
+        cmd.bareKey !== false &&
+        !cmd.requireMod &&
+        !cmd.requireAlt,
+    );
+    let checked = 0;
+    for (const cmd of bound) {
+      for (const key of cmd.keys) {
+        for (const code of codes) {
+          const event = keyEvent({
+            key,
+            code,
+            shiftKey:
+              cmd.requireShift === true ||
+              cmd.shiftKeys?.includes(key) === true,
+          });
+          const matched = matchKeymapCommands(event, false);
+          expect(
+            matched.filter((m) => m.physical).map((m) => m.id),
+            `${cmd.id} ${key} on ${code}`,
+          ).toEqual([]);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+
   it("matches the number pad only while it types a digit", () => {
     const pad = keyEvent({ key: "3", code: "Numpad3" });
     expect(ids(pad)).toEqual(["video.switchAngle"]);

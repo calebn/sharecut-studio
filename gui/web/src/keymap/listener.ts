@@ -7,6 +7,7 @@ import { announceFailure } from "../commands/refusal";
 import { useDawStore } from "../state/dawStore";
 import { usesListenLayout } from "../state/stageRoutes";
 import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
+import { hasInlineConfirm } from "../ui/inlineConfirmGate";
 import {
   claimEscape,
   keymapHandoff,
@@ -44,6 +45,22 @@ function endsAfterCut(e: KeyboardEvent): void {
   setAfterCut(null);
 }
 
+function handedOnEscape(e: KeyboardEvent): boolean {
+  const handed = keymapHandoff();
+  if (!handed?.length || isTypingTarget(e.target) || hasInlineConfirm()) {
+    return false;
+  }
+  const ctx = buildCommandContext(e);
+  return matchKeymapCommands(e).some((cmd) => {
+    const def = COMMANDS[cmd.id];
+    return (
+      handed.includes(cmd.id) &&
+      def !== undefined &&
+      evaluateWhen(def.when, ctx).ok
+    );
+  });
+}
+
 /**
  * Sole window-level ShareCut Studio shortcut listener (governance choke-point).
  * Component-local Escape (e.g. BottomSheet) may use separate listeners —
@@ -63,20 +80,6 @@ function endsAfterCut(e: KeyboardEvent): void {
  * Escape follow or selection), try each match in the order
  * `SHARED_KEY_ORDER` declares and run the first whose when-clause passes.
  */
-function handedOnEscape(e: KeyboardEvent): boolean {
-  const handed = keymapHandoff();
-  if (!handed?.length || isTypingTarget(e.target)) return false;
-  const ctx = buildCommandContext(e);
-  return matchKeymapCommands(e).some((cmd) => {
-    const def = COMMANDS[cmd.id];
-    return (
-      handed.includes(cmd.id) &&
-      def !== undefined &&
-      evaluateWhen(def.when, ctx).ok
-    );
-  });
-}
-
 export function useDawKeymapListener(): void {
   useEffect(() => {
     let spaceTaken = false;
@@ -110,7 +113,13 @@ export function useDawKeymapListener(): void {
     const unsubscribeOverlay = subscribeModalOpen(onOverlay);
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === holdKey) cancelHold();
-      if (held && e.code === held.code) release();
+      if (
+        held &&
+        (e.code === held.code ||
+          (held.id === "video.previewAngle" && e.key === "Alt"))
+      ) {
+        release();
+      }
       if (e.key !== " ") return;
       if (
         spaceTaken ||
@@ -199,6 +208,7 @@ export function useDawKeymapListener(): void {
             return;
           }
           if (cmd.release) {
+            if (e.repeat) return;
             held ??= { code: e.code, id: cmd.id };
             await execute(
               cmd.id,
