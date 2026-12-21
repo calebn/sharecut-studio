@@ -258,6 +258,34 @@ describe("videoReframeMath", () => {
       ]);
     });
 
+    it("preserves spoken digit-only cue lines and decodes VTT character entities", () => {
+      const digitsOnlyVtt = [
+        "WEBVTT",
+        "",
+        "1",
+        "00:00:01.000 --> 00:00:02.500",
+        "2026",
+        "",
+        "2",
+        "00:00:03.000 --> 00:00:04.000",
+        "Next cue",
+      ].join("\n");
+      expect(extractCaptionPreviewLines(digitsOnlyVtt, 2)).toEqual(["2026"]);
+
+      const multiLineDigitsSrt = [
+        "7",
+        "00:00:01,000 --> 00:00:03,000",
+        "Episode",
+        "42",
+        "Q&amp;A &lt;live&gt;",
+      ].join("\n");
+      expect(extractCaptionPreviewLines(multiLineDigitsSrt, 3)).toEqual([
+        "Episode",
+        "42",
+        "Q&A <live>",
+      ]);
+    });
+
     it("handles plain text fallback and splitHighlightWord", () => {
       expect(
         extractCaptionPreviewLines("{\\an2}Plain <b>caption</b>\nLine 2", 2),

@@ -499,6 +499,7 @@ describe("VideoReframePanel", () => {
     expect(
       overlay.querySelector(".video-reframe-caption-active"),
     ).toHaveTextContent("Live");
+    await expectNoA11yViolations(container);
 
     // Hiding captions removes the overlay cleanly.
     await user.click(
