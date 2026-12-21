@@ -110,7 +110,7 @@ def sample_ffmpeg_bgr_frames(
     expected_bytes = sw * sh * 3
     extracted: list[tuple[float, np.ndarray]] = []
     for ts in timestamps:
-        seek = MediaSeek.at(float(ts), 0.0)
+        seek = MediaSeek.at(max(0.0, float(ts)), lead_sec=0.0)
         argv = (
             bin_path,
             "-hide_banner",
