@@ -8,6 +8,7 @@ import {
   extractCaptionPreviewLines,
   framingToNormalizedBox,
   MIN_CROP_SPAN,
+  normalizedBoxToFraming,
   splitHighlightWord,
   TARGET_ASPECT_RATIOS,
   targetAspectRatio,
@@ -28,6 +29,37 @@ describe("videoReframeMath", () => {
         ],
       });
       expect(deriveSourceAspect(cam9x16)).toBeCloseTo(9 / 16, 6);
+
+      const rotated90 = videoCamera({
+        media: [
+          videoCameraMedia({
+            width: 1920,
+            height: 1080,
+            rotation: 90,
+            display_width: undefined,
+            display_height: undefined,
+          }),
+        ],
+      });
+      expect(deriveSourceAspect(rotated90)).toBeCloseTo(9 / 16, 6);
+
+      const displayWins = videoCamera({
+        media: [
+          videoCameraMedia({
+            width: 1920,
+            height: 1080,
+            rotation: 0,
+            display_width: 1080,
+            display_height: 1920,
+          }),
+        ],
+      });
+      expect(deriveSourceAspect(displayWins)).toBeCloseTo(9 / 16, 6);
+
+      const rotated180 = videoCamera({
+        media: [videoCameraMedia({ width: 1920, height: 1080, rotation: 180 })],
+      });
+      expect(deriveSourceAspect(rotated180)).toBeCloseTo(16 / 9, 6);
     });
 
     it("falls back to DEFAULT_SOURCE_ASPECT when camera or media dimensions are missing/invalid", () => {
@@ -296,6 +328,50 @@ describe("videoReframeMath", () => {
       });
       expect(splitHighlightWord("Solo")).toEqual({ active: "Solo", rest: "" });
       expect(splitHighlightWord("   ")).toEqual({ active: "", rest: "" });
+    });
+  });
+
+  describe("normalizedBoxToFraming", () => {
+    it("preserves legacy 1-arg behavior and round-trips framingToNormalizedBox across aspects and sources", () => {
+      expect(
+        normalizedBoxToFraming({ x: 0.25, y: 0.25, w: 0.5, h: 0.5 }),
+      ).toEqual({ cx: 0.5, cy: 0.5, zoom: 2 });
+
+      const aspects: readonly CropReframeAspect[] = [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:5",
+      ];
+      for (const sourceAspect of [16 / 9, 9 / 16]) {
+        for (const targetAspect of aspects) {
+          for (const zoom of [1, 1.5, 2.5, 4]) {
+            const box = framingToNormalizedBox(
+              { cx: 0.5, cy: 0.5, zoom },
+              { targetAspect, sourceAspect },
+            );
+            const roundTrip = normalizedBoxToFraming(box, {
+              targetAspect,
+              sourceAspect,
+            });
+            expect(roundTrip.cx).toBeCloseTo(0.5, 2);
+            expect(roundTrip.cy).toBeCloseTo(0.5, 2);
+            expect(roundTrip.zoom).toBeCloseTo(zoom, 1);
+          }
+        }
+      }
+
+      const offCenter = framingToNormalizedBox(
+        { cx: 0.4, cy: 0.65, zoom: 2.5 },
+        { targetAspect: "9:16", sourceAspect: 16 / 9 },
+      );
+      const offCenterRoundTrip = normalizedBoxToFraming(offCenter, {
+        targetAspect: "9:16",
+        sourceAspect: 16 / 9,
+      });
+      expect(offCenterRoundTrip.cx).toBeCloseTo(0.4, 2);
+      expect(offCenterRoundTrip.cy).toBeCloseTo(0.65, 2);
+      expect(offCenterRoundTrip.zoom).toBe(2.5);
     });
   });
 });

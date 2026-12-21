@@ -854,3 +854,93 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     no_cookie = untrusted_client.get("/api/video/cameras")
     assert no_cookie.status_code == 403
     assert no_cookie.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+
+def test_list_cameras_exposes_rotation_and_effective_display_dimensions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    workspace = tmp_path / "rot_ep"
+    workspace.mkdir(parents=True, exist_ok=True)
+    proj = EpisodeProject.create("Rotated Episode", str(workspace))
+    proj.sources = [
+        SourceRecording(
+            id="lead", path="raw/lead.wav", speaker="Host", duration_sec=30.0, channels=1
+        ),
+        *(
+            SourceRecording(
+                id=f"src_r{rot}",
+                path=f"raw/video/cam_{rot}.mov",
+                duration_sec=10.0,
+                video=VideoStreamInfo(
+                    codec="h264",
+                    width=1920,
+                    height=1080,
+                    fps_num=30,
+                    fps_den=1,
+                    duration_sec=10.0,
+                    rotation=rot,
+                ),
+            )
+            for rot in (0, 90, 180, 270)
+        ),
+        SourceRecording(id="src_novid", path="raw/video/missing_meta.mov", duration_sec=10.0),
+    ]
+    proj.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            speaker="Host",
+            media=MediaAsset(path="raw/lead.wav", duration_sec=30.0),
+        )
+    ]
+    proj.timeline.cameras = [
+        Camera(
+            id="cam_rot",
+            label="Rotations",
+            follows_track_id="host",
+            media=[
+                CameraMedia(id="m0", source_id="src_r0"),
+                CameraMedia(id="m90", source_id="src_r90"),
+                CameraMedia(id="m180", source_id="src_r180"),
+                CameraMedia(id="m270", source_id="src_r270"),
+                CameraMedia(id="mnone", source_id="src_novid"),
+            ],
+        )
+    ]
+    proj_path = save_project(proj)
+    client, _ = _make_client(served_project=proj_path)
+
+    resp = client.get("/api/video/cameras")
+    assert resp.status_code == 200
+    items = resp.json()["cameras"][0]["media"]
+    by_id = {m["media_id"]: m for m in items}
+    assert (
+        by_id["m0"]["rotation"],
+        by_id["m0"]["display_width"],
+        by_id["m0"]["display_height"],
+    ) == (
+        0,
+        1920,
+        1080,
+    )
+    assert (
+        by_id["m90"]["rotation"],
+        by_id["m90"]["display_width"],
+        by_id["m90"]["display_height"],
+    ) == (90, 1080, 1920)
+    assert (
+        by_id["m180"]["rotation"],
+        by_id["m180"]["display_width"],
+        by_id["m180"]["display_height"],
+    ) == (180, 1920, 1080)
+    assert (
+        by_id["m270"]["rotation"],
+        by_id["m270"]["display_width"],
+        by_id["m270"]["display_height"],
+    ) == (270, 1080, 1920)
+    assert (
+        by_id["mnone"]["rotation"],
+        by_id["mnone"]["display_width"],
+        by_id["mnone"]["display_height"],
+    ) == (None, None, None)

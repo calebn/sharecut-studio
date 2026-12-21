@@ -9,14 +9,18 @@ import {
   setShotReframe,
   type VideoCamerasSnapshot,
 } from "../api";
-import { videoCamera } from "../test/videoMonitorFixtures";
+import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
   captionsConfig,
   reframeUpdate,
   renderedCaptions,
 } from "../test/videoReframeFixtures";
-import { clampNormalizedFrameBox, useVideoReframe } from "./useVideoReframe";
+import {
+  clampNormalizedFrameBox,
+  framingToNormalizedBox,
+  useVideoReframe,
+} from "./useVideoReframe";
 
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
@@ -423,5 +427,46 @@ describe("useVideoReframe", () => {
     rerender({ initialCameraId: "cam-b", initialShotId: "shot-2" });
     expect(result.current.selectedCameraId).toBe("cam-b");
     expect(result.current.selectedShotId).toBe("shot-2");
+  });
+
+  it("derives portrait sourceAspect from rotated media and keeps setNormalizedCropBox aspect-aware", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-phone",
+          media: [
+            videoCameraMedia({
+              width: 1920,
+              height: 1080,
+              rotation: 90,
+              display_width: 1080,
+              display_height: 1920,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const { result } = renderHook(() =>
+      useVideoReframe({
+        enabled: true,
+        projectPath: "/episodes/phone.sharecut",
+      }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.sourceAspect).toBeCloseTo(9 / 16, 6);
+
+    act(() => {
+      result.current.setAspect("16:9");
+    });
+    const box16x9 = framingToNormalizedBox(
+      { cx: 0.45, cy: 0.6, zoom: 2 },
+      { targetAspect: "16:9", sourceAspect: 9 / 16 },
+    );
+    act(() => {
+      result.current.setNormalizedCropBox(box16x9);
+    });
+    expect(result.current.framing).toEqual({ cx: 0.45, cy: 0.6, zoom: 2 });
   });
 });

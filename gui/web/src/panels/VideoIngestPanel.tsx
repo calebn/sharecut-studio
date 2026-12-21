@@ -25,8 +25,21 @@ const STORAGE_OPTIONS: readonly {
 
 function mediaSummary(media: VideoCameraMediaResponse): string {
   const parts = [media.display_path];
-  if (media.width && media.height) {
-    parts.push(`${media.width}x${media.height}`);
+  const rotated = media.rotation === 90 || media.rotation === 270;
+  const dispW =
+    media.display_width && media.display_width > 0
+      ? media.display_width
+      : rotated
+        ? media.height
+        : media.width;
+  const dispH =
+    media.display_height && media.display_height > 0
+      ? media.display_height
+      : rotated
+        ? media.width
+        : media.height;
+  if (dispW && dispH) {
+    parts.push(`${dispW}x${dispH}`);
   }
   if (media.codec) {
     parts.push(media.codec);

@@ -31,6 +31,16 @@ export function deriveSourceAspect(
   if (!media) return DEFAULT_SOURCE_ASPECT;
   for (const m of media) {
     if (
+      typeof m.display_width === "number" &&
+      typeof m.display_height === "number" &&
+      Number.isFinite(m.display_width) &&
+      Number.isFinite(m.display_height) &&
+      m.display_width > 0 &&
+      m.display_height > 0
+    ) {
+      return m.display_width / m.display_height;
+    }
+    if (
       typeof m.width === "number" &&
       typeof m.height === "number" &&
       Number.isFinite(m.width) &&
@@ -38,7 +48,9 @@ export function deriveSourceAspect(
       m.width > 0 &&
       m.height > 0
     ) {
-      return m.width / m.height;
+      return m.rotation === 90 || m.rotation === 270
+        ? m.height / m.width
+        : m.width / m.height;
     }
   }
   return DEFAULT_SOURCE_ASPECT;
@@ -133,6 +145,29 @@ export function clampNormalizedFrameBox(
   return { x, y, w, h };
 }
 
+function resolveCropBaseDimensions(options?: {
+  readonly targetAspect?: CropReframeAspect;
+  readonly sourceAspect?: number;
+}): {
+  readonly baseW: number;
+  readonly baseH: number;
+  readonly targetRatio: number;
+  readonly sourceRatio: number;
+} {
+  const targetRatio = targetAspectRatio(options?.targetAspect ?? "16:9");
+  const rawSource = options?.sourceAspect;
+  const sourceRatio =
+    typeof rawSource === "number" && Number.isFinite(rawSource) && rawSource > 0
+      ? rawSource
+      : DEFAULT_SOURCE_ASPECT;
+  return {
+    baseW: targetRatio <= sourceRatio ? targetRatio / sourceRatio : 1,
+    baseH: targetRatio <= sourceRatio ? 1 : sourceRatio / targetRatio,
+    targetRatio,
+    sourceRatio,
+  };
+}
+
 /**
  * Derive a clamped `[0, 1]` crop preview box from center `(cx, cy)`, `zoom`,
  * target aspect ratio, and source camera aspect ratio.
@@ -145,14 +180,7 @@ export function framingToNormalizedBox(
   },
 ): NormalizedFrameBox {
   const safe = clampFramingDraft(framing);
-  const targetRatio = targetAspectRatio(options?.targetAspect ?? "16:9");
-  const rawSource = options?.sourceAspect;
-  const sourceRatio =
-    typeof rawSource === "number" && Number.isFinite(rawSource) && rawSource > 0
-      ? rawSource
-      : DEFAULT_SOURCE_ASPECT;
-  const baseW = targetRatio <= sourceRatio ? targetRatio / sourceRatio : 1;
-  const baseH = targetRatio <= sourceRatio ? 1 : sourceRatio / targetRatio;
+  const { baseW, baseH } = resolveCropBaseDimensions(options);
   const w = Math.min(1, baseW / safe.zoom);
   const h = Math.min(1, baseH / safe.zoom);
   return clampNormalizedFrameBox(
@@ -164,6 +192,33 @@ export function framingToNormalizedBox(
     },
     MIN_CROP_SPAN,
   );
+}
+
+/**
+ * Convert a normalized `[0, 1]` crop box back into clamped `{ cx, cy, zoom }`,
+ * inverting `framingToNormalizedBox` for `(targetAspect, sourceAspect)`.
+ */
+export function normalizedBoxToFraming(
+  box: NormalizedFrameBox,
+  options?: {
+    readonly targetAspect?: CropReframeAspect;
+    readonly sourceAspect?: number;
+  },
+): FramingDraft {
+  const minSpan = options ? MIN_CROP_SPAN : 1 / MAX_ZOOM;
+  const clamped = clampNormalizedFrameBox(box, minSpan);
+  const { baseW, baseH, targetRatio, sourceRatio } =
+    resolveCropBaseDimensions(options);
+  const zoomW = clamped.w > 0 ? baseW / clamped.w : MIN_ZOOM;
+  const zoomH = clamped.h > 0 ? baseH / clamped.h : MIN_ZOOM;
+  const dominantZoom = targetRatio <= sourceRatio ? zoomH : zoomW;
+  const rawZoom =
+    Math.abs(zoomW - zoomH) <= 0.05 ? dominantZoom : Math.min(zoomW, zoomH);
+  return clampFramingDraft({
+    cx: clamped.x + clamped.w / 2,
+    cy: clamped.y + clamped.h / 2,
+    zoom: Number.isFinite(rawZoom) && rawZoom > 0 ? rawZoom : MIN_ZOOM,
+  });
 }
 
 const DEFAULT_CAPTION_PREVIEW_LINES: readonly string[] = [
