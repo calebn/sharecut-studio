@@ -20,7 +20,7 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
 from podcast_mcp.models.actor import acting_as, without_actor
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.models.storage import ProjectStorage
 from podcast_mcp.services.document_sync import (
     DocumentCommand,

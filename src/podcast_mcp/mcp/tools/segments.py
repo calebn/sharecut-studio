@@ -5,7 +5,7 @@ from __future__ import annotations
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.episode import TrackRole
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.segments.model import segment_kind
 from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.segments.summary import library_rows, show_segment

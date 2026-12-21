@@ -16,7 +16,8 @@ from podcast_mcp.engines.mute_regions import (
     room_tone_fills_for_source_window,
 )
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
-from podcast_mcp.models.episode import Clip, EpisodeProject, TrackRole
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.timeline import Clip, TrackRole
 from podcast_mcp.segments.model import (
     SEGMENT_JSON,
     MediaEntry,

@@ -24,7 +24,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ObjectStoreConfig
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import RemoteCopy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore

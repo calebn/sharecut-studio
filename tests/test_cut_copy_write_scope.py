@@ -64,15 +64,9 @@ from podcast_mcp.models import (
     TranscriptWords,
     save_project,
 )
-from podcast_mcp.models.episode import (
-    ClipBleedRestore,
-    CutIntent,
-    ExactRangeTarget,
-    RangeInterval,
-    RoomToneFill,
-    SourceSpan,
-    SpeakerIngestAlignment,
-)
+from podcast_mcp.models.editorial import CutIntent, ExactRangeTarget, RangeInterval
+from podcast_mcp.models.episode import SpeakerIngestAlignment
+from podcast_mcp.models.timeline import ClipBleedRestore, RoomToneFill, SourceSpan
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService

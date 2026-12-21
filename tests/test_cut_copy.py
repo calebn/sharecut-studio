@@ -24,12 +24,8 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
-from podcast_mcp.models.episode import (
-    CombinedTranscript,
-    SpeakerIngestAlignment,
-    Transcript,
-    TranscriptWord,
-)
+from podcast_mcp.models.episode import SpeakerIngestAlignment
+from podcast_mcp.models.transcript import CombinedTranscript, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import words_revision
 
 

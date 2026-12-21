@@ -24,15 +24,15 @@ from podcast_mcp.engines.source_proxy_audio import (
     render_source_proxy_inputs,
     validate_source_proxy_inputs,
 )
-from podcast_mcp.models.episode import (
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.proxy_basis import ProxyClipBasis, ProxyProjectBasis
+from podcast_mcp.models.timeline import (
     Clip,
-    EpisodeProject,
     ProxyManifestGeneration,
     ProxyOccurrenceBinding,
     ProxyPublishedArtifact,
     TrackProxy,
 )
-from podcast_mcp.models.proxy_basis import ProxyClipBasis, ProxyProjectBasis
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media
 from podcast_mcp.services.media.proxy_results import ProxyDescriptor, ProxyGeometry, ProxyManifest

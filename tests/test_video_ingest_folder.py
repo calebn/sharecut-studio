@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from podcast_mcp.models import EpisodeProject, Track, save_project
-from podcast_mcp.models.episode import TrackRole
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_ingest_folder as folder_svc

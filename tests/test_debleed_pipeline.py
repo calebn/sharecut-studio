@@ -237,7 +237,7 @@ def test_primary_source_id_clips_use_debleed_and_secondary_sources_bypass(tmp_pa
     )
     from podcast_mcp.engines.timeline_render import _placement_source_path, restore_applies
     from podcast_mcp.models import ClipBleedRestore, SourceRecording
-    from podcast_mcp.models.episode import SourceSpan
+    from podcast_mcp.models.timeline import SourceSpan
     from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
     from podcast_mcp.util.hashing import sha256_file
 
@@ -406,7 +406,7 @@ def test_placement_path_cache_and_early_debleed_exit(tmp_path: Path, monkeypatch
     from podcast_mcp.engines import debleed_pipeline, timeline_render
     from podcast_mcp.engines.audio import sources
     from podcast_mcp.models import ClipBleedRestore
-    from podcast_mcp.models.episode import SourceSpan
+    from podcast_mcp.models.timeline import SourceSpan
     from podcast_mcp.util.hashing import sha256_file
 
     ws_dir = _make_lab_bleed_workspace(tmp_path)

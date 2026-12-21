@@ -9,7 +9,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
 from podcast_mcp.models import EpisodeProject, TimelineComment
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import CommentReplyResult, CommentService
 from podcast_mcp.services.document_sync.commands import DocumentCommand, TrustedCommandContext

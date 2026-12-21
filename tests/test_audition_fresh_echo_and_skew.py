@@ -30,7 +30,8 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
-from podcast_mcp.models.episode import ReinsertClips, ReinsertPad, SegmentRef
+from podcast_mcp.models.editorial import ReinsertClips, ReinsertPad
+from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import PlayService
 from podcast_mcp.services.document.play_compose_results import AuditionContextReport

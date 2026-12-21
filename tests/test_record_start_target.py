@@ -35,7 +35,7 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document import HistoryService, SessionSuggestionService
 from podcast_mcp.services.record.landing import RecordLandingService

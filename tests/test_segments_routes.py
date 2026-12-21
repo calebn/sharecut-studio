@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from podcast_mcp.gui.routes import segments as segments_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import Clip, EpisodeProject, Track, save_project
-from podcast_mcp.models.episode import MediaAsset
+from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.segments import store as store_module
 from podcast_mcp.segments.model import SEGMENT_JSON

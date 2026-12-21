@@ -12,7 +12,9 @@ from typing import Any
 from podcast_mcp.config.defaults import bundled_defaults
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.transcribe import forced_alignment_succeeded
-from podcast_mcp.models.episode import EpisodeProject, MediaAsset, Track, Transcript, TranscriptWord
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.timeline import MediaAsset, Track
+from podcast_mcp.models.transcript import Transcript, TranscriptWord
 from podcast_mcp.pipeline.steps import transcribe_tracks
 from podcast_mcp.project.transcript_context import load_transcript_context
 from podcast_mcp.util import host_platform

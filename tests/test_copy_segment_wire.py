@@ -32,7 +32,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TimelineService
 from podcast_mcp.util.coded_error import CodedValueError

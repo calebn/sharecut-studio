@@ -207,7 +207,7 @@ def test_a_join_never_borrows_muted_audio_of_its_neighbour(owner, span):
 
 
 def test_a_mute_on_an_aliased_recording_stops_the_borrow():
-    from podcast_mcp.models.episode import SourceRecording
+    from podcast_mcp.models.timeline import SourceRecording
 
     p = _project()
     p.tracks[0].media = MediaAsset(path="h.wav", duration_sec=10)
@@ -508,7 +508,7 @@ def test_a_negative_source_gap_is_not_capped(gap_ms: int):
 
 
 def test_clips_of_different_recordings_have_no_source_gap_to_cap():
-    from podcast_mcp.models.episode import SourceRecording
+    from podcast_mcp.models.timeline import SourceRecording
 
     left, right = _cut_pair(300, 400)
     left.source_id, right.source_id = "s1", "s2"
@@ -527,7 +527,7 @@ def test_other_tracks_of_the_same_source_id_are_not_one_recording():
 
 
 def test_aliased_source_ids_of_one_file_are_one_recording():
-    from podcast_mcp.models.episode import SourceRecording
+    from podcast_mcp.models.timeline import SourceRecording
 
     left, right = _cut_pair(300, 400)
     left.source_id, right.source_id = "s1", "s2"

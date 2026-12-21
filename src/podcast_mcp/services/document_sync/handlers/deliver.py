@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from podcast_mcp.models.episode import DeliverSkipOutput, EpisodeProject
+from podcast_mcp.models.deliver_skip import DeliverSkipOutput
+from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     SetDeliverSkipResult,

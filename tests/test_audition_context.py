@@ -32,7 +32,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
-from podcast_mcp.models.episode import ClipBleedRestore, SourceSpan
+from podcast_mcp.models.timeline import ClipBleedRestore, SourceSpan
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import PlayService
 from podcast_mcp.util.hashing import sha256_file
@@ -194,7 +194,7 @@ def test_pending_cut_edges_keep_exact_intervals_and_reject_stale_selection(
 ):
     from podcast_mcp.edits.range_target import build_range_target
     from podcast_mcp.models import EditDecision
-    from podcast_mcp.models.episode import RangeInterval
+    from podcast_mcp.models.editorial import RangeInterval
 
     project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
     selected = build_range_target(

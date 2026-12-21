@@ -22,7 +22,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import SegmentRef, SourceRecording
+from podcast_mcp.models.timeline import SegmentRef, SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.proxy_media import (
     chunk_count_for,

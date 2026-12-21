@@ -9,7 +9,7 @@ import pytest
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import Clip, EpisodeProject, Track, save_project
-from podcast_mcp.models.episode import ClipJoinMode, MediaAsset, TrackRole
+from podcast_mcp.models.timeline import ClipJoinMode, MediaAsset, TrackRole
 from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.segment_capture import (
@@ -244,7 +244,7 @@ def test_clips_the_capture_cannot_render_faithfully_are_refused(
 def test_ignored_words_are_muted_in_the_captured_audio(
     workspace: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.models.episode import ClipMuteRegion
+    from podcast_mcp.models.timeline import ClipMuteRegion
 
     seen: list[object] = []
     real = FFmpegEngine.extract_segment

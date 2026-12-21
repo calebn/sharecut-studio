@@ -20,8 +20,8 @@ from podcast_mcp.config.runtime import ObjectStoreConfig
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import EpisodeProject, load_project, save_project
-from podcast_mcp.models.episode import SourceRecording
 from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.media import storage_sync
 from podcast_mcp.services.media.storage_modes import set_mode
 from podcast_mcp.services.media.storage_profiles import ByoCredentials, ByoProfile, ByoProfileStore

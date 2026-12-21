@@ -1690,7 +1690,7 @@ def test_timed_clip_split_including_hole_and_outer_trim_restores_timing(tmp_path
 def test_rejoin_split_conflicts_and_no_partial_restore_atomicity(tmp_path):
     from podcast_mcp.models import ClipBleedRestore
     from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
-    from podcast_mcp.models.episode import SegmentRef
+    from podcast_mcp.models.timeline import SegmentRef
     from podcast_mcp.project.store import WriteGrantKind, write_grant
 
     # 1. track_missing on multi-track split -> no partial restore on surviving host track

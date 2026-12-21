@@ -103,7 +103,7 @@ def test_comment_sync_handlers_return_plain_dicts(minimal_project):
 
 def test_comment_reply_result_omits_empty_and_emits_populated_time_mentions() -> None:
     from podcast_mcp.models.comment_anchors import CommentSourceAnchor, CommentTimeMention
-    from podcast_mcp.models.episode import CommentReply
+    from podcast_mcp.models.comment_parts import CommentReply
     from podcast_mcp.services.document.comment_results import CommentReplyResult
 
     reply = CommentReply(

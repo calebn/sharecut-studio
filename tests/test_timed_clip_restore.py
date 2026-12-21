@@ -10,7 +10,7 @@ import pytest
 
 from podcast_mcp.engines.timeline_render import render_track_from_timeline, render_track_segment
 from podcast_mcp.models import Clip, ClipBleedRestore, DebleedSpan, EpisodeProject, TrackDebleed
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 from podcast_mcp.util.hashing import sha256_file
 from test_timed_clip_render import (
     RATE,

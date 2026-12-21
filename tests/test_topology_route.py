@@ -15,15 +15,8 @@ from tests.test_track_topology import _scene
 
 from podcast_mcp.gui.middleware_host_binding import path_requires_host_binding
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models.episode import (
-    Clip,
-    EpisodeProject,
-    SourceRecording,
-    Track,
-    TrackRole,
-    load_project,
-    save_project,
-)
+from podcast_mcp.models.episode import EpisodeProject, load_project, save_project
+from podcast_mcp.models.timeline import Clip, SourceRecording, Track, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TrackTopologyService
 from podcast_mcp.util.coded_error import guest_message_for_code

@@ -19,7 +19,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     TimelineComment,
 )
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso as _now_iso
 

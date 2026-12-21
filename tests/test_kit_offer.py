@@ -14,7 +14,8 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import kits as tools
 from podcast_mcp.models import Clip, EpisodeProject, Track, save_project
-from podcast_mcp.models.episode import MediaAsset, ProjectUnreadableError, SegmentRef
+from podcast_mcp.models.episode import ProjectUnreadableError
+from podcast_mcp.models.timeline import MediaAsset, SegmentRef
 from podcast_mcp.segments import store as store_module
 from podcast_mcp.segments.kit import KitEntry, KitFile, KitListing, KitStore, kit_id_for
 from podcast_mcp.segments.kit_offer import offer_report

@@ -23,7 +23,8 @@ from podcast_mcp.models import (
     TranscriptWord,
     VideoStreamInfo,
 )
-from podcast_mcp.models.episode import MediaAsset, RangeInterval, TrackRole
+from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.models.timeline import MediaAsset, TrackRole
 from podcast_mcp.models.video import Aspect, SyncMethod
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant

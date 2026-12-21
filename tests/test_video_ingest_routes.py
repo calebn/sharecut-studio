@@ -14,7 +14,7 @@ from podcast_mcp.engines.video_ingest_plan import VolumeCapabilities
 from podcast_mcp.gui.routes import video_ingest as vi_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
-from podcast_mcp.models.episode import MediaAsset, TrackRole
+from podcast_mcp.models.timeline import MediaAsset, TrackRole
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
 from podcast_mcp.services.media import (
     ImportVideoCameraResult,

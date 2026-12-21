@@ -36,7 +36,7 @@ from podcast_mcp.edits.join_splice_dsp import (
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSpan, shift_at
 from podcast_mcp.models import Clip, EpisodeProject
-from podcast_mcp.models.episode import ReinsertClips
+from podcast_mcp.models.editorial import ReinsertClips
 
 ROLL_GROUP_TOLERANCE_SEC = 0.25
 _EDGE_EPS = 1e-6

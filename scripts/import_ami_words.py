@@ -13,7 +13,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / "src"))
 
-from podcast_mcp.models.episode import TranscriptWord
+from podcast_mcp.models.transcript import TranscriptWord
 
 _NS = {"nite": "http://nite.sourceforge.net/"}
 

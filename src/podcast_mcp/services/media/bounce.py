@@ -15,7 +15,7 @@ from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import specs_from_extensions, write_audio_formats
 from podcast_mcp.export.names import BOUNCES_DIRNAME, sanitize_export_stem
 from podcast_mcp.models import EpisodeProject, Track, TrackRole
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.pipeline.helpers import ffmpeg
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.range_audio import append_range_gap

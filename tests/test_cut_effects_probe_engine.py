@@ -9,7 +9,7 @@ from podcast_mcp.edits import cut_effects
 from podcast_mcp.engines import ffmpeg as ffmpeg_module
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole
-from podcast_mcp.models.episode import ClipMuteRegion
+from podcast_mcp.models.timeline import ClipMuteRegion
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 

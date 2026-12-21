@@ -23,7 +23,7 @@ from podcast_mcp.models import (
     load_project,
     record_artifacts_dir,
 )
-from podcast_mcp.models.episode import MediaAsset
+from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation

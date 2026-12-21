@@ -18,8 +18,8 @@ import pytest
 # back from engines/audio_audit.py -- a real cycle if audio_audit.py (or anything
 # that imports engines/timemap.py, which imports engines/timeline_render.py) is
 # the first module touched. Fixed by moving the trivial clip_timeline_end
-# calculation onto Clip.timeline_end (models/episode.py), which has no
-# dependency on edits/ at all -- see models/episode.py::Clip.timeline_end.
+# calculation onto Clip.timeline_end (models/timeline.py), which has no
+# dependency on edits/ at all -- see models/timeline.py::Clip.timeline_end.
 COLD_IMPORT_TARGETS = [
     "podcast_mcp.services.support",
     "podcast_mcp.services.pipeline",

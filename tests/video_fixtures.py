@@ -23,7 +23,7 @@ from podcast_mcp.models import (
     VideoStreamInfo,
 )
 from podcast_mcp.models.clip_timing import ClipTiming
-from podcast_mcp.models.episode import ClipMuteRegion, MediaAsset
+from podcast_mcp.models.timeline import ClipMuteRegion, MediaAsset
 from podcast_mcp.models.video import Overlay, SyncMethod, SyncStep
 from podcast_mcp.project.store import snapshot_from_project, snapshot_json_chunks
 

@@ -70,7 +70,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import FADER_MAX_DB, FADER_MIN_DB
+from podcast_mcp.models.timeline import FADER_MAX_DB, FADER_MIN_DB
 from podcast_mcp.pipeline import steps
 from podcast_mcp.project.history.summary import format_history_group_title
 from podcast_mcp.services.app import ProjectWorkspace
@@ -559,7 +559,7 @@ def test_unmeasured_balance_leaves_prior_basis_and_gain(minimal_project: Path) -
     ws = _two_tracks(minimal_project)
     host = ws.project.track_by_id("host")
     host.gain_db = 3.0
-    from podcast_mcp.models.episode import BalanceBasis
+    from podcast_mcp.models.edit_inverses import BalanceBasis
 
     previous_basis = BalanceBasis(digest="previous", measured_lufs=-19.0, speech_gated=True)
     host.balance_basis = previous_basis
@@ -580,7 +580,7 @@ def test_unmeasured_balance_leaves_prior_basis_and_gain(minimal_project: Path) -
 def test_cancelled_balance_keeps_gain_and_provenance(minimal_project: Path) -> None:
     ws = _two_tracks(minimal_project)
     host = ws.project.track_by_id("host")
-    from podcast_mcp.models.episode import BalanceBasis
+    from podcast_mcp.models.edit_inverses import BalanceBasis
 
     previous_basis = BalanceBasis(digest="previous", measured_lufs=-19.0, speech_gated=True)
     host.gain_db = 3.0
@@ -833,7 +833,7 @@ def test_render_status_keeps_reporting_a_muted_track(minimal_project: Path) -> N
 def test_gui_track_view_carries_balance_status(minimal_project: Path) -> None:
     from podcast_mcp.engines.balance import balance_basis_digest
     from podcast_mcp.gui.assembler import build_track_views
-    from podcast_mcp.models.episode import BalanceBasis
+    from podcast_mcp.models.edit_inverses import BalanceBasis
 
     ws = _two_tracks(minimal_project)
     host = ws.project.track_by_id("host")
@@ -851,7 +851,7 @@ def test_gui_track_view_carries_balance_status(minimal_project: Path) -> None:
 def test_render_status_tool_returns_balance_status(minimal_project: Path) -> None:
     from podcast_mcp.engines.balance import balance_basis_digest
     from podcast_mcp.mcp.tools.timeline import render_status_tool
-    from podcast_mcp.models.episode import BalanceBasis
+    from podcast_mcp.models.edit_inverses import BalanceBasis
 
     ws = _two_tracks(minimal_project)
     host = ws.project.track_by_id("host")

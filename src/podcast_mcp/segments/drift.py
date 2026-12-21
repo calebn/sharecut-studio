@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.segments.model import SegmentFile
 
 DriftState = Literal["current", "newer", "changed", "missing", "damaged"]

@@ -45,7 +45,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from ripple_helpers import ripple_cut, shorten_gaps
 
 

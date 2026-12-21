@@ -16,7 +16,8 @@ from podcast_mcp.engines.clips_ops import clips_abut, clips_for_track, splice_jo
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.engines.room_tone_synth import SYNTH_ID_PREFIX
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineSec
-from podcast_mcp.models.episode import Clip, ClipJoinMode, EpisodeProject
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.timeline import Clip, ClipJoinMode
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, clamp01, linear_rms, rms_db
 from podcast_mcp.util.process import CalledProcessError

@@ -12,7 +12,7 @@ from podcast_mcp.feed.grounded_copy import (
     ShowNoteBulletProposal,
 )
 from podcast_mcp.feed.model import FeedView
-from podcast_mcp.models.episode import TimelineComment
+from podcast_mcp.models.editorial import TimelineComment
 from podcast_mcp.segments.kit import KitAddStatus, KitEntry
 from podcast_mcp.segments.store import AddStatus
 from podcast_mcp.services.collaboration import FailureKind, TunnelPhase, TunnelState

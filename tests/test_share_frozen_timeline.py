@@ -272,7 +272,7 @@ def test_a_zero_published_duration_is_not_replaced_by_the_live_one(world):
 
 
 def test_feed_serves_the_published_chapters(world):
-    from podcast_mcp.models.episode import ChapterMarker
+    from podcast_mcp.models.timeline import ChapterMarker
 
     def chapters(link: str) -> list[Any]:
         res = world.client.get(_api(world, link, "feed"))

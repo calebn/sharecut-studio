@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import MediaStorage
 
 

@@ -39,7 +39,7 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
-from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.segments.model import SegmentFile
 from podcast_mcp.segments.position import Placement, parse_placement
 from podcast_mcp.util.change_summary import change_summary

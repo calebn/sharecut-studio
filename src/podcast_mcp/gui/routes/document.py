@@ -36,7 +36,7 @@ from podcast_mcp.gui.routes.deps import (
 )
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
 from podcast_mcp.gui.schemas import DocumentCommandRequest
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.services.document import (
     PENDING_PREVIEW_PAD_DEFAULT_SEC,
     PENDING_PREVIEW_PAD_MAX_SEC,

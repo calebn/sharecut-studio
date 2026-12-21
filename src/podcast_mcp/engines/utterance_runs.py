@@ -19,7 +19,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.episode import TranscriptWords
+from podcast_mcp.models.transcript import TranscriptWords
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex

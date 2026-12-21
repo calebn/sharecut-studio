@@ -2396,7 +2396,7 @@ def test_cache_window_length_rounds_apart_from_its_start():
 
 def test_recommend_boundary_fades_dialogue_segment_lane_measures_source_jump(tmp_path: Path):
     from podcast_mcp.models import SourceRecording
-    from podcast_mcp.models.episode import SegmentRef
+    from podcast_mcp.models.timeline import SegmentRef
 
     rate = 16_000
     seg_dir = tmp_path / "raw" / "segments"

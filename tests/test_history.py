@@ -966,23 +966,25 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
     from datetime import UTC, datetime
 
     from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
-    from podcast_mcp.models.episode import (
-        ArchivedTranscriptWord,
+    from podcast_mcp.models.history import ProjectStateSnapshot
+    from podcast_mcp.models.timeline import (
         Clip,
         ClipBleedRestore,
         ClipJoinMode,
         ClipMuteRegion,
-        CombinedTranscript,
-        CombinedUtterance,
         FadeCurve,
         MediaAsset,
         SegmentRef,
         SourceSpan,
         Track,
+    )
+    from podcast_mcp.models.transcript import (
+        ArchivedTranscriptWord,
+        CombinedTranscript,
+        CombinedUtterance,
         Transcript,
         TranscriptWord,
     )
-    from podcast_mcp.models.history import ProjectStateSnapshot
 
     project = EpisodeProject.create("Snapshot Café 🎙️", str(tmp_path))
     project.tracks = [Track(id="host", label="Host", media=MediaAsset(path="raw/host.wav"))]
@@ -1084,7 +1086,7 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
 
 
 def test_track_proxy_cache_excluded_from_history_match_and_restore(minimal_project):
-    from podcast_mcp.models.episode import Track, TrackProxy
+    from podcast_mcp.models.timeline import Track, TrackProxy
     from podcast_mcp.project.store import snapshots_equal
     from podcast_mcp.services.app import ProjectWorkspace
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import SerializerFunctionWrapHandler
 
 if TYPE_CHECKING:
-    from podcast_mcp.models.episode import Clip, FadeCurve
+    from podcast_mcp.models.timeline import Clip, FadeCurve
 
 
 def serialize_clip_presence(

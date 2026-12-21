@@ -8,7 +8,8 @@ from pathlib import Path
 from podcast_mcp.engines.effect_filters import require_rnnoise_model
 from podcast_mcp.engines.ffmpeg.render_filters import track_filter_af
 from podcast_mcp.engines.media_probe import has_several_audio_streams
-from podcast_mcp.models.episode import EpisodeProject, ProcessingChain, Track
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.timeline import ProcessingChain, Track
 from podcast_mcp.util.binaries import (
     FFmpegPairResolutionError,
     in_process_identity,

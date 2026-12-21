@@ -33,7 +33,7 @@ from podcast_mcp.models import (
     VideoStreamInfo,
     save_project,
 )
-from podcast_mcp.models.episode import MediaAsset
+from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.services.media import SocialClipRenderResult, VideoRenderResult
 from podcast_mcp.services.media import video_export as ve_svc
 from podcast_mcp.util import host_platform

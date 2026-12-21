@@ -14,7 +14,7 @@ from podcast_mcp.edits.chapter_rules import chapter_in_second, chapter_title
 from podcast_mcp.edits.segment_insert import SegmentAudio, check_layout
 from podcast_mcp.engines.track_media import media_asset_from_path
 from podcast_mcp.models import Clip, EpisodeProject, FadeCurve, SourceRecording, Track, TrackRole
-from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.segments.model import SegmentFile
 from podcast_mcp.segments.store import SegmentStore, sha256_file
 from podcast_mcp.services.app import ProjectWorkspace

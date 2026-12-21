@@ -24,13 +24,9 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.actor import HostPerson
-from podcast_mcp.models.episode import (
-    AutomationEnvelope,
-    AutomationPoint,
-    CommentActionItem,
-    ExactRangeTarget,
-    RangeInterval,
-)
+from podcast_mcp.models.comment_parts import CommentActionItem
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.timeline import AutomationEnvelope, AutomationPoint
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 

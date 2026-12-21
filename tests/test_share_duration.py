@@ -4,7 +4,9 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
-from podcast_mcp.models.episode import Clip, EpisodeProject, MediaAsset, ReviewMixVersion, Track
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.review_mix import ReviewMixVersion
+from podcast_mcp.models.timeline import Clip, MediaAsset, Track
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import share
 from podcast_mcp.services.collaboration.review_versions import (

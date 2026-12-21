@@ -11,7 +11,7 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
 )
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.tracks import track_audio_path

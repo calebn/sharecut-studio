@@ -27,8 +27,8 @@ from podcast_mcp.engines.video_sync import (
     TimecodeInfo,
 )
 from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Track
-from podcast_mcp.models.episode import MediaAsset, TrackRole
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION
+from podcast_mcp.models.timeline import MediaAsset, TrackRole
 from podcast_mcp.models.video import MAX_SYNC_STEPS
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant

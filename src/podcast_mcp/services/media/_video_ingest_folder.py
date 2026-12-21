@@ -14,7 +14,7 @@ from podcast_mcp.engines.video_ingest_plan import (
     group_camera_chapters,
     pair_vendor_folder_media,
 )
-from podcast_mcp.models.episode import Track, TrackRole
+from podcast_mcp.models.timeline import Track, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_within

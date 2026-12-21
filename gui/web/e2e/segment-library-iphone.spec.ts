@@ -334,7 +334,7 @@ function fixture(
         "import sys",
         "from pathlib import Path",
         "from tests.daw_export_fixture import create_daw_export_project",
-        "from podcast_mcp.models.episode import TrackRole, ChapterMarker",
+        "from podcast_mcp.models.timeline import TrackRole, ChapterMarker",
         "from podcast_mcp.segments.store import SegmentStore",
         "from podcast_mcp.segments.model import SEGMENT_JSON, segment_json",
         "from podcast_mcp.services.document.segment_capture import capture_segment",

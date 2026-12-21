@@ -12,7 +12,7 @@ from podcast_mcp.edits.cut_policy import (
     sound_policy,
 )
 from podcast_mcp.edits.tighten import TightenProposal
-from podcast_mcp.models.episode import EditDecision
+from podcast_mcp.models.editorial import EditDecision
 
 # reason -> (kind, label, default action).  A new sound label needs a line here
 # only when a detector emits its kind.

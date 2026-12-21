@@ -382,19 +382,21 @@ def test_rewrite_workspace_dir_rejects_non_object(tmp_path):
 
 def _rich_serialization_project(tmp_path: Path) -> EpisodeProject:
     from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
-    from podcast_mcp.models.episode import (
-        ArchivedTranscriptWord,
+    from podcast_mcp.models.timeline import (
         Clip,
         ClipBleedRestore,
         ClipJoinMode,
         ClipMuteRegion,
-        CombinedTranscript,
-        CombinedUtterance,
         FadeCurve,
         MediaAsset,
         SegmentRef,
         SourceSpan,
         Track,
+    )
+    from podcast_mcp.models.transcript import (
+        ArchivedTranscriptWord,
+        CombinedTranscript,
+        CombinedUtterance,
         Transcript,
         TranscriptWord,
     )
@@ -509,7 +511,7 @@ def test_save_project_matches_pydantic_model_dump_json_bit_for_bit(tmp_path):
 
 
 def test_clip_and_timeline_fast_json_cover_all_model_fields():
-    from podcast_mcp.models.episode import Clip, TimelineSection
+    from podcast_mcp.models.timeline import Clip, TimelineSection
 
     assert set(Clip.model_fields) == {
         "id",
@@ -541,7 +543,7 @@ def test_clip_and_timeline_fast_json_cover_all_model_fields():
 
 
 def test_transcript_serialization_cache_invalidates_on_word_scalar_and_archive_edits(tmp_path):
-    from podcast_mcp.models.episode import ArchivedTranscriptWord, Transcript, TranscriptWord
+    from podcast_mcp.models.transcript import ArchivedTranscriptWord, Transcript, TranscriptWord
 
     project = _rich_serialization_project(tmp_path)
     out = tmp_path / "episode.sharecut"

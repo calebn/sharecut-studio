@@ -31,7 +31,7 @@ from podcast_mcp.models import (
     VideoStreamInfo,
     save_project,
 )
-from podcast_mcp.models.episode import TrackRole
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.models.video import FrameBox, Overlay, ProgramOutput, SyncStep
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_render_captions as vcap

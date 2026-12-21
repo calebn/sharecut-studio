@@ -27,7 +27,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services import document_sync as document_sync_facade
 from podcast_mcp.services.app import ProjectWorkspace

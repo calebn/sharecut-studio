@@ -24,7 +24,7 @@ from podcast_mcp.models import (
     TrackRole,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
-from podcast_mcp.models.episode import RangeInterval, UnmuteSource
+from podcast_mcp.models.editorial import RangeInterval, UnmuteSource
 
 # Source 0-10 s at timeline 5 s: a 2 s hole at source 4 s and a skip of source 8-9 s.
 # It plays as source [0,4) at 5, [4,8) at 11 and [9,10) at 15; it ends at 16.

@@ -17,11 +17,7 @@ from podcast_mcp.models import (
     TrackDebleed,
 )
 from podcast_mcp.models.clip_timing import ClipTiming
-from podcast_mcp.models.episode import (
-    ClipBleedRestore,
-    SourceRecording,
-    SourceSpan,
-)
+from podcast_mcp.models.timeline import ClipBleedRestore, SourceRecording, SourceSpan
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.store import ProjectStore, save_project
 from podcast_mcp.services.app.workspace import ProjectWorkspace
@@ -482,7 +478,7 @@ def test_unknown_track_and_duplicate_clip_ids_refuse(workspace):
 
 
 def test_track_proxy_cache_update_keeps_bleed_restore_target_valid(workspace):
-    from podcast_mcp.models.episode import TrackProxy
+    from podcast_mcp.models.timeline import TrackProxy
 
     target = inspect_clip_bleed(workspace, "selected", track_id="host").regions[0].target
     assert target is not None

@@ -61,7 +61,8 @@ from podcast_mcp.models import (
     TranscriptWord,
     save_project,
 )
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval, TranscriptWords
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.transcript import TranscriptWords
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService

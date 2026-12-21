@@ -30,7 +30,7 @@ from podcast_mcp.engines.room_tone import (
     room_tone_pool_digest,
 )
 from podcast_mcp.engines.room_tone_synth import SynthSample, room_tone_synth_digest
-from podcast_mcp.models.episode import BoundPad, BoundPadLane
+from podcast_mcp.models.editorial import BoundPad, BoundPadLane
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.workspace_paths import resolve_under_workspace

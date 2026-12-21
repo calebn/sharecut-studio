@@ -25,7 +25,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     TimelineComment,
 )
-from podcast_mcp.models.episode import CutSpeech, RangeInterval
+from podcast_mcp.models.editorial import CutSpeech, RangeInterval
 
 _EPS = 1e-9
 

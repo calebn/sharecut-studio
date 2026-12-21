@@ -19,7 +19,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import CutSpeech, CutSpeechTrack, ExactRangeTarget, RangeInterval
+from podcast_mcp.models.editorial import CutSpeech, CutSpeechTrack, ExactRangeTarget, RangeInterval
 from podcast_mcp.pipeline.steps import analyze_focus_cuts
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService

@@ -38,7 +38,8 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import ClipMuteRegion, RangeInterval, SourceRecording
+from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.models.timeline import ClipMuteRegion, SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService, TimelineService
 from podcast_mcp.util.coded_error import CodedValueError
@@ -1897,7 +1898,7 @@ def test_saved_hold_does_not_promise_batch_restore_when_rollback_is_unknown(
 def test_saved_track_seed_cannot_shrink_away_an_origin_placement_on_another_lane(
     tmp_path: Path, monkeypatch
 ):
-    from podcast_mcp.models.episode import SourceRecording
+    from podcast_mcp.models.timeline import SourceRecording
 
     ws = _workspace(tmp_path)
 

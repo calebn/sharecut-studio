@@ -6,7 +6,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.range_target import resolve_range
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 
 
 def append_range_gap(

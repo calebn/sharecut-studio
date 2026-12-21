@@ -31,7 +31,8 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.actor import acting_as
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval, TrackRole
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document import HistoryService
@@ -1263,7 +1264,7 @@ def test_a_cut_all_record_is_restored_through_history_like_a_hand_cut(tmp_path):
 
 
 def _span_target(*intervals):
-    from podcast_mcp.models.episode import RangeInterval
+    from podcast_mcp.models.editorial import RangeInterval
 
     return SimpleNamespace(
         intervals=[RangeInterval(start=a, end=b) for a, b in intervals], track_ids=["a"]

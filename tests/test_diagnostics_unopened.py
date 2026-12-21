@@ -582,7 +582,7 @@ def test_another_model_validation_error_in_the_log_holds_no_value_in_the_bundle(
     # ProjectHistory does not hide its input, so only the bundle's rule keeps the value out.
     from pydantic import ValidationError
 
-    from podcast_mcp.models.episode import ProjectHistory
+    from podcast_mcp.models.history import ProjectHistory
 
     marker = "ZQHIST" + "6612"  # not spelled out: a traceback quotes the line of code
     log = tmp_path / "state" / "sidecar.log"

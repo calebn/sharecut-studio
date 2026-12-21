@@ -43,7 +43,8 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import EditMode, RoomToneFill
+from podcast_mcp.models.editorial import EditMode
+from podcast_mcp.models.timeline import RoomToneFill
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.binaries import resolve_ffmpeg
@@ -518,7 +519,7 @@ def test_occurrence_proxy_identity_ignores_clip_curves(tmp_path: Path) -> None:
 
     from podcast_mcp.engines import source_proxy_audio as proxy
     from podcast_mcp.models import ClipBleedRestore
-    from podcast_mcp.models.episode import SourceSpan
+    from podcast_mcp.models.timeline import SourceSpan
     from podcast_mcp.util.hashing import sha256_file
 
     with wave_module.open(str(tmp_path / "primary.wav"), "wb") as stream:

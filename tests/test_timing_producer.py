@@ -34,7 +34,7 @@ from podcast_mcp.models import (
     TrackRole,
 )
 from podcast_mcp.models.clip_timing import MAX_TIMING_STEPS, ClipTiming
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 
 
 def _segment(start: float, shift: float, gap: tuple[float, float] | None = None) -> LagSegment:

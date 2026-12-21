@@ -23,13 +23,9 @@ from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
-    from podcast_mcp.models.episode import (
-        AppliedEditRecord,
-        EditDecision,
-        TimelineSection,
-        Track,
-        TranscriptWord,
-    )
+    from podcast_mcp.models.editorial import AppliedEditRecord, EditDecision
+    from podcast_mcp.models.timeline import TimelineSection, Track
+    from podcast_mcp.models.transcript import TranscriptWord
 
 SUPPORTED_PROJECT_VERSION = "2.27"
 
@@ -285,7 +281,7 @@ class SnapshotTranscriptHint:
 def _transcript_adapter() -> TypeAdapter[Any]:
     global _TRANSCRIPT_ADAPTER
     if _TRANSCRIPT_ADAPTER is None:
-        from podcast_mcp.models.episode import Transcript
+        from podcast_mcp.models.transcript import Transcript
 
         _TRANSCRIPT_ADAPTER = TypeAdapter(Transcript)
     return _TRANSCRIPT_ADAPTER
@@ -294,7 +290,7 @@ def _transcript_adapter() -> TypeAdapter[Any]:
 def _transcript_scalar_fields() -> tuple[str, ...]:
     global _TRANSCRIPT_SCALAR_FIELDS
     if _TRANSCRIPT_SCALAR_FIELDS is None:
-        from podcast_mcp.models.episode import Transcript
+        from podcast_mcp.models.transcript import Transcript
 
         _TRANSCRIPT_SCALAR_FIELDS = tuple(
             name for name in Transcript.model_fields if name not in ("words", "archived_words")
@@ -337,7 +333,7 @@ def _indent_json_bytes(raw: bytes, prefix: bytes) -> bytes:
 def _cached_transcript_entry(
     transcript: Any,
 ) -> tuple[int, tuple[Any, ...], _TranscriptJsonCache | None]:
-    from podcast_mcp.models.episode import TranscriptWords
+    from podcast_mcp.models.transcript import TranscriptWords
 
     words = transcript.words
     if not isinstance(words, TranscriptWords):
@@ -358,7 +354,7 @@ def _cached_transcript_entry(
 def _store_transcript_cache(
     transcript: Any, rev: int, sig: tuple[Any, ...], entry: _TranscriptJsonCache
 ) -> None:
-    from podcast_mcp.models.episode import TranscriptWords
+    from podcast_mcp.models.transcript import TranscriptWords
 
     words = transcript.words
     if (
@@ -413,7 +409,7 @@ def transcript_indented_json_bytes(transcript: Any) -> bytes:
 
 def clip_json_dict(clip: Any) -> dict[str, Any]:
     """Serialize ``clip`` to a JSON-mode dict matching ``Clip.model_dump(mode='json')``."""
-    from podcast_mcp.models.episode import FadeCurve
+    from podcast_mcp.models.timeline import FadeCurve
 
     linear = FadeCurve.LINEAR
     mutes = clip.mute_regions
@@ -695,16 +691,16 @@ def apply_editable_snapshot(
     A history move passes ``keep_review_versions``. The project keeps its own review versions
     and active choice, and the snapshot's are not read. Comments follow the snapshot.
     """
-    from podcast_mcp.models.episode import (
+    from podcast_mcp.models.editorial import (
         EditorialSection,
         MixSection,
         ReviewSection,
         SocialSection,
-        TimelineSection,
-        TranscriptsSection,
     )
     from podcast_mcp.models.feed import FeedSection
     from podcast_mcp.models.storage_carry import keep_remote_copies
+    from podcast_mcp.models.timeline import TimelineSection
+    from podcast_mcp.models.transcript import TranscriptsSection
 
     project.sources = keep_remote_copies(project.sources, snap.get("sources", []))
     project.timeline = TimelineSection.model_validate(snap["timeline"])

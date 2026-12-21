@@ -11,7 +11,8 @@ from typing import Literal, cast
 from podcast_mcp.export.render_record import edit_head_matches_record, inspect_export_currency
 from podcast_mcp.feed.grounded_copy_store import read_grounded_copy
 from podcast_mcp.feed.inputs import feed_path
-from podcast_mcp.models.episode import DELIVER_SKIP_OUTPUTS, DeliverSkipOutput, EpisodeProject
+from podcast_mcp.models.deliver_skip import DELIVER_SKIP_OUTPUTS, DeliverSkipOutput
+from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.deliver_results import (
     DeliverOutputId,

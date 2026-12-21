@@ -593,7 +593,7 @@ def test_ensure_project_waveforms_track_refs_only_then_all(tmp_path):
 
 def test_ensure_project_waveforms_includes_segment_lane_without_track_media(tmp_path):
     from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, TrackRole
-    from podcast_mcp.models.episode import SegmentRef
+    from podcast_mcp.models.timeline import SegmentRef
 
     ws = tmp_path / "seg_ws"
     write_wav(ws / "raw" / "seg.wav", 64 * 300)

@@ -62,7 +62,7 @@ from podcast_mcp.models import (
     SourceRecording,
     Track,
 )
-from podcast_mcp.models.episode import TrackRole
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.models.video import MAX_DRIFT_PPM, MAX_SYNC_STEPS, MediaKind, SyncStep
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util import host_platform

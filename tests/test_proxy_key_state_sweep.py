@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from podcast_mcp.models.episode import ClipMuteRegion
+from podcast_mcp.models.timeline import ClipMuteRegion
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.batch_scope import batch_scope
 from test_guest_audio_freshness import (

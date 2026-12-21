@@ -47,7 +47,7 @@ from podcast_mcp.models import (
     UnmuteSource,
     UnmuteSpan,
 )
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.util.change_summary import change_summary
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import subtract_intervals

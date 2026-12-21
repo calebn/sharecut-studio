@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.segments.drift import DriftVerdict, ReadFailure, classify
 from podcast_mcp.segments.model import SegmentFile
 from podcast_mcp.segments.store import SegmentStore

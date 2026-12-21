@@ -28,7 +28,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 
 

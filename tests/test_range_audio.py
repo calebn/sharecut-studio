@@ -10,7 +10,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.models import Clip, MediaAsset, Track
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import PlayService, WarmPreviewResult
 from podcast_mcp.services.media.bounce import BounceRequest, BounceService

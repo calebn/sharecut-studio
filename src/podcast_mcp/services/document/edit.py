@@ -47,7 +47,7 @@ from podcast_mcp.edits.unsure_words import (
     hold_unsure_cuts,
 )
 from podcast_mcp.models import CutIntent, EditDecision, EditMode, EpisodeProject
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.project.history.manager import (
     apply_snapshot_to_project,
     snapshot_from_project,
@@ -189,7 +189,7 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
     ) -> ExactRangeTarget:
         """Seal one timeline interval's current clips on ``track_ids`` for a range edit."""
         from podcast_mcp.edits.range_target import build_range_target
-        from podcast_mcp.models.episode import RangeInterval
+        from podcast_mcp.models.editorial import RangeInterval
 
         return build_range_target(self.ws.project, [RangeInterval(start=start, end=end)], track_ids)
 

@@ -20,8 +20,8 @@ from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import feed as mcp_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
-from podcast_mcp.models.episode import Transcript, TranscriptWord
 from podcast_mcp.models.feed import Pin
+from podcast_mcp.models.transcript import Transcript, TranscriptWord
 from podcast_mcp.services.document import feed as feed_service
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError

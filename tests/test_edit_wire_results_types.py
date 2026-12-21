@@ -8,13 +8,13 @@ import pytest
 from pydantic import TypeAdapter
 
 from podcast_mcp.edits.edit_log import RestoreConflict, RestoreResult, RestoreState
-from podcast_mcp.models.episode import (
+from podcast_mcp.models.editorial import (
     AppliedEditRecord,
     EditDecision,
     EditDecisionType,
     RangeInterval,
-    RenderInvalidation,
 )
+from podcast_mcp.models.render import RenderInvalidation
 from podcast_mcp.services.document import edit_wire_results as results
 from podcast_mcp.services.document.edit_wire_results import (
     AppliedEditsWithRestore,

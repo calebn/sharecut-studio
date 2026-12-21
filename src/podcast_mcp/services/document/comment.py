@@ -16,7 +16,8 @@ from podcast_mcp.edits.comments import (
     set_action_item_done,
     update_comment,
 )
-from podcast_mcp.models.episode import EpisodeProject, RangeInterval, TimelineComment
+from podcast_mcp.models.editorial import RangeInterval, TimelineComment
+from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.comment_results import (
     CommentActionItemResult,

@@ -26,7 +26,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import MediaAsset
+from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 

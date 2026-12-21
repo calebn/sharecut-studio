@@ -28,7 +28,7 @@ from podcast_mcp.engines.timeline_render import (
     track_grid,
 )
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole
-from podcast_mcp.models.episode import ClipMuteRegion
+from podcast_mcp.models.timeline import ClipMuteRegion
 
 DEFAULTS = load_defaults()
 RATE = 48000

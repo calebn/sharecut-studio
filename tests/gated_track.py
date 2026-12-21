@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from podcast_mcp.models.episode import Transcript, TranscriptWord
+from podcast_mcp.models.transcript import Transcript, TranscriptWord
 from podcast_mcp.services.app import ProjectWorkspace
 
 

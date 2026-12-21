@@ -33,7 +33,7 @@ from podcast_mcp.models import (
     TranscriptWord,
     VideoStreamInfo,
 )
-from podcast_mcp.models.episode import TrackRole
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation

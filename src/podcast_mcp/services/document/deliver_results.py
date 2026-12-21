@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from podcast_mcp.models.episode import DeliverSkipOutput
+from podcast_mcp.models.deliver_skip import DeliverSkipOutput
 
 DeliverOutputId = Literal["episode", "chapters", "listen", "feed", "clips"]
 

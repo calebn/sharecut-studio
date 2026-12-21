@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol, Self
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_validator
 
 if TYPE_CHECKING:
-    from podcast_mcp.models.episode import TimelineComment
+    from podcast_mcp.models.editorial import TimelineComment
 
 
 class CommentSourceAnchor(BaseModel):

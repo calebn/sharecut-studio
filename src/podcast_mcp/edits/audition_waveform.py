@@ -12,7 +12,7 @@ from podcast_mcp.engines.debleed_pipeline import current_debleed_path, is_primar
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 
