@@ -236,23 +236,132 @@ describe("useShortFrame before the Edit rows mount", () => {
 });
 
 describe("useShortFrame dock height", () => {
+  let queued: Map<number, FrameRequestCallback>;
+  let nextId: number;
+  let cancelSpy: ReturnType<typeof vi.fn>;
+
+  function flushRaf() {
+    const entries = Array.from(queued.entries());
+    queued.clear();
+    for (const [, cb] of entries) {
+      cb(16);
+    }
+  }
+
   beforeEach(() => {
     stubResizeObserver();
+    queued = new Map();
+    nextId = 1;
+    cancelSpy = vi.fn((id: number) => {
+      queued.delete(id);
+    });
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      const id = nextId++;
+      queued.set(id, cb);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", cancelSpy);
     useDawStore.setState({ stage: "edit", project: null });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("folds when the always-mounted dock fills after the project loads", () => {
+  it("folds when the always-mounted dock fills after the project loads (deferred past ResizeObserver delivery)", () => {
     const { container } = render(<DockFrame />);
     const frame = container.firstElementChild as HTMLElement;
     const dock = container.querySelector(".edit-dock") as HTMLElement;
     expect(frame.dataset.folded).toBe("no");
+    expect("frameShort" in document.documentElement.dataset).toBe(false);
 
     act(() => useDawStore.setState({ project: minimalProject() }));
     act(() => FakeResizeObserver.of(dock).fire(dock));
+    // Must not mutate root.dataset.frameShort synchronously during ResizeObserver delivery.
+    expect("frameShort" in document.documentElement.dataset).toBe(false);
+    expect(frame.dataset.folded).toBe("no");
+    expect(queued.size).toBe(1);
+
+    act(() => flushRaf());
     expect(frame.dataset.folded).toBe("yes");
+    expect("frameShort" in document.documentElement.dataset).toBe(true);
+  });
+
+  it("coalesces rapid ResizeObserver notifications into one rAF measure and skips redundant writes", async () => {
+    const { container } = render(<DockFrame />);
+    const frame = container.firstElementChild as HTMLElement;
+    const dock = container.querySelector(".edit-dock") as HTMLElement;
+    let mutationCount = 0;
+    const mo = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.attributeName === "data-frame-short") mutationCount += 1;
+      }
+    });
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-frame-short"],
+    });
+
+    let rafCalls = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      rafCalls += 1;
+      const id = nextId++;
+      queued.set(id, cb);
+      return id;
+    });
+
+    act(() => useDawStore.setState({ project: minimalProject() }));
+    act(() => {
+      const obs = FakeResizeObserver.of(dock);
+      obs.fire(dock);
+      obs.fire(dock);
+      obs.fire(dock);
+    });
+    expect(rafCalls).toBe(1);
+    expect(queued.size).toBe(1);
+    expect("frameShort" in document.documentElement.dataset).toBe(false);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mutationCount).toBe(0);
+
+    await act(async () => {
+      flushRaf();
+      await Promise.resolve();
+    });
+    expect(frame.dataset.folded).toBe("yes");
+    expect("frameShort" in document.documentElement.dataset).toBe(true);
+    expect(mutationCount).toBe(1);
+
+    // Steady unfolded resize skips redundant delete of data-frame-short.
+    FRAME = 600;
+    await act(async () => {
+      FakeResizeObserver.of(dock).fire(dock);
+      flushRaf();
+      await Promise.resolve();
+    });
+    expect(frame.dataset.folded).toBe("no");
+    mutationCount = 0;
+    await act(async () => {
+      FakeResizeObserver.of(dock).fire(dock);
+      flushRaf();
+      await Promise.resolve();
+    });
+    expect(mutationCount).toBe(0);
+    mo.disconnect();
+  });
+
+  it("cancels any pending rAF cleanly on unmount", () => {
+    const { container, unmount } = render(<DockFrame />);
+    const dock = container.querySelector(".edit-dock") as HTMLElement;
+
+    act(() => FakeResizeObserver.of(dock).fire(dock));
+    expect(queued.size).toBe(1);
+    const pendingId = Array.from(queued.keys())[0];
+
+    unmount();
+    expect(cancelSpy).toHaveBeenCalledWith(pendingId);
+    expect(queued.size).toBe(0);
+    expect("frameShort" in document.documentElement.dataset).toBe(false);
   });
 
   it("counts .dv-dock and --deliver-list-min on Deliver", () => {

@@ -3,6 +3,7 @@ import { useTriggerLayoutEffect } from "../../hooks/useTriggerEffect";
 import { useDawStore } from "../../state/dawStore";
 import { tokenHeightPx } from "../../ui/tokenHeight";
 import { useResizeObserver } from "../../ui/useResizeObserver";
+import { useRafSchedule } from "./useRafSchedule";
 
 /** The natural (unfolded) sizes the frame must fit, in px. */
 export interface FrameFitSizes {
@@ -105,6 +106,13 @@ export function isFrameFolded(): boolean {
   return FOLD_ATTRIBUTE in document.documentElement.dataset;
 }
 
+function applyFoldAttribute(folds: boolean): void {
+  const root = document.documentElement;
+  const hasFold = FOLD_ATTRIBUTE in root.dataset;
+  if (folds && !hasFold) root.dataset[FOLD_ATTRIBUTE] = "";
+  else if (!folds && hasFold) delete root.dataset[FOLD_ATTRIBUTE];
+}
+
 /**
  * Measures the frame with the fold lifted, so the header, the Player and the
  * tab bar report their natural size whichever way the frame sits now. All
@@ -188,18 +196,21 @@ export function useShortFrame(frame: RefObject<HTMLElement | null>): boolean {
     const el = frame.current;
     if (!el) return;
     const folds = frameFolds(measureFit(el));
-    const root = document.documentElement;
     setShort(folds);
-    if (folds) root.dataset[FOLD_ATTRIBUTE] = "";
-    else delete root.dataset[FOLD_ATTRIBUTE];
+    applyFoldAttribute(folds);
   };
-  useResizeObserver([frame, header, player, dock, deliverDock], update);
-  useTriggerLayoutEffect(update, [frame, shown]);
+  const { schedule, cancel } = useRafSchedule(update);
+  useResizeObserver([frame, header, player, dock, deliverDock], schedule);
+  useTriggerLayoutEffect(() => {
+    cancel();
+    update();
+  }, [frame, shown]);
   useEffect(
     () => () => {
+      cancel();
       delete document.documentElement.dataset[FOLD_ATTRIBUTE];
     },
-    [],
+    [cancel],
   );
   return short;
 }

@@ -40,8 +40,31 @@ function Frame({
   );
 }
 
+let queuedRaf = new Map<number, FrameRequestCallback>();
+let nextRafId = 1;
+let cancelRafSpy: ReturnType<typeof vi.fn>;
+
+function flushRaf() {
+  const entries = Array.from(queuedRaf.entries());
+  queuedRaf.clear();
+  for (const [, cb] of entries) {
+    cb(16);
+  }
+}
+
 beforeEach(() => {
   stubResizeObserver();
+  queuedRaf = new Map();
+  nextRafId = 1;
+  cancelRafSpy = vi.fn((id: number) => {
+    queuedRaf.delete(id);
+  });
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    const id = nextRafId++;
+    queuedRaf.set(id, cb);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", cancelRafSpy);
   document.documentElement.style.removeProperty(PROPERTY);
 });
 
@@ -87,10 +110,54 @@ describe("useFrameHeaderBoundary", () => {
     frameBox = rect(0, 800);
     headerBox = rect(0, 185);
     act(() => FakeResizeObserver.of(header).fire(header));
+    // Must not mutate --frame-header-end synchronously inside ResizeObserver delivery.
+    expect(document.documentElement.style.getPropertyValue(PROPERTY)).toBe(
+      "44px",
+    );
+    expect(queuedRaf.size).toBe(1);
 
+    act(() => flushRaf());
     expect(document.documentElement.style.getPropertyValue(PROPERTY)).toBe(
       "185px",
     );
+  });
+
+  it("coalesces rapid ResizeObserver notifications, skips unchanged writes, and cancels rAF on unmount", () => {
+    const view = render(<Frame shell="phone" />);
+    const frame = screen.getByTestId("frame");
+    const header = screen.getByTestId("header");
+    let headerBox = rect(0, 60);
+    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(rect(0, 800));
+    vi.spyOn(header, "getBoundingClientRect").mockImplementation(
+      () => headerBox,
+    );
+    view.rerender(<Frame shell="phone" revision={1} />);
+    expect(document.documentElement.style.getPropertyValue(PROPERTY)).toBe(
+      "60px",
+    );
+
+    const setPropSpy = vi.spyOn(document.documentElement.style, "setProperty");
+    act(() => {
+      const obs = FakeResizeObserver.of(header);
+      obs.fire(header);
+      obs.fire(header);
+      obs.fire(header);
+    });
+    expect(queuedRaf.size).toBe(1);
+    expect(setPropSpy).not.toHaveBeenCalled();
+
+    // Unchanged geometry skips redundant setProperty.
+    act(() => flushRaf());
+    expect(setPropSpy).not.toHaveBeenCalled();
+
+    // Pending rAF cancels cleanly on unmount.
+    headerBox = rect(0, 92);
+    act(() => FakeResizeObserver.of(header).fire(header));
+    expect(queuedRaf.size).toBe(1);
+    const pendingId = Array.from(queuedRaf.keys())[0];
+    view.unmount();
+    expect(cancelRafSpy).toHaveBeenCalledWith(pendingId);
+    expect(queuedRaf.size).toBe(0);
   });
 
   it("clears the owned boundary on wide-shell transition and unmount", () => {
@@ -169,6 +236,10 @@ describe("useFrameHeaderBoundary", () => {
     );
     headerBox.mockReturnValue(rect(0, 0));
     act(() => FakeResizeObserver.of(header).fire(header));
+    expect(document.documentElement.style.getPropertyValue(PROPERTY)).toBe(
+      "64px",
+    );
+    act(() => flushRaf());
     expect(document.documentElement.style.getPropertyValue(PROPERTY)).toBe("");
   });
 });
