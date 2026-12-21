@@ -12,7 +12,6 @@ import {
   nonEmpty,
   pinPayload,
   resolvePick,
-  unpinPayload,
 } from "./programPayloads";
 import {
   applyProgramSwitchIntent,
@@ -104,7 +103,7 @@ function produced(): Record<string, unknown[]> {
     PinShot: sends.flatMap((s) => (s.kind === "pin" ? [s.payload] : [])),
     SetShotAngle: sends.flatMap((s) => (s.kind === "angle" ? [s.payload] : [])),
     MarkShotsReviewed: [markShotsReviewed(shots)],
-    UnpinShots: [unpinPayload(["s1"])],
+    UnpinShots: [{ shot_ids: ["s1"] }],
     SetProgramMode: PROGRAM_MODES.map((mode) => ({ mode })),
   };
 }

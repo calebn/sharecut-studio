@@ -130,11 +130,6 @@ function ownGet<V>(record: Readonly<Record<string, V>>, key: string): V | null {
   return Object.hasOwn(record, key) ? (record[key] ?? null) : null;
 }
 
-/**
- * Host-only Video Program controller (`VID-09` slice 4a): reads the server
- * Program from `ProjectView.video`, keeps only transient live-switching state
- * locally, and sends the real Program document commands.
- */
 export function useVideoProgram(
   options: UseVideoProgramOptions,
 ): VideoProgramModel {
