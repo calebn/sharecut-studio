@@ -500,6 +500,104 @@ describe("VideoFilmstripBar", () => {
 
     rectSpy.mockRestore();
   });
+
+  it("ignores uncaptured cross-strip pointerMove with primary button pressed and resets drag state across readyKey changes", () => {
+    const onSeek = vi.fn();
+    const manifest = videoManifest({ duration_sec: 100 });
+    const { rerender } = render(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        playheadSec={10}
+        onSeek={onSeek}
+      />,
+    );
+
+    const region = screen.getByRole("region", {
+      name: "Host camera filmstrip",
+    });
+    const slider = within(region).getByRole("slider", {
+      name: "Scrub Host camera filmstrip",
+    }) as HTMLInputElement;
+    const rectSpy = vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 40,
+      width: 200,
+      height: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Sweeping across with button held from outside (no pointerDown) previews only and never wedges drag.
+    fireEvent.pointerMove(slider, { clientX: 120, buttons: 1, pointerId: 3 });
+    expect(onSeek).not.toHaveBeenCalled();
+    expect(within(region).getByText(/Preview 01:00\.000/)).toBeInTheDocument();
+
+    fireEvent.pointerLeave(slider, { pointerId: 3 });
+    expect(within(region).queryByText(/Preview /)).not.toBeInTheDocument();
+
+    fireEvent.pointerMove(slider, { clientX: 40, buttons: 0, pointerId: 3 });
+    expect(onSeek).not.toHaveBeenCalled();
+    fireEvent.change(slider, { target: { value: "30" } });
+    expect(onSeek).toHaveBeenLastCalledWith(30);
+
+    // Mid-drag readyKey change (camera switch) resets hover Preview, drag refs, and keyboard/touch responsiveness.
+    fireEvent.pointerDown(slider, {
+      clientX: 100,
+      button: 0,
+      pointerId: 5,
+      pointerType: "touch",
+    });
+    expect(within(region).getByText(/Preview 00:50\.000/)).toBeInTheDocument();
+
+    rerender(
+      <VideoFilmstripBar
+        cameraId="cam-b"
+        cameraLabel="Guest camera"
+        manifest={manifest}
+        playheadSec={15}
+        onSeek={onSeek}
+      />,
+    );
+
+    const guestRegion = screen.getByRole("region", {
+      name: "Guest camera filmstrip",
+    });
+    const guestSlider = within(guestRegion).getByRole("slider", {
+      name: "Scrub Guest camera filmstrip",
+    });
+    expect(within(guestRegion).queryByText(/Preview /)).not.toBeInTheDocument();
+    fireEvent.change(guestSlider, { target: { value: "45" } });
+    expect(onSeek).toHaveBeenLastCalledWith(45);
+    const guestRectSpy = vi
+      .spyOn(guestSlider, "getBoundingClientRect")
+      .mockReturnValue({
+        left: 0,
+        top: 0,
+        right: 200,
+        bottom: 40,
+        width: 200,
+        height: 40,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+    fireEvent.pointerDown(guestSlider, {
+      clientX: 160,
+      button: 0,
+      pointerId: 6,
+      pointerType: "touch",
+    });
+    expect(onSeek).toHaveBeenLastCalledWith(80);
+    fireEvent.pointerUp(guestSlider, { pointerId: 6, pointerType: "touch" });
+    guestRectSpy.mockRestore();
+
+    rectSpy.mockRestore();
+  });
 });
 
 afterEach(() => {

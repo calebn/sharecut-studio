@@ -3,6 +3,7 @@ import {
   type CSSProperties,
   type PointerEvent,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -132,15 +133,29 @@ export function VideoFilmstripBar({
   const pointerScrubbingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    pointerScrubbingRef.current = false;
+    activePointerIdRef.current = null;
+  }, [readyKey]);
+
   const liveExternalSec =
     playheadSec !== undefined ? clampSec(playheadSec, track.durationSec) : null;
-  if (
-    scrubState.readyKey !== readyKey ||
-    (liveExternalSec !== null &&
-      scrubState.sec !== null &&
-      !scrubState.dragging &&
-      scrubState.externalSec !== null &&
-      Math.abs(liveExternalSec - scrubState.externalSec) > 1e-6)
+  if (scrubState.readyKey !== readyKey) {
+    if (hoverSec !== null) {
+      setHoverSec(null);
+    }
+    setScrubState({
+      readyKey,
+      sec: null,
+      dragging: false,
+      externalSec: liveExternalSec,
+    });
+  } else if (
+    liveExternalSec !== null &&
+    scrubState.sec !== null &&
+    !scrubState.dragging &&
+    scrubState.externalSec !== null &&
+    Math.abs(liveExternalSec - scrubState.externalSec) > 1e-6
   ) {
     setScrubState({
       readyKey,
@@ -242,11 +257,7 @@ export function VideoFilmstripBar({
     const sec = pointerSecFromEvent(event, track.durationSec);
     if (sec === null) return;
     setHoverSec(sec);
-    if (pointerScrubbingRef.current || (event.buttons & 1) === 1) {
-      if (!pointerScrubbingRef.current) {
-        pointerScrubbingRef.current = true;
-        activePointerIdRef.current = pointerId;
-      }
+    if (pointerScrubbingRef.current) {
       commitSeek(sec, true);
     }
   };
