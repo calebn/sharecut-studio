@@ -30,6 +30,12 @@ describe("foldText", () => {
   it("ignores case, accents and inner whitespace", () => {
     expect(foldText("  Café   AU\tlait ")).toBe("cafe au lait");
   });
+
+  it("keeps Indic and Thai marks and whole Hangul", () => {
+    expect(foldText("कि")).toBe("कि");
+    expect(foldText("กิน")).toBe("กิน");
+    expect(foldText("한국")).toBe("한국");
+  });
 });
 
 describe("filterWordRows", () => {
@@ -62,6 +68,21 @@ describe("filterWordRows", () => {
   it("never matches one token across heard and corrected", () => {
     expect(ids(filterWordRows(keyed, "alphabeta"))).toEqual([]);
     expect(ids(filterWordRows(keyed, "orzorro"))).toEqual([]);
+  });
+
+  it("keeps Indic and Thai vowel signs significant", () => {
+    const marked = keyWordRows([word("a", "का", "x"), word("b", "กน", "y")]);
+    expect(ids(filterWordRows(marked, "कि"))).toEqual([]);
+    expect(ids(filterWordRows(marked, "กิน"))).toEqual([]);
+  });
+
+  it("folds a dotted capital I and plain accents", () => {
+    const rows = keyWordRows([
+      word("a", "x", "İstanbul"),
+      word("b", "y", "Café"),
+    ]);
+    expect(ids(filterWordRows(rows, "istanbul"))).toEqual(["a"]);
+    expect(ids(filterWordRows(rows, "cafe"))).toEqual(["b"]);
   });
 
   it("matches rows that are not used", () => {
@@ -101,6 +122,11 @@ describe("orderWordRows", () => {
       "a",
       "c",
     ]);
+  });
+
+  it("treats an accented capital as the same letter, so ties fall to heard", () => {
+    const rows = [word("a", "b", "apple"), word("b", "a", "Äpple")];
+    expect(orderWordRows(rows, "az").map((row) => row.id)).toEqual(["b", "a"]);
   });
 
   it("orders numbers by value", () => {

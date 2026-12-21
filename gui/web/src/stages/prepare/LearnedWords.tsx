@@ -93,10 +93,19 @@ export function LearnedWords({
   const pending = useRef<{ id: string; at: number } | null>(null);
   const lastRemoveAt = useRef(0);
   const { rows, status, limit } = state;
-  const tools =
+  const [kept, setKept] = useState(false);
+  const long = status === "ready" && rows.length >= SHOW_ALL_FROM;
+  if (long && !kept) setKept(true);
+  if (
     status === "ready" &&
-    rows.length > 0 &&
-    (rows.length >= SHOW_ALL_FROM || query !== "" || sort !== "newest");
+    rows.length === 0 &&
+    (kept || query !== "" || sort !== "newest")
+  ) {
+    setKept(false);
+    setQuery("");
+    setSort("newest");
+  }
+  const tools = status === "ready" && rows.length > 0 && (long || kept);
   const effQuery = tools ? query : "";
   const effSort = tools ? sort : "newest";
   const folded = foldText(effQuery);
@@ -122,6 +131,7 @@ export function LearnedWords({
       setCountText("");
       return;
     }
+    setCountText("");
     const timer = setTimeout(
       () =>
         setCountText(

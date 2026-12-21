@@ -11,9 +11,10 @@ const collator = new Intl.Collator(undefined, {
 
 export function foldText(text: string): string {
   return text
+    .toLowerCase()
     .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLocaleLowerCase()
+    .replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFC")
     .replace(/\s+/g, " ")
     .trim();
 }
