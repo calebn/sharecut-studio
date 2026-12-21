@@ -466,4 +466,87 @@ describe("VideoMonitor", () => {
 
     await expectNoA11yViolations(container);
   });
+
+  it("applies persisted camera framing_default to compositor slot media and omits it when unset", async () => {
+    setHostProject();
+    const camA = videoCamera({
+      camera_id: "cam-a",
+      label: "Host",
+      framing_default: { aspect: "16:9", cx: 0.32, cy: 0.68, zoom: 1.6 },
+    });
+    const camB = videoCamera({
+      camera_id: "cam-b",
+      label: "Guest",
+      framing_default: null,
+      media: [videoCameraMedia({ media_id: "media-b", quick_fp: "fp-cam-b" })],
+    });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camA, camB],
+    });
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_p, fp) =>
+      videoManifest({
+        quick_fp: fp,
+        stills: [
+          {
+            pts_ms: 4000,
+            sha256: `still-${fp}`,
+            byte_size: 12_000,
+            asset_key: `stills/${fp}/4000.jpg`,
+          },
+        ],
+      }),
+    );
+
+    const user = userEvent.setup();
+    const { container } = renderMonitor(true);
+    const monitor = await screen.findByRole("region", {
+      name: "Video monitor",
+    });
+    const viewport = within(monitor).getByRole("region", {
+      name: "Compositor viewport",
+    });
+    await user.click(
+      within(
+        within(monitor).getByRole("group", { name: "Monitor layout" }),
+      ).getByRole("button", { name: "Split" }),
+    );
+
+    await waitFor(() => {
+      const media = viewport.querySelectorAll<HTMLImageElement>(
+        ".video-monitor-media",
+      );
+      expect(media).toHaveLength(2);
+    });
+
+    const slots = viewport.querySelectorAll<HTMLElement>(".video-monitor-slot");
+    const hostMedia = slots[0]?.querySelector<HTMLImageElement>(
+      ".video-monitor-media",
+    );
+    const guestMedia = slots[1]?.querySelector<HTMLImageElement>(
+      ".video-monitor-media",
+    );
+    expect(hostMedia).toHaveAttribute("data-framed", "true");
+    expect(
+      Number.parseFloat(
+        hostMedia?.style.getPropertyValue("--slot-media-left") ?? "",
+      ),
+    ).toBeCloseTo(-53.6962, 2);
+    expect(hostMedia?.style.getPropertyValue("--slot-media-top")).toBe(
+      "-58.8000%",
+    );
+    expect(
+      Number.parseFloat(
+        hostMedia?.style.getPropertyValue("--slot-media-width") ?? "",
+      ),
+    ).toBeCloseTo(324.0506, 2);
+    expect(hostMedia?.style.getPropertyValue("--slot-media-height")).toBe(
+      "160.0000%",
+    );
+
+    expect(guestMedia).not.toHaveAttribute("data-framed");
+    expect(guestMedia).not.toHaveAttribute("style");
+
+    await expectNoA11yViolations(container);
+  });
 });

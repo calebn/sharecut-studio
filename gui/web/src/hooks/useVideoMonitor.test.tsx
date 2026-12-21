@@ -597,4 +597,54 @@ describe("useVideoMonitor", () => {
     });
     expect(result.current.reloadEpoch).toBe(epochBefore + 1);
   });
+
+  it("feeds clamped framing_default and display/rotation dimensions into framePlan sourceUv", async () => {
+    const landscapeCam = videoCamera({
+      camera_id: "cam-a",
+      label: "Host",
+      framing_default: { aspect: "16:9", cx: 0.25, cy: 0.75, zoom: 2 },
+    });
+    const uprightCam = videoCamera({
+      camera_id: "cam-b",
+      label: "Phone",
+      framing_default: { aspect: "9:16", cx: 0.5, cy: 0.2, zoom: 1.5 },
+      media: [
+        videoCameraMedia({
+          media_id: "media-b",
+          quick_fp: "fp-cam-b",
+          width: 1920,
+          height: 1080,
+          rotation: 90,
+        }),
+      ],
+    });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [landscapeCam, uprightCam],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+
+    const { result } = renderHook(() =>
+      useVideoMonitor({ enabled: true, projectPath: "/ep-framing" }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.framePlan.slots[0]?.sourceUv).toEqual({
+      u0: 0,
+      u1: 0.5,
+      v0: 0.5,
+      v1: 1,
+    });
+
+    // Switching to upright rotated phone camera derives upright 1080x1920 (9:16) inside 16:9 stage.
+    act(() => {
+      result.current.setSelectedCameraId("cam-b");
+    });
+    const phoneUv = result.current.framePlan.slots[0]?.sourceUv;
+    expect(phoneUv?.u0).toBeCloseTo((1 - 1 / 1.5) / 2, 6);
+    expect(phoneUv?.u1).toBeCloseTo((1 + 1 / 1.5) / 2, 6);
+    const expectedVSpan = 9 / 16 / (16 / 9) / 1.5;
+    expect(phoneUv?.v0).toBeCloseTo(0.2 - expectedVSpan / 2, 6);
+    expect(phoneUv?.v1).toBeCloseTo(0.2 + expectedVSpan / 2, 6);
+  });
 });
