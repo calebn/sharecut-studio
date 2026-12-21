@@ -4393,6 +4393,13 @@ export interface VideoCacheEvictionResponse {
   budget_bytes: number;
 }
 
+export interface VideoCameraFramingResponse {
+  aspect: "16:9" | "9:16" | "1:1";
+  cx: number;
+  cy: number;
+  zoom: number;
+}
+
 export interface VideoCameraImportResponse {
   camera_id: string;
   label: string;
@@ -4437,6 +4444,7 @@ export interface VideoCameraResponse {
   follows_track_id: string;
   wide: boolean;
   media: Array<VideoCameraMediaResponse>;
+  framing_default?: VideoCameraFramingResponse | null;
 }
 
 export interface VideoCameraSyncItemResponse {
