@@ -10,7 +10,7 @@ from mcp.types import Implementation
 
 from fixtures.command_samples import SAMPLES, build_fixture_project
 from hold_support import head_seq, held_items, hold, host, host_reply, journal, open_cell
-from podcast_mcp.edits.align_accept_status import ALIGN_GATE
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE, current_plan_digest
 from podcast_mcp.edits.conversation_align import (
     AlignResult,
     ClipAlignPlan,
@@ -22,10 +22,10 @@ from podcast_mcp.mcp.tools.document import submit_document_command_tool
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import Verdict
-from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.actor_policy import verdict
+from podcast_mcp.services.document_sync.command_summary import describe_stamp_review_gate
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.util.coded_error import CodedError
 
@@ -198,6 +198,15 @@ async def test_a_clip_move_after_the_hold_keeps_the_align_item_pending(
             "only the align gate",
         ),
         ({"gate": "refine", "status": "waived", "expected_fingerprint": "f"}, "needs a reason"),
+        (
+            {"gate": "refine", "status": "done", "expected_fingerprint": "f", "source": "user"},
+            "source",
+        ),
+        (
+            {"gate": "refine", "status": "done", "expected_fingerprint": "f", "text": "x" * 2001},
+            "2000",
+        ),
+        ({"gate": "refine", "status": "done", "expected_fingerprint": ""}, "expected_fingerprint"),
     ],
 )
 def test_a_generic_submit_without_pins_is_invalid(
@@ -216,26 +225,98 @@ async def test_a_failed_save_after_the_stamp_converges_on_reapproval(
 ) -> None:
     (item_id,) = (await _agent(svc, "transcript_refine_done_tool"))["proposal_ids"]
     svc.ws.reload()
-    real = ProjectWorkspace.save
+    real = ProjectStore.commit
     calls: list[int] = []
 
-    def flaky(self: ProjectWorkspace, *args: Any, **kwargs: Any) -> Any:
+    def flaky(self: ProjectStore, *args: Any, **kwargs: Any) -> Any:
         calls.append(1)
         if len(calls) == 1:
             raise OSError("disk full")
         return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(ProjectWorkspace, "save", flaky)
+    monkeypatch.setattr(ProjectStore, "commit", flaky)
+    seq0 = head_seq(svc)
     first = _approve(svc, [item_id])
     assert first.get("approved_ids", []) == []
     assert _pending(svc) == [item_id]
-    reopened = DocumentSyncService.open(svc.ws.path)
-    second = _approve(reopened, [item_id])
+    assert _gate_data(svc, "refine") is None
+    assert not REFINE_GATE.is_clear(load_project(Path(svc.ws.path)))
+    second = _approve(svc, [item_id])
     assert second["approved_ids"] == [item_id]
     assert _pending(svc) == []
-    records = [r for r in reopened.ws.project.editorial.edit_log if item_id in r.decision_ids]
+    assert len(_stamps(svc, seq0)) == 1
+    records = [r for r in svc.ws.project.editorial.edit_log if item_id in r.decision_ids]
     assert len(records) == 1
     assert (_gate_data(svc, "refine") or {}).get("status") == "done"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fingerprint", ["deadbeef", ""])
+async def test_a_stale_or_empty_pin_is_refused_before_holding(
+    svc: DocumentSyncService, fingerprint: str
+) -> None:
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            reply = await client.call_tool(
+                "transcript_refine_done_tool",
+                {"project_path": str(svc.ws.path), "expected_fingerprint": fingerprint},
+            )
+    assert reply.is_error is True
+    assert reply.structured_content["error_code"] == "transcript_changed"
+    assert _pending(svc) == []
+    assert _gate_data(svc, "refine") is None
+
+
+@pytest.mark.asyncio
+async def test_a_plan_written_after_a_null_pin_keeps_the_align_item_pending(
+    svc: DocumentSyncService,
+) -> None:
+    (item_id,) = (await _agent(svc, "align_done_tool"))["proposal_ids"]
+    svc.ws.reload()
+    _write_plan(svc, 1.0)
+    result = _approve(svc, [item_id])
+    assert [h["code"] for h in result["held"]] == ["align_plan_changed"]
+    assert _gate_data(svc, "align") is None
+
+
+@pytest.mark.asyncio
+async def test_approving_a_held_align_stamp_records_the_pinned_plan(
+    svc: DocumentSyncService,
+) -> None:
+    _write_plan(svc, 1.0)
+    digest = current_plan_digest(svc.ws.project)
+    (item_id,) = (await _agent(svc, "align_done_tool", notes="listened"))["proposal_ids"]
+    svc.ws.reload()
+    result = _approve(svc, [item_id])
+    assert result["approved_ids"] == [item_id]
+    data = _gate_data(svc, "align")
+    assert data is not None
+    assert (data["status"], data["source"]) == ("done", "mcp")
+    assert data["accepted_plan_digest"] == digest
+    assert ALIGN_GATE.is_clear(load_project(Path(svc.ws.path)))
+
+
+@pytest.mark.parametrize(
+    ("gate", "status", "text", "expected"),
+    [
+        ("refine", "done", "read it", "Mark the transcript check done: read it"),
+        (
+            "refine",
+            "waived",
+            "no time",
+            "Skip the transcript check and allow cuts. Reason: no time",
+        ),
+        ("align", "done", "listened", "Accept the alignment: listened"),
+        ("align", "waived", "no time", "Skip the alignment check. Reason: no time"),
+        ("refine", "done", "", "Mark the transcript check done"),
+        ("align", "done", "x" * 200, "Accept the alignment: " + "x" * 137 + "…"),
+    ],
+)
+def test_the_held_label_leads_with_the_effect(
+    gate: str, status: str, text: str, expected: str
+) -> None:
+    summary = describe_stamp_review_gate({"gate": gate, "status": status, "text": text})
+    assert summary.text == expected
 
 
 @pytest.mark.asyncio

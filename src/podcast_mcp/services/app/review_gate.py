@@ -68,7 +68,11 @@ class ReviewGateService:
             "gate": self.gate.name,
             "status": status,
             "text": text,
-            "expected_fingerprint": expected_fingerprint or self.gate.fingerprint(project),
+            "expected_fingerprint": (
+                expected_fingerprint
+                if expected_fingerprint is not None
+                else self.gate.fingerprint(project)
+            ),
             **self._plan_pin(project),
         }
 
