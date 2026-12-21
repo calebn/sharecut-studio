@@ -11,6 +11,7 @@ import numpy as np
 
 from podcast_mcp import settings
 from podcast_mcp.config.defaults import _cache_root
+from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.video_face_yunet import (
     YUNET_INPUT_SIZE,
     YUNET_MODEL_NAME,
@@ -109,16 +110,17 @@ def sample_ffmpeg_bgr_frames(
     expected_bytes = sw * sh * 3
     extracted: list[tuple[float, np.ndarray]] = []
     for ts in timestamps:
+        seek = MediaSeek.at(float(ts), 0.0)
         argv = (
             bin_path,
             "-hide_banner",
             "-loglevel",
             "error",
             "-nostdin",
-            "-ss",
-            f"{float(ts):.3f}",
+            *seek.input_args(),
             "-i",
             str(media_path),
+            *seek.output_args(),
             "-frames:v",
             "1",
             "-vf",
