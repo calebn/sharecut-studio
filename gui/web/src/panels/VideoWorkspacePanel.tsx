@@ -75,6 +75,10 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
           initialShotId={model.focusedShotId}
           onSelectCamera={model.selectCamera}
           onSelectShot={model.selectShot}
+          emptyFallback={renderEmptyCamerasFallback(
+            "Add or link a camera in Cameras to crop framing and captions.",
+            () => model.selectTab("cameras"),
+          )}
         />
       );
     case "overlays":
@@ -84,10 +88,21 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
             void seekTransport(seekSec, null);
             model.selectTab("monitor");
           }}
+          emptyFallback={renderEmptyCamerasFallback(
+            "Add or link a camera in Cameras to author overlays and lower thirds.",
+            () => model.selectTab("cameras"),
+          )}
         />
       );
     case "export":
-      return <VideoExportPanel />;
+      return (
+        <VideoExportPanel
+          emptyFallback={renderEmptyCamerasFallback(
+            "Add or link a camera in Cameras to export framed video.",
+            () => model.selectTab("cameras"),
+          )}
+        />
+      );
     case "segments":
       return (
         <VideoSegmentLandingPanel

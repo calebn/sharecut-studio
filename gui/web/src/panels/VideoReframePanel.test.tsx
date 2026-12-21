@@ -508,4 +508,131 @@ describe("VideoReframePanel", () => {
 
     await expectNoA11yViolations(container);
   });
+
+  it("renders null for share:* and record:* keys via useHostVideoProjectPath with zero network calls", () => {
+    for (const syntheticPath of ["share:tok-1", "record:rec-1"]) {
+      useDawStore.getState().hydrate(syntheticPath, minimalProject());
+      useDawStore.setState({ guestMode: null });
+      const { container, unmount } = renderPanel(true);
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+  });
+
+  it("shows Checking cameras status when emptyFallback is provided, recovers via Retry after error, and wires Refresh in toolbar", async () => {
+    setHostProject();
+    let resolveInitial!: (value: {
+      visible: boolean;
+      cameras: ReturnType<typeof videoCamera>[];
+    }) => void;
+    let resolveRetry!: (value: {
+      visible: boolean;
+      cameras: ReturnType<typeof videoCamera>[];
+    }) => void;
+    let resolveToolbarRefresh!: (value: {
+      visible: boolean;
+      cameras: ReturnType<typeof videoCamera>[];
+    }) => void;
+
+    vi.mocked(fetchVideoCameras).mockReturnValueOnce(
+      new Promise((res) => {
+        resolveInitial = res;
+      }),
+    );
+
+    const user = userEvent.setup();
+    const { container, unmount } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoReframePanel emptyFallback={<p>No cameras connected</p>} />
+      </ModelsContext.Provider>,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Checking cameras…");
+    expect(
+      screen.getByRole("region", { name: "Video reframe and captions" }),
+    ).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText("No cameras connected")).toBeNull();
+
+    resolveInitial({ visible: false, cameras: [] });
+    expect(await screen.findByText("No cameras connected")).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+    unmount();
+
+    // Standalone error state renders Retry and recovers via refresh(), then toolbar Refresh reloads.
+    vi.mocked(fetchVideoCameras)
+      .mockReset()
+      .mockRejectedValueOnce(new Error("Reframe cameras failed"))
+      .mockReturnValueOnce(
+        new Promise((res) => {
+          resolveRetry = res;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise((res) => {
+          resolveToolbarRefresh = res;
+        }),
+      );
+
+    const errView = renderPanel(true);
+    expect(
+      await within(errView.container).findByText("Reframe cameras failed"),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(errView.container);
+
+    const retryBtn = within(errView.container).getByRole("button", {
+      name: "Retry",
+    });
+    await user.click(retryBtn);
+    const busyRetry = within(errView.container).getByRole("button", {
+      name: "Retry",
+    });
+    expect(busyRetry).toBeDisabled();
+    expect(busyRetry).toHaveAttribute("title", "Refreshing cameras.");
+    expect(
+      within(errView.container).getByRole("region", {
+        name: "Video reframe and captions",
+      }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    resolveRetry({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Host Cam" })],
+    });
+    const recoveredPanel = await within(errView.container).findByRole(
+      "region",
+      {
+        name: "Video reframe and captions",
+      },
+    );
+    await waitFor(() => {
+      expect(recoveredPanel).not.toHaveAttribute("aria-busy");
+    });
+
+    await user.click(
+      within(recoveredPanel).getByRole("button", { name: "Refresh" }),
+    );
+    const busyRefresh = within(recoveredPanel).getByRole("button", {
+      name: "Refresh",
+    });
+    expect(busyRefresh).toBeDisabled();
+    expect(busyRefresh).toHaveAttribute("title", "Refreshing cameras.");
+    expect(recoveredPanel).toHaveAttribute("aria-busy", "true");
+
+    resolveToolbarRefresh({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Host Cam" }),
+        videoCamera({ camera_id: "cam-b", label: "Guest Cam" }),
+      ],
+    });
+    expect(
+      await within(recoveredPanel).findByRole("button", { name: "Guest Cam" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(recoveredPanel).not.toHaveAttribute("aria-busy");
+    });
+    await expectNoA11yViolations(errView.container);
+  });
 });
