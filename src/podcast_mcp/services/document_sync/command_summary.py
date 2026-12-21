@@ -195,3 +195,29 @@ def describe_debleed_tracks(payload: Mapping[str, Any]) -> Summary:
 def describe_set_track_debleed(payload: Mapping[str, Any]) -> Summary:
     verb = "Turn on" if payload.get("enabled") else "Turn off"
     return Summary(_clip(f"{verb} bleed removal on track {payload.get('track_id')}"), None, ())
+
+
+def _names(payload: Mapping[str, Any]) -> str:
+    rows = (payload.get("counts") or {}).get("tracks") or []
+    return ", ".join(f"{r.get('track')} ({r.get('words')})" for r in rows)
+
+
+def describe_apply_speaker_plan(payload: Mapping[str, Any]) -> Summary:
+    words = (payload.get("counts") or {}).get("words")
+    names = _names(payload)
+    if payload.get("kind") == "gate":
+        line = f"Suppress words one speaker's mic picked up from another, {words} in all: {names}"
+    else:
+        line = (
+            f"Re-judge bleed words by voiceprint, {words} change (suppressed or restored): {names}"
+        )
+    return Summary(_clip(line), None, ())
+
+
+def describe_move_lane_span(payload: Mapping[str, Any]) -> Summary:
+    start, end = payload.get("source_start"), payload.get("source_end")
+    line = (
+        f"Move {start}s to {end}s of the recording, audio and words, "
+        f"from lane {payload.get('from_lane')} to lane {payload.get('to_lane')}"
+    )
+    return Summary(_clip(line), _span(payload), ())

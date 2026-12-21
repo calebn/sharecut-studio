@@ -358,7 +358,6 @@ def test_mcp_speaker_tools(minimal_project):
         speaker_tools.speaker_compare_window_tool(str(minimal_project), 0.0, 1.0)
         speaker_tools.speaker_label_tool(str(minimal_project), "host", 0.0, 1.0)
         speaker_tools.speaker_set_count_tool(str(minimal_project), 2)
-        speaker_tools.speaker_attribute_tool(str(minimal_project), dry_run=True)
 
 
 def test_mcp_ingest_verify_and_play_compare(minimal_project):

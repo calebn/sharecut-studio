@@ -27,10 +27,12 @@ from tests.video_fixtures import talk_project
 from actors import HOST_PERSON
 from pending_baseline import pending_baseline
 from podcast_mcp.edits.range_target import build_range_target
+from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.engines import source_proxy_audio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
 from podcast_mcp.gui.assembler import dump_project_projection
 from podcast_mcp.models import (
     Clip,
@@ -74,6 +76,7 @@ from podcast_mcp.services.media import (
     proxy_variants,
     write_upload_chunk,
 )
+from podcast_mcp.services.media.speaker_plans import SpeakerPlanService
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.project_state import file_revision
@@ -704,6 +707,37 @@ NON_DIALOGUE = tuple(role for role in ROLES if role is not TrackRole.DIALOGUE)
 # as having no single continuous placement; CutRange covers a cut on those lanes.
 STAGED_CUT_ROLES = DIALOGUE
 
+
+def _gate_plan_payload(rig: Rig, t: Target) -> dict[str, Any]:
+    plans = SpeakerPlanService(rig.ws)
+    plan = plans.plan("gate", track_id="host")
+    digest = plans.keep(plan)
+    return {"kind": "gate", "plan_digest": digest, "counts": plan.counts.model_dump()}
+
+
+def _split_host(rig: Rig, t: Target) -> None:
+    attribution = SpeakerAttribution(
+        speaker_count=2,
+        duration=10.0,
+        turns=(SpeakerTurn(0.0, 4.0, (0,), 0.9), SpeakerTurn(4.0, 10.0, (1,), 0.9)),
+        backend="freshness",
+        method="cluster",
+    )
+
+    def split_it(project: Any) -> None:
+        media = project.track_by_id("host").media
+        split_track_by_speaker(
+            project,
+            "host",
+            attribution,
+            media_identity=SplitMediaIdentity.capture(media),
+            names=["Host", "Ben"],
+        )
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        rig.ws.mutate("before split", "after split", split_it)
+
+
 CASES: dict[str, Case] = {
     "AcceptSessionSuggestion": _once(lambda r, t: {"suggestion_id": "sug1"}, _session),
     "AddAction": _once(lambda r, t: {"comment_id": _first_comment(r), "text": "x"}, _add_comment),
@@ -977,6 +1011,16 @@ CASES: dict[str, Case] = {
     "SetExpectedSpeakerCount": _once(lambda r, t: {"count": 2}),
     "DebleedTracks": _once(lambda r, t: {"force": True}),
     "SetTrackDebleed": _once(lambda r, t: {"track_id": "guest", "enabled": False}),
+    "ApplySpeakerPlan": _once(_gate_plan_payload, seams=_speaker_seams),
+    "MoveLaneSpan": _once(
+        lambda r, t: {
+            "from_lane": "host",
+            "to_lane": r.ws.project.editorial.speaker_splits[-1].lanes[1],
+            "source_start": 1.0,
+            "source_end": 1.4,
+        },
+        _split_host,
+    ),
     "SetJoinMode": Case(lambda r, t: {"clip_id": t.right, "join_in_mode": "cut"}),
     "SetRecordSessionName": _once(
         lambda r, t: {"session_id": "s" * 12, "name": "Cold open"}, _session
@@ -1188,6 +1232,8 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
             "FadeJoins",
             "InsertGap",
             "LabelSpeakerWindow",
+            "ApplySpeakerPlan",
+            "MoveLaneSpan",
             "MoveByText",
             "MoveClips",
             "MoveSegment",

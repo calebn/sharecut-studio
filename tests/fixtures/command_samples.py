@@ -328,6 +328,12 @@ SAMPLES: dict[str, Sample] = {
     "SetExpectedSpeakerCount": _static(count=2),
     "DebleedTracks": _static(force=False),
     "SetTrackDebleed": _static(track_id="a", enabled=False),
+    "ApplySpeakerPlan": _static(
+        kind="gate",
+        plan_digest="0" * 64,
+        counts={"words": 1, "tracks": [{"track": "a", "words": 1}]},
+    ),
+    "MoveLaneSpan": _static(from_lane="a", to_lane="b", source_start=0.0, source_end=1.0),
     "ProposeCommand": _static(
         command_type="RenameProject",
         proposed_command_id="held-sample",

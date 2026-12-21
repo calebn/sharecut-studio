@@ -2026,6 +2026,142 @@
       "title": "ApplyFadeRecommendationsPayload",
       "type": "object"
     },
+    "ApplySpeakerPlanCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ApplySpeakerPlanPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ApplySpeakerPlan",
+          "default": "ApplySpeakerPlan",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ApplySpeakerPlanCommand",
+      "type": "object"
+    },
+    "ApplySpeakerPlanPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "$ref": "#/$defs/PlanCounts",
+          "description": "What the plan changes, by track name."
+        },
+        "kind": {
+          "enum": [
+            "gate",
+            "attribute"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "plan_digest": {
+          "description": "The sha256 of the stored plan.",
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Plan Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "plan_digest",
+        "counts"
+      ],
+      "title": "ApplySpeakerPlanPayload",
+      "type": "object"
+    },
     "ApplySuggestedActionsCommand": {
       "properties": {
         "causation_id": {
@@ -6942,6 +7078,147 @@
       "title": "MoveClipsPayload",
       "type": "object"
     },
+    "MoveLaneSpanCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/MoveLaneSpanPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "MoveLaneSpan",
+          "default": "MoveLaneSpan",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "MoveLaneSpanCommand",
+      "type": "object"
+    },
+    "MoveLaneSpanPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "from_lane": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "From Lane",
+          "type": "string"
+        },
+        "source_end": {
+          "description": "Source seconds.",
+          "title": "Source End",
+          "type": "number"
+        },
+        "source_start": {
+          "description": "Source seconds.",
+          "title": "Source Start",
+          "type": "number"
+        },
+        "to_lane": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "To Lane",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from_lane",
+        "to_lane",
+        "source_start",
+        "source_end"
+      ],
+      "title": "MoveLaneSpanPayload",
+      "type": "object"
+    },
     "MoveSegmentCommand": {
       "properties": {
         "causation_id": {
@@ -7473,6 +7750,29 @@
         "start"
       ],
       "title": "PinShotPayload",
+      "type": "object"
+    },
+    "PlanCounts": {
+      "additionalProperties": false,
+      "description": "What a plan changes, by track name, as the host reads it.",
+      "properties": {
+        "tracks": {
+          "items": {
+            "$ref": "#/$defs/TrackCount"
+          },
+          "title": "Tracks",
+          "type": "array"
+        },
+        "words": {
+          "title": "Words",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "words",
+        "tracks"
+      ],
+      "title": "PlanCounts",
       "type": "object"
     },
     "PrecorrectTranscriptCommand": {
@@ -17341,6 +17641,25 @@
       "title": "TimingStep",
       "type": "object"
     },
+    "TrackCount": {
+      "additionalProperties": false,
+      "properties": {
+        "track": {
+          "title": "Track",
+          "type": "string"
+        },
+        "words": {
+          "title": "Words",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "track",
+        "words"
+      ],
+      "title": "TrackCount",
+      "type": "object"
+    },
     "TrackRole": {
       "enum": [
         "dialogue",
@@ -19026,6 +19345,7 @@
       "ApplyEditPlan": "#/$defs/ApplyEditPlanCommand",
       "ApplyFadeRecommendationList": "#/$defs/ApplyFadeRecommendationListCommand",
       "ApplyFadeRecommendations": "#/$defs/ApplyFadeRecommendationsCommand",
+      "ApplySpeakerPlan": "#/$defs/ApplySpeakerPlanCommand",
       "ApplySuggestedActions": "#/$defs/ApplySuggestedActionsCommand",
       "ApplyTranscriptCleanup": "#/$defs/ApplyTranscriptCleanupCommand",
       "ApplyWordList": "#/$defs/ApplyWordListCommand",
@@ -19056,6 +19376,7 @@
       "MarkShotsReviewed": "#/$defs/MarkShotsReviewedCommand",
       "MoveByText": "#/$defs/MoveByTextCommand",
       "MoveClips": "#/$defs/MoveClipsCommand",
+      "MoveLaneSpan": "#/$defs/MoveLaneSpanCommand",
       "MoveSegment": "#/$defs/MoveSegmentCommand",
       "PasteSegment": "#/$defs/PasteSegmentCommand",
       "PinShot": "#/$defs/PinShotCommand",
@@ -19442,6 +19763,12 @@
     },
     {
       "$ref": "#/$defs/SetTrackDebleedCommand"
+    },
+    {
+      "$ref": "#/$defs/ApplySpeakerPlanCommand"
+    },
+    {
+      "$ref": "#/$defs/MoveLaneSpanCommand"
     },
     {
       "$ref": "#/$defs/SetAgentReviewCommand"

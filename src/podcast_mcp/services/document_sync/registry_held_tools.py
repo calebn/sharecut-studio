@@ -10,14 +10,21 @@ from podcast_mcp.services.document_sync.command_spec import (
 )
 from podcast_mcp.services.document_sync.command_summary import (
     describe_add_glossary_entry,
+    describe_apply_speaker_plan,
     describe_debleed_tracks,
+    describe_move_lane_span,
     describe_remove_glossary_entry,
     describe_set_expected_speaker_count,
     describe_set_track_debleed,
     describe_set_transcript_vocabulary,
     describe_stamp_review_gate,
 )
-from podcast_mcp.services.document_sync.handlers import context_writes, debleed, gates
+from podcast_mcp.services.document_sync.handlers import (
+    context_writes,
+    debleed,
+    gates,
+    speaker_plans,
+)
 
 HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
     "StampReviewGate": CommandSpec(
@@ -106,5 +113,28 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         agent=HOLD,
         render_lock=True,
         describe=describe_set_track_debleed,
+    ),
+    "ApplySpeakerPlan": CommandSpec(
+        payload=p.ApplySpeakerPlanPayload,
+        handler=speaker_plans.apply_speaker_plan,
+        host_only_reason="a speaker plan is computed on the host from voiceprints; a share link never applies one",
+        family="transcript",
+        gui=NO_GUI_SENDER,
+        mcp=named("speaker_gate_track_tool", "speaker_attribute_tool"),
+        cli=named("podcast speaker gate-track", "podcast speaker attribute"),
+        generic_refusal="only the speaker tools compute a plan",
+        agent=HOLD,
+        describe=describe_apply_speaker_plan,
+    ),
+    "MoveLaneSpan": CommandSpec(
+        payload=p.MoveLaneSpanPayload,
+        handler=speaker_plans.move_lane_span_command,
+        host_only_reason="a share link moves a lane span through its own guest route",
+        family="transcript",
+        gui=NO_GUI_SENDER,
+        mcp=named("speaker_move_lane_span_tool"),
+        cli=named("podcast speaker move-lane-span"),
+        agent=HOLD,
+        describe=describe_move_lane_span,
     ),
 }

@@ -696,9 +696,13 @@ def test_mcp_speaker_gate_track_tool(tmp_path, sample_wav) -> None:
         )
     ]
     save_project(proj, path)
-    with patch(
-        "podcast_mcp.services.media.speaker.label_track_home_speaker",
-        return_value={"dry_run": True, "words_would_suppress": 0},
+    with (
+        patch(
+            "podcast_mcp.services.media.speaker_plans.label_track_home_speaker",
+            return_value={"dry_run": False, "words_would_suppress": 0, "words_suppressed": 0},
+        ),
+        patch("podcast_mcp.services.media.speaker_plans.resolve_speaker_backend"),
     ):
         out = json.loads(mcp_speaker.speaker_gate_track_tool(str(path), dry_run=True))
     assert out["dry_run"] is True
+    assert out["plan_token"] is None

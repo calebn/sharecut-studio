@@ -68,16 +68,14 @@ AGENT_HELD_TOOLS = (
     "speaker_set_count_tool",
     "debleed_tracks_tool",
     "set_track_debleed_tool",
+    "speaker_gate_track_tool",
+    "speaker_attribute_tool",
+    "speaker_move_lane_span_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
     **dict.fromkeys(
-        (
-            "speaker_gate_track_tool",
-            "speaker_attribute_tool",
-            "speaker_split_tool",
-            "speaker_move_lane_span_tool",
-        ),
+        ("speaker_split_tool",),
         8,
     ),
     **dict.fromkeys(

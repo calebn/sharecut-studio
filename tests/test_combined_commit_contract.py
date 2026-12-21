@@ -772,7 +772,11 @@ def _speaker_seams(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(f"{engine}.load_all_profiles", lambda _project: profiles)
     monkeypatch.setattr(f"{engine}.enroll_track", lambda _p, tid, *_a, **_k: profiles[tid])
     monkeypatch.setattr(f"{engine}._speech_regions", lambda _p, tid: [(0.0, 1.5)] * (tid == "host"))
-    for module in ("services.media.speaker", "services.document_sync.handlers.speaker"):
+    for module in (
+        "services.media.speaker",
+        "services.media.speaker_plans",
+        "services.document_sync.handlers.speaker",
+    ):
         monkeypatch.setattr(
             f"podcast_mcp.{module}.load_transcript_context", lambda _p, **_k: context
         )

@@ -5,6 +5,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from podcast_mcp.edits.review_gate import check_gate_text_length
+from podcast_mcp.edits.speaker_plans import PlanCounts, PlanKind
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -131,6 +132,35 @@ class SetTrackDebleedCommand(DocumentCommandEnvelope):
     payload: SetTrackDebleedPayload
 
 
+class ApplySpeakerPlanPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: PlanKind
+    plan_digest: str = Field(
+        pattern=r"^[0-9a-f]{64}$", description="The sha256 of the stored plan."
+    )
+    counts: PlanCounts = Field(description="What the plan changes, by track name.")
+
+
+class ApplySpeakerPlanCommand(DocumentCommandEnvelope):
+    type: Literal["ApplySpeakerPlan"] = "ApplySpeakerPlan"
+    payload: ApplySpeakerPlanPayload
+
+
+class MoveLaneSpanPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_lane: str = Field(min_length=1, max_length=_TEXT_MAX)
+    to_lane: str = Field(min_length=1, max_length=_TEXT_MAX)
+    source_start: float = Field(allow_inf_nan=False, description="Source seconds.")
+    source_end: float = Field(allow_inf_nan=False, description="Source seconds.")
+
+
+class MoveLaneSpanCommand(DocumentCommandEnvelope):
+    type: Literal["MoveLaneSpan"] = "MoveLaneSpan"
+    payload: MoveLaneSpanPayload
+
+
 HeldToolCommand = (
     StampReviewGateCommand
     | SetTranscriptVocabularyCommand
@@ -139,4 +169,6 @@ HeldToolCommand = (
     | SetExpectedSpeakerCountCommand
     | DebleedTracksCommand
     | SetTrackDebleedCommand
+    | ApplySpeakerPlanCommand
+    | MoveLaneSpanCommand
 )
