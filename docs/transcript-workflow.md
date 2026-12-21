@@ -77,7 +77,7 @@ podcast pipeline run --project episode.sharecut --unattended              # auto
 
 ## What reconcile fixes (and does not)
 
-**Fixes:** Words tagged `bleed` or `inaudible` get `suppressed: true` and are **omitted** from `combined.json` and search/play gating. Raw per-track JSON still retains all words.
+**Fixes:** Words tagged `bleed` or `inaudible` get `suppressed: true` and are **omitted** from the combined transcript and search/play gating. The per-track transcripts in `episode.sharecut` still retain all words.
 
 Reconcile computes one target per word, so a repeat run on an unchanged project reports zero changes and a scoped pass reaches the same target as a full pass. The rules are in [transcript-reconcile.md](transcript-reconcile.md).
 
@@ -268,9 +268,8 @@ are never reused as ASR results. A successful ASR cache write
 keeps that variant and one previous variant by write time for the exact job ID
 and audio hash. Extra source recordings have their own job IDs. Pruning deletes
 other input variants, the old unkeyed name, and alignment sidecars whose ASR
-parent is not retained. Canonical `{track_id}.json` and `combined.json` mirrors,
-other jobs, other audio hashes, symlinks, and directories are untouched. Cache
-paths that alias another transcript file or collide with a canonical mirror
+parent is not retained. Other jobs, other audio hashes, symlinks, and directories are untouched. Cache
+paths that alias another transcript file or collide with a retired `{track_id}.json` or `combined.json` mirror name
 are rejected.
 
 ASR publication, pruning, and alignment-cache publication share a per-family
@@ -487,7 +486,7 @@ and redo it against its current text.
 **Ignore vs. suppress (#633):** `set_words_ignored_tool` (MCP) and the Action bar's
 Mute row (Restore ignored words once ignored) on a selected Script range both call
 `set_words_ignored` — a text-and-audio hide for review passes. The word (or word
-range) stays struck through in the transcript and in `combined.json`; only its
+range) stays struck through in the transcript and in the combined transcript; only its
 audio is muted, computed from the transcript at render time and never written to
 `Clip.mute_regions`, so restore always un-mutes exactly what ignore muted and
 never an unrelated tighten mute. This is different from `set_word_suppressed`,
@@ -496,7 +495,7 @@ its audio is untouched. When that drop would otherwise take the word out of ever
 same-track utterance's `[start, end)` window — its utterance's first or last word,
 or a run between two utterances — ShareCut Studio's view mapper still lists it as
 a chip, attached to the nearest same-track utterance (`_edge_suppressed_word_indices`,
-#752); `combined.json` itself is unaffected, so Correct still opens the word and
+#752); the combined transcript itself is unaffected, so Correct still opens the word and
 Unsuppress brings it back into the combined text. A track whose words are all
 suppressed has no combined utterance to attach to. The mapper instead lists its
 words on dimmed, view-only `suppressed_only` rows (one per gap-run), so

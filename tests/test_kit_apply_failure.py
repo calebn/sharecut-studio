@@ -51,7 +51,7 @@ def test_uncoded_kit_failure_reports_completed_calls_without_promising_rollback(
     original = OSError(errno.EMFILE, "private diagnostic", "/private/recording.wav")
     copied: list[int] = []
     mkstemp = tempfile.mkstemp
-    mirror = ProjectStore._mirror_transcript_cache
+    prune = ProjectStore._remove_pruned_snapshots
 
     def fail_copy(*args, **kwargs):
         if kwargs.get("prefix") == ".segment-":
@@ -60,13 +60,13 @@ def test_uncoded_kit_failure_reports_completed_calls_without_promising_rollback(
                 raise original
         return mkstemp(*args, **kwargs)
 
-    def fail_after_save(store: ProjectStore, episode: EpisodeProject) -> None:
+    def fail_after_save(store: ProjectStore, episode: EpisodeProject, pruned_ids: set[str]) -> None:
         if sum(clip.segment_ref is not None for clip in episode.clips) == position:
             raise original
-        mirror(store, episode)
+        prune(store, episode, pruned_ids)
 
     if after_save:
-        monkeypatch.setattr(ProjectStore, "_mirror_transcript_cache", fail_after_save)
+        monkeypatch.setattr(ProjectStore, "_remove_pruned_snapshots", fail_after_save)
     else:
         monkeypatch.setattr(tempfile, "mkstemp", fail_copy)
     with pytest.raises(OSError) as err:

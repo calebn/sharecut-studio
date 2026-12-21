@@ -1155,7 +1155,6 @@
     "tests/test_transcribe_word_align.py": 1.42,
     "tests/test_transcript_align.py": 1.498,
     "tests/test_transcript_archive.py": 1.249,
-    "tests/test_transcript_cache_mirror.py": 0.548,
     "tests/test_transcript_cleanup_history.py": 0.117,
     "tests/test_transcript_context.py": 1.208,
     "tests/test_transcript_correct.py": 0.276,

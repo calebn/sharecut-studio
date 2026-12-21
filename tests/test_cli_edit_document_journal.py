@@ -249,8 +249,6 @@ def test_no_text_matches_preserves_saved_lookup_state(edit_project, stale_combin
         assert ws.project.combined_transcript is None
     saved = project_merge_data(ProjectWorkspace.open(edit_project).project)
     before_bytes = edit_project.read_bytes()
-    cache = ws.project.transcripts_dir() / "combined.json"
-    cache_bytes = cache.read_bytes() if cache.is_file() else None
 
     args = ["cut-text", "--query", "absent phrase", "--no-inaudible-opt"]
     for count in (1, 2):
@@ -260,7 +258,6 @@ def test_no_text_matches_preserves_saved_lookup_state(edit_project, stale_combin
         assert result.stdout == "Created 0 cut(s)\n"
         assert project_merge_data(ProjectWorkspace.open(edit_project).project) == saved
         assert edit_project.read_bytes() == before_bytes
-        assert (cache.read_bytes() if cache.is_file() else None) == cache_bytes
         assert [row["type"] for row in _rows(edit_project)] == ["StageTextMatchCut"] * count
         assert write_counts() == {}
 

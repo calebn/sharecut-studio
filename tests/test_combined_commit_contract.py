@@ -35,7 +35,6 @@ from combined_contract_helpers import (
     assert_channels,
     assert_contract,
     case_params,
-    json_of,
     merged,
     observe,
     open_workspace,
@@ -1097,7 +1096,6 @@ def test_seed_sets_combined_once_without_a_history_step(
     seen = observe(ws, lambda w: TranscriptService(w).seed(_seed_canned(with_combined)))
     assert texts(seen.memory) == expected
     assert seen.saved == seen.memory
-    assert seen.combined_json == json_of(seen.memory)
     assert not seen.moved
     assert seen.snapshot == seen.entry
 
@@ -1181,7 +1179,6 @@ def _assert_combined_untouched(seen: Any) -> None:
     assert seen.memory == seen.entry
     assert seen.saved == seen.entry
     assert seen.snapshot == seen.entry
-    assert seen.combined_json == seen.entry_json
     assert not seen.moved
 
 

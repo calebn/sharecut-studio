@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.models import load_project
+from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline.service import PipelineService
 
@@ -25,18 +26,18 @@ def test_e2e_workspace_relocated_away_from_committed_tree(e2e_workspace: Path) -
 
 
 def test_e2e_workspace_writes_stay_in_tmp(e2e_workspace: Path) -> None:
-    """A project write lands in the tmp copy, never the committed tree."""
+    """A project commit lands in the tmp copy, never the committed tree."""
+    committed = {p.relative_to(_COMMITTED) for p in _COMMITTED.rglob("*") if p.is_file()}
+    committed_project = (_COMMITTED / "episode.sharecut").read_bytes()
     proj = load_project(e2e_workspace)
-    before = {p.name for p in _COMMITTED.joinpath("transcripts").glob("*")}
+    proj.meta.name = "hygiene probe"
 
-    probe = proj.transcripts_dir() / "_probe.json"
-    probe.parent.mkdir(parents=True, exist_ok=True)
-    probe.write_text("{}", encoding="utf-8")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ProjectStore(e2e_workspace).commit(proj)
 
-    assert probe.is_file()
-    assert e2e_workspace.parent.resolve() in probe.resolve().parents
-    after = {p.name for p in _COMMITTED.joinpath("transcripts").glob("*")}
-    assert before == after
+    assert load_project(e2e_workspace).meta.name == "hygiene probe"
+    assert (_COMMITTED / "episode.sharecut").read_bytes() == committed_project
+    assert {p.relative_to(_COMMITTED) for p in _COMMITTED.rglob("*") if p.is_file()} == committed
 
 
 def test_raw_e2e_seed_keeps_track_state_on_first_envelope_save(tmp_path: Path) -> None:

@@ -1240,7 +1240,7 @@ the in-memory working set; `play_audio_tool`, `play_transcript_query_tool`,
 `hear_session_suggestion_tool` (with `rerender=true`, or when no premix exists) write only the
 premix, the play cache and the render metadata that goes with them, as `render_preview` does;
 `play_compare_tool` and `render_preview` also refresh the derived per-word `audibility_status`
-in `transcripts/<track>.json`;
+in the project;
 `play_ab_wavs_tool` and `triage_review_queue_tool` with `include_audio=true` write only play-cache audio;
 `audition_context_tool` writes diagnostic images, and play-cache WAVs with `fresh` or
 `include_audio`; `ingest_suggest_alignment_tool` writes diagnostic images (under

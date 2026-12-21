@@ -425,16 +425,16 @@ def test_save_merged_commit_failure_adopts_nothing(minimal_project, monkeypatch)
     assert saved.track_by_id("host").gain_db == 2.0
 
 
-def test_save_merged_adopts_the_file_when_only_the_cache_write_failed(minimal_project, monkeypatch):
+def test_save_merged_adopts_the_file_when_only_the_pruning_failed(minimal_project, monkeypatch):
     ws = _two_tracks(minimal_project)
     ws.checkpoint()
     _other_sets_volume(minimal_project)
     ws.project.track_by_id("host").gain_db = 2.0
 
     def boom(*_a, **_k):
-        raise OSError("cache")
+        raise OSError("pruning")
 
-    monkeypatch.setattr(ws._store, "_mirror_transcript_cache", boom)
+    monkeypatch.setattr(ws._store, "_remove_pruned_snapshots", boom)
     with pytest.raises(OSError):
         ws.save_merged()
     assert ws.project.track_by_id("host").fader_db == -6.0
@@ -608,12 +608,12 @@ def test_save_merged_keeps_snapshots_when_the_file_cannot_be_statted(minimal_pro
     def revision(_project):
         raise PermissionError("stat denied")
 
-    def cache_boom(*_a, **_k):
-        raise OSError("cache")
+    def prune_boom(*_a, **_k):
+        raise OSError("pruning")
 
     monkeypatch.setattr(project_store_mod, "project_file_revision", revision)
-    monkeypatch.setattr(ws._store, "_mirror_transcript_cache", cache_boom)
-    with pytest.raises(OSError, match="cache"):
+    monkeypatch.setattr(ws._store, "_remove_pruned_snapshots", prune_boom)
+    with pytest.raises(OSError, match="pruning"):
         ws.save_merged(history_label="after step")
     assert ws.project.history == history_before
     saved = load_project(minimal_project)

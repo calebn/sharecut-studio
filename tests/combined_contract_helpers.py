@@ -2,13 +2,12 @@
 
 ``observe`` builds a two-speaker project in one of three entry states, runs one command through
 its real entry point, and reads the stored combined transcript from each place it lives: memory,
-``episode.sharecut``, ``transcripts/combined.json``, the after-history snapshot, and memory and
+``episode.sharecut``, the after-history snapshot, and memory and
 file again after undo and after redo. ``tests/test_combined_commit_contract.py`` pins the result.
 """
 
 from __future__ import annotations
 
-import json
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -171,15 +170,6 @@ def open_workspace(
     return ws
 
 
-def combined_json_path(ws: ProjectWorkspace) -> Path:
-    return ws.project.transcripts_dir() / "combined.json"
-
-
-def read_combined_json(ws: ProjectWorkspace) -> dict[str, Any] | None:
-    path = combined_json_path(ws)
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-
-
 def saved_combined(ws: ProjectWorkspace) -> CombinedTranscript | None:
     return load_project(ws.path).combined_transcript
 
@@ -195,19 +185,15 @@ def head_snapshot_combined(ws: ProjectWorkspace) -> CombinedTranscript | None:
 @dataclass
 class Observed:
     entry: CombinedTranscript | None
-    entry_json: dict[str, Any] | None
     memory: CombinedTranscript | None = None
     saved: CombinedTranscript | None = None
-    combined_json: dict[str, Any] | None = None
     snapshot: CombinedTranscript | None = None
     moved: bool = False
     expected_rebuilt: CombinedTranscript | None = None
     undo_memory: CombinedTranscript | None = None
     undo_saved: CombinedTranscript | None = None
-    undo_json: dict[str, Any] | None = None
     redo_memory: CombinedTranscript | None = None
     redo_saved: CombinedTranscript | None = None
-    redo_json: dict[str, Any] | None = None
     result: Any = field(default=None, repr=False)
 
 
@@ -215,14 +201,13 @@ def observe(
     ws: ProjectWorkspace, command: Callable[[ProjectWorkspace], Any], *, undo_redo: bool = True
 ) -> Observed:
     """Run ``command`` on ``ws`` and read the combined transcript from every place it is kept."""
-    seen = Observed(entry=_copy(ws.project.combined_transcript), entry_json=read_combined_json(ws))
+    seen = Observed(entry=_copy(ws.project.combined_transcript))
     head_before = ws.project.history.head_id()
     with write_grant(WriteGrantKind.DISPATCHER):
         seen.result = command(ws)
     seen.memory = ws.project.combined_transcript
     seen.expected_rebuilt = merged(ws.project)
     seen.saved = saved_combined(ws)
-    seen.combined_json = read_combined_json(ws)
     seen.snapshot = head_snapshot_combined(ws)
     seen.moved = ws.project.history.head_id() != head_before
     if undo_redo and seen.moved:
@@ -230,12 +215,10 @@ def observe(
             ws.undo()
         seen.undo_memory = ws.project.combined_transcript
         seen.undo_saved = saved_combined(ws)
-        seen.undo_json = read_combined_json(ws)
         with write_grant(WriteGrantKind.DISPATCHER):
             ws.redo()
         seen.redo_memory = ws.project.combined_transcript
         seen.redo_saved = saved_combined(ws)
-        seen.redo_json = read_combined_json(ws)
     return seen
 
 
@@ -352,23 +335,13 @@ def assert_contract(case: Case, state: State, seen: Observed) -> None:
     assert_channels(seen, expect)
 
 
-def combined_json_after(
-    expect: CombinedTranscript | None, entry_json: dict[str, Any] | None
-) -> dict[str, Any] | None:
-    return json_of(expect) if expect is not None else entry_json
-
-
 def assert_channels(seen: Observed, expect: CombinedTranscript | None) -> None:
     """``expect`` is what memory, the file, the after snapshot and a redo must all hold."""
     assert seen.memory == expect
     assert seen.saved == expect
     assert seen.snapshot == expect
-    assert seen.combined_json == combined_json_after(expect, seen.entry_json)
     if seen.moved:
         assert seen.undo_memory == seen.entry
         assert seen.undo_saved == seen.entry
-        if seen.entry is not None:
-            assert seen.undo_json == json_of(seen.entry)
         assert seen.redo_memory == expect
         assert seen.redo_saved == expect
-        assert seen.redo_json == seen.combined_json

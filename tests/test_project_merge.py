@@ -361,10 +361,10 @@ def test_failed_merged_workspace_save_does_not_certify_a_revision(
     workspace = ProjectWorkspace.open(path)
     workspace.checkpoint()
 
-    def fail_phase(_store, _updated):
+    def fail_phase(_store, *_args):
         raise RuntimeError("controlled commit failure")
 
-    phase = "_mirror_transcript_cache" if landed else "_sync_history_index_to_project"
+    phase = "_remove_pruned_snapshots" if landed else "_sync_history_index_to_project"
     monkeypatch.setattr(ProjectStore, phase, fail_phase)
     with pytest.raises(RuntimeError, match="controlled commit failure"):
         workspace.save_merged()
