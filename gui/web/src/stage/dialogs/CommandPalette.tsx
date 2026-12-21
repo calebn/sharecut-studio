@@ -18,7 +18,7 @@ import {
   subscribeStageHandoff,
 } from "../../commands/stageHandoff";
 import { useTouchCapable } from "../../hooks/useTouchCapable";
-import { bareKeyConflict, keymapCommandById } from "../../keymap/registry";
+import { bareKeyConflict } from "../../keymap/registry";
 import { clearKeymapOverride, setKeymapOverride } from "../../keymap/remaps";
 import { followCapsOf, planGoTo } from "../../presence/goToPlan";
 import { selectPersonIdentities } from "../../presence/personIdentity";
@@ -219,12 +219,6 @@ export function CommandPalette({
         );
       }}
       onRemap={(id, trimmedKey) => {
-        if (keymapCommandById(id)?.remappable === false) {
-          useDawStore
-            .getState()
-            .announceStatus(toastCopy("palette.notRemappable"));
-          return;
-        }
         if (!trimmedKey) {
           clearKeymapOverride(id);
           keymapChanged();

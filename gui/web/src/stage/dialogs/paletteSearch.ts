@@ -33,6 +33,8 @@ export type PaletteCommand = {
   shortcut: string | null;
   /** Registry key, the remap field's placeholder; only on keyed commands. */
   defaultKey?: string;
+  /** The keys cannot be remapped; Tab says so where the remap field would be. */
+  fixedKeys?: true;
   /** Shared-key note (see `KeymapCommand.collision`), shown under the row. */
   note?: string;
   description?: string;

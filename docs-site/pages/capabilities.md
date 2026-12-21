@@ -178,18 +178,18 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Hear before | session | `edit.hearBefore` | `A` | — | `actionBar` | — | — | — | — | none · none |
 | Hear after | session | `edit.hearAfter` | `B` | — | `actionBar` | — | — | — | — | none · none |
 | Keep | project | `edit.keep` | `X` | — | `actionBar` | — | — (Keep rejects a pending suggestion, and on a cut it opens History where Undo brings the cut back; the verb is a GUI shortcut to the existing History and review commands) | — | — | none · none |
-| Inspect | session | `edit.inspect` | `I` | — | `actionBar` | — | — | — | — | none · none |
+| Inspect | session | `edit.inspect` | `I` | — | `actionBar`, `programBar` | — | — | — | — | none · none |
 | More | session | `edit.more` | `.` | — | `actionBar` | — | — | — | — | none · none |
 | Mute | project | `edit.mute` | `M` | — | `actionBar` | `propose_range_mute_tool`, `track_set_mute_tool` | `podcast episode set-track-mute` | — | — | anchor · hear |
 | Direct the show | project | `video.directTheShow` | — (A one-time choice on the Program bar's card; Commands and shortcuts runs it any time) | — | `programBar` | `video_program_tool` | `podcast video program mode` | — | — | none · none |
-| Switch to camera | project | `video.switchAngle` | `1–9` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
-| Switch to the wide | project | `video.wide` | `W` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
-| Switch to a grid | project | `video.grid` | `G` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
+| Switch to camera | project | `video.switchAngle` | `1–9` | — | `videoProgram.angleStrip` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
+| Switch to the wide | project | `video.wide` | `W` | — | `videoProgram.angleStrip` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
+| Switch to a grid | project | `video.grid` | `G` | — | `videoProgram.angleStrip` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
 | Preview camera while held | view | `video.previewAngle` | `Alt+1–9` | — | — | — | — | — | — | none · none |
 | End live switch | project | `video.endLivePin` | `Escape` | — | `programBar` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
 | Pin or unpin the shot | project | `video.togglePin` | — (A button in the Shot section; CLI and MCP) | — | `shotInspector` | `video_program_tool` | `podcast video program unpin` | — | — | none · none |
 | Change a shot's angle | project | `video.setShotAngle` | — (The angle chips in the Shot section; while a shot is selected, 1-9, W and G do it through Switch to camera; CLI and MCP) | — | `shotInspector`, `programBar` | `video_program_tool` | `podcast video program angle` | — | — | none · none |
-| Mark reviewed | project | `video.markReviewed` | `Enter` | — | `programBar` | `video_program_tool` | `podcast video program review` | — | — | none · none |
+| Mark reviewed | project | `video.markReviewed` | `Enter` | — | `programBar`, `shotInspector` | `video_program_tool` | `podcast video program review` | — | — | none · none |
 | Review switches | view | `video.review` | — (The Program bar's Review button) | — | `programBar` | — | — | — | — | none · none |
 | Previous switch | view | `video.reviewPrev` | `ArrowLeft` | — | `programBar` | — | — | — | — | none · none |
 | Next switch | view | `video.reviewNext` | `ArrowRight` | — | `programBar` | — | — | — | — | none · none |

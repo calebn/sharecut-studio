@@ -8,7 +8,7 @@ import { useDawStore } from "../../state/dawStore";
 import { emptyProgramSession } from "../../state/programSessionSlice";
 import { inspectorOpenFor } from "../../state/selection";
 import { expectNoA11yViolations } from "../../test/a11y";
-import { minimalProject } from "../../test/fixtures";
+import { minimalProject, sampleTrack } from "../../test/fixtures";
 import {
   programCamera,
   programShot,
@@ -143,8 +143,9 @@ describe("ProgramBar", () => {
       "Direct the show is in Commands and shortcuts any time.",
     );
     expect(screen.getByText("Director off")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
     expect(
-      screen.getByRole("button", { name: "Direct the show" }),
+      screen.getByRole("menuitem", { name: /^Direct the show/ }),
     ).toBeInTheDocument();
   });
 
@@ -240,8 +241,12 @@ describe("ProgramBar", () => {
 
   it("marks every switch reviewed in one send and then reads all reviewed", async () => {
     open(DIRECTED);
+    expect(
+      screen.queryByRole("button", { name: "Mark all reviewed" }),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
     await userEvent.click(
-      screen.getByRole("button", { name: "Mark all reviewed" }),
+      screen.getByRole("menuitem", { name: /^Mark all reviewed/ }),
     );
     expect(sent).toHaveBeenCalledWith(PATH, { kind: "review", payload: {} });
     act(() =>
@@ -395,6 +400,85 @@ describe("ProgramBar", () => {
       cameraId: null,
     });
     await expectNoA11yViolations(container);
+  });
+
+  it("shows the live switch and End ahead of the Direct the show card", async () => {
+    open(FRESH);
+    expect(
+      screen.getByRole("region", { name: "Direct the show" }),
+    ).toBeInTheDocument();
+    act(() =>
+      useDawStore.getState().patchProgramSession({
+        livePin: {
+          kind: "camera",
+          pick: { cam: "cam-2", also: [] },
+          startedAtSec: 724,
+        },
+      }),
+    );
+    expect(screen.getByText("Live · Guest Cam since 12:04")).toBeVisible();
+    expect(screen.getByRole("button", { name: /^End/ })).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Direct the show" }),
+    ).toBeNull();
+    expect(screen.getByRole("region", { name: "Program" })).toHaveAttribute(
+      "data-state",
+      "live",
+    );
+  });
+
+  it("reads the camera, the speaker and the reason the way the spec does", async () => {
+    const named = programView({
+      mode: "auto",
+      cameras: [
+        programCamera("cam-1", { label: "Cam 1", follows_track_id: "t1" }),
+        programCamera("cam-2", { label: "Cam 2", follows_track_id: "t2" }),
+      ],
+      shots: [
+        programShot("a", 0, 50, "cam-1"),
+        programShot("b", 50, 100, "cam-2", { reason: "active_speaker" }),
+        programShot("c", 100, 150, "cam-1"),
+      ],
+    });
+    open(named);
+    act(() =>
+      useDawStore.setState((s) => ({
+        playheadSec: 60,
+        project: s.project && {
+          ...s.project,
+          tracks: [
+            sampleTrack({ id: "t1", speaker: "Mira" }),
+            sampleTrack({ id: "t2", speaker: "Sam" }),
+          ],
+        },
+      })),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review switches" }),
+    );
+    expect(
+      screen.getByText("Switch 2 of 3 · 0:50 · Cam 2 (Sam) · Active speaker"),
+    ).toBeVisible();
+  });
+
+  it("says the director is on when no switches exist yet, and not that it is off", () => {
+    open(programView({ mode: "auto", cameras: CAMERAS }));
+    expect(screen.getByText("Director on · no switches yet")).toBeVisible();
+    expect(screen.queryByText(/Director off/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  });
+
+  it("counts every director switch in the summary, not only the unreviewed ones", () => {
+    open(
+      programView({
+        mode: "auto",
+        cameras: CAMERAS,
+        shots: DIRECTED.shots.map((shot, at) =>
+          at === 0 ? { ...shot, reviewed: true } : shot,
+        ),
+      }),
+    );
+    expect(screen.getByText("Director made 3 switches")).toBeVisible();
   });
 
   it("leads with Play and Pause in the Video studio and not in Edit", () => {
