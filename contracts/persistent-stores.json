@@ -1,0 +1,1439 @@
+{
+  "stores": [
+    {
+      "id": "episode-project",
+      "scope": "project",
+      "paths": [
+        "episode.sharecut"
+      ],
+      "owner": "src/podcast_mcp/project/store.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "episode.sharecut"
+      ],
+      "note": "The editorial source of truth; duplicate rewrites workspace_dir and the name."
+    },
+    {
+      "id": "transcript-context",
+      "scope": "project",
+      "paths": [
+        "transcript_context.yaml"
+      ],
+      "owner": "src/podcast_mcp/project/transcript_context.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "transcript_context.yaml"
+      ],
+      "note": "Episode glossary, learned replacements and vocabulary revision; lives at the workspace root, not under artifacts."
+    },
+    {
+      "id": "show-glossary-layer",
+      "scope": "project",
+      "paths": [
+        "show_glossary.yaml"
+      ],
+      "owner": "src/podcast_mcp/project/transcript_context.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "show_glossary.yaml"
+      ],
+      "note": "Optional hand-written glossary layer read under transcript_context.yaml; never written by the app."
+    },
+    {
+      "id": "raw-media",
+      "scope": "project",
+      "paths": [
+        "raw/**"
+      ],
+      "owner": "src/podcast_mcp/services/media/ingest.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "raw"
+      ],
+      "note": "Imported recordings and extracted room-tone beds; a folder named history, _build or artifacts anywhere below is dropped on duplicate."
+    },
+    {
+      "id": "asr-cache",
+      "scope": "project",
+      "paths": [
+        "transcripts/*.json"
+      ],
+      "owner": "src/podcast_mcp/engines/transcribe.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "transcripts",
+        "combined.json"
+      ],
+      "note": "Whisper output and forced-alignment sidecars keyed by audio identity, so a duplicate keeps working cache hits."
+    },
+    {
+      "id": "prosody-cache",
+      "scope": "project",
+      "paths": [
+        "transcripts/prosody/*.json",
+        "transcripts/prosody/*.lock"
+      ],
+      "owner": "src/podcast_mcp/edits/prosody_profile.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "prosody"
+      ],
+      "note": "Per-track prosody profiles and their writer locks; outside artifacts, so a duplicate copies them."
+    },
+    {
+      "id": "export-deliverables",
+      "scope": "project",
+      "paths": [
+        "export/*.chapters.json",
+        "export/chapters.json",
+        "export/bounces/**",
+        "export/clips/**",
+        "export/*.wav",
+        "export/*.mp3",
+        "export/*.m4a"
+      ],
+      "owner": "src/podcast_mcp/export/episode.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "export",
+        "chapters.json"
+      ],
+      "note": "Exported masters, bounces, clips and chapter files the user takes away; rebuilt by exporting again."
+    },
+    {
+      "id": "export-variants",
+      "scope": "project",
+      "paths": [
+        "export/variants/**"
+      ],
+      "owner": "src/podcast_mcp/services/pipeline/export_variant.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "variants",
+        "receipt.json"
+      ],
+      "note": "Immutable one-off variant bundles (audio, master QC record, receipt) under a content key."
+    },
+    {
+      "id": "golden-ear-source",
+      "scope": "project",
+      "paths": [
+        ".golden_ear_source.json"
+      ],
+      "owner": "src/podcast_mcp/services/document/golden_ear_workspace.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        ".golden_ear_source.json"
+      ],
+      "note": "Fingerprint of the source a golden-ear scratch workspace was copied from; present only in that copy."
+    },
+    {
+      "id": "project-history",
+      "scope": "project",
+      "paths": [
+        "history/**"
+      ],
+      "owner": "src/podcast_mcp/project/history",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "history",
+        "index.json"
+      ],
+      "note": "Undo and redo snapshots plus index.json; never copied by a duplicate, so a copy starts with no undo steps."
+    },
+    {
+      "id": "lock-sidecars",
+      "scope": "project",
+      "paths": [
+        "artifacts/episode.sharecut.lock",
+        "artifacts/render.lock",
+        "artifacts/transcript_context.yaml.lock",
+        "artifacts/transcript-cache-*.lock",
+        "artifacts/peaks/.waveform.lock",
+        "artifacts/play_cache/.cache.lock",
+        "artifacts/deliver/.grounded_copy.lock",
+        "artifacts/record/land-*.lock",
+        "artifacts/record/room.lock"
+      ],
+      "owner": "src/podcast_mcp/util/project_state.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        ".waveform.lock",
+        ".cache.lock",
+        ".grounded_copy.lock",
+        "room.lock",
+        "render.lock",
+        "transcript_context.yaml.lock"
+      ],
+      "note": "Cross-process lock files that hold no data; they ride along on Move and are recreated on demand."
+    },
+    {
+      "id": "export-markers",
+      "scope": "project",
+      "paths": [
+        "artifacts/exporting/*.lock",
+        "artifacts/merging/*.lock"
+      ],
+      "owner": "src/podcast_mcp/util/export_marker.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "exporting",
+        "merging"
+      ],
+      "note": "One lock file per running export or merge process so a crash is distinguishable from a live run."
+    },
+    {
+      "id": "publish-journals",
+      "scope": "project",
+      "paths": [
+        "artifacts/tracks/.*.replace-published.json",
+        "artifacts/.*.replace-published.json"
+      ],
+      "owner": "src/podcast_mcp/util/atomic_render.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        ".replace-published.json"
+      ],
+      "note": "Journal of a multi-file render replacement in flight; removed once the set is published."
+    },
+    {
+      "id": "align-accept-gate",
+      "scope": "project",
+      "paths": [
+        "artifacts/align_accept_status.json"
+      ],
+      "owner": "src/podcast_mcp/edits/align_accept_status.py",
+      "role": "authoritative",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "align_accept_status.json"
+      ],
+      "note": "A person's done or waive on the align gate and per-clip accepted drift; deleting it resets the gate to pending."
+    },
+    {
+      "id": "refine-gate",
+      "scope": "project",
+      "paths": [
+        "artifacts/transcript_refine_status.json"
+      ],
+      "owner": "src/podcast_mcp/edits/transcript_refine_status.py",
+      "role": "authoritative",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "golden_ear": "copied",
+      "literals": [
+        "transcript_refine_status.json"
+      ],
+      "note": "The refine gate's done or waive and the transcript fingerprint it covers; deleting it resets the gate to pending."
+    },
+    {
+      "id": "shares-json",
+      "scope": "project",
+      "paths": [
+        "artifacts/review/shares.json"
+      ],
+      "owner": "src/podcast_mcp/services/collaboration/review_shares.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "shares.json"
+      ],
+      "note": "Per-episode share metadata without tokens or paths; a duplicate holds no working link, and Move rebases the registry rows instead."
+    },
+    {
+      "id": "session-sync-db",
+      "scope": "project",
+      "paths": [
+        "artifacts/session/sync.db"
+      ],
+      "owner": "src/podcast_mcp/services/session_sync/service.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "sync.db"
+      ],
+      "note": "DAW session journal and presence, plus the record-session and review-approval tables that share this file."
+    },
+    {
+      "id": "document-log-db",
+      "scope": "project",
+      "paths": [
+        "artifacts/session/document.db"
+      ],
+      "owner": "src/podcast_mcp/services/document_sync/service.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "document.db"
+      ],
+      "note": "Append-only document command journal whose server_seq orders every announced change."
+    },
+    {
+      "id": "grounded-copy",
+      "scope": "project",
+      "paths": [
+        "artifacts/deliver/grounded_copy.json"
+      ],
+      "owner": "src/podcast_mcp/feed/grounded_copy_store.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "grounded_copy.json"
+      ],
+      "note": "Pending, accepted and rejected show-note bullets and clip copy with their grounding issues."
+    },
+    {
+      "id": "record-session-summaries",
+      "scope": "project",
+      "paths": [
+        "artifacts/record_session_summaries.json"
+      ],
+      "owner": "src/podcast_mcp/services/record/sessions.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "record_session_summaries.json"
+      ],
+      "note": "Per-session takes, consent rosters and landing targets that let recovery links work after a room ends."
+    },
+    {
+      "id": "record-room",
+      "scope": "project",
+      "paths": [
+        "artifacts/record/**"
+      ],
+      "owner": "src/podcast_mcp/models/episode.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "record"
+      ],
+      "note": "Keeper uploads and chunk staging for a recording room before they land on the timeline."
+    },
+    {
+      "id": "precorrect-reports",
+      "scope": "project",
+      "paths": [
+        "artifacts/precorrect/reports/**"
+      ],
+      "owner": "src/podcast_mcp/project/precorrect_report.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "precorrect"
+      ],
+      "note": "Immutable per-edit precorrect outcomes that command journal and history refer to by id."
+    },
+    {
+      "id": "held-plans",
+      "scope": "project",
+      "paths": [
+        "artifacts/held_plans/*.json"
+      ],
+      "owner": "src/podcast_mcp/edits/speaker_plans.py",
+      "role": "authoritative",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "held_plans"
+      ],
+      "note": "Speaker gate and attribute plans awaiting host approval, named by digest; a day-old unreferenced plan is dropped."
+    },
+    {
+      "id": "conversation-align",
+      "scope": "project",
+      "paths": [
+        "artifacts/alignment/conversation_align.json"
+      ],
+      "owner": "src/podcast_mcp/edits/conversation_align.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "conversation_align.json",
+        "alignment"
+      ],
+      "note": "Last applied or planned clip offsets and bleed-lag evidence from align_tracks."
+    },
+    {
+      "id": "align-reuse",
+      "scope": "project",
+      "paths": [
+        "artifacts/alignment/reuse.json"
+      ],
+      "owner": "src/podcast_mcp/edits/align_reuse.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "reuse.json"
+      ],
+      "note": "Input key a full align run left, so an unchanged rerun can skip."
+    },
+    {
+      "id": "clipped-onsets",
+      "scope": "project",
+      "paths": [
+        "artifacts/alignment/onsets.json"
+      ],
+      "owner": "src/podcast_mcp/edits/align_reuse.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "onsets.json"
+      ],
+      "note": "Clipped-onset leads keyed by timeline audio and lanes."
+    },
+    {
+      "id": "reconcile-reuse",
+      "scope": "project",
+      "paths": [
+        "artifacts/reconcile/reuse.json"
+      ],
+      "owner": "src/podcast_mcp/edits/reconcile_reuse.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "reconcile"
+      ],
+      "note": "Input key that lets an unchanged reconcile step skip."
+    },
+    {
+      "id": "precorrect-reuse",
+      "scope": "project",
+      "paths": [
+        "artifacts/precorrect/reuse.json"
+      ],
+      "owner": "src/podcast_mcp/edits/precorrect_reuse.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "precorrect"
+      ],
+      "note": "Input key that lets an unchanged precorrect step skip."
+    },
+    {
+      "id": "precorrect-report",
+      "scope": "project",
+      "paths": [
+        "artifacts/transcript_precorrect_report.json"
+      ],
+      "owner": "src/podcast_mcp/edits/transcript_precorrect.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "transcript_precorrect_report.json"
+      ],
+      "note": "Latest pipeline precorrect report that refine triage and reuse read back."
+    },
+    {
+      "id": "gate-fill",
+      "scope": "project",
+      "paths": [
+        "artifacts/gate_fill/**"
+      ],
+      "owner": "src/podcast_mcp/edits/gate_fill_reuse.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "gate_fill"
+      ],
+      "note": "Per-track room-tone fill FLACs and their reuse sidecar."
+    },
+    {
+      "id": "step-records",
+      "scope": "project",
+      "paths": [
+        "artifacts/transcript_timing.json",
+        "artifacts/track_outputs.json",
+        "artifacts/master_qc.json",
+        "artifacts/export_qc.json"
+      ],
+      "owner": "src/podcast_mcp/pipeline/steps.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "transcript_timing.json",
+        "track_outputs.json",
+        "master_qc.json",
+        "export_qc.json"
+      ],
+      "note": "Per-step result records the pipeline writes for later steps and for status."
+    },
+    {
+      "id": "join-ranker",
+      "scope": "project",
+      "paths": [
+        "artifacts/join_ranker.json"
+      ],
+      "owner": "src/podcast_mcp/edits/join_ranker.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "join_ranker.json"
+      ],
+      "note": "Trained join-quality ranker; rebuilt from join_labels.jsonl."
+    },
+    {
+      "id": "join-labels",
+      "scope": "project",
+      "paths": [
+        "artifacts/join_labels.jsonl"
+      ],
+      "owner": "src/podcast_mcp/edits/join_labels.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "join_labels.jsonl"
+      ],
+      "note": "Append-only listener labels the join ranker trains on."
+    },
+    {
+      "id": "focus-outline",
+      "scope": "project",
+      "paths": [
+        "artifacts/focus_outline.json"
+      ],
+      "owner": "src/podcast_mcp/edits/focus.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "focus_outline.json"
+      ],
+      "note": "Narrative outline from a focus pass, kept for review."
+    },
+    {
+      "id": "speaker-profiles",
+      "scope": "project",
+      "paths": [
+        "artifacts/speaker_profiles/**"
+      ],
+      "owner": "src/podcast_mcp/engines/speaker_id.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "speaker_profiles"
+      ],
+      "note": "Voiceprint and verdict caches for speaker attribution."
+    },
+    {
+      "id": "level-profiles",
+      "scope": "project",
+      "paths": [
+        "artifacts/level_profiles/**"
+      ],
+      "owner": "src/podcast_mcp/engines/level_profile.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "level_profiles"
+      ],
+      "note": "Windowed level measurements and source caches."
+    },
+    {
+      "id": "room-tone-pools",
+      "scope": "project",
+      "paths": [
+        "artifacts/room_tone_pools/**"
+      ],
+      "owner": "src/podcast_mcp/engines/room_tone.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "room_tone_pools"
+      ],
+      "note": "Candidate room-tone pools per track."
+    },
+    {
+      "id": "track-evidence",
+      "scope": "project",
+      "paths": [
+        "artifacts/track_evidence/**"
+      ],
+      "owner": "src/podcast_mcp/engines/evidence_records.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "track_evidence"
+      ],
+      "note": "Bounded ring of per-track evidence records."
+    },
+    {
+      "id": "debleed",
+      "scope": "project",
+      "paths": [
+        "artifacts/debleed/**"
+      ],
+      "owner": "src/podcast_mcp/engines/debleed_pipeline.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "debleed"
+      ],
+      "note": "De-bleed stems and restored audio."
+    },
+    {
+      "id": "proxy-media",
+      "scope": "project",
+      "paths": [
+        "artifacts/proxy/**"
+      ],
+      "owner": "src/podcast_mcp/services/media/proxy_media.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "proxy"
+      ],
+      "note": "Browser proxy chunks for source media."
+    },
+    {
+      "id": "proxy-original",
+      "scope": "project",
+      "paths": [
+        "artifacts/proxy-original/**"
+      ],
+      "owner": "src/podcast_mcp/services/media/proxy_original.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "proxy-original",
+        "descriptor.json"
+      ],
+      "note": "Original-quality proxy artifacts, each with a descriptor.json written last."
+    },
+    {
+      "id": "video-cache",
+      "scope": "project",
+      "paths": [
+        "artifacts/video/**"
+      ],
+      "owner": "src/podcast_mcp/engines/video_cache.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "video"
+      ],
+      "note": "Video analysis and render cache with a manifest."
+    },
+    {
+      "id": "waveform-pyramids",
+      "scope": "project",
+      "paths": [
+        "artifacts/peaks/*.wfpk"
+      ],
+      "owner": "src/podcast_mcp/engines/waveform_pyramid.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "peaks",
+        ".wfpk"
+      ],
+      "note": "Min/max/RMS pyramids whose key hashes the workspace path, so a stale copy would miss anyway."
+    },
+    {
+      "id": "play-cache",
+      "scope": "project",
+      "paths": [
+        "artifacts/play_cache/*.wav",
+        "artifacts/play_cache/mix_trim_*.json"
+      ],
+      "owner": "src/podcast_mcp/services/document/play_cache.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "play_cache",
+        "mix_trim_{}.json"
+      ],
+      "note": "Audition and compose output plus mix-trim headroom records."
+    },
+    {
+      "id": "track-renders",
+      "scope": "project",
+      "paths": [
+        "artifacts/tracks/*.wav",
+        "artifacts/tracks/*.hash"
+      ],
+      "owner": "src/podcast_mcp/pipeline/steps.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "tracks"
+      ],
+      "note": "Per-track rendered stems and the hash that says what built each."
+    },
+    {
+      "id": "premix-render",
+      "scope": "project",
+      "paths": [
+        "artifacts/premix.wav",
+        "artifacts/premix.hash"
+      ],
+      "owner": "src/podcast_mcp/engines/play_audit.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "golden_ear": "copied",
+      "literals": [
+        "premix.wav",
+        "premix.hash"
+      ],
+      "note": "Rendered premix and its input hash."
+    },
+    {
+      "id": "mastered-render",
+      "scope": "project",
+      "paths": [
+        "artifacts/mastered.wav",
+        "artifacts/mastered.hash"
+      ],
+      "owner": "src/podcast_mcp/engines/play_audit.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "mastered.wav",
+        "mastered.hash"
+      ],
+      "note": "Mastered render and its input hash."
+    },
+    {
+      "id": "export-render-record",
+      "scope": "project",
+      "paths": [
+        "artifacts/export_render.json"
+      ],
+      "owner": "src/podcast_mcp/export/render_record.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "export_render.json"
+      ],
+      "note": "Edit head and file stamps of the last canonical export; never copied with a workspace."
+    },
+    {
+      "id": "export-parts",
+      "scope": "project",
+      "paths": [
+        "artifacts/export_parts.json",
+        "artifacts/parts/**"
+      ],
+      "owner": "src/podcast_mcp/export/part_record.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "export_parts.json",
+        "parts"
+      ],
+      "note": "Record and work folder for exported Parts."
+    },
+    {
+      "id": "review-versions",
+      "scope": "project",
+      "paths": [
+        "artifacts/review/*/timeline.json",
+        "artifacts/review/*/peaks.json",
+        "artifacts/review/*/mix.*"
+      ],
+      "owner": "src/podcast_mcp/services/collaboration/review_versions.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "timeline.json",
+        "peaks.json",
+        "review"
+      ],
+      "note": "Published review versions: guest timeline snapshot, peaks and mixed audio."
+    },
+    {
+      "id": "review-paused",
+      "scope": "project",
+      "paths": [
+        "artifacts/review/paused/**"
+      ],
+      "owner": "src/podcast_mcp/services/collaboration/share_pause.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "meta.json"
+      ],
+      "note": "Frozen copy served while a live review link is paused."
+    },
+    {
+      "id": "review-staging",
+      "scope": "project",
+      "paths": [
+        "artifacts/review/.staging-review-*/**",
+        "artifacts/review/.failed-review-*/**"
+      ],
+      "owner": "src/podcast_mcp/services/collaboration/review_versions.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        ".staging-review-"
+      ],
+      "note": "Publication staging and failure quarantine."
+    },
+    {
+      "id": "studio-host",
+      "scope": "project",
+      "paths": [
+        "artifacts/studio-host.json"
+      ],
+      "owner": "src/podcast_mcp/services/app/studio_host.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "studio-host.json"
+      ],
+      "note": "Ephemeral pointer to a running Studio; stale after a Move until the Studio announces again."
+    },
+    {
+      "id": "storage-sync-ledger",
+      "scope": "project",
+      "paths": [
+        "artifacts/storage/sync-ledger.json"
+      ],
+      "owner": "src/podcast_mcp/services/media/storage_sync.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "sync-ledger.json",
+        "storage"
+      ],
+      "note": "Per-original upload state; deleting it only costs a HEAD per file."
+    },
+    {
+      "id": "import-staging",
+      "scope": "project",
+      "paths": [
+        "artifacts/.uploads/**"
+      ],
+      "owner": "src/podcast_mcp/services/media/import_staging.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        ".uploads",
+        "item.json"
+      ],
+      "note": "Off-lock staging for media imports; item.json per staged item."
+    },
+    {
+      "id": "diagnostics-plots",
+      "scope": "project",
+      "paths": [
+        "artifacts/diagnostics/**"
+      ],
+      "owner": "src/podcast_mcp/edits/audio_quality.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "diagnostics"
+      ],
+      "note": "Content-named audition waveform and lane plot PNGs."
+    },
+    {
+      "id": "share-registry",
+      "scope": "host",
+      "paths": [
+        "<state>/share_registry.sqlite",
+        "<state>/*.bak.sqlite"
+      ],
+      "owner": "src/podcast_mcp/services/collaboration/share_registry.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "share_registry.sqlite",
+        ".bak.sqlite"
+      ],
+      "note": "The only store of share tokens; Move rebases project_workspace in all four tables."
+    },
+    {
+      "id": "share-registry-snapshot",
+      "scope": "host",
+      "paths": [
+        "<backup>/registry.sqlite"
+      ],
+      "owner": "src/podcast_mcp/util/registry_backup.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "registry.sqlite"
+      ],
+      "note": "Standalone WAL-safe snapshot written by backup-registry."
+    },
+    {
+      "id": "share-identity",
+      "scope": "host",
+      "paths": [
+        "<state>/share_identity.sqlite"
+      ],
+      "owner": "src/podcast_mcp/services/share_auth/store.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "share_identity.sqlite"
+      ],
+      "note": "Restricted-share principals, ACLs, sessions and passkeys."
+    },
+    {
+      "id": "recent-projects",
+      "scope": "host",
+      "paths": [
+        "<config>/recent_projects.json"
+      ],
+      "owner": "src/podcast_mcp/services/app/recent_projects.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "recent_projects.json"
+      ],
+      "note": "Home's recent list; Move forgets the old path and records the new one."
+    },
+    {
+      "id": "setup-runs",
+      "scope": "host",
+      "paths": [
+        "<config>/setup-runs.json",
+        "<config>/setup-runs.dispatch.lock"
+      ],
+      "owner": "src/podcast_mcp/services/jobs/setup_runs.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "setup-runs.json",
+        ".dispatch.lock"
+      ],
+      "note": "Queued setup runs with their workspace generation; Move repoints queued rows."
+    },
+    {
+      "id": "relocation-intents",
+      "scope": "host",
+      "paths": [
+        "<state>/relocations.sqlite"
+      ],
+      "owner": "src/podcast_mcp/util/relocation_intent.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "relocations.sqlite"
+      ],
+      "note": "Crash-recovery intent row for an in-flight Move."
+    },
+    {
+      "id": "workspace-admission",
+      "scope": "host",
+      "paths": [
+        "<state>/workspace-admission-v1/**"
+      ],
+      "owner": "src/podcast_mcp/util/workspace_admission.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "workspace-admission-v1"
+      ],
+      "note": "Workspace lease database and gate files that fence Move, duplicate and open."
+    },
+    {
+      "id": "host-prefs",
+      "scope": "host",
+      "paths": [
+        "<cache>/prefs.yaml"
+      ],
+      "owner": "src/podcast_mcp/engines/models/whisper.py",
+      "role": "authoritative",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "prefs.yaml"
+      ],
+      "note": "Machine Whisper model, video-used flag and OpenH264 opt-in state."
+    },
+    {
+      "id": "podcast-shows",
+      "scope": "host",
+      "paths": [
+        "<config>/shows/*.yaml",
+        "<config>/shows/.*.lock"
+      ],
+      "owner": "src/podcast_mcp/feed/show_store.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "shows"
+      ],
+      "note": "One YAML per show with channel pins, host roster and episode-number ledger."
+    },
+    {
+      "id": "segment-library",
+      "scope": "host",
+      "paths": [
+        "<config>/segments/*/v*/segment.json",
+        "<config>/segments/.segments.lock"
+      ],
+      "owner": "src/podcast_mcp/segments/store.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "segment.json",
+        ".segments.lock"
+      ],
+      "note": "Reusable intros, outros and stings with audio and layout."
+    },
+    {
+      "id": "kit-library",
+      "scope": "host",
+      "paths": [
+        "<config>/kits/*/v*/kit.json",
+        "<config>/kits/.kits.lock"
+      ],
+      "owner": "src/podcast_mcp/segments/kit.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "kit.json",
+        ".kits.lock"
+      ],
+      "note": "Ordered lists of segment ids; names segments, copies none."
+    },
+    {
+      "id": "storage-profiles",
+      "scope": "host",
+      "paths": [
+        "<config>/storage-profiles.json",
+        "<config>/storage-profile-secrets.json",
+        "<config>/storage-release-holds.json"
+      ],
+      "owner": "src/podcast_mcp/services/media/storage_profiles.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "storage-profiles.json",
+        "storage-profile-secrets.json",
+        "storage-release-holds.json"
+      ],
+      "note": "Bring-your-own bucket profiles, their secrets (mode 0600) and the project files with freed originals."
+    },
+    {
+      "id": "relay-config",
+      "scope": "host",
+      "paths": [
+        "<config>/relay.yaml",
+        "<config>/relay_host_id",
+        "<config>/relay_lease.json",
+        "<config>/relay-admin.yaml"
+      ],
+      "owner": "src/podcast_mcp/config/runtime.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "relay.yaml",
+        "relay_host_id",
+        "relay_lease.json",
+        "relay-admin.yaml"
+      ],
+      "note": "Relay connection, install id, enrolled lease and relay admin settings."
+    },
+    {
+      "id": "oauth-clients",
+      "scope": "host",
+      "paths": [
+        "<config>/github-oauth.json",
+        "<config>/google-oauth-client.json"
+      ],
+      "owner": "src/podcast_mcp/services/share_auth/oauth_credentials.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "github-oauth.json",
+        "google-oauth-client.json"
+      ],
+      "note": "Operator-supplied OAuth client files for restricted shares; never committed."
+    },
+    {
+      "id": "diagnostics-submissions",
+      "scope": "host",
+      "paths": [
+        "<config>/diagnostics_submissions.json",
+        "<config>/.diagnostics_submissions.lock"
+      ],
+      "owner": "src/podcast_mcp/services/support/report_submission.py",
+      "role": "authoritative",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "diagnostics_submissions.json",
+        ".diagnostics_submissions.lock"
+      ],
+      "note": "Pre-POST idempotency keys and receipt fields for diagnostics reports."
+    },
+    {
+      "id": "diagnostics-outbox",
+      "scope": "host",
+      "paths": [
+        "<config>/diagnostics_outbox/outbox.json",
+        "<config>/diagnostics_outbox/.outbox.lock",
+        "<config>/diagnostics_outbox/payloads/*"
+      ],
+      "owner": "src/podcast_mcp/services/support/diagnostics_outbox.py",
+      "role": "authoritative",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "outbox.json",
+        ".outbox.lock"
+      ],
+      "note": "Opted-in offline diagnostics reports waiting to send."
+    },
+    {
+      "id": "tunnel-status",
+      "scope": "host",
+      "paths": [
+        "<cache>/tunnel/*.json",
+        "<cache>/tunnel/*.lock"
+      ],
+      "owner": "src/podcast_mcp/services/collaboration/tunnel_status.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "tunnel"
+      ],
+      "note": "Live tunnel phase snapshot per tunnel identity; outlives its tunnel."
+    },
+    {
+      "id": "model-cache",
+      "scope": "host",
+      "paths": [
+        "<cache>/models/**"
+      ],
+      "owner": "src/podcast_mcp/engines/models/whisper.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "preprocessor_config.json",
+        "tokenizer.json",
+        "vocab.json",
+        "vocabulary.json",
+        "config.json"
+      ],
+      "note": "Downloaded ASR and aligner model files with their config, tokenizer and vocabulary."
+    },
+    {
+      "id": "request-audit-log",
+      "scope": "host",
+      "paths": [
+        "<log>/request-audit.jsonl"
+      ],
+      "owner": "src/podcast_mcp/gui/request_audit.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "request-audit.jsonl"
+      ],
+      "note": "Append-only request audit log in the platform log folder."
+    },
+    {
+      "id": "approve-window-log",
+      "scope": "host",
+      "paths": [
+        "<log>/approve-windows.jsonl"
+      ],
+      "owner": "src/podcast_mcp/edits/approve_window_log.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "approve-windows.jsonl"
+      ],
+      "note": "Optional per-approval window log for tuning."
+    },
+    {
+      "id": "report-lookup",
+      "scope": "host",
+      "paths": [
+        "<relay>/reports.sqlite3"
+      ],
+      "owner": "src/podcast_mcp/util/relay_protocol/report_lookup.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [
+        "reports.sqlite3"
+      ],
+      "note": "Relay-side index of submitted diagnostics reports (also written by the relay)."
+    },
+    {
+      "id": "relay-usage",
+      "scope": "host",
+      "paths": [
+        "<relay>/usage.sqlite"
+      ],
+      "owner": "src/podcast_relay/usage.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [],
+      "note": "Relay monthly proxied-byte counters; path comes from PODCAST_RELAY_USAGE_DB."
+    },
+    {
+      "id": "desktop-cli-offer",
+      "scope": "host",
+      "paths": [
+        "<tauri-config>/cli-tools-prompted-v1"
+      ],
+      "owner": "gui/desktop/src-tauri/src/main.rs",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [],
+      "note": "Marker that the packaged app already showed its one-time CLI install offer; written by Rust only."
+    }
+  ],
+  "not_stores": [
+    {
+      "literal": "graph.json",
+      "reason": "FFmpeg filter-graph scratch passed to a render subprocess, never kept"
+    },
+    {
+      "literal": "clock.json",
+      "reason": "FFmpeg render scratch passed to a subprocess, never kept"
+    },
+    {
+      "literal": "ripple-scope.json",
+      "reason": "Shipped contract file read through load_contract, not a store"
+    },
+    {
+      "literal": "timeline-zoom.json",
+      "reason": "Shipped contract file read through load_contract, not a store"
+    },
+    {
+      "literal": "trim-edge-limits.json",
+      "reason": "Shipped contract file read through load_contract, not a store"
+    },
+    {
+      "literal": "join-length-limits.json",
+      "reason": "Shipped contract file read through load_contract, not a store"
+    },
+    {
+      "literal": "video-plan.json",
+      "reason": "Shipped contract file read through load_contract, not a store"
+    },
+    {
+      "literal": "ffmpeg-build.json",
+      "reason": "Shipped contract file read through load_contract, not a store"
+    },
+    {
+      "literal": "owner-cdn.json",
+      "reason": "Generated shipped asset, read only"
+    },
+    {
+      "literal": "bootstrap-assets.json",
+      "reason": "Shipped pinned-asset manifest, read only"
+    },
+    {
+      "literal": "distribution.dev.json",
+      "reason": "Shipped distribution profile, read only"
+    },
+    {
+      "literal": "public.json",
+      "reason": "Shipped distribution profile, read only"
+    },
+    {
+      "literal": "pipeline.yaml",
+      "reason": "Shipped pipeline defaults, read only"
+    },
+    {
+      "literal": "transcript_glossary.yaml",
+      "reason": "Shipped default glossary, read only"
+    },
+    {
+      "literal": "ingest.yaml",
+      "reason": "Manifest the ingest command writes into a recorder export folder the operator names"
+    },
+    {
+      "literal": "mcp.json",
+      "reason": "MCP client configuration owned by the user's agent app, not a Sharecut store"
+    },
+    {
+      "literal": "key.json",
+      "reason": "Golden-ear review pack written to an operator-chosen --out folder"
+    },
+    {
+      "literal": "manifest.json",
+      "reason": "Golden-ear review pack and video cache manifests are covered by their own rows or an operator-chosen folder"
+    },
+    {
+      "literal": "retake_census.json",
+      "reason": "Golden-ear census written to an operator-chosen --out folder"
+    },
+    {
+      "literal": "report.json",
+      "reason": "Member name inside a diagnostics zip bundle, not a file on disk"
+    },
+    {
+      "literal": "episode.project.json",
+      "reason": "Retired project file name, only adopted into episode.sharecut on open"
+    },
+    {
+      "literal": "segment.json",
+      "reason": "Segment-version manifest; covered by the segment-library row"
+    }
+  ]
+}

@@ -334,6 +334,108 @@ Activity, lock hold duration, and remaining time are unavailable. Shared and gue
 error projections keep their fixed path-free messages. See
 [Debugging the CLI](setup.md#debugging-the-cli) for retry guidance and platform limits.
 
+### Store classification
+
+<!-- BEGIN generated: persistent-stores (scripts/export_persistent_stores.py) -->
+
+Generated from `contracts/persistent-stores.json`; edit the contract and run
+`uv run python scripts/export_persistent_stores.py`. `tests/test_persistent_store_catalog.py` fails
+when the source names a store the contract does not list. **Role** is `authoritative` when losing
+the store loses a decision or data nothing else holds, and `derived` when it is rebuilt from
+other stores. **Deletable** means deleting it loses no editorial data (a gate resets to pending).
+**Duplicate** is `copy_relocated_workspace` with `WORKSPACE_COPY_IGNORE` (`artifacts`, `history`,
+`_build`, `.git` at any depth); **Move** renames the whole folder, so every project path travels
+and only the host stores that name a workspace are repointed. The golden-ear scratch copy is a
+third copier: a duplicate plus `artifacts/premix.wav`, `premix.hash` and
+`transcript_refine_status.json` (rows marked in **Notes**). Host paths start with a
+root in angle brackets: `<config>`, `<state>`, `<cache>` and `<log>` are the
+[Data roots](#data-roots); `<relay>`, `<backup>` and `<tauri-config>` are the relay's, the
+registry backup's and the desktop app's own folders.
+
+| Store | Scope | Paths | Owner | Role | Deletable | Duplicate | Move | Notes |
+|-------|-------|-------|-------|------|-----------|-----------|------|-------|
+| `episode-project` | project | `episode.sharecut` | `project/store.py` | authoritative | no | yes | yes | The editorial source of truth; duplicate rewrites workspace_dir and the name. |
+| `transcript-context` | project | `transcript_context.yaml` | `project/transcript_context.py` | authoritative | no | yes | yes | Episode glossary, learned replacements and vocabulary revision; lives at the workspace root, not under artifacts. |
+| `show-glossary-layer` | project | `show_glossary.yaml` | `project/transcript_context.py` | authoritative | no | yes | yes | Optional hand-written glossary layer read under transcript_context.yaml; never written by the app. |
+| `raw-media` | project | `raw/**` | `services/media/ingest.py` | authoritative | no | yes | yes | Imported recordings and extracted room-tone beds; a folder named history, _build or artifacts anywhere below is dropped on duplicate. |
+| `asr-cache` | project | `transcripts/*.json` | `engines/transcribe.py` | derived | yes | yes | yes | Whisper output and forced-alignment sidecars keyed by audio identity, so a duplicate keeps working cache hits. |
+| `prosody-cache` | project | `transcripts/prosody/*.json`<br>`transcripts/prosody/*.lock` | `edits/prosody_profile.py` | derived | yes | yes | yes | Per-track prosody profiles and their writer locks; outside artifacts, so a duplicate copies them. |
+| `export-deliverables` | project | `export/*.chapters.json`<br>`export/chapters.json`<br>`export/bounces/**`<br>`export/clips/**`<br>`export/*.wav`<br>`export/*.mp3`<br>`export/*.m4a` | `export/episode.py` | derived | yes | yes | yes | Exported masters, bounces, clips and chapter files the user takes away; rebuilt by exporting again. |
+| `export-variants` | project | `export/variants/**` | `services/pipeline/export_variant.py` | derived | yes | yes | yes | Immutable one-off variant bundles (audio, master QC record, receipt) under a content key. |
+| `golden-ear-source` | project | `.golden_ear_source.json` | `services/document/golden_ear_workspace.py` | derived | yes | yes | yes | Fingerprint of the source a golden-ear scratch workspace was copied from; present only in that copy. |
+| `project-history` | project | `history/**` | `project/history` | authoritative | no | no | yes | Undo and redo snapshots plus index.json; never copied by a duplicate, so a copy starts with no undo steps. |
+| `lock-sidecars` | project | `artifacts/episode.sharecut.lock`<br>`artifacts/render.lock`<br>`artifacts/transcript_context.yaml.lock`<br>`artifacts/transcript-cache-*.lock`<br>`artifacts/peaks/.waveform.lock`<br>`artifacts/play_cache/.cache.lock`<br>`artifacts/deliver/.grounded_copy.lock`<br>`artifacts/record/land-*.lock`<br>`artifacts/record/room.lock` | `util/project_state.py` | derived | yes | no | yes | Cross-process lock files that hold no data; they ride along on Move and are recreated on demand. |
+| `export-markers` | project | `artifacts/exporting/*.lock`<br>`artifacts/merging/*.lock` | `util/export_marker.py` | derived | yes | no | yes | One lock file per running export or merge process so a crash is distinguishable from a live run. |
+| `publish-journals` | project | `artifacts/tracks/.*.replace-published.json`<br>`artifacts/.*.replace-published.json` | `util/atomic_render.py` | derived | yes | no | yes | Journal of a multi-file render replacement in flight; removed once the set is published. |
+| `align-accept-gate` | project | `artifacts/align_accept_status.json` | `edits/align_accept_status.py` | authoritative | yes | no | yes | A person's done or waive on the align gate and per-clip accepted drift; deleting it resets the gate to pending. |
+| `refine-gate` | project | `artifacts/transcript_refine_status.json` | `edits/transcript_refine_status.py` | authoritative | yes | no | yes | The refine gate's done or waive and the transcript fingerprint it covers; deleting it resets the gate to pending. Golden-ear copies it. |
+| `shares-json` | project | `artifacts/review/shares.json` | `services/collaboration/review_shares.py` | authoritative | no | no | yes | Per-episode share metadata without tokens or paths; a duplicate holds no working link, and Move rebases the registry rows instead. |
+| `session-sync-db` | project | `artifacts/session/sync.db` | `services/session_sync/service.py` | authoritative | no | no | yes | DAW session journal and presence, plus the record-session and review-approval tables that share this file. |
+| `document-log-db` | project | `artifacts/session/document.db` | `services/document_sync/service.py` | authoritative | no | no | yes | Append-only document command journal whose server_seq orders every announced change. |
+| `grounded-copy` | project | `artifacts/deliver/grounded_copy.json` | `feed/grounded_copy_store.py` | authoritative | no | no | yes | Pending, accepted and rejected show-note bullets and clip copy with their grounding issues. |
+| `record-session-summaries` | project | `artifacts/record_session_summaries.json` | `services/record/sessions.py` | authoritative | no | no | yes | Per-session takes, consent rosters and landing targets that let recovery links work after a room ends. |
+| `record-room` | project | `artifacts/record/**` | `models/episode.py` | authoritative | no | no | yes | Keeper uploads and chunk staging for a recording room before they land on the timeline. |
+| `precorrect-reports` | project | `artifacts/precorrect/reports/**` | `project/precorrect_report.py` | authoritative | no | no | yes | Immutable per-edit precorrect outcomes that command journal and history refer to by id. |
+| `held-plans` | project | `artifacts/held_plans/*.json` | `edits/speaker_plans.py` | authoritative | yes | no | yes | Speaker gate and attribute plans awaiting host approval, named by digest; a day-old unreferenced plan is dropped. |
+| `conversation-align` | project | `artifacts/alignment/conversation_align.json` | `edits/conversation_align.py` | derived | yes | no | yes | Last applied or planned clip offsets and bleed-lag evidence from align_tracks. |
+| `align-reuse` | project | `artifacts/alignment/reuse.json` | `edits/align_reuse.py` | derived | yes | no | yes | Input key a full align run left, so an unchanged rerun can skip. |
+| `clipped-onsets` | project | `artifacts/alignment/onsets.json` | `edits/align_reuse.py` | derived | yes | no | yes | Clipped-onset leads keyed by timeline audio and lanes. |
+| `reconcile-reuse` | project | `artifacts/reconcile/reuse.json` | `edits/reconcile_reuse.py` | derived | yes | no | yes | Input key that lets an unchanged reconcile step skip. |
+| `precorrect-reuse` | project | `artifacts/precorrect/reuse.json` | `edits/precorrect_reuse.py` | derived | yes | no | yes | Input key that lets an unchanged precorrect step skip. |
+| `precorrect-report` | project | `artifacts/transcript_precorrect_report.json` | `edits/transcript_precorrect.py` | derived | yes | no | yes | Latest pipeline precorrect report that refine triage and reuse read back. |
+| `gate-fill` | project | `artifacts/gate_fill/**` | `edits/gate_fill_reuse.py` | derived | yes | no | yes | Per-track room-tone fill FLACs and their reuse sidecar. |
+| `step-records` | project | `artifacts/transcript_timing.json`<br>`artifacts/track_outputs.json`<br>`artifacts/master_qc.json`<br>`artifacts/export_qc.json` | `pipeline/steps.py` | derived | yes | no | yes | Per-step result records the pipeline writes for later steps and for status. |
+| `join-ranker` | project | `artifacts/join_ranker.json` | `edits/join_ranker.py` | derived | yes | no | yes | Trained join-quality ranker; rebuilt from join_labels.jsonl. |
+| `join-labels` | project | `artifacts/join_labels.jsonl` | `edits/join_labels.py` | authoritative | no | no | yes | Append-only listener labels the join ranker trains on. |
+| `focus-outline` | project | `artifacts/focus_outline.json` | `edits/focus.py` | derived | yes | no | yes | Narrative outline from a focus pass, kept for review. |
+| `speaker-profiles` | project | `artifacts/speaker_profiles/**` | `engines/speaker_id.py` | derived | yes | no | yes | Voiceprint and verdict caches for speaker attribution. |
+| `level-profiles` | project | `artifacts/level_profiles/**` | `engines/level_profile.py` | derived | yes | no | yes | Windowed level measurements and source caches. |
+| `room-tone-pools` | project | `artifacts/room_tone_pools/**` | `engines/room_tone.py` | derived | yes | no | yes | Candidate room-tone pools per track. |
+| `track-evidence` | project | `artifacts/track_evidence/**` | `engines/evidence_records.py` | derived | yes | no | yes | Bounded ring of per-track evidence records. |
+| `debleed` | project | `artifacts/debleed/**` | `engines/debleed_pipeline.py` | derived | yes | no | yes | De-bleed stems and restored audio. |
+| `proxy-media` | project | `artifacts/proxy/**` | `services/media/proxy_media.py` | derived | yes | no | yes | Browser proxy chunks for source media. |
+| `proxy-original` | project | `artifacts/proxy-original/**` | `services/media/proxy_original.py` | derived | yes | no | yes | Original-quality proxy artifacts, each with a descriptor.json written last. |
+| `video-cache` | project | `artifacts/video/**` | `engines/video_cache.py` | derived | yes | no | yes | Video analysis and render cache with a manifest. |
+| `waveform-pyramids` | project | `artifacts/peaks/*.wfpk` | `engines/waveform_pyramid.py` | derived | yes | no | yes | Min/max/RMS pyramids whose key hashes the workspace path, so a stale copy would miss anyway. |
+| `play-cache` | project | `artifacts/play_cache/*.wav`<br>`artifacts/play_cache/mix_trim_*.json` | `services/document/play_cache.py` | derived | yes | no | yes | Audition and compose output plus mix-trim headroom records. |
+| `track-renders` | project | `artifacts/tracks/*.wav`<br>`artifacts/tracks/*.hash` | `pipeline/steps.py` | derived | yes | no | yes | Per-track rendered stems and the hash that says what built each. |
+| `premix-render` | project | `artifacts/premix.wav`<br>`artifacts/premix.hash` | `engines/play_audit.py` | derived | yes | no | yes | Rendered premix and its input hash. Golden-ear copies it. |
+| `mastered-render` | project | `artifacts/mastered.wav`<br>`artifacts/mastered.hash` | `engines/play_audit.py` | derived | yes | no | yes | Mastered render and its input hash. |
+| `export-render-record` | project | `artifacts/export_render.json` | `export/render_record.py` | derived | yes | no | yes | Edit head and file stamps of the last canonical export; never copied with a workspace. |
+| `export-parts` | project | `artifacts/export_parts.json`<br>`artifacts/parts/**` | `export/part_record.py` | derived | yes | no | yes | Record and work folder for exported Parts. |
+| `review-versions` | project | `artifacts/review/*/timeline.json`<br>`artifacts/review/*/peaks.json`<br>`artifacts/review/*/mix.*` | `services/collaboration/review_versions.py` | derived | yes | no | yes | Published review versions: guest timeline snapshot, peaks and mixed audio. |
+| `review-paused` | project | `artifacts/review/paused/**` | `services/collaboration/share_pause.py` | derived | yes | no | yes | Frozen copy served while a live review link is paused. |
+| `review-staging` | project | `artifacts/review/.staging-review-*/**`<br>`artifacts/review/.failed-review-*/**` | `services/collaboration/review_versions.py` | derived | yes | no | yes | Publication staging and failure quarantine. |
+| `studio-host` | project | `artifacts/studio-host.json` | `services/app/studio_host.py` | derived | yes | no | yes | Ephemeral pointer to a running Studio; stale after a Move until the Studio announces again. |
+| `storage-sync-ledger` | project | `artifacts/storage/sync-ledger.json` | `services/media/storage_sync.py` | derived | yes | no | yes | Per-original upload state; deleting it only costs a HEAD per file. |
+| `import-staging` | project | `artifacts/.uploads/**` | `services/media/import_staging.py` | derived | yes | no | yes | Off-lock staging for media imports; item.json per staged item. |
+| `diagnostics-plots` | project | `artifacts/diagnostics/**` | `edits/audio_quality.py` | derived | yes | no | yes | Content-named audition waveform and lane plot PNGs. |
+| `share-registry` | host | `<state>/share_registry.sqlite`<br>`<state>/*.bak.sqlite` | `services/collaboration/share_registry.py` | authoritative | no | n/a | n/a | The only store of share tokens; Move rebases project_workspace in all four tables. |
+| `share-registry-snapshot` | host | `<backup>/registry.sqlite` | `util/registry_backup.py` | derived | yes | n/a | n/a | Standalone WAL-safe snapshot written by backup-registry. |
+| `share-identity` | host | `<state>/share_identity.sqlite` | `services/share_auth/store.py` | authoritative | no | n/a | n/a | Restricted-share principals, ACLs, sessions and passkeys. |
+| `recent-projects` | host | `<config>/recent_projects.json` | `services/app/recent_projects.py` | derived | yes | n/a | n/a | Home's recent list; Move forgets the old path and records the new one. |
+| `setup-runs` | host | `<config>/setup-runs.json`<br>`<config>/setup-runs.dispatch.lock` | `services/jobs/setup_runs.py` | authoritative | no | n/a | n/a | Queued setup runs with their workspace generation; Move repoints queued rows. |
+| `relocation-intents` | host | `<state>/relocations.sqlite` | `util/relocation_intent.py` | authoritative | no | n/a | n/a | Crash-recovery intent row for an in-flight Move. |
+| `workspace-admission` | host | `<state>/workspace-admission-v1/**` | `util/workspace_admission.py` | authoritative | no | n/a | n/a | Workspace lease database and gate files that fence Move, duplicate and open. |
+| `host-prefs` | host | `<cache>/prefs.yaml` | `engines/models/whisper.py` | authoritative | yes | n/a | n/a | Machine Whisper model, video-used flag and OpenH264 opt-in state. |
+| `podcast-shows` | host | `<config>/shows/*.yaml`<br>`<config>/shows/.*.lock` | `feed/show_store.py` | authoritative | no | n/a | n/a | One YAML per show with channel pins, host roster and episode-number ledger. |
+| `segment-library` | host | `<config>/segments/*/v*/segment.json`<br>`<config>/segments/.segments.lock` | `segments/store.py` | authoritative | no | n/a | n/a | Reusable intros, outros and stings with audio and layout. |
+| `kit-library` | host | `<config>/kits/*/v*/kit.json`<br>`<config>/kits/.kits.lock` | `segments/kit.py` | authoritative | no | n/a | n/a | Ordered lists of segment ids; names segments, copies none. |
+| `storage-profiles` | host | `<config>/storage-profiles.json`<br>`<config>/storage-profile-secrets.json`<br>`<config>/storage-release-holds.json` | `services/media/storage_profiles.py` | authoritative | no | n/a | n/a | Bring-your-own bucket profiles, their secrets (mode 0600) and the project files with freed originals. |
+| `relay-config` | host | `<config>/relay.yaml`<br>`<config>/relay_host_id`<br>`<config>/relay_lease.json`<br>`<config>/relay-admin.yaml` | `config/runtime.py` | authoritative | no | n/a | n/a | Relay connection, install id, enrolled lease and relay admin settings. |
+| `oauth-clients` | host | `<config>/github-oauth.json`<br>`<config>/google-oauth-client.json` | `services/share_auth/oauth_credentials.py` | authoritative | no | n/a | n/a | Operator-supplied OAuth client files for restricted shares; never committed. |
+| `diagnostics-submissions` | host | `<config>/diagnostics_submissions.json`<br>`<config>/.diagnostics_submissions.lock` | `services/support/report_submission.py` | authoritative | yes | n/a | n/a | Pre-POST idempotency keys and receipt fields for diagnostics reports. |
+| `diagnostics-outbox` | host | `<config>/diagnostics_outbox/outbox.json`<br>`<config>/diagnostics_outbox/.outbox.lock`<br>`<config>/diagnostics_outbox/payloads/*` | `services/support/diagnostics_outbox.py` | authoritative | yes | n/a | n/a | Opted-in offline diagnostics reports waiting to send. |
+| `tunnel-status` | host | `<cache>/tunnel/*.json`<br>`<cache>/tunnel/*.lock` | `services/collaboration/tunnel_status.py` | derived | yes | n/a | n/a | Live tunnel phase snapshot per tunnel identity; outlives its tunnel. |
+| `model-cache` | host | `<cache>/models/**` | `engines/models/whisper.py` | derived | yes | n/a | n/a | Downloaded ASR and aligner model files with their config, tokenizer and vocabulary. |
+| `request-audit-log` | host | `<log>/request-audit.jsonl` | `gui/request_audit.py` | derived | yes | n/a | n/a | Append-only request audit log in the platform log folder. |
+| `approve-window-log` | host | `<log>/approve-windows.jsonl` | `edits/approve_window_log.py` | derived | yes | n/a | n/a | Optional per-approval window log for tuning. |
+| `report-lookup` | host | `<relay>/reports.sqlite3` | `util/relay_protocol/report_lookup.py` | authoritative | no | n/a | n/a | Relay-side index of submitted diagnostics reports (also written by the relay). |
+| `relay-usage` | host | `<relay>/usage.sqlite` | `src/podcast_relay/usage.py` | derived | yes | n/a | n/a | Relay monthly proxied-byte counters; path comes from PODCAST_RELAY_USAGE_DB. |
+| `desktop-cli-offer` | host | `<tauri-config>/cli-tools-prompted-v1` | `gui/desktop/src-tauri/src/main.rs` | derived | yes | n/a | n/a | Marker that the packaged app already showed its one-time CLI install offer; written by Rust only. |
+
+<!-- END generated: persistent-stores -->
+
 ## Data roots
 
 A host whose `HostPlatform.can_host_tunnel` is false (iOS, unknown) never writes a Studio tunnel file under the tunnel status directory (`<cache>/tunnel`).
