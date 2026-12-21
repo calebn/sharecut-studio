@@ -19,6 +19,7 @@ import { errorMessage, isAbortError } from "../utils/apiError";
 import {
   asWireAspect,
   type CaptionsDraft,
+  cameraFramingScopeKey,
   clampFramingDraft,
   clampNormalizedFrameBox,
   deriveSourceAspect,
@@ -33,8 +34,11 @@ import {
   normalizeFocusId,
   omitRecordKey,
   ownGet,
+  patchCameraFramingDefault,
+  resolveSavedCameraFraming,
   resolveSelectedCameraId,
   resolveSelectedShotId,
+  syncEchoedFocus,
 } from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
 
@@ -165,10 +169,10 @@ export function useVideoReframe(
     readonly projectPath: string;
     readonly expected: string | null;
   } | null>(null);
-  const [aspectByPath, setAspectByPath] = useState<
+  const [aspectByScope, setAspectByScope] = useState<
     Readonly<Record<string, CropReframeAspect>>
   >({});
-  const [framingByPath, setFramingByPath] = useState<
+  const [framingByScope, setFramingByScope] = useState<
     Readonly<Record<string, FramingDraft>>
   >({});
   const [captionsByPath, setCaptionsByPath] = useState<
@@ -189,51 +193,26 @@ export function useVideoReframe(
   const active = enabled && projectPath.trim() !== "";
 
   if (active) {
-    const hasSeenCamera = Object.hasOwn(prevInitialCameraByPath, projectPath);
-    const prevCam = ownGet(prevInitialCameraByPath, projectPath) ?? null;
-    if (!hasSeenCamera || prevCam !== normalizedInitialCameraId) {
-      setPrevInitialCameraByPath((prev) => ({
-        ...prev,
-        [projectPath]: normalizedInitialCameraId,
-      }));
-      const isOwnCamEcho =
-        pendingCameraEcho !== null &&
-        pendingCameraEcho.projectPath === projectPath &&
-        pendingCameraEcho.expected === normalizedInitialCameraId;
-      if (isOwnCamEcho) {
-        setPendingCameraEcho(null);
-      } else if (hasSeenCamera) {
-        if (pendingCameraEcho?.projectPath === projectPath) {
-          setPendingCameraEcho(null);
-        }
-        if (Object.hasOwn(selectedCameraByPath, projectPath)) {
-          setSelectedCameraByPath((prev) => omitRecordKey(prev, projectPath));
-        }
-      }
-    }
-
-    const hasSeenShot = Object.hasOwn(prevInitialShotByPath, projectPath);
-    const prevShot = ownGet(prevInitialShotByPath, projectPath) ?? null;
-    if (!hasSeenShot || prevShot !== normalizedInitialShotId) {
-      setPrevInitialShotByPath((prev) => ({
-        ...prev,
-        [projectPath]: normalizedInitialShotId,
-      }));
-      const isOwnShotEcho =
-        pendingShotEcho !== null &&
-        pendingShotEcho.projectPath === projectPath &&
-        pendingShotEcho.expected === normalizedInitialShotId;
-      if (isOwnShotEcho) {
-        setPendingShotEcho(null);
-      } else if (hasSeenShot) {
-        if (pendingShotEcho?.projectPath === projectPath) {
-          setPendingShotEcho(null);
-        }
-        if (Object.hasOwn(selectedShotByPath, projectPath)) {
-          setSelectedShotByPath((prev) => omitRecordKey(prev, projectPath));
-        }
-      }
-    }
+    syncEchoedFocus({
+      projectPath,
+      normalizedInitial: normalizedInitialCameraId,
+      prevByPath: prevInitialCameraByPath,
+      setPrevByPath: setPrevInitialCameraByPath,
+      pendingEcho: pendingCameraEcho,
+      setPendingEcho: setPendingCameraEcho,
+      selectedByPath: selectedCameraByPath,
+      setSelectedByPath: setSelectedCameraByPath,
+    });
+    syncEchoedFocus({
+      projectPath,
+      normalizedInitial: normalizedInitialShotId,
+      prevByPath: prevInitialShotByPath,
+      setPrevByPath: setPrevInitialShotByPath,
+      pendingEcho: pendingShotEcho,
+      setPendingEcho: setPendingShotEcho,
+      selectedByPath: selectedShotByPath,
+      setSelectedByPath: setSelectedShotByPath,
+    });
   }
 
   useEffect(() => {
@@ -338,16 +317,22 @@ export function useVideoReframe(
       }),
     [normalizedInitialShotId, projectPath, selectedShotByPath, shotIds],
   );
-  const aspect: CropReframeAspect = ownGet(aspectByPath, projectPath) ?? "9:16";
   const selectedCamera = cameras.find(
     (cam) => cam.camera_id === selectedCameraId,
   );
+  const activeScope = cameraFramingScopeKey(projectPath, selectedCameraId);
+  const savedFraming = resolveSavedCameraFraming(selectedCamera);
+  const aspect: CropReframeAspect =
+    ownGet(aspectByScope, activeScope) ?? savedFraming?.aspect ?? "9:16";
   const sourceAspect = useMemo(
     () => deriveSourceAspect(selectedCamera),
     [selectedCamera],
   );
   const framing: FramingDraft =
-    ownGet(framingByPath, projectPath) ?? DEFAULT_FRAMING;
+    ownGet(framingByScope, activeScope) ??
+    savedFraming?.framing ??
+    DEFAULT_FRAMING;
+  const baseCameraFraming = savedFraming?.framing ?? DEFAULT_FRAMING;
   const captions: CaptionsDraft =
     ownGet(captionsByPath, projectPath) ?? DEFAULT_CAPTIONS;
   const cropBox = useMemo(
@@ -388,45 +373,48 @@ export function useVideoReframe(
   const setAspect = useCallback(
     (next: CropReframeAspect) => {
       if (!active) return;
-      setAspectByPath((prev) => ({ ...prev, [projectPath]: next }));
+      setAspectByScope((prev) => ({ ...prev, [activeScope]: next }));
     },
-    [active, projectPath],
+    [active, activeScope],
+  );
+
+  const updateFraming = useCallback(
+    (transform: (cur: FramingDraft) => FramingDraft) => {
+      if (!active) return;
+      setFramingByScope((prev) => ({
+        ...prev,
+        [activeScope]: transform(
+          ownGet(prev, activeScope) ?? baseCameraFraming,
+        ),
+      }));
+    },
+    [active, activeScope, baseCameraFraming],
   );
 
   const nudgeCenter = useCallback(
-    (dx: number, dy: number) => {
-      if (!active) return;
-      setFramingByPath((prev) => {
-        const cur = prev[projectPath] ?? DEFAULT_FRAMING;
-        return {
-          ...prev,
-          [projectPath]: clampFramingDraft({
-            cx: cur.cx + (Number.isFinite(dx) ? dx : 0),
-            cy: cur.cy + (Number.isFinite(dy) ? dy : 0),
-            zoom: cur.zoom,
-          }),
-        };
-      });
-    },
-    [active, projectPath],
+    (dx: number, dy: number) =>
+      updateFraming((cur) =>
+        clampFramingDraft({
+          cx: cur.cx + (Number.isFinite(dx) ? dx : 0),
+          cy: cur.cy + (Number.isFinite(dy) ? dy : 0),
+          zoom: cur.zoom,
+        }),
+      ),
+    [updateFraming],
   );
 
   const stepZoom = useCallback(
     (deltaZoom: number) => {
-      if (!active || !Number.isFinite(deltaZoom)) return;
-      setFramingByPath((prev) => {
-        const cur = prev[projectPath] ?? DEFAULT_FRAMING;
-        return {
-          ...prev,
-          [projectPath]: clampFramingDraft({
-            cx: cur.cx,
-            cy: cur.cy,
-            zoom: cur.zoom + deltaZoom,
-          }),
-        };
-      });
+      if (!Number.isFinite(deltaZoom)) return;
+      updateFraming((cur) =>
+        clampFramingDraft({
+          cx: cur.cx,
+          cy: cur.cy,
+          zoom: cur.zoom + deltaZoom,
+        }),
+      );
     },
-    [active, projectPath],
+    [updateFraming],
   );
 
   const setNormalizedCropBox = useCallback(
@@ -436,39 +424,35 @@ export function useVideoReframe(
         targetAspect: aspect,
         sourceAspect,
       });
-      setFramingByPath((prev) => ({ ...prev, [projectPath]: next }));
+      setFramingByScope((prev) => ({ ...prev, [activeScope]: next }));
     },
-    [active, aspect, projectPath, sourceAspect],
+    [active, activeScope, aspect, sourceAspect],
   );
 
   const resetFraming = useCallback(() => {
     if (!active) return;
-    setFramingByPath((prev) => ({ ...prev, [projectPath]: DEFAULT_FRAMING }));
-  }, [active, projectPath]);
+    setFramingByScope((prev) => ({ ...prev, [activeScope]: DEFAULT_FRAMING }));
+  }, [active, activeScope]);
 
-  const setCaptionsEnabled = useCallback(
-    (nextEnabled: boolean) => {
+  const updateCaptions = useCallback(
+    (patch: Partial<CaptionsDraft>) => {
       if (!active) return;
       setCaptionsByPath((prev) => ({
         ...prev,
-        [projectPath]: {
-          ...(prev[projectPath] ?? DEFAULT_CAPTIONS),
-          enabled: nextEnabled,
-        },
+        [projectPath]: { ...(prev[projectPath] ?? DEFAULT_CAPTIONS), ...patch },
       }));
     },
     [active, projectPath],
   );
 
+  const setCaptionsEnabled = useCallback(
+    (nextEnabled: boolean) => updateCaptions({ enabled: nextEnabled }),
+    [updateCaptions],
+  );
+
   const setCaptionsStyleId = useCallback(
-    (styleId: string) => {
-      if (!active) return;
-      setCaptionsByPath((prev) => ({
-        ...prev,
-        [projectPath]: { ...(prev[projectPath] ?? DEFAULT_CAPTIONS), styleId },
-      }));
-    },
-    [active, projectPath],
+    (styleId: string) => updateCaptions({ styleId }),
+    [updateCaptions],
   );
 
   const stepCaptionsMaxLines = useCallback(
@@ -480,38 +464,20 @@ export function useVideoReframe(
           MAX_CAPTION_LINES,
           Math.max(MIN_CAPTION_LINES, Math.round(cur.maxLines + delta)),
         );
-        return {
-          ...prev,
-          [projectPath]: { ...cur, maxLines },
-        };
+        return { ...prev, [projectPath]: { ...cur, maxLines } };
       });
     },
     [active, projectPath],
   );
 
   const setCaptionsFormat = useCallback(
-    (fmt: CaptionFormat) => {
-      if (!active) return;
-      setCaptionsByPath((prev) => ({
-        ...prev,
-        [projectPath]: { ...(prev[projectPath] ?? DEFAULT_CAPTIONS), fmt },
-      }));
-    },
-    [active, projectPath],
+    (fmt: CaptionFormat) => updateCaptions({ fmt }),
+    [updateCaptions],
   );
 
   const setHighlightActiveWord = useCallback(
-    (highlightActiveWord: boolean) => {
-      if (!active) return;
-      setCaptionsByPath((prev) => ({
-        ...prev,
-        [projectPath]: {
-          ...(prev[projectPath] ?? DEFAULT_CAPTIONS),
-          highlightActiveWord,
-        },
-      }));
-    },
-    [active, projectPath],
+    (highlightActiveWord: boolean) => updateCaptions({ highlightActiveWord }),
+    [updateCaptions],
   );
 
   const runAction = useCallback(
@@ -569,48 +535,81 @@ export function useVideoReframe(
     [active, projectPath, runMutation],
   );
 
+  const commitCameraFraming = useCallback(
+    (
+      targetPath: string,
+      cameraId: string,
+      scope: string,
+      persisted: FrameBoxPayload | null,
+      update: ReframeUpdateResponse | null,
+      autoResult?: AutoReframeResponse,
+    ) => {
+      setSnapshot((prev) =>
+        prev && prev.projectPath === targetPath
+          ? {
+              ...prev,
+              cameras: patchCameraFramingDefault(
+                prev.cameras,
+                cameraId,
+                persisted,
+              ),
+              ...(update !== null ? { lastUpdate: update } : {}),
+              ...(autoResult !== undefined ? { autoResult } : {}),
+            }
+          : prev,
+      );
+      setAspectByScope((prev) => omitRecordKey(prev, scope));
+      setFramingByScope((prev) => omitRecordKey(prev, scope));
+    },
+    [],
+  );
+
+  const persistCameraFraming = useCallback(
+    async (box: FrameBoxPayload | null) => {
+      if (!selectedCameraId) return;
+      const targetCameraId = selectedCameraId;
+      const targetScope = activeScope;
+      await runAction(
+        (targetPath, signal) =>
+          setCameraReframe({
+            projectPath: targetPath,
+            cameraId: targetCameraId,
+            framing: box,
+            signal,
+          }),
+        (targetPath, update) =>
+          commitCameraFraming(
+            targetPath,
+            targetCameraId,
+            targetScope,
+            box,
+            update,
+          ),
+      );
+    },
+    [activeScope, commitCameraFraming, runAction, selectedCameraId],
+  );
+
   const saveCameraReframe = useCallback(async () => {
     const wire = asWireAspect(aspect);
-    if (!selectedCameraId || !wire) return;
-    const box: FrameBoxPayload = {
-      aspect: wire,
-      ...clampFramingDraft(framing),
-    };
-    await runAction(
-      (targetPath, signal) =>
-        setCameraReframe({
-          projectPath: targetPath,
-          cameraId: selectedCameraId,
-          framing: box,
-          signal,
-        }),
-      (targetPath, update) =>
-        setSnapshot((prev) =>
-          prev && prev.projectPath === targetPath
-            ? { ...prev, lastUpdate: update }
-            : prev,
-        ),
-    );
-  }, [aspect, framing, runAction, selectedCameraId]);
+    if (!wire) return;
+    await persistCameraFraming({ aspect: wire, ...clampFramingDraft(framing) });
+  }, [aspect, framing, persistCameraFraming]);
 
-  const clearCameraReframe = useCallback(async () => {
-    if (!selectedCameraId) return;
-    await runAction(
-      (targetPath, signal) =>
-        setCameraReframe({
-          projectPath: targetPath,
-          cameraId: selectedCameraId,
-          framing: null,
-          signal,
-        }),
-      (targetPath, update) =>
-        setSnapshot((prev) =>
-          prev && prev.projectPath === targetPath
-            ? { ...prev, lastUpdate: update }
-            : prev,
-        ),
-    );
-  }, [runAction, selectedCameraId]);
+  const clearCameraReframe = useCallback(
+    () => persistCameraFraming(null),
+    [persistCameraFraming],
+  );
+
+  const applyLastUpdate = useCallback(
+    (targetPath: string, update: ReframeUpdateResponse) =>
+      setSnapshot((prev) =>
+        prev && prev.projectPath === targetPath
+          ? { ...prev, lastUpdate: update }
+          : prev,
+      ),
+    [],
+  );
 
   const saveShotReframe = useCallback(
     async (explicitShotId?: string) => {
@@ -630,15 +629,10 @@ export function useVideoReframe(
             aspect: wire,
             signal,
           }),
-        (targetPath, update) =>
-          setSnapshot((prev) =>
-            prev && prev.projectPath === targetPath
-              ? { ...prev, lastUpdate: update }
-              : prev,
-          ),
+        applyLastUpdate,
       );
     },
-    [aspect, framing, runAction, selectedShotId],
+    [applyLastUpdate, aspect, framing, runAction, selectedShotId],
   );
 
   const clearShotReframe = useCallback(
@@ -655,38 +649,54 @@ export function useVideoReframe(
             aspect: wire,
             signal,
           }),
-        (targetPath, update) =>
-          setSnapshot((prev) =>
-            prev && prev.projectPath === targetPath
-              ? { ...prev, lastUpdate: update }
-              : prev,
-          ),
+        applyLastUpdate,
       );
     },
-    [aspect, runAction, selectedShotId],
+    [applyLastUpdate, aspect, runAction, selectedShotId],
   );
 
   const runAutoReframe = useCallback(
     async (applyToCamera: boolean) => {
       if (!selectedCameraId) return;
-      if (applyToCamera && asWireAspect(aspect) === null) return;
+      const requestedWire = asWireAspect(aspect);
+      if (applyToCamera && requestedWire === null) return;
+      const targetCameraId = selectedCameraId;
+      const targetScope = activeScope;
       await runAction(
         (targetPath, signal) =>
           autoReframeCamera({
             projectPath: targetPath,
-            cameraId: selectedCameraId,
+            cameraId: targetCameraId,
             aspect,
             applyToCamera,
             signal,
           }),
         (targetPath, result) => {
-          setFramingByPath((prev) => ({
+          const applied = clampFramingDraft({
+            cx: result.cx,
+            cy: result.cy,
+            zoom: result.zoom,
+          });
+          const respWire =
+            result.aspect === "16:9" ||
+            result.aspect === "9:16" ||
+            result.aspect === "1:1"
+              ? result.aspect
+              : requestedWire;
+          if (applyToCamera && respWire !== null) {
+            commitCameraFraming(
+              targetPath,
+              targetCameraId,
+              targetScope,
+              { aspect: respWire, ...applied },
+              null,
+              result,
+            );
+            return;
+          }
+          setFramingByScope((prev) => ({
             ...prev,
-            [targetPath]: clampFramingDraft({
-              cx: result.cx,
-              cy: result.cy,
-              zoom: result.zoom,
-            }),
+            [targetScope]: applied,
           }));
           setSnapshot((prev) =>
             prev && prev.projectPath === targetPath
@@ -696,7 +706,7 @@ export function useVideoReframe(
         },
       );
     },
-    [aspect, runAction, selectedCameraId],
+    [activeScope, aspect, commitCameraFraming, runAction, selectedCameraId],
   );
 
   const saveCaptionsConfig = useCallback(async () => {

@@ -29,12 +29,16 @@ import {
   type CompactReframeRowPlan,
   type CompactReframeState,
   createCompactReframeState,
+  hydrateCompactReframeFromCamera,
   type PhoneAngleSheetPlan,
   planCompactReframeRow,
   planPhoneAngleSheet,
   resolvePhoneEditorVideoTier,
 } from "../video/phoneEditControls";
-import { clampFramingDraft } from "../video/videoReframeMath";
+import {
+  clampFramingDraft,
+  patchCameraFramingDefault,
+} from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
 
 const LOAD_FAILED = "Couldn't read project cameras. Try again.";
@@ -336,6 +340,7 @@ export function usePhoneVideoControls(
       });
       setManifestByKey((prev) => dropProjectKeys(prev, targetPath));
       setManifestFailedKeys((prev) => dropProjectKeys(prev, targetPath));
+      setReframeByKey((prev) => dropProjectKeys(prev, targetPath));
       setLastReframeByKey((prev) => dropProjectKeys(prev, targetPath));
       setLastAutoReframeByKey((prev) => dropProjectKeys(prev, targetPath));
       setSettledKey(targetPath);
@@ -387,9 +392,13 @@ export function usePhoneVideoControls(
     active && activeCameraId !== null
       ? cameraScopedKey(projectPath, activeCameraId)
       : null;
+  const hydratedReframe = useMemo(
+    () => hydrateCompactReframeFromCamera(activeCamera),
+    [activeCamera],
+  );
   const reframeState: CompactReframeState =
     scopedKey !== null
-      ? (ownGet(reframeByKey, scopedKey) ?? INITIAL_REFRAME)
+      ? (ownGet(reframeByKey, scopedKey) ?? hydratedReframe)
       : INITIAL_REFRAME;
   const lastReframe: ReframeUpdateResponse | null =
     visible && scopedKey !== null
@@ -625,6 +634,21 @@ export function usePhoneVideoControls(
         mountedRef.current &&
         !controller.signal.aborted &&
         projectPathRef.current === targetPath;
+      const patchPersistedCamera = (
+        persisted: NonNullable<VideoCameraResponse["framing_default"]> | null,
+      ) =>
+        setSnapshot((prev) =>
+          prev && prev.projectPath === targetPath
+            ? {
+                ...prev,
+                cameras: patchCameraFramingDefault(
+                  prev.cameras,
+                  targetCameraId,
+                  persisted,
+                ),
+              }
+            : prev,
+        );
       try {
         let settledNormally = true;
         const outcome = await runMutation(async () => {
@@ -643,10 +667,11 @@ export function usePhoneVideoControls(
                   cy: resp.cy,
                   zoom: resp.zoom,
                 });
+                const appliedAspect = asWireAspect(resp.aspect);
                 const nextAuto = applyCompactReframeAction(
                   applyCompactReframeAction(reframeState, {
                     type: "set_aspect",
-                    aspectRatio: asWireAspect(resp.aspect),
+                    aspectRatio: appliedAspect,
                   }),
                   {
                     type: "auto_frame_face",
@@ -661,28 +686,36 @@ export function usePhoneVideoControls(
                   [targetKey]: resp,
                 }));
                 setLastReframeByKey((prev) => omitRecordKey(prev, targetKey));
+                patchPersistedCamera({
+                  aspect: appliedAspect,
+                  cx: nextAuto.focalX,
+                  cy: nextAuto.focalY,
+                  zoom: nextAuto.zoom,
+                });
               }
               return resp;
             }
             const nextState = applyCompactReframeAction(reframeState, action);
+            const persistedFraming =
+              action.type === "reset"
+                ? null
+                : {
+                    aspect: asWireAspect(nextState.aspectRatio),
+                    cx: nextState.focalX,
+                    cy: nextState.focalY,
+                    zoom: nextState.zoom,
+                  };
             const resp = await setCameraReframe({
               projectPath: targetPath,
               cameraId: targetCameraId,
-              framing:
-                action.type === "reset"
-                  ? null
-                  : {
-                      aspect: asWireAspect(nextState.aspectRatio),
-                      cx: nextState.focalX,
-                      cy: nextState.focalY,
-                      zoom: nextState.zoom,
-                    },
+              framing: persistedFraming,
               signal: controller.signal,
             });
             if (isCurrentTarget()) {
               setReframeByKey((prev) => ({ ...prev, [targetKey]: nextState }));
               setLastReframeByKey((prev) => ({ ...prev, [targetKey]: resp }));
               setLastAutoReframeByKey((prev) => omitRecordKey(prev, targetKey));
+              patchPersistedCamera(persistedFraming);
             }
             return resp;
           } catch (failure: unknown) {

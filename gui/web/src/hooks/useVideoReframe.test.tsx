@@ -469,4 +469,105 @@ describe("useVideoReframe", () => {
     });
     expect(result.current.framing).toEqual({ cx: 0.45, cy: 0.6, zoom: 2 });
   });
+
+  it("hydrates per-camera framing_default, preserves unsaved drafts until commit, and patches snapshot on save/clear/apply", async () => {
+    const camA = videoCamera({
+      camera_id: "cam-a",
+      label: "Host",
+      framing_default: { aspect: "16:9", cx: 0.35, cy: 0.4, zoom: 1.75 },
+    });
+    const camB = videoCamera({
+      camera_id: "cam-b",
+      label: "Guest",
+      framing_default: { aspect: "1:1", cx: 0.62, cy: 0.48, zoom: 1.25 },
+    });
+    const camC = videoCamera({ camera_id: "cam-c", label: "Wide" });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camA, camB, camC],
+    });
+    vi.mocked(setCameraReframe).mockResolvedValue(reframeUpdate());
+    vi.mocked(autoReframeCamera)
+      .mockResolvedValueOnce(
+        autoReframeResult({
+          aspect: "1:1",
+          cx: 0.42,
+          cy: 0.38,
+          zoom: 1.6,
+          applied: false,
+        }),
+      )
+      .mockResolvedValueOnce(
+        autoReframeResult({
+          aspect: "9:16",
+          cx: 0.48,
+          cy: 0.41,
+          zoom: 1.5,
+          applied: true,
+        }),
+      );
+
+    const { result } = renderHook(() =>
+      useVideoReframe({ enabled: true, projectPath: "/episodes/hyd.sharecut" }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+
+    expect(result.current.aspect).toBe("16:9");
+    expect(result.current.framing).toEqual({ cx: 0.35, cy: 0.4, zoom: 1.75 });
+
+    // Local edits start from saved framing_default and stay scoped to cam-a across switches.
+    act(() => {
+      result.current.nudgeCenter(0.05, 0);
+      result.current.setSelectedCameraId("cam-b");
+    });
+    expect(result.current.aspect).toBe("1:1");
+    expect(result.current.framing).toEqual({ cx: 0.62, cy: 0.48, zoom: 1.25 });
+
+    act(() => result.current.setSelectedCameraId("cam-c"));
+    expect(result.current.aspect).toBe("9:16");
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+
+    // Back to cam-a still has unsaved nudge (0.40) until saved; saving patches snapshot.cameras.
+    act(() => result.current.setSelectedCameraId("cam-a"));
+    expect(result.current.framing).toEqual({ cx: 0.4, cy: 0.4, zoom: 1.75 });
+    await act(async () => {
+      await result.current.saveCameraReframe();
+    });
+    expect(result.current.cameras[0]?.framing_default).toEqual({
+      aspect: "16:9",
+      cx: 0.4,
+      cy: 0.4,
+      zoom: 1.75,
+    });
+
+    // Dry-run auto-reframe previews without mutating snapshot.cameras; apply=true patches snapshot.
+    await act(async () => {
+      await result.current.runAutoReframe(false);
+    });
+    expect(result.current.framing).toEqual({ cx: 0.42, cy: 0.38, zoom: 1.6 });
+    expect(result.current.cameras[0]?.framing_default?.cx).toBe(0.4);
+
+    act(() => result.current.setAspect("9:16"));
+    await act(async () => {
+      await result.current.runAutoReframe(true);
+    });
+    expect(result.current.cameras[0]?.framing_default).toEqual({
+      aspect: "9:16",
+      cx: 0.48,
+      cy: 0.41,
+      zoom: 1.5,
+    });
+
+    // resetFraming stages DEFAULT_FRAMING before clearing; clearCameraReframe sets framing_default=null.
+    act(() => result.current.resetFraming());
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.cameras[0]?.framing_default?.zoom).toBe(1.5);
+
+    await act(async () => {
+      await result.current.clearCameraReframe();
+    });
+    expect(result.current.cameras[0]?.framing_default).toBeNull();
+    expect(result.current.aspect).toBe("9:16");
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+  });
 });

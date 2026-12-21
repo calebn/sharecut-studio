@@ -498,4 +498,52 @@ describe("PhoneVideoControls", () => {
 
     await expectNoA11yViolations(container);
   });
+
+  it("initializes crop-box preview directly from persisted camera framing_default", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-saved",
+          label: "Saved cam",
+          framing_default: { aspect: "9:16", cx: 0.4, cy: 0.45, zoom: 1.25 },
+          media: [
+            videoCameraMedia({
+              width: 1920,
+              height: 1080,
+              synced: true,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <PhoneVideoControls />
+      </ModelsContext.Provider>,
+    );
+
+    const preview = await screen.findByRole("region", {
+      name: "Phone video preview",
+    });
+    expect(preview).toHaveAttribute("data-aspect", "9:16");
+    const cropBox = preview.querySelector(
+      ".phone-video-crop-box",
+    ) as HTMLElement | null;
+    expect(cropBox?.style.getPropertyValue("--phone-crop-left")).toBe("27.30%");
+    expect(cropBox?.style.getPropertyValue("--phone-crop-top")).toBe("5.00%");
+    expect(cropBox?.style.getPropertyValue("--phone-crop-width")).toBe(
+      "25.30%",
+    );
+    expect(cropBox?.style.getPropertyValue("--phone-crop-height")).toBe(
+      "80.00%",
+    );
+    expect(
+      screen.getByText(/Aspect: 9:16 · Center \(0\.40, 0\.45\) · Zoom 1\.25x/),
+    ).toBeInTheDocument();
+
+    await expectNoA11yViolations(container);
+  });
 });

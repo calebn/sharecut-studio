@@ -2,6 +2,7 @@
  * Pure phone edit angle sheet, half-detent script-floor clamp, compact reframe
  * row, touch-gesture button twin registry & 360p guard (`#6039` VID-12).
  */
+import type { VideoCameraResponse } from "../api";
 import {
   type AspectRatio,
   PHONE_MONITOR_HEIGHTS_PX,
@@ -17,6 +18,7 @@ import {
   type MonitorInteractionMode,
   selectFrameSourceTier,
 } from "./frameSourceTiers";
+import { resolveSavedCameraFraming } from "./videoReframeMath";
 
 export const MIN_TAP_TARGET_PX = 44;
 export const ANGLE_TILE_MIN_WIDTH_PX = 56;
@@ -373,6 +375,23 @@ function parseReframeState(v: unknown, strict: boolean): CompactReframeState {
 export const createCompactReframeState = (
   initial?: Partial<CompactReframeState>,
 ): CompactReframeState => parseReframeState(initial ?? {}, false);
+
+/** Hydrates compact phone reframe state from persisted `camera.framing_default`. */
+export function hydrateCompactReframeFromCamera(
+  camera: VideoCameraResponse | null | undefined,
+): CompactReframeState {
+  const saved = resolveSavedCameraFraming(camera);
+  if (!saved) {
+    return createCompactReframeState();
+  }
+  return createCompactReframeState({
+    aspectRatio: saved.aspect,
+    focalX: saved.framing.cx,
+    focalY: saved.framing.cy,
+    zoom: saved.framing.zoom,
+    autoFramed: false,
+  });
+}
 
 const isReframeDirty = (n: Omit<CompactReframeState, "isDirty">) =>
   n.aspectRatio !== "16:9" ||
