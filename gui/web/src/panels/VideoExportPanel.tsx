@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import type {
   VideoDeliverReadinessStatus,
   VideoHandoffFormat,
@@ -6,7 +6,6 @@ import type {
 } from "../api";
 import { episodeDurationSec as getEpisodeDurationSec } from "../audio/proxyMath";
 import { useVideoExport, type VideoExportModel } from "../hooks/useVideoExport";
-import { useModels } from "../models";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
@@ -23,6 +22,7 @@ import {
   formatSocialPlayheadRange,
   type VideoExportSocialClipOption,
 } from "../video/videoExportDraft";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Video export";
 
@@ -79,6 +79,7 @@ export type VideoExportPanelProps = {
   readonly socialClipOptions?: readonly VideoExportSocialClipOption[];
   readonly getPlayheadSec?: () => number;
   readonly episodeDurationSec?: number | null;
+  readonly emptyFallback?: ReactNode;
 };
 
 export function VideoExportPanelView({
@@ -90,6 +91,7 @@ export function VideoExportPanelView({
   readonly model: VideoExportModel;
 } & VideoExportPanelProps) {
   const presetSelectId = useId();
+  const outputNameInputId = useId();
   const socialClipIdInput = useId();
   const socialStartInput = useId();
   const socialEndInput = useId();
@@ -126,9 +128,11 @@ export function VideoExportPanelView({
         </div>
         <Button
           disabledReason={
-            model.busy || model.loading
-              ? "Checking export readiness."
-              : undefined
+            model.busy
+              ? BUSY_REASON
+              : model.loading
+                ? "Checking export readiness."
+                : undefined
           }
           onClick={() => void model.refresh()}
         >
@@ -180,6 +184,17 @@ export function VideoExportPanelView({
                 </option>
               ))}
             </select>
+          </label>
+          <label className="video-export-field" htmlFor={outputNameInputId}>
+            <span>Output filename</span>
+            <input
+              id={outputNameInputId}
+              className="video-export-input"
+              type="text"
+              placeholder="episode.mp4 (optional)"
+              value={draft.outputName}
+              onChange={(event) => model.setOutputName(event.target.value)}
+            />
           </label>
           <ToggleButton
             pressed={draft.allowHevcHardware}
@@ -389,8 +404,10 @@ export function VideoExportPanelView({
 
 function VideoExportPanelHost({
   projectPath,
+  emptyFallback,
 }: {
   readonly projectPath: string;
+  readonly emptyFallback?: ReactNode;
 }) {
   const project = useDaw((s) => s.project);
   const socialClipOptions = useMemo(
@@ -406,12 +423,33 @@ function VideoExportPanelHost({
     projectPath,
   });
   if (!model.visible) {
-    if (!model.error) return null;
-    return (
-      <section className="video-export-panel" aria-label={SECTION_LABEL}>
-        <InlineError message={model.error} />
-      </section>
-    );
+    if (model.error) {
+      return (
+        <section className="video-export-panel" aria-label={SECTION_LABEL}>
+          <InlineError message={model.error} />
+          <div className="video-export-row">
+            <Button
+              disabledReason={
+                model.loading ? "Checking export readiness." : undefined
+              }
+              onClick={() => void model.refresh()}
+            >
+              Retry
+            </Button>
+          </div>
+        </section>
+      );
+    }
+    if (model.loading && emptyFallback) {
+      return (
+        <section className="video-export-panel" aria-label={SECTION_LABEL}>
+          <p className="video-export-meta" role="status">
+            Checking export readiness…
+          </p>
+        </section>
+      );
+    }
+    return emptyFallback ? <>{emptyFallback}</> : null;
   }
   return (
     <VideoExportPanelView
@@ -425,17 +463,17 @@ function VideoExportPanelHost({
 
 /**
  * Host-only Video Export, Handoff & Social Clip panel: renders nothing when
- * video is disabled, for guests, on Home, or when readiness.visible === false.
+ * video is disabled, for guests, on Home, or when readiness.visible === false
+ * without `emptyFallback`.
  */
-export function VideoExportPanel() {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
-  const projectPath = useDaw((s) => s.projectPath);
-  return video &&
-    guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
-    <VideoExportPanelHost projectPath={projectPath} />
+export function VideoExportPanel({
+  emptyFallback,
+}: VideoExportPanelProps = {}) {
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
+    <VideoExportPanelHost
+      projectPath={hostPath}
+      emptyFallback={emptyFallback}
+    />
   ) : null;
 }
