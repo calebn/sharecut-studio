@@ -147,6 +147,7 @@ NATIVE_CONTRACTS: dict[str, frozenset[NativeFamily]] = {
     "ios-privacy.json": PYTHON_NATIVE,
     "ios-runtime.json": PYTHON_NATIVE,
     "join-length-limits.json": PYTHON_NATIVE,
+    "persistent-stores.json": PYTHON_NATIVE,
     "project-writers.json": PYTHON_NATIVE,
     "ripple-scope.json": PYTHON_NATIVE,
     "route-inventory.json": PYTHON_NATIVE,

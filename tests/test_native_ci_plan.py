@@ -293,6 +293,7 @@ def test_contract_inventory_is_explicit_and_unknown_additions_run_full() -> None
         "ios-privacy.json",
         "ios-runtime.json",
         "join-length-limits.json",
+        "persistent-stores.json",
         "project-writers.json",
         "ripple-scope.json",
         "route-inventory.json",
