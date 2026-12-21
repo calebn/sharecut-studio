@@ -4542,3 +4542,375 @@ def test_retried_rollback_after_media_repair_restores_prior_media(
     for project in (ws.project, load_project(minimal_project)):
         assert next(s.path for s in project.sources if s.id == source_id) == first_rel
         assert project.track_by_id(track_id).media.path == first_rel
+
+
+def _video_world(minimal_project, sample_wav, takes: int = 2):
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    svc, guest = _consent_room(ws, room)
+    for index in range(takes):
+        svc.submit(_cmd("Start"), now_wall_ms=index * 10_000)
+        svc.submit(_cmd("Stop"), now_wall_ms=index * 10_000 + 4_000)
+        _ack(
+            RecordUploadService(ws.project),
+            session_id=room["session_id"],
+            take=index,
+            pid=guest,
+            segment=0,
+            join_offset_ms=0,
+        )
+    RecordLandingService(ws).land(align=lambda _p: None)
+    return ws, room["session_id"], guest
+
+
+def _add_camera(ws, camera_id: str, track_id: str) -> None:
+    from podcast_mcp.models import Camera
+    from podcast_mcp.services.document_sync import submit_system_mutation
+
+    def apply(project) -> None:
+        project.timeline.cameras.append(
+            Camera(id=camera_id, label=camera_id, follows_track_id=track_id)
+        )
+
+    submit_system_mutation(ws, "camera", apply, client_id="test:6040")
+
+
+def _land_video(ws, sid: str, guest: str, *, take: int, camera_id: str, seed: str = "v"):
+    import hashlib
+
+    from podcast_mcp.services.media import VideoSegmentSpec, land_video_segment
+
+    payload = f"{seed}-{take}".encode() * 50
+    from podcast_mcp.services.record.upload_direct import video_segment_relpath
+
+    rel = video_segment_relpath(sid, guest, take, 0, hashlib.sha256(payload).hexdigest())
+    path = Path(ws.project.workspace_dir) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+    ws = ProjectWorkspace.open(ws.path)
+    spec = VideoSegmentSpec(
+        take_id=f"{sid}/{take}/{guest}",
+        participant_id=guest,
+        camera_id=camera_id,
+        segment_index=0,
+        rung_id="720p",
+        width=320,
+        height=240,
+        fps=15.0,
+        start_session_sec=0.0,
+        duration_sec=2.0,
+        sha256=hashlib.sha256(payload).hexdigest(),
+        lead_source_id=f"rec-{sid}-{take}-{guest}-0",
+    )
+    return land_video_segment(ws, segment=spec, segment_path=rel), ws
+
+
+def _violations(ws_path) -> list:
+    from podcast_mcp.project.invariants import project_invariant_violations
+
+    return project_invariant_violations(ProjectWorkspace.open(ws_path).project)
+
+
+def _cam_media(ws_path, camera_id: str) -> list:
+    project = ProjectWorkspace.open(ws_path).project
+    cam = next((c for c in project.timeline.cameras if c.id == camera_id), None)
+    return [] if cam is None else [m.id for m in cam.media]
+
+
+def test_discard_drops_only_that_takes_video_and_undo_restores_it(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws, sid, guest = _video_world(minimal_project, sample_wav)
+    track = slug_of(guest)
+    _add_camera(ws, f"cam_rec_{track}", track)
+    first, _ = _land_video(ws, sid, guest, take=0, camera_id=f"cam_rec_{track}")
+    second, _ = _land_video(ws, sid, guest, take=1, camera_id=f"cam_rec_{track}")
+    ws = ProjectWorkspace.open(ws.path)
+    RecordLandingService(ws).delete_take(1)
+    assert _cam_media(ws.path, f"cam_rec_{track}") == [first.media_id]
+    assert _violations(ws.path) == []
+    project = ProjectWorkspace.open(ws.path).project
+    assert project.source_by_id(second.source_id) is None
+    assert project.source_by_id(first.source_id) is not None
+    HistoryService(ProjectWorkspace.open(ws.path)).undo()
+    assert sorted(_cam_media(ws.path, f"cam_rec_{track}")) == sorted(
+        [first.media_id, second.media_id]
+    )
+    assert _violations(ws.path) == []
+
+
+def test_discard_keeps_an_imported_camera_file_and_unsyncs_it(
+    minimal_project, sample_wav, tmp_workspace
+):
+    from podcast_mcp.models import Camera, CameraMedia, CameraSync, SourceRecording
+    from podcast_mcp.models.video import VideoStreamInfo
+    from podcast_mcp.services.document_sync import submit_system_mutation
+
+    ws, sid, guest = _video_world(minimal_project, sample_wav)
+    track = slug_of(guest)
+    lead0 = f"rec-{sid}-1-{guest}-0"
+    lead1 = f"rec-{sid}-0-{guest}-0"
+    (Path(ws.project.workspace_dir) / "raw" / "imp.mp4").write_bytes(b"imp")
+
+    def apply(project) -> None:
+        project.sources.append(
+            SourceRecording(
+                id="imp_src",
+                path="raw/imp.mp4",
+                duration_sec=5.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=320, height=240, fps_num=15, duration_sec=5.0
+                ),
+            )
+        )
+        rows = [
+            CameraSync(
+                id=f"s{n}", lead_source_id=lead, offset_sec=0.0, method="manual", confidence=1.0
+            )
+            for n, lead in ((0, lead0), (1, lead1))
+        ]
+        project.timeline.cameras.append(
+            Camera(
+                id="cam1",
+                label="Imported",
+                follows_track_id=track,
+                media=[CameraMedia(id="imp", source_id="imp_src", sync=rows)],
+            )
+        )
+
+    submit_system_mutation(ws, "import", apply, client_id="test:6040")
+    ws = ProjectWorkspace.open(ws.path)
+    RecordLandingService(ws).delete_take(1)
+    project = ProjectWorkspace.open(ws.path).project
+    cam = next(c for c in project.timeline.cameras if c.id == "cam1")
+    assert [row.lead_source_id for row in cam.media[0].sync] == [lead1]
+    assert _violations(ws.path) == []
+    HistoryService(ProjectWorkspace.open(ws.path)).undo()
+    cam = next(c for c in ProjectWorkspace.open(ws.path).project.timeline.cameras if c.id == "cam1")
+    assert len(cam.media[0].sync) == 2
+
+
+def test_discard_of_the_only_lead_leaves_the_imported_file_unsynced(
+    minimal_project, sample_wav, tmp_workspace
+):
+    from podcast_mcp.models import Camera, CameraMedia, CameraSync, SourceRecording
+    from podcast_mcp.models.video import VideoStreamInfo
+    from podcast_mcp.services.document_sync import submit_system_mutation
+
+    ws, sid, guest = _video_world(minimal_project, sample_wav)
+    track = slug_of(guest)
+    lead = f"rec-{sid}-1-{guest}-0"
+    (Path(ws.project.workspace_dir) / "raw" / "imp.mp4").write_bytes(b"imp")
+
+    def apply(project) -> None:
+        project.sources.append(
+            SourceRecording(
+                id="imp_src",
+                path="raw/imp.mp4",
+                duration_sec=5.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=320, height=240, fps_num=15, duration_sec=5.0
+                ),
+            )
+        )
+        row = CameraSync(
+            id="s0", lead_source_id=lead, offset_sec=0.0, method="manual", confidence=1.0
+        )
+        project.timeline.cameras.append(
+            Camera(
+                id="cam1",
+                label="Imported",
+                follows_track_id=track,
+                media=[CameraMedia(id="imp", source_id="imp_src", sync=[row])],
+            )
+        )
+
+    submit_system_mutation(ws, "import", apply, client_id="test:6040")
+    RecordLandingService(ProjectWorkspace.open(ws.path)).delete_take(1)
+    project = ProjectWorkspace.open(ws.path).project
+    cam = next(c for c in project.timeline.cameras if c.id == "cam1")
+    assert cam.media[0].sync == []
+    assert project.source_by_id("imp_src") is not None
+    assert _violations(ws.path) == []
+
+
+def test_discard_keeps_a_camera_and_track_a_shot_names(minimal_project, sample_wav, tmp_workspace):
+    from podcast_mcp.models.video import Shot
+    from podcast_mcp.services.document_sync import submit_system_mutation
+
+    ws, sid, guest = _video_world(minimal_project, sample_wav, takes=1)
+    track = slug_of(guest)
+    camera = f"cam_rec_{track}"
+    _add_camera(ws, camera, track)
+    _land_video(ws, sid, guest, take=0, camera_id=camera)
+
+    def shot(project) -> None:
+        project.timeline.program.shots.append(Shot(id="sh1", start=0.0, end=1.0, cam=camera))
+
+    submit_system_mutation(ProjectWorkspace.open(ws.path), "shot", shot, client_id="test:6040")
+    RecordLandingService(ProjectWorkspace.open(ws.path)).delete_take(0)
+    project = ProjectWorkspace.open(ws.path).project
+    assert any(c.id == camera and c.media == [] for c in project.timeline.cameras)
+    kept = project.track_by_id(track)
+    assert kept is not None and kept.timeline_empty is True
+    assert [c for c in project.clips if c.track_id == track] == []
+    assert _violations(ws.path) == []
+
+
+def test_discard_drops_an_emptied_recording_camera_and_its_track(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws, sid, guest = _video_world(minimal_project, sample_wav, takes=1)
+    track = slug_of(guest)
+    camera = f"cam_rec_{track}"
+    _add_camera(ws, camera, track)
+    _land_video(ws, sid, guest, take=0, camera_id=camera)
+    RecordLandingService(ProjectWorkspace.open(ws.path)).delete_take(0)
+    project = ProjectWorkspace.open(ws.path).project
+    assert [c.id for c in project.timeline.cameras if c.id == camera] == []
+    assert project.track_by_id(track) is None
+    assert _violations(ws.path) == []
+
+
+def test_discarding_take_one_leaves_take_ten_video(minimal_project, sample_wav, tmp_workspace):
+    from podcast_mcp.services.media import segment_media_take_id
+
+    ws, sid, guest = _video_world(minimal_project, sample_wav, takes=1)
+    track = slug_of(guest)
+    camera = f"cam_rec_{track}"
+    _add_camera(ws, camera, track)
+    _land_video(ws, sid, guest, take=0, camera_id=camera)
+    ws = ProjectWorkspace.open(ws.path)
+    cam = next(c for c in ws.project.timeline.cameras if c.id == camera)
+    from podcast_mcp.services.record.landing_video import drop_take_video
+
+    def relabel(project) -> None:
+        target = next(c for c in project.timeline.cameras if c.id == camera)
+        target.media[0].label = target.media[0].label.replace(f"{sid}/0/", f"{sid}/10/")
+
+    from podcast_mcp.services.document_sync import submit_system_mutation
+
+    submit_system_mutation(ws, "relabel", relabel, client_id="test:6040")
+    project = ProjectWorkspace.open(ws.path).project
+    cam = next(c for c in project.timeline.cameras if c.id == camera)
+    assert segment_media_take_id(cam.media[0]) == f"{sid}/10/{guest}"
+    drop_take_video(project, session_id=sid, take=1, dropped_sources=set())
+    assert len(cam.media) == 1
+    drop_take_video(project, session_id=sid, take=10, dropped_sources=set())
+    assert not any(c.id == camera for c in project.timeline.cameras)
+
+
+def test_a_landing_that_crashed_before_the_ledger_is_recorded_then_discard_and_undo_work(
+    minimal_project, sample_wav, tmp_workspace
+):
+    from podcast_mcp.services.record.upload_direct import (
+        video_segment_object_key,
+        video_segment_relpath,
+    )
+    from podcast_mcp.services.record.video_segment_store import (
+        VideoSegmentKey,
+        VideoSegmentState,
+        cached_video_segment_store,
+    )
+    from podcast_mcp.services.session_sync import sync_db_path
+    from podcast_mcp.util.workspace_admission import project_ref
+
+    ws, sid, guest = _video_world(minimal_project, sample_wav)
+    track = slug_of(guest)
+    camera = f"cam_rec_{track}"
+    _add_camera(ws, camera, track)
+    landed, _ = _land_video(ws, sid, guest, take=1, camera_id=camera)
+    ws = ProjectWorkspace.open(ws.path)
+    store = cached_video_segment_store(
+        sync_db_path(ws.project), workspace_ref=project_ref(ws.project)
+    )
+    source = ws.project.source_by_id(landed.source_id)
+    sha = source.storage.sha256
+    key = VideoSegmentKey(sid, 1, guest, 0)
+    store.reserve(
+        key,
+        sha256=sha,
+        declared_bytes=1024,
+        object_key=video_segment_object_key(sid, guest, 1, 0, sha),
+        start_session_sec=0.0,
+        duration_sec=2.0,
+        rung_id="720p",
+    )
+    for before, after in (
+        (VideoSegmentState.OPEN, VideoSegmentState.COMPLETING),
+        (VideoSegmentState.COMPLETING, VideoSegmentState.UPLOADED),
+        (VideoSegmentState.UPLOADED, VideoSegmentState.STAGED),
+    ):
+        store.transition(
+            key,
+            sha,
+            before,
+            after,
+            relpath=video_segment_relpath(sid, guest, 1, 0, sha)
+            if after is VideoSegmentState.STAGED
+            else None,
+        )
+    RecordLandingService(ws).delete_take(1)
+    row = store.get(key)
+    assert row.state is VideoSegmentState.DISCARDED
+    assert row.media_id == landed.media_id
+    assert row.purge_owed is False
+    assert (Path(ws.project.workspace_dir) / row.relpath).is_file()
+    HistoryService(ProjectWorkspace.open(ws.path)).undo()
+    project = ProjectWorkspace.open(ws.path).project
+    assert project.source_by_id(landed.source_id) is not None
+    assert (Path(project.workspace_dir) / source.path).is_file()
+
+
+def test_discard_before_landing_marks_rows_and_marking_failure_does_not_fail_it(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    from podcast_mcp.services.record import landing_video
+    from podcast_mcp.services.record.upload_direct import video_segment_object_key
+    from podcast_mcp.services.record.video_segment_store import (
+        VideoSegmentKey,
+        VideoSegmentState,
+        VideoSegmentStore,
+        cached_video_segment_store,
+    )
+    from podcast_mcp.services.session_sync import sync_db_path
+    from podcast_mcp.util.workspace_admission import project_ref
+
+    ws, sid, guest = _video_world(minimal_project, sample_wav)
+    store = cached_video_segment_store(
+        sync_db_path(ws.project), workspace_ref=project_ref(ws.project)
+    )
+    sha = "a" * 64
+    key = VideoSegmentKey(sid, 1, guest, 0)
+    store.reserve(
+        key,
+        sha256=sha,
+        declared_bytes=1024,
+        object_key=video_segment_object_key(sid, guest, 1, 0, sha),
+        start_session_sec=0.0,
+        duration_sec=2.0,
+        rung_id="720p",
+    )
+    RecordLandingService(ws).delete_take(1)
+    row = store.get(key)
+    assert row.state is VideoSegmentState.DISCARDED and row.purge_owed is True
+
+    other = VideoSegmentKey(sid, 0, guest, 0)
+    store.reserve(
+        other,
+        sha256=sha,
+        declared_bytes=1024,
+        object_key=video_segment_object_key(sid, guest, 0, 0, sha),
+        start_session_sec=0.0,
+        duration_sec=2.0,
+        rung_id="720p",
+    )
+
+    def boom(self, *_a, **_k):
+        raise RuntimeError("ledger down")
+
+    monkeypatch.setattr(VideoSegmentStore, "mark_take_discarded", boom)
+    RecordLandingService(ProjectWorkspace.open(ws.path)).delete_take(0)
+    assert landing_video.log is not None
+    assert store.get(other).state is VideoSegmentState.OPEN

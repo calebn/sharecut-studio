@@ -211,7 +211,8 @@ for _mod, _syms in (
         "CameraContinuityAuditResult LandVideoSegmentResult SegmentContinuitySpanResult "
         "SegmentLedgerAnchor SegmentReclaimEvaluationResult SegmentReclaimRequest "
         "SegmentTransportResult VideoSegmentSpec audit_camera_segment_continuity "
-        "evaluate_segment_reclaim land_video_segment select_segment_landing_transport",
+        "evaluate_segment_reclaim find_landed_segment land_video_segment "
+        "segment_media_take_id select_segment_landing_transport",
     ),
     (
         "video_multipart",
