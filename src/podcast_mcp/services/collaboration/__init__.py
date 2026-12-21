@@ -132,10 +132,7 @@ if TYPE_CHECKING:
         record_ice_servers_for_share,
     )
     from podcast_mcp.services.collaboration.review import ReviewService
-    from podcast_mcp.services.collaboration.review_peaks import (
-        episode_peaks,
-        review_peaks_target,
-    )
+    from podcast_mcp.services.collaboration.review_peaks import episode_peaks, review_peaks_target
     from podcast_mcp.services.collaboration.review_shares import (
         effective_review_version_id,
         list_shares,
@@ -206,6 +203,7 @@ if TYPE_CHECKING:
         CAP_RECOVER,
         CAP_REPLY,
         CAP_SUGGEST,
+        CAP_VIDEO,
         CAP_VIEW,
         DEFAULT_CAPABILITIES,
         RECORD_ROLE_PRESETS,
@@ -307,6 +305,7 @@ __all__ = [
     "CAP_RECOVER",
     "CAP_REPLY",
     "CAP_SUGGEST",
+    "CAP_VIDEO",
     "CAP_VIEW",
     "DEFAULT_CAPABILITIES",
     "DEFAULT_TRANSCRIPT_EXPORT_FORMATS",
@@ -777,6 +776,7 @@ _MODULE_BY_NAME = {
     "CAP_RECOVER": "share_capabilities",
     "CAP_REPLY": "share_capabilities",
     "CAP_SUGGEST": "share_capabilities",
+    "CAP_VIDEO": "share_capabilities",
     "CAP_VIEW": "share_capabilities",
     "DEFAULT_CAPABILITIES": "share_capabilities",
     "GuestWords": "share_capabilities",

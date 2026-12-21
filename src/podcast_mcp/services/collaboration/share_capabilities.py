@@ -21,6 +21,7 @@ CAP_MCP = "mcp"
 CAP_JOIN = "join"
 CAP_MONITOR = "monitor"
 CAP_RECOVER = "recover"
+CAP_VIDEO = "video"
 
 ALL_CAPABILITIES: list[str] = [
     CAP_VIEW,
@@ -34,6 +35,7 @@ ALL_CAPABILITIES: list[str] = [
     CAP_JOIN,
     CAP_MONITOR,
     CAP_RECOVER,
+    CAP_VIDEO,
 ]
 
 
@@ -98,15 +100,22 @@ def is_recovery_record_role(role: object) -> bool:
     return str(role or "").strip().lower() == RECORD_ROLE_RECOVERY
 
 
-def record_capabilities_for_role(role: str) -> list[str]:
-    """Expand a record-session role to a capability list."""
+def record_capabilities_for_role(role: str, *, with_video: bool = False) -> list[str]:
+    """Expand a record-session role to a capability list.
+
+    When *with_video* is true, appends ``video`` for live record roles
+    (``guest``, ``producer``); ``recovery`` links never receive ``video``.
+    """
     key = str(role or "").strip().lower()
     if key not in _RECORD_ROLES:
         raise CodedValueError(
             f"unknown record role {role!r}; expected one of {sorted(_RECORD_ROLES)}",
             code="share_role_invalid",
         )
-    return list(RECORD_ROLE_PRESETS[key])
+    caps = list(RECORD_ROLE_PRESETS[key])
+    if with_video and key in _LIVE_RECORD_ROLES:
+        caps.append(CAP_VIDEO)
+    return caps
 
 
 def record_role_for_capabilities(caps: list[str] | None) -> str | None:

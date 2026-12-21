@@ -21,6 +21,7 @@ export const CAPABILITIES = [
   "join",
   "monitor",
   "recover",
+  "video",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 

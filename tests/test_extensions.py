@@ -82,6 +82,7 @@ def test_caps_module_exports() -> None:
     from podcast_mcp.extensions import caps
 
     assert "play" in caps.ALL_CAPABILITIES
+    assert "video" in caps.ALL_CAPABILITIES
     assert "edit" in caps.HOST_OWNER_CAPABILITIES
 
 

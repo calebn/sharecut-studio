@@ -351,6 +351,7 @@ export interface RecordRoomCreateRequest {
   expires_at?: string | null;
   target?: Record<string, unknown> | null;
   land_first?: boolean;
+  with_video?: boolean;
 }
 
 export interface RecordRoomRestoreRequest {
