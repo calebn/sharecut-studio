@@ -20,29 +20,32 @@ export const SHARED_KEY_ORDER: readonly SharedKeyOrder[] = [
     order: [
       "history.returnToNow",
       "video.endLivePin",
+      "video.endReview",
       "edit.clearSelection",
       "presence.unfollow",
       "feedback.dismiss",
     ],
-    why: "the innermost thing ends first (design-system element 14): viewing an earlier point returns to now, then a live camera switch ends, then the Inspector, then the selection, then Follow, then the newest message; each row's when-clause fails when its thing is not there, so Esc moves on to the next",
+    why: "the innermost thing ends first (design-system element 14): viewing an earlier point returns to now, then a live camera switch ends, then camera review ends, then the Inspector, then the selection, then Follow, then the newest message; each row's when-clause fails when its thing is not there, so Esc moves on to the next",
   },
   {
     key: "ArrowLeft",
     order: [
       "edit.setClipFade",
       "edit.trimClipEdge",
+      "video.reviewPrev",
       "navigation.nudgePlayheadBack",
     ],
-    why: "a focused clip handle takes the arrow before the playhead nudge does",
+    why: "a focused clip handle takes the arrow before camera review does, and review before the playhead nudge",
   },
   {
     key: "ArrowRight",
     order: [
       "edit.setClipFade",
       "edit.trimClipEdge",
+      "video.reviewNext",
       "navigation.nudgePlayheadForward",
     ],
-    why: "a focused clip handle takes the arrow before the playhead nudge does",
+    why: "a focused clip handle takes the arrow before camera review does, and review before the playhead nudge",
   },
   {
     key: "ArrowUp",

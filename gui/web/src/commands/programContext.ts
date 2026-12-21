@@ -1,5 +1,9 @@
 import type { DawStore, ShellBreakpoint } from "../state/types";
-import { programShown } from "../video/videoProgramViewModel";
+import {
+  canDirect,
+  hasUnreviewed,
+  programShown,
+} from "../video/videoProgramViewModel";
 import type { ContextPredicateId } from "./types";
 
 export type ProgramContext = {
@@ -8,6 +12,9 @@ export type ProgramContext = {
   programStudioOpen: boolean;
   programLivePin: boolean;
   shotSelected: boolean;
+  programReviewing: boolean;
+  programHasUnreviewed: boolean;
+  programCanDirect: boolean;
 };
 
 export const PROGRAM_PREDICATES = [
@@ -15,6 +22,9 @@ export const PROGRAM_PREDICATES = [
   "programKeysActive",
   "programLivePin",
   "shotSelected",
+  "programReviewing",
+  "programHasUnreviewed",
+  "programCanDirect",
 ] as const satisfies readonly ContextPredicateId[];
 
 export type ProgramPredicateId = (typeof PROGRAM_PREDICATES)[number];
@@ -34,6 +44,12 @@ export function programContext(s: DawStore): ProgramContext {
     programStudioOpen: session?.studioOpen ?? false,
     programLivePin: session?.livePin != null,
     shotSelected: session !== null && s.selection?.kind === "shot",
+    programReviewing:
+      session?.reviewShotId != null &&
+      (video?.shots.some((x) => x.id === session.reviewShotId) ?? false),
+    programHasUnreviewed:
+      session !== null && video != null && hasUnreviewed(video),
+    programCanDirect: session !== null && video != null && canDirect(video),
   };
 }
 
@@ -64,6 +80,21 @@ export function evaluateProgramWhen(
       return ctx.shotSelected
         ? { ok: true }
         : { ok: false, reason: "Select a shot first" };
+    case "programReviewing":
+      return ctx.programReviewing
+        ? { ok: true }
+        : { ok: false, reason: "Not reviewing switches" };
+    case "programHasUnreviewed":
+      return ctx.programHasUnreviewed
+        ? { ok: true }
+        : { ok: false, reason: "Every switch is reviewed" };
+    case "programCanDirect":
+      return ctx.programCanDirect
+        ? { ok: true }
+        : {
+            ok: false,
+            reason: "Direct the show needs two synced cameras and no shots yet",
+          };
     case "programLivePin":
       return ctx.programLivePin
         ? { ok: true }

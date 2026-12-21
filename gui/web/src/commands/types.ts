@@ -71,6 +71,9 @@ export type ContextPredicateId =
   | "programKeysActive"
   | "programLivePin"
   | "shotSelected"
+  | "programReviewing"
+  | "programHasUnreviewed"
+  | "programCanDirect"
   | `stageAllowed:${StageId}`;
 
 export type ExecuteResult =

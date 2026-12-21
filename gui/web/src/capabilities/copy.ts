@@ -644,8 +644,8 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
       "See the director's mode, switch count and every shot with its reason",
   },
   "daw.video.programMode": {
-    label: "Set the director mode",
-    tooltip: "Let the director cut the show, or keep the shots as they are",
+    label: "Direct the show",
+    tooltip: "Let the director cut between your cameras; Undo takes it back",
   },
   "daw.video.directorParams": {
     label: "Change director settings",
@@ -658,18 +658,15 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   },
   "daw.video.pinWide": {
     label: "Switch to the wide",
-    tooltip:
-      "Show the wide camera from the playhead, over the selected range, or from a start to the next cut",
+    tooltip: "Show the wide camera from the playhead or over a range",
   },
   "daw.video.pinGrid": {
     label: "Switch to a grid",
-    tooltip:
-      "Show a grid of cameras; each press moves to the next of 2-up, 3-up and 4-up",
+    tooltip: "Show a grid; each press moves on to 2-up, 3-up, 4-up",
   },
   "daw.video.previewAngle": {
     label: "Preview camera while held",
-    tooltip:
-      "Show a camera in the Monitor while the key is held; writes nothing",
+    tooltip: "Show a camera in the Monitor while held; writes nothing",
   },
   "daw.video.endLivePin": {
     label: "End live switch",
@@ -677,22 +674,41 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   },
   "daw.video.unpinShots": {
     label: "Pin or unpin the shot",
-    tooltip:
-      "Hold the selected shot on its camera so the director leaves it alone, or give a pinned shot back",
+    tooltip: "Pin the selected shot to its camera, or give it back",
   },
   "daw.video.shotAngle": {
     label: "Change a shot's angle",
-    tooltip:
-      "Show another camera, the wide or a grid in the selected shot and pin it",
+    tooltip: "Show another camera, the wide or a grid in this shot",
   },
   "daw.video.reviewShots": {
-    label: "Mark shots reviewed",
-    tooltip: "Keep the shots you watched from being re-cut",
+    label: "Mark reviewed",
+    tooltip: "Keep this switch so edits do not re-cut it, then go to the next",
+  },
+  "daw.video.reviewSwitches": {
+    label: "Review switches",
+    tooltip: "Step through the switches you have not reviewed",
+  },
+  "daw.video.reviewPrev": {
+    label: "Previous switch",
+    tooltip: "Go back one unreviewed switch and play it",
+  },
+  "daw.video.reviewNext": {
+    label: "Next switch",
+    tooltip: "Go on to the next unreviewed switch without marking this one",
+  },
+  "daw.video.endReview": {
+    label: "Done reviewing",
+    tooltip: "Stop stepping through the director's switches",
+  },
+  "daw.video.reviewAll": {
+    label: "Mark all reviewed",
+    tooltip: "Keep every director switch so edits do not re-cut them",
   },
 };
 
 export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "transport.play": "daw.transport.togglePlay",
+  programBar: "daw.video.reviewAll",
   PlayerSpeedButton: "daw.transport.playbackSpeed",
   "transport.audition": "daw.transport.audition",
   "presence.avatarStack": "daw.presence.follow",
@@ -757,7 +773,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "inspector.clip.autoReduction": "daw.edit.setClipAutoReduction",
   "inspector.clip.joinType": "daw.edit.setClipJoin",
   "prepare.applyWordList": "daw.transcript.applyWordList",
-  "videoProgram.angleStrip": "daw.video.endLivePin",
+  "videoProgram.angleStrip": "daw.video.pinGrid",
   shotInspector: "daw.video.shotAngle",
 };
 

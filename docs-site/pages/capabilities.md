@@ -27,7 +27,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 
 | Label | Effect | Command | Keyboard | Touch | GUI | MCP | CLI | Skill | Host-only | Presence |
 | ----- | ------ | ------- | -------- | ----- | --- | --- | --- | ----- | --------- | -------- |
-| Play / pause | session | `transport.togglePlay` | `Space` | — | `transport.play` | `set_session_playing_tool`, `play_audio_tool` | — | `podcast-play-audition` | — | anchor · look |
+| Play / pause | session | `transport.togglePlay` | `Space` | — | `transport.play`, `programBar` | `set_session_playing_tool`, `play_audio_tool` | — | `podcast-play-audition` | — | anchor · look |
 | Seek playhead | session | `transport.seek` | — (not industry-standard; menu/toolbar or unkeyed) | — | — | `seek_session_tool` | — | — | — | — |
 | Pause and return | session | `transport.stop` | `K` | — | — | `stop_session_tool` | — | — | — | anchor · look |
 | Play in reverse (-1×, -2×, -4×) | session | `transport.shuttleBack` | `J` | — | — | `set_session_playing_tool` | — | — | — | anchor · look |
@@ -181,13 +181,20 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Inspect | session | `edit.inspect` | `I` | — | `actionBar` | — | — | — | — | none · none |
 | More | session | `edit.more` | `.` | — | `actionBar` | — | — | — | — | none · none |
 | Mute | project | `edit.mute` | `M` | — | `actionBar` | `propose_range_mute_tool`, `track_set_mute_tool` | `podcast episode set-track-mute` | — | — | anchor · hear |
+| Direct the show | project | `video.directTheShow` | — (A one-time choice on the Program bar's card; Commands and shortcuts runs it any time) | — | `programBar` | `video_program_tool` | `podcast video program mode` | — | — | none · none |
 | Switch to camera | project | `video.switchAngle` | `1–9` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
 | Switch to the wide | project | `video.wide` | `W` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
 | Switch to a grid | project | `video.grid` | `G` | — | `videoProgram.angleStrip`, `shotInspector` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
 | Preview camera while held | view | `video.previewAngle` | `Alt+1–9` | — | — | — | — | — | — | none · none |
-| End live switch | project | `video.endLivePin` | `Escape` | — | `videoProgram.angleStrip` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
+| End live switch | project | `video.endLivePin` | `Escape` | — | `programBar` | `video_program_tool` | `podcast video program pin` | — | — | none · none |
 | Pin or unpin the shot | project | `video.togglePin` | — (A button in the Shot section; CLI and MCP) | — | `shotInspector` | `video_program_tool` | `podcast video program unpin` | — | — | none · none |
-| Change a shot's angle | project | `video.setShotAngle` | — (The angle chips in the Shot section; while a shot is selected, 1-9, W and G do it through Switch to camera; CLI and MCP) | — | `shotInspector` | `video_program_tool` | `podcast video program angle` | — | — | none · none |
+| Change a shot's angle | project | `video.setShotAngle` | — (The angle chips in the Shot section; while a shot is selected, 1-9, W and G do it through Switch to camera; CLI and MCP) | — | `shotInspector`, `programBar` | `video_program_tool` | `podcast video program angle` | — | — | none · none |
+| Mark reviewed | project | `video.markReviewed` | `Enter` | — | `programBar` | `video_program_tool` | `podcast video program review` | — | — | none · none |
+| Review switches | view | `video.review` | — (The Program bar's Review button) | — | `programBar` | — | — | — | — | none · none |
+| Previous switch | view | `video.reviewPrev` | `ArrowLeft` | — | `programBar` | — | — | — | — | none · none |
+| Next switch | view | `video.reviewNext` | `ArrowRight` | — | `programBar` | — | — | — | — | none · none |
+| Done reviewing | view | `video.endReview` | `Escape` | — | `programBar` | — | — | — | — | none · none |
+| Mark all reviewed | project | `video.markAllReviewed` | — (A button on the Program bar; one press marks every switch) | — | `programBar` | `video_program_tool` | `podcast video program review` | — | — | none · none |
 
 ## Agent workflows
 
@@ -237,9 +244,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Read Deliver status | view | `deliver_status_tool` | `podcast deliver status` | — | — |
 | Probe a camera frame | view | `camera_frame_tool` | `podcast video frame` | — | — |
 | Show the camera Program | view | `video_program_tool` | `podcast video program show` | — | — |
-| Set the director mode | project | `video_program_tool` | `podcast video program mode` | — | — |
 | Change director settings | project | `video_program_tool` | `podcast video program params` | — | — |
-| Mark shots reviewed | project | `video_program_tool` | `podcast video program review` | — | — |
 
 ## Hub skills
 

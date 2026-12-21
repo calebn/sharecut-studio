@@ -165,6 +165,7 @@ export const VERBS = [
     touch: "swipe-right",
     surfaces: ["pause-suggestion"],
     status: "new",
+    alsoBound: ["video.markReviewed"],
   },
   {
     id: "lower",
@@ -174,6 +175,7 @@ export const VERBS = [
     touch: "swipe-right",
     surfaces: ["sound-suggestion"],
     status: "new",
+    alsoBound: ["video.markReviewed"],
   },
   {
     id: "replace",
@@ -183,6 +185,7 @@ export const VERBS = [
     touch: "swipe-right",
     surfaces: ["pickup-suggestion", "session-suggestion"],
     status: "new",
+    alsoBound: ["video.markReviewed"],
   },
   {
     id: "insert",
@@ -192,6 +195,7 @@ export const VERBS = [
     touch: "swipe-right",
     surfaces: ["pickup-suggestion", "session-suggestion"],
     status: "new",
+    alsoBound: ["video.markReviewed"],
   },
   {
     id: "approve",
@@ -201,6 +205,7 @@ export const VERBS = [
     touch: "swipe-right",
     surfaces: ["check-row", "clip-idea"],
     status: "new",
+    alsoBound: ["video.markReviewed"],
   },
   {
     id: "resolve",
@@ -210,6 +215,7 @@ export const VERBS = [
     touch: "swipe-right",
     surfaces: ["decision-card", "queue-row"],
     status: "new",
+    alsoBound: ["video.markReviewed"],
     commandId: "comment.resolve",
   },
   {

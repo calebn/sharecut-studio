@@ -144,6 +144,10 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `W` | Switch to the wide (`video.wide`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | Same rules as 1–9 |
 | `G` | Switch to a grid (`video.grid`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | G again cycles 2-up, 3-up, 4-up |
 | `Escape` | End live switch (`video.endLivePin`) | A live camera switch is running | Keeps what was switched up to the playhead |
+| `Escape` | Done reviewing (`video.endReview`) | While reviewing the director's switches | Stops stepping through the director's switches |
+| `ArrowLeft` | Previous switch (`video.reviewPrev`) | While reviewing the director's switches | Goes back one unreviewed switch and plays it |
+| `ArrowRight` | Next switch (`video.reviewNext`) | While reviewing the director's switches | Goes on to the next unreviewed switch and plays it. Does not mark it |
+| `Enter` | Mark reviewed (`video.markReviewed`) | While reviewing the director's switches | Keeps this switch and goes to the next |
 
 ## Commands without default keys
 
@@ -174,6 +178,9 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Save a snapshot… | `history.saveSnapshot` | Loaded host project | Names the current state (or the point you are viewing) so you can go back to it later. Adds no step. Host only. |
 | Pin or unpin the shot | `video.togglePin` | A shot selected in a project with cameras | Pins the selected shot to its camera so the director leaves it alone, or gives a pinned shot back. |
 | Change a shot's angle | `video.setShotAngle` | A shot selected in a project with cameras | Shows another camera, the wide or a grid in the selected shot and pins it. |
+| Review switches | `video.review` | The director made switches you have not reviewed | Steps through the director's switches that you have not reviewed, starting at the playhead. |
+| Mark all reviewed | `video.markAllReviewed` | The director made switches you have not reviewed | Keeps every director switch so edits do not re-cut them. |
+| Direct the show | `video.directTheShow` | Two synced cameras, manual mode and no shots yet | Lets ShareCut cut between your cameras as people talk. Undo takes it all back. |
 | Play range | `range.play` | Project loaded |  |
 | Cut selected range | `range.cut` | Edit stage, or a link that suggests edits |  |
 | Mute selected range | `range.mute` | Edit stage, or a link that suggests edits |  |

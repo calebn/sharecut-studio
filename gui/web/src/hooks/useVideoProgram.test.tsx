@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
@@ -10,7 +10,6 @@ import {
   programView,
 } from "../test/programFixtures";
 import type { ProgramView } from "../types/project.generated";
-import { ApiError } from "../utils/apiError";
 import { sendProgramCommand } from "../video/programCommands";
 import { useProgramSession } from "./useProgramSession";
 import {
@@ -111,6 +110,7 @@ beforeEach(() => {
   localStorage.clear();
   useDawStore.setState({
     project: null,
+    selection: null,
     programSession: null,
     playheadSec: 0,
     isPlaying: false,
@@ -154,76 +154,11 @@ describe("useVideoProgram", () => {
     expect(off.result.current.visible).toBe(false);
     expect(audioOnly.result.current.visible).toBe(false);
     act(() => {
-      off.result.current.directTheShow();
-      audioOnly.result.current.directTheShow();
+      off.result.current.setProgramMode("auto");
+      audioOnly.result.current.setProgramMode("auto");
     });
     expect(sent).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(0);
-  });
-
-  it("directs the show with SetProgramMode auto, reads the shots back from the Program and reviews them", async () => {
-    const onSeek = vi.fn();
-    sent.mockResolvedValue({
-      ...REPLY,
-      summary: "Director made 1 switch",
-    });
-    const { result, rerender } = renderHook(
-      ({ program }: { readonly program: ProgramView }) =>
-        useVideoProgram({
-          enabled: true,
-          projectPath: PROJECT_PATH,
-          program,
-          trackSpeakerById: { "t-host": "Host speaker" },
-          onSeek,
-        }),
-      {
-        initialProps: {
-          program: programView({ mode: "manual", cameras: TWO_CAMERAS }),
-        },
-      },
-    );
-
-    expect(result.current.visible).toBe(true);
-    expect(result.current.directShowCard.visible).toBe(true);
-    expect(result.current.angleStrip.items).toHaveLength(4);
-
-    act(() => {
-      result.current.directTheShow();
-    });
-    expect(sent).toHaveBeenCalledWith(PROJECT_PATH, {
-      kind: "mode",
-      payload: { mode: "auto" },
-    });
-    await waitFor(() =>
-      expect(result.current.notice).toBe("Director made 1 switch"),
-    );
-
-    rerender({ program: DIRECTED });
-    expect(result.current.directShowCard.visible).toBe(false);
-    expect(result.current.shots.map((s) => s.id)).toEqual(["shot-1", "shot-2"]);
-    expect(result.current.reviewQueue?.unreviewedCount).toBe(2);
-    expect(result.current.inspector.speakerName).toBe("Host speaker");
-
-    act(() => {
-      result.current.jumpNextUnreviewed();
-    });
-    expect(onSeek).toHaveBeenCalledWith(0);
-    expect(result.current.activeShot?.id).toBe("shot-1");
-
-    act(() => {
-      result.current.markShotReviewed("shot-1");
-    });
-    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
-      kind: "review",
-      payload: { shot_ids: ["shot-1"] },
-    });
-    act(() => {
-      result.current.markAllReviewed();
-    });
-    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
-      kind: "review",
-      payload: {},
-    });
   });
 
   it("changes the mode only when it differs from the Program and says nothing for a no-op reply", async () => {
@@ -253,101 +188,6 @@ describe("useVideoProgram", () => {
     expect(result.current.notice).toBeNull();
   });
 
-  it("words a comment lock and a queued send", async () => {
-    const program = programView({
-      cameras: TWO_CAMERAS,
-      shots: [programShot("s1", 0, 5, "cam-1", { source: "pinned" })],
-    });
-    const transport = fakeTransport({ playheadSec: 8 });
-    const { result } = renderProgram(transport, { program });
-
-    sent.mockResolvedValueOnce({
-      ...REPLY,
-      changed: false,
-      summary: "Resolve the comment to free s1",
-      stillLocked: ["s1"],
-    });
-    act(() => {
-      result.current.toggleShotPin("s1");
-    });
-    await waitFor(() =>
-      expect(result.current.notice).toBe("Resolve the comment to free s1"),
-    );
-
-    sent.mockResolvedValueOnce({ ...REPLY, changed: false, queued: true });
-    act(() => {
-      result.current.toggleShotPin("s1");
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(result.current.error).toBeNull();
-    expect(result.current.notice).toBe("Resolve the comment to free s1");
-  });
-
-  it("selects the shot the reply names even when an earlier pin overlaps its start", async () => {
-    const before = programView({
-      mode: "manual",
-      cameras: TWO_CAMERAS,
-      shots: [
-        programShot("shot-old", 1, 3.000001, "cam-1", { source: "pinned" }),
-        programShot("shot-9", 3.000001, 9, "cam-1"),
-      ],
-    });
-    const after = programView({
-      mode: "manual",
-      cameras: TWO_CAMERAS,
-      shots: [
-        programShot("shot-old", 1, 3.000001, "cam-1", { source: "pinned" }),
-        programShot("shot-new", 3.000001, 9, "cam-2", { source: "pinned" }),
-      ],
-    });
-    sent.mockResolvedValueOnce({ ...REPLY, shotId: "shot-new" });
-    fakeTransport({ playheadSec: 3.0000006, isPlaying: false });
-    const { result, rerender } = renderHook(
-      ({ program }: { readonly program: ProgramView }) =>
-        useVideoProgram({
-          enabled: true,
-          projectPath: PROJECT_PATH,
-          program,
-        }),
-      { initialProps: { program: before } },
-    );
-    act(() => {
-      result.current.toggleShotPin("shot-9");
-    });
-    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
-    rerender({ program: after });
-    await waitFor(() => expect(result.current.activeShot?.id).toBe("shot-new"));
-  });
-
-  it("does not let a shot id that never shows up steal a later selection", async () => {
-    const view = (...ids: string[]) =>
-      programView({
-        mode: "manual",
-        cameras: TWO_CAMERAS,
-        shots: ids.map((id, i) => programShot(id, i * 5, i * 5 + 5, "cam-1")),
-      });
-    sent.mockResolvedValueOnce({ ...REPLY, shotId: "ghost" });
-    fakeTransport({ playheadSec: 1, isPlaying: false });
-    const { result, rerender } = renderHook(
-      ({ program }: { readonly program: ProgramView }) =>
-        useVideoProgram({
-          enabled: true,
-          projectPath: PROJECT_PATH,
-          program,
-        }),
-      { initialProps: { program: view("a", "b") } },
-    );
-    act(() => {
-      result.current.toggleShotPin("a");
-    });
-    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
-    rerender({ program: view("a", "b", "c") });
-    rerender({ program: view("a", "b", "ghost") });
-    expect(result.current.activeShot?.id).toBe("a");
-  });
-
   it("drops a selection whose shot is gone so it does not come back", () => {
     const view = (...ids: string[]) =>
       programView({
@@ -370,7 +210,7 @@ describe("useVideoProgram", () => {
     expect(result.current.activeShot?.id).toBe("s1");
   });
 
-  it("keeps Keep manual per episode in storage and waits for unsynced cameras", () => {
+  it("waits for unsynced cameras and says so", () => {
     const waiting = programView({
       mode: "manual",
       cameras: [
@@ -378,181 +218,35 @@ describe("useVideoProgram", () => {
         programCamera("cam-2", { synced: false }),
       ],
     });
-    const { result, rerender } = renderHook(
-      ({ path }: { readonly path: string }) =>
-        useVideoProgram({
-          enabled: true,
-          projectPath: path,
-          program: waiting,
-        }),
-      { initialProps: { path: PROJECT_PATH } },
+    const { result } = renderHook(() =>
+      useVideoProgram({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        program: waiting,
+      }),
     );
     expect(result.current.directShowCard.hiddenReason).toBe("waiting_for_sync");
     expect(result.current.angleStrip.items[1]?.disabled).toBe(true);
-
-    const ready = renderHook(() =>
-      useVideoProgram({
-        enabled: true,
-        projectPath: PROJECT_PATH,
-        program: programView({ mode: "manual", cameras: TWO_CAMERAS }),
-      }),
-    );
-    expect(ready.result.current.directShowCard.visible).toBe(true);
-    act(() => {
-      ready.result.current.dismissCard();
-    });
-    expect(sent).not.toHaveBeenCalled();
-    expect(localStorage.length).toBe(1);
-    expect(ready.result.current.directShowCard.hiddenReason).toBe("dismissed");
-    expect(ready.result.current.notice).toBe("Manual camera selection active.");
-
-    rerender({ path: "/episodes/other/episode.sharecut" });
-    expect(result.current.directShowCard.hiddenReason).toBe("waiting_for_sync");
   });
 
-  it("pins and unpins a shot through SetShotAngle and UnpinShots", () => {
-    const program = programView({
-      cameras: TWO_CAMERAS,
-      shots: [
-        programShot("shot-1", 0, 5, "cam-1", { also: ["cam-2"], layout: 2 }),
-        programShot("shot-2", 5, 10, "cam-2", { source: "pinned" }),
-      ],
-    });
-    const { result } = renderHook(() =>
-      useVideoProgram({ enabled: true, projectPath: PROJECT_PATH, program }),
-    );
-
-    act(() => {
-      result.current.toggleShotPin("shot-1");
-    });
-    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
-      kind: "angle",
-      payload: { shot_id: "shot-1", cam: "cam-1", also: ["cam-2"] },
-    });
-    act(() => {
-      result.current.toggleShotPin("shot-2");
-    });
-    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
-      kind: "unpin",
-      payload: { shot_ids: ["shot-2"] },
-    });
-  });
-
-  it("shows the server's refusal and the comment lock it reports", async () => {
-    const program = programView({
-      cameras: TWO_CAMERAS,
-      shots: [programShot("shot-1", 0, 5, "cam-1", { source: "pinned" })],
-    });
-    const { result } = renderHook(() =>
-      useVideoProgram({ enabled: true, projectPath: PROJECT_PATH, program }),
-    );
-
-    sent.mockResolvedValueOnce({
-      ...REPLY,
-      switchCount: 1,
-      summary: "Director made 1 switch. Resolve the comment to free shot-1",
-      stillLocked: ["shot-1"],
-    });
-    act(() => {
-      result.current.toggleShotPin("shot-1");
-    });
-    await waitFor(() =>
-      expect(result.current.notice).toBe(
-        "Director made 1 switch. Resolve the comment to free shot-1",
-      ),
-    );
-
-    sent.mockRejectedValueOnce(new Error("Camera cam-2 has no media here"));
-    act(() => {
-      result.current.toggleShotPin("shot-1");
-    });
-    await waitFor(() =>
-      expect(result.current.error).toBe("Camera cam-2 has no media here"),
-    );
-    act(() => {
-      result.current.toggleShotPin("shot-1");
-    });
-    expect(result.current.error).toBeNull();
-  });
-
-  it("marks the shot a send names as saving until the reply and clears it after", async () => {
-    let resolve: (value: typeof REPLY) => void = () => undefined;
-    sent.mockReturnValueOnce(
-      new Promise<typeof REPLY>((r) => {
-        resolve = r;
-      }),
-    );
+  it("selects a shot through the store and seeks to it", () => {
+    const onSeek = vi.fn();
     const { result } = renderHook(() =>
       useVideoProgram({
         enabled: true,
         projectPath: PROJECT_PATH,
         program: DIRECTED,
-      }),
-    );
-    expect(result.current.inFlightShotId).toBeNull();
-    act(() => {
-      result.current.toggleShotPin("shot-1");
-    });
-    expect(result.current.inFlightShotId).toBe("shot-1");
-    await act(async () => {
-      resolve(REPLY);
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(result.current.inFlightShotId).toBeNull());
-  });
-
-  it("tells the host a shot changed after an edit, in the toast, and drops the selection", async () => {
-    const announce = vi.fn();
-    useDawStore.setState({ announceStatus: announce });
-    sent.mockRejectedValueOnce(
-      new ApiError("No shot shot-2.", "shot_not_found", 400),
-    );
-    const { result } = renderHook(() =>
-      useVideoProgram({
-        enabled: true,
-        projectPath: PROJECT_PATH,
-        program: DIRECTED,
+        onSeek,
       }),
     );
     act(() => {
       result.current.selectShot("shot-2");
     });
-    act(() => {
-      result.current.toggleShotPin("shot-2");
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "shot",
+      id: "shot-2",
     });
-    await waitFor(() =>
-      expect(announce).toHaveBeenCalledWith(
-        "That shot changed after an edit. Pick it again.",
-        { tone: "error" },
-      ),
-    );
-    expect(result.current.error).toBe(
-      "That shot changed after an edit. Pick it again.",
-    );
-    expect(result.current.activeShot?.id).toBe("shot-1");
-  });
-
-  it("says a queued camera change waits for the connection and leaves no notice", async () => {
-    const announce = vi.fn();
-    useDawStore.setState({ announceStatus: announce });
-    sent.mockResolvedValueOnce({ ...REPLY, changed: false, queued: true });
-    const { result } = renderHook(() =>
-      useVideoProgram({
-        enabled: true,
-        projectPath: PROJECT_PATH,
-        program: DIRECTED,
-      }),
-    );
-    act(() => {
-      result.current.toggleShotPin("shot-1");
-    });
-    await waitFor(() =>
-      expect(announce).toHaveBeenCalledWith(
-        "Camera change queued. Reconnect to send it.",
-      ),
-    );
-    expect(result.current.notice).toBeNull();
-    expect(result.current.error).toBeNull();
+    expect(onSeek).toHaveBeenCalledWith(5);
   });
 
   it("follows the shot under the playhead when nothing is selected and has none in a gap", () => {

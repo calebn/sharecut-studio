@@ -62,10 +62,10 @@
   },
   "web_files": {
     "api/documentEdits.ts": 1254,
-    "commands/catalog.ts": 1176,
-    "commands/editVerbs.ts": 1306,
+    "commands/catalog.ts": 1103,
+    "commands/editVerbs.ts": 1293,
     "home/HelpDialogView.tsx": 896,
-    "keymap/registry.ts": 1277,
+    "keymap/registry.ts": 1230,
     "record/GuestRoomApp.tsx": 913,
     "record/upload/useRecoveryUpload.ts": 857,
     "review/ReviewQueue.tsx": 1140,

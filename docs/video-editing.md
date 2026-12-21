@@ -487,7 +487,7 @@ enforced-by:
 - tests/test_program_projection.py::test_projection_roots_equal_project_view_fields
 - tests/test_command_registry.py::test_the_program_panel_sends_every_program_command_but_the_director_settings
 - gui/web/src/video/programCommands.test.ts::sends each Program command under its document command type with the built payload
-- gui/web/src/hooks/useVideoProgram.test.tsx::directs the show with SetProgramMode auto, reads the shots back from the Program and reviews them
+- gui/web/src/stage/edit/ProgramBar.test.tsx::offers the card, directs the show in one send and says what it did with Undo
 - gui/web/src/video/programPayloads.test.ts::every payload the pure modules produce equals the golden accepts and validates
 - gui/web/src/video/programSwitchState.test.ts::refuses what the server would reject and never builds a null shot id
 - gui/web/src/video/videoProgramViewModel.test.ts::shows for a fresh manual project with two synced cameras and no shots

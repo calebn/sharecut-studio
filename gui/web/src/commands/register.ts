@@ -28,6 +28,7 @@ import { registerTranscriptIgnoreCommands } from "./transcriptIgnore";
 import { registerTranscriptRangeCommands } from "./transcriptRange";
 import { registerTranscriptWordCommands } from "./transcriptWord";
 import { registerVideoCommands } from "./videoHost";
+import { registerVideoReviewCommands } from "./videoReview";
 import {
   registerPaletteCommands,
   registerTranscriptViewCommands,
@@ -69,4 +70,5 @@ export function registerDawCommands(): void {
   registerFeedbackCommands();
   registerCommentCommands();
   registerVideoCommands();
+  registerVideoReviewCommands();
 }

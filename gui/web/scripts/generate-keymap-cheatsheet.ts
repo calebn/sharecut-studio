@@ -68,6 +68,9 @@ const WHEN_HINTS: Record<string, string> = {
     "A project with cameras, in Edit or with the Video studio open (desktop or tablet)",
   programLivePin: "A live camera switch is running",
   shotSelected: "A shot selected in a project with cameras",
+  programReviewing: "While reviewing the director's switches",
+  programHasUnreviewed: "The director made switches you have not reviewed",
+  programCanDirect: "Two synced cameras, manual mode and no shots yet",
 };
 
 const MARKER_START = "<!-- keymap-cheatsheet:generated -->";

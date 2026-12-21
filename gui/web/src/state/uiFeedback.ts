@@ -78,6 +78,7 @@ const MERGE_NOUNS: Record<ToastKind, readonly [string, string]> = {
   cut: ["cut", "cuts"],
   delete: ["delete", "deletes"],
   split: ["split", "splits"],
+  review: ["switch marked reviewed", "switches marked reviewed"],
 };
 
 /** The standing toast's edits plus this one, when both are plain edits of one kind that follow each other. */

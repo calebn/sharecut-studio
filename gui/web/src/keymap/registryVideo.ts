@@ -59,6 +59,43 @@ export const VIDEO_KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     when: "programLivePin",
     notes: "Keeps what was switched up to the playhead",
   },
+  {
+    id: "video.endReview",
+    category: "video",
+    label: "Done reviewing",
+    keys: ["Escape"],
+    when: "programReviewing",
+    notes: "Stops stepping through the director's switches",
+  },
+  {
+    id: "video.reviewPrev",
+    category: "video",
+    label: "Previous switch",
+    keys: ["ArrowLeft"],
+    requireShift: false,
+    when: "programReviewing",
+    notes: "Goes back one unreviewed switch and plays it",
+  },
+  {
+    id: "video.reviewNext",
+    category: "video",
+    label: "Next switch",
+    keys: ["ArrowRight"],
+    requireShift: false,
+    when: "programReviewing",
+    notes:
+      "Goes on to the next unreviewed switch and plays it. Does not mark it",
+  },
+  {
+    id: "video.markReviewed",
+    category: "video",
+    label: "Mark reviewed",
+    keys: ["Enter"],
+    requireShift: false,
+    noRepeat: true,
+    when: "programReviewing",
+    notes: "Keeps this switch and goes to the next",
+  },
 ];
 
 export const VIDEO_SHEET_SHORTCUTS: readonly string[] = [

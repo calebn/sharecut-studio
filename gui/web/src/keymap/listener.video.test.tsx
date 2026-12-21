@@ -4,6 +4,7 @@ import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
 import { useProgramSession } from "../hooks/useProgramSession";
 import { useDawStore } from "../state/dawStore";
+import { Sheet } from "../system/Sheet";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   programCamera,
@@ -13,6 +14,7 @@ import {
 import type { ProgramView } from "../types/project.generated";
 import { sendProgramCommand } from "../video/programCommands";
 import { useDawKeymapListener } from "./listener";
+import { VIDEO_SHEET_SHORTCUTS } from "./registryVideo";
 
 vi.mock("../video/programCommands", () => ({
   sendProgramCommand: vi.fn(),
@@ -31,11 +33,27 @@ const VIDEO = programView({
   ],
 });
 
-function Host() {
+function Keymap() {
   useDawKeymapListener();
   useProgramSession(PATH);
+  return null;
+}
+
+function Host({ onClose }: { readonly onClose?: () => void }) {
   return (
     <>
+      <Keymap />
+      {onClose ? (
+        <Sheet
+          form="centered"
+          open
+          title="Video studio"
+          onClose={onClose}
+          shortcuts={VIDEO_SHEET_SHORTCUTS}
+        >
+          <button type="button">Tile</button>
+        </Sheet>
+      ) : null}
       <input aria-label="Notes" />
       <div data-testid="canvas">Timeline</div>
     </>
@@ -45,6 +63,7 @@ function Host() {
 function setup(
   video: ProgramView | null,
   patch: Partial<ReturnType<typeof useDawStore.getState>> = {},
+  onClose?: () => void,
 ) {
   useDawStore.getState().hydrate(
     PATH,
@@ -63,7 +82,7 @@ function setup(
     isPlaying: false,
     ...patch,
   });
-  return render(<Host />);
+  return render(<Host onClose={onClose} />);
 }
 
 function press(target: Element, init: KeyboardEventInit) {
@@ -184,5 +203,78 @@ describe("Program keys through the keymap listener", () => {
     await vi.waitFor(() =>
       expect(useDawStore.getState().programSession?.previewIndex).toBeNull(),
     );
+  });
+});
+
+describe("review keys and the Esc ladder", () => {
+  const pin = {
+    kind: "camera",
+    pick: { cam: "cam-2", also: [] },
+    startedAtSec: 4,
+  } as const;
+
+  it("steps with the arrows and marks with Enter only while reviewing", async () => {
+    const video = programView({
+      mode: "auto",
+      cameras: VIDEO.cameras,
+      shots: [
+        programShot("a", 0, 5, "cam-1"),
+        programShot("b", 5, 10, "cam-2"),
+      ],
+    });
+    setup(video);
+    const canvas = screen.getByTestId("canvas");
+    press(canvas, { key: "ArrowRight", code: "ArrowRight" });
+    press(canvas, { key: "Enter", code: "Enter" });
+    expect(sent).not.toHaveBeenCalled();
+    act(() =>
+      useDawStore.getState().patchProgramSession({ reviewShotId: "a" }),
+    );
+    press(canvas, { key: "Enter", code: "Enter" });
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    expect(sent.mock.calls[0]?.[1]).toEqual({
+      kind: "review",
+      payload: { shot_ids: ["a"] },
+    });
+  });
+
+  it("ends the live switch, then review, then closes the Video studio on successive Escapes", async () => {
+    const onClose = vi.fn();
+    setup(VIDEO, { stage: "record" }, onClose);
+    act(() => {
+      useDawStore.getState().patchProgramSession({
+        studioOpen: true,
+        livePin: pin,
+        reviewShotId: "shot-1",
+      });
+      useDawStore.setState({ isPlaying: true, playheadSec: 6 });
+    });
+    const dialog = screen.getByRole("dialog", { name: "Video studio" });
+    press(dialog, { key: "Escape", code: "Escape" });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.livePin).toBeNull(),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    press(dialog, { key: "Escape", code: "Escape" });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.reviewShotId).toBeNull(),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    press(dialog, { key: "Escape", code: "Escape" });
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("leaves Left and Right to a focused tab", () => {
+    setup(VIDEO);
+    act(() =>
+      useDawStore.getState().patchProgramSession({ reviewShotId: "shot-1" }),
+    );
+    const tab = document.createElement("button");
+    tab.setAttribute("role", "tab");
+    document.body.append(tab);
+    const before = useDawStore.getState().playheadSec;
+    press(tab, { key: "ArrowRight", code: "ArrowRight" });
+    expect(useDawStore.getState().playheadSec).toBe(before);
+    tab.remove();
   });
 });

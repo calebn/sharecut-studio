@@ -295,6 +295,7 @@ const SRC_ARROW_ALLOWLIST: Record<string, string> = {
     "a rail row's control opens its output with the inline-forward arrow, the tree pattern's expand; it edits nothing",
   "stages/deliver/deliverBenchHeading.ts":
     "Deliver bench headings and sub-pages return to the rail/landing row with Escape or the inline-back arrow, the tree pattern's collapse; it edits nothing",
+  "keymap/registryVideo.ts": "the keymap rows that bind the review arrows",
   "keymap/typing.ts":
     "a focused tab keeps Left and Right for moving among its tabs, so the keymap does not nudge the playhead",
   "keymap/sharedKeyOrder.ts":
