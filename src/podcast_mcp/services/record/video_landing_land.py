@@ -19,6 +19,7 @@ from podcast_mcp.services.record.landing import (
     record_source_id,
     room_land_lock,
 )
+from podcast_mcp.services.record.landing_video import video_take_id
 from podcast_mcp.services.record.state import owed_segments
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import video_segment_relpath
@@ -77,7 +78,7 @@ def _prelock(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bool |
             return True
         cycle.defer(row, _R.PROJECT_BUSY)
         return False
-    if _hash_ok(path, row.sha256) or _hash_ok(path, row.sha256):
+    if _hash_ok(path, row.sha256):
         return None
     aside = path.with_name(path.name + MISMATCH_SUFFIX)
     path.replace(aside)
@@ -170,7 +171,7 @@ def _land_error(cycle: VideoLandingCycle, row: VideoSegmentRow, exc: Exception) 
     fresh = ProjectWorkspace.open(cycle.path).project
     found = find_landed_segment(
         fresh,
-        take_id=f"{row.session_id}/{row.take_index}/{row.participant_id}",
+        take_id=video_take_id(row.session_id, row.take_index, row.participant_id),
         segment_index=row.segment_index,
         sha256=row.sha256,
     )
@@ -224,7 +225,7 @@ def _land_locked(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bo
     if verdict.kind is not VerdictKind.GO:
         cycle.apply_verdict(current, verdict)
         return verdict.kind is not VerdictKind.WAIT and verdict.kind is not VerdictKind.LIVE
-    take_id = f"{row.session_id}/{row.take_index}/{row.participant_id}"
+    take_id = video_take_id(row.session_id, row.take_index, row.participant_id)
     found = find_landed_segment(
         project, take_id=take_id, segment_index=row.segment_index, sha256=row.sha256
     )
