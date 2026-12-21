@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  discoverVideoCameraFolder,
   fetchVideoCameras,
   importVideoCameras,
   relinkVideoCamera,
@@ -17,12 +18,14 @@ import {
   videoCameraImportResult,
   videoCameraRelinkResult,
   videoCameraSyncResult,
+  videoFolderDiscoveryResult,
 } from "../test/videoIngestFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import { VideoIngestPanel, VideoIngestPanelView } from "./VideoIngestPanel";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
+  discoverVideoCameraFolder: vi.fn(),
   fetchVideoCameras: vi.fn(),
   importVideoCameras: vi.fn(),
   relinkVideoCamera: vi.fn(),
@@ -460,5 +463,188 @@ describe("VideoIngestPanel", () => {
     expect(within(panel).getByText("Rotated 270°")).toBeInTheDocument();
     expect(within(panel).queryByText("Rotated 0°")).toBeNull();
     await expectNoA11yViolations(container);
+  });
+
+  it("scans vendor folders, displays vendor/truncated/track badges, prefills import on click, and handles empty results", async () => {
+    useDawStore.getState().hydrate(
+      PROJECT_PATH,
+      minimalProject({
+        tracks: [
+          sampleTrack({ id: "track-1", label: "Host Mic" }),
+          sampleTrack({
+            id: "track-alice",
+            label: "Alice Mic",
+          }),
+        ],
+      }),
+    );
+    useDawStore.setState({ guestMode: null });
+
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    vi.mocked(discoverVideoCameraFolder)
+      .mockResolvedValueOnce(
+        videoFolderDiscoveryResult({
+          vendor: "riverside",
+          scanned_files: 5,
+          truncated: true,
+          unmatched_relpaths: ["imports/riverside/notes.txt"],
+          people: [
+            {
+              speaker_label: "Alice",
+              audio_relpaths: ["imports/riverside/Alice.wav"],
+              video_relpaths: [
+                "imports/riverside/GH01.MP4",
+                "imports/riverside/GH02.MP4",
+              ],
+              chapter_groups: [
+                {
+                  group_key: "gopro:alice",
+                  camera_family: "gopro",
+                  file_relpaths: [
+                    "imports/riverside/GH01.MP4",
+                    "imports/riverside/GH02.MP4",
+                  ],
+                },
+                {
+                  group_key: "gopro:alice",
+                  camera_family: "gopro",
+                  file_relpaths: ["imports/riverside/take2/GH01.MP4"],
+                },
+              ],
+              suggested_track_id: "track-alice",
+            },
+            {
+              speaker_label: "Host Audio",
+              audio_relpaths: ["imports/riverside/Host.wav"],
+              video_relpaths: [],
+              chapter_groups: [],
+              suggested_track_id: "track-1",
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        videoFolderDiscoveryResult({
+          vendor: "unknown",
+          scanned_files: 1,
+          truncated: false,
+          unmatched_relpaths: [],
+          people: [
+            {
+              speaker_label: "Only Audio",
+              audio_relpaths: ["imports/audio/Only.wav"],
+              video_relpaths: [],
+              chapter_groups: [],
+              suggested_track_id: null,
+            },
+          ],
+        }),
+      );
+    vi.mocked(importVideoCameras).mockResolvedValue(
+      videoCameraImportResult({
+        label: "Alice",
+        follows_track_id: "track-alice",
+      }),
+    );
+
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+
+    const discoverGroup = await screen.findByRole("group", {
+      name: "Discover vendor folder",
+    });
+    const scanBtn = within(discoverGroup).getByRole("button", {
+      name: "Scan folder",
+    });
+    expect(scanBtn).toBeDisabled();
+    expect(scanBtn).toHaveAttribute(
+      "title",
+      "Enter a workspace folder to scan.",
+    );
+
+    const folderInput = within(discoverGroup).getByLabelText("Vendor folder");
+    await user.type(folderInput, "imports/riverside");
+    expect(scanBtn).toBeEnabled();
+    await user.click(scanBtn);
+
+    await waitFor(() =>
+      expect(discoverVideoCameraFolder).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectPath: PROJECT_PATH,
+          folderPath: "imports/riverside",
+        }),
+      ),
+    );
+    const status = within(discoverGroup).getByRole("status");
+    expect(within(status).getByText("Riverside")).toBeInTheDocument();
+    expect(within(status).getByText("Truncated")).toBeInTheDocument();
+    expect(status).toHaveTextContent("Scanned 5 files (2 speakers).");
+    expect(status).toHaveTextContent("1 unmatched");
+
+    expect(
+      within(discoverGroup).getByText("Suggested track: Alice Mic"),
+    ).toBeInTheDocument();
+    expect(
+      within(discoverGroup).getByText("Audio only — no video files."),
+    ).toBeInTheDocument();
+    expect(
+      within(discoverGroup).getByRole("button", {
+        name: "Use Alice group 2 for import",
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(discoverGroup).getByRole("button", {
+        name: "Use Alice group 1 for import",
+      }),
+    );
+    expect(screen.getByLabelText("Camera files")).toHaveValue(
+      "imports/riverside/GH01.MP4\nimports/riverside/GH02.MP4",
+    );
+    expect(screen.getByLabelText("Camera label (optional)")).toHaveValue(
+      "Alice",
+    );
+    expect(screen.getByLabelText("Follows track ID")).toHaveValue(
+      "track-alice",
+    );
+
+    await expectNoA11yViolations(container);
+
+    // Clicking Import camera submits the multi-chapter files & matched track.
+    await user.click(screen.getByRole("button", { name: "Import camera" }));
+    await waitFor(() =>
+      expect(importVideoCameras).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectPath: PROJECT_PATH,
+          sourcePaths: [
+            "imports/riverside/GH01.MP4",
+            "imports/riverside/GH02.MP4",
+          ],
+          label: "Alice",
+          followsTrackId: "track-alice",
+        }),
+      ),
+    );
+
+    // Audio-only folder with 0 video speakers renders Generic vendor pill + empty note cleanly.
+    await user.clear(folderInput);
+    await user.type(folderInput, "imports/audio");
+    await user.click(scanBtn);
+    await waitFor(() =>
+      expect(within(discoverGroup).getByText("Generic")).toBeInTheDocument(),
+    );
+    expect(
+      within(discoverGroup).getByText(
+        "No camera candidates found in this folder.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(discoverGroup).queryByRole("button", {
+        name: /Use .* for import/,
+      }),
+    ).toBeNull();
   });
 });
