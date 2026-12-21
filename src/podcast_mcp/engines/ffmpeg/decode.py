@@ -17,7 +17,7 @@ from podcast_mcp.engines.ffmpeg.runtime import _UNTRUSTED_PROTOCOLS
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.pcm_stream import NoAudioDecodedError
+from podcast_mcp.util.pcm_stream import NoAudioDecodedError, PcmDecodeError
 from podcast_mcp.util.process import IN_PROCESS_FFMPEG, PIPE
 from podcast_mcp.util.wav import open_wav
 
@@ -52,34 +52,77 @@ def _mono_chunks(chunks: Generator[np.ndarray, None, None]) -> Generator[np.ndar
         chunks.close()
 
 
+def _native_mono_pcm16_wav_frames(
+    fh: IO[bytes], wf: wave.Wave_read, sample_rate: int
+) -> int | None:
+    """Frame count of a native-rate mono 16-bit PCM WAV whose payload is fully present."""
+    if (
+        wf.getnchannels() != 1
+        or wf.getsampwidth() != 2
+        or wf.getframerate() != sample_rate
+        or wf.getcomptype() != "NONE"
+    ):
+        return None
+    nframes = wf.getnframes()
+    if nframes <= 0:
+        return None
+    available = os.fstat(fh.fileno()).st_size - fh.tell()
+    if available < 0 or nframes * 2 > available:
+        return None
+    return nframes
+
+
+def _pcm16_to_f32(raw: bytes | bytearray) -> np.ndarray:
+    samples = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+    samples *= np.float32(1.0 / 32768.0)
+    return samples
+
+
 def _decode_native_mono_pcm16_wav(path: Path, sample_rate: int) -> np.ndarray | None:
     """Read native-rate mono 16-bit PCM WAV directly (bit-exact with ffmpeg f32le)."""
     if path.suffix.lower() != ".wav":
         return None
     try:
         with path.open("rb") as fh, open_wav(fh) as wf:
-            if (
-                wf.getnchannels() != 1
-                or wf.getsampwidth() != 2
-                or wf.getframerate() != sample_rate
-                or wf.getcomptype() != "NONE"
-            ):
-                return None
-            nframes = wf.getnframes()
-            if nframes <= 0:
-                return None
-            available = os.fstat(fh.fileno()).st_size - fh.tell()
-            if available < 0 or nframes * 2 > available:
+            nframes = _native_mono_pcm16_wav_frames(fh, wf, sample_rate)
+            if nframes is None:
                 return None
             raw = wf.readframes(nframes)
     except (wave.Error, EOFError, OSError, struct.error, RuntimeError, ValueError):
         return None
     if len(raw) != nframes * 2:
         return None
-    samples = np.frombuffer(raw, dtype="<i2").astype(np.float32)
-    samples *= np.float32(1.0 / 32768.0)
+    samples = _pcm16_to_f32(raw)
     samples.flags.writeable = False
     return samples
+
+
+def _native_mono_pcm16_wav_chunks(
+    path: Path, sample_rate: int, chunk_frames: int
+) -> Generator[np.ndarray, None, None] | None:
+    """:func:`_decode_native_mono_pcm16_wav` as ``chunk_frames`` blocks, or ``None`` if not native."""
+    if path.suffix.lower() != ".wav":
+        return None
+    try:
+        with path.open("rb") as fh, open_wav(fh) as wf:
+            nframes = _native_mono_pcm16_wav_frames(fh, wf, sample_rate)
+    except (wave.Error, EOFError, OSError, struct.error, RuntimeError, ValueError):
+        return None
+    if nframes is None:
+        return None
+
+    def blocks() -> Generator[np.ndarray, None, None]:
+        with path.open("rb") as fh, open_wav(fh) as wf:
+            for at in range(0, nframes, chunk_frames):
+                want = min(chunk_frames, nframes - at)
+                raw = wf.readframes(want)
+                if len(raw) != want * 2:
+                    raise CodedValueError(
+                        "audio changed while it was being read", code="audio_changed_while_read"
+                    )
+                yield _pcm16_to_f32(raw)
+
+    return blocks()
 
 
 class DecodeMixin:
@@ -183,6 +226,9 @@ class DecodeMixin:
             raise CodedValueError(
                 "chunk_frames and sample_rate must be >= 1", code="invalid_arguments"
             )
+        direct = _native_mono_pcm16_wav_chunks(path, sample_rate, chunk_frames)
+        if direct is not None:
+            return direct
         argv = self._pcm_f32_argv(path, sample_rate, 1)
         return _mono_chunks(
             self._read_pcm_f32(
@@ -326,10 +372,13 @@ class DecodeMixin:
                         )
                     if short:
                         if code != 0:
-                            raise RuntimeError(
+                            raise PcmDecodeError(
                                 runtime._pcm_decode_error(
                                     code, timed_out.is_set(), timeout_sec, err
-                                )
+                                ),
+                                returncode=code,
+                                cmd=argv,
+                                stderr=runtime._pcm_stderr_tail(err),
                             )
                         if expected_duration_sec is not None:
                             err.seek(0, 2)

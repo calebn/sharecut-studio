@@ -660,7 +660,10 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # before reading, so drift never reaches a record; scale-1 graphs are unchanged.
 # #6170: additive probe_video_json helper in ffmpeg/probe is unused by track_evidence;
 # recorded track-evidence samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "bc10fbeab85c775c"
+# #6502: additive mono_chunks generator in ungated_audio (streams what load_mono_full returns);
+# track_evidence never calls it, and load_mono_full/held_mono_full are untouched, so recorded
+# track-evidence samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "6c0bc3d781963c75"
 EVIDENCE_RECORD_REV_PIN = 3
 
 

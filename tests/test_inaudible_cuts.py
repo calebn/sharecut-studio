@@ -410,7 +410,7 @@ def test_strip_silence_does_not_call_optimizer(tmp_path):
     p = _project(tmp_path)
     with (
         patch("podcast_mcp.edits.strip_silence.quiet_intervals", return_value=[]),
-        patch("podcast_mcp.edits.strip_silence.load_mono_full", return_value=np.zeros(1600)),
+        patch("podcast_mcp.edits.strip_silence.file_frame_levels_db", return_value=np.zeros(10)),
         patch("podcast_mcp.edits.strip_silence.file_level_profile", return_value=SILENT),
         patch("podcast_mcp.engines.ffmpeg.FFmpegEngine") as eng_cls,
         patch("podcast_mcp.edits.inaudible_cuts.optimize_source_cut_range") as optimize,

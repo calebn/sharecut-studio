@@ -14,6 +14,7 @@ A track's profile is measured once per audio file revision and sample rate
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
@@ -32,6 +33,7 @@ from podcast_mcp.engines.snr_adaptive import (
 )
 from podcast_mcp.engines.ungated_audio import (
     load_mono_full,
+    mono_chunks,
     resampler_grid,
     resampler_locality,
 )
@@ -133,6 +135,13 @@ def frame_levels_db(samples: np.ndarray, sample_rate: int) -> np.ndarray:
         frame,
         floor_db=DIGITAL_SILENCE_DB,
     )
+
+
+def file_frame_levels_db(path: Path, sample_rate: int) -> np.ndarray:
+    """:func:`frame_levels_db` of ``load_mono_full(path)``, without holding the samples."""
+    frame = max(1, round(sample_rate * LEVEL_FRAME_SEC))
+    with contextlib.closing(mono_chunks(path, sample_rate=sample_rate)) as chunks:
+        return frame_rms_db_stream(chunks, frame, frame, floor_db=DIGITAL_SILENCE_DB)
 
 
 @dataclass(frozen=True)
@@ -414,7 +423,7 @@ def _wav_frame_levels_db(path: Path, sample_rate: int) -> np.ndarray | None:
     8/16 kHz) with exact ``resampler_locality`` margins, skipping all-zero digital-silence
     chunks without invoking ffmpeg. Returns ``None`` for non-WAVs, compressed/float encodings,
     layouts above stereo, continuous un-gated resampled files, or truncated payloads so the
-    caller falls back seamlessly to :func:`load_mono_full`.
+    caller falls back seamlessly to :func:`file_frame_levels_db`.
     """
     if path.suffix.lower() != ".wav" or sample_rate <= 0:
         return None
@@ -493,9 +502,8 @@ def file_level_profile(
             if samples is None:
                 levels = _wav_frame_levels_db(resolved, sample_rate)
                 if levels is None:
-                    samples = load_mono_full(resolved, sample_rate=sample_rate)
-            if levels is None:
-                assert samples is not None
+                    levels = file_frame_levels_db(resolved, sample_rate)
+            else:
                 levels = frame_levels_db(samples, sample_rate)
         profile = profile_from_levels(levels, whole_track=True) or SILENT
     if record and write_record:

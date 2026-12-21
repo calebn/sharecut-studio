@@ -726,6 +726,7 @@ def test_the_stamp_decodes_and_builds_no_audio_and_starts_no_process(
         (ungated_audio, "load_mono_full"),
         (ungated_audio, "raw_samples_on_timeline"),
         (level_profile, "load_mono_full"),
+        (level_profile, "mono_chunks"),
         (level_profile, "file_level_profile"),
         (subprocess, "run"),
         (subprocess, "Popen"),

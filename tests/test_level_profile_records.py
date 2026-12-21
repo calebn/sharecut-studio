@@ -112,9 +112,10 @@ def test_recording_a_projects_profiles_makes_a_fresh_process_decode_nothing(
     level_profile._FILE_PROFILES.clear()
     measures.clear()
     decodes: list[Path] = []
-    monkeypatch.setattr(
-        level_profile, "load_mono_full", lambda *args, **kwargs: decodes.append(args) or 1 / 0
-    )
+    for name in ("load_mono_full", "mono_chunks"):
+        monkeypatch.setattr(
+            level_profile, name, lambda *args, **kwargs: decodes.append(args) or 1 / 0
+        )
     for (tid, rate), expected in computed.items():
         assert track_level_profile(project, tid, sample_rate=rate) == expected
     assert not decodes and not measures

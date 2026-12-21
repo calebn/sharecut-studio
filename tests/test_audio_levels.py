@@ -246,7 +246,14 @@ def test_the_profile_of_a_track_is_decoded_once_per_audio_file(tmp_path, monkeyp
         reads.append(kwargs.get("sample_rate"))
         return real(*args, **kwargs)
 
+    real_chunks = level_profile_module.mono_chunks
+
+    def counting_chunks(*args, **kwargs):
+        reads.append(kwargs.get("sample_rate"))
+        return real_chunks(*args, **kwargs)
+
     monkeypatch.setattr(level_profile_module, "load_mono_full", counting)
+    monkeypatch.setattr(level_profile_module, "mono_chunks", counting_chunks)
     monkeypatch.setattr(audio_audit_module, "load_mono_full", counting)
     monkeypatch.setattr(pcm_cache_module, "load_mono_full", counting)
 

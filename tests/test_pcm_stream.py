@@ -8,6 +8,7 @@ import pytest
 from podcast_mcp.util.pcm_stream import (
     NoAudioDecodedError,
     SequentialWindowReader,
+    array_chunks,
     no_audio_decoded_message,
 )
 
@@ -165,3 +166,13 @@ def test_no_audio_decoded_error_is_a_value_error_with_the_shared_message(tmp_pat
     err = NoAudioDecodedError(path)
     assert isinstance(err, ValueError)
     assert str(err) == f"no audio decoded from {path}" == no_audio_decoded_message(path)
+
+
+def test_array_chunks_are_ordered_views() -> None:
+    samples = np.arange(10, dtype=np.float32)
+    parts = list(array_chunks(samples, 4))
+
+    assert [p.size for p in parts] == [4, 4, 2]
+    assert all(np.shares_memory(p, samples) for p in parts)
+    np.testing.assert_array_equal(np.concatenate(parts), samples)
+    assert list(array_chunks(samples[:0], 4)) == []
