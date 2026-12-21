@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  autoReframeCamera,
   fetchVideoCameras,
   fetchVideoManifest,
   setCameraReframe,
@@ -20,6 +21,7 @@ import { PhoneVideoControls } from "./PhoneVideoControls";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
+  autoReframeCamera: vi.fn(),
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
   setCameraReframe: vi.fn(),
@@ -331,5 +333,159 @@ describe("PhoneVideoControls", () => {
     });
     expect(preview.querySelector("video")).toBeNull();
     expect(preview.querySelector("img")).toBeNull();
+  });
+
+  it("renders live crop-box geometry across aspects/rotation and shows autoReframeCamera face/fallback + split status", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Host cam",
+          media: [
+            videoCameraMedia({
+              width: 1920,
+              height: 1080,
+              synced: true,
+            }),
+          ],
+        }),
+        videoCamera({
+          camera_id: "cam-rot",
+          label: "Phone cam",
+          media: [
+            videoCameraMedia({
+              media_id: "m-rot",
+              quick_fp: "fp-cam-rot",
+              width: 1920,
+              height: 1080,
+              rotation: 90,
+              synced: true,
+            }),
+          ],
+        }),
+      ],
+    });
+    vi.mocked(setCameraReframe).mockResolvedValue({
+      target_kind: "camera",
+      target_id: "cam-a",
+      aspect: "9:16",
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1.25,
+      cleared: false,
+    });
+    vi.mocked(autoReframeCamera)
+      .mockResolvedValueOnce({
+        camera_id: "cam-a",
+        aspect: "9:16",
+        cx: 0.4,
+        cy: 0.45,
+        zoom: 1.25,
+        source: "yunet",
+        pixel_crop: { x: 200, y: 100, width: 608, height: 1080 },
+        sampled_frames: 5,
+        face_frames: 4,
+        face_count_median: 2,
+        split_recommended: true,
+        outlier_count: 0,
+        confidence: 0.88,
+        applied: true,
+      })
+      .mockResolvedValueOnce({
+        camera_id: "cam-rot",
+        aspect: "16:9",
+        cx: 0.5,
+        cy: 0.5,
+        zoom: 1,
+        source: "fallback",
+        pixel_crop: { x: 0, y: 656, width: 1080, height: 608 },
+        sampled_frames: 4,
+        face_frames: 0,
+        face_count_median: 0,
+        split_recommended: false,
+        outlier_count: 0,
+        confidence: 0,
+        applied: true,
+      });
+
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <PhoneVideoControls />
+      </ModelsContext.Provider>,
+    );
+
+    const preview = await screen.findByRole("region", {
+      name: "Phone video preview",
+    });
+    const cropBox = preview.querySelector(
+      ".phone-video-crop-box",
+    ) as HTMLElement | null;
+    expect(cropBox).not.toBeNull();
+    expect(cropBox?.style.getPropertyValue("--phone-crop-width")).toBe(
+      "100.00%",
+    );
+    expect(cropBox?.style.getPropertyValue("--phone-crop-height")).toBe(
+      "100.00%",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Aspect 9:16" }));
+    expect(preview).toHaveAttribute("data-aspect", "9:16");
+    expect(cropBox?.style.getPropertyValue("--phone-crop-width")).toBe(
+      "31.60%",
+    );
+    expect(cropBox?.style.getPropertyValue("--phone-crop-height")).toBe(
+      "100.00%",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Auto-frame" }));
+    await waitFor(() => {
+      expect(autoReframeCamera).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectPath: PROJECT_PATH,
+          cameraId: "cam-a",
+          aspect: "9:16",
+          applyToCamera: true,
+        }),
+      );
+    });
+    expect(
+      screen.getByText(/Auto-framed \(face detection · 4\/5 frames\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Split recommended")).toBeInTheDocument();
+    expect(cropBox).toHaveAttribute("data-auto-framed", "true");
+    expect(cropBox?.style.getPropertyValue("--phone-crop-left")).toBe("27.30%");
+    expect(cropBox?.style.getPropertyValue("--phone-crop-top")).toBe("5.00%");
+    expect(cropBox?.style.getPropertyValue("--phone-crop-width")).toBe(
+      "25.30%",
+    );
+    expect(cropBox?.style.getPropertyValue("--phone-crop-height")).toBe(
+      "80.00%",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Right" }));
+    expect(screen.queryByText("Split recommended")).not.toBeInTheDocument();
+    expect(screen.getByText(/Saved \(cam-a\)/)).toBeInTheDocument();
+    expect(cropBox).not.toHaveAttribute("data-auto-framed");
+
+    // Rotated 90deg vertical camera (effective 9:16 source) cropped to 16:9 updates height ratio.
+    await user.click(screen.getByRole("button", { name: "Phone cam camera" }));
+    await user.click(screen.getByRole("button", { name: "Auto-frame" }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Auto-framed \(center fallback\)/),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Split recommended")).not.toBeInTheDocument();
+    expect(cropBox?.style.getPropertyValue("--phone-crop-width")).toBe(
+      "100.00%",
+    );
+    expect(cropBox?.style.getPropertyValue("--phone-crop-height")).toBe(
+      "31.60%",
+    );
+
+    await expectNoA11yViolations(container);
   });
 });
