@@ -15,6 +15,7 @@ import { useVideoStorage } from "./useVideoStorage";
 
 const SECTION_LABEL = "Video cache";
 const NOTHING_TO_CLEAR_REASON = "No unused video cache to clear.";
+const REFRESHING_REASON = "Refreshing video cache status.";
 const SAFE_CACHE_NOTE =
   "Original camera files, exports, and active proxies stay untouched.";
 
@@ -61,7 +62,8 @@ function evictionNotice(bytesFreed: number): string {
 /** A disabled button drops focus to the page; give it back once cleanup ends. */
 function useRestoreButtonFocus(
   working: boolean,
-  target: RefObject<HTMLButtonElement | null>,
+  primary: RefObject<HTMLButtonElement | null>,
+  fallback?: RefObject<HTMLButtonElement | null>,
 ) {
   const was = useRef(false);
   useEffect(() => {
@@ -74,19 +76,21 @@ function useRestoreButtonFocus(
       active === document.body ||
       active.closest(".dialog-close")
     ) {
-      target.current?.focus();
+      const target = primary.current ?? fallback?.current ?? null;
+      target?.focus();
     }
-  }, [working, target]);
+  }, [working, primary, fallback]);
 }
 
 function VideoStoragePanel({ projectPath }: { projectPath: string }) {
-  const { status, busy, lastEviction, error, reclaim } = useVideoStorage(
-    true,
-    projectPath,
-  );
+  const { status, busy, loading, lastEviction, error, reclaim, refresh } =
+    useVideoStorage(true, projectPath);
   const helpId = useId();
   const clearRef = useRef<HTMLButtonElement>(null);
+  const refreshRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   useRestoreButtonFocus(busy, clearRef);
+  useRestoreButtonFocus(loading, retryRef, refreshRef);
 
   if (status === null && error === null) return null;
   if (status !== null && !status.visible) return null;
@@ -175,15 +179,22 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
 
   const clearDisabledReason = busy
     ? BUSY_REASON
-    : reclaimableBytes === 0
-      ? NOTHING_TO_CLEAR_REASON
+    : loading
+      ? REFRESHING_REASON
+      : reclaimableBytes === 0
+        ? NOTHING_TO_CLEAR_REASON
+        : undefined;
+  const refreshDisabledReason = busy
+    ? BUSY_REASON
+    : loading
+      ? REFRESHING_REASON
       : undefined;
 
   return (
     <section
       className="settings-sheet-section settings-sheet-video-storage"
       aria-label={SECTION_LABEL}
-      aria-busy={busy || undefined}
+      aria-busy={busy || loading || undefined}
     >
       <h3 className="settings-sheet-label">{SECTION_LABEL}</h3>
       {status ? (
@@ -230,6 +241,14 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
             >
               {busy ? "Clearing unused cache…" : "Clear unused cache"}
             </Button>
+            <Button
+              ref={refreshRef}
+              disabledReason={refreshDisabledReason}
+              aria-busy={loading || undefined}
+              onClick={() => void refresh()}
+            >
+              Refresh
+            </Button>
           </div>
           <p id={helpId} className="settings-sheet-help">
             {SAFE_CACHE_NOTE}
@@ -242,6 +261,18 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
         </>
       ) : null}
       <InlineError message={error} />
+      {status === null && error !== null ? (
+        <div className="settings-sheet-actions">
+          <Button
+            ref={retryRef}
+            disabledReason={loading ? REFRESHING_REASON : undefined}
+            aria-busy={loading || undefined}
+            onClick={() => void refresh()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

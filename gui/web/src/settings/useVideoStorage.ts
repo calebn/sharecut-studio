@@ -45,6 +45,8 @@ export type VideoStorageModel = {
   status: VideoProxyStorageResponse | null;
   /** Active camera `quick_fp` strings kept pinned during cache cleanup. */
   activeQuickFps: readonly string[];
+  /** True while a cache status refresh is running. */
+  loading: boolean;
   /** True while a cache cleanup request is running. */
   busy: boolean;
   /** Result from the most recent completed cleanup, if any. */
@@ -65,6 +67,7 @@ export function useVideoStorage(
   const [snapshot, setSnapshot] = useState<ScopedSnapshot | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const {
     run: runMutation,
     setError,
@@ -87,6 +90,21 @@ export function useVideoStorage(
       loadControllerRef.current = null;
     };
   }, []);
+
+  const applyLoadedSnapshot = useCallback(
+    (targetPath: string, loaded: StorageSnapshot) => {
+      setSnapshot((prev) => ({
+        projectPath: targetPath,
+        status: loaded.status,
+        activeQuickFps: loaded.activeQuickFps,
+        lastEviction:
+          prev?.projectPath === targetPath ? prev.lastEviction : null,
+      }));
+      setErrorOwner(null);
+      setError(null);
+    },
+    [setError],
+  );
 
   useEffect(() => {
     projectPathRef.current = projectPath;
@@ -111,15 +129,7 @@ export function useVideoStorage(
       .then(
         (loaded) => {
           if (!isCurrent()) return;
-          setSnapshot((prev) => ({
-            projectPath,
-            status: loaded.status,
-            activeQuickFps: loaded.activeQuickFps,
-            lastEviction:
-              prev?.projectPath === projectPath ? prev.lastEviction : null,
-          }));
-          setErrorOwner(null);
-          setError(null);
+          applyLoadedSnapshot(projectPath, loaded);
         },
         (failure: unknown) => {
           if (!isCurrent() || isAbortError(failure)) return;
@@ -131,6 +141,9 @@ export function useVideoStorage(
         if (loadControllerRef.current === controller) {
           loadControllerRef.current = null;
         }
+        if (mountedRef.current && requestIdRef.current === requestId) {
+          setLoadingPath((cur) => (cur === projectPath ? null : cur));
+        }
       });
 
     return () => {
@@ -140,7 +153,7 @@ export function useVideoStorage(
         loadControllerRef.current = null;
       }
     };
-  }, [active, projectPath, setError]);
+  }, [active, applyLoadedSnapshot, projectPath, setError]);
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!active) return;
@@ -149,34 +162,32 @@ export function useVideoStorage(
     loadControllerRef.current = controller;
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
+    const targetPath = projectPath;
+    setLoadingPath(targetPath);
 
     const isCurrent = () =>
       mountedRef.current &&
       requestIdRef.current === requestId &&
-      !controller.signal.aborted;
+      !controller.signal.aborted &&
+      projectPathRef.current === targetPath;
 
     try {
-      const loaded = await loadStorageSnapshot(projectPath, controller.signal);
+      const loaded = await loadStorageSnapshot(targetPath, controller.signal);
       if (!isCurrent()) return;
-      setSnapshot((prev) => ({
-        projectPath,
-        status: loaded.status,
-        activeQuickFps: loaded.activeQuickFps,
-        lastEviction:
-          prev?.projectPath === projectPath ? prev.lastEviction : null,
-      }));
-      setErrorOwner(null);
-      setError(null);
+      applyLoadedSnapshot(targetPath, loaded);
     } catch (failure: unknown) {
       if (!isCurrent() || isAbortError(failure)) return;
-      setErrorOwner(projectPath);
+      setErrorOwner(targetPath);
       setError(errorMessage(failure, LOAD_FAILED));
     } finally {
       if (loadControllerRef.current === controller) {
         loadControllerRef.current = null;
       }
+      if (mountedRef.current && requestIdRef.current === requestId) {
+        setLoadingPath((cur) => (cur === targetPath ? null : cur));
+      }
     }
-  }, [active, projectPath, setError]);
+  }, [active, applyLoadedSnapshot, projectPath, setError]);
 
   const reclaim = useCallback(async (): Promise<void> => {
     if (!active || runningRef.current) return;
@@ -205,6 +216,7 @@ export function useVideoStorage(
           requestIdRef.current += 1;
           loadControllerRef.current?.abort();
           loadControllerRef.current = null;
+          setLoadingPath((cur) => (cur === targetPath ? null : cur));
           setSnapshot({
             projectPath: targetPath,
             status: refreshed,
@@ -229,6 +241,7 @@ export function useVideoStorage(
   return {
     status: scoped?.status ?? null,
     activeQuickFps: scoped?.activeQuickFps ?? [],
+    loading: active && loadingPath === projectPath,
     busy,
     lastEviction: scoped?.lastEviction ?? null,
     error: active && errorOwner === projectPath ? error : null,
