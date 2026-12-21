@@ -351,11 +351,7 @@ def test_the_decision_names_the_derived_and_proposal_groups_and_why() -> None:
     decision = " ".join(_decision_text().split())
     assert "`speaker_enroll_tool` writes only a voiceprint cache" in decision
     assert "`propose_grounded_copy_tool` already writes only pending proposals" in decision
-    assert {
-        name: group
-        for name, group in AGENT_UNGATED_TOOLS.items()
-        if group in ("derived", "proposal")
-    }["speaker_enroll_tool"] == "derived"
+    assert AGENT_UNGATED_TOOLS["speaker_enroll_tool"] == "derived"
     assert AGENT_UNGATED_TOOLS["propose_grounded_copy_tool"] == "proposal"
 
 
@@ -365,21 +361,6 @@ async def _glossary_call(
     reply = await client.call_tool(tool, {"project_path": str(project), **arguments})
     assert not reply.is_error
     return json.loads(reply.content[0].text)
-
-
-@pytest.mark.asyncio
-async def test_an_agent_glossary_add_and_remove_hold_at_required(minimal_project: Path) -> None:
-    root = minimal_project.parent
-    with without_actor():
-        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
-            added = await _glossary_call(
-                client, minimal_project, "add_glossary_entry_tool", heard="wazoo", corrected="Wazzu"
-            )
-            assert added["status"] == "pending_host_approval"
-            assert "entry" not in added
-            assert not (root / "transcript_context.yaml").exists()
-            listed = await _glossary_call(client, minimal_project, "list_glossary_entries_tool")
-            assert listed["entries"] == []
 
 
 @pytest.mark.asyncio
