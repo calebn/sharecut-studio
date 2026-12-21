@@ -33,6 +33,7 @@ import {
 import { takeAutoRun } from "../../utils/openIntent";
 import { isPipelineSlotBusy } from "../../utils/pipeline";
 import { toastCopy } from "../../utils/toastCatalog";
+import { announceStartFailure } from "./announceStartFailure";
 import { OVERWRITE_REFUSED, oneRunSkipSteps } from "./prepareMappers";
 import type { ReadyRowId } from "./ReadyList";
 import type { LanguageStatus } from "./useLanguageStatus";
@@ -325,14 +326,7 @@ export function usePrepareRun(input: PrepareRunInput) {
           setWaiting(false);
           failedRef.current = retainRun(request);
           setStartError(errorMessage(error));
-          useDawStore
-            .getState()
-            .announceStatus(
-              toastCopy("prepare.startRunFailed", errorMessage(error)),
-              {
-                tone: "error",
-              },
-            );
+          announceStartFailure(error);
         }
       } finally {
         if (activeStart.current === operation) {
