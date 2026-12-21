@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from podcast_mcp.edits.speaker_plans import (
     MISMATCH,
+    STALE,
     PlanKind,
     SpeakerPlan,
     check_current,
@@ -45,33 +47,43 @@ class SpeakerPlanService:
     ) -> SpeakerPlan:
         """Run the gate or attribution on a copy of the project and keep the words it changed.
 
-        Nothing is locked and nothing is saved, so the model work never holds the project.
+        Nothing is locked and nothing is saved, so the model work never holds the project. The
+        inputs are read before the run; if a recording or a voiceprint changes during it (the
+        attribution's own first enrollment does), the plan is computed once more.
         """
         project = self.ws.project
         ctx = load_transcript_context(project.workspace_path(), defaults=self.ws.effective_config())
-        work = project.model_copy(deep=True)
         reporter = resolve_progress(progress)
-        if kind == "gate":
-            report = label_track_home_speaker(
-                work,
-                ctx.speaker_id,
-                resolve_speaker_backend(),
-                track_ids=[track_id] if track_id else None,
-                dry_run=False,
-                progress=reporter,
-            )
-        else:
-            report = run_speaker_attribution(work, ctx, dry_run=False, progress=reporter)
-        changes = diff_changes(project, work)
-        return SpeakerPlan(
-            kind=kind,
-            inputs=current_inputs(project, kind, track_id),
-            changes=changes,
-            counts=count_changes(project, changes),
-            report=report,
+        for _ in range(2):
+            inputs = current_inputs(project, kind, track_id)
+            work = project.model_copy(deep=True)
+            if kind == "gate":
+                report = label_track_home_speaker(
+                    work,
+                    ctx.speaker_id,
+                    resolve_speaker_backend(),
+                    track_ids=[track_id] if track_id else None,
+                    dry_run=False,
+                    progress=reporter,
+                )
+            else:
+                report = run_speaker_attribution(work, ctx, dry_run=False, progress=reporter)
+            if current_inputs(project, kind, track_id) == inputs:
+                changes = diff_changes(project, work)
+                return SpeakerPlan(
+                    kind=kind,
+                    inputs=inputs,
+                    changes=changes,
+                    counts=count_changes(project, changes),
+                    report=report,
+                )
+        raise CodedValueError(
+            "A recording or a voiceprint kept changing while the plan was computed", code=STALE
         )
 
     def stored(self, kind: PlanKind, track_id: str | None, token: str) -> SpeakerPlan:
+        if not re.fullmatch(r"[0-9a-f]{64}", token):
+            raise CodedValueError("plan_token is not one a dry run returned", code=MISMATCH)
         plan = read_plan(self.ws.project, kind, token)
         if plan.inputs.track_id != track_id:
             raise CodedValueError("This plan_token was computed for another track", code=MISMATCH)

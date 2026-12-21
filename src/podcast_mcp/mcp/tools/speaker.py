@@ -135,11 +135,12 @@ def _plan_tool(
         if plan_token
         else plans.plan(kind, track_id=track_id, progress=resolve_progress())
     )
+    if plan_token or (plan.changes and not dry_run):
+        plans.refuse_if_stale(plan)
     if dry_run:
         return preview_report(plan, plans.keep(plan) if plan.changes else None)
     if not plan.changes:
         return applied_report(plan)
-    plans.refuse_if_stale(plan)
     digest = plans.keep(plan)
     return submit_host_command_result(
         project_path,
