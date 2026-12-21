@@ -47,6 +47,15 @@ describe("foldText", () => {
   });
 });
 
+describe("foldText letters without a decomposition", () => {
+  it("folds Ł Ø Đ Ð Þ ß Æ Œ to plain letters", () => {
+    expect(foldText("Łódź Ørsted Đorđe Þor Straße Æon Œuvre")).toBe(
+      "lodz orsted dorde thor strasse aeon oeuvre",
+    );
+    expect(foldText("Ð ẞ")).toBe("d ss");
+  });
+});
+
 describe("filterWordRows", () => {
   const keyed = keyWordRows([
     word("a", "zor", "Zorro Tom"),
@@ -94,8 +103,49 @@ describe("filterWordRows", () => {
     expect(ids(filterWordRows(rows, "cafe"))).toEqual(["b"]);
   });
 
+  it("finds Ł Ø Đ ß Æ Œ words from plain letters and from the letter itself", () => {
+    const rows = keyWordRows([
+      word("a", "lodz", "Łódź"),
+      word("b", "orsted", "Ørsted"),
+      word("c", "dorde", "Đorđe"),
+      word("d", "strasse", "Straße"),
+      word("e", "eon", "Æon"),
+      word("f", "oeuvre", "Œuvre"),
+    ]);
+    expect(ids(filterWordRows(rows, "lodz"))).toEqual(["a"]);
+    expect(ids(filterWordRows(rows, "ORSTED"))).toEqual(["b"]);
+    expect(ids(filterWordRows(rows, "dorde"))).toEqual(["c"]);
+    expect(ids(filterWordRows(rows, "strasse"))).toEqual(["d"]);
+    expect(ids(filterWordRows(rows, "aeon"))).toEqual(["e"]);
+    expect(ids(filterWordRows(rows, "oeuvre"))).toEqual(["f"]);
+    expect(ids(filterWordRows(rows, "Łódź"))).toEqual(["a"]);
+    expect(ids(filterWordRows(rows, "ł"))).toEqual(["a"]);
+    expect(ids(filterWordRows(rows, "Straße"))).toEqual(["d"]);
+  });
+
   it("matches rows that are not used", () => {
     expect(ids(filterWordRows(keyed, "wazzu"))).toContain("c");
+  });
+});
+
+describe("search and A to Z agree on letters without a decomposition", () => {
+  it.each([
+    ["ł", "l"],
+    ["ø", "o"],
+    ["đ", "d"],
+    ["ð", "d"],
+    ["ß", "ss"],
+    ["æ", "ae"],
+    ["œ", "oe"],
+  ])("treats %s and %s as the same", (a, b) => {
+    expect(foldText(a)).toBe(foldText(b));
+    const rows = [word("a", "x", `${a}x`), word("b", "x", `${b}x`)];
+    expect(orderWordRows(rows, "az").map((row) => row.id)).toEqual(["a", "b"]);
+    const reversed = [word("b", "x", `${b}x`), word("a", "x", `${a}x`)];
+    expect(orderWordRows(reversed, "az").map((row) => row.id)).toEqual([
+      "b",
+      "a",
+    ]);
   });
 });
 

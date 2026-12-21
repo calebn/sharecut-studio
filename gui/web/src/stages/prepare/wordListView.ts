@@ -9,9 +9,22 @@ const collator = new Intl.Collator(undefined, {
   numeric: true,
 });
 
+const LETTER_FOLDS: Record<string, string> = {
+  ł: "l",
+  ø: "o",
+  đ: "d",
+  ð: "d",
+  þ: "th",
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+};
+const LETTER_FOLD = new RegExp(`[${Object.keys(LETTER_FOLDS).join("")}]`, "g");
+
 export function foldText(text: string): string {
   return text
     .toLowerCase()
+    .replace(LETTER_FOLD, (one) => LETTER_FOLDS[one] ?? one)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .normalize("NFC")
