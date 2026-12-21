@@ -13,23 +13,30 @@ from dataclasses import dataclass, fields
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import unquote, urlsplit
 
 from podcast_mcp.engines import video_encoder_tier as _vt
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_handoff as _vh
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.video import Aspect, Camera, FrameBox, Shot
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
+from podcast_mcp.services.media._video_export_paths import (
+    _episode_duration_sec,
+    _framing_key,
+    _invalid,
+    _master_audio_file,
+    _resolve_contained_path,
+    normalize_shot_cameras,
+)
+from podcast_mcp.services.media._video_export_paths import (
+    resolve_frame_box as resolve_frame_box,
+)
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
-from podcast_mcp.util.workspace_paths import resolve_within
 
-_DEFAULT_MASTER_AUDIO_REL = "export/mastered.wav"
 _DEFAULT_CACHE_DIR_REL = "cache/video_chunks"
-_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CLIP_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
@@ -109,10 +116,6 @@ class SocialVideoClipPlanResult(_DictResult):
     plan: _vo.SocialClipExportPlan
 
 
-def _invalid(msg: str, code: str = "invalid_arguments") -> CodedValueError:
-    return CodedValueError(msg, code=code)
-
-
 def _require_video(ws: ProjectWorkspace) -> EpisodeProject:
     if not ws.project.timeline.cameras:
         raise CodedValueError("This project has no video.", code="no_video")
@@ -125,69 +128,6 @@ def _resolve_preset(preset_id: str) -> _vp.VideoExportPreset:
     return _vp.get_export_preset(preset_id)
 
 
-def _unwrap_file_uri(raw: str, label: str) -> str:
-    if _CTRL_RE.search(raw) or not (cleaned := raw.strip()):
-        raise _invalid(f"{label} must be a non-empty path without control chars.", "invalid_path")
-    parsed = urlsplit(cleaned)
-    if parsed.scheme and len(parsed.scheme) > 1:
-        if parsed.scheme.lower() != "file":
-            raise _invalid(f"{label} uses an unsupported URI scheme.", "invalid_path")
-        bad = (
-            not cleaned.lower().startswith("file://")
-            or parsed.netloc not in ("", "localhost")
-            or not parsed.path.startswith("/")
-            or bool(parsed.query)
-            or bool(parsed.fragment)
-        )
-        if bad:
-            raise _invalid(f"{label} rejects opaque or relative file: URI.", "invalid_path")
-        return unquote(parsed.path)
-    return cleaned
-
-
-def _no_symlinks(base: Path, parts: tuple[str, ...], label: str) -> None:
-    cur = base
-    for part in parts:
-        cur = cur / part
-        if cur.is_symlink():
-            raise _invalid(f"{label} must not traverse a symbolic link.", "invalid_path")
-
-
-def _resolve_contained_path(
-    ws_root: Path, candidate: Path | str, *, sub_rel: Path | None = None, label: str = "path"
-) -> Path:
-    if not isinstance(candidate, str | Path):
-        raise _invalid(f"{label} must be a path.", "invalid_path")
-    raw_path = Path(_unwrap_file_uri(str(candidate), label)).expanduser()
-    if ".." in raw_path.parts:
-        raise _invalid(f"{label} must not contain '..' segments.", "invalid_path")
-    ws_res, ws_raw = ws_root.expanduser().resolve(), ws_root.expanduser()
-    if sub_rel is not None:
-        _no_symlinks(ws_res, sub_rel.parts, label)
-        allowed, raw_allowed = ws_res / sub_rel, ws_raw / sub_rel
-    else:
-        allowed, raw_allowed = ws_res, ws_raw
-    try:
-        resolved = resolve_within(allowed, str(raw_path))
-    except ValueError as exc:
-        raise _invalid(f"{label} escapes its allowed folder.", "invalid_path") from exc
-    if resolved == allowed or resolved.is_dir():
-        raise _invalid(f"{label} must point to a file inside its allowed folder.", "invalid_path")
-    if not raw_path.is_absolute():
-        _no_symlinks(allowed, raw_path.parts, label)
-    else:
-        for base in (allowed, raw_allowed):
-            try:
-                rel = raw_path.relative_to(base)
-            except ValueError:
-                continue
-            _no_symlinks(allowed, rel.parts, label)
-            break
-        else:
-            raise _invalid(f"{label} must not traverse a symbolic link.", "invalid_path")
-    return resolved
-
-
 def _resolve_probe(probe: EncoderProbeInput) -> _vt.VideoEncoderProbe:
     if probe is None:
         return probe_video_encoder_tier()
@@ -196,25 +136,6 @@ def _resolve_probe(probe: EncoderProbeInput) -> _vt.VideoEncoderProbe:
     if callable(probe) and isinstance((res := probe()), _vt.VideoEncoderProbe):
         return res
     raise _invalid("probe must be a VideoEncoderProbe, callable returning one, or None.")
-
-
-def _episode_duration_sec(project: EpisodeProject) -> float:
-    declared = project.timeline.duration_sec
-    if declared is not None and math.isfinite(declared) and declared > 0.0:
-        return float(declared)
-    if project.timeline.program.shots:
-        return float(max(s.end for s in project.timeline.program.shots))
-    if project.timeline.clips:
-        return float(max(c.timeline_end for c in project.timeline.clips))
-    durs = [
-        float(d)
-        for cam in project.timeline.cameras
-        for m in cam.media
-        if (s := project.source_by_id(m.source_id)) is not None
-        and (d := s.duration_sec or (s.video.duration_sec if s.video else None)) is not None
-        and d > 0.0
-    ]
-    return max(durs) if durs else 0.0
 
 
 def _count_camera_issues(project: EpisodeProject, ws_root: Path) -> tuple[int, int]:
@@ -240,27 +161,6 @@ def _count_camera_issues(project: EpisodeProject, ws_root: Path) -> tuple[int, i
                 continue
             missing += int(not p.is_file())
     return unsynced, missing
-
-
-def _master_audio_file(
-    project: EpisodeProject, ws_root: Path, master: Path | str | None, *, strict: bool = False
-) -> Path | None:
-    if master is not None or (strict and project.render.artifacts.mastered):
-        raw: Path | str = (
-            master if master is not None else (project.render.artifacts.mastered or "")
-        )
-        p = _resolve_contained_path(ws_root, raw, label="master_audio_path")
-        if p.is_file():
-            return p
-        if strict:
-            raise _invalid("Master audio file is absent on disk.", "missing_media")
-        return None
-    try:
-        raw_rel = project.render.artifacts.mastered or _DEFAULT_MASTER_AUDIO_REL
-        p = _resolve_contained_path(ws_root, raw_rel, label="master_audio_path")
-    except CodedValueError:
-        return None
-    return p if p.is_file() else None
 
 
 def check_video_export_readiness(
@@ -296,90 +196,6 @@ def check_video_export_readiness(
     return VideoExportReadinessResult(*args, *tail)
 
 
-def _camera_asset(
-    project: EpisodeProject, ws_root: Path, cam: Camera, defaults: tuple[Fraction, int, int, float]
-) -> _vh.HandoffMediaAsset:
-    if not cam.media:
-        raise _invalid(f"Camera {cam.id!r} has no media for hand-off export.")
-    src = project.source_by_id(cam.media[0].source_id)
-    if src is None:
-        raise _invalid(f"Camera {cam.id!r} media source {cam.media[0].source_id!r} is absent.")
-    res = _resolve_contained_path(ws_root, src.path, label=f"camera {cam.id}")
-    if not res.is_file():
-        raise _invalid(f"Camera {cam.id!r} media file is absent on disk.", "missing_media")
-    rate, w, h, dur = defaults
-    if src.video is not None:
-        v = src.video
-        rate, w, h = Fraction(v.fps_num, v.fps_den), v.width, v.height
-    adur = float(src.duration_sec or (src.video.duration_sec if src.video else dur))
-    has_a = bool(src.channels and src.sample_rate)
-    ch, sr = (src.channels or 0, src.sample_rate or 0) if has_a else (0, 0)
-    fp = src.storage.quick_fp if src.storage else None
-    head = (src.id, src.label or res.name, res.as_uri(), adur, rate, w, h)
-    return _vh.HandoffMediaAsset(*head, True, has_a, ch, sr, 0.0, fp)
-
-
-def _handoff_video_parts(
-    project: EpisodeProject, ws_root: Path, defaults: tuple[Fraction, int, int, float]
-) -> tuple[dict[str, _vh.HandoffMediaAsset], list[_vh.HandoffClip]]:
-    cams = {c.id: c for c in project.timeline.cameras}
-    shots = sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)) or [
-        Shot(id="fallback_shot_1", start=0.0, end=defaults[3], cam=project.timeline.cameras[0].id)
-    ]
-    assets: dict[str, _vh.HandoffMediaAsset] = {}
-    clips: list[_vh.HandoffClip] = []
-    for s in shots:
-        cam = cams.get(s.cam)
-        if cam is None:
-            raise _invalid(f"Shot {s.id!r} references unknown camera {s.cam!r}.")
-        a = _camera_asset(project, ws_root, cam, defaults)
-        assets.setdefault(a.asset_id, a)
-        dur = s.end - s.start
-        off = cam.media[0].sync[0].offset_sec if cam.media[0].sync else 0.0
-        sh = s.start + off
-        src_s = sh if off != 0.0 and 0.0 <= sh <= a.duration_sec - dur else s.start
-        trk = project.track_by_id(cam.follows_track_id)
-        head = (s.id, cam.label or cam.id, a.asset_id, s.start, dur, src_s)
-        lay, spk = ("split" if s.also else "single"), (trk.speaker if trk else None)
-        clips.append(_vh.HandoffClip(*head, "video", cam.id, lay, spk))
-    return assets, clips
-
-
-def _build_handoff_spec(
-    project: EpisodeProject, ws_root: Path, master: Path | str | None
-) -> _vh.HandoffTimelineSpec:
-    dur = _episode_duration_sec(project)
-    if dur <= 0.0:
-        raise _invalid("Episode duration must be positive for hand-off export.")
-    fv = next(
-        (
-            s.video
-            for c in project.timeline.cameras
-            for m in c.media
-            if (s := project.source_by_id(m.source_id)) and s.video
-        ),
-        None,
-    )
-    rate = Fraction(fv.fps_num, fv.fps_den) if fv else Fraction(30, 1)
-    w, h = (fv.width, fv.height) if fv else (1920, 1080)
-    amap, vclips = _handoff_video_parts(project, ws_root, (rate, w, h, dur))
-    assets, aclips = list(amap.values()), list[_vh.HandoffClip]()
-    mfile = _master_audio_file(project, ws_root, master, strict=True)
-    if mfile is not None:
-        aid = "master_audio" if "master_audio" not in amap else "__master_audio__"
-        ah = (aid, mfile.name, mfile.as_uri(), dur, rate, 0, 0, False, True, 2, 48000)
-        assets.append(_vh.HandoffMediaAsset(*ah))
-        aclips.append(_vh.HandoffClip("master_audio_clip", mfile.name, aid, 0.0, dur, 0.0, "audio"))
-    markers = tuple(
-        _vh.HandoffMarker(name=ch.title.strip() or "Chapter", timeline_start_sec=ch.time)
-        for ch in project.editorial.chapters
-        if 0.0 <= ch.time <= dur
-    )
-    title = project.meta.name.strip() or "Episode"
-    tracks = (tuple(assets), tuple(vclips), tuple(aclips), markers)
-    return _vh.HandoffTimelineSpec(title, rate, w, h, dur, *tracks)
-
-
 def export_video_handoff(
     ws: ProjectWorkspace,
     *,
@@ -395,7 +211,7 @@ def export_video_handoff(
     ws_root = ws.path.parent
     target: Path | str = f"handoff.{hfmt}" if output_path is None else output_path
     out = _resolve_contained_path(ws_root, target, sub_rel=Path("export"), label="output_path")
-    spec = _build_handoff_spec(project, ws_root, master_audio_path)
+    spec = build_handoff_spec(project, ws_root, master_audio_path)
     payload = _vh.render_otio(spec) if hfmt == "otio" else _vh.render_fcpxml(spec)
     raw = payload.encode("utf-8")
     write_text_atomic(out, payload)
@@ -405,46 +221,11 @@ def export_video_handoff(
     return VideoHandoffExportResult(hfmt, str(out), rel, dig, *counts, spec.duration_sec)
 
 
-def resolve_frame_box(
-    framing: Mapping[Aspect, FrameBox] | None,
-    aspect: str,
-    fallback: FrameBox | None = None,
-) -> FrameBox | None:
-    """Resolve active ``FrameBox`` for *aspect* (mapping portrait ``4:5`` to ``9:16``/``1:1``)."""
-    if framing:
-        targets = (aspect, "9:16", "1:1") if aspect == "4:5" else (aspect,)
-        for target in targets:
-            box = next((b for k, b in framing.items() if k == target), None)
-            if box is not None:
-                return box
-    return fallback
-
-
-def _framing_key(
-    framing: Mapping[Aspect, FrameBox] | None, aspect: str, fb: FrameBox | None = None
-) -> str:
-    c = resolve_frame_box(framing, aspect, fb)
-    return "" if c is None else f"{c.aspect}:{c.cx:.4f}:{c.cy:.4f}:{c.zoom:.4f}"
-
-
 def _program_fps(project: EpisodeProject, preset: _vp.VideoExportPreset) -> _vp.FrameRate:
     for out in project.timeline.program.outputs:
         if out.preset == preset.id or out.aspect == preset.aspect:
             return _vp.FrameRate(out.fps_num, out.fps_den)
     return _vp.FrameRate(preset.default_fps, 1)
-
-
-def normalize_shot_cameras(
-    cam_id: str, also: Sequence[str], *, max_cameras: int = 4
-) -> tuple[str, ...]:
-    """Return ordered unique non-blank camera IDs for a shot, capped at ``max_cameras``."""
-    ordered: list[str] = [cam_id]
-    for cid in also:
-        if isinstance(cid, str) and (clean := cid.strip()) and clean not in ordered:
-            ordered.append(clean)
-            if len(ordered) == max_cameras:
-                break
-    return tuple(ordered)
 
 
 def _build_window_chunk(

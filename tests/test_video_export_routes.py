@@ -346,7 +346,10 @@ def test_handoff_export_otio_fcpxml_and_error_mapping(
     assert (workspace / "export" / "handoff.otio").is_file()
     assert otio_data["video_clip_count"] == 2
     assert otio_data["audio_clip_count"] == 1
-    assert otio_data["marker_count"] == 1
+    assert otio_data["marker_count"] == 2
+    otio_doc = json.loads((workspace / "export" / "handoff.otio").read_text(encoding="utf-8"))
+    marker_names = [m["name"] for m in otio_doc["tracks"]["children"][0]["markers"]]
+    assert marker_names == ["Intro", "Lower Third: asset_lt"]
 
     fcpxml_resp = client.post(
         "/api/video/export/handoff",
