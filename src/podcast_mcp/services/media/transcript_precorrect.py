@@ -37,7 +37,7 @@ from podcast_mcp.project.transcript_context import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.transcript_precorrect_results import TranscriptVocabularyView
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.plain_text import require_plain_term
 from podcast_mcp.util.progress import ProgressReporter, bind_progress, resolve_progress
 from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
@@ -55,8 +55,11 @@ class LanguageStatus(TypedDict):
     edited_stale_tracks: list[StaleTrackRow]
 
 
-class VocabularyConflictError(RuntimeError):
+class VocabularyConflictError(CodedError):
     """Saved vocabulary changed after the caller read it (stale base_revision)."""
+
+    code = "vocabulary_conflict"
+    http_status = 409
 
 
 class TranscriptContextBusyError(RuntimeError):
@@ -201,20 +204,35 @@ class TranscriptPrecorrectService:
         VocabularyConflictError when ``base_revision`` is stale, and TranscriptContextBusyError
         when the lock is busy.
         """
-        cleaned_terms = _clean_vocabulary(terms)
-        cleaned_names = _clean_vocabulary(guest_names)
         with self._context_lock():
-            current = self.load_context()
-            if base_revision != current.vocabulary_revision:
-                raise VocabularyConflictError(
-                    "Vocabulary changed in another window; reload it before saving"
-                )
-            ctx = deepcopy(current)
-            ctx.terms = cleaned_terms
-            ctx.guest_names = cleaned_names
+            ctx, current = self._staged_vocabulary(terms, guest_names, base_revision)
             if (ctx.terms, ctx.guest_names) != (current.terms, current.guest_names):
                 self._save_context_locked(ctx, current)
         return self.get_vocabulary()
+
+    def check_vocabulary(
+        self, *, terms: list[str], guest_names: list[str], base_revision: str | None
+    ) -> None:
+        """Refuse what ``set_vocabulary`` would refuse, writing nothing."""
+        with self._context_lock():
+            ctx, current = self._staged_vocabulary(terms, guest_names, base_revision)
+            if (ctx.terms, ctx.guest_names) != (current.terms, current.guest_names):
+                _ensure_prompt_covers_vocabulary(ctx)
+
+    def _staged_vocabulary(
+        self, terms: list[str], guest_names: list[str], base_revision: str | None
+    ) -> tuple[TranscriptContext, TranscriptContext]:
+        cleaned_terms = _clean_vocabulary(terms)
+        cleaned_names = _clean_vocabulary(guest_names)
+        current = self.load_context()
+        if base_revision != current.vocabulary_revision:
+            raise VocabularyConflictError(
+                "Vocabulary changed in another window; reload it before saving"
+            )
+        ctx = deepcopy(current)
+        ctx.terms = cleaned_terms
+        ctx.guest_names = cleaned_names
+        return ctx, current
 
     def precorrect(
         self,

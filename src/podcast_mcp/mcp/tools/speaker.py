@@ -23,7 +23,11 @@ def speaker_enroll_tool(
     end_sec: float | None = None,
     home_track_id: str | None = None,
 ) -> str:
-    """Enroll voiceprints from a segment, a whole track, or every media-backed track."""
+    """Enroll voiceprints from a segment, a whole track, or every media-backed track.
+
+    Writes only the voiceprint cache (derived, not the episode), so an agent's call applies at
+    once; a profile it replaces changes later attribution, not existing labels.
+    """
     ws = ProjectWorkspace.open(project_path)
     return to_json(
         SpeakerService(ws).enroll(
@@ -92,9 +96,17 @@ def speaker_set_count_tool(
     project_path: str,
     expected_speaker_count: int,
 ) -> str:
-    """Set the expected number of speakers in the project."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(SpeakerService(ws).set_expected_speaker_count(expected_speaker_count))
+    """Set the expected number of speakers in the project.
+
+    An agent's count is recorded with the source ``agent``, so speaker_split_tool does not
+    trust it: pass speaker_count to the split yourself. An agent's call is held for the host by
+    default (pending_host_approval; stop and wait, do not retry).
+    """
+    return to_json(
+        submit_host_command_result(
+            project_path, "SetExpectedSpeakerCount", {"count": expected_speaker_count}
+        )
+    )
 
 
 def speaker_attribute_tool(

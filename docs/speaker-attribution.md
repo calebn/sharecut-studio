@@ -83,14 +83,14 @@ Bleed mute uses enrolled profiles to keep owner speech open across short inter-w
 ## MCP
 
 - `speaker_doctor_tool`
-- `speaker_enroll_tool` (optional `speaker_id`, `start_sec`, `end_sec`, `home_track_id`)
+- `speaker_enroll_tool` (optional `speaker_id`, `start_sec`, `end_sec`, `home_track_id`; writes only the voiceprint cache, so it applies at once for an agent too)
 - `speaker_profiles_tool`
 - `speaker_score_tool`
 - `speaker_compare_window_tool`
 - `speaker_compare_pair_tool`
 - `speaker_label_tool`
 - `speaker_gate_track_tool`
-- `speaker_set_count_tool`
+- `speaker_set_count_tool` (an agent's call is held for the host by default and recorded as an agent count, which `speaker_split_tool` does not trust: pass `speaker_count` to the split)
 - `speaker_attribute_tool`
 - `speaker_split_tool` (`track_id`, `speaker_count`, optional `names`, `enrollment` `{name: [[start, end], …]}` source seconds for some or all speakers, `crosstalk_mode` `owner` (default)/`both`/`lane`, `room_tone_fill`, `dry_run`; the dry run returns `preview` clips; on apply returns `crosstalk_sec`, `low_confidence_sec` and `history_head_id`)
 - `speaker_move_lane_span_tool` (`from_lane`, `to_lane`, `source_start`, `source_end` source seconds on sibling split lanes; one undo; returns `history_head_id`)

@@ -141,3 +141,28 @@ def describe_stamp_review_gate(payload: Mapping[str, Any]) -> Summary:
         )
     line = f"{lead} {text}" if text else lead.removesuffix(":")
     return Summary(line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…", None, ())
+
+
+def _clip(line: str) -> str:
+    return line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…"
+
+
+def describe_set_transcript_vocabulary(payload: Mapping[str, Any]) -> Summary:
+    terms = [str(t) for t in payload.get("terms") or []]
+    names = [str(n) for n in payload.get("guest_names") or []]
+    line = f"Replace the transcript vocabulary: {len(terms)} terms, {len(names)} guest names"
+    shown = ", ".join([*terms, *names])
+    return Summary(_clip(f"{line} ({shown})" if shown else line), None, ())
+
+
+def describe_add_glossary_entry(payload: Mapping[str, Any]) -> Summary:
+    heard, corrected = payload.get("heard"), payload.get("corrected")
+    return Summary(_clip(f"Add to the word list: '{heard}' becomes '{corrected}'"), None, ())
+
+
+def describe_remove_glossary_entry(payload: Mapping[str, Any]) -> Summary:
+    return Summary(_clip(f"Remove word-list entry {payload.get('entry_id')}"), None, ())
+
+
+def describe_set_expected_speaker_count(payload: Mapping[str, Any]) -> Summary:
+    return Summary(f"Set the expected speaker count to {payload.get('count')}", None, ())

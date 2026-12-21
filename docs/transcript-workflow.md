@@ -547,7 +547,9 @@ terms, guest names, revision, and re-transcription status. Pass that exact
 Both lists replace the saved lists; empty lists clear them. Pass `null` only if
 the read returned a null revision. A stale revision rejects the entire save;
 reload and review the current values before retrying. Show title and other
-context settings are preserved. The tools use the same prompt-budget and
+context settings are preserved. An agent's call is held for the host by default
+(`pending_host_approval`; read the vocabulary again after approval) and applies at
+once at agent review `off`. The tools use the same prompt-budget and
 entry-limit validation as Studio.
 
 ### Example `show_glossary.yaml`
@@ -574,7 +576,7 @@ Show-specific names belong here, not in global `.agents/defaults/transcript_glos
 
 Replacements keep the matched word's edge punctuation (`wazoo,` becomes `Wazzu,`), and `phrase` rules match across it (`new york,` hits `new york`).
 
-For one mishearing, fix it, then `suggest_glossary_entry_tool` (`podcast transcript glossary suggest`), ask the person, and `add_glossary_entry_tool` to keep it in this episode's learned word list; `remove_glossary_entry_tool` undoes it and `list_glossary_entries_tool` shows the list. To fix the words already in the transcript, call `apply_glossary_entries_tool` (full profile; `dry_run` defaults to true, then pass its `plan_token`) or `podcast transcript glossary apply [--dry-run]`; it is one undoable History entry and a finished refine needs a new pass; by default (agent review `required`) an agent's `dry_run=false` is held for the host to approve (the reply has `status` `pending_host_approval` and `proposal_ids`, not `changed`; at agent review `off` it applies at once; the preview is never held). Keep hand edits of `show_glossary.yaml` for show-wide lists. With `--profile transcript` only `add_glossary_entry_tool` is loaded (it judges the pair again and refuses what `suggest` would); use the `full` profile or the CLI for the rest. See [transcript-precorrect.md](transcript-precorrect.md#learned-words).
+For one mishearing, fix it, then `suggest_glossary_entry_tool` (`podcast transcript glossary suggest`), ask the person, and `add_glossary_entry_tool` to keep it in this episode's learned word list; `remove_glossary_entry_tool` undoes it and `list_glossary_entries_tool` shows the list. An agent's add and remove are held for the host by default (the reply has `pending_host_approval` and no entry id, so list the entries after approval); at agent review `off` they apply at once. To fix the words already in the transcript, call `apply_glossary_entries_tool` (full profile; `dry_run` defaults to true, then pass its `plan_token`) or `podcast transcript glossary apply [--dry-run]`; it is one undoable History entry and a finished refine needs a new pass; by default (agent review `required`) an agent's `dry_run=false` is held for the host to approve (the reply has `status` `pending_host_approval` and `proposal_ids`, not `changed`; at agent review `off` it applies at once; the preview is never held). Keep hand edits of `show_glossary.yaml` for show-wide lists. With `--profile transcript` only `add_glossary_entry_tool` is loaded (it judges the pair again and refuses what `suggest` would); use the `full` profile or the CLI for the rest. See [transcript-precorrect.md](transcript-precorrect.md#learned-words).
 
 ## Agent gate (`require_transcript_refine`)
 

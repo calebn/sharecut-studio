@@ -102,14 +102,20 @@ def set_transcript_vocabulary_tool(
 
     Pass null only when that read returned a null revision. A stale revision rejects
     the write; the existing show title and other transcript context stay unchanged.
-    This changes future transcription prompts, not existing transcript words.
+    This changes future transcription prompts, not existing transcript words. An agent's call
+    is held for the host by default (the reply is pending_host_approval and nothing is saved
+    until the host approves; stop and wait, do not retry); read the vocabulary again after
+    approval.
     """
     ws = ProjectWorkspace.open(project_path)
+    TranscriptPrecorrectService(ws).check_vocabulary(
+        terms=terms, guest_names=guest_names, base_revision=base_revision
+    )
     return to_json(
-        TranscriptPrecorrectService(ws).set_vocabulary(
-            terms=terms,
-            guest_names=guest_names,
-            base_revision=base_revision,
+        submit_host_command_result(
+            project_path,
+            "SetTranscriptVocabulary",
+            {"terms": terms, "guest_names": guest_names, "base_revision": base_revision},
         )
     )
 
@@ -134,9 +140,19 @@ def add_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> st
     Ask the person before calling. Re-checks the pair under the project lock. already is
     true when the rule exists (nothing written). Errors: glossary_not_learnable,
     glossary_conflict, glossary_full, project_busy. Undo with remove_glossary_entry_tool.
+
+    An agent's call is held for the host by default: the reply is pending_host_approval with
+    no entry, so stop and wait, do not retry, then call list_glossary_entries_tool after the
+    host approves to read the entry id. At agent review `off` it applies at once.
     """
     ws = ProjectWorkspace.open(project_path)
-    return to_json(GlossaryLearnService(ws).add(heard, corrected))
+    if (known := GlossaryLearnService(ws).preflight_add(heard, corrected)) is not None:
+        return to_json(known)
+    return to_json(
+        submit_host_command_result(
+            project_path, "AddGlossaryEntry", {"heard": heard, "corrected": corrected}
+        )
+    )
 
 
 def apply_glossary_entries_tool(
@@ -169,9 +185,17 @@ def apply_glossary_entries_tool(
 
 
 def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
-    """Remove a learned word-list entry by the id add or list returned; removed=false when gone."""
+    """Remove a learned word-list entry by the id the list returned; removed=false when gone.
+
+    An agent's call is held for the host by default (pending_host_approval; the entry stays
+    until the host approves; stop and wait, do not retry).
+    """
     ws = ProjectWorkspace.open(project_path)
-    return to_json(GlossaryLearnService(ws).remove(entry_id))
+    if (gone := GlossaryLearnService(ws).preflight_remove(entry_id)) is not None:
+        return to_json(gone)
+    return to_json(
+        submit_host_command_result(project_path, "RemoveGlossaryEntry", {"entry_id": entry_id})
+    )
 
 
 def list_glossary_entries_tool(project_path: str) -> str:

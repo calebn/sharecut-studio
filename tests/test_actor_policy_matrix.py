@@ -469,6 +469,16 @@ def test_the_host_person_may_do_everything_and_deciding_is_never_an_agents() -> 
         assert required[(command_type, "host_agent")] is Verdict.REFUSE
 
 
+SIDECAR_ONLY = frozenset(
+    {
+        "SetTranscriptVocabulary",
+        "AddGlossaryEntry",
+        "RemoveGlossaryEntry",
+        "SetExpectedSpeakerCount",
+    }
+)
+
+
 def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
     required, off = policy_matrix("required"), policy_matrix("off")
     explicit = {t for t, s in COMMANDS.items() if s.agent_off is not None}
@@ -487,13 +497,14 @@ def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
         "DeleteSocialClip",
         "RestoreClipBleed",
         "StampReviewGate",
+        *SIDECAR_ONLY,
     }
     for key, verdict_required in required.items():
         if key[1] != "host_agent":
             assert off[key] is verdict_required
         elif key[0] == "EditSelectedRange":
             assert off[key] is Verdict.PROPOSE
-        elif key[0] == "StampReviewGate":
+        elif key[0] in SIDECAR_ONLY | {"StampReviewGate"}:
             assert off[key] is Verdict.ALLOW
         elif key[0] in explicit:
             assert off[key] is Verdict.ALLOW_OWN

@@ -60,6 +60,10 @@ AGENT_HELD_TOOLS = (
     "transcript_refine_waive_tool",
     "align_done_tool",
     "align_waive_tool",
+    "set_transcript_vocabulary_tool",
+    "add_glossary_entry_tool",
+    "remove_glossary_entry_tool",
+    "speaker_set_count_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
@@ -71,12 +75,6 @@ AGENT_UNGATED_TOOLS = {
             "speaker_attribute_tool",
             "speaker_split_tool",
             "speaker_move_lane_span_tool",
-            "set_transcript_vocabulary_tool",
-            "add_glossary_entry_tool",
-            "remove_glossary_entry_tool",
-            "speaker_set_count_tool",
-            "speaker_enroll_tool",
-            "propose_grounded_copy_tool",
         ),
         8,
     ),
@@ -139,9 +137,11 @@ AGENT_UNGATED_TOOLS = {
             "play_ab_wavs_tool",
             "pipeline_analyze_tool",
             "triage_review_queue_tool",
+            "speaker_enroll_tool",
         ),
         "derived",
     ),
+    **dict.fromkeys(("propose_grounded_copy_tool",), "proposal"),
 }
 
 DOCS = Path(__file__).resolve().parents[1] / "docs" / "share-tokens.md"
@@ -343,31 +343,63 @@ def test_the_tools_the_placeholder_sweep_cannot_reach_are_pinned_and_in_the_deci
     decision = _decision_text()
     for name in RESTORED_AFTER_PLACEHOLDER_SWEEP:
         assert name in registered
-        assert name in AGENT_UNGATED_TOOLS
+        assert name in {*AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS}
         assert f"`{name}`" in decision
 
 
+def test_the_decision_names_the_derived_and_proposal_groups_and_why() -> None:
+    decision = " ".join(_decision_text().split())
+    assert "`speaker_enroll_tool` writes only a voiceprint cache" in decision
+    assert "`propose_grounded_copy_tool` already writes only pending proposals" in decision
+    assert {
+        name: group
+        for name, group in AGENT_UNGATED_TOOLS.items()
+        if group in ("derived", "proposal")
+    }["speaker_enroll_tool"] == "derived"
+    assert AGENT_UNGATED_TOOLS["propose_grounded_copy_tool"] == "proposal"
+
+
+async def _glossary_call(
+    client: Client, project: Path, tool: str, **arguments: Any
+) -> dict[str, Any]:
+    reply = await client.call_tool(tool, {"project_path": str(project), **arguments})
+    assert not reply.is_error
+    return json.loads(reply.content[0].text)
+
+
 @pytest.mark.asyncio
-async def test_an_agent_glossary_add_and_remove_act_at_once(minimal_project: Path) -> None:
+async def test_an_agent_glossary_add_and_remove_hold_at_required(minimal_project: Path) -> None:
     root = minimal_project.parent
     with without_actor():
         async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
-            added = await client.call_tool(
-                "add_glossary_entry_tool",
-                {
-                    "project_path": str(minimal_project),
-                    "heard": "wazoo",
-                    "corrected": "Wazzu",
-                },
+            added = await _glossary_call(
+                client, minimal_project, "add_glossary_entry_tool", heard="wazoo", corrected="Wazzu"
             )
-            assert not added.is_error
-            body = json.loads(added.content[0].text)
+            assert added["status"] == "pending_host_approval"
+            assert "entry" not in added
+            assert not (root / "transcript_context.yaml").exists()
+            listed = await _glossary_call(client, minimal_project, "list_glossary_entries_tool")
+            assert listed["entries"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_agent_glossary_add_and_remove_apply_at_off(minimal_project: Path) -> None:
+    root = minimal_project.parent
+    project = load_project(minimal_project)
+    project.meta.agent_review = "off"
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ProjectStore(minimal_project).commit(project)
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            body = await _glossary_call(
+                client, minimal_project, "add_glossary_entry_tool", heard="wazoo", corrected="Wazzu"
+            )
             assert body.get("already") is not True
             assert "Wazzu" in (root / "transcript_context.yaml").read_text("utf-8")
-            entry_id = body["entry"]["id"]
-            removed = await client.call_tool(
+            removed = await _glossary_call(
+                client,
+                minimal_project,
                 "remove_glossary_entry_tool",
-                {"project_path": str(minimal_project), "entry_id": entry_id},
+                entry_id=body["entry"]["id"],
             )
-            assert not removed.is_error
-            assert json.loads(removed.content[0].text)["removed"] is True
+            assert removed["removed"] is True

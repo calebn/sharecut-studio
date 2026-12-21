@@ -688,15 +688,19 @@ def test_describe_columns_equal_the_table() -> None:
 def test_only_the_named_commands_carry_an_explicit_off_rule() -> None:
     explicit = sorted(t for t, s in COMMANDS.items() if s.agent_off is not None)
     assert explicit == [
+        "AddGlossaryEntry",
         "ApproveEdits",
         "DeleteSnapshot",
         "DeleteSocialClip",
         "EditSelectedRange",
         "RedoHistory",
         "RejectSocialClips",
+        "RemoveGlossaryEntry",
         "RenameSnapshot",
         "RestoreAppliedEdit",
         "RestoreClipBleed",
+        "SetExpectedSpeakerCount",
+        "SetTranscriptVocabulary",
         "StampReviewGate",
         "UndoHistory",
         "UpdatePendingEdit",

@@ -398,6 +398,30 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "refuse",
     ),
     "StampReviewGate": ("StampReviewGatePayload", "gates.stamp_review_gate", "host", "hold/allow"),
+    "SetTranscriptVocabulary": (
+        "SetTranscriptVocabularyPayload",
+        "context_writes.set_transcript_vocabulary",
+        "host",
+        "hold/allow",
+    ),
+    "AddGlossaryEntry": (
+        "AddGlossaryEntryPayload",
+        "context_writes.add_glossary_entry",
+        "host",
+        "hold/allow",
+    ),
+    "RemoveGlossaryEntry": (
+        "RemoveGlossaryEntryPayload",
+        "context_writes.remove_glossary_entry",
+        "host",
+        "hold/allow",
+    ),
+    "SetExpectedSpeakerCount": (
+        "SetExpectedSpeakerCountPayload",
+        "context_writes.set_expected_speaker_count",
+        "host",
+        "hold/allow",
+    ),
     "SetRecordSessionName": (
         "SetRecordSessionNamePayload",
         "episode.set_record_session_name",
@@ -459,7 +483,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 121
+    assert len(SNAPSHOT) == 125
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

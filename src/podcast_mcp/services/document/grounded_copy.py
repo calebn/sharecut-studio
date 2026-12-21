@@ -332,7 +332,10 @@ class GroundedCopyService:
         replace_pending: bool = False,
         author: str = "agent",
     ) -> GroundedCopyProposeResult:
-        """Validate and persist pending show-note bullets and/or approved-clip copy proposals."""
+        """Validate and persist pending show-note bullets and/or approved-clip copy proposals.
+
+        ``replace_pending`` drops only the caller's own pending rows (same ``author``).
+        """
         note_rows = _validate_mapping_items(show_notes, field="show_notes")
         clip_rows = _validate_mapping_items(clip_copy, field="clip_copy")
         with operation(project_ref(self.ws.project)):
@@ -342,12 +345,11 @@ class GroundedCopyService:
             allowed_names = self._allowed_names()
             now = _now_iso()
 
+            def replaced(item: ShowNoteBulletProposal | ClipCopyProposal) -> bool:
+                return replace_pending and item.status == "pending" and item.author == author
+
             existing_doc = read_grounded_copy(self.ws.project.workspace_path())
-            stored_note_times = [
-                n.at_sec
-                for n in existing_doc.show_notes
-                if not (replace_pending and n.status == "pending")
-            ]
+            stored_note_times = [n.at_sec for n in existing_doc.show_notes if not replaced(n)]
 
             new_notes = [
                 self._validated_show_note(
@@ -393,9 +395,7 @@ class GroundedCopyService:
             def _apply(doc: GroundedCopyDocument) -> GroundedCopyDocument:
                 saved_notes.clear()
                 saved_clips.clear()
-                kept_notes = [
-                    n for n in doc.show_notes if not (replace_pending and n.status == "pending")
-                ]
+                kept_notes = [n for n in doc.show_notes if not replaced(n)]
                 by_note_id = {n.id: n for n in kept_notes}
                 for note_item in new_notes:
                     prior = by_note_id.get(note_item.id)
@@ -411,9 +411,7 @@ class GroundedCopyService:
                     saved_notes.append(note_item)
                 kept_notes.sort(key=lambda n: (n.at_sec, n.id))
 
-                kept_clips = [
-                    c for c in doc.clip_copy if not (replace_pending and c.status == "pending")
-                ]
+                kept_clips = [c for c in doc.clip_copy if not replaced(c)]
                 by_clip_id = {c.id: c for c in kept_clips}
                 for clip_item in new_clips:
                     prior_clip = by_clip_id.get(clip_item.id)

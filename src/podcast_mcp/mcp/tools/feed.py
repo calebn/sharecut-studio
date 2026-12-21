@@ -128,7 +128,8 @@ def propose_grounded_copy_tool(
     Every proposal is checked against the audible timeline transcript and flags any unsupported
     name, number, claim, or out-of-range timestamp. Proposals remain ``pending`` until the host
     accepts them via ``decide_grounded_copy_tool`` and never overwrite pinned ``item.notes`` or
-    ``item.intro``.
+    ``item.intro``. The call is already a proposal, so it is not held again; ``replace_pending``
+    drops only this agent's own pending rows, never the host's.
     """
     result = GroundedCopyService(ProjectWorkspace.open(project_path)).propose(
         show_notes=show_notes,
