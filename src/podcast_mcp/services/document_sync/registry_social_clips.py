@@ -10,6 +10,7 @@ from podcast_mcp.services.document_sync.command_spec import (
     HOLD,
     HOST_DECIDES,
     NO_GUI_SENDER,
+    OWN_SOCIAL_CLIP,
     CommandSpec,
     named,
 )
@@ -33,6 +34,7 @@ SOCIAL_CLIP_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named(GENERIC_MCP),
         cli=named("podcast clips list", GENERIC_CLI),
         agent=HOLD,
+        agent_off=OWN_SOCIAL_CLIP,
     ),
     "ProposeSocialClips": CommandSpec(
         payload=p.ProposeSocialClipsPayload,
@@ -63,6 +65,7 @@ SOCIAL_CLIP_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("reject_social_clips_tool", GENERIC_MCP),
         cli=named(GENERIC_CLI),
         agent=HOLD,
+        agent_off=OWN_SOCIAL_CLIP,
     ),
     "UpdateSocialClipDetails": CommandSpec(
         payload=p.UpdateSocialClipDetailsPayload,
@@ -72,6 +75,7 @@ SOCIAL_CLIP_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("approve_social_clips_tool", GENERIC_MCP),
         cli=named("podcast clips approve", "podcast clips list", GENERIC_CLI),
         agent=HOLD,
+        agent_off=OWN_SOCIAL_CLIP,
     ),
     "DeleteSocialClip": CommandSpec(
         payload=p.DeleteSocialClipPayload,
@@ -81,5 +85,6 @@ SOCIAL_CLIP_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("reject_social_clips_tool", GENERIC_MCP),
         cli=named("podcast clips list", GENERIC_CLI),
         agent=HOLD,
+        agent_off=OWN_SOCIAL_CLIP,
     ),
 }

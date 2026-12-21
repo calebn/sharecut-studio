@@ -149,7 +149,7 @@ SHARED_FIELDS: dict[str, str] = {
         "status takes to_sec track_follows track_ids"
     ),
     "SocialClipCandidate": (
-        "approved caption_suggestion end exported_path id reasons review_required score "
+        "approved author caption_suggestion end exported_path id reasons review_required score "
         "speaker start title_suggestion track_id transcript_excerpt"
     ),
     "SocialSection": ("clip_candidates"),

@@ -556,6 +556,10 @@
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "changes or removes only an unapproved social clip this agent created; approving stays the host's",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
@@ -567,7 +571,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -1089,6 +1093,10 @@
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "changes or removes only an unapproved social clip this agent created; approving stays the host's",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
@@ -1100,7 +1108,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -1287,6 +1295,10 @@
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "restores bleed only on a track de-bleed this agent applied",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
@@ -1298,7 +1310,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -2295,6 +2307,10 @@
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "changes or removes only an unapproved social clip this agent created; approving stays the host's",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
@@ -2306,7 +2322,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -2314,6 +2330,10 @@
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "changes or removes only an unapproved social clip this agent created; approving stays the host's",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
@@ -2325,7 +2345,7 @@
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
-        "host_agent": "allow",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },

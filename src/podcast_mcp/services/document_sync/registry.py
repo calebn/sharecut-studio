@@ -33,6 +33,7 @@ from podcast_mcp.services.document_sync.command_spec import (
     HOLD,
     HOST_DECIDES,
     OWN_APPLIED_EDIT,
+    OWN_CLIP_BLEED,
     OWN_PENDING_ITEM,
     OWN_PLAIN_ITEM,
     OWN_PROPOSAL,
@@ -181,6 +182,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("restore_clip_bleed_tool"),
             cli=named("podcast edit restore-clip-bleed"),
             agent=HOLD,
+            agent_off=OWN_CLIP_BLEED,
             describe=describe_restore_clip_bleed,
         ),
         "SetClipFade": CommandSpec(
