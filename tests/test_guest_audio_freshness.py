@@ -975,6 +975,8 @@ CASES: dict[str, Case] = {
     "AddGlossaryEntry": _once(lambda r, t: {"heard": "wazoo", "corrected": "Wazzu"}),
     "RemoveGlossaryEntry": _once(lambda r, t: {"entry_id": "none"}),
     "SetExpectedSpeakerCount": _once(lambda r, t: {"count": 2}),
+    "DebleedTracks": _once(lambda r, t: {"force": True}),
+    "SetTrackDebleed": _once(lambda r, t: {"track_id": "guest", "enabled": False}),
     "SetJoinMode": Case(lambda r, t: {"clip_id": t.right, "join_in_mode": "cut"}),
     "SetRecordSessionName": _once(
         lambda r, t: {"session_id": "s" * 12, "name": "Cold open"}, _session

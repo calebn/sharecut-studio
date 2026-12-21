@@ -29,10 +29,10 @@ The transcript is a **derived view** of audio. Reconciliation measures word-leve
 | `bleed_words_tool` | Bleed-tagged words only (acoustic dominance) |
 | `apply_bleed_suppression_tool` | Suppress bleed on wrong track; optional time range and exclude word keys (an agent's apply is held for the host by default; applied at once at agent review `off`) |
 | `overlap_duplicates_tool` | Read-only overlapping word pairs with text-match hints |
-| `debleed_tracks_tool` / `set_track_debleed_tool` | Pre-compression multitrack acoustic de-bleed and per-track bypass (waveform-based, decoupled from transcripts; see `podcast-mute-bleed`) |
+| `debleed_tracks_tool` / `set_track_debleed_tool` | Pre-compression multitrack acoustic de-bleed and per-track bypass (waveform-based, decoupled from transcripts; see `podcast-mute-bleed`); an agent's call is held for the host by default |
 | `analyze_cleanup_tool` | Includes flagged/bleed counts and staleness in full cleanup report |
 
-**CLI:** `podcast edit audibility-map`, `flagged-words`, `bleed-words`, `suppress-bleed`, `overlap-duplicates`, `reconciliation-status`, `reconcile-transcript` (applies by default; `--dry-run` to preview), `debleed`, `set-debleed`
+**CLI (the host's; an agent uses the tools):** `podcast edit audibility-map`, `flagged-words`, `bleed-words`, `suppress-bleed`, `overlap-duplicates`, `reconciliation-status`, `reconcile-transcript` (applies by default; `--dry-run` to preview), `debleed`, `set-debleed`
 
 Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../docs/progress.md); CLI `--json-progress`: [docs/cli-progress.md](../../docs/cli-progress.md).
 

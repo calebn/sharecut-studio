@@ -8,7 +8,7 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
@@ -82,6 +82,7 @@ from podcast_mcp.services.document_sync.projection_types import (
     parse_view_projection,
 )
 from podcast_mcp.services.document_sync.registry import COMMANDS, apply_command
+from podcast_mcp.services.document_sync.render_locks import request_render_lock
 from podcast_mcp.services.document_sync.reply_facts import (
     RestoreConflictsAsk as RestoreConflictsAsk,
 )
@@ -129,11 +130,9 @@ from podcast_mcp.services.session_sync import (
 from podcast_mcp.util.coded_error import CodedError, CodedPermissionError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.project_state import (
-    REQUEST_RENDER_LOCK_TIMEOUT_SEC,
     FileRevision,
     project_file_revision,
     project_state_lock,
-    render_lock,
 )
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 from podcast_mcp.util.write_failure import project_write_failed
@@ -923,11 +922,7 @@ class DocumentSyncService:
             return build_dry_run_reply(command, planned, server_seq=seq, audience=audience)
         command, gate = held, held_gate
         snap_proj = projection_for_command(command.type).value
-        rerender_lock = (
-            render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
-            if command.type in {"UndoHistory", "RedoHistory"} and command.payload.get("rerender")
-            else nullcontext()
-        )
+        rerender_lock = request_render_lock(self.ws.project, command)
         need_snapshot = include_snapshot or get_hub().listener_count(self._project_key) > 0
         head_before = self.ws.project.history.head_id()
         approved = proposals.approve_held(

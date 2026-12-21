@@ -26,6 +26,7 @@ export type DocumentCommandType =
   | "CorrectTranscriptWord"
   | "CrossfadeJoins"
   | "CutRange"
+  | "DebleedTracks"
   | "DeleteChapter"
   | "DeleteClip"
   | "DeleteComment"
@@ -94,6 +95,7 @@ export type DocumentCommandType =
   | "SetProgramMode"
   | "SetRecordSessionName"
   | "SetShotAngle"
+  | "SetTrackDebleed"
   | "SetTrackFader"
   | "SetTrackMedia"
   | "SetTrackMeta"
@@ -154,6 +156,7 @@ export const DocumentCommand = {
   CorrectTranscriptWord: "CorrectTranscriptWord",
   CrossfadeJoins: "CrossfadeJoins",
   CutRange: "CutRange",
+  DebleedTracks: "DebleedTracks",
   DeleteChapter: "DeleteChapter",
   DeleteClip: "DeleteClip",
   DeleteComment: "DeleteComment",
@@ -222,6 +225,7 @@ export const DocumentCommand = {
   SetProgramMode: "SetProgramMode",
   SetRecordSessionName: "SetRecordSessionName",
   SetShotAngle: "SetShotAngle",
+  SetTrackDebleed: "SetTrackDebleed",
   SetTrackFader: "SetTrackFader",
   SetTrackMedia: "SetTrackMedia",
   SetTrackMeta: "SetTrackMeta",
@@ -549,6 +553,11 @@ export interface CutRangePayload {
   track_ids?: Array<string>;
   /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
   override_audio_checks?: boolean;
+}
+
+export interface DebleedTracksPayload {
+  /** Recompute tracks whose cached result is current. */
+  force?: boolean;
 }
 
 export interface DeleteChapterPayload {
@@ -1135,6 +1144,13 @@ export interface SetShotAnglePayload {
   also?: Array<string>;
 }
 
+export interface SetTrackDebleedPayload {
+  /** The track, never a speaker name. */
+  track_id: string;
+  /** False bypasses acoustic de-bleed on the track. */
+  enabled: boolean;
+}
+
 export interface SetTrackFaderPayload {
   track_id: string;
   fader_db: number;
@@ -1438,6 +1454,7 @@ export type DocumentCommandPayloads = {
   CorrectTranscriptWord: CorrectTranscriptWordPayload;
   CrossfadeJoins: CrossfadeJoinsPayload;
   CutRange: CutRangePayload;
+  DebleedTracks: DebleedTracksPayload;
   DeleteChapter: DeleteChapterPayload;
   DeleteClip: DeleteClipPayload;
   DeleteComment: DeleteCommentPayload;
@@ -1506,6 +1523,7 @@ export type DocumentCommandPayloads = {
   SetProgramMode: SetProgramModePayload;
   SetRecordSessionName: SetRecordSessionNamePayload;
   SetShotAngle: SetShotAnglePayload;
+  SetTrackDebleed: SetTrackDebleedPayload;
   SetTrackFader: SetTrackFaderPayload;
   SetTrackMedia: SetTrackMediaPayload;
   SetTrackMeta: SetTrackMetaPayload;

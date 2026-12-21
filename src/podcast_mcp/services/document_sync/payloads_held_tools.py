@@ -104,10 +104,39 @@ class SetExpectedSpeakerCountCommand(DocumentCommandEnvelope):
     payload: SetExpectedSpeakerCountPayload
 
 
+class DebleedTracksPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    force: bool = Field(
+        default=False, description="Recompute tracks whose cached result is current."
+    )
+
+
+class DebleedTracksCommand(DocumentCommandEnvelope):
+    type: Literal["DebleedTracks"] = "DebleedTracks"
+    payload: DebleedTracksPayload
+
+
+class SetTrackDebleedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    track_id: str = Field(
+        min_length=1, max_length=_TEXT_MAX, description="The track, never a speaker name."
+    )
+    enabled: bool = Field(description="False bypasses acoustic de-bleed on the track.")
+
+
+class SetTrackDebleedCommand(DocumentCommandEnvelope):
+    type: Literal["SetTrackDebleed"] = "SetTrackDebleed"
+    payload: SetTrackDebleedPayload
+
+
 HeldToolCommand = (
     StampReviewGateCommand
     | SetTranscriptVocabularyCommand
     | AddGlossaryEntryCommand
     | RemoveGlossaryEntryCommand
     | SetExpectedSpeakerCountCommand
+    | DebleedTracksCommand
+    | SetTrackDebleedCommand
 )

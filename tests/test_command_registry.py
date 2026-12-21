@@ -422,6 +422,18 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "host",
         "hold/allow",
     ),
+    "DebleedTracks": (
+        "DebleedTracksPayload",
+        "debleed.debleed_tracks",
+        "host",
+        "hold",
+    ),
+    "SetTrackDebleed": (
+        "SetTrackDebleedPayload",
+        "debleed.set_track_debleed",
+        "host",
+        "hold",
+    ),
     "SetRecordSessionName": (
         "SetRecordSessionNamePayload",
         "episode.set_record_session_name",
@@ -483,7 +495,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 125
+    assert len(SNAPSHOT) == 127
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

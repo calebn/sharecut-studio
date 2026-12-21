@@ -13,9 +13,8 @@ from podcast_mcp.services.document import (
     to_mcp_audio_content,
 )
 from podcast_mcp.services.document_sync import submit_host_command_result
-from podcast_mcp.services.jobs import run_audio_edit
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC
+from podcast_mcp.util.tracks import resolve_track
 
 
 def diagnose_bleed_tool(
@@ -82,18 +81,12 @@ def debleed_tracks_tool(
 
     Produces per-track de-bled source WAVs under ``artifacts/debleed/`` using lag-compensated
     expander + spectral postfilter de-bleed before compression and mastering. Tracks with
-    ``debleed_disabled=true`` are bypassed. One History Undo by the host reverses the change; an
-    agent's call has no policy row yet and acts at once (held in PR 8).
+    ``debleed_disabled=true`` are bypassed. One History Undo by the host reverses the change. An
+    agent's call is held for the host by default (the reply is pending_host_approval and no
+    audio changes until the host approves; stop and wait, do not retry); the counts come back
+    only at agent review `off`, where it applies at once.
     """
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(
-        run_audio_edit(
-            ws,
-            "debleed_tracks",
-            {"force": force},
-            lock_timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC,
-        )
-    )
+    return to_json(submit_host_command_result(project_path, "DebleedTracks", {"force": force}))
 
 
 def set_track_debleed_tool(
@@ -102,14 +95,18 @@ def set_track_debleed_tool(
     track_id: str | None = None,
     speaker: str | None = None,
 ) -> str:
-    """Enable or bypass pre-compression acoustic de-bleed on one dialogue track."""
+    """Enable or bypass pre-compression acoustic de-bleed on one dialogue track.
+
+    A speaker name is resolved to its track id now, so a later rename cannot change what the
+    host approves. An agent's call is held for the host by default (pending_host_approval; the
+    track keeps its audio until the host approves; stop and wait, do not retry); at agent review
+    `off` it applies at once.
+    """
     ws = ProjectWorkspace.open(project_path)
+    resolved = resolve_track(ws.project, track_id=track_id, speaker=speaker)
     return to_json(
-        run_audio_edit(
-            ws,
-            "set_track_debleed",
-            {"track_id": track_id, "speaker": speaker, "enabled": enabled},
-            lock_timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC,
+        submit_host_command_result(
+            project_path, "SetTrackDebleed", {"track_id": resolved, "enabled": enabled}
         )
     )
 

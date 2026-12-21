@@ -126,6 +126,8 @@ class CommandSpec:
     the host's MCP agent and has no default, so a new command cannot reach agents unchosen.
     ``agent_off`` is the rule once the host lets agents apply directly; ``None`` derives it
     (Hold, HoldIf and Propose become Allow, the rest stay).
+    ``render_lock`` marks a command whose handler rerenders stems: ``_submit`` and
+    ``approve_held`` take the render lock before the project lock, which lock order requires.
     ``guest_capability`` is the capability a comments-family command needs from a share.
     ``commenter_own_only`` limits a Commenter to the author's own pending edits.
     ``describe`` summarises a payload for the host; it defaults to the generic describer.
@@ -144,6 +146,7 @@ class CommandSpec:
     preview: PreviewHandler | None = None
     agent: AgentRule = field(kw_only=True)
     agent_off: AgentRule | None = field(default=None, kw_only=True)
+    render_lock: bool = field(default=False, kw_only=True)
     guest_capability: GuestCapability | None = field(default=None, kw_only=True)
     commenter_own_only: bool = field(default=False, kw_only=True)
     describe: Describer = field(default=default_describer, kw_only=True)

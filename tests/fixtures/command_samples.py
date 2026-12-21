@@ -326,6 +326,8 @@ SAMPLES: dict[str, Sample] = {
     "AddGlossaryEntry": _static(heard="wazoo", corrected="Wazzu"),
     "RemoveGlossaryEntry": _static(entry_id="gone", match="wazoo", replace="Wazzu"),
     "SetExpectedSpeakerCount": _static(count=2),
+    "DebleedTracks": _static(force=False),
+    "SetTrackDebleed": _static(track_id="a", enabled=False),
     "ProposeCommand": _static(
         command_type="RenameProject",
         proposed_command_id="held-sample",

@@ -4452,6 +4452,119 @@
         "title": "CutRangePayload",
         "type": "object"
       },
+      "DebleedTracksCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/DebleedTracksPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "DebleedTracks",
+            "default": "DebleedTracks",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "DebleedTracksCommand",
+        "type": "object"
+      },
+      "DebleedTracksPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "default": false,
+            "description": "Recompute tracks whose cached result is current.",
+            "title": "Force",
+            "type": "boolean"
+          }
+        },
+        "title": "DebleedTracksPayload",
+        "type": "object"
+      },
       "DeleteChapterCommand": {
         "properties": {
           "causation_id": {
@@ -20089,6 +20202,129 @@
         "title": "SetShotAnglePayload",
         "type": "object"
       },
+      "SetTrackDebleedCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetTrackDebleedPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetTrackDebleed",
+            "default": "SetTrackDebleed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetTrackDebleedCommand",
+        "type": "object"
+      },
+      "SetTrackDebleedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "False bypasses acoustic de-bleed on the track.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "track_id": {
+            "description": "The track, never a speaker name.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "enabled"
+        ],
+        "title": "SetTrackDebleedPayload",
+        "type": "object"
+      },
       "SetTrackFaderCommand": {
         "properties": {
           "causation_id": {
@@ -27402,6 +27638,7 @@
                     "CorrectTranscriptWord": "#/components/schemas/CorrectTranscriptWordCommand",
                     "CrossfadeJoins": "#/components/schemas/CrossfadeJoinsCommand",
                     "CutRange": "#/components/schemas/CutRangeCommand",
+                    "DebleedTracks": "#/components/schemas/DebleedTracksCommand",
                     "DeleteChapter": "#/components/schemas/DeleteChapterCommand",
                     "DeleteClip": "#/components/schemas/DeleteClipCommand",
                     "DeleteComment": "#/components/schemas/DeleteCommentCommand",
@@ -27470,6 +27707,7 @@
                     "SetProgramMode": "#/components/schemas/SetProgramModeCommand",
                     "SetRecordSessionName": "#/components/schemas/SetRecordSessionNameCommand",
                     "SetShotAngle": "#/components/schemas/SetShotAngleCommand",
+                    "SetTrackDebleed": "#/components/schemas/SetTrackDebleedCommand",
                     "SetTrackFader": "#/components/schemas/SetTrackFaderCommand",
                     "SetTrackMedia": "#/components/schemas/SetTrackMediaCommand",
                     "SetTrackMeta": "#/components/schemas/SetTrackMetaCommand",
@@ -27799,6 +28037,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/SetExpectedSpeakerCountCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DebleedTracksCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetTrackDebleedCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetAgentReviewCommand"
