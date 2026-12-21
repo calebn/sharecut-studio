@@ -11,9 +11,18 @@ import {
   type OverlayMutationResponse,
   planVideoOverlayLayout,
   removeVideoOverlay,
+  updateVideoOverlay,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import {
+  type VideoOverlayEditDraft,
+  type VideoOverlaySpeakerOption,
+  validateAddInputs,
+  validateEditInputs,
+} from "../video/videoOverlaysDraft";
 import { useProjectMutation } from "./useProjectMutation";
+
+export type { VideoOverlayEditDraft, VideoOverlaySpeakerOption };
 
 const LOAD_FAILED = "Couldn't read project overlays. Try again.";
 
@@ -57,6 +66,9 @@ export type VideoOverlaysModel = {
   readonly draft: VideoOverlayDraft;
   readonly addValidationError: string | null;
   readonly layoutValidationError: string | null;
+  readonly editingOverlayId: string | null;
+  readonly editDraft: VideoOverlayEditDraft | null;
+  readonly editValidationError: string | null;
   readonly lastLayout: OverlayLayoutPlanResponse | null;
   readonly lastMutation: OverlayMutationResponse | null;
   readonly setKind: (kind: OverlayKindWire) => void;
@@ -70,6 +82,13 @@ export type VideoOverlaysModel = {
   readonly setZText: (value: string) => void;
   readonly setLayoutTSecText: (value: string) => void;
   readonly setLayoutAspect: (aspect: OverlayCanvasAspect) => void;
+  readonly startEditingOverlay: (overlayId: string) => void;
+  readonly cancelEditingOverlay: () => void;
+  readonly setEditStartText: (value: string) => void;
+  readonly setEditEndText: (value: string) => void;
+  readonly setEditZText: (value: string) => void;
+  readonly setEditRef: (value: string) => void;
+  readonly saveOverlayEdit: () => Promise<void>;
   readonly refresh: () => Promise<void>;
   readonly addOverlay: () => Promise<void>;
   readonly removeOverlay: (overlayId: string) => Promise<void>;
@@ -77,6 +96,22 @@ export type VideoOverlaysModel = {
 };
 
 const EMPTY_OVERLAYS: readonly OverlayEntryResponse[] = [];
+
+function ownValue<T>(
+  record: Readonly<Record<string, T>>,
+  key: string,
+): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function seedEditDraft(overlay: OverlayEntryResponse): VideoOverlayEditDraft {
+  return {
+    startText: String(overlay.start_sec),
+    endText: String(overlay.end_sec),
+    zText: String(overlay.z),
+    ref: overlay.ref,
+  };
+}
 
 function defaultDraft(defaultSpeakerId: string): VideoOverlayDraft {
   return {
@@ -103,46 +138,6 @@ function sortOverlays(
     if (a.end_sec !== b.end_sec) return a.end_sec - b.end_sec;
     return a.id.localeCompare(b.id);
   });
-}
-
-function validateAddInputs(draft: VideoOverlayDraft):
-  | {
-      readonly ok: true;
-      readonly ref: string;
-      readonly startSec: number;
-      readonly endSec: number;
-      readonly z: number;
-    }
-  | { readonly ok: false; readonly reason: string } {
-  const ref = draft.ref.trim();
-  if (!ref) {
-    return {
-      ok: false,
-      reason:
-        draft.kind === "lower_third"
-          ? "Enter a speaker ID."
-          : "Enter a media ID.",
-    };
-  }
-  const startRaw = draft.startText.trim();
-  const endRaw = draft.endText.trim();
-  if (!startRaw || !endRaw) {
-    return { ok: false, reason: "Enter start and end times in seconds." };
-  }
-  const startSec = Number(startRaw);
-  const endSec = Number(endRaw);
-  if (!Number.isFinite(startSec) || startSec < 0) {
-    return { ok: false, reason: "Overlay start time must be zero or greater." };
-  }
-  if (!Number.isFinite(endSec) || endSec <= startSec) {
-    return { ok: false, reason: "Overlay end time must be after start time." };
-  }
-  const zRaw = draft.zText.trim();
-  const z = zRaw === "" ? 0 : Number(zRaw);
-  if (!Number.isSafeInteger(z) || z < 0) {
-    return { ok: false, reason: "Overlay row must be zero or greater." };
-  }
-  return { ok: true, ref, startSec, endSec, z };
 }
 
 function validateLayoutInput(
@@ -182,6 +177,12 @@ export function useVideoOverlays(
   const [draftByPath, setDraftByPath] = useState<
     Readonly<Record<string, VideoOverlayDraft>>
   >({});
+  const [editingIdByPath, setEditingIdByPath] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  const [editDraftByPath, setEditDraftByPath] = useState<
+    Readonly<Record<string, VideoOverlayEditDraft>>
+  >({});
 
   const {
     run: runMutation,
@@ -194,10 +195,15 @@ export function useVideoOverlays(
   const loadControllerRef = useRef<AbortController | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(projectPath);
+  const editingIdByPathRef = useRef(editingIdByPath);
   const active = enabled && projectPath.trim() !== "";
 
+  useEffect(() => {
+    editingIdByPathRef.current = editingIdByPath;
+  }, [editingIdByPath]);
+
   const draft = useMemo<VideoOverlayDraft>(() => {
-    const stored = draftByPath[projectPath];
+    const stored = ownValue(draftByPath, projectPath);
     if (stored) return stored;
     return defaultDraft(defaultSpeakerId);
   }, [defaultSpeakerId, draftByPath, projectPath]);
@@ -344,7 +350,8 @@ export function useVideoOverlays(
     (patch: Partial<VideoOverlayDraft>) => {
       if (!active) return;
       setDraftByPath((prev) => {
-        const base = prev[projectPath] ?? defaultDraft(defaultSpeakerId);
+        const base =
+          ownValue(prev, projectPath) ?? defaultDraft(defaultSpeakerId);
         return { ...prev, [projectPath]: { ...base, ...patch } };
       });
     },
@@ -451,8 +458,100 @@ export function useVideoOverlays(
     [active, projectPath, runMutation],
   );
 
+  const clearEditingForPath = useCallback((targetPath: string) => {
+    setEditingIdByPath((prev) => {
+      if (!Object.hasOwn(prev, targetPath)) return prev;
+      const next = { ...prev };
+      delete next[targetPath];
+      return next;
+    });
+    setEditDraftByPath((prev) => {
+      if (!Object.hasOwn(prev, targetPath)) return prev;
+      const next = { ...prev };
+      delete next[targetPath];
+      return next;
+    });
+  }, []);
+
+  const owned = active && snapshot?.projectPath === projectPath;
+  const visible = owned && snapshot.visible;
+  const overlays = visible
+    ? (snapshot?.overlays ?? EMPTY_OVERLAYS)
+    : EMPTY_OVERLAYS;
+
+  const rawEditingId = active
+    ? (ownValue(editingIdByPath, projectPath) ?? null)
+    : null;
+  const activeEditingOverlay = useMemo(
+    () =>
+      rawEditingId === null
+        ? null
+        : (overlays.find((ov) => ov.id === rawEditingId) ?? null),
+    [overlays, rawEditingId],
+  );
+  const editingOverlayId = activeEditingOverlay?.id ?? null;
+  const rawEditDraft = active
+    ? (ownValue(editDraftByPath, projectPath) ?? null)
+    : null;
+  const editDraft = activeEditingOverlay !== null ? rawEditDraft : null;
+
+  const startEditingOverlay = useCallback(
+    (overlayId: string) => {
+      if (!active) return;
+      const overlay = overlays.find((ov) => ov.id === overlayId);
+      if (!overlay) return;
+      setEditingIdByPath((prev) => ({ ...prev, [projectPath]: overlay.id }));
+      setEditDraftByPath((prev) => ({
+        ...prev,
+        [projectPath]: seedEditDraft(overlay),
+      }));
+    },
+    [active, overlays, projectPath],
+  );
+
+  const cancelEditingOverlay = useCallback(() => {
+    if (!active) return;
+    clearEditingForPath(projectPath);
+  }, [active, clearEditingForPath, projectPath]);
+
+  const updateEditDraft = useCallback(
+    (patch: Partial<VideoOverlayEditDraft>) => {
+      if (!active || !activeEditingOverlay) return;
+      setEditDraftByPath((prev) => {
+        const base =
+          ownValue(prev, projectPath) ?? seedEditDraft(activeEditingOverlay);
+        return { ...prev, [projectPath]: { ...base, ...patch } };
+      });
+    },
+    [active, activeEditingOverlay, projectPath],
+  );
+
+  const setEditStartText = useCallback(
+    (startText: string) => updateEditDraft({ startText }),
+    [updateEditDraft],
+  );
+  const setEditEndText = useCallback(
+    (endText: string) => updateEditDraft({ endText }),
+    [updateEditDraft],
+  );
+  const setEditZText = useCallback(
+    (zText: string) => updateEditDraft({ zText }),
+    [updateEditDraft],
+  );
+  const setEditRef = useCallback(
+    (ref: string) => updateEditDraft({ ref }),
+    [updateEditDraft],
+  );
+
   const addValidation = useMemo(() => validateAddInputs(draft), [draft]);
   const layoutValidation = useMemo(() => validateLayoutInput(draft), [draft]);
+  const editValidation = useMemo(
+    () =>
+      activeEditingOverlay && editDraft
+        ? validateEditInputs(activeEditingOverlay.kind, editDraft)
+        : null,
+    [activeEditingOverlay, editDraft],
+  );
 
   const addOverlay = useCallback(async (): Promise<void> => {
     if (!active) return;
@@ -511,6 +610,55 @@ export function useVideoOverlays(
     setError,
   ]);
 
+  const saveOverlayEdit = useCallback(async (): Promise<void> => {
+    if (!active || !activeEditingOverlay || !editDraft || !editValidation) {
+      return;
+    }
+    if (!editValidation.ok) {
+      setErrorOwner(projectPath);
+      setError(editValidation.reason);
+      return;
+    }
+    const overlayId = activeEditingOverlay.id;
+    const { ref, startSec, endSec, z } = editValidation;
+    await runAction(
+      (targetPath, signal) =>
+        updateVideoOverlay({
+          projectPath: targetPath,
+          overlayId,
+          startSec,
+          endSec,
+          z,
+          ref,
+          aspect: draft.layoutAspect,
+          signal,
+        }),
+      (targetPath, mutResp) => {
+        setSnapshot((prev) => ({
+          projectPath: targetPath,
+          visible: prev?.projectPath === targetPath ? prev.visible : true,
+          overlays: sortOverlays(mutResp.overlays),
+          brandTemplate:
+            prev?.projectPath === targetPath ? prev.brandTemplate : null,
+          overlaysDigest: mutResp.overlays_digest,
+          lastLayout: prev?.projectPath === targetPath ? prev.lastLayout : null,
+          lastMutation: mutResp,
+        }));
+        clearEditingForPath(targetPath);
+      },
+    );
+  }, [
+    active,
+    activeEditingOverlay,
+    clearEditingForPath,
+    draft.layoutAspect,
+    editDraft,
+    editValidation,
+    projectPath,
+    runAction,
+    setError,
+  ]);
+
   const removeOverlay = useCallback(
     async (overlayId: string): Promise<void> => {
       await runAction(
@@ -532,10 +680,13 @@ export function useVideoOverlays(
               prev?.projectPath === targetPath ? prev.lastLayout : null,
             lastMutation: mutResp,
           }));
+          if (ownValue(editingIdByPathRef.current, targetPath) === overlayId) {
+            clearEditingForPath(targetPath);
+          }
         },
       );
     },
-    [runAction],
+    [clearEditingForPath, runAction],
   );
 
   const previewLayout = useCallback(async (): Promise<void> => {
@@ -579,8 +730,6 @@ export function useVideoOverlays(
     setError,
   ]);
 
-  const owned = active && snapshot?.projectPath === projectPath;
-  const visible = owned && snapshot.visible;
   const busy = active && busyPath === projectPath;
   const loading =
     active && (loadingPath === projectPath || settledKey !== projectPath);
@@ -591,11 +740,15 @@ export function useVideoOverlays(
     loading,
     busy,
     error: visibleError,
-    overlays: visible ? (snapshot?.overlays ?? EMPTY_OVERLAYS) : EMPTY_OVERLAYS,
+    overlays,
     brandTemplate: visible ? (snapshot?.brandTemplate ?? null) : null,
     draft,
     addValidationError: addValidation.ok ? null : addValidation.reason,
     layoutValidationError: layoutValidation.ok ? null : layoutValidation.reason,
+    editingOverlayId,
+    editDraft,
+    editValidationError:
+      editValidation && !editValidation.ok ? editValidation.reason : null,
     lastLayout: visible ? (snapshot?.lastLayout ?? null) : null,
     lastMutation: visible ? (snapshot?.lastMutation ?? null) : null,
     setKind,
@@ -609,6 +762,13 @@ export function useVideoOverlays(
     setZText,
     setLayoutTSecText,
     setLayoutAspect,
+    startEditingOverlay,
+    cancelEditingOverlay,
+    setEditStartText,
+    setEditEndText,
+    setEditZText,
+    setEditRef,
+    saveOverlayEdit,
     refresh,
     addOverlay,
     removeOverlay,

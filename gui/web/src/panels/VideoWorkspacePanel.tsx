@@ -1,4 +1,5 @@
 import { type ReactNode, useId } from "react";
+import { seekTransport } from "../commands/seek";
 import {
   useVideoWorkspace,
   type VideoWorkspaceModel,
@@ -73,7 +74,14 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
         />
       );
     case "overlays":
-      return <VideoOverlaysPanel />;
+      return (
+        <VideoOverlaysPanel
+          onPreviewInMonitor={(startSec) => {
+            void seekTransport(startSec, null);
+            model.selectTab("monitor");
+          }}
+        />
+      );
     case "export":
       return <VideoExportPanel />;
     case "segments":

@@ -5,6 +5,7 @@ import {
   fetchVideoOverlays,
   planVideoOverlayLayout,
   removeVideoOverlay,
+  updateVideoOverlay,
 } from "../api";
 import {
   overlayEntry,
@@ -20,6 +21,7 @@ vi.mock("../api", async (importOriginal) => ({
   addVideoOverlay: vi.fn(),
   removeVideoOverlay: vi.fn(),
   planVideoOverlayLayout: vi.fn(),
+  updateVideoOverlay: vi.fn(),
 }));
 
 const PROJECT_A = "/episodes/ep-a/episode.sharecut";
@@ -241,5 +243,183 @@ describe("useVideoOverlays", () => {
       await pendingPromise;
     });
     expect(result.current.error).toBeNull();
+  });
+
+  it("supports inline edit validation, PATCH save, cancel, remove cleanup, and path isolation", async () => {
+    const initialA = overlayEntry({
+      id: "ov-1",
+      kind: "lower_third",
+      ref: "speaker-1",
+      start_sec: 2,
+      end_sec: 6,
+      z: 0,
+    });
+    const otherA = overlayEntry({
+      id: "ov-2",
+      kind: "broll",
+      ref: "desk-broll",
+      start_sec: 10,
+      end_sec: 14,
+      z: 1,
+    });
+    const updatedA = overlayEntry({
+      id: "ov-1",
+      kind: "lower_third",
+      ref: "speaker-2",
+      start_sec: 3,
+      end_sec: 8,
+      z: 2,
+    });
+    const overlayB = overlayEntry({
+      id: "ov-b",
+      kind: "still",
+      ref: "card-b",
+      start_sec: 1,
+      end_sec: 4,
+      z: 0,
+    });
+
+    vi.mocked(fetchVideoOverlays).mockImplementation(async ({ projectPath }) =>
+      projectPath === PROJECT_A
+        ? overlayListResponse({ overlays: [initialA, otherA] })
+        : overlayListResponse({ overlays: [overlayB] }),
+    );
+    vi.mocked(updateVideoOverlay).mockResolvedValue(
+      overlayMutationResponse({
+        operation: "update",
+        overlay_id: "ov-1",
+        overlay: updatedA,
+        overlays: [otherA, updatedA],
+      }),
+    );
+    vi.mocked(removeVideoOverlay).mockResolvedValue(
+      overlayMutationResponse({
+        operation: "remove",
+        overlay_id: "ov-2",
+        overlay: null,
+        overlays: [updatedA],
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ path }: { readonly path: string }) =>
+        useVideoOverlays({ enabled: true, projectPath: path }),
+      { initialProps: { path: PROJECT_A } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.overlays).toHaveLength(2);
+    });
+
+    act(() => {
+      result.current.startEditingOverlay("ov-1");
+    });
+    expect(result.current.editingOverlayId).toBe("ov-1");
+    expect(result.current.editDraft).toEqual({
+      startText: "2",
+      endText: "6",
+      zText: "0",
+      ref: "speaker-1",
+    });
+
+    // Invalid bounds & bad z & control chars are blocked without calling PATCH
+    act(() => {
+      result.current.setEditStartText("7");
+      result.current.setEditEndText("6");
+    });
+    expect(result.current.editValidationError).toBe(
+      "Overlay end time must be after start time.",
+    );
+    await act(async () => {
+      await result.current.saveOverlayEdit();
+    });
+    expect(updateVideoOverlay).not.toHaveBeenCalled();
+    expect(result.current.error).toBe(
+      "Overlay end time must be after start time.",
+    );
+
+    act(() => {
+      result.current.setEditStartText("-1");
+      result.current.setEditEndText("6");
+    });
+    expect(result.current.editValidationError).toBe(
+      "Overlay start time must be zero or greater.",
+    );
+
+    act(() => {
+      result.current.setEditStartText("3");
+      result.current.setEditEndText("8");
+      result.current.setEditZText("-1");
+    });
+    expect(result.current.editValidationError).toBe(
+      "Overlay row must be zero or greater.",
+    );
+
+    act(() => {
+      result.current.setEditZText("2");
+      result.current.setEditRef("bad\nid");
+    });
+    expect(result.current.editValidationError).toBe(
+      "Target ID cannot contain control characters.",
+    );
+
+    // Valid edit saves via PATCH and clears editing state
+    act(() => {
+      result.current.setEditRef("speaker-2");
+    });
+    expect(result.current.editValidationError).toBeNull();
+    await act(async () => {
+      await result.current.saveOverlayEdit();
+    });
+    expect(updateVideoOverlay).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        overlayId: "ov-1",
+        startSec: 3,
+        endSec: 8,
+        z: 2,
+        ref: "speaker-2",
+        aspect: "16:9",
+      }),
+    );
+    expect(result.current.editingOverlayId).toBeNull();
+    expect(result.current.editDraft).toBeNull();
+    expect(result.current.overlays.map((o) => o.ref)).toEqual([
+      "desk-broll",
+      "speaker-2",
+    ]);
+
+    // Cancel clears editing state
+    act(() => {
+      result.current.startEditingOverlay("ov-2");
+    });
+    expect(result.current.editingOverlayId).toBe("ov-2");
+    act(() => {
+      result.current.cancelEditingOverlay();
+    });
+    expect(result.current.editingOverlayId).toBeNull();
+    expect(result.current.editDraft).toBeNull();
+
+    // Removing the currently edited overlay clears edit state
+    act(() => {
+      result.current.startEditingOverlay("ov-2");
+    });
+    await act(async () => {
+      await result.current.removeOverlay("ov-2");
+    });
+    expect(result.current.editingOverlayId).toBeNull();
+    expect(result.current.editDraft).toBeNull();
+
+    // Switching projects isolates edit state
+    act(() => {
+      result.current.startEditingOverlay("ov-1");
+    });
+    expect(result.current.editingOverlayId).toBe("ov-1");
+    rerender({ path: PROJECT_B });
+    await waitFor(() => {
+      expect(result.current.overlays.map((o) => o.id)).toEqual(["ov-b"]);
+    });
+    expect(result.current.editingOverlayId).toBeNull();
+    expect(result.current.editDraft).toBeNull();
   });
 });
