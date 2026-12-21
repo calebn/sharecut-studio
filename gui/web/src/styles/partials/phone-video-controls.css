@@ -75,13 +75,10 @@
 }
 
 .phone-video-preview {
-  position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  gap: var(--space-3);
   inline-size: 100%;
-  max-block-size: 8.5rem;
-  aspect-ratio: 16 / 9;
   padding: var(--space-3);
   box-sizing: border-box;
   border: 1px solid var(--color-border);
@@ -90,30 +87,19 @@
   overflow: hidden;
 }
 
-.phone-video-preview[data-size="full"] {
+.phone-video-preview-stage {
+  position: relative;
+  margin-inline: auto;
+  inline-size: min(100%, calc(8.5rem * var(--phone-source-aspect, 1.7778)));
+  max-block-size: 8.5rem;
+  aspect-ratio: var(--phone-source-aspect, 16 / 9);
+  background: var(--color-bg-sunken);
+  overflow: hidden;
+}
+
+.phone-video-preview[data-size="full"] .phone-video-preview-stage {
+  inline-size: min(100%, calc(16rem * var(--phone-source-aspect, 1.7778)));
   max-block-size: 16rem;
-}
-
-.phone-video-preview[data-aspect="9:16"] {
-  inline-size: auto;
-  block-size: 10rem;
-  max-inline-size: 100%;
-  aspect-ratio: 9 / 16;
-}
-
-.phone-video-preview[data-size="full"][data-aspect="9:16"] {
-  block-size: 16rem;
-}
-
-.phone-video-preview[data-aspect="1:1"] {
-  inline-size: auto;
-  block-size: 8.5rem;
-  max-inline-size: 100%;
-  aspect-ratio: 1 / 1;
-}
-
-.phone-video-preview[data-size="full"][data-aspect="1:1"] {
-  block-size: 14rem;
 }
 
 .phone-video-crop-box {
