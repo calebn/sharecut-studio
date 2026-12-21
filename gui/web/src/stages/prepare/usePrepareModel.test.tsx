@@ -127,6 +127,7 @@ beforeEach(() => {
   sessionStorage.clear();
   useDawStore.setState({
     projectPath: PATH,
+    setupWaitingProject: null,
     ingestBusy: false,
     activityJob: null,
     project: minimalProject({
@@ -273,6 +274,52 @@ it("describes the selected Advanced steps when Prepare audio is idle", async () 
   } finally {
     workingSet.mockImplementation(original);
   }
+});
+
+describe("Prepare while setup waits for the transcription model", () => {
+  it("offers Get on the transcription row instead of a bare Waiting for setup", async () => {
+    useDawStore.setState({
+      project: minimalProject({ tracks: [sampleTrack({ id: "maya" })] }),
+      pipelineJob: null,
+      setupWaitingProject: PATH,
+    });
+    const api = modelsApi({ status: modelStatus(registryRows()) });
+    render(
+      <ModelsContext.Provider value={api}>
+        <Stage />
+      </ModelsContext.Provider>,
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "Get the transcription model",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText("Waiting for setup")).toBeNull();
+  });
+
+  it("keeps the plain waiting row once the model is installed", async () => {
+    useDawStore.setState({
+      project: minimalProject({ tracks: [sampleTrack({ id: "maya" })] }),
+      pipelineJob: null,
+      setupWaitingProject: PATH,
+    });
+    const api = modelsApi({
+      status: modelStatus(
+        registryRows().map((row) =>
+          row.id === "whisper" ? modelRow({ ...row, state: "installed" }) : row,
+        ),
+      ),
+    });
+    render(
+      <ModelsContext.Provider value={api}>
+        <Stage />
+      </ModelsContext.Provider>,
+    );
+    expect(await screen.findByText("Waiting for setup")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Get the transcription model" }),
+    ).toBeNull();
+  });
 });
 
 describe("Prepare word timing Get outcome", () => {

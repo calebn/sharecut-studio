@@ -237,6 +237,11 @@ function EditWorkspaceAdapter({
     }
     transcribeStarting.current = true;
     try {
+      // Setup is not done, so a start is refused; Prepare is where Get lives.
+      if (useDawStore.getState().setupWaitingProject === projectPath) {
+        await openPrepareRun();
+        return;
+      }
       if ((await startTranscription(projectPath)) === "needsModel") {
         await openPrepareRun();
       }

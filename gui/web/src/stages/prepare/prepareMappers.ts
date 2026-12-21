@@ -881,7 +881,7 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
   const transcribe = rowOutcome(job, "transcribe");
   const terminalTranscribe = terminalRowResult(job, "transcribe");
   const speakers = plural(input.sourceCount, "speaker", "speakers");
-  if (input.waitingForSetup && !live) {
+  if (input.waitingForSetup && !live && !input.model) {
     rows.push({
       id: "transcribe",
       state: "queued",
