@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { programShot, programView } from "../test/programFixtures";
 import {
   allReviewedText,
+  directorShotIds,
   firstReviewId,
   nextAfterId,
   reviewPosition,
@@ -47,7 +48,13 @@ describe("review order", () => {
   it("keeps counting a re-angled shot while it is the one under review", () => {
     const video = shots({ c: { source: "pinned" } });
     expect(reviewPosition(video, "c")).toEqual({ index: 2, total: 4 });
-    expect(reviewPosition(video, "d")).toEqual({ index: 2, total: 3 });
+  });
+
+  it("keeps the numbering after a re-angle by the switches review started with", () => {
+    const video = shots({ c: { source: "pinned" } });
+    const roster = directorShotIds(shots());
+    expect(roster).toEqual(["a", "b", "c", "d"]);
+    expect(reviewPosition(video, "d", roster)).toEqual({ index: 3, total: 4 });
   });
 
   it("wraps to the earliest unreviewed switch after the last is marked", () => {

@@ -124,7 +124,7 @@ export function ProgramBar({
           {reviewLine(
             video,
             review,
-            reviewPosition(video, review.id),
+            reviewPosition(video, review.id, session.reviewRoster),
             track?.speaker?.trim() || track?.label?.trim() || null,
           )}
         </span>
