@@ -11,6 +11,7 @@ from podcast_mcp.project.history.session import run_pending_epilogue
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.media import TranscriptChangedSinceReviewError
+from podcast_mcp.util.atomic_json import write_bytes_atomic
 
 GATES = {"refine": REFINE_GATE, "align": ALIGN_GATE}
 
@@ -50,6 +51,6 @@ def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
             if before is None:
                 path.unlink(missing_ok=True)
             else:
-                path.write_bytes(before)
+                write_bytes_atomic(path, before)
             raise
     return record
