@@ -20,6 +20,7 @@ import {
   GOING_BACK_REASON,
   goBack,
 } from "../commands/historyRestore";
+import { registerHistoryWentBack } from "../commands/historyUndoneHost";
 import { registerDawCommands } from "../commands/register";
 import { activateDocumentScope } from "../document/authorityState";
 import { submitHistoryRestore } from "../services/historyRestore";
@@ -40,6 +41,7 @@ import type {
   HistoryGroup,
   SavedSnapshotView,
 } from "../types/project";
+import { ApiError } from "../utils/apiError";
 import { HistoryPanel } from "./HistoryPanel";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -206,6 +208,46 @@ describe("History go back", () => {
     const toast = useDawStore.getState().feedbackToast;
     expect(toast?.message).toMatch(/^Went back to "/);
     expect(toast?.undo).toBe("after-3");
+  });
+
+  it("tells the went-back listener where it went from and to, once the restore landed", async () => {
+    const heard = vi.fn();
+    registerHistoryWentBack(heard);
+    vi.mocked(submitHistoryRestore).mockResolvedValue(
+      "after-3" as HistoryEntryId,
+    );
+    const { container } = renderPanel();
+    await viewRow(container, 0);
+    await expect(goBack("/tmp/p.json")).resolves.toEqual({ status: "ok" });
+    expect(heard).toHaveBeenCalledTimes(1);
+    const [path, went] = heard.mock.calls[0]!;
+    expect(path).toBe("/tmp/p.json");
+    expect(went).toMatchObject({
+      targetEntryId: "after-0",
+      fromHead: HEAD,
+      newHead: "after-3",
+      label: "after edit 0",
+    });
+    expect(went.history.head_id).toBe(HEAD);
+  });
+
+  it("tells nobody when the restore is refused", async () => {
+    const heard = vi.fn();
+    registerHistoryWentBack(heard);
+    vi.mocked(submitHistoryRestore).mockRejectedValue(
+      new ApiError("moved", "history_stale", 409),
+    );
+    const { container } = renderPanel();
+    await viewRow(container, 0);
+    await goBack("/tmp/p.json");
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("tells nobody when nothing is being viewed", async () => {
+    const heard = vi.fn();
+    registerHistoryWentBack(heard);
+    await goBack("/tmp/p.json");
+    expect(heard).not.toHaveBeenCalled();
   });
 
   it("returns to now without sending anything", async () => {

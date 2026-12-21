@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { minimalProject } from "../test/fixtures";
-import type {
-  HistoryEntryId,
-  HistoryEntryView,
-  ProjectView,
+import {
+  HISTORY_ROOT_ID,
+  type HistoryEntryId,
+  type HistoryEntryView,
+  type ProjectView,
 } from "../types/project";
-import { entryPlace, entryUndone } from "./entryUndone";
+import { entriesBetween, entryPlace, entryUndone } from "./entryUndone";
 
 const id = (v: string) => v as HistoryEntryId;
 
@@ -137,5 +138,36 @@ describe("entryPlace", () => {
     expect(entryPlace(h, id("s0"))).toBe("present");
     expect(entryPlace(h, id("zz"))).toBe("unknown");
     expect(entryPlace(null, id("e1"))).toBe("unknown");
+  });
+});
+
+describe("entriesBetween", () => {
+  const listed = ["e1", "e2", "e3", "e4"].map((name, index) => ({
+    id: id(name),
+    index,
+    label: name,
+    current: false,
+  }));
+  const view = {
+    ...minimalProject().history,
+    head_id: id("e4"),
+    entries: listed,
+  };
+
+  it("holds the entries after the first id up to and including the last", () => {
+    expect([...entriesBetween(view, id("e1"), id("e3"))].sort()).toEqual([
+      "e2",
+      "e3",
+    ]);
+  });
+
+  it("starts from the beginning when the first id is the root", () => {
+    expect(entriesBetween(view, HISTORY_ROOT_ID, id("e2")).size).toBe(2);
+  });
+
+  it("is empty when an id is not in the history or the range is backwards", () => {
+    expect(entriesBetween(view, id("nope"), id("e3")).size).toBe(0);
+    expect(entriesBetween(view, id("e3"), id("e1")).size).toBe(0);
+    expect(entriesBetween(null, id("e1"), id("e3")).size).toBe(0);
   });
 });
