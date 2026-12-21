@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import math
 import re
 from collections.abc import Mapping, Sequence
@@ -14,7 +15,12 @@ from typing import Any, Literal
 
 from podcast_mcp.engines import video_segment_landing as _eng
 from podcast_mcp.engines import video_sync as _sync_eng
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_identity import compute_quick_fp
+from podcast_mcp.engines.video_probe_parser import (
+    parse_video_probe_payload,
+    video_stream_info_from_probe,
+)
 from podcast_mcp.engines.video_segment_landing import SegmentLedgerAnchor as SegmentLedgerAnchor
 from podcast_mcp.models import (
     Camera,
@@ -30,8 +36,12 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.services.media.video_ingest import _sync_row
+from podcast_mcp.util import process
+from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
+
+logger = logging.getLogger(__name__)
 
 _CLIENT_ID = "system:video_segment_landing"
 _SEGMENT_META_VERSION = 1
@@ -387,7 +397,7 @@ def select_segment_landing_transport(
 
 def _verify_segment_file(
     ws_root: Path, segment_path: Path | str, spec: VideoSegmentSpec
-) -> tuple[str, int, str, str]:
+) -> tuple[Path, str, int, str, str]:
     resolved = _resolve_contained_path(ws_root, segment_path, label="segment_path")
     if not resolved.is_file():
         raise _err("Segment media file is absent on disk.", "missing_media")
@@ -406,7 +416,48 @@ def _verify_segment_file(
         raise _err("Segment SHA-256 digest verification failed.", "sha256_mismatch")
     qfp = spec.quick_fp if spec.quick_fp is not None else compute_quick_fp(resolved).digest
     rel = resolved.relative_to(ws_root.expanduser().resolve()).as_posix()
-    return rel, actual_bytes, actual_sha, qfp
+    return resolved, rel, actual_bytes, actual_sha, qfp
+
+
+def _extract_probe_frame_count(payload: Mapping[str, Any], video_stream_index: int) -> int | None:
+    streams = payload.get("streams")
+    if not isinstance(streams, list):
+        return None
+    for stream in streams:
+        if not isinstance(stream, Mapping) or stream.get("index") != video_stream_index:
+            continue
+        raw = stream.get("nb_frames")
+        if isinstance(raw, bool):
+            return None
+        if isinstance(raw, int) and raw >= 0:
+            return raw
+        if isinstance(raw, str) and raw.strip().isdigit():
+            return int(raw.strip())
+        return None
+    return None
+
+
+def _probe_segment_video_info(segment_file: Path, *, fallback: VideoStreamInfo) -> VideoStreamInfo:
+    try:
+        payload = FFmpegEngine().probe_video_json(segment_file)
+        meta = parse_video_probe_payload(payload)
+        probed = video_stream_info_from_probe(meta)
+    except (
+        FFmpegPairResolutionError,
+        CodedValueError,
+        process.SubprocessError,
+        OSError,
+        ValueError,
+    ) as exc:
+        logger.debug("Falling back to declared segment video metadata (%s)", type(exc).__name__)
+        return fallback
+    frame_count = (
+        probed.frame_count
+        if probed.frame_count is not None
+        else _extract_probe_frame_count(payload, meta.video_stream_index)
+    )
+    duration_sec = fallback.duration_sec if fallback.duration_sec > 0.0 else probed.duration_sec
+    return probed.model_copy(update={"duration_sec": duration_sec, "frame_count": frame_count})
 
 
 def _persist_landed_segment(
@@ -415,8 +466,7 @@ def _persist_landed_segment(
     cam_id: str,
     plan: _eng.SegmentLandingPlan,
     rel: str,
-    codec: str,
-    fps_frac: Fraction,
+    vinfo: VideoStreamInfo,
 ) -> None:
     m, sy = plan.media, plan.sync
     meta_str = _encode_segment_meta(plan)
@@ -429,15 +479,6 @@ def _persist_landed_segment(
 
     def apply(project: EpisodeProject) -> None:
         cam = _require_camera(project, cam_id)
-        vinfo = VideoStreamInfo(
-            codec=codec,
-            width=m.width,
-            height=m.height,
-            fps_num=fps_frac.numerator,
-            fps_den=fps_frac.denominator,
-            duration_sec=m.duration_sec,
-            start_pts_sec=0.0,
-        )
         store = MediaStorage(
             mode="copy", quick_fp=m.quick_fp, sha256=m.sha256, size_bytes=m.durable_bytes
         )
@@ -445,7 +486,7 @@ def _persist_landed_segment(
             id=m.media_id,
             path=rel,
             label=f"{m.take_id} #{m.segment_index}",
-            duration_sec=m.duration_sec,
+            duration_sec=vinfo.duration_sec,
             video=vinfo,
             storage=store,
         )
@@ -483,7 +524,9 @@ def land_video_segment(
     codec, fps_frac = segment.codec.strip(), _fps_fraction(segment.fps)
     cam = _require_camera(ws.project, segment.camera_id)
     lead_id = _resolve_lead_source_id(ws.project, cam, segment.lead_source_id)
-    rel, nbytes, actual_sha, qfp = _verify_segment_file(ws.path.parent, segment_path, segment)
+    resolved_file, rel, nbytes, actual_sha, qfp = _verify_segment_file(
+        ws.path.parent, segment_path, segment
+    )
     args = (segment.take_id, segment.participant_id, cam.id, segment.segment_index, segment.rung_id)
     dims = (segment.width, segment.height, float(segment.fps), segment.start_session_sec)
     landing_in = _eng.SegmentLandingInput(
@@ -509,9 +552,17 @@ def land_video_segment(
             out_rel = src.path
         out_qfp, out_bytes = m.quick_fp, m.durable_bytes
     else:
-        _persist_landed_segment(
-            ws, cam_id=cam.id, plan=plan, rel=rel, codec=codec, fps_frac=fps_frac
+        fallback_vinfo = VideoStreamInfo(
+            codec=codec,
+            width=m.width,
+            height=m.height,
+            fps_num=fps_frac.numerator,
+            fps_den=fps_frac.denominator,
+            duration_sec=m.duration_sec,
+            start_pts_sec=0.0,
         )
+        vinfo = _probe_segment_video_info(resolved_file, fallback=fallback_vinfo)
+        _persist_landed_segment(ws, cam_id=cam.id, plan=plan, rel=rel, vinfo=vinfo)
     head = (m.media_id, out_src_id, cam.id, m.take_id, m.segment_index, m.rung_id, out_rel)
     sync_out = (method, plan.sync.confidence, plan.sync.status == "synced")
     missing, cont = reconciled.missing_segment_indices, _to_continuity_result(cont_plan)

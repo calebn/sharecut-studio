@@ -686,3 +686,84 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     no_cookie = untrusted_client.get("/api/video/cameras/cam1/segments/continuity")
     assert no_cookie.status_code == 403
     assert no_cookie.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+
+def test_land_rotated_segment_route_persists_probe_for_camera_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+    from podcast_mcp.engines.video_encoder_tier import probe_video_encoder_tier
+    from podcast_mcp.util.binaries import FFmpegPairResolutionError
+
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    probe = probe_video_encoder_tier(eng)
+    if probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+    encoder = probe.encoder or "libopenh264"
+
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    ep_dir = tmp_path / "ep_rot_route"
+    proj_path = _save_project_fixture(ep_dir, with_video=True)
+    seg_path = ep_dir / "raw/segments/s_rot.mp4"
+    seg_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-noautorotate",
+            "-display_rotation:v:0",
+            "90",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=navy:s=320x240:r=15:d=0.5",
+            "-c:v",
+            encoder,
+            "-pix_fmt",
+            "yuv420p",
+            str(seg_path),
+        ],
+        check=True,
+        timeout=30,
+    )
+    raw = seg_path.read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+
+    client = _make_client(served_project=proj_path)
+    land = client.post(
+        "/api/video/segments/land",
+        json={
+            "take_id": "take_rot",
+            "participant_id": "p_host",
+            "camera_id": "cam1",
+            "segment_index": 0,
+            "rung_id": "1080p",
+            "width": 1920,
+            "height": 1080,
+            "fps": 30.0,
+            "start_session_sec": 0.0,
+            "duration_sec": 0.5,
+            "sha256": sha,
+            "expected_bytes": len(raw),
+            "segment_path": "raw/segments/s_rot.mp4",
+        },
+    )
+    assert land.status_code == 200
+    cams = client.get("/api/video/cameras")
+    assert cams.status_code == 200
+    cam1 = next(c for c in cams.json()["cameras"] if c["camera_id"] == "cam1")
+    landed_media = next(m for m in cam1["media"] if m["media_id"] == land.json()["media_id"])
+    assert landed_media["rotation"] == 90
+    assert landed_media["width"] == 320
+    assert landed_media["height"] == 240
+    assert landed_media["display_width"] == 240
+    assert landed_media["display_height"] == 320
+    assert landed_media["codec"] == "h264"
