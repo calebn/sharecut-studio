@@ -38,12 +38,16 @@ export function isProgramPredicate(
 export function programContext(s: DawStore): ProgramContext {
   const session = s.programSession;
   const video = s.project?.video;
+  const selected = s.selection?.kind === "shot" ? s.selection.id : null;
   return {
     programVideo: session !== null && video != null,
     programShown: session !== null && programShown(video),
     programStudioOpen: session?.studioOpen ?? false,
     programLivePin: session?.livePin != null,
-    shotSelected: session !== null && s.selection?.kind === "shot",
+    shotSelected:
+      session !== null &&
+      selected !== null &&
+      (video?.shots.some((x) => x.id === selected) ?? false),
     programReviewing:
       session?.reviewShotId != null &&
       (video?.shots.some((x) => x.id === session.reviewShotId) ?? false),
