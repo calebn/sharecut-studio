@@ -9,8 +9,6 @@ from pathlib import Path
 
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 
-STAMPED_SHA256_CACHE_SIZE = 256
-
 
 def short_digest(text: str, length: int = 16) -> str:
     """Return a SHA-256 hex prefix for UTF-8 text."""
@@ -30,7 +28,7 @@ def sha256_file(path: Path, *, chunk_size: int = 1_048_576) -> str:
     return digest.hexdigest()
 
 
-@lru_cache(maxsize=STAMPED_SHA256_CACHE_SIZE)
+@lru_cache(maxsize=256)
 def _sha256_at(resolved: str, stamp: FileStamp) -> str:
     return sha256_file(Path(resolved))
 
