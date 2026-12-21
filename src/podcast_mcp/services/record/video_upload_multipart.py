@@ -43,6 +43,7 @@ from podcast_mcp.util.object_store import (
     ObjectStoreClient,
     PartChecksumMode,
 )
+from podcast_mcp.util.write_failure import is_disk_full
 
 log = logging.getLogger(__name__)
 
@@ -254,15 +255,37 @@ def _install_staged(staged_path: Path, final_path: Path, expected_sha256: str) -
     try:
         os.link(staged_path, final_path)
     except FileExistsError:
-        _require_same_bytes(final_path, expected_sha256)
-        return False
-    except OSError:
-        if final_path.exists():
-            _require_same_bytes(final_path, expected_sha256)
-            return False
-        os.replace(staged_path, final_path)
+        return _settle_existing(staged_path, final_path, expected_sha256)
+    except OSError as exc:
+        if is_disk_full(exc):
+            raise
+        return _install_by_claim(staged_path, final_path, expected_sha256)
     _fsync_dir(final_path.parent)
     return True
+
+
+def _install_by_claim(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
+    try:
+        os.close(os.open(final_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except FileExistsError:
+        return _settle_existing(staged_path, final_path, expected_sha256)
+    try:
+        os.replace(staged_path, final_path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            final_path.unlink()
+        raise
+    _fsync_dir(final_path.parent)
+    return True
+
+
+def _settle_existing(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
+    if final_path.stat().st_size == 0:
+        os.replace(staged_path, final_path)
+        _fsync_dir(final_path.parent)
+        return True
+    _require_same_bytes(final_path, expected_sha256)
+    return False
 
 
 def _require_same_bytes(final_path: Path, expected_sha256: str) -> None:
@@ -288,7 +311,7 @@ def stage_video_segment(
     sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(target, object_key)
     seg_rel = video_segment_relpath(sid, pid, take_idx, seg_idx, sha_lower)
     final_path = root / seg_rel
-    if final_path.is_file():
+    if final_path.is_file() and final_path.stat().st_size > 0:
         _require_same_bytes(final_path, sha_lower)
         staged = StagedVideoSegment(seg_rel, sha_lower, final_path.stat().st_size, True)
         on_staged(staged)
