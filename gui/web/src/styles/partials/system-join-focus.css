@@ -1,0 +1,18 @@
+.sys-join-row:focus {
+  outline: none;
+}
+
+.sys-join-row .ui-control:focus-visible,
+.sys-join-footer .ui-control:focus-visible,
+.sys-join-input:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-text-primary);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.sys-join-input:focus-visible {
+  border-color: var(--color-text-primary);
+}
+
+.sys-join-footer .sys-join-reason {
+  font-size: var(--font-size-body);
+}
