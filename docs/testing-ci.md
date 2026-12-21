@@ -564,6 +564,7 @@ with axe before the collected results are asserted.
 | renders Phone preview crop box and triggers Auto-frame on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | keeps Guest Review strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Guest Review picture, toggles data saver, attaches/removes frame, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| renders Guest Review picture with 9:16 portrait aspect geometry, passes axe, and avoids overflow on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | keeps Record room strictly audio-only with zero camera requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-guest-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
 | renders Record room Live video with deny-by-default camera and preflight, passing axe on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
 | keeps /rec/<token> strictly audio-only with zero video DOM or camera requests when video_enabled is off | `gui/web/e2e-compat/video-record-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
@@ -584,6 +585,8 @@ with axe before the collected results are asserted.
 | recovers VideoReframePanel via Retry after initial cameras failure and updates cameras via toolbar Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | recovers failed VideoMonitor slot still image on the exact same URL via toolbar Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | recovers failed PhoneVideoControls preview still image on the exact same URL via Refresh cameras on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| keeps Deliver readiness free of /api/video/export/readiness and omits the Video row when PODCAST_VIDEO is off on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| shows Deliver Video readiness row in needs-you and done states and routes Fix to Edit on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 

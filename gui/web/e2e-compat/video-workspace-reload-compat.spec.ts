@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import { expectPageAxeClean } from "../e2e/axe";
 import { openHostProject } from "../e2e/overlayReachability";
+import { goToStage, showReadiness, stageTab } from "../e2e/stageNav";
 import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
 import {
   enableVideoCapabilityAndStubApi,
@@ -295,6 +296,134 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
       await expectPageAxeClean(page);
     }
     await expectNoHorizontalOverflow(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("keeps Deliver readiness free of /api/video/export/readiness and omits the Video row when PODCAST_VIDEO is off on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    const readinessRequests: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/video/export/readiness") {
+        readinessRequests.push(request.url());
+      }
+    });
+
+    await openHostProject(page);
+    await goToStage(page, "deliver");
+    await showReadiness(page);
+
+    const list = page.locator(".dv-readiness-list");
+    await expect(list).toBeVisible();
+    await expect(
+      list.locator(".sys-status-title", { hasText: /^Video$/ }),
+    ).toHaveCount(0);
+    expect(readinessRequests).toEqual([]);
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("shows Deliver Video readiness row in needs-you and done states and routes Fix to Edit on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+
+    await enableVideoCapabilityAndStubApi(page);
+
+    const readinessBase = {
+      visible: true,
+      preset_id: "youtube_1080p",
+      blockers: [],
+      warnings: [],
+      master_audio_present: true,
+      unsynced_cameras: 0,
+      missing_media_count: 0,
+      estimated_output_bytes: 256_000_000,
+      required_disk_bytes: 512_000_000,
+      available_disk_bytes: 10_000_000_000,
+      encoder_tier: "hw",
+      encoder_name: "h264_videotoolbox",
+      duration_sec: 120,
+    };
+
+    let phase: "blocked" | "ready" = "blocked";
+    let readinessCalls = 0;
+    await page.route(
+      (url) => url.pathname === "/api/video/export/readiness",
+      async (route) => {
+        readinessCalls += 1;
+        if (phase === "blocked") {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              ...readinessBase,
+              status: "blocked",
+              blockers: ["1 unsynced camera"],
+              unsynced_cameras: 1,
+            }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ...readinessBase,
+            status: "ready",
+          }),
+        });
+      },
+    );
+
+    await openHostProject(page);
+    await goToStage(page, "deliver");
+    await showReadiness(page);
+
+    const videoRow = page.locator(".dv-readiness-list .sys-status").filter({
+      has: page.locator(".sys-status-title", { hasText: /^Video$/ }),
+    });
+    await expect(videoRow).toBeVisible();
+    await expect(videoRow).toHaveAttribute("data-state", "needs-you");
+    await expect(videoRow.getByText("1 unsynced camera")).toBeVisible();
+    expect(readinessCalls).toBeGreaterThanOrEqual(1);
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
+
+    phase = "ready";
+    const fixButton = videoRow.getByRole("button", {
+      name: "Fix video export",
+      exact: true,
+    });
+    await expect(fixButton).toBeVisible();
+    await fixButton.click();
+    await expect(stageTab(page, "edit")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await goToStage(page, "deliver");
+    await showReadiness(page);
+    await expect(videoRow).toBeVisible();
+    await expect(videoRow).toHaveAttribute("data-state", "done");
+    await expect(videoRow.getByText("Ready (h264_videotoolbox)")).toBeVisible();
+    await expect(
+      videoRow.getByRole("button", { name: "Fix video export", exact: true }),
+    ).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
     expect(pageErrors).toEqual([]);
   });
 
