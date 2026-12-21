@@ -17,9 +17,10 @@ const css = readFileSync(
 const imports = readFileSync(join(styles, "daw.css"), "utf8");
 
 function rule(selector: string) {
-  const start = css.indexOf(`${selector} {`);
-  if (start < 0) return "";
-  return css.slice(start, css.indexOf("}", start));
+  const at = css.indexOf(selector);
+  if (at < 0) return "";
+  const open = css.indexOf("{", at);
+  return css.slice(open, css.indexOf("}", open));
 }
 
 describe("Join sheet focus styles", () => {
@@ -28,7 +29,10 @@ describe("Join sheet focus styles", () => {
   });
 
   it("draws no outline on the name row's programmatic landing", () => {
-    expect(rule(".sys-join-row:focus")).toMatch(/outline:\s*none/);
+    const row = rule(".sys-join-row:focus");
+    expect(row).toMatch(/outline:\s*none/);
+    expect(row).toMatch(/box-shadow:\s*none/);
+    expect(css).toContain(".sys-join-row:focus-visible {");
   });
 
   const ring =
