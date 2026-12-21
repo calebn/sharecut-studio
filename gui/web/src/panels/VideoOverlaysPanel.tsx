@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import type {
   LowerThirdAlignWire,
   OverlayCanvasAspect,
@@ -11,7 +11,6 @@ import {
   type VideoOverlaySpeakerOption,
   type VideoOverlaysModel,
 } from "../hooks/useVideoOverlays";
-import { useModels } from "../models";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
@@ -27,7 +26,9 @@ import {
   extractTrackSpeakerOptions,
   formatPlayheadRange,
   overlayPreviewSeekSec,
+  resolveOverlayRefLabel,
 } from "../video/videoOverlaysDraft";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Video overlays";
 
@@ -71,9 +72,12 @@ function kindTone(kind: OverlayKindWire): PillTone {
   return "neutral";
 }
 
-function overlaySummary(overlay: OverlayEntryResponse): string {
+function overlaySummary(
+  overlay: OverlayEntryResponse,
+  speakerOptions?: readonly VideoOverlaySpeakerOption[],
+): string {
   const parts = [
-    overlay.ref,
+    resolveOverlayRefLabel(overlay, speakerOptions),
     `${overlay.start_sec.toFixed(1)}s–${overlay.end_sec.toFixed(1)}s`,
     `z:${overlay.z}`,
   ];
@@ -86,6 +90,7 @@ function overlaySummary(overlay: OverlayEntryResponse): string {
 function OverlayInlineEditForm({
   overlay,
   editDraft,
+  speakerOptions,
   busy,
   editValidationError,
   onSetRef,
@@ -97,6 +102,7 @@ function OverlayInlineEditForm({
 }: {
   readonly overlay: OverlayEntryResponse;
   readonly editDraft: VideoOverlayEditDraft;
+  readonly speakerOptions?: readonly VideoOverlaySpeakerOption[];
   readonly busy: boolean;
   readonly editValidationError: string | null;
   readonly onSetRef: (value: string) => void;
@@ -173,6 +179,28 @@ function OverlayInlineEditForm({
           />
         </label>
       </div>
+      {overlay.kind === "lower_third" &&
+      speakerOptions &&
+      speakerOptions.length > 0 ? (
+        <div
+          className="video-overlays-row"
+          role="group"
+          aria-label="Speaker quick-pick"
+        >
+          {speakerOptions.map((opt) => (
+            <ToggleButton
+              key={opt.id}
+              quiet
+              type="button"
+              pressed={editDraft.ref.trim() === opt.id}
+              disabledReason={busy ? BUSY_REASON : undefined}
+              onClick={() => onSetRef(opt.id)}
+            >
+              {opt.label}
+            </ToggleButton>
+          ))}
+        </div>
+      ) : null}
       <div className="video-overlays-actions">
         <Button type="submit" disabledReason={saveDisabledReason}>
           Save
@@ -187,6 +215,7 @@ function OverlayInlineEditForm({
 
 export type VideoOverlaysPanelProps = {
   readonly onPreviewInMonitor?: (seekSec: number) => void;
+  readonly emptyFallback?: ReactNode;
 };
 
 export function VideoOverlaysPanelView({
@@ -260,7 +289,7 @@ export function VideoOverlaysPanelView({
                       {kindLabel(overlay.kind)}
                     </Pill>
                     <span className="video-overlays-meta">
-                      {overlaySummary(overlay)}
+                      {overlaySummary(overlay, speakerOptions)}
                     </span>
                   </div>
                   <div className="video-overlays-actions">
@@ -299,6 +328,7 @@ export function VideoOverlaysPanelView({
                   <OverlayInlineEditForm
                     overlay={overlay}
                     editDraft={model.editDraft}
+                    speakerOptions={speakerOptions}
                     busy={model.busy}
                     editValidationError={model.editValidationError}
                     onSetRef={model.setEditRef}
@@ -569,6 +599,7 @@ export function VideoOverlaysPanelView({
 function VideoOverlaysPanelHost({
   projectPath,
   onPreviewInMonitor,
+  emptyFallback,
 }: VideoOverlaysPanelProps & {
   readonly projectPath: string;
 }) {
@@ -582,20 +613,33 @@ function VideoOverlaysPanelHost({
     projectPath,
   });
   if (!model.visible) {
-    if (!model.error) return null;
-    return (
-      <section className="video-overlays-panel" aria-label={SECTION_LABEL}>
-        <InlineError message={model.error} />
-        <div className="video-overlays-row">
-          <Button
-            disabledReason={model.loading ? "Refreshing overlays." : undefined}
-            onClick={() => void model.refresh()}
-          >
-            Retry
-          </Button>
-        </div>
-      </section>
-    );
+    if (model.error) {
+      return (
+        <section className="video-overlays-panel" aria-label={SECTION_LABEL}>
+          <InlineError message={model.error} />
+          <div className="video-overlays-row">
+            <Button
+              disabledReason={
+                model.loading ? "Refreshing overlays." : undefined
+              }
+              onClick={() => void model.refresh()}
+            >
+              Retry
+            </Button>
+          </div>
+        </section>
+      );
+    }
+    if (model.loading && emptyFallback) {
+      return (
+        <section className="video-overlays-panel" aria-label={SECTION_LABEL}>
+          <p className="video-overlays-meta" role="status">
+            Checking overlays…
+          </p>
+        </section>
+      );
+    }
+    return emptyFallback ? <>{emptyFallback}</> : null;
   }
   return (
     <VideoOverlaysPanelView
@@ -609,22 +653,18 @@ function VideoOverlaysPanelHost({
 
 /**
  * Host-only Video Overlays & Lower Thirds panel: renders nothing when video
- * is disabled, for guests, on Home, or when visible === false.
+ * is disabled, for guests, on Home, or when visible === false without `emptyFallback`.
  */
 export function VideoOverlaysPanel({
   onPreviewInMonitor,
+  emptyFallback,
 }: VideoOverlaysPanelProps = {}) {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
-  const projectPath = useDaw((s) => s.projectPath);
-  return video &&
-    guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
     <VideoOverlaysPanelHost
-      projectPath={projectPath}
+      projectPath={hostPath}
       onPreviewInMonitor={onPreviewInMonitor}
+      emptyFallback={emptyFallback}
     />
   ) : null;
 }

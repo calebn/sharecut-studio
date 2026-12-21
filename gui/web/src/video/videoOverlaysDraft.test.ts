@@ -7,6 +7,7 @@ import {
   formatPlayheadRange,
   hasControlChars,
   overlayPreviewSeekSec,
+  resolveOverlayRefLabel,
   validateAddInputs,
   validateEditInputs,
   validateOverlayTimeAndZ,
@@ -271,5 +272,36 @@ describe("videoOverlaysDraft", () => {
     expect(overlayPreviewSeekSec(5.0, 4.0)).toBe(5);
     expect(overlayPreviewSeekSec(Number.NaN, Number.POSITIVE_INFINITY)).toBe(0);
     expect(overlayPreviewSeekSec(2.0, 6.0, -1)).toBe(2.3);
+  });
+
+  it("resolves lower_third speaker labels and falls back for unmatched, blank, broll, or still refs", () => {
+    const speakers = [
+      { id: "ada", label: "Ada Lovelace" },
+      { id: "blank", label: "   " },
+    ];
+    expect(
+      resolveOverlayRefLabel({ kind: "lower_third", ref: "ada" }, speakers),
+    ).toBe("Ada Lovelace");
+    expect(
+      resolveOverlayRefLabel({ kind: "lower_third", ref: "  ada " }, speakers),
+    ).toBe("Ada Lovelace");
+    expect(
+      resolveOverlayRefLabel({ kind: "lower_third", ref: "unknown" }, speakers),
+    ).toBe("unknown");
+    expect(
+      resolveOverlayRefLabel({ kind: "lower_third", ref: "blank" }, speakers),
+    ).toBe("blank");
+    expect(
+      resolveOverlayRefLabel({ kind: "lower_third", ref: "   " }, speakers),
+    ).toBe("   ");
+    expect(
+      resolveOverlayRefLabel({ kind: "lower_third", ref: "ada" }, []),
+    ).toBe("ada");
+    expect(
+      resolveOverlayRefLabel({ kind: "broll", ref: "ada" }, speakers),
+    ).toBe("ada");
+    expect(
+      resolveOverlayRefLabel({ kind: "still", ref: "ada" }, speakers),
+    ).toBe("ada");
   });
 });
