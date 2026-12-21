@@ -63,7 +63,7 @@ export interface CommandPaletteViewProps {
   /** Ids (command ids or entry ids) last run, newest first; shown as Recent when Search is empty. */
   recent?: readonly string[];
   onRunEntry?: (entry: PaletteEntry) => void;
-  /** Group listed first, with its first runnable row active, while Search is empty (Home opens on Help). */
+  /** Group listed first while Search is empty (Home opens on Help). No row is armed until Search or the arrow keys pick one, so Enter never runs a support action by default. */
   leadGroup?: "help";
   /** Focus Search on open. False when the last pointer was touch: Close takes focus, so no on-screen keyboard covers the list until Search is tapped. Read once per open. Default true. */
   focusSearchOnOpen?: boolean;
@@ -200,9 +200,7 @@ export function CommandPaletteView({
     row.kind === "command" && isUnavailable(row.command.disabledReason);
   const active = !remapping
     ? (rows.find((r) => r.key === picked) ??
-      (searching || leadGroup
-        ? rows.find((r) => !rowDisabled(r))
-        : undefined) ??
+      (searching ? rows.find((r) => !rowDisabled(r)) : undefined) ??
       null)
     : null;
   const activeDomId = active ? optionId(active.key) : undefined;

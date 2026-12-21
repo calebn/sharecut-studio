@@ -2616,10 +2616,21 @@ describe("HomeScreen", () => {
       expect(options.some((text) => text.includes("Connect agent"))).toBe(true);
       expect(options.some((text) => text.includes("Play / pause"))).toBe(false);
       expect(options.some((text) => text.includes("Go to Edit"))).toBe(false);
-      const first = firstItem(within(palette).getAllByRole("option"));
       expect(
         within(palette).getByRole("combobox", { name: "Search commands" }),
-      ).toHaveAttribute("aria-activedescendant", first.id);
+      ).not.toHaveAttribute("aria-activedescendant");
+    });
+
+    it("does not run Report a problem when Enter follows ? on Home", async () => {
+      const user = userEvent.setup();
+      render(<HomeScreen />);
+      await screen.findByRole("list", { name: "Recent episodes" });
+      await user.keyboard("?");
+      await screen.findByRole("dialog", { name: "Commands and shortcuts" });
+      await user.keyboard("{Enter}");
+      expect(
+        screen.getByRole("dialog", { name: "Commands and shortcuts" }),
+      ).toBeTruthy();
     });
 
     it("publishes the shell, so a dialog on Home rises as a sheet on a phone", async () => {
