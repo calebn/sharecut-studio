@@ -5,8 +5,12 @@ import {
   type ProjectChunkExportPlanResponse,
   planVideoExport,
   planVideoSocialClip,
+  renderVideoExport,
+  renderVideoSocialClip,
   type SocialVideoClipPlanResponse,
+  type SocialVideoClipRenderResponse,
   type VideoExportReadinessResponse,
+  type VideoExportRenderResponse,
   type VideoHandoffExportResponse,
   type VideoHandoffFormat,
   type VideoPresetId,
@@ -21,8 +25,10 @@ type ExportSnapshot = {
   readonly visible: boolean;
   readonly readiness: VideoExportReadinessResponse | null;
   readonly lastPlan: ProjectChunkExportPlanResponse | null;
+  readonly lastRender: VideoExportRenderResponse | null;
   readonly lastHandoff: VideoHandoffExportResponse | null;
   readonly lastSocialClip: SocialVideoClipPlanResponse | null;
+  readonly lastSocialRender: SocialVideoClipRenderResponse | null;
 };
 
 export type VideoExportDraft = {
@@ -34,6 +40,7 @@ export type VideoExportDraft = {
   readonly socialEndText: string;
   readonly socialPresetId: VideoPresetId;
   readonly socialWriteSidecar: boolean;
+  readonly socialBurnCaptions: boolean;
 };
 
 export type UseVideoExportOptions = {
@@ -51,8 +58,10 @@ export type VideoExportModel = {
   readonly draft: VideoExportDraft;
   readonly socialRangeError: string | null;
   readonly lastPlan: ProjectChunkExportPlanResponse | null;
+  readonly lastRender: VideoExportRenderResponse | null;
   readonly lastHandoff: VideoHandoffExportResponse | null;
   readonly lastSocialClip: SocialVideoClipPlanResponse | null;
+  readonly lastSocialRender: SocialVideoClipRenderResponse | null;
   readonly setPresetId: (presetId: VideoPresetId) => void;
   readonly setAllowHevcHardware: (allow: boolean) => void;
   readonly setHandoffFormat: (fmt: VideoHandoffFormat) => void;
@@ -61,10 +70,13 @@ export type VideoExportModel = {
   readonly setSocialEndText: (value: string) => void;
   readonly setSocialPresetId: (presetId: VideoPresetId) => void;
   readonly setSocialWriteSidecar: (write: boolean) => void;
+  readonly setSocialBurnCaptions: (burn: boolean) => void;
   readonly refresh: () => Promise<void>;
   readonly runExportPlan: () => Promise<void>;
+  readonly renderExport: () => Promise<void>;
   readonly runHandoffExport: () => Promise<void>;
   readonly runSocialClipPlan: () => Promise<void>;
+  readonly renderSocialClip: () => Promise<void>;
 };
 
 function defaultDraft(initialClipId: string): VideoExportDraft {
@@ -77,6 +89,55 @@ function defaultDraft(initialClipId: string): VideoExportDraft {
     socialEndText: "15",
     socialPresetId: "social_vertical",
     socialWriteSidecar: false,
+    socialBurnCaptions: false,
+  };
+}
+
+function mergeSnapshot(
+  prev: ExportSnapshot | null,
+  targetPath: string,
+  patch: Partial<Omit<ExportSnapshot, "projectPath">>,
+): ExportSnapshot {
+  const same = prev?.projectPath === targetPath;
+  return {
+    projectPath: targetPath,
+    visible: patch.visible ?? (same && prev ? prev.visible : true),
+    readiness:
+      patch.readiness !== undefined
+        ? patch.readiness
+        : same && prev
+          ? prev.readiness
+          : null,
+    lastPlan:
+      patch.lastPlan !== undefined
+        ? patch.lastPlan
+        : same && prev
+          ? prev.lastPlan
+          : null,
+    lastRender:
+      patch.lastRender !== undefined
+        ? patch.lastRender
+        : same && prev
+          ? prev.lastRender
+          : null,
+    lastHandoff:
+      patch.lastHandoff !== undefined
+        ? patch.lastHandoff
+        : same && prev
+          ? prev.lastHandoff
+          : null,
+    lastSocialClip:
+      patch.lastSocialClip !== undefined
+        ? patch.lastSocialClip
+        : same && prev
+          ? prev.lastSocialClip
+          : null,
+    lastSocialRender:
+      patch.lastSocialRender !== undefined
+        ? patch.lastSocialRender
+        : same && prev
+          ? prev.lastSocialRender
+          : null,
   };
 }
 
@@ -197,16 +258,12 @@ export function useVideoExport(
       .then(
         (readiness) => {
           if (!isCurrent()) return;
-          setSnapshot((prev) => ({
-            projectPath,
-            visible: readiness.visible === true,
-            readiness: readiness.visible === true ? readiness : null,
-            lastPlan: prev?.projectPath === projectPath ? prev.lastPlan : null,
-            lastHandoff:
-              prev?.projectPath === projectPath ? prev.lastHandoff : null,
-            lastSocialClip:
-              prev?.projectPath === projectPath ? prev.lastSocialClip : null,
-          }));
+          setSnapshot((prev) =>
+            mergeSnapshot(prev, projectPath, {
+              visible: readiness.visible === true,
+              readiness: readiness.visible === true ? readiness : null,
+            }),
+          );
           setErrorOwner(null);
           setError(null);
         },
@@ -257,15 +314,12 @@ export function useVideoExport(
         signal: controller.signal,
       });
       if (!isCurrent()) return;
-      setSnapshot((prev) => ({
-        projectPath: targetPath,
-        visible: readiness.visible === true,
-        readiness: readiness.visible === true ? readiness : null,
-        lastPlan: prev?.projectPath === targetPath ? prev.lastPlan : null,
-        lastHandoff: prev?.projectPath === targetPath ? prev.lastHandoff : null,
-        lastSocialClip:
-          prev?.projectPath === targetPath ? prev.lastSocialClip : null,
-      }));
+      setSnapshot((prev) =>
+        mergeSnapshot(prev, targetPath, {
+          visible: readiness.visible === true,
+          readiness: readiness.visible === true ? readiness : null,
+        }),
+      );
       setErrorOwner(null);
       setError(null);
     } catch (failure: unknown) {
@@ -323,6 +377,10 @@ export function useVideoExport(
   );
   const setSocialWriteSidecar = useCallback(
     (socialWriteSidecar: boolean) => updateDraft({ socialWriteSidecar }),
+    [updateDraft],
+  );
+  const setSocialBurnCaptions = useCallback(
+    (socialBurnCaptions: boolean) => updateDraft({ socialBurnCaptions }),
     [updateDraft],
   );
 
@@ -391,16 +449,26 @@ export function useVideoExport(
           signal,
         }),
       (targetPath, planResult) => {
-        setSnapshot((prev) => ({
+        setSnapshot((prev) =>
+          mergeSnapshot(prev, targetPath, { lastPlan: planResult }),
+        );
+      },
+    );
+  }, [draft.allowHevcHardware, draft.presetId, runAction]);
+
+  const renderExport = useCallback(async (): Promise<void> => {
+    await runAction(
+      (targetPath, signal) =>
+        renderVideoExport({
           projectPath: targetPath,
-          visible: prev?.projectPath === targetPath ? prev.visible : true,
-          readiness: prev?.projectPath === targetPath ? prev.readiness : null,
-          lastPlan: planResult,
-          lastHandoff:
-            prev?.projectPath === targetPath ? prev.lastHandoff : null,
-          lastSocialClip:
-            prev?.projectPath === targetPath ? prev.lastSocialClip : null,
-        }));
+          presetId: draft.presetId,
+          allowHevcHardware: draft.allowHevcHardware,
+          signal,
+        }),
+      (targetPath, renderResult) => {
+        setSnapshot((prev) =>
+          mergeSnapshot(prev, targetPath, { lastRender: renderResult }),
+        );
       },
     );
   }, [draft.allowHevcHardware, draft.presetId, runAction]);
@@ -414,31 +482,50 @@ export function useVideoExport(
           signal,
         }),
       (targetPath, handoffResult) => {
-        setSnapshot((prev) => ({
-          projectPath: targetPath,
-          visible: prev?.projectPath === targetPath ? prev.visible : true,
-          readiness: prev?.projectPath === targetPath ? prev.readiness : null,
-          lastPlan: prev?.projectPath === targetPath ? prev.lastPlan : null,
-          lastHandoff: handoffResult,
-          lastSocialClip:
-            prev?.projectPath === targetPath ? prev.lastSocialClip : null,
-        }));
+        setSnapshot((prev) =>
+          mergeSnapshot(prev, targetPath, { lastHandoff: handoffResult }),
+        );
       },
     );
   }, [draft.handoffFormat, runAction]);
 
   const socialValidation = useMemo(() => validateSocialInputs(draft), [draft]);
 
+  const runValidatedSocialAction = useCallback(
+    async <T>(
+      request: (
+        targetPath: string,
+        signal: AbortSignal,
+        validated: {
+          readonly clipId: string;
+          readonly startSec: number;
+          readonly endSec: number;
+        },
+      ) => Promise<T>,
+      onSuccess: (targetPath: string, result: T) => void,
+    ): Promise<void> => {
+      if (!active) return;
+      if (!socialValidation.ok) {
+        setErrorOwner(projectPath);
+        setError(socialValidation.reason);
+        return;
+      }
+      const validated = {
+        clipId: socialValidation.clipId,
+        startSec: socialValidation.startSec,
+        endSec: socialValidation.endSec,
+      };
+      await runAction(
+        (targetPath, signal) => request(targetPath, signal, validated),
+        onSuccess,
+      );
+    },
+    [active, projectPath, runAction, setError, socialValidation],
+  );
+
   const runSocialClipPlan = useCallback(async (): Promise<void> => {
-    if (!active) return;
-    if (!socialValidation.ok) {
-      setErrorOwner(projectPath);
-      setError(socialValidation.reason);
-      return;
-    }
-    const { clipId, startSec, endSec } = socialValidation;
-    await runAction(
-      (targetPath, signal) =>
+    await runValidatedSocialAction(
+      (targetPath, signal, { clipId, startSec, endSec }) =>
         planVideoSocialClip({
           projectPath: targetPath,
           clipId,
@@ -449,25 +536,43 @@ export function useVideoExport(
           signal,
         }),
       (targetPath, socialResult) => {
-        setSnapshot((prev) => ({
-          projectPath: targetPath,
-          visible: prev?.projectPath === targetPath ? prev.visible : true,
-          readiness: prev?.projectPath === targetPath ? prev.readiness : null,
-          lastPlan: prev?.projectPath === targetPath ? prev.lastPlan : null,
-          lastHandoff:
-            prev?.projectPath === targetPath ? prev.lastHandoff : null,
-          lastSocialClip: socialResult,
-        }));
+        setSnapshot((prev) =>
+          mergeSnapshot(prev, targetPath, { lastSocialClip: socialResult }),
+        );
       },
     );
   }, [
-    active,
     draft.socialPresetId,
     draft.socialWriteSidecar,
-    projectPath,
-    runAction,
-    setError,
-    socialValidation,
+    runValidatedSocialAction,
+  ]);
+
+  const renderSocialClip = useCallback(async (): Promise<void> => {
+    await runValidatedSocialAction(
+      (targetPath, signal, { clipId, startSec, endSec }) =>
+        renderVideoSocialClip({
+          projectPath: targetPath,
+          clipId,
+          startSec,
+          endSec,
+          presetId: draft.socialPresetId,
+          burnCaptions: draft.socialBurnCaptions,
+          writeSidecar: draft.socialWriteSidecar,
+          allowHevcHardware: draft.allowHevcHardware,
+          signal,
+        }),
+      (targetPath, renderResult) => {
+        setSnapshot((prev) =>
+          mergeSnapshot(prev, targetPath, { lastSocialRender: renderResult }),
+        );
+      },
+    );
+  }, [
+    draft.allowHevcHardware,
+    draft.socialBurnCaptions,
+    draft.socialPresetId,
+    draft.socialWriteSidecar,
+    runValidatedSocialAction,
   ]);
 
   const owned = active && snapshot?.projectPath === projectPath;
@@ -485,8 +590,10 @@ export function useVideoExport(
     draft,
     socialRangeError: socialValidation.ok ? null : socialValidation.reason,
     lastPlan: visible ? (snapshot?.lastPlan ?? null) : null,
+    lastRender: visible ? (snapshot?.lastRender ?? null) : null,
     lastHandoff: visible ? (snapshot?.lastHandoff ?? null) : null,
     lastSocialClip: visible ? (snapshot?.lastSocialClip ?? null) : null,
+    lastSocialRender: visible ? (snapshot?.lastSocialRender ?? null) : null,
     setPresetId,
     setAllowHevcHardware,
     setHandoffFormat,
@@ -495,9 +602,12 @@ export function useVideoExport(
     setSocialEndText,
     setSocialPresetId,
     setSocialWriteSidecar,
+    setSocialBurnCaptions,
     refresh,
     runExportPlan,
+    renderExport,
     runHandoffExport,
     runSocialClipPlan,
+    renderSocialClip,
   };
 }

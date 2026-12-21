@@ -96,11 +96,20 @@ export function VideoExportPanelView({
   const socialPresetSelectId = useId();
 
   const { readiness, draft } = model;
+  const blockers = readiness?.blockers ?? [];
+  const warnings = readiness?.warnings ?? [];
+  const readinessBlockedReason =
+    readiness?.status === "blocked"
+      ? (blockers[0] ?? "Export readiness is blocked.")
+      : undefined;
+  const exportRenderDisabledReason = model.busy
+    ? BUSY_REASON
+    : readinessBlockedReason;
   const socialDisabledReason = model.busy
     ? BUSY_REASON
     : (model.socialRangeError ?? undefined);
-  const blockers = readiness?.blockers ?? [];
-  const warnings = readiness?.warnings ?? [];
+  const socialRenderDisabledReason =
+    socialDisabledReason ?? readinessBlockedReason;
 
   return (
     <section
@@ -184,10 +193,21 @@ export function VideoExportPanelView({
           >
             Plan video export
           </Button>
+          <Button
+            disabledReason={exportRenderDisabledReason}
+            onClick={() => void model.renderExport()}
+          >
+            Render video
+          </Button>
         </div>
         {model.lastPlan ? (
           <p className="video-export-meta" role="status">
             {`Planned ${model.lastPlan.preset_id} (${model.lastPlan.width}x${model.lastPlan.height} @ ${model.lastPlan.fps.fps} fps, ${model.lastPlan.active_encoder.encoder_name}): ${model.lastPlan.total_chunks} chunks (${model.lastPlan.cached_chunks} cached, ${model.lastPlan.chunks_to_render} to render).`}
+          </p>
+        ) : null}
+        {model.lastRender ? (
+          <p className="video-export-meta" role="status">
+            {`Rendered ${model.lastRender.preset_id} to ${model.lastRender.output_relpath} (${formatBytes(model.lastRender.bytes_written)}, ${model.lastRender.duration_sec.toFixed(1)}s, ${model.lastRender.chunks_rendered}/${model.lastRender.total_chunks} rendered, ${model.lastRender.cache_hits} cached, ${model.lastRender.encoder_used}, ${model.lastRender.master_audio_muxed ? "master audio muxed" : "no master audio"}).`}
           </p>
         ) : null}
       </div>
@@ -331,13 +351,33 @@ export function VideoExportPanelView({
           >
             Write clip sidecar
           </ToggleButton>
+          <ToggleButton
+            pressed={draft.socialBurnCaptions}
+            onClick={() =>
+              model.setSocialBurnCaptions(!draft.socialBurnCaptions)
+            }
+          >
+            Burn captions
+          </ToggleButton>
           <Button type="submit" disabledReason={socialDisabledReason}>
             Plan social clip
+          </Button>
+          <Button
+            type="button"
+            disabledReason={socialRenderDisabledReason}
+            onClick={() => void model.renderSocialClip()}
+          >
+            Render social clip
           </Button>
         </div>
         {model.lastSocialClip ? (
           <p className="video-export-meta" role="status">
             {`Social clip ${model.lastSocialClip.clip_id} (${model.lastSocialClip.plan.sidecar.aspect}, captions: ${model.lastSocialClip.plan.sidecar.captions_format}, ${model.lastSocialClip.sidecar_written ? "sidecar written" : "preview plan"}): ${model.lastSocialClip.video_relpath} · ${model.lastSocialClip.sidecar_relpath}`}
+          </p>
+        ) : null}
+        {model.lastSocialRender ? (
+          <p className="video-export-meta" role="status">
+            {`Rendered social clip ${model.lastSocialRender.clip_id} to ${model.lastSocialRender.video_relpath}${model.lastSocialRender.sidecar_relpath ? ` · ${model.lastSocialRender.sidecar_relpath}` : ""} (${formatBytes(model.lastSocialRender.bytes_written)}, ${model.lastSocialRender.duration_sec.toFixed(1)}s, ${model.lastSocialRender.encoder_used}, captions: ${model.lastSocialRender.captions_burned_in ? "burned in" : "off"}, ${model.lastSocialRender.master_audio_muxed ? "master audio muxed" : "no master audio"}).`}
           </p>
         ) : null}
       </form>
