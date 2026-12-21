@@ -89,7 +89,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `RejectEdits` | `ids` (array[string]) | — |
 | `RejectSocialClips` | `ids` (array[string]) | — |
 | `RemoveEffect` | `track_id` (string) | `effect` (string \| null) |
-| `RemoveGlossaryEntry` | `entry_id` (string) | — |
+| `RemoveGlossaryEntry` | `entry_id` (string), `match` (string), `replace` (string) | — |
 | `RemoveTrack` | `track_id` (string) | — |
 | `RenameProject` | `name` (string) | — |
 | `RenameSnapshot` | `name` (string), `snapshot_id` (string) | — |

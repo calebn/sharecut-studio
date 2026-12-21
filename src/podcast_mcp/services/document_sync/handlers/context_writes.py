@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Any
 
 from filelock import Timeout
@@ -21,6 +21,7 @@ from podcast_mcp.services.media import (
     VocabularyConflictError,
 )
 from podcast_mcp.util.atomic_json import write_bytes_atomic
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 
 CONTEXT_FILE = "transcript_context.yaml"
@@ -30,19 +31,21 @@ CONTEXT_FILE = "transcript_context.yaml"
 def _context_sidecar(ws: ProjectWorkspace) -> Iterator[None]:
     workspace = ws.project.workspace_path()
     path = workspace / CONTEXT_FILE
-    try:
-        with context_lock(workspace):
-            before = path.read_bytes() if path.exists() else None
-            try:
-                yield
-            except BaseException:
+    with ExitStack() as held:
+        try:
+            held.enter_context(context_lock(workspace))
+        except Timeout as exc:
+            raise TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE) from exc
+        before = path.read_bytes() if path.exists() else None
+        try:
+            yield
+        except BaseException:
+            if (path.read_bytes() if path.exists() else None) != before:
                 if before is None:
                     path.unlink(missing_ok=True)
                 else:
                     write_bytes_atomic(path, before)
-                raise
-    except Timeout as exc:
-        raise TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE) from exc
+            raise
 
 
 def _write(ws: ProjectWorkspace, run: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]:
@@ -58,9 +61,10 @@ def _write(ws: ProjectWorkspace, run: Callable[[], Mapping[str, Any]]) -> Mappin
 def set_transcript_vocabulary(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     def run() -> Mapping[str, Any]:
         try:
-            return TranscriptPrecorrectService(ws).set_vocabulary(
+            view = TranscriptPrecorrectService(ws).set_vocabulary(
                 terms=p["terms"], guest_names=p["guest_names"], base_revision=p["base_revision"]
             )
+            return {**view, "unchanged": True} if view["revision"] == p["base_revision"] else view
         except VocabularyConflictError as exc:
             raise DocumentConflictError.wrapping(exc, code=exc.code) from exc
 
@@ -77,7 +81,13 @@ def add_glossary_entry(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, 
 
 def remove_glossary_entry(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     def run() -> Mapping[str, Any]:
-        result = GlossaryLearnService(ws).remove(p["entry_id"])
+        service = GlossaryLearnService(ws)
+        row = service.entry(p["entry_id"])
+        if row is not None and (row["match"], row["replace"]) != (p["match"], p["replace"]):
+            raise CodedValueError(
+                "The entry does not match the rule this item names", code="glossary_entry_mismatch"
+            )
+        result = service.remove(p["entry_id"])
         return result if result["removed"] else {**result, "unchanged": True}
 
     return _write(ws, run)

@@ -22,8 +22,10 @@ from podcast_mcp.models import (
     load_project,
 )
 from podcast_mcp.models.actor import without_actor
+from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.models.storage import ProjectStorage
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
+from podcast_mcp.services.document_sync.actor_policy import verdict
 
 CLAUDE = Implementation(name="claude-code", version="1")
 JOURNALED_PREFIXES = ("history/", "artifacts/session", "artifacts/studio-")
@@ -345,6 +347,15 @@ def test_the_tools_the_placeholder_sweep_cannot_reach_are_pinned_and_in_the_deci
         assert name in registered
         assert name in {*AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS}
         assert f"`{name}`" in decision
+
+
+def test_the_glossary_writers_are_held_at_required() -> None:
+    for name, command in (
+        ("add_glossary_entry_tool", "AddGlossaryEntry"),
+        ("remove_glossary_entry_tool", "RemoveGlossaryEntry"),
+    ):
+        assert name in AGENT_HELD_TOOLS
+        assert verdict("host_agent", command, agent_review="required") is Verdict.HOLD
 
 
 def test_the_decision_names_the_derived_and_proposal_groups_and_why() -> None:

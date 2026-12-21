@@ -33,7 +33,7 @@ Every proposed bullet links to a timeline timestamp and is checked against the a
    - For each clip in `approved_clips`, draft a concise `title` (<= 120 chars) and short `post` (<= 500 chars) grounded specifically in that clip's `[start_sec, end_sec]` transcript span.
    - Unapproved clips are refused (`clip_not_approved`) — the host approves clips first, in Studio or with `podcast clips approve`.
 4. **Propose and check:**
-   - Call `propose_grounded_copy_tool(...)`. It is already a proposal, so it is not held again; `replace_pending=true` drops only your own pending rows, never the host's.
+   - Call `propose_grounded_copy_tool(...)`. It is already a proposal, so it is not held again; `replace_pending=true` drops only agent-authored pending rows (all assistants share that author) and never a row the host wrote; an identical agent proposal leaves the host's row as it is.
    - Inspect `grounding_issues` (`unsupported_name`, `unsupported_number`, `unsupported_claim`, `timestamp_out_of_range`, `missing_evidence`). Fix any flagged draft before asking the host to accept.
 5. **Host approval:**
    - Present the pending bullets (with timestamps) and clip copy to the user.

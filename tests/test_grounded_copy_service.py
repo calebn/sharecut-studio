@@ -353,6 +353,54 @@ def test_replace_pending_drops_only_the_callers_own_pending_rows(tmp_path: Path)
     assert theirs not in rows
 
 
+def test_an_identical_agent_proposal_keeps_the_host_row(tmp_path: Path) -> None:
+    ws = _make_episode(tmp_path)
+    svc = GroundedCopyService(ws)
+    note = {"at_sec": 4.0, "text": "Tested 3 studio microphones."}
+    clip = {
+        "clip_id": "clip_approved",
+        "title": "How 3 studio microphones cut noise by 40%",
+        "post": "Maya tested 3 studio microphones and cut background noise by 40%.",
+    }
+    host = svc.propose(
+        show_notes=[note], clip_copy=[clip], include_detected_callouts=False, author="person"
+    )
+    note_id = host["proposed_show_notes"][0]["id"]
+    clip_id = host["proposed_clip_copy"][0]["id"]
+    svc.propose(
+        show_notes=[note], clip_copy=[clip], include_detected_callouts=False, author="agent"
+    )
+    svc.propose(
+        show_notes=[{"at_sec": 8.0, "text": "Cut background noise by 40%."}],
+        include_detected_callouts=False,
+        replace_pending=True,
+        author="agent",
+    )
+    svc.propose(clip_copy=[], include_detected_callouts=False, replace_pending=True, author="agent")
+    doc = read_grounded_copy(ws.project.workspace_path())
+    assert {n.id: n.author for n in doc.show_notes}[note_id] == "person"
+    assert {c.id: c.author for c in doc.clip_copy}[clip_id] == "person"
+
+
+def test_the_host_replace_pending_drops_agent_rows(tmp_path: Path) -> None:
+    ws = _make_episode(tmp_path)
+    svc = GroundedCopyService(ws)
+    agent_id = svc.propose(
+        show_notes=[{"at_sec": 4.0, "text": "Tested 3 studio microphones."}],
+        include_detected_callouts=False,
+        author="agent",
+    )["proposed_show_notes"][0]["id"]
+    host_id = svc.propose(
+        show_notes=[{"at_sec": 8.0, "text": "Cut background noise by 40%."}],
+        include_detected_callouts=False,
+        replace_pending=True,
+        author="person",
+    )["proposed_show_notes"][0]["id"]
+    rows = {n.id for n in read_grounded_copy(ws.project.workspace_path()).show_notes}
+    assert rows == {host_id}
+    assert agent_id not in rows
+
+
 @pytest.mark.parametrize("bad_ts", [math.inf, -math.inf, math.nan, -5.0, True, False, "nope"])
 def test_propose_rejects_invalid_timestamps(tmp_path: Path, bad_ts: object) -> None:
     ws = _make_episode(tmp_path)

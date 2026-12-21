@@ -108,9 +108,11 @@ def set_transcript_vocabulary_tool(
     approval.
     """
     ws = ProjectWorkspace.open(project_path)
-    TranscriptPrecorrectService(ws).check_vocabulary(
+    service = TranscriptPrecorrectService(ws)
+    if not service.check_vocabulary(
         terms=terms, guest_names=guest_names, base_revision=base_revision
-    )
+    ):
+        return to_json(service.get_vocabulary())
     return to_json(
         submit_host_command_result(
             project_path,
@@ -191,10 +193,14 @@ def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
     until the host approves; stop and wait, do not retry).
     """
     ws = ProjectWorkspace.open(project_path)
-    if (gone := GlossaryLearnService(ws).preflight_remove(entry_id)) is not None:
-        return to_json(gone)
+    if (row := GlossaryLearnService(ws).entry(entry_id)) is None:
+        return to_json({"removed": False, "entry": None})
     return to_json(
-        submit_host_command_result(project_path, "RemoveGlossaryEntry", {"entry_id": entry_id})
+        submit_host_command_result(
+            project_path,
+            "RemoveGlossaryEntry",
+            {"entry_id": entry_id, "match": row["match"], "replace": row["replace"]},
+        )
     )
 
 

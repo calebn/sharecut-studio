@@ -14,11 +14,13 @@ Hub: [podcast-transcript-workflow](../podcast-transcript-workflow/SKILL.md). **L
 
 Learned rows (`apply` and the learned part of precorrect) skip a word a person or agent wrote, or one an older project saved with confidence 1.0 (`held_back`, and `held_back_unknown` for the older ones); hand rules in `show_glossary.yaml` still apply and leave the word marked as it was.
 
-Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements. For a single mishearing use `podcast transcript glossary add` (after `suggest` and the person's yes) instead of hand-editing; keep hand edits for show-wide lists. `podcast transcript glossary apply --dry-run` then `apply` (or `apply_glossary_entries_tool`) fixes the words already in the transcript with the learned rows, without waiting for a precorrect run.
+Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements. For a single mishearing an agent calls `add_glossary_entry_tool` (after `suggest` and the person's yes) instead of hand-editing; `podcast transcript glossary add` is the host's CLI form and is not held; keep hand edits for show-wide lists. `podcast transcript glossary apply --dry-run` then `apply` (or `apply_glossary_entries_tool`) fixes the words already in the transcript with the learned rows, without waiting for a precorrect run.
 
 ## When to run
 
 After pass 1 `reconcile_transcript` (stems from `render_dialogue_stems` exist). Before **podcast-transcript-refine** agent gate.
+
+Host CLI (`context set` is the host's and is not held; an agent uses `set_transcript_vocabulary_tool`):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --term "..." --guest-name "..."
@@ -28,8 +30,8 @@ podcast transcript precorrect --project PATH --apply
 
 Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../docs/progress.md). Long CLI runs: `--json-progress` ([cli-progress.md](../../docs/cli-progress.md)).
 
-Vocabulary edits are available through CLI `context set --remove-term NAME`
-(and `--remove-guest-name NAME`) or host MCP `get_transcript_vocabulary_tool` /
+Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
+(and `--remove-guest-name NAME`, written at once and not held) or MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
 The MCP setter replaces both lists and preserves other context. An agent's call is

@@ -15413,10 +15413,24 @@
             "minLength": 1,
             "title": "Entry Id",
             "type": "string"
+          },
+          "match": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Match",
+            "type": "string"
+          },
+          "replace": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Replace",
+            "type": "string"
           }
         },
         "required": [
-          "entry_id"
+          "entry_id",
+          "match",
+          "replace"
         ],
         "title": "RemoveGlossaryEntryPayload",
         "type": "object"
