@@ -1,4 +1,4 @@
-import { type CSSProperties, useId, useMemo } from "react";
+import { type CSSProperties, type KeyboardEvent, useId, useMemo } from "react";
 import type {
   CaptionFormat,
   CropReframeAspect,
@@ -28,6 +28,10 @@ import { selectFrameSourceTier } from "../video/frameSourceTiers";
 import { availableTiersFor, primaryQuickFp } from "../video/monitorHelpers";
 import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
 import { extractEpisodeProgramShotIds } from "../video/programEpisodeState";
+import {
+  extractCaptionPreviewLines,
+  splitHighlightWord,
+} from "../video/videoReframeMath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const SECTION_LABEL = "Video reframe and captions";
@@ -106,6 +110,59 @@ export function VideoReframePanelView({
       previewEntry.tierDecision.tier === "proxy_360p" ||
       previewEntry.tierDecision.tier === "proxy_1080p_local");
 
+  const captionLines = useMemo(
+    () =>
+      extractCaptionPreviewLines(
+        model.renderedCaptions?.text,
+        model.captions.maxLines,
+      ),
+    [model.renderedCaptions?.text, model.captions.maxLines],
+  );
+
+  const handlePreviewKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = event.shiftKey ? 0.01 : 0.05;
+    switch (event.key) {
+      case "ArrowLeft":
+        event.preventDefault();
+        event.stopPropagation();
+        model.nudgeCenter(-step, 0);
+        break;
+      case "ArrowRight":
+        event.preventDefault();
+        event.stopPropagation();
+        model.nudgeCenter(step, 0);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        event.stopPropagation();
+        model.nudgeCenter(0, -step);
+        break;
+      case "ArrowDown":
+        event.preventDefault();
+        event.stopPropagation();
+        model.nudgeCenter(0, step);
+        break;
+      case "+":
+      case "=":
+        event.preventDefault();
+        event.stopPropagation();
+        model.stepZoom(0.25);
+        break;
+      case "-":
+      case "_":
+        event.preventDefault();
+        event.stopPropagation();
+        model.stepZoom(-0.25);
+        break;
+      case "0":
+        event.preventDefault();
+        event.stopPropagation();
+        model.resetFraming();
+        break;
+    }
+  };
+
   if (!model.visible) {
     return model.error ? (
       <section className="video-reframe-panel" aria-label={SECTION_LABEL}>
@@ -173,6 +230,9 @@ export function VideoReframePanelView({
         role="region"
         aria-label="Reframe crop preview"
         data-has-media={hasPreviewMedia ? "true" : undefined}
+        style={
+          { "--source-aspect": String(model.sourceAspect) } as CSSProperties
+        }
       >
         {hasPreviewMedia ? (
           <VideoMonitorSlotMedia
@@ -182,9 +242,66 @@ export function VideoReframePanelView({
           />
         ) : null}
         <div
-          className="video-reframe-crop-box"
-          style={cropBoxStyle(model.cropBox)}
-        />
+          className="video-reframe-crop-focus"
+          role="slider"
+          aria-label="Crop frame controls"
+          aria-roledescription="2D crop frame"
+          aria-valuemin={0}
+          aria-valuemax={1}
+          aria-valuenow={model.framing.cx}
+          aria-valuetext={`cx=${model.framing.cx.toFixed(2)}, cy=${model.framing.cy.toFixed(2)}, zoom=${model.framing.zoom.toFixed(2)}x`}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Equal Plus Minus 0"
+          tabIndex={0}
+          onKeyDown={handlePreviewKeyDown}
+        >
+          <div
+            className="video-reframe-crop-box"
+            style={cropBoxStyle(model.cropBox)}
+          >
+            {model.captions.enabled ? (
+              <div
+                className="video-reframe-caption-preview"
+                data-caption-style={model.captions.styleId}
+                data-highlight-active={
+                  model.captions.highlightActiveWord ? "true" : "false"
+                }
+                data-max-lines={String(model.captions.maxLines)}
+                style={
+                  {
+                    "--caption-max-lines": model.captions.maxLines,
+                  } as CSSProperties
+                }
+              >
+                {captionLines.map((line, idx) => {
+                  if (model.captions.highlightActiveWord && idx === 0) {
+                    const { active, rest } = splitHighlightWord(line);
+                    if (active) {
+                      return (
+                        <span
+                          key={`${idx}-${line}`}
+                          className="video-reframe-caption-line"
+                        >
+                          <span className="video-reframe-caption-active">
+                            {active}
+                          </span>
+                          {rest}
+                        </span>
+                      );
+                    }
+                  }
+                  return (
+                    <span
+                      key={`${idx}-${line}`}
+                      className="video-reframe-caption-line"
+                    >
+                      {line}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        </div>
       </div>
 
       <div className="video-reframe-row">

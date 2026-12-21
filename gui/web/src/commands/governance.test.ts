@@ -181,6 +181,8 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "stages/edit/FindBar.tsx",
   // Digit 1-9, Alt+1-9, W, G, and Escape inside focused Program director drive local live-switching/pin transitions via resolveProgramSwitchKey without grabbing global window keydown.
   "panels/VideoProgramPanel.tsx",
+  // Arrow keys (+Shift), +/-, and 0 inside the focused reframe crop preview region nudge/zoom/reset framing locally without grabbing global window keydown.
+  "panels/VideoReframePanel.tsx",
   "commands/governance.test.ts",
 ]);
 

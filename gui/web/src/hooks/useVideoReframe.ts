@@ -21,6 +21,7 @@ import {
   type CaptionsDraft,
   clampFramingDraft,
   clampNormalizedFrameBox,
+  deriveSourceAspect,
   type FramingDraft,
   framingToNormalizedBox,
   MAX_CAPTION_LINES,
@@ -40,6 +41,7 @@ export {
   type CaptionsDraft,
   clampFramingDraft,
   clampNormalizedFrameBox,
+  deriveSourceAspect,
   type FramingDraft,
   framingToNormalizedBox,
   MAX_CAPTION_LINES,
@@ -80,6 +82,7 @@ export type VideoReframeModel = {
   readonly selectedCameraId: string | null;
   readonly selectedShotId: string;
   readonly aspect: CropReframeAspect;
+  readonly sourceAspect: number;
   readonly framing: FramingDraft;
   readonly cropBox: NormalizedFrameBox;
   readonly wireAspectSupported: boolean;
@@ -335,11 +338,25 @@ export function useVideoReframe(
     [normalizedInitialShotId, projectPath, selectedShotByPath, shotIds],
   );
   const aspect: CropReframeAspect = ownGet(aspectByPath, projectPath) ?? "9:16";
+  const selectedCamera = cameras.find(
+    (cam) => cam.camera_id === selectedCameraId,
+  );
+  const sourceAspect = useMemo(
+    () => deriveSourceAspect(selectedCamera),
+    [selectedCamera],
+  );
   const framing: FramingDraft =
     ownGet(framingByPath, projectPath) ?? DEFAULT_FRAMING;
   const captions: CaptionsDraft =
     ownGet(captionsByPath, projectPath) ?? DEFAULT_CAPTIONS;
-  const cropBox = useMemo(() => framingToNormalizedBox(framing), [framing]);
+  const cropBox = useMemo(
+    () =>
+      framingToNormalizedBox(framing, {
+        targetAspect: aspect,
+        sourceAspect,
+      }),
+    [framing, aspect, sourceAspect],
+  );
 
   const setSelectedCameraId = useCallback(
     (cameraId: string) => {
@@ -731,6 +748,7 @@ export function useVideoReframe(
     selectedCameraId,
     selectedShotId,
     aspect,
+    sourceAspect,
     framing,
     cropBox,
     wireAspectSupported: asWireAspect(aspect) !== null,

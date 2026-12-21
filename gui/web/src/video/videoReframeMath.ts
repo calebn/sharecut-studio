@@ -9,6 +9,40 @@ export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 4;
 export const MIN_CAPTION_LINES = 1;
 export const MAX_CAPTION_LINES = 4;
+export const MIN_CROP_SPAN = 0.02;
+export const DEFAULT_SOURCE_ASPECT = 16 / 9;
+
+export const TARGET_ASPECT_RATIOS: Readonly<Record<CropReframeAspect, number>> =
+  {
+    "16:9": 16 / 9,
+    "9:16": 9 / 16,
+    "1:1": 1,
+    "4:5": 4 / 5,
+  };
+
+export function targetAspectRatio(aspect: CropReframeAspect): number {
+  return TARGET_ASPECT_RATIOS[aspect];
+}
+
+export function deriveSourceAspect(
+  camera: VideoCameraResponse | null | undefined,
+): number {
+  const media = camera?.media;
+  if (!media) return DEFAULT_SOURCE_ASPECT;
+  for (const m of media) {
+    if (
+      typeof m.width === "number" &&
+      typeof m.height === "number" &&
+      Number.isFinite(m.width) &&
+      Number.isFinite(m.height) &&
+      m.width > 0 &&
+      m.height > 0
+    ) {
+      return m.width / m.height;
+    }
+  }
+  return DEFAULT_SOURCE_ASPECT;
+}
 
 export type NormalizedFrameBox = {
   readonly x: number;
@@ -81,31 +115,195 @@ export function clampFramingDraft(draft: FramingDraft): FramingDraft {
  */
 export function clampNormalizedFrameBox(
   box: NormalizedFrameBox,
+  minSpan = 1 / MAX_ZOOM,
 ): NormalizedFrameBox {
-  const minSpan = 1 / MAX_ZOOM;
+  const safeMinSpan = Number.isFinite(minSpan)
+    ? Math.min(1, Math.max(0.001, minSpan))
+    : 1 / MAX_ZOOM;
   const rawW = Number.isFinite(box.w) ? box.w : 1;
   const rawH = Number.isFinite(box.h) ? box.h : 1;
-  const w = Math.min(1, Math.max(minSpan, Math.round(rawW * 1000) / 1000));
-  const h = Math.min(1, Math.max(minSpan, Math.round(rawH * 1000) / 1000));
+  const w = Math.min(1, Math.max(safeMinSpan, Math.round(rawW * 1000) / 1000));
+  const h = Math.min(1, Math.max(safeMinSpan, Math.round(rawH * 1000) / 1000));
   const rawX = Number.isFinite(box.x) ? box.x : 0;
   const rawY = Number.isFinite(box.y) ? box.y : 0;
-  const x = Math.min(1 - w, Math.max(0, Math.round(rawX * 1000) / 1000));
-  const y = Math.min(1 - h, Math.max(0, Math.round(rawY * 1000) / 1000));
+  const maxX = Math.max(0, Math.floor((1 - w) * 1000 + 1e-9) / 1000);
+  const maxY = Math.max(0, Math.floor((1 - h) * 1000 + 1e-9) / 1000);
+  const x = Math.min(maxX, Math.max(0, Math.round(rawX * 1000) / 1000));
+  const y = Math.min(maxY, Math.max(0, Math.round(rawY * 1000) / 1000));
   return { x, y, w, h };
 }
 
-/** Derive a clamped `[0, 1]` crop preview box from center `(cx, cy)` and `zoom`. */
+/**
+ * Derive a clamped `[0, 1]` crop preview box from center `(cx, cy)`, `zoom`,
+ * target aspect ratio, and source camera aspect ratio.
+ */
 export function framingToNormalizedBox(
   framing: FramingDraft,
+  options?: {
+    readonly targetAspect?: CropReframeAspect;
+    readonly sourceAspect?: number;
+  },
 ): NormalizedFrameBox {
   const safe = clampFramingDraft(framing);
-  const span = 1 / safe.zoom;
-  return clampNormalizedFrameBox({
-    x: safe.cx - span / 2,
-    y: safe.cy - span / 2,
-    w: span,
-    h: span,
-  });
+  const targetRatio = targetAspectRatio(options?.targetAspect ?? "16:9");
+  const rawSource = options?.sourceAspect;
+  const sourceRatio =
+    typeof rawSource === "number" && Number.isFinite(rawSource) && rawSource > 0
+      ? rawSource
+      : DEFAULT_SOURCE_ASPECT;
+  const baseW = targetRatio <= sourceRatio ? targetRatio / sourceRatio : 1;
+  const baseH = targetRatio <= sourceRatio ? 1 : sourceRatio / targetRatio;
+  const w = Math.min(1, baseW / safe.zoom);
+  const h = Math.min(1, baseH / safe.zoom);
+  return clampNormalizedFrameBox(
+    {
+      x: safe.cx - w / 2,
+      y: safe.cy - h / 2,
+      w,
+      h,
+    },
+    MIN_CROP_SPAN,
+  );
+}
+
+const DEFAULT_CAPTION_PREVIEW_LINES: readonly string[] = [
+  "Sample live caption preview",
+];
+
+function clampCaptionLineLimit(maxLines: number): number {
+  if (!Number.isFinite(maxLines)) return MIN_CAPTION_LINES;
+  return Math.min(
+    MAX_CAPTION_LINES,
+    Math.max(MIN_CAPTION_LINES, Math.round(maxLines)),
+  );
+}
+
+function cleanCaptionLine(raw: string): string {
+  return raw
+    .replace(/\{[^}]*\}/g, "")
+    .replace(/<[^>]+>/g, "")
+    .trim();
+}
+
+export function extractCaptionPreviewLines(
+  renderedText: string | null | undefined,
+  maxLines: number,
+): readonly string[] {
+  const lineLimit = clampCaptionLineLimit(maxLines);
+  if (typeof renderedText !== "string" || renderedText.trim() === "") {
+    return DEFAULT_CAPTION_PREVIEW_LINES;
+  }
+
+  const rawLines = renderedText.split(/\r?\n/);
+  const hasDialogue = rawLines.some((line) =>
+    line.trimStart().startsWith("Dialogue:"),
+  );
+  const looksLikeAss =
+    hasDialogue ||
+    rawLines.some((line) => {
+      const t = line.trimStart();
+      return (
+        t.startsWith("[Script Info]") ||
+        t.startsWith("[V4+ Styles]") ||
+        t.startsWith("[Events]")
+      );
+    });
+
+  if (looksLikeAss) {
+    for (const line of rawLines) {
+      if (!line.trimStart().startsWith("Dialogue:")) continue;
+      const parts = line.split(",");
+      if (parts.length <= 9) continue;
+      const payload = parts.slice(9).join(",");
+      const parsed = payload
+        .replace(/\\N|\\n/g, "\n")
+        .split(/\r?\n/)
+        .map(cleanCaptionLine)
+        .filter((entry) => entry.length > 0);
+      if (parsed.length > 0) {
+        return parsed.slice(0, lineLimit);
+      }
+    }
+    return DEFAULT_CAPTION_PREVIEW_LINES;
+  }
+
+  const hasArrow = rawLines.some((line) => line.includes("-->"));
+  const looksLikeTimedText =
+    hasArrow ||
+    rawLines.some((line) => {
+      const t = line.trim();
+      return (
+        t === "WEBVTT" || t.startsWith("WEBVTT ") || t.startsWith("WEBVTT\t")
+      );
+    });
+
+  if (looksLikeTimedText) {
+    const cueLines: string[] = [];
+    let inNoteBlock = false;
+    let inCue = !hasArrow;
+    for (const line of rawLines) {
+      const trimmed = line.trim();
+      if (trimmed === "") {
+        inNoteBlock = false;
+        if (cueLines.length > 0) break;
+        if (hasArrow) inCue = false;
+        continue;
+      }
+      if (inNoteBlock) continue;
+      if (
+        trimmed === "WEBVTT" ||
+        trimmed.startsWith("WEBVTT ") ||
+        trimmed.startsWith("WEBVTT\t") ||
+        trimmed.startsWith("Kind:") ||
+        trimmed.startsWith("Language:")
+      ) {
+        continue;
+      }
+      if (
+        trimmed === "NOTE" ||
+        trimmed.startsWith("NOTE ") ||
+        trimmed.startsWith("NOTE\t")
+      ) {
+        inNoteBlock = true;
+        continue;
+      }
+      if (trimmed.includes("-->")) {
+        if (cueLines.length > 0) break;
+        inCue = true;
+        continue;
+      }
+      if (/^\d+$/.test(trimmed)) {
+        if (cueLines.length > 0) break;
+        continue;
+      }
+      if (!inCue) continue;
+      const cleaned = cleanCaptionLine(trimmed);
+      if (cleaned.length > 0) {
+        cueLines.push(cleaned);
+      }
+    }
+    return cueLines.length > 0
+      ? cueLines.slice(0, lineLimit)
+      : DEFAULT_CAPTION_PREVIEW_LINES;
+  }
+
+  const plainLines = rawLines
+    .map(cleanCaptionLine)
+    .filter((entry) => entry.length > 0);
+  return plainLines.length > 0
+    ? plainLines.slice(0, lineLimit)
+    : DEFAULT_CAPTION_PREVIEW_LINES;
+}
+
+export function splitHighlightWord(line: string): {
+  readonly active: string;
+  readonly rest: string;
+} {
+  const trimmed = line.trim();
+  if (!trimmed) return { active: "", rest: "" };
+  const match = /^(\S+)([\s\S]*)$/.exec(trimmed);
+  if (!match) return { active: trimmed, rest: "" };
+  return { active: match[1] ?? "", rest: match[2] ?? "" };
 }
 
 export function asWireAspect(

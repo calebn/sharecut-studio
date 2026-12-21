@@ -370,4 +370,142 @@ describe("VideoReframePanel", () => {
     expect(fetchVideoManifest).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("updates crop-box geometry on aspect toggles, previews ASS/VTT captions, supports keyboard nudging/zoom/reset, and passes axe", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Host",
+          media: [videoCameraMedia({ width: 1920, height: 1080 })],
+        }),
+      ],
+    });
+    vi.mocked(renderVideoCaptions)
+      .mockResolvedValueOnce(
+        renderedCaptions({
+          fmt: "ass",
+          text: "[Script Info]\nTitle: ShareCut Captions\n[Events]\nDialogue: 0,0:00:00.00,0:00:02.00,Bold,Host,0,0,0,,{\\b1}Welcome\\N{\\k25}back friends",
+        }),
+      )
+      .mockResolvedValueOnce(
+        renderedCaptions({
+          fmt: "vtt",
+          text: "WEBVTT\nKind: captions\nLanguage: en\n\n1\n00:00:01.000 --> 00:00:03.000\n<c>Live</c> VTT caption\nSecond VTT line",
+        }),
+      );
+
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+
+    const panel = await screen.findByRole("region", {
+      name: "Video reframe and captions",
+    });
+    const preview = within(panel).getByRole("region", {
+      name: "Reframe crop preview",
+    });
+    const cropFocus = within(preview).getByRole("slider", {
+      name: "Crop frame controls",
+    });
+    expect(cropFocus).toHaveAttribute("tabindex", "0");
+    expect(preview.style.getPropertyValue("--source-aspect")).toBe(
+      String(16 / 9),
+    );
+
+    const cropBox = preview.querySelector(
+      ".video-reframe-crop-box",
+    ) as HTMLElement;
+    expect(cropBox).not.toBeNull();
+    // Default aspect is 9:16 on 16:9 source -> width 31.60%, height 100.00%.
+    expect(cropBox.style.getPropertyValue("--crop-width")).toBe("31.60%");
+    expect(cropBox.style.getPropertyValue("--crop-height")).toBe("100.00%");
+
+    const aspectGroup = within(panel).getByRole("group", {
+      name: "Reframe aspect",
+    });
+    await user.click(within(aspectGroup).getByRole("button", { name: "1:1" }));
+    expect(cropBox.style.getPropertyValue("--crop-width")).toBe("56.30%");
+    expect(cropBox.style.getPropertyValue("--crop-height")).toBe("100.00%");
+
+    await user.click(within(aspectGroup).getByRole("button", { name: "4:5" }));
+    expect(cropBox.style.getPropertyValue("--crop-width")).toBe("45.00%");
+    expect(cropBox.style.getPropertyValue("--crop-height")).toBe("100.00%");
+
+    await user.click(within(aspectGroup).getByRole("button", { name: "16:9" }));
+    expect(cropBox.style.getPropertyValue("--crop-width")).toBe("100.00%");
+    expect(cropBox.style.getPropertyValue("--crop-height")).toBe("100.00%");
+
+    // Keyboard controls on the focused crop frame controls.
+    cropFocus.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(panel).toHaveTextContent("cx=0.55 cy=0.50 zoom=1.00x");
+    await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+    expect(panel).toHaveTextContent("cx=0.54 cy=0.50 zoom=1.00x");
+    await user.keyboard("{ArrowDown}{Shift>}{ArrowUp}{/Shift}");
+    expect(panel).toHaveTextContent("cx=0.54 cy=0.54 zoom=1.00x");
+    await user.keyboard("=");
+    expect(panel).toHaveTextContent("cx=0.54 cy=0.54 zoom=1.25x");
+    await user.keyboard("-");
+    expect(panel).toHaveTextContent("cx=0.54 cy=0.54 zoom=1.00x");
+    // Modified keys must pass through without mutating framing.
+    await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+    await user.keyboard("{Control>}{ArrowLeft}{/Control}");
+    expect(panel).toHaveTextContent("cx=0.54 cy=0.54 zoom=1.00x");
+    await user.keyboard("0");
+    expect(panel).toHaveTextContent("cx=0.50 cy=0.50 zoom=1.00x");
+
+    // Caption overlay updates style, maxLines, active-word highlight, and parsed ASS/VTT cues.
+    const capGroup = within(panel).getByRole("group", {
+      name: "Program captions",
+    });
+    const overlay = cropBox.querySelector(
+      ".video-reframe-caption-preview",
+    ) as HTMLElement;
+    expect(overlay).not.toBeNull();
+    expect(overlay).toHaveAttribute("data-caption-style", "default");
+    expect(overlay).toHaveAttribute("data-max-lines", "2");
+    expect(overlay).toHaveAttribute("data-highlight-active", "false");
+    expect(overlay).toHaveTextContent("Sample live caption preview");
+
+    await user.click(within(capGroup).getByRole("button", { name: "Bold" }));
+    await user.click(within(capGroup).getByRole("button", { name: "+1 line" }));
+    await user.click(
+      within(capGroup).getByRole("button", { name: "Highlight active word" }),
+    );
+    await user.click(
+      within(capGroup).getByRole("button", { name: "Render captions" }),
+    );
+
+    await waitFor(() => expect(overlay).toHaveTextContent("Welcome"));
+    expect(overlay).toHaveAttribute("data-caption-style", "bold");
+    expect(overlay).toHaveAttribute("data-max-lines", "3");
+    expect(overlay).toHaveAttribute("data-highlight-active", "true");
+    expect(overlay).toHaveTextContent("back friends");
+    expect(overlay.textContent).not.toContain("{");
+    expect(overlay.textContent).not.toContain("Dialogue:");
+    const activeSpan = overlay.querySelector(".video-reframe-caption-active");
+    expect(activeSpan).toHaveTextContent("Welcome");
+
+    await user.click(within(capGroup).getByRole("button", { name: "VTT" }));
+    await user.click(
+      within(capGroup).getByRole("button", { name: "Render captions" }),
+    );
+    await waitFor(() => expect(overlay).toHaveTextContent("Live VTT caption"));
+    expect(overlay).toHaveTextContent("Second VTT line");
+    expect(overlay.textContent).not.toContain("-->");
+    expect(overlay.textContent).not.toContain("<c>");
+    expect(
+      overlay.querySelector(".video-reframe-caption-active"),
+    ).toHaveTextContent("Live");
+
+    // Hiding captions removes the overlay cleanly.
+    await user.click(
+      within(capGroup).getByRole("button", { name: "Captions on" }),
+    );
+    expect(cropBox.querySelector(".video-reframe-caption-preview")).toBeNull();
+
+    await expectNoA11yViolations(container);
+  });
 });
