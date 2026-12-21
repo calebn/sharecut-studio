@@ -1675,7 +1675,7 @@ def test_host_ws_record_attach_error_and_fail_until(
         raise RecordStateError("boom")
 
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.host.RecordSessionService.join",
+        "podcast_mcp.services.record.RecordSessionService.join",
         boom,
     )
     url = f"/api/host/ws?document_client_id=doc-test&path={quote(str(ws.path))}&client_id=host-fail&role=viewer&label=Host"
@@ -1735,7 +1735,7 @@ def test_host_ws_watch_reports_an_unexpected_attach_error(
     def boom(*_a, **_k):
         raise RuntimeError("store exploded")
 
-    monkeypatch.setattr("podcast_mcp.gui.routes.host.RecordSessionService.join", boom)
+    monkeypatch.setattr("podcast_mcp.services.record.RecordSessionService.join", boom)
     with client.websocket_connect(_host_url(ws, "host-watch-boom")) as host:
         _drain_until(host, lambda m: m.get("plane") == "record" and m.get("snapshot", 1) is None)
         ShareService(ws).create_record_room()
@@ -1757,7 +1757,7 @@ def test_host_ws_watch_reports_a_failed_session_lookup(
             raise RuntimeError("lookup exploded")
 
         monkeypatch.setattr(
-            "podcast_mcp.gui.routes.host.RecordSessionService.started_session_id",
+            "podcast_mcp.services.record.RecordSessionService.started_session_id",
             staticmethod(boom),
         )
         err = _drain_until(host, _record_failed, n=60)
@@ -2019,8 +2019,8 @@ def test_host_mux_record_io_is_off_loop_and_all_frames_use_guard(
 
     from fastapi import WebSocket
 
-    from podcast_mcp.gui.routes import host as host_route
     from podcast_mcp.gui.routes.guest_ws_common import GuestWsGuard
+    from podcast_mcp.services.record import host_attach
 
     ws, _room_info, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
     calls = []
@@ -2037,7 +2037,7 @@ def test_host_mux_record_io_is_off_loop_and_all_frames_use_guard(
             return _original(self, *args, **kwargs)
 
         monkeypatch.setattr(RecordSessionService, name, spy)
-    route = host_route.route_record_ws_message
+    route = host_attach.route_record_ws_message
 
     def dispatch(*args, **kwargs):
         with pytest.raises(RuntimeError, match="no running event loop"):
@@ -2045,7 +2045,7 @@ def test_host_mux_record_io_is_off_loop_and_all_frames_use_guard(
         calls.append(("dispatch", False))
         return route(*args, **kwargs)
 
-    monkeypatch.setattr(host_route, "route_record_ws_message", dispatch)
+    monkeypatch.setattr(host_attach, "route_record_ws_message", dispatch)
     guarded = ContextVar("guarded", default=False)
     original_guard_send = GuestWsGuard.send_json
     original_send = WebSocket.send_json

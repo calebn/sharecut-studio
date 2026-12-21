@@ -5,7 +5,6 @@ import contextlib
 import json
 import logging
 import secrets
-import time
 from collections.abc import Mapping
 from typing import Any, Literal, cast
 
@@ -39,16 +38,9 @@ from podcast_mcp.services.document_sync import (
 )
 from podcast_mcp.services.record import (
     HOST_PARTICIPANT_ID,
-    LeaseInUseError,
-    RecordAuthzError,
-    RecordRoomChangedError,
-    RecordSessionService,
-    RecordStateError,
-    RoomFullError,
-    connection_holds,
+    HostRecordAttachment,
+    HostRecordPorts,
     filter_record_event_for_guest,
-    record_hub_key,
-    route_record_ws_message,
 )
 from podcast_mcp.services.session_sync import (
     AuthzDecision,
@@ -78,21 +70,6 @@ def _wire_event(event: Mapping[str, Any], plane: Plane) -> dict[str, Any]:
     if isinstance(author, str) and author:
         frame["client_id"] = author
     return frame
-
-
-def _attach_failed_frame(exc: Exception) -> dict[str, Any]:
-    return {"type": "Error", "code": "record_attach_failed", "detail": str(exc)}
-
-
-def _record_echo_frame(
-    client_id: str, echo: Mapping[str, Any], snapshot: Mapping[str, Any]
-) -> dict[str, Any]:
-    return {
-        "type": "Echo",
-        "client_id": client_id,
-        "participant_id": echo.get("participant_id") or HOST_PARTICIPANT_ID,
-        "snapshot": snapshot,
-    }
 
 
 @router.websocket("/api/host/ws")
@@ -170,7 +147,6 @@ async def host_ws(
 
     subscriptions = contextlib.ExitStack()
     guard: GuestWsGuard | None = None
-    record: RecordSessionService | None = None
     try:
         await websocket.accept()
         guard = GuestWsGuard(
@@ -188,13 +164,6 @@ async def host_ws(
         subscriptions.callback(hub.unsubscribe, document_key, document_queue)
         tasks = WsTaskSet(f"host ws client_id={client_id}")
         record_tasks = WsTaskSet(f"host record ws client_id={client_id}")
-        record_queue: asyncio.Queue[dict[str, Any]] | None = None
-        attached_sid: str | None = None
-        failed_sid: str | None = None
-        fail_until = 0.0
-        no_room_sent = False
-        watch_failure_sent = False
-        attach_lock = asyncio.Lock()
         seq = 1
         presence_generation: int | None = None
 
@@ -225,134 +194,20 @@ async def host_ws(
                     await guard.close(1011, f"{plane} pump failed")
                 raise
 
-        async def detach_record() -> None:
-            nonlocal record, record_queue, attached_sid
-            with CancelScope(shield=True):
-                old = record
-                try:
-                    if record_queue is not None:
-                        hub.unsubscribe(record_hub_key(workspace.project), record_queue)
-                        record_queue = None
-                    await record_tasks.stop()
-                finally:
-                    try:
-                        if old is not None:
-                            with contextlib.suppress(WorkspaceQuiescingError):
-                                await run_in_threadpool(
-                                    old.disconnect, HOST_PARTICIPANT_ID, connection_id=connection_id
-                                )
-                    finally:
-                        record = None
-                        attached_sid = None
-
-        def claim_lost() -> bool:
-            return (
-                record is not None
-                and attached_sid is not None
-                and not connection_holds(
-                    record_hub_key(workspace.project), HOST_PARTICIPANT_ID, connection_id
-                )
-            )
-
-        async def attach_record() -> None:
-            async with attach_lock:
-                await attach_record_locked()
-
-        async def attach_record_locked() -> None:
-            nonlocal record, record_queue, attached_sid, failed_sid, fail_until, no_room_sent
-            if participant.is_draining or not participant.is_admitting():
-                return
-            try:
-                session_id = await participant.run_in_threadpool(
-                    RecordSessionService.started_session_id, workspace.project, attached_sid
-                )
-            except WorkspaceQuiescingError:
-                return
-            if (
-                record is not None
-                and attached_sid == session_id
-                and session_id
-                and not claim_lost()
-            ):
-                return
-            if record is not None:
-                await detach_record()
-            if not session_id:
-                if not no_room_sent:
-                    no_room_sent = True
-                    await send({"type": "Snapshot", "snapshot": None}, "record")
-                return
-            if (
-                time.monotonic() < fail_until
-                or participant.is_draining
-                or not participant.is_admitting()
-            ):
-                return
-            try:
-                pending_record = await participant.run_in_threadpool(
-                    RecordSessionService, workspace.project, session_id=session_id
-                )
-            except WorkspaceQuiescingError:
-                return
-            record_queue = hub.subscribe(record_hub_key(workspace.project), loop)
-            try:
-                echo, snapshot = await participant.run_in_threadpool(
-                    pending_record.join,
-                    role="host",
-                    display_name=label or "Host",
-                    client_id=f"record-join:{client_id}",
-                    connection_id=connection_id,
-                )
-                record = pending_record
-                attached_sid = session_id
-                failed_sid = None
-                await send(_record_echo_frame(client_id, echo, snapshot), "record")
-                await send({"type": "Snapshot", "snapshot": snapshot}, "record")
-                record_tasks.spawn(pump(record_queue, "record"))
-            except (RecordRoomChangedError, WorkspaceQuiescingError):
-                await detach_record()
-            except (
-                RecordStateError,
-                RecordAuthzError,
-                RoomFullError,
-                LeaseInUseError,
-                ValueError,
-                OSError,
-            ) as exc:
-                await detach_record()
-                failed_sid = session_id
-                fail_until = time.monotonic() + 1.0
-                await send(_attach_failed_frame(exc), "record")
-
-        async def watch_record_session() -> None:
-            nonlocal failed_sid, watch_failure_sent
-            assert guard is not None
-            # A room minted after this socket opened is joined without waiting for
-            # the next client frame, so guests see the host in the roster at once.
-            while not guard.closed and not participant.is_draining and participant.is_admitting():
-                if await participant.sleep_or_drain(HOST_RECORD_ATTACH_POLL_S):
-                    return
-                sid: str | None = None
-                try:
-                    sid = await participant.run_in_threadpool(
-                        RecordSessionService.started_session_id, workspace.project, attached_sid
-                    )
-                    if (sid != attached_sid or claim_lost()) and (not sid or sid != failed_sid):
-                        await attach_record()
-                    watch_failure_sent = False
-                except asyncio.CancelledError:
-                    raise
-                except WorkspaceQuiescingError:
-                    return
-                except Exception as exc:
-                    log.exception("record session watch failed client_id=%s", client_id)
-                    if sid:
-                        failed_sid = sid
-                        async with attach_lock:
-                            await detach_record()
-                    if not watch_failure_sent:
-                        watch_failure_sent = True
-                        await send(_attach_failed_frame(exc), "record")
+        attachment = HostRecordAttachment(
+            workspace.project,
+            client_id=client_id,
+            label=label,
+            connection_id=connection_id,
+            ports=HostRecordPorts(
+                participant=participant,
+                tasks=record_tasks,
+                send=lambda frame: send(frame, "record"),
+                is_closed=lambda: guard.closed,
+                pump=lambda queue: pump(queue, "record"),
+            ),
+            poll_interval=HOST_RECORD_ATTACH_POLL_S,
+        )
 
         def join_session() -> SessionApiSnapshot:
             nonlocal presence_generation
@@ -383,8 +238,8 @@ async def host_ws(
                     await send({"type": "Snapshot", "snapshot": initial_document}, "document")
                     tasks.spawn(pump(session_queue, "session"))
                     tasks.spawn(pump(document_queue, "document"))
-                    await attach_record()
-                    tasks.spawn(watch_record_session())
+                    await attachment.attach()
+                    tasks.spawn(attachment.watch())
                 while (
                     not guard.closed and not participant.is_draining and participant.is_admitting()
                 ):
@@ -407,35 +262,14 @@ async def host_ws(
                         continue
                     if message.get("plane") == "document":
                         continue
-                    await attach_record()
+                    await attachment.attach()
                     if participant.is_draining or not participant.is_admitting():
                         break
                     if message.get("type") == "Record":
-                        if record is None:
-                            continue
                         try:
-                            echo, seq = await participant.run_in_threadpool(
-                                route_record_ws_message,
-                                record,
-                                message,
-                                client_id=client_id,
-                                role="host",
-                                participant_id=HOST_PARTICIPANT_ID,
-                                seq=seq,
-                                connection_id=connection_id,
-                            )
-                            await send({**echo, "client_id": client_id}, "record")
+                            seq = await attachment.handle_message(message, seq)
                         except WorkspaceQuiescingError:
                             break
-                        except RecordAuthzError as exc:
-                            await send(
-                                {"type": "Error", "code": "forbidden", "detail": str(exc)}, "record"
-                            )
-                        except (RecordStateError, RoomFullError, ValueError) as exc:
-                            await send(
-                                {"type": "Error", "code": "invalid_state", "detail": str(exc)},
-                                "record",
-                            )
                         continue
                     if message.get("type") == "ViewerState":
                         try:
@@ -484,7 +318,7 @@ async def host_ws(
                             await participant.wait_in_flight()
                     finally:
                         try:
-                            await detach_record()
+                            await attachment.detach()
                         finally:
                             if (
                                 presence_generation is not None
@@ -501,5 +335,4 @@ async def host_ws(
             await participant.wait_in_flight()
         session = None
         document = None
-        record = None
         participant.mark_drained()
