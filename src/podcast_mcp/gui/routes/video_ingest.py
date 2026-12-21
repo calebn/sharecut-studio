@@ -84,6 +84,9 @@ class VideoCameraMediaResponse(BaseModel):
     duration_sec: float | None = None
     width: int | None = None
     height: int | None = None
+    rotation: Literal[0, 90, 180, 270] | None = None
+    display_width: int | None = None
+    display_height: int | None = None
     codec: str | None = None
     synced: bool
     sync: list[VideoCameraSyncSummaryResponse]
@@ -299,6 +302,13 @@ def _media_view(
         )
         for row in media.sync
     ]
+    rotation = video.rotation if video is not None else None
+    if video is not None:
+        disp_w, disp_h = (
+            (video.height, video.width) if rotation in (90, 270) else (video.width, video.height)
+        )
+    else:
+        disp_w, disp_h = None, None
     return VideoCameraMediaResponse(
         media_id=media.id,
         source_id=media.source_id,
@@ -315,6 +325,9 @@ def _media_view(
         ),
         width=video.width if video is not None else None,
         height=video.height if video is not None else None,
+        rotation=rotation,
+        display_width=disp_w,
+        display_height=disp_h,
         codec=video.codec if video is not None else None,
         synced=any(row.usable for row in media.sync),
         sync=sync_rows,

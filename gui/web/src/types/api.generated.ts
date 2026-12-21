@@ -4414,6 +4414,9 @@ export interface VideoCameraMediaResponse {
   duration_sec?: number | null;
   width?: number | null;
   height?: number | null;
+  rotation?: 0 | 90 | 180 | 270 | null;
+  display_width?: number | null;
+  display_height?: number | null;
   codec?: string | null;
   synced: boolean;
   sync: Array<VideoCameraSyncSummaryResponse>;

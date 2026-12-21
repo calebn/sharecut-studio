@@ -247,4 +247,58 @@ describe("VideoIngestPanel", () => {
     );
     expect(onOpenMonitor).toHaveBeenCalledWith("cam-b");
   });
+
+  it("displays effective display_width x display_height for rotated smartphone cameras", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-phone-a",
+          label: "Phone A",
+          media: [
+            videoCameraMedia({
+              media_id: "m-phone-a",
+              display_path: "cameras/phone-a.mov",
+              width: 1920,
+              height: 1080,
+              rotation: 90,
+              display_width: 1080,
+              display_height: 1920,
+              codec: "h264",
+              storage_mode: "copy",
+            }),
+          ],
+        }),
+        videoCamera({
+          camera_id: "cam-phone-b",
+          label: "Phone B",
+          media: [
+            videoCameraMedia({
+              media_id: "m-phone-b",
+              display_path: "cameras/phone-b.mov",
+              width: 1920,
+              height: 1080,
+              rotation: 270,
+              display_width: null,
+              display_height: null,
+              codec: "hevc",
+              storage_mode: "linked",
+            }),
+          ],
+        }),
+      ],
+    });
+
+    renderPanel(true);
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    expect(
+      within(panel).getByText("cameras/phone-a.mov · 1080x1920 · h264 · copy"),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByText(
+        "cameras/phone-b.mov · 1080x1920 · hevc · linked",
+      ),
+    ).toBeInTheDocument();
+  });
 });

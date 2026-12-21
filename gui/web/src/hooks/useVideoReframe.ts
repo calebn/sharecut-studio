@@ -29,6 +29,7 @@ import {
   MIN_CAPTION_LINES,
   MIN_ZOOM,
   type NormalizedFrameBox,
+  normalizedBoxToFraming,
   normalizeFocusId,
   omitRecordKey,
   ownGet,
@@ -431,16 +432,13 @@ export function useVideoReframe(
   const setNormalizedCropBox = useCallback(
     (box: NormalizedFrameBox) => {
       if (!active) return;
-      const clamped = clampNormalizedFrameBox(box);
-      const span = Math.max(clamped.w, clamped.h);
-      const next = clampFramingDraft({
-        cx: clamped.x + clamped.w / 2,
-        cy: clamped.y + clamped.h / 2,
-        zoom: span > 0 ? 1 / span : MIN_ZOOM,
+      const next = normalizedBoxToFraming(box, {
+        targetAspect: aspect,
+        sourceAspect,
       });
       setFramingByPath((prev) => ({ ...prev, [projectPath]: next }));
     },
-    [active, projectPath],
+    [active, aspect, projectPath, sourceAspect],
   );
 
   const resetFraming = useCallback(() => {
