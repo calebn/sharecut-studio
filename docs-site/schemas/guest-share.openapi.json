@@ -12210,6 +12210,17 @@
             "title": "End",
             "type": "number"
           },
+          "held_by_comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held By Comment"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -12272,7 +12283,8 @@
           "source",
           "reviewed",
           "reason",
-          "locked_by"
+          "locked_by",
+          "held_by_comment"
         ],
         "title": "ProgramShotView",
         "type": "object"

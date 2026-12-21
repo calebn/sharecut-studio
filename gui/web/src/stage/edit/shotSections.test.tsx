@@ -176,6 +176,47 @@ describe("Shot sections", () => {
     });
   });
 
+  it("names the comment that holds the shot and opens it", async () => {
+    const held = programView({
+      mode: "auto",
+      cameras: CAMERAS,
+      shots: [
+        programShot("shot-1", 4, 11, "cam-1", {
+          locked_by: "comment",
+          held_by_comment: "c-1",
+        }),
+      ],
+    });
+    open(held);
+    act(() =>
+      useDawStore.setState((s) => ({
+        project: s.project && {
+          ...s.project,
+          comments: [
+            {
+              id: "c-1",
+              body: "Fix the intro, the cut feels late and the wide is wrong",
+              author: "host",
+              created_at: "2026-12-01T00:00:00Z",
+              timeline_start: 5,
+              timeline_end: 9,
+              resolved: false,
+            } as never,
+          ],
+        },
+      })),
+    );
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: 'Held by a comment: "Fix the intro, the cut feels late and th…"',
+      }),
+    );
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "comment",
+      id: "c-1",
+    });
+  });
+
   it("says when the shot is gone", () => {
     open(VIDEO, "missing");
     expect(screen.getByText("Shot not found")).toBeInTheDocument();

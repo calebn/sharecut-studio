@@ -36,6 +36,7 @@ export function programShot(
     reviewed: false,
     reason: null,
     locked_by: null,
+    held_by_comment: null,
     ...overrides,
   };
 }

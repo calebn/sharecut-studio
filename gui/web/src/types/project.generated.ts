@@ -294,6 +294,7 @@ export interface ProgramShotView {
   reviewed: boolean;
   reason: string | null;
   locked_by: "pin" | "reviewed" | "comment" | null;
+  held_by_comment: string | null;
 }
 
 export interface ProgramView {

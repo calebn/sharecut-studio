@@ -78,15 +78,25 @@ def _comment_hits(comment: TimelineComment, shot: Shot) -> bool:
     return comment.timeline_start < shot.end and end > shot.start
 
 
-def locks(project: EpisodeProject) -> dict[str, LockedBy]:
+def comment_holds(project: EpisodeProject) -> dict[str, str]:
     open_comments = [c for c in project.review.comments if not c.resolved]
+    out: dict[str, str] = {}
+    for shot in project.timeline.program.shots:
+        hit = next((c for c in open_comments if _comment_hits(c, shot)), None)
+        if hit is not None:
+            out[shot.id] = hit.id
+    return out
+
+
+def locks(project: EpisodeProject) -> dict[str, LockedBy]:
+    held_by_comment = comment_holds(project)
     out: dict[str, LockedBy] = {}
     for shot in project.timeline.program.shots:
         if shot.source == "pinned":
             out[shot.id] = "pin"
         elif shot.reviewed:
             out[shot.id] = "reviewed"
-        elif any(_comment_hits(c, shot) for c in open_comments):
+        elif shot.id in held_by_comment:
             out[shot.id] = "comment"
     return out
 
