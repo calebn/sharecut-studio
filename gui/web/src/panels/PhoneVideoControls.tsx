@@ -219,19 +219,28 @@ export function PhoneVideoControlsView({
             role="region"
             aria-label="Phone video preview"
           >
-            <VideoMonitorSlotMedia
-              entry={previewEntry}
-              fit="contain"
-              lipOffsetMs={0}
-            />
             <div
-              className="phone-video-crop-box"
-              data-auto-framed={
-                model.reframeState.autoFramed ? "true" : undefined
+              className="phone-video-preview-stage"
+              style={
+                {
+                  "--phone-source-aspect": String(sourceAspect),
+                } as CSSProperties
               }
-              aria-hidden="true"
-              style={phoneCropBoxStyle(cropBox)}
-            />
+            >
+              <VideoMonitorSlotMedia
+                entry={previewEntry}
+                fit="contain"
+                lipOffsetMs={0}
+              />
+              <div
+                className="phone-video-crop-box"
+                data-auto-framed={
+                  model.reframeState.autoFramed ? "true" : undefined
+                }
+                aria-hidden="true"
+                style={phoneCropBoxStyle(cropBox)}
+              />
+            </div>
             <div className="phone-video-preview-overlay">
               <Pill tone="neutral">{activeCameraLabel}</Pill>
               {model.manifestLoading ? (

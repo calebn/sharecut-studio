@@ -420,7 +420,14 @@ describe("PhoneVideoControls", () => {
     const preview = await screen.findByRole("region", {
       name: "Phone video preview",
     });
-    const cropBox = preview.querySelector(
+    const stage = preview.querySelector(
+      ".phone-video-preview-stage",
+    ) as HTMLElement | null;
+    expect(stage).not.toBeNull();
+    expect(stage?.style.getPropertyValue("--phone-source-aspect")).toBe(
+      String(1920 / 1080),
+    );
+    const cropBox = stage?.querySelector(
       ".phone-video-crop-box",
     ) as HTMLElement | null;
     expect(cropBox).not.toBeNull();
@@ -479,6 +486,9 @@ describe("PhoneVideoControls", () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByText("Split recommended")).not.toBeInTheDocument();
+    expect(stage?.style.getPropertyValue("--phone-source-aspect")).toBe(
+      String(1080 / 1920),
+    );
     expect(cropBox?.style.getPropertyValue("--phone-crop-width")).toBe(
       "100.00%",
     );
