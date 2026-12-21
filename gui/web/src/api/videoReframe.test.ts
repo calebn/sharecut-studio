@@ -8,6 +8,7 @@ import {
 import {
   autoReframeCamera,
   configureVideoCaptions,
+  fetchVideoCaptionsConfig,
   renderVideoCaptions,
   setCameraReframe,
   setShotReframe,
@@ -195,13 +196,32 @@ describe("videoReframe API adapter", () => {
         applyToCamera: true,
       }),
     ).rejects.toThrow(/16:9, 9:16, or 1:1/);
+    await expect(fetchVideoCaptionsConfig("   ")).rejects.toThrow(
+      /episode path/,
+    );
+    await expect(fetchVideoCaptionsConfig("share:guest-token")).rejects.toThrow(
+      /shared view/i,
+    );
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("configures and renders project captions and rejects malformed payloads", async () => {
+  it("reads, configures, and renders project captions and rejects malformed payloads", async () => {
     const cfg = captionsConfig();
     const spy = reply(cfg);
 
+    await expect(fetchVideoCaptionsConfig(PROJECT_PATH)).resolves.toEqual(cfg);
+    expect(spy.mock.calls[0]![0]).toBe(
+      `/api/video/captions/config?${PATH_QUERY}`,
+    );
+    expect(spy.mock.calls[0]![1]?.method).toBeUndefined();
+    expect(spy.mock.calls[0]![1]?.cache).toBe("no-store");
+
+    reply({ enabled: true, max_lines: 0 });
+    await expect(fetchVideoCaptionsConfig(PROJECT_PATH)).rejects.toThrow(
+      /unreadable/,
+    );
+
+    reply(cfg);
     await expect(
       configureVideoCaptions({
         projectPath: PROJECT_PATH,
@@ -211,10 +231,10 @@ describe("videoReframe API adapter", () => {
       }),
     ).resolves.toEqual(cfg);
 
-    expect(spy.mock.calls[0]![0]).toBe(
+    expect(spy.mock.calls[2]![0]).toBe(
       `/api/video/captions/config?${PATH_QUERY}`,
     );
-    expect(spy.mock.calls[0]![1]?.method).toBe("PUT");
+    expect(spy.mock.calls[2]![1]?.method).toBe("PUT");
 
     await expect(
       configureVideoCaptions({
@@ -235,10 +255,10 @@ describe("videoReframe API adapter", () => {
       }),
     ).resolves.toEqual(rendered);
 
-    expect(spy.mock.calls[1]![0]).toBe(
+    expect(spy.mock.calls[3]![0]).toBe(
       `/api/video/captions/render?${PATH_QUERY}`,
     );
-    expect(spy.mock.calls[1]![1]?.method).toBe("POST");
+    expect(spy.mock.calls[3]![1]?.method).toBe("POST");
 
     reply({ fmt: "bad", aspect: "9:16" });
     await expect(

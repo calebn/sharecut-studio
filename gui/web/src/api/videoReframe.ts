@@ -341,6 +341,29 @@ export async function autoReframeCamera(
   return body;
 }
 
+async function readCaptionsConfigResponse(
+  res: Response,
+): Promise<CaptionsConfigResponse> {
+  const body: unknown = await res.json();
+  if (!isValidCaptionsConfig(body)) {
+    throw new Error("The captions configuration response was unreadable.");
+  }
+  return body;
+}
+
+/** Read persisted project caption settings (`GET /api/video/captions/config`). */
+export async function fetchVideoCaptionsConfig(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<CaptionsConfigResponse> {
+  const res = await apiFetch(
+    projectPath,
+    { host: withProjectPath(CAPTIONS_CONFIG_PATH, projectPath) },
+    { signal, cache: "no-store" },
+  );
+  return readCaptionsConfigResponse(res);
+}
+
 /** Persist project caption settings (`PUT /api/video/captions/config`). */
 export async function configureVideoCaptions(
   options: ConfigureVideoCaptionsOptions,
@@ -379,11 +402,7 @@ export async function configureVideoCaptions(
       signal: options.signal,
     },
   );
-  const body: unknown = await res.json();
-  if (!isValidCaptionsConfig(body)) {
-    throw new Error("The captions configuration response was unreadable.");
-  }
-  return body;
+  return readCaptionsConfigResponse(res);
 }
 
 /** Render project captions (`POST /api/video/captions/render`). */

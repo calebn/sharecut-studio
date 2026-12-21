@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
-from podcast_mcp.models import load_project
+from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     FaceDetection,
@@ -187,7 +187,7 @@ def _call(fn: Callable[[], _T]) -> _T:
         raise _coded_error(exc) from exc
 
 
-def _require_video_workspace(request: Request, path: str | None) -> ProjectWorkspace:
+def _require_video_project(request: Request, path: str | None) -> tuple[Path, EpisodeProject]:
     if not video_enabled():
         raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
     if path is not None:
@@ -200,6 +200,11 @@ def _require_video_workspace(request: Request, path: str | None) -> ProjectWorks
     project = load_project(project_path)
     if not project.timeline.cameras:
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+    return project_path, project
+
+
+def _require_video_workspace(request: Request, path: str | None) -> ProjectWorkspace:
+    project_path, _ = _require_video_project(request, path)
     return ProjectWorkspace.open(project_path)
 
 
@@ -313,6 +318,15 @@ def video_camera_auto_reframe(
         return AutoReframeResponse.model_validate(res)
 
     return _call(_run)
+
+
+@router.get("/api/video/captions/config", response_model=CaptionsConfigResponse)
+def video_captions_config_get(
+    request: Request,
+    path: str | None = Query(None),
+) -> CaptionsConfigResponse:
+    _, project = _require_video_project(request, path)
+    return CaptionsConfigResponse.model_validate(project.timeline.program.captions)
 
 
 @router.put("/api/video/captions/config", response_model=CaptionsConfigResponse)

@@ -4790,6 +4790,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/tunnel/status": TunnelStatusResponse;
   readonly "GET /api/video/cameras": VideoCamerasResponse;
   readonly "GET /api/video/cameras/{camera_id}/segments/continuity": CameraContinuityAuditResponse;
+  readonly "GET /api/video/captions/config": CaptionsConfigResponse;
   readonly "GET /api/video/export/readiness": VideoExportReadinessResponse;
   readonly "GET /api/video/manifest/{quick_fp}": VideoManifestResponse;
   readonly "GET /api/video/native-capture/backend": NativeCaptureBackendResponse;
