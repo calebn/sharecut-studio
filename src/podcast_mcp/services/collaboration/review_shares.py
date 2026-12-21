@@ -13,13 +13,14 @@ import json
 import logging
 import threading
 import uuid
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.share_capabilities import (
     CAP_MCP,
+    CAP_VIDEO,
     RECORD_ROLE_PRESETS,
     RECORD_ROLE_RECOVERY,
     has_capability,
@@ -99,6 +100,7 @@ def _validate_record_share_args(
     participant_id: str | None,
     ga: str,
     require_sign_in: bool,
+    capabilities: list[str] | None = None,
 ) -> tuple[str, str | None, list[str]]:
     if review_version_id != RECORD_REVIEW_VERSION_SENTINEL:
         raise CodedValueError(
@@ -134,7 +136,12 @@ def _validate_record_share_args(
             "record links do not support restricted access yet. Share it with anyone who has the link.",
             code="invalid_record_request",
         )
-    return record_role, participant_id, record_capabilities_for_role(record_role)
+    with_video = bool(capabilities and CAP_VIDEO in capabilities)
+    return (
+        record_role,
+        participant_id,
+        record_capabilities_for_role(record_role, with_video=with_video),
+    )
 
 
 def _claim_and_save_share(project: EpisodeProject, template: dict[str, Any]) -> ShareRegistryRow:
@@ -289,6 +296,7 @@ def create_share(
         participant_id=participant_id,
         ga=ga,
         require_sign_in=require_sign_in,
+        capabilities=capabilities,
     )
     created = _now_iso()
     # Mint + claim with retry on reservation races; UNIQUE before sidecar write.
@@ -756,3 +764,31 @@ def register_share_globally(
             reg.claim_active(row)
         return
     reg.upsert_active_metadata(row)
+
+
+def revoke_prior_record_rooms(
+    session_id: str,
+    list_rooms: Callable[[str], Sequence[str]],
+    revoke_room: Callable[[str], bool],
+) -> tuple[list[str], bool]:
+    """Revoke every earlier record room for *session_id* and return ``(stale, unverified)``."""
+    attempted: Sequence[str] = []
+    listed = False
+    try:
+        attempted = list_rooms(session_id)
+        listed = True
+    except Exception:
+        log.exception("failed to list previous record rooms")
+    ended: set[str] = set()
+    for prior in attempted:
+        try:
+            if revoke_room(prior):
+                ended.add(prior)
+        except Exception:
+            log.exception("failed to revoke previous record room %s", prior)
+    try:
+        return list(list_rooms(session_id)), False
+    except Exception:
+        log.exception("failed to verify previous record rooms")
+        # A room whose every live link was revoked is gone even unverified (#2329).
+        return [prior for prior in attempted if prior not in ended], not listed

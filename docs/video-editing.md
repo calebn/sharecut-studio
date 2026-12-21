@@ -105,8 +105,14 @@ and `view.visible: false` (until video has ever been used), while mutations and
 The repo has no feature-flag mechanism in `contracts/caps.json`, which holds
 share capabilities and extension ids. A host setting read through
 `settings.flag` is the existing pattern, as `PODCAST_GUEST_RENDER` shows.
-Planned, built by later slices: a `video` record capability joins
-`ALL_CAPABILITIES` and `contracts/caps.json` when guest cameras land.
+Record rooms add the `video` (`CAP_VIDEO`) capability to `ALL_CAPABILITIES`
+and `contracts/caps.json`: `record_capabilities_for_role(role, with_video=True)`
+appends `video` only for live record roles (`guest`, `producer`) and never
+`recovery`. `POST /api/shares/record` (`RecordRoomCreateRequest.with_video`)
+and `ShareService.create_record_room(..., with_video=True)` are opt-in
+(`with_video=False` default preserves audio-only rooms) and fail closed with
+HTTP `403` (`X-Sharecut-Error-Code: video_disabled`) when `PODCAST_VIDEO` is
+off; `replace_closed_record_invite` preserves `video` from the source invite.
 
 ## Audio-only projects show no video UI
 

@@ -415,7 +415,11 @@ columns: `kind`, `role` (`guest`, `producer`, `recovery`, or NULL), `session_id`
 Sidecar rows stay in `artifacts/review/shares.json` with the same fields (no token).
 Scoped post-session recovery links (`role="recovery"`, capability `recover` only) are minted per `(session_id, participant_id)` via `ShareService.create_record_recovery_link` / `POST /api/record/sessions/{session_id}/recovery-link`, revoked via `ShareService.revoke_record_recovery_link` / `DELETE /api/record/sessions/{session_id}/recovery-link/{participant_id}` (or `ShareService.revoke(token)`), never grant live room WebSocket or command access, never keep a room open or block `restore_room`, stay usable across `revoke_room()`, and are excluded from `ShareService.list_presented()` / `GET /api/shares` (they are surfaced per participant on `GET /api/record/sessions` under `participants[].recovery_link`).
 Mint a room (`session_id` + guest + producer tokens) with
-`podcast review share --kind record` or `POST /api/shares/record`; end it with
+`podcast review share --kind record` or `POST /api/shares/record` (optional
+`with_video: true` grants `video` (`CAP_VIDEO`) on live `guest` and `producer`
+invites when `PODCAST_VIDEO` is enabled or fails closed with 403
+`video_disabled` when off, never on `recovery`, and is preserved by
+`replace_closed_record_invite` / `POST /api/shares/record/{source_token}/replace`); end it with
 `podcast review revoke-share --session-id` / `POST /api/shares/rooms/{session_id}/revoke`
 / MCP `revoke_record_room_tool` (all final; the service can also revoke a room restorably,
 see [Restorable revoke](#restorable-revoke), and a room minted inside that window leaves the

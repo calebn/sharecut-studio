@@ -50,7 +50,7 @@ from podcast_mcp.services.collaboration import (
     validate_listen_create_options,
 )
 from podcast_mcp.services.record import RecordLandingError, RecordStateError
-from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedPermissionError, CodedValueError
 
 router = APIRouter()
 
@@ -308,7 +308,10 @@ def create_host_record_room(
             expires_at=body.expires_at,
             target=body.target,
             land_first=body.land_first,
+            with_video=body.with_video,
         )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "forbidden") from exc
     except RecordStaleLinksError as exc:
         detail = {
             "error": exc.code,
@@ -344,6 +347,8 @@ def replace_host_record_invite(
             source_token,
             public_base_url=_origin(request),
         )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code=exc.code or "forbidden") from exc
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="share_not_found") from exc
     except RecordStateError as exc:

@@ -53,6 +53,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     register_share_globally,
     registry_only_shares,
     resolve_share,
+    revoke_prior_record_rooms,
     revoke_share,
     share_holds_media,
     sidecar_share,
@@ -63,6 +64,7 @@ from podcast_mcp.services.collaboration.review_versions import get_version, vers
 from podcast_mcp.services.collaboration.share_capabilities import (
     CAP_MCP,
     CAP_PLAY,
+    CAP_VIDEO,
     CAP_VIEW,
     RECORD_ROLE_RECOVERY,
     GuestWords,
@@ -123,6 +125,7 @@ from podcast_mcp.util.project_state import (
     file_revision,
     record_room_lock_path,
 )
+from podcast_mcp.util.video_gate import video_enabled
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 log = logging.getLogger(__name__)
@@ -602,6 +605,7 @@ class ShareService:
         public_base_url: str | None = None,
         expires_at: str | None = None,
         require_room: bool = True,
+        with_video: bool = False,
     ) -> _sr.PresentedShare:
         """Mint one kind=record token. No object storage upload, proxies, or mix version."""
         if str(role or "").strip().lower() == RECORD_ROLE_RECOVERY:
@@ -609,7 +613,9 @@ class ShareService:
                 "use create_record_recovery_link to mint scoped recovery links.",
                 code="invalid_record_request",
             )
-        caps = record_capabilities_for_role(role)
+        if with_video and not video_enabled():
+            raise CodedPermissionError("Video recording is disabled.", code="video_disabled")
+        caps = record_capabilities_for_role(role, with_video=with_video)
         with self._record_room_guard():
             if require_room and not self._is_active_usable_room(session_id):
                 raise KeyError(f"record room not found: {session_id}")
@@ -779,11 +785,13 @@ class ShareService:
                 "A guest was removed and their link is unknown, so every invite of this "
                 "room is closed. Start a new room."
             )
+        with_video = has_capability(list(source.get("capabilities") or []), CAP_VIDEO)
         return self.create_record_token(
             role=role,
             session_id=session_id,
             public_base_url=public_base_url,
             expires_at=source.get("expires_at"),
+            with_video=with_video,
         )
 
     def create_record_room(
@@ -793,6 +801,7 @@ class ShareService:
         expires_at: str | None = None,
         target: str | dict[str, Any] | None = None,
         land_first: bool = False,
+        with_video: bool = False,
     ) -> _sr.RecordRoomCreated:
         """Mint one room: session_id + guest token + producer token.
 
@@ -825,6 +834,9 @@ class ShareService:
             unsaved_takes,
         )
 
+        if with_video and not video_enabled():
+            raise CodedPermissionError("Video recording is disabled.", code="video_disabled")
+
         with self._record_room_guard():
             self.sweep_pending()
             assert_no_open_take(self.ws.project)
@@ -850,12 +862,14 @@ class ShareService:
                     public_base_url=public_base_url,
                     expires_at=expires_at,
                     require_room=False,
+                    with_video=with_video,
                 )
                 producer = self.create_record_token(
                     role="producer",
                     session_id=session_id,
                     public_base_url=public_base_url,
                     expires_at=expires_at,
+                    with_video=with_video,
                 )
                 begin_record_session(self.ws.project, session_id, target)
             except Exception:
@@ -877,28 +891,11 @@ class ShareService:
                 room["left_behind_message"] = note
             if left.takes:
                 room["warning"] = describe_unsaved_takes(left)
-            attempted: Sequence[str] = []
-            listed = False
-            try:
-                attempted = self._live_other_record_rooms(session_id)
-                listed = True
-            except Exception:
-                log.exception("failed to list previous record rooms")
-            ended: set[str] = set()
-            for prior in attempted:
-                try:
-                    if self._room_fully_revoked(prior):
-                        ended.add(prior)
-                except Exception:
-                    log.exception("failed to revoke previous record room %s", prior)
-            unverified = False
-            try:
-                stale = self._live_other_record_rooms(session_id)
-            except Exception:
-                log.exception("failed to verify previous record rooms")
-                # A room whose every live link was revoked is gone even unverified (#2329).
-                stale = [prior for prior in attempted if prior not in ended]
-                unverified = not listed
+            stale, unverified = revoke_prior_record_rooms(
+                session_id,
+                self._live_other_record_rooms,
+                self._room_fully_revoked,
+            )
             invalidate_record_session_cache(self.ws.project)
             if unverified or stale:
                 raise RecordStaleLinksError(session_id, room, stale, unverified=unverified)

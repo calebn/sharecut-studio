@@ -11,7 +11,8 @@
     "mcp",
     "join",
     "monitor",
-    "recover"
+    "recover",
+    "video"
   ],
   "stable_feature_ids": [
     "share.routes",

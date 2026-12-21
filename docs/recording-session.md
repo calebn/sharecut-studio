@@ -140,7 +140,11 @@ cooldown pools and rate limits. No third token index. See
 
 One **room** has a `session_id` and **two tokens** (guest and producer), both
 `kind=record` and both served at `/rec/{token}`. Caps are frozen on the token
-from `RECORD_ROLE_PRESETS` (never client-chosen). Opening the guest link is how
+from `RECORD_ROLE_PRESETS` (never client-chosen); passing `with_video: true` on
+a room mint (`ShareService.create_record_room` / `POST /api/shares/record`)
+appends `video` (`CAP_VIDEO`) for `guest` and `producer` when `PODCAST_VIDEO` is
+enabled (`403 video_disabled` when off), and `replace_closed_record_invite`
+preserves `video` from the prior invite. Opening the guest link is how
 a producer becomes recorded next take. Prefix ↔ kind is enforced: `/r/` with a
 `record` row and `/rec/` with a `review` row serve the app shell, whose guest
 cover says the link is invalid and to ask the host for a new link (the API stays 404;
@@ -377,11 +381,11 @@ Shipped record caps: `join` (be recorded), `monitor` (hear the room), `comment`
 see every marker, their own comments, and comments marked `visibility="everyone"` until landing, plus unpinned (`visibility=None`) text
 comments when the host or a `comment`-capable producer turns on the room setting `guests_see_notes`, set with the
 `SetGuestsSeeNotes` command; off by
-default, reset to off for each new room; comments marked `visibility="hosts"` stay hidden from other guests even when `guests_see_notes` is on). Later:
-`control` (start/stop/pause), `talk` (producer push-to-talk), `video`. Roles are a
+default, reset to off for each new room; comments marked `visibility="hosts"` stay hidden from other guests even when `guests_see_notes` is on), and opt-in `video` (`CAP_VIDEO`, added when a room is minted with `with_video=True` while `PODCAST_VIDEO` is on, preserved by `replace_closed_record_invite`, never granted on `recovery` links). Later:
+`control` (start/stop/pause), `talk` (producer push-to-talk). Roles are a
 **kind-scoped** map (`RECORD_ROLE_PRESETS` in `share_capabilities.py` / `contracts/caps.json`), not
-keys stuffed into review `REVIEW_ROLE_CAPABILITIES`: **guest** = `join monitor comment`;
-**producer** = `monitor comment` (allows `SetGuestsSeeNotes`, not `control`); **host** = all.
+keys stuffed into review `REVIEW_ROLE_CAPABILITIES`: **guest** = `join monitor comment` (`+ video` when opted in);
+**producer** = `monitor comment` (`+ video` when opted in; allows `SetGuestsSeeNotes`, not `control`); **host** = all.
 
 Chunk upload is on for `join` tokens (`build.upload: true`). Producer tokens
 advertise `build.upload: false` (no `join` cap). `build.capture` and

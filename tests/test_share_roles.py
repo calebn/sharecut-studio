@@ -169,6 +169,32 @@ def test_record_capabilities_for_role_guest_producer() -> None:
     assert record_capabilities_for_role("GUEST") == ["join", "monitor", "comment"]
 
 
+def test_record_capabilities_for_role_with_video() -> None:
+    assert record_capabilities_for_role("guest", with_video=True) == [
+        "join",
+        "monitor",
+        "comment",
+        "video",
+    ]
+    assert record_capabilities_for_role("producer", with_video=True) == [
+        "monitor",
+        "comment",
+        "video",
+    ]
+    assert record_capabilities_for_role("recovery", with_video=True) == ["recover"]
+    assert record_capabilities_for_role("guest", with_video=False) == [
+        "join",
+        "monitor",
+        "comment",
+    ]
+    assert record_capabilities_for_role("producer", with_video=False) == ["monitor", "comment"]
+    assert RECORD_ROLE_PRESETS == {
+        "guest": ["join", "monitor", "comment"],
+        "producer": ["monitor", "comment"],
+        "recovery": ["recover"],
+    }
+
+
 def test_record_role_unknown_raises() -> None:
     with pytest.raises(ValueError, match="unknown record role"):
         record_capabilities_for_role("viewer")
