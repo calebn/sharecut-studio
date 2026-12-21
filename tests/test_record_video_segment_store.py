@@ -28,6 +28,7 @@ from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentReason,
     VideoSegmentState,
     VideoSegmentStore,
+    VideoUsage,
 )
 from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util.coded_error import CodedError
@@ -253,6 +254,8 @@ def test_the_highest_allowed_index_is_accepted(store: VideoSegmentStore) -> None
         {"duration": 900.5},
         {"duration": float("inf")},
         {"rung": ""},
+        {"rung": "10 80p"},
+        {"rung": "a/b"},
     ],
     ids=lambda o: next(iter(o)) + "=" + repr(next(iter(o.values()))),
 )
@@ -757,7 +760,7 @@ def test_the_per_person_total_covers_landed_rows_across_takes(store: VideoSegmen
 
 def test_refused_discarded_failed_and_expired_bytes_are_released(store: VideoSegmentStore) -> None:
     for index in range(4):
-        _reserve(store, _key(index), declared=4 * GIB)
+        _reserve(store, _key(index), declared=4 * GIB, now_ns=1_000 if index == 3 else None)
     store.transition(
         _key(0),
         _sha("a"),
@@ -767,7 +770,54 @@ def test_refused_discarded_failed_and_expired_bytes_are_released(store: VideoSeg
     )
     store.transition(_key(1), _sha("a"), VideoSegmentState.OPEN, VideoSegmentState.DISCARDED)
     assert store.usage(SESSION, PID).participant_pending_bytes == 8 * GIB
+    store.transition(_key(2), _sha("a"), VideoSegmentState.OPEN, VideoSegmentState.COMPLETING)
+    store.transition(
+        _key(2),
+        _sha("a"),
+        VideoSegmentState.COMPLETING,
+        VideoSegmentState.FAILED,
+        reason=VideoSegmentReason.OBJECT_REJECTED,
+    )
+    assert store.usage(SESSION, PID).participant_pending_bytes == 4 * GIB
+    assert [row.key for row in store.expire_open(now_ns=10**18)] == [_key(3)]
+    usage = store.usage(SESSION, PID)
+    assert usage == VideoUsage(0, 0, 0)
     assert _reserve(store, _key(4), declared=4 * GIB).created is True
+
+
+def test_a_failed_landing_still_counts_toward_both_totals_and_stays_work(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key(), declared=4 * GIB)
+    sha = _sha("a")
+    _walk(store, _key(), sha, VideoSegmentState.STAGED)
+    store.transition(
+        _key(),
+        sha,
+        VideoSegmentState.STAGED,
+        VideoSegmentState.LAND_FAILED,
+        reason=VideoSegmentReason.PROJECT_BUSY,
+    )
+    usage = store.usage(SESSION, PID)
+    assert usage.participant_pending_bytes == 0
+    assert usage.participant_live_bytes == 4 * GIB
+    assert usage.session_live_bytes == 4 * GIB
+    assert [row.key for row in store.non_terminal_rows()] == [_key()]
+
+
+def test_the_file_ack_time_does_not_move_when_a_landing_is_tried_again(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key())
+    sha = _sha("a")
+    _walk(store, _key(), sha, VideoSegmentState.STAGED)
+    acked = store.get(_key()).acked_ns
+    assert acked is not None
+    store.transition(_key(), sha, VideoSegmentState.STAGED, VideoSegmentState.LAND_FAILED)
+    back = store.transition(
+        _key(), sha, VideoSegmentState.LAND_FAILED, VideoSegmentState.STAGED, now_ns=acked + 10**9
+    )
+    assert back.applied and back.row.acked_ns == acked
 
 
 def test_the_session_cap_holds_across_people(store: VideoSegmentStore) -> None:
