@@ -19,7 +19,10 @@ from podcast_mcp.services.record.upload import (
     parse_participant_id,
     parse_session_id,
 )
-from podcast_mcp.services.record.upload_direct import verify_video_segment_key
+from podcast_mcp.services.record.upload_direct import (
+    verify_video_segment_key,
+    video_segment_relpath,
+)
 from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PART_BYTES,
     VIDEO_PRESIGN_TTL_S,
@@ -166,13 +169,6 @@ def _cleanup_staging_files(staged_dest: Path) -> None:
             candidate.unlink(missing_ok=True)
 
 
-def _segment_suffix(object_key: str) -> str:
-    suffix = Path(object_key).suffix.lower()
-    if suffix in {".mp4", ".mov"}:
-        return suffix
-    return ".mp4"
-
-
 def presign_video_multipart_parts(
     client: ObjectStoreClient,
     *,
@@ -284,10 +280,7 @@ def stage_video_segment(
     on_staged: Callable[[StagedVideoSegment], None],
 ) -> StagedVideoSegment:
     sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(target, object_key)
-    seg_rel = (
-        f"media/video_segments/{sid}/{pid}/"
-        f"take-{take_idx}-seg-{seg_idx}-{sha_lower[:16]}{_segment_suffix(object_key)}"
-    )
+    seg_rel = video_segment_relpath(sid, pid, take_idx, seg_idx, sha_lower)
     final_path = root / seg_rel
     if final_path.is_file():
         _require_same_bytes(final_path, sha_lower)

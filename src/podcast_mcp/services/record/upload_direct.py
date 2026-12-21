@@ -137,6 +137,15 @@ def video_segment_object_key(
     return f"rec-uploads/{sid}/video/{pid}/{take_idx}/{seg_idx}-{digest[:16]}.mp4"
 
 
+def video_segment_relpath(
+    session_id: str, participant_id: str, take_index: int, segment_index: int, sha256: str
+) -> str:
+    sid, pid, take_idx, seg_idx, digest = _video_key_parts(
+        session_id, participant_id, take_index, segment_index, sha256
+    )
+    return f"media/video_segments/{sid}/{pid}/take-{take_idx}-seg-{seg_idx}-{digest[:16]}.mp4"
+
+
 def verify_video_segment_key(
     claimed_key: str,
     *,

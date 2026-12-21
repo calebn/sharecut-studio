@@ -14,7 +14,10 @@ from podcast_mcp.services.record.upload import (
     parse_participant_id,
     parse_session_id,
 )
-from podcast_mcp.services.record.upload_direct import verify_video_segment_key
+from podcast_mcp.services.record.upload_direct import (
+    verify_video_segment_key,
+    video_segment_relpath,
+)
 from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_MAX_ATTEMPTS,
     VIDEO_OPEN_EXPIRY_S,
@@ -270,6 +273,8 @@ def _checked_key(key: VideoSegmentKey) -> VideoSegmentKey:
 
 
 def _checked_sha(sha256: str) -> str:
+    if not isinstance(sha256, str):
+        raise RecordUploadError("invalid sha256")
     digest = sha256.strip().lower()
     if not _SHA256.fullmatch(digest):
         raise RecordUploadError("invalid sha256")
@@ -277,10 +282,53 @@ def _checked_sha(sha256: str) -> str:
 
 
 def _checked_rung(rung_id: str) -> str:
+    if not isinstance(rung_id, str):
+        raise RecordUploadError("invalid rung_id")
     rung = rung_id.strip()
     if not rung or len(rung) > VIDEO_RUNG_ID_MAX_CHARS or not _RUNG.fullmatch(rung):
         raise RecordUploadError("invalid rung_id")
     return rung
+
+
+def _checked_reason(reason: object) -> str | None:
+    if reason is None:
+        return None
+    try:
+        return VideoSegmentReason(reason).value
+    except ValueError:
+        raise RecordUploadError("invalid reason") from None
+
+
+def _checked_state(state: object) -> VideoSegmentState:
+    try:
+        return VideoSegmentState(state)
+    except ValueError:
+        raise RecordUploadError("invalid state") from None
+
+
+def _checked_upload_id(upload_id: object) -> str:
+    if not isinstance(upload_id, str) or not upload_id.strip():
+        raise RecordUploadError("invalid upload_id")
+    return upload_id.strip()
+
+
+def _checked_relpath(relpath: object, slot: VideoSegmentKey, digest: str) -> str | None:
+    if relpath is None:
+        return None
+    expected = video_segment_relpath(
+        slot.session_id, slot.participant_id, slot.take_index, slot.segment_index, digest
+    )
+    if relpath != expected:
+        raise RecordUploadError("invalid relpath")
+    return str(relpath)
+
+
+def _checked_media_id(media_id: object) -> str | None:
+    if media_id is None:
+        return None
+    if not isinstance(media_id, str):
+        raise RecordUploadError("invalid media_id")
+    return media_id.strip() or None
 
 
 class VideoSegmentStore:
@@ -324,8 +372,9 @@ class VideoSegmentStore:
             )
 
     def get(self, key: VideoSegmentKey) -> VideoSegmentRow | None:
+        slot = _checked_key(key)
         with store_access(self._workspace_ref, self._lock):
-            return self._fetch(key)
+            return self._fetch(slot)
 
     def reserve(
         self,
@@ -406,14 +455,17 @@ class VideoSegmentStore:
     def set_upload_id(
         self, key: VideoSegmentKey, sha256: str, upload_id: str
     ) -> VideoSegmentRow | None:
+        slot = _checked_key(key)
+        digest = _checked_sha(sha256)
+        clean_id = _checked_upload_id(upload_id)
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             self._conn.execute(
                 "UPDATE record_video_segments SET upload_id = ?, updated_ns = ? "
                 "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
                 "AND segment_index = ? AND sha256 = ? AND state = 'open' AND upload_id IS NULL",
-                (upload_id, time.time_ns(), *key, sha256),
+                (clean_id, time.time_ns(), *slot, digest),
             )
-            return self._fetch(key)
+            return self._fetch(slot)
 
     def transition(
         self,
@@ -429,18 +481,26 @@ class VideoSegmentStore:
         media_id: str | None = None,
         now_ns: int | None = None,
     ) -> TransitionResult:
+        slot = _checked_key(key)
+        digest = _checked_sha(sha256)
+        source = _checked_state(from_state)
+        target = _checked_state(to_state)
+        reason_text = _checked_reason(reason)
+        path = _checked_relpath(relpath, slot, digest)
+        media = _checked_media_id(media_id)
         now = time.time_ns() if now_ns is None else now_ns
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
-            current = self._fetch(key)
+            current = self._fetch(slot)
             if (
                 current is None
-                or current.sha256 != sha256
-                or current.state != from_state
-                or to_state not in _TRANSITIONS[from_state]
+                or current.sha256 != digest
+                or current.state != source
+                or target not in _TRANSITIONS[source]
             ):
                 return TransitionResult(current, False)
-            stored_path = relpath or current.relpath
-            if to_state is _S.STAGED and not stored_path:
+            if target is _S.STAGED and not (path or current.relpath):
+                return TransitionResult(current, False)
+            if target is _S.LANDED and not (media or current.media_id):
                 return TransitionResult(current, False)
             self._conn.execute(
                 "UPDATE record_video_segments SET state = ?, reason = ?, retry_after_ns = ?, "
@@ -451,24 +511,24 @@ class VideoSegmentStore:
                 "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
                 "AND segment_index = ? AND sha256 = ? AND state = ?",
                 (
-                    to_state.value,
-                    None if reason is None else str(reason),
+                    target.value,
+                    reason_text,
                     retry_after_ns,
-                    1 if to_state is _S.FAILED else 0,
+                    1 if target is _S.FAILED else 0,
                     probe_json,
-                    relpath,
-                    media_id,
+                    path,
+                    media,
                     now,
-                    to_state is _S.STAGED,
+                    target is _S.STAGED,
                     now,
-                    to_state is _S.LANDED,
+                    target is _S.LANDED,
                     now,
-                    *key,
-                    sha256,
-                    from_state.value,
+                    *slot,
+                    digest,
+                    source.value,
                 ),
             )
-            return TransitionResult(self._fetch(key), True)
+            return TransitionResult(self._fetch(slot), True)
 
     def defer(
         self,
@@ -480,51 +540,62 @@ class VideoSegmentStore:
         retry_after_ns: int,
         now_ns: int | None = None,
     ) -> TransitionResult:
+        slot = _checked_key(key)
+        digest = _checked_sha(sha256)
+        wanted = _checked_state(state)
+        reason_text = _checked_reason(reason)
+        if reason_text is None:
+            raise RecordUploadError("invalid reason")
         now = time.time_ns() if now_ns is None else now_ns
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
-            current = self._fetch(key)
+            current = self._fetch(slot)
             if (
                 current is None
-                or current.sha256 != sha256
-                or current.state != state
-                or state not in _WORK_STATES
+                or current.sha256 != digest
+                or current.state != wanted
+                or wanted not in _WORK_STATES
             ):
                 return TransitionResult(current, False)
             self._conn.execute(
                 "UPDATE record_video_segments SET reason = ?, retry_after_ns = ?, updated_ns = ? "
                 "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
                 "AND segment_index = ? AND sha256 = ? AND state = ?",
-                (str(reason), retry_after_ns, now, *key, sha256, state.value),
+                (reason_text, retry_after_ns, now, *slot, digest, wanted.value),
             )
-            return TransitionResult(self._fetch(key), True)
+            return TransitionResult(self._fetch(slot), True)
 
     def rows_for_participant(self, session_id: str, participant_id: str) -> list[VideoSegmentRow]:
+        sid = parse_session_id(session_id)
+        pid = parse_participant_id(participant_id)
         with store_access(self._workspace_ref, self._lock):
             raw = self._conn.execute(
                 "SELECT * FROM record_video_segments WHERE session_id = ? AND participant_id = ? "
                 "ORDER BY take_index, segment_index",
-                (session_id, participant_id),
+                (sid, pid),
             ).fetchall()
         return [_row(item) for item in raw]
 
     def non_terminal_rows(self, session_id: str | None = None) -> list[VideoSegmentRow]:
+        sid = None if session_id is None else parse_session_id(session_id)
         with store_access(self._workspace_ref, self._lock):
-            if session_id is None:
+            if sid is None:
                 raw = self._conn.execute(_SELECT_WORK).fetchall()
             else:
-                raw = self._conn.execute(_SELECT_WORK_IN_SESSION, (session_id,)).fetchall()
+                raw = self._conn.execute(_SELECT_WORK_IN_SESSION, (sid,)).fetchall()
         return [_row(item) for item in raw]
 
     def mark_take_discarded(
         self, session_id: str, take_index: int, *, now_ns: int | None = None
     ) -> int:
+        sid = parse_session_id(session_id)
+        take = parse_video_index(take_index, name="take_index")
         now = time.time_ns() if now_ns is None else now_ns
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             cur = self._conn.execute(
                 "UPDATE record_video_segments SET state = 'discarded', reason = NULL, "
                 "retry_after_ns = 0, updated_ns = ? WHERE session_id = ? AND take_index = ? "
                 "AND state NOT IN ('discarded', 'refused')",
-                (now, session_id, take_index),
+                (now, sid, take),
             )
         return int(cur.rowcount)
 
