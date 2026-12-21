@@ -570,6 +570,10 @@ with axe before the collected results are asserted.
 | fails closed with zero Live room video DOM when video_enabled is true without video capability | `gui/web/e2e-compat/video-record-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Live room video on desktop with preflight, camera mode toggle, and OPFS context on Chromium and WebKit | `gui/web/e2e-compat/video-record-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
 | adapts Live room video cleanly to 390x844 phone viewport with touch controls, zero overflow, and axe clean | `gui/web/e2e-compat/video-record-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| enforces single overlay row on phone viewports with Single row pill, hidden z inputs, and row-0 edit move hint on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| recovers Export readiness via Retry and forwards optional output_path on Render video on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| renders Guest Review portrait 9:16 stage and recovers still image via Retry picture on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| recovers Settings -> Video cache via Retry and updates usage via Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 
