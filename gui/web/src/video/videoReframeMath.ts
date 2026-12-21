@@ -1,9 +1,41 @@
 import type {
+  AutoReframeResponse,
   CaptionFormat,
+  CaptionsConfigResponse,
   CropReframeAspect,
+  ReframeUpdateResponse,
+  RenderedCaptionsResponse,
   VideoCameraResponse,
+  VideoCamerasSnapshot,
   WireReframeAspect,
 } from "../api";
+
+export type ReframeSnapshot = {
+  readonly projectPath: string;
+  readonly visible: boolean;
+  readonly cameras: readonly VideoCameraResponse[];
+  readonly lastUpdate: ReframeUpdateResponse | null;
+  readonly autoResult: AutoReframeResponse | null;
+  readonly savedCaptions: CaptionsConfigResponse | null;
+  readonly renderedCaptions: RenderedCaptionsResponse | null;
+};
+
+export function buildCameraLoadSnapshot(
+  prev: ReframeSnapshot | null,
+  projectPath: string,
+  camResp: VideoCamerasSnapshot,
+): ReframeSnapshot {
+  const same = prev?.projectPath === projectPath;
+  return {
+    projectPath,
+    visible: camResp.visible && camResp.cameras.length > 0,
+    cameras: camResp.visible ? camResp.cameras : [],
+    lastUpdate: same ? prev.lastUpdate : null,
+    autoResult: same ? prev.autoResult : null,
+    savedCaptions: same ? prev.savedCaptions : null,
+    renderedCaptions: same ? prev.renderedCaptions : null,
+  };
+}
 
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 4;
@@ -502,4 +534,141 @@ export function resolveSelectedShotId(params: {
     return params.initialShotId;
   }
   return cleanShots[0] ?? "shot-1";
+}
+
+/**
+ * Overlay persisted server `program.captions` (`enabled`, `style_id`, clamped
+ * `max_lines`) onto `base` while preserving local-only render fields (`fmt`,
+ * `highlightActiveWord`).
+ */
+export function hydrateCaptionsDraft(
+  saved: CaptionsConfigResponse | null | undefined,
+  base: CaptionsDraft,
+): CaptionsDraft {
+  if (!saved) return base;
+  const cleanStyle =
+    typeof saved.style_id === "string" ? saved.style_id.trim() : "";
+  return {
+    ...base,
+    enabled: saved.enabled,
+    styleId: cleanStyle || base.styleId,
+    maxLines: clampCaptionLineLimit(saved.max_lines),
+  };
+}
+
+export function clampNextCaptionLines(
+  currentMaxLines: number,
+  delta: number,
+): number {
+  if (!Number.isFinite(delta)) return clampCaptionLineLimit(currentMaxLines);
+  return clampCaptionLineLimit(currentMaxLines + delta);
+}
+
+export const DEFAULT_FRAMING: FramingDraft = { cx: 0.5, cy: 0.5, zoom: 1 };
+
+export const DEFAULT_CAPTIONS: CaptionsDraft = {
+  enabled: true,
+  styleId: "default",
+  maxLines: 2,
+  fmt: "ass",
+  highlightActiveWord: false,
+};
+
+export function resolveAppliedAutoBox(
+  result: {
+    readonly aspect: string;
+    readonly cx: number;
+    readonly cy: number;
+    readonly zoom: number;
+  },
+  requestedWire: WireReframeAspect | null,
+): {
+  readonly framing: FramingDraft;
+  readonly box: {
+    readonly aspect: WireReframeAspect;
+    readonly cx: number;
+    readonly cy: number;
+    readonly zoom: number;
+  } | null;
+} {
+  const framing = clampFramingDraft({
+    cx: result.cx,
+    cy: result.cy,
+    zoom: result.zoom,
+  });
+  const aspect =
+    result.aspect === "16:9" ||
+    result.aspect === "9:16" ||
+    result.aspect === "1:1"
+      ? result.aspect
+      : requestedWire;
+  return {
+    framing,
+    box: aspect !== null ? { aspect, ...framing } : null,
+  };
+}
+
+export function stepFramingCenter(
+  cur: FramingDraft,
+  dx: number,
+  dy: number,
+): FramingDraft {
+  return clampFramingDraft({
+    cx: cur.cx + (Number.isFinite(dx) ? dx : 0),
+    cy: cur.cy + (Number.isFinite(dy) ? dy : 0),
+    zoom: cur.zoom,
+  });
+}
+
+export function stepFramingZoom(
+  cur: FramingDraft,
+  deltaZoom: number,
+): FramingDraft {
+  if (!Number.isFinite(deltaZoom)) return cur;
+  return clampFramingDraft({
+    cx: cur.cx,
+    cy: cur.cy,
+    zoom: cur.zoom + deltaZoom,
+  });
+}
+
+export function patchCaptionsOverrideMap(
+  prev: Readonly<Record<string, CaptionsDraft>>,
+  projectPath: string,
+  saved: CaptionsConfigResponse,
+  defaults: CaptionsDraft,
+): Readonly<Record<string, CaptionsDraft>> {
+  const nextOverride = nextCaptionsAfterSave(
+    ownGet(prev, projectPath),
+    saved,
+    defaults,
+  );
+  return nextOverride === null
+    ? omitRecordKey(prev, projectPath)
+    : { ...prev, [projectPath]: nextOverride };
+}
+
+/**
+ * Reconcile local caption draft state after `configureVideoCaptions` succeeds:
+ * drops the override when local-only render fields match `defaults` so
+ * `savedCaptions` becomes the single source of truth, otherwise keeps only the
+ * local-only fields layered over `saved`.
+ */
+export function nextCaptionsAfterSave(
+  currentOverride: CaptionsDraft | undefined,
+  saved: CaptionsConfigResponse,
+  defaults: CaptionsDraft,
+): CaptionsDraft | null {
+  if (
+    !currentOverride ||
+    (currentOverride.fmt === defaults.fmt &&
+      currentOverride.highlightActiveWord === defaults.highlightActiveWord)
+  ) {
+    return null;
+  }
+  return hydrateCaptionsDraft(saved, {
+    ...defaults,
+    fmt: currentOverride.fmt,
+    highlightActiveWord: currentOverride.highlightActiveWord,
+  });
 }

@@ -4,6 +4,7 @@ import {
   autoReframeCamera,
   configureVideoCaptions,
   fetchVideoCameras,
+  fetchVideoCaptionsConfig,
   renderVideoCaptions,
   setCameraReframe,
   setShotReframe,
@@ -27,6 +28,7 @@ vi.mock("../api", async (importOriginal) => {
   return {
     ...actual,
     fetchVideoCameras: vi.fn(),
+    fetchVideoCaptionsConfig: vi.fn(),
     setCameraReframe: vi.fn(),
     setShotReframe: vi.fn(),
     autoReframeCamera: vi.fn(),
@@ -79,6 +81,7 @@ describe("useVideoReframe", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.visible).toBe(false);
     expect(result.current.cameras).toEqual([]);
+    expect(fetchVideoCaptionsConfig).not.toHaveBeenCalled();
   });
 
   it("clamps FrameBox strictly within [0, 1] and computes zoom/center from normalized box", () => {
@@ -569,5 +572,165 @@ describe("useVideoReframe", () => {
     expect(result.current.cameras[0]?.framing_default).toBeNull();
     expect(result.current.aspect).toBe("9:16");
     expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+  });
+
+  it("hydrates persisted captions config, preserves hydrated fields on edit/save, fails closed, and isolates projects", async () => {
+    const camA = videoCamera({ camera_id: "cam-a" });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camA],
+    });
+    vi.mocked(fetchVideoCaptionsConfig)
+      .mockResolvedValueOnce(
+        captionsConfig({
+          enabled: false,
+          style_id: "bold_gold",
+          max_lines: 1,
+        }),
+      )
+      .mockRejectedValueOnce(new Error("Captions store unreadable"));
+    vi.mocked(configureVideoCaptions).mockResolvedValue(
+      captionsConfig({
+        enabled: false,
+        style_id: "bold_gold",
+        max_lines: 3,
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ path }: { readonly path: string }) =>
+        useVideoReframe({ enabled: true, projectPath: path }),
+      { initialProps: { path: "/episodes/cap-a.sharecut" } },
+    );
+
+    await waitFor(() =>
+      expect(result.current.savedCaptions).toEqual({
+        enabled: false,
+        style_id: "bold_gold",
+        max_lines: 1,
+      }),
+    );
+    expect(result.current.visible).toBe(true);
+    expect(fetchVideoCaptionsConfig).toHaveBeenCalledWith(
+      "/episodes/cap-a.sharecut",
+      expect.any(AbortSignal),
+    );
+    expect(result.current.captions).toEqual({
+      enabled: false,
+      styleId: "bold_gold",
+      maxLines: 1,
+      fmt: "ass",
+      highlightActiveWord: false,
+    });
+
+    // Editing maxLines or local-only render fields preserves hydrated enabled/styleId.
+    act(() => {
+      result.current.stepCaptionsMaxLines(2);
+      result.current.setCaptionsFormat("srt");
+      result.current.setHighlightActiveWord(true);
+    });
+    expect(result.current.captions).toEqual({
+      enabled: false,
+      styleId: "bold_gold",
+      maxLines: 3,
+      fmt: "srt",
+      highlightActiveWord: true,
+    });
+
+    await act(async () => {
+      await result.current.saveCaptionsConfig();
+    });
+    expect(configureVideoCaptions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: "/episodes/cap-a.sharecut",
+        enabled: false,
+        styleId: "bold_gold",
+        maxLines: 3,
+      }),
+    );
+    expect(result.current.savedCaptions?.max_lines).toBe(3);
+    expect(result.current.captions.fmt).toBe("srt");
+    expect(result.current.captions.highlightActiveWord).toBe(true);
+
+    // Non-abort captions failure on another project fails closed without blocking camera reframing.
+    rerender({ path: "/episodes/cap-fail.sharecut" });
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    await waitFor(() =>
+      expect(fetchVideoCaptionsConfig).toHaveBeenCalledTimes(2),
+    );
+    expect(result.current.error).toBeNull();
+    expect(result.current.savedCaptions).toBeNull();
+    expect(result.current.captions).toEqual({
+      enabled: true,
+      styleId: "default",
+      maxLines: 2,
+      fmt: "ass",
+      highlightActiveWord: false,
+    });
+  });
+
+  it("exposes visible cameras before captions hydration settles and ignores stale hydration after a save", async () => {
+    const camA = videoCamera({ camera_id: "cam-a" });
+    const pendingCaptions = deferred<ReturnType<typeof captionsConfig>>();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camA],
+    });
+    vi.mocked(fetchVideoCaptionsConfig).mockReturnValue(
+      pendingCaptions.promise,
+    );
+    vi.mocked(configureVideoCaptions).mockResolvedValue(
+      captionsConfig({
+        enabled: false,
+        style_id: "minimal_dark",
+        max_lines: 1,
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useVideoReframe({
+        enabled: true,
+        projectPath: "/episodes/cap-race.sharecut",
+      }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.savedCaptions).toBeNull();
+
+    act(() => {
+      result.current.setCaptionsEnabled(false);
+      result.current.setCaptionsStyleId("minimal_dark");
+      result.current.stepCaptionsMaxLines(-1);
+    });
+    await act(async () => {
+      await result.current.saveCaptionsConfig();
+    });
+    expect(result.current.savedCaptions).toEqual({
+      enabled: false,
+      style_id: "minimal_dark",
+      max_lines: 1,
+    });
+
+    await act(async () => {
+      pendingCaptions.resolve(
+        captionsConfig({
+          enabled: true,
+          style_id: "stale_server",
+          max_lines: 3,
+        }),
+      );
+      await pendingCaptions.promise;
+    });
+
+    expect(result.current.savedCaptions).toEqual({
+      enabled: false,
+      style_id: "minimal_dark",
+      max_lines: 1,
+    });
+    expect(result.current.captions).toMatchObject({
+      enabled: false,
+      styleId: "minimal_dark",
+      maxLines: 1,
+    });
   });
 });
