@@ -28,6 +28,7 @@ PYTEST_JOB_CHECKS: tuple[tuple[str, ...], ...] = (
     ("export_bootstrap_unsupported.py", "--check"),
     ("export_roles.py", "--check"),
     ("export_actor_policy.py", "--check"),
+    ("export_persistent_stores.py", "--check"),
     ("export_api_types.py", "--check"),
 )
 # These exporters format their output with Biome from gui/web/node_modules, which the
