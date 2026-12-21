@@ -683,7 +683,9 @@ its own `CameraSync` rows. Nothing is remuxed per take, so a rung change in the
 middle of a take is harmless. The device deletes each segment after its
 `file_ack` and `landed`, the rule the audio keeper follows today in
 `gui/web/src/record/keeper/reclaim.ts`. In steady state the device holds about
-the upload backlog.
+the upload backlog. The host lands each segment after the take stops, on a
+recording camera that follows the speaker's track, and discarding a take drops
+its video with its audio.
 
 ### Decision: Keepers never transit TURN
 
