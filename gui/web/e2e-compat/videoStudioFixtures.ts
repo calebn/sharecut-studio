@@ -306,7 +306,7 @@ export async function enableVideoCapabilityAndStubApi(
       return;
     }
 
-    if (pathname === "/api/video/overlays") {
+    if (method === "GET" && pathname === "/api/video/overlays") {
       const digest =
         state.overlays.length === 0 && state.overlayPatchCalls.length === 0
           ? "empty"
