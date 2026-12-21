@@ -94,8 +94,32 @@ export type StubOverlayEntry = OverlayEntryResponse & {
   readonly alignment?: "left" | "center" | "right";
 };
 
+export type FramingDefaultStub = {
+  readonly aspect: string;
+  readonly cx: number;
+  readonly cy: number;
+  readonly zoom: number;
+};
+
+export type CaptionsConfigStub = {
+  readonly enabled: boolean;
+  readonly style_id: string;
+  readonly max_lines: number;
+};
+
+export type SocialClipStub = {
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
+  readonly approved?: boolean;
+  readonly title_suggestion?: string;
+};
+
 export type VideoStudioStubOptions = {
   readonly initialOverlays?: readonly StubOverlayEntry[];
+  readonly cameraFramingDefault?: FramingDefaultStub | null;
+  readonly captionsConfig?: CaptionsConfigStub;
+  readonly socialClips?: readonly SocialClipStub[];
 };
 
 export type ProxyBuildCall = {
@@ -108,10 +132,23 @@ export type OverlayPatchCall = {
   readonly payload: Record<string, unknown>;
 };
 
+export type PayloadCall = {
+  readonly payload: Record<string, unknown>;
+};
+
+export type AutoReframeCall = {
+  readonly cameraId: string;
+  readonly payload: Record<string, unknown>;
+};
+
 export type VideoStudioStubState = {
   readonly overlays: StubOverlayEntry[];
   readonly proxyBuildCalls: ProxyBuildCall[];
   readonly overlayPatchCalls: OverlayPatchCall[];
+  readonly folderDiscoverCalls: PayloadCall[];
+  readonly exportRenderCalls: PayloadCall[];
+  readonly socialClipRenderCalls: PayloadCall[];
+  readonly autoReframeCalls: AutoReframeCall[];
   manifestFetchCount: number;
 };
 
@@ -183,6 +220,55 @@ function parseJsonBody(raw: unknown): Record<string, unknown> {
     : {};
 }
 
+function strField(
+  payload: Record<string, unknown>,
+  key: string,
+  fallback: string,
+): string {
+  const val = payload[key];
+  return typeof val === "string" && val.length > 0 ? val : fallback;
+}
+
+function injectSocialClips(
+  raw: Record<string, unknown>,
+  socialClips: readonly SocialClipStub[],
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...raw };
+  if (typeof raw.project === "object" && raw.project !== null) {
+    next.project = {
+      ...(raw.project as Record<string, unknown>),
+      social_clips: socialClips,
+    };
+  }
+  if (typeof raw.patch === "object" && raw.patch !== null) {
+    next.patch = {
+      ...(raw.patch as Record<string, unknown>),
+      social_clips: socialClips,
+    };
+  }
+  if (typeof raw.delta === "object" && raw.delta !== null) {
+    const delta = raw.delta as Record<string, unknown>;
+    if (Array.isArray(delta.operations)) {
+      const ops = delta.operations.filter(
+        (op) =>
+          !(
+            typeof op === "object" &&
+            op !== null &&
+            (op as Record<string, unknown>).section === "social_clips"
+          ),
+      );
+      ops.push({
+        type: "replace",
+        section: "social_clips",
+        parent: null,
+        value: socialClips,
+      });
+      next.delta = { ...delta, operations: ops };
+    }
+  }
+  return next;
+}
+
 export async function enableVideoCapabilityAndStubApi(
   page: Page,
   options: VideoStudioStubOptions = {},
@@ -191,8 +277,28 @@ export async function enableVideoCapabilityAndStubApi(
     overlays: [...(options.initialOverlays ?? [])],
     proxyBuildCalls: [],
     overlayPatchCalls: [],
+    folderDiscoverCalls: [],
+    exportRenderCalls: [],
+    socialClipRenderCalls: [],
+    autoReframeCalls: [],
     manifestFetchCount: 0,
   };
+
+  if (options.socialClips !== undefined) {
+    const socialClips = options.socialClips;
+    await page.route(
+      (url) => url.pathname === "/api/document/state",
+      async (route) => {
+        const response = await route.fetch();
+        const raw = parseJsonBody(await response.json());
+        await route.fulfill({
+          response,
+          contentType: "application/json",
+          body: JSON.stringify(injectSocialClips(raw, socialClips)),
+        });
+      },
+    );
+  }
 
   await page.route(
     (url) => url.pathname === "/api/bootstrap/status",
@@ -219,10 +325,152 @@ export async function enableVideoCapabilityAndStubApi(
     const pathname = url.pathname;
 
     if (pathname === "/api/video/cameras") {
+      const cameras =
+        options.cameraFramingDefault !== undefined
+          ? STUDIO_CAMERAS.map((cam, idx) =>
+              idx === 0
+                ? { ...cam, framing_default: options.cameraFramingDefault }
+                : cam,
+            )
+          : STUDIO_CAMERAS;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ visible: true, cameras: STUDIO_CAMERAS }),
+        body: JSON.stringify({ visible: true, cameras }),
+      });
+      return;
+    }
+
+    if (
+      method === "POST" &&
+      pathname === "/api/video/cameras/discover-folder"
+    ) {
+      const payload = parseJsonBody(request.postDataJSON());
+      state.folderDiscoverCalls.push({ payload });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          vendor: "riverside",
+          folder_relpath: strField(payload, "folder_path", "imports/riverside"),
+          people: [
+            {
+              speaker_label: "Alice",
+              audio_relpaths: ["imports/riverside/Alice_audio.wav"],
+              video_relpaths: ["imports/riverside/Alice_video.mp4"],
+              chapter_groups: [
+                {
+                  group_key: "single:Alice_video.mp4",
+                  camera_family: "single",
+                  file_relpaths: ["imports/riverside/Alice_video.mp4"],
+                },
+              ],
+              suggested_track_id: "track-0",
+            },
+            {
+              speaker_label: "Bob",
+              audio_relpaths: ["imports/riverside/Bob_audio.wav"],
+              video_relpaths: [],
+              chapter_groups: [],
+              suggested_track_id: null,
+            },
+          ],
+          unmatched_relpaths: [],
+          scanned_files: 3,
+          truncated: false,
+        }),
+      });
+      return;
+    }
+
+    if (
+      method === "POST" &&
+      pathname.startsWith("/api/video/cameras/") &&
+      pathname.endsWith("/auto-reframe")
+    ) {
+      const encodedId = pathname.slice(
+        "/api/video/cameras/".length,
+        -"/auto-reframe".length,
+      );
+      const cameraId = decodeURIComponent(encodedId) || "cam-a";
+      const payload = parseJsonBody(request.postDataJSON());
+      state.autoReframeCalls.push({ cameraId, payload });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          camera_id: cameraId,
+          aspect: strField(payload, "aspect", "9:16"),
+          cx: 0.42,
+          cy: 0.31,
+          zoom: 1.35,
+          source: "face_detection",
+          pixel_crop: { x: 420, y: 0, width: 608, height: 1080 },
+          sampled_frames: 24,
+          face_frames: 22,
+          face_count_median: 1,
+          split_recommended: false,
+          outlier_count: 0,
+          confidence: 0.94,
+          applied: Boolean(payload.apply_to_camera),
+        }),
+      });
+      return;
+    }
+
+    if (
+      method === "GET" &&
+      pathname.startsWith("/api/video/cameras/") &&
+      pathname.endsWith("/segments/continuity")
+    ) {
+      const encodedId = pathname.slice(
+        "/api/video/cameras/".length,
+        -"/segments/continuity".length,
+      );
+      const cameraId = decodeURIComponent(encodedId) || "cam-a";
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          visible: true,
+          take_id: "take-1",
+          camera_id: cameraId,
+          spans: [
+            {
+              segment_index: 0,
+              media_id: "seg-m-0",
+              rung_id: "1080p30",
+              width: 1920,
+              height: 1080,
+              fps: 30,
+              timeline_start_sec: 0,
+              timeline_end_sec: 300,
+              is_rung_transition: false,
+              gap_before_sec: 0,
+            },
+          ],
+          rung_sequence: ["1080p30"],
+          rung_transition_count: 0,
+          missing_segment_indices: [],
+          has_gaps: false,
+          total_playable_duration_sec: 300,
+          remux_required: false,
+        }),
+      });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/video/captions/config") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          options.captionsConfig ?? {
+            enabled: true,
+            style_id: "default",
+            max_lines: 2,
+          },
+        ),
       });
       return;
     }
@@ -419,6 +667,58 @@ export async function enableVideoCapabilityAndStubApi(
           encoder_tier: "openh264",
           encoder_name: "libopenh264",
           duration_sec: 120,
+        }),
+      });
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/video/export/render") {
+      const payload = parseJsonBody(request.postDataJSON());
+      state.exportRenderCalls.push({ payload });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          preset_id: strField(payload, "preset_id", "youtube_1080p"),
+          output_relpath: "export/youtube_1080p.mp4",
+          total_chunks: 2,
+          cache_hits: 1,
+          chunks_rendered: 1,
+          encoder_tier: "openh264",
+          encoder_used: "libopenh264",
+          plan_digest: "plan-digest-sha256",
+          bytes_written: 102_400,
+          duration_sec: 120.5,
+          master_audio_muxed: true,
+        }),
+      });
+      return;
+    }
+
+    if (
+      method === "POST" &&
+      pathname === "/api/video/export/social-clip/render"
+    ) {
+      const payload = parseJsonBody(request.postDataJSON());
+      state.socialClipRenderCalls.push({ payload });
+      const clipId = strField(payload, "clip_id", "clip-1");
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          clip_id: clipId,
+          preset_id: strField(payload, "preset_id", "social_vertical"),
+          video_relpath: `export/clips/${clipId}.mp4`,
+          sidecar_relpath:
+            payload.write_sidecar === false
+              ? null
+              : `export/clips/${clipId}.json`,
+          captions_burned_in: Boolean(payload.burn_captions),
+          encoder_used: "libopenh264",
+          plan_digest: "clip-digest-sha256",
+          bytes_written: 32_768,
+          duration_sec: 30,
+          master_audio_muxed: true,
         }),
       });
       return;
