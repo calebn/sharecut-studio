@@ -148,10 +148,11 @@ def _make_client(*, served_project: Path | None = None) -> TestClient:
     return TestClient(app)
 
 
-_ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any]], ...] = (
+_ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("PUT", "/api/video/cameras/cam1/reframe", {"framing": None}),
     ("PUT", "/api/video/shots/s1/reframe", {"framing": None}),
     ("POST", "/api/video/cameras/cam1/auto-reframe", {"detections": []}),
+    ("GET", "/api/video/captions/config", None),
     ("PUT", "/api/video/captions/config", {"enabled": True}),
     ("POST", "/api/video/captions/render", {"fmt": "ass"}),
 )
@@ -298,7 +299,11 @@ def test_reframe_auto_reframe_and_captions_lifecycle(
     assert applied_body["source"] == "fallback"
     assert load_project(proj_path).timeline.cameras[0].framing_default is not None
 
-    # 4. Captions config & render across ASS/SRT/VTT.
+    # 4. Captions config read defaults, round-trip PUT -> GET, & render across ASS/SRT/VTT.
+    cfg_default = client.get("/api/video/captions/config", params=params)
+    assert cfg_default.status_code == 200
+    assert cfg_default.json() == {"enabled": False, "style_id": None, "max_lines": 2}
+
     cfg = client.put(
         "/api/video/captions/config",
         params=params,
@@ -307,6 +312,10 @@ def test_reframe_auto_reframe_and_captions_lifecycle(
     assert cfg.status_code == 200
     assert cfg.json() == {"enabled": True, "style_id": "PodcastBold", "max_lines": 2}
     assert load_project(proj_path).timeline.program.captions.enabled is True
+
+    cfg_read = client.get("/api/video/captions/config", params=params)
+    assert cfg_read.status_code == 200
+    assert cfg_read.json() == {"enabled": True, "style_id": "PodcastBold", "max_lines": 2}
 
     ass = client.post(
         "/api/video/captions/render",
@@ -516,6 +525,19 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     assert host_tok.status_code == 200
     assert host_tok.json()["enabled"] is True
 
+    assert remote_client.get("/api/video/captions/config").status_code == 403
+    assert (
+        remote_client.get(
+            "/api/video/captions/config", headers={"X-Podcast-Token": "guest-share-token"}
+        ).status_code
+        == 403
+    )
+    get_host_tok = remote_client.get(
+        "/api/video/captions/config", headers={"X-Podcast-Token": "host-secret-token"}
+    )
+    assert get_host_tok.status_code == 200
+    assert get_host_tok.json()["enabled"] is True
+
     # Untrusted loopback requires an owner session cookie.
     untrusted_platform = type(
         "_Untrusted",
@@ -530,6 +552,9 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     no_cookie = untrusted_client.post("/api/video/captions/render", json={"fmt": "ass"})
     assert no_cookie.status_code == 403
     assert no_cookie.headers["X-Sharecut-Error-Code"] == "authz_denied"
+    no_cookie_get = untrusted_client.get("/api/video/captions/config")
+    assert no_cookie_get.status_code == 403
+    assert no_cookie_get.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
 
 def test_auto_reframe_route_with_empty_detections_uses_yunet_and_falls_back(
