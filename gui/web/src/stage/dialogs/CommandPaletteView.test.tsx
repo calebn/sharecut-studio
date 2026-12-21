@@ -787,15 +787,14 @@ describe("CommandPaletteView", () => {
       expect(ids.every((id, i) => id.endsWith(`-opt-${i}`))).toBe(true);
     });
 
-    it("with leadGroup lists Help first and makes the first Help row active; searching lists flat", async () => {
+    it("with leadGroup lists Help first and arms no row, so Enter runs nothing; searching lists flat", async () => {
       const user = userEvent.setup();
-      renderPalette({ commands: GROUPED, leadGroup: "help" });
+      const { props } = renderPalette({ commands: GROUPED, leadGroup: "help" });
       expect(groupNames()).toEqual(["Help", "Transport", "Stages"]);
       const search = screen.getByRole("combobox", { name: "Search commands" });
-      expect(search).toHaveAttribute(
-        "aria-activedescendant",
-        first(screen.getAllByRole("option")).id,
-      );
+      expect(search).not.toHaveAttribute("aria-activedescendant");
+      await user.keyboard("{Enter}");
+      expect(props.onRun).not.toHaveBeenCalled();
       await user.type(search, "export");
       expect(
         screen.getByRole("option", { name: "Export diagnostics… Help" }),
