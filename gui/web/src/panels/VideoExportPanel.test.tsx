@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,6 +7,7 @@ import {
   planVideoExport,
   planVideoSocialClip,
 } from "../api";
+import { useVideoExport } from "../hooks/useVideoExport";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -18,7 +19,7 @@ import {
   videoExportReadiness,
   videoHandoffResult,
 } from "../test/videoExportFixtures";
-import { VideoExportPanel } from "./VideoExportPanel";
+import { VideoExportPanel, VideoExportPanelView } from "./VideoExportPanel";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -244,5 +245,103 @@ describe("VideoExportPanel", () => {
         "Readiness unavailable",
       );
     });
+  });
+
+  it("wires episode social_clips quick-picker and Use playhead into Social video clip form with axe clean", async () => {
+    useDawStore.getState().hydrate(
+      PROJECT_PATH,
+      minimalProject({
+        timeline_duration_sec: 60,
+        tracks: [sampleTrack({ id: "track-1", label: "Host" })],
+        social_clips: [
+          {
+            id: "clip-draft",
+            track_id: "track-1",
+            start: 5,
+            end: 20,
+            score: 0.7,
+            title_suggestion: "Draft teaser",
+            approved: false,
+            review_required: true,
+          },
+          {
+            id: "clip-hero",
+            track_id: "track-1",
+            start: 18,
+            end: 42,
+            score: 0.95,
+            title_suggestion: "Hero highlight",
+            approved: true,
+            review_required: false,
+          },
+          {
+            id: "../invalid",
+            track_id: "track-1",
+            start: 1,
+            end: 9,
+            score: 0.5,
+            title_suggestion: "Should filter out",
+            approved: false,
+            review_required: false,
+          },
+        ],
+      }),
+    );
+    useDawStore.setState({ guestMode: null, playheadSec: 45.2 });
+    vi.mocked(planVideoSocialClip).mockResolvedValue(
+      socialVideoClipPlanResult({ clip_id: "clip-hero" }),
+    );
+
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext.Provider>,
+    );
+
+    const picker = await screen.findByRole("group", {
+      name: "Episode social clips",
+    });
+    const buttons = within(picker).getAllByRole("button");
+    expect(buttons).toHaveLength(2);
+    // Approved clip renders first with Approved badge
+    expect(buttons[0]).toHaveTextContent("Hero highlight (18.0–42.0s)");
+    expect(buttons[0]).toHaveTextContent("Approved");
+    expect(buttons[1]).toHaveTextContent("Draft teaser (5.0–20.0s)");
+    expect(buttons[1]).not.toHaveTextContent("Approved");
+
+    await user.click(buttons[0]!);
+    expect(screen.getByLabelText("Clip ID")).toHaveValue("clip-hero");
+    expect(screen.getByLabelText("Start (s)")).toHaveValue(18);
+    expect(screen.getByLabelText("End (s)")).toHaveValue(42);
+
+    // Use playhead fills range capped to episodeDurationSec (45.2..60.0)
+    await user.click(screen.getByRole("button", { name: "Use playhead" }));
+    expect(screen.getByLabelText("Start (s)")).toHaveValue(45.2);
+    expect(screen.getByLabelText("End (s)")).toHaveValue(60);
+
+    await expectNoA11yViolations(container);
+
+    // Standalone VideoExportPanelView mount remains backwards-compatible with zero optional props
+    function StandaloneHarness() {
+      const model = useVideoExport({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+      });
+      return model.visible ? <VideoExportPanelView model={model} /> : null;
+    }
+    const { unmount } = render(<StandaloneHarness />);
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", { name: "Plan social clip" }).length,
+      ).toBe(2);
+    });
+    expect(
+      screen.getAllByRole("group", { name: "Episode social clips" }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: "Use playhead" }),
+    ).toHaveLength(1);
+    unmount();
   });
 });
