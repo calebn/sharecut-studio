@@ -83,6 +83,8 @@ export type JoinSheetProps = {
    * and cleared by the next press.
    */
   notice?: string;
+  /** True only when the live room supports camera video (`PODCAST_VIDEO` + room `video` capability). */
+  videoCapable?: boolean;
   /** Not now, Escape and Close all decline, also while joining. A press beside the sheet does not. */
   onDecline: () => void;
 };
@@ -91,10 +93,12 @@ function Consent({
   host,
   listeners,
   blocker,
+  videoCapable = false,
 }: {
   host: string;
   listeners: string | null;
   blocker?: JoinBlocker;
+  videoCapable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -109,7 +113,7 @@ function Consent({
   }
   return (
     <div className="sys-join-consent">
-      <p className="sys-join-line">{consentLine(host)}</p>
+      <p className="sys-join-line">{consentLine(host, videoCapable)}</p>
       <Button
         variant="link"
         aria-expanded={open}
@@ -120,7 +124,7 @@ function Consent({
       </Button>
       {open ? (
         <div id={detailsId} className="sys-join-details">
-          <p>{consentDetails(host)}</p>
+          <p>{consentDetails(host, videoCapable)}</p>
           {listeners ? <p>{listeners}</p> : null}
         </div>
       ) : null}
@@ -225,6 +229,7 @@ export function JoinSheet({
   joining = false,
   seenByRoom = false,
   notice,
+  videoCapable = false,
   onJoin,
   onDecline,
 }: JoinSheetProps) {
@@ -448,6 +453,7 @@ export function JoinSheet({
                 host={host}
                 listeners={listenersLine(here, lookingIn)}
                 blocker={blocker}
+                videoCapable={videoCapable}
               />
             ) : null
           }

@@ -185,15 +185,37 @@ describe("JoinSheet guest", () => {
   it("shows the consent line and a Details disclosure with the listeners", async () => {
     render(<Harness {...READY} />);
     expect(
-      screen.getByText(/recorded in full quality on this device/),
+      screen.getByText(/You'll be recorded in full quality on this device/),
     ).toBeInTheDocument();
     const details = screen.getByRole("button", { name: "Details" });
     expect(details).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(details);
     expect(details).toHaveAttribute("aria-expanded", "true");
     expect(
+      screen.getByText(/Your audio is saved on this device first/),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText("Rosa is listening and won't be recorded"),
     ).toBeInTheDocument();
+  });
+
+  it("shows video-aware consent copy and Details when videoCapable is true and passes axe", async () => {
+    const { container } = render(<Harness {...READY} videoCapable />);
+    expect(
+      screen.getByText(
+        /Your audio and camera \(when on\) are recorded in full quality on this device/,
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(
+      screen.getByText(
+        /Your audio and camera video \(when your camera is on\) are saved on this device first/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Rosa is listening and won't be recorded"),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(container);
   });
 
   it.each([

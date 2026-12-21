@@ -227,12 +227,19 @@ export function storageSeenLine(seenBy: string | undefined): string | null {
   return `${firstName(seenBy) || "The host"} can see that this browser can't record.`;
 }
 
-export function consentLine(host: string): string {
-  return `You'll be recorded in full quality on this device. It saves to ${possessive(hostName(host))} project when the take ends.`;
+export function consentLine(host: string, videoCapable = false): string {
+  const owner = possessive(hostName(host));
+  if (videoCapable) {
+    return `Your audio and camera (when on) are recorded in full quality on this device. It saves to ${owner} project when the take ends, and you can stay audio-only or turn your camera off at any time.`;
+  }
+  return `You'll be recorded in full quality on this device. It saves to ${owner} project when the take ends.`;
 }
 
-export function consentDetails(host: string): string {
+export function consentDetails(host: string, videoCapable = false): string {
   const owner = hostName(host);
+  if (videoCapable) {
+    return `Recording starts when ${owner} starts a take and stops when the take ends. Your audio and camera video (when your camera is on) are saved on this device first, then sent to ${possessive(owner)} project. You can stay audio-only or turn your camera off at any time. Joining means you agree to be recorded.`;
+  }
   return `Recording starts when ${owner} starts a take and stops when the take ends. Your audio is saved on this device first, then sent to ${possessive(owner)} project. Joining means you agree to be recorded.`;
 }
 

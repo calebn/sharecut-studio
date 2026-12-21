@@ -62,6 +62,37 @@ const DEFAULT_HEIGHT_BY_VIEWER: Readonly<Record<ViewerWidth, number>> = {
   desktop: 540,
 };
 
+export type LiveVideoRoomGateInput = {
+  readonly videoEnabled?: boolean;
+  readonly bootstrapVideoEnabled?: boolean;
+  readonly modelsVideo?: boolean;
+  readonly bootstrapCapabilities?: readonly string[] | null;
+  readonly snapshot?: Pick<
+    RecordSnapshot,
+    "capabilities" | "video_enabled"
+  > | null;
+};
+
+/** Resolves global `PODCAST_VIDEO` and room `video` capability flags for both JoinSheet and RecordRoomLiveVideo. */
+export function resolveLiveVideoRoomGate(input: LiveVideoRoomGateInput): {
+  readonly effectiveVideoEnabled: boolean;
+  readonly roomCapabilityVideo: boolean;
+  readonly videoCapable: boolean;
+} {
+  const effectiveVideoEnabled = Boolean(
+    input.videoEnabled ?? input.bootstrapVideoEnabled ?? input.modelsVideo,
+  );
+  const roomCapabilityVideo = roomHasVideoCapability(
+    input.bootstrapCapabilities ?? input.snapshot?.capabilities,
+    input.snapshot?.video_enabled,
+  );
+  return {
+    effectiveVideoEnabled,
+    roomCapabilityVideo,
+    videoCapable: effectiveVideoEnabled && roomCapabilityVideo,
+  };
+}
+
 /** True only when the room carries the `video` capability (or explicit room hint when capabilities are absent). */
 export function roomHasVideoCapability(
   capabilities?: readonly string[] | null,
