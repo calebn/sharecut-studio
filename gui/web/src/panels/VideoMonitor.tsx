@@ -49,6 +49,7 @@ import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const SECTION_LABEL = "Video monitor";
 const PROXY_BUSY_REASON = "Building video proxies…";
+const REFRESH_BUSY_REASON = "Refreshing cameras.";
 const ASPECT_OPTIONS: readonly AspectRatio[] = ["16:9", "9:16", "1:1", "4:5"];
 const LAYOUT_OPTIONS: readonly {
   readonly id: CompositorLayoutKind;
@@ -211,15 +212,34 @@ export function VideoMonitorPanel({
   if (!model.visible) {
     if (model.error) {
       return (
-        <section className="video-monitor" aria-label={SECTION_LABEL}>
+        <section
+          className="video-monitor"
+          aria-label={SECTION_LABEL}
+          aria-busy={model.busy || model.loading || undefined}
+        >
           <InlineError message={model.error} />
+          <div className="video-monitor-actions">
+            <Button
+              disabledReason={model.loading ? REFRESH_BUSY_REASON : undefined}
+              aria-busy={model.loading || undefined}
+              onClick={() => void model.refresh()}
+            >
+              Retry
+            </Button>
+          </div>
         </section>
       );
     }
     if (model.loading && emptyFallback) {
       return (
-        <section className="video-monitor" aria-label={SECTION_LABEL}>
-          <p className="video-monitor-meta">Checking cameras…</p>
+        <section
+          className="video-monitor"
+          aria-label={SECTION_LABEL}
+          aria-busy={model.busy || model.loading || undefined}
+        >
+          <p className="video-monitor-meta" role="status">
+            Checking cameras…
+          </p>
         </section>
       );
     }
@@ -236,7 +256,7 @@ export function VideoMonitorPanel({
     <section
       className="video-monitor"
       aria-label={SECTION_LABEL}
-      aria-busy={model.busy || undefined}
+      aria-busy={model.busy || model.loading || undefined}
     >
       <div className="video-monitor-header">
         <h3 className="video-monitor-title">{SECTION_LABEL}</h3>
@@ -292,6 +312,21 @@ export function VideoMonitorPanel({
               Overlays
             </ToggleButton>
           ) : null}
+          <Button
+            disabledReason={
+              model.busy
+                ? BUSY_REASON
+                : model.buildingProxies
+                  ? PROXY_BUSY_REASON
+                  : model.loading
+                    ? REFRESH_BUSY_REASON
+                    : undefined
+            }
+            aria-busy={model.loading || undefined}
+            onClick={() => void model.refresh()}
+          >
+            Refresh
+          </Button>
           {onOpenReframe ? (
             <Button
               disabledReason={
