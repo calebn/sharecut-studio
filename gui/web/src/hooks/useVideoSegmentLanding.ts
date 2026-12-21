@@ -431,7 +431,7 @@ export function useVideoSegmentLanding(
   const selectCamera = (cameraId: string) => {
     if (!active) return;
     const clean = cameraId.trim();
-    if (!clean || clean === selectedCameraId) return;
+    if (!clean || clean === (preferredCameraId ?? selectedCameraId)) return;
     setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: clean }));
     const expected = normalizeFocusId(clean);
     if (onSelectCamera && expected !== normalizedInitialCameraId) {

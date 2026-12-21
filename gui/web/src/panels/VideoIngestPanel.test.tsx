@@ -402,4 +402,63 @@ describe("VideoIngestPanel", () => {
     ).toHaveLength(1);
     unmount();
   });
+
+  it("renders persisted framing_default and non-zero rotation pills, omits 0° rotation, gates share/record paths, and passes axe", async () => {
+    setHostProject();
+    useDawStore.setState({ projectPath: "share:tok-1" });
+    const shareRender = renderPanel(true);
+    expect(shareRender.container).toBeEmptyDOMElement();
+    shareRender.unmount();
+    useDawStore.setState({ projectPath: "record:tok-2" });
+    const recordRender = renderPanel(true);
+    expect(recordRender.container).toBeEmptyDOMElement();
+    recordRender.unmount();
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Phone Portrait",
+          framing_default: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
+          media: [
+            videoCameraMedia({
+              media_id: "m-a",
+              rotation: 90,
+              synced: true,
+            }),
+          ],
+        }),
+        videoCamera({
+          camera_id: "cam-b",
+          label: "Wide Static",
+          framing_default: { aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 1 },
+          media: [
+            videoCameraMedia({
+              media_id: "m-b",
+              rotation: 270,
+              synced: true,
+            }),
+            videoCameraMedia({
+              media_id: "m-c",
+              rotation: 0,
+              synced: true,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const { container } = renderPanel(true);
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+
+    expect(within(panel).getByText("9:16 · 1.25x")).toBeInTheDocument();
+    expect(within(panel).getByText("16:9")).toBeInTheDocument();
+    expect(within(panel).getByText("Rotated 90°")).toBeInTheDocument();
+    expect(within(panel).getByText("Rotated 270°")).toBeInTheDocument();
+    expect(within(panel).queryByText("Rotated 0°")).toBeNull();
+    await expectNoA11yViolations(container);
+  });
 });

@@ -1,6 +1,5 @@
 import { type RefObject, useEffect, useId, useRef } from "react";
-import { useModels } from "../models";
-import { useDaw } from "../state/useDaw";
+import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { Button, InlineError, Pill, type PillTone } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import {
@@ -252,14 +251,8 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
  * Renders nothing for guests, on Home, when video is off, or on audio-only episodes.
  */
 export function VideoStorageSection() {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
-  const projectPath = useDaw((s) => s.projectPath);
-  return video &&
-    guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
-    <VideoStoragePanel projectPath={projectPath} />
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
+    <VideoStoragePanel projectPath={hostPath} />
   ) : null;
 }
