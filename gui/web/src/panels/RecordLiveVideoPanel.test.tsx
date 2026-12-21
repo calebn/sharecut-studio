@@ -458,4 +458,40 @@ describe("RecordLiveVideoPanel", () => {
     expect(onRetryUploads).toHaveBeenCalledTimes(1);
     await expectNoA11yViolations(container);
   });
+
+  it("reports effective live video mode via onEffectiveModeChange across toggles and host audio-only lock", async () => {
+    const user = userEvent.setup();
+    const modes: string[] = [];
+    const { rerender } = render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        storageKeyScope="panel-mode-cb"
+        onEffectiveModeChange={(mode) => modes.push(mode)}
+      />,
+    );
+
+    expect(modes.at(-1)).toBe("camera_on");
+
+    await user.click(screen.getByRole("radio", { name: "Audio only" }));
+    expect(modes.at(-1)).toBe("audio_only");
+
+    await user.click(screen.getByRole("radio", { name: "Camera on" }));
+    expect(modes.at(-1)).toBe("camera_on");
+
+    rerender(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        audioPriorityOnlyOverride={true}
+        storageKeyScope="panel-mode-cb"
+        onEffectiveModeChange={(mode) => modes.push(mode)}
+      />,
+    );
+    expect(modes.at(-1)).toBe("audio_only");
+  });
 });

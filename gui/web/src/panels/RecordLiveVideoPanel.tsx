@@ -535,6 +535,7 @@ export type RecordLiveVideoPanelProps = UseRecordLiveVideoOptions & {
   readonly headingLevel?: 2 | 3;
   readonly localCamera?: RecordLiveCameraViewProps | null;
   readonly browserKeeper?: RecordLiveKeeperViewProps | null;
+  readonly onEffectiveModeChange?: (mode: LocalLiveVideoMode) => void;
 };
 
 /**
@@ -546,9 +547,18 @@ export function RecordLiveVideoPanel({
   headingLevel = 3,
   localCamera = null,
   browserKeeper = null,
+  onEffectiveModeChange,
   ...options
 }: RecordLiveVideoPanelProps) {
   const model = useRecordLiveVideo(options);
+  const effectiveMode: LocalLiveVideoMode = model.audioOnlyLocked
+    ? "audio_only"
+    : model.localMode;
+  useEffect(() => {
+    if (model.visible) {
+      onEffectiveModeChange?.(effectiveMode);
+    }
+  }, [effectiveMode, model.visible, onEffectiveModeChange]);
   if (!model.visible) {
     return null;
   }

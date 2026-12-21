@@ -671,4 +671,311 @@ describe("RecordRoomLiveVideo", () => {
     expect(uploadedBytes).toEqual([new Uint8Array([1, 2, 3, 4, 5])]);
     await expectNoA11yViolations(container);
   });
+
+  function makeConsentGateHarness(streamDeviceId = "cam-consent") {
+    const cam = makeFakeStream(streamDeviceId);
+    const storage = createCrashableVideoStorage();
+    const recorders: {
+      startCount: number;
+      stopCount: number;
+      state: string;
+      ondataavailable: ((ev: MediaRecorderEventLike) => void) | null;
+      onerror: ((ev: unknown) => void) | null;
+      onstop: (() => void) | null;
+      start(): void;
+      stop(): void;
+    }[] = [];
+
+    const captureFactories: BrowserVideoCaptureFactories = {
+      isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+      createMediaRecorder: () => {
+        const rec = {
+          startCount: 0,
+          stopCount: 0,
+          state: "inactive",
+          ondataavailable: null as
+            | ((ev: MediaRecorderEventLike) => void)
+            | null,
+          onerror: null,
+          onstop: null as (() => void) | null,
+          start: () => {
+            rec.state = "recording";
+            rec.startCount += 1;
+          },
+          stop: () => {
+            if (rec.state === "inactive") return;
+            rec.state = "inactive";
+            rec.stopCount += 1;
+            rec.ondataavailable?.({
+              data: {
+                size: 3,
+                arrayBuffer: async () => new Uint8Array([7, 8, 9]).buffer,
+              },
+              timecode: 1_000,
+            });
+            rec.onstop?.();
+          },
+        };
+        recorders.push(rec);
+        return rec;
+      },
+    };
+
+    const nav: CameraPermissionsNavigator = {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => cam.stream),
+        enumerateDevices: vi.fn(async () => [
+          {
+            kind: "videoinput",
+            deviceId: streamDeviceId,
+            label: "Cam Consent",
+          } as MediaDeviceInfo,
+        ]),
+      },
+    };
+
+    const adapter = makePreflightAdapter({
+      probeWorkerMediaStreamTrackProcessor: async () => false,
+      hasVideoEncoder: () => false,
+    });
+
+    return { storage, recorders, captureFactories, nav, adapter };
+  }
+
+  it("blocks video keeper recording for unconsented/declined guests and producers, while allowing consented guests and hosts", async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+
+    const envPending = makeConsentGateHarness("cam-pending");
+    const { unmount: unmountPending } = render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({
+          session_id: "room-consent-pending",
+          state: "recording",
+          participants: [
+            {
+              participant_id: "p_host",
+              role: "host",
+              display_name: "Host",
+              connected: true,
+              consented: true,
+              muted: false,
+              headphones_ack: true,
+            },
+            {
+              participant_id: "p_g1",
+              role: "guest",
+              display_name: "Pending Guest",
+              connected: true,
+              consented: null,
+              muted: false,
+              headphones_ack: true,
+            },
+          ],
+        })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={envPending.nav}
+        preflightAdapter={envPending.adapter}
+        captureFactories={envPending.captureFactories}
+        storageBackend={envPending.storage}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    expect(await screen.findByText("Camera ready")).toBeTruthy();
+    expect(envPending.recorders).toHaveLength(0);
+    unmountPending();
+
+    const envDeclined = makeConsentGateHarness("cam-declined");
+    const { unmount: unmountDeclined } = render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({
+          session_id: "room-consent-declined",
+          state: "recording",
+          participants: [
+            {
+              participant_id: "p_host",
+              role: "host",
+              display_name: "Host",
+              connected: true,
+              consented: true,
+              muted: false,
+              headphones_ack: true,
+            },
+            {
+              participant_id: "p_g1",
+              role: "guest",
+              display_name: "Declined Guest",
+              connected: true,
+              consented: false,
+              muted: false,
+              headphones_ack: true,
+            },
+          ],
+        })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={envDeclined.nav}
+        preflightAdapter={envDeclined.adapter}
+        captureFactories={envDeclined.captureFactories}
+        storageBackend={envDeclined.storage}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    expect(await screen.findByText("Camera ready")).toBeTruthy();
+    expect(envDeclined.recorders).toHaveLength(0);
+    unmountDeclined();
+
+    const envProducer = makeConsentGateHarness("cam-producer");
+    const { unmount: unmountProducer } = render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({
+          session_id: "room-consent-producer",
+          state: "recording",
+          participants: [
+            {
+              participant_id: "p_host",
+              role: "host",
+              display_name: "Host",
+              connected: true,
+              consented: true,
+              muted: false,
+              headphones_ack: true,
+            },
+            {
+              participant_id: "p_prod",
+              role: "producer",
+              display_name: "Producer",
+              connected: true,
+              consented: true,
+              muted: false,
+              headphones_ack: true,
+            },
+          ],
+        })}
+        localParticipantId="p_prod"
+        videoEnabled={true}
+        cameraNavigator={envProducer.nav}
+        preflightAdapter={envProducer.adapter}
+        captureFactories={envProducer.captureFactories}
+        storageBackend={envProducer.storage}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    expect(await screen.findByText("Camera ready")).toBeTruthy();
+    expect(envProducer.recorders).toHaveLength(0);
+    unmountProducer();
+
+    // Consented host (even when consented is null per hostRecording parity) records normally.
+    const envHost = makeConsentGateHarness("cam-host");
+    const { unmount: unmountHost } = render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({
+          session_id: "room-consent-host",
+          state: "recording",
+          participants: [
+            {
+              participant_id: "p_host",
+              role: "host",
+              display_name: "Host",
+              connected: true,
+              consented: null,
+              muted: false,
+              headphones_ack: true,
+            },
+          ],
+        })}
+        localParticipantId="p_host"
+        videoEnabled={true}
+        cameraNavigator={envHost.nav}
+        preflightAdapter={envHost.adapter}
+        captureFactories={envHost.captureFactories}
+        storageBackend={envHost.storage}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await waitFor(() => expect(envHost.recorders).toHaveLength(1));
+    expect(envHost.recorders[0]?.state).toBe("recording");
+    unmountHost();
+  });
+
+  it("stops an active video keeper take on Audio only, resumes on Camera on, and never starts on reload when audio_only is stored", async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+
+    const env = makeConsentGateHarness("cam-toggle");
+    const snap = makeSnapshot({
+      session_id: "room-mode-toggle",
+      state: "recording",
+    });
+
+    const { unmount } = render(
+      <RecordRoomLiveVideo
+        snapshot={snap}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={env.nav}
+        preflightAdapter={env.adapter}
+        captureFactories={env.captureFactories}
+        storageBackend={env.storage}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await waitFor(() => expect(env.recorders).toHaveLength(1));
+    expect(env.recorders[0]?.state).toBe("recording");
+
+    // Switching to Audio only stops active video keeper recording and turns off cameraEnabled.
+    await user.click(screen.getByRole("radio", { name: "Audio only" }));
+    await waitFor(() => expect(env.recorders[0]?.state).toBe("inactive"));
+    expect(env.recorders[0]?.stopCount).toBe(1);
+    expect(screen.getAllByText("Camera off").length).toBeGreaterThan(0);
+
+    // Switching back to Camera on restarts recording cleanly.
+    await user.click(screen.getByRole("radio", { name: "Camera on" }));
+    await waitFor(() => expect(env.recorders).toHaveLength(2));
+    expect(env.recorders[1]?.state).toBe("recording");
+    unmount();
+
+    // Reloading with persisted audio_only must never momentarily start video keeper capture.
+    const envReload = makeConsentGateHarness("cam-reload");
+    window.localStorage.setItem(
+      "sharecut:record-live-video-mode:session:room-mode-reload:p_g1",
+      "audio_only",
+    );
+    render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({
+          session_id: "room-mode-reload",
+          state: "recording",
+        })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={envReload.nav}
+        preflightAdapter={envReload.adapter}
+        captureFactories={envReload.captureFactories}
+        storageBackend={envReload.storage}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    expect(await screen.findByText("Camera ready")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Audio only" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(envReload.recorders).toHaveLength(0);
+    window.localStorage.clear();
+  });
 });
