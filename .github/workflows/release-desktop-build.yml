@@ -329,8 +329,9 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # A private wheel can execute while pip installs it. This job intentionally has
-  # no environment, secrets, or GitHub token permissions. It emits prepared
+  # A private wheel can execute while pip installs it. Credentials exist only in
+  # the object-store fetch step (reviewer-gated environment on that path only);
+  # the job has no GitHub token permissions. It emits prepared
   # runtime bytes; credentialed jobs below do not install or import the wheel.
   prepare-extension-runtime:
     name: prepare-extension-${{ matrix.name }}
@@ -386,6 +387,10 @@ jobs:
           name: ${{ inputs.extension_artifact_name }}
           path: ${{ runner.temp }}/extension-wheels
 
+      - name: Install object-store client
+        if: inputs.extension_object_key != ''
+        run: python3 -m pip install --disable-pip-version-check --quiet boto3==1.45.3
+
       - name: Fetch private extension wheel from the object store
         if: inputs.extension_object_key != ''
         env:
@@ -399,13 +404,12 @@ jobs:
         run: |
           set +x
           set -euo pipefail
-          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY EXTENSION_STORE_ENDPOINT_URL EXTENSION_STORE_BUCKET; do
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION EXTENSION_STORE_ENDPOINT_URL EXTENSION_STORE_BUCKET; do
             if [[ -z "${!name}" ]]; then
               printf '::error::extension store credentials are missing\n' >&2
               exit 1
             fi
           done
-          python3 -m pip install --disable-pip-version-check --quiet boto3
           mkdir -p "$EXTENSION_WHEELS_DIR"
           python3 - <<'PY'
           import os
