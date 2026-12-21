@@ -34,7 +34,7 @@ use the same path). Comments land as ordinary `review.comments[]` at
 |------|------|
 | `create_record_room_tool` | Mint guest + producer links; revokes the previous room's links. Optional `target` (default `end`). If the current room has a stopped take not yet landed, the result carries `unlanded_take`, `unlanded_takes`, `unlanded_saving` (takes), `unlanded_stalled` (recordings), `land_first_possible` (false in a decided session) and a `warning` and still mints; pass `land_first` to land it first (adds `landed_first`; every mint that leaves audio the server detected as never finished uploading reports `left_behind` (a count) and `left_behind_message`; refused, nothing minted, while uploads are still saving, after the session was accepted or skipped and something is landable or saving, or if the land leaves a finished recording unsaved) |
 | `record_state_tool` | Roster, take clock, `start_blockers`, consent, `unlanded_take` / `unlanded_takes` / `unlanded_saving` / `unlanded_stalled` / `land_first_possible` (stopped takes not yet landed, how many takes are still uploading or not started, how many recordings never finished, and whether a land can save something now: false once the session was accepted or skipped) |
-| `record_start_tool` | Host Start (a solo take works; blocked while a joined guest has not consented). Immediate; `quiet_please=true` first runs the 3-second "Quiet please" countdown the whole room sees (first take, setting on) and returns after it |
+| `record_start_tool` | Host Start (a solo take works; refused while a joined guest has not consented unless you pass their ids as `without`, which never records them and which you only do after asking the host). Immediate; `quiet_please=true` first runs the 3-second "Quiet please" countdown the whole room sees (first take, setting on) and returns after it |
 | `record_pre_roll_tool` | Turn the "Quiet please" countdown on or off for this room (`enabled`; new rooms in the project inherit it; `pre_roll_enabled` in `record_state_tool`) |
 | `record_guests_see_notes_tool` | Turn on or off whether guests see other people's live comments in this room (`enabled`; markers and each guest's own comments always stay visible; `guests_see_notes` in `record_state_tool`) |
 | `record_pause_tool` / `record_resume_tool` | Freeze / unfreeze the recording clock (and full-quality recording segments) |
@@ -103,16 +103,21 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
    and **Join to listen** (no mic, no consent, no full-quality recording); **Not now**
    ends their look at the room. `record_state_tool` and `podcast record state` do not
    report who is looking in (that count lives in the GUI server only).
-4. `record_state_tool` / the Record stage: Start stays disabled while `start_blockers`
-   is non-empty. Each row has a `code`:
+4. `record_state_tool` / the Record stage: Start is refused while `start_blockers`
+   has a row you have not waived. Each row has a `code`:
    - `{"code": "no_recorder"}` — nobody recorded yet (the host's Join
      fixes it). The host alone can start a solo take.
    - `{"code": "consent_pending", "participant_id", "display_name"}` — that
      person has not accepted yet (`consented` is `null`). A **declined** guest
-     (`consented: false`) does **not** block Start.
+     (`consented: false`) does **not** block Start. To start without a pending
+     guest, ask the host first, then pass their id: `podcast record start --without p_2`
+     or `record_start_tool(without=["p_2"])`. They are not recorded, and can still
+     join during the take and are recorded from that moment.
    Producers never appear in `start_blockers`. A refused Start reads
-   `cannot start: nobody has joined the room` or `cannot start: Ava has not
-   accepted recording`. With no room, the Record stage's **Create record room** mints one in
+   `cannot start: nobody has joined the room` or `cannot start: Ava (p_2) has not
+   accepted recording. To start without them, pass --without p_2.` (error code
+   `record_start_waiting`). The Record stage asks the host the same question with
+   **Wait** and **Start without Ava**. With no room, the Record stage's **Create record room** mints one in
    place (same as `create_record_room_tool`).
 5. Start → every client shows **REC** and a recording clock; recorded clients
    show **Recording in full quality on this device.** Everyone who is connected hears
