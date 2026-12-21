@@ -2,13 +2,14 @@
 
 Serves start-ordered windows (prosody segments, CTC forced-alignment windows)
 so analysis never holds a whole track's samples in memory. Also home to the
-shared empty-decode error (:class:`NoAudioDecodedError`).
+shared decode errors (:class:`NoAudioDecodedError`, :class:`PcmDecodeError`).
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Iterator
+from typing import Any
 
 import numpy as np
 
@@ -23,6 +24,33 @@ class NoAudioDecodedError(ValueError):
 
     def __init__(self, path: object) -> None:
         super().__init__(no_audio_decoded_message(path))
+
+
+class PcmDecodeError(RuntimeError):
+    """A streamed ffmpeg decode exited non-zero. ``str()`` is the message."""
+
+    def __init__(
+        self, message: str, *, returncode: int, cmd: list[str], stderr: bytes = b""
+    ) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+        self.cmd = cmd
+        self.stderr = stderr
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (_rebuild_pcm_decode_error, (str(self), self.returncode, self.cmd, self.stderr))
+
+
+def _rebuild_pcm_decode_error(
+    message: str, returncode: int, cmd: list[str], stderr: bytes
+) -> PcmDecodeError:
+    return PcmDecodeError(message, returncode=returncode, cmd=cmd, stderr=stderr)
+
+
+def array_chunks(samples: np.ndarray, size: int) -> Iterator[np.ndarray]:
+    """``samples[i : i + size]`` views, in order."""
+    for i in range(0, samples.size, size):
+        yield samples[i : i + size]
 
 
 class SequentialWindowReader:

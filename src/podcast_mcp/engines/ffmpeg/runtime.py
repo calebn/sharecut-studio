@@ -120,7 +120,12 @@ def _pcm_decode_error(code: int, timed_out: bool, timeout_sec: float, err: IO[by
     msg = f"ffmpeg PCM decode failed (exit {code})"
     if timed_out:
         msg += f"; killed by the {timeout_sec:g} s watchdog"
+    tail = _pcm_stderr_tail(err).decode("utf-8", "replace").strip()
+    return f"{msg}: {tail}" if tail else msg
+
+
+def _pcm_stderr_tail(err: IO[bytes]) -> bytes:
+    """The last ``PCM_STDERR_TAIL_BYTES`` bytes of ffmpeg's stderr."""
     err.seek(0, 2)
     err.seek(max(0, err.tell() - PCM_STDERR_TAIL_BYTES))
-    tail = err.read().decode("utf-8", "replace").strip()
-    return f"{msg}: {tail}" if tail else msg
+    return err.read()

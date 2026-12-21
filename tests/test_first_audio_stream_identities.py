@@ -320,7 +320,9 @@ def test_level_record_name_follows_the_first_stream_for_several_only(
 ) -> None:
     revision = (1, 2, 3, 4)
     monkeypatch.setattr(level_profile, "file_revision", lambda _path: revision)
-    monkeypatch.setattr(level_profile, "load_mono_full", lambda *_a, **_k: np.zeros(8000))
+    monkeypatch.setattr(
+        level_profile, "mono_chunks", lambda *_a, **_k: (chunk for chunk in [np.zeros(8000)])
+    )
     level_profile._FILE_PROFILES.clear()
     several = media.multistream(tmp_path, "two_b.mkv")
     records = tmp_path / "records"

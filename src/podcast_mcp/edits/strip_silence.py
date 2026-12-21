@@ -12,13 +12,12 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.level_profile import (
     PROFILE_SAMPLE_RATE,
+    file_frame_levels_db,
     file_level_profile,
-    frame_levels_db,
 )
 from podcast_mcp.engines.ranges import merge_timeline_ranges, subtract_ranges_from_intervals
 from podcast_mcp.engines.silence import SilenceInterval, quiet_intervals
 from podcast_mcp.engines.transcript_sync import apply_source_transcript_removes
-from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, FadeCurve
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -92,9 +91,7 @@ def strip_silence(
     from podcast_mcp.engines.ffmpeg import FFmpegEngine
 
     duration = FFmpegEngine().probe(src).require_duration_sec()
-    levels = frame_levels_db(
-        load_mono_full(src, sample_rate=PROFILE_SAMPLE_RATE), PROFILE_SAMPLE_RATE
-    )
+    levels = file_frame_levels_db(src, PROFILE_SAMPLE_RATE)
     floor_db = file_level_profile(src, levels=levels).audibility_floor_db
     silences = quiet_intervals(
         levels, under_db=floor_db + over_voice_floor_db, min_duration_sec=min_duration_sec

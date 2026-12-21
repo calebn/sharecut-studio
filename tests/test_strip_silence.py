@@ -8,6 +8,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.strip_silence import _kept_source_ranges, strip_silence
 from podcast_mcp.engines.ffmpeg import AudioProbe
+from podcast_mcp.engines.level_profile import frame_levels_db
 from podcast_mcp.engines.silence import SilenceInterval
 from podcast_mcp.models import (
     Clip,
@@ -110,7 +111,10 @@ def _strip(tmp_path, samples: np.ndarray) -> dict:
         Clip(id="full", track_id="host", source_start=0.0, source_end=duration, timeline_start=0.0)
     ]
     with (
-        patch("podcast_mcp.edits.strip_silence.load_mono_full", return_value=samples),
+        patch(
+            "podcast_mcp.edits.strip_silence.file_frame_levels_db",
+            return_value=frame_levels_db(samples, _RATE),
+        ),
         patch("podcast_mcp.engines.ffmpeg.FFmpegEngine") as eng_cls,
     ):
         eng_cls.return_value.probe.return_value = AudioProbe(

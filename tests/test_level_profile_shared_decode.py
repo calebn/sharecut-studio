@@ -32,7 +32,14 @@ def raw_decodes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         calls.append(sample_rate)
         return load_mono_full(path, sample_rate=sample_rate, ffmpeg=ffmpeg)
 
+    real_chunks = level_profile.mono_chunks
+
+    def counted_chunks(path, *, sample_rate=8000):  # type: ignore[no-untyped-def]
+        calls.append(sample_rate)
+        return real_chunks(path, sample_rate=sample_rate)
+
     monkeypatch.setattr(level_profile, "load_mono_full", counted)
+    monkeypatch.setattr(level_profile, "mono_chunks", counted_chunks)
     monkeypatch.setattr(pcm_cache, "load_mono_full", counted)
     monkeypatch.setattr(decode_memo, "_now_ns", lambda: time.time_ns() + 3600 * 10**9)
     decode_memo._MEMO.clear()

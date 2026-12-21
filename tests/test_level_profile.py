@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 import wave
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -99,11 +100,12 @@ def test_chunked_pcm_wav_matches_load_mono_full(
 
     # Verify file_level_profile uses the fast path without invoking load_mono_full.
     level_profile._FILE_PROFILES.clear()
-    monkeypatch.setattr(
-        level_profile,
-        "load_mono_full",
-        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should not call load_mono_full")),
-    )
+    for name in ("load_mono_full", "mono_chunks"):
+        monkeypatch.setattr(
+            level_profile,
+            name,
+            lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should not decode")),
+        )
     got_profile = level_profile.file_level_profile(wav, sample_rate=sample_rate)
     assert ref_profile is not None
     if channels == 1:
@@ -122,11 +124,12 @@ def test_chunked_pcm_wav_handles_all_silence(
         tmp_path / "silent.wav", np.zeros(16000, dtype=np.float64), sample_rate=16000, width=2
     )
     level_profile._FILE_PROFILES.clear()
-    monkeypatch.setattr(
-        level_profile,
-        "load_mono_full",
-        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should not call load_mono_full")),
-    )
+    for name in ("load_mono_full", "mono_chunks"):
+        monkeypatch.setattr(
+            level_profile,
+            name,
+            lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should not decode")),
+        )
     assert level_profile.file_level_profile(wav, sample_rate=16000) == level_profile.SILENT
 
 
@@ -151,18 +154,19 @@ def test_chunked_resampled_pcm_wav_matches_load_mono_full_bit_for_bit(
     assert float(np.max(np.abs(got_levels - ref_levels))) == 0.0
 
     level_profile._FILE_PROFILES.clear()
-    monkeypatch.setattr(
-        level_profile,
-        "load_mono_full",
-        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should not call load_mono_full")),
-    )
+    for name in ("load_mono_full", "mono_chunks"):
+        monkeypatch.setattr(
+            level_profile,
+            name,
+            lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should not decode")),
+        )
     assert level_profile.file_level_profile(wav, sample_rate=out_rate) == ref_profile
 
 
 def test_chunked_pcm_wav_falls_back_for_unsupported_rate_float_truncated_and_non_wav(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Uncalibrated sample rate (22050 Hz read at 16 kHz) falls back cleanly to load_mono_full.
+    # Uncalibrated sample rate (22050 Hz read at 16 kHz) falls back cleanly to the streamed decode.
     wav_22 = _write_pcm_wav(
         tmp_path / "rate22.wav",
         _mixed_signal(22050, 1, duration_sec=0.5),
@@ -212,16 +216,16 @@ def test_chunked_pcm_wav_falls_back_for_unsupported_rate_float_truncated_and_non
     fake_mp3.write_bytes(raw)
     assert level_profile._wav_frame_levels_db(fake_mp3, 16000) is None
 
-    # Confirm file_level_profile still computes via load_mono_full fallback for 22050Hz -> 16kHz.
+    # Confirm file_level_profile still computes via the streamed fallback for 22050Hz -> 16kHz.
     fallback_calls: list[int] = []
-    real_load = level_profile.load_mono_full
+    real_chunks = level_profile.mono_chunks
 
-    def spy(path: Path, *, sample_rate: int = 8000, ffmpeg: str | None = None) -> np.ndarray:
+    def spy(path: Path, *, sample_rate: int = 8000) -> Iterator[np.ndarray]:
         fallback_calls.append(sample_rate)
-        return real_load(path, sample_rate=sample_rate, ffmpeg=ffmpeg)
+        return real_chunks(path, sample_rate=sample_rate)
 
     level_profile._FILE_PROFILES.clear()
-    monkeypatch.setattr(level_profile, "load_mono_full", spy)
+    monkeypatch.setattr(level_profile, "mono_chunks", spy)
     profile = level_profile.file_level_profile(wav_22, sample_rate=16000)
     assert profile.live
     assert fallback_calls == [16000]

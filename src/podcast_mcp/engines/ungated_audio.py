@@ -1,16 +1,17 @@
 from __future__ import annotations
 
+import contextlib
 import itertools
 import math
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import numpy as np
 
 from podcast_mcp.engines import audibility_reuse
 from podcast_mcp.engines.align import load_whole_mono_window
-from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg import PCM_STREAM_CHUNK_FRAMES, FFmpegEngine
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
 from podcast_mcp.engines.sample_grid import Piece, cell_samples, lay_out, stretch
@@ -24,6 +25,7 @@ from podcast_mcp.util.batch_scope import scoped_by_file, scoped_by_file_if_held,
 from podcast_mcp.util.binaries import in_process_identity, resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
+from podcast_mcp.util.pcm_stream import NoAudioDecodedError, PcmDecodeError, array_chunks
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.wav import open_wav
@@ -245,6 +247,31 @@ def held_mono_full(path: Path, *, sample_rate: int = 8000) -> np.ndarray | None:
     return scoped_by_file_if_held(
         "decode", path, (sample_rate, None, tuple(ffmpeg_mono_mean_layout(path)))
     )
+
+
+def mono_chunks(path: Path, *, sample_rate: int = 8000) -> Generator[np.ndarray, None, None]:
+    """What :func:`load_mono_full` returns, in order, without holding it.
+
+    Slices the batch's decode when it has one, else streams. Raises what
+    :func:`load_mono_full` raises: ``CalledProcessError`` for a failed decode,
+    ``NoAudioDecodedError`` for one with no samples.
+    """
+    held = held_mono_full(path, sample_rate=sample_rate)
+    if held is not None:
+        yield from array_chunks(held, PCM_STREAM_CHUNK_FRAMES)
+        return
+    seen = False
+    try:
+        with contextlib.closing(
+            FFmpegEngine().stream_mono_f32(path, sample_rate=sample_rate)
+        ) as stream:
+            for chunk in stream:
+                seen = seen or chunk.size > 0
+                yield chunk
+    except PcmDecodeError as exc:
+        raise CalledProcessError(exc.returncode, exc.cmd, stderr=exc.stderr) from exc
+    if not seen:
+        raise NoAudioDecodedError(path)
 
 
 def keep_mono_full(
