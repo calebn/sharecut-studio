@@ -10,7 +10,7 @@ from tests.video_fixtures import (
     talk_project,
 )
 
-from podcast_mcp.models import EpisodeProject, Shot
+from podcast_mcp.models import EpisodeProject, Shot, TimelineComment
 from podcast_mcp.services.document.video_probe import (
     ProgramCameraView,
     ProgramShotView,
@@ -55,6 +55,7 @@ def test_program_view_dump_keeps_default_valued_fields() -> None:
     assert shot["reviewed"] is False
     assert shot["also"] == []
     assert shot["locked_by"] is None
+    assert shot["held_by_comment"] is None
     assert shot["reason"] is None or isinstance(shot["reason"], str)
 
 
@@ -116,3 +117,34 @@ def test_synced_is_the_servers_pin_gate(build, expected) -> None:
     assert view == expected
     for camera_id, synced in view.items():
         assert _pin_refused_as_unsynced(project, camera_id) is (not synced)
+
+
+def _commented(*, resolved: bool) -> EpisodeProject:
+    project = talk_project()
+    shot = project.timeline.program.shots[0]
+    comment = TimelineComment(
+        id="c-1",
+        body="Fix the intro",
+        author="host",
+        created_at="2026-12-01T00:00:00Z",
+        timeline_start=shot.start,
+        timeline_end=shot.end,
+        resolved=resolved,
+    )
+    project.review.comments = [comment]
+    return project
+
+
+def test_an_open_comment_over_a_shot_names_its_id() -> None:
+    view = program_view(_commented(resolved=False))
+
+    assert view.shots[0].locked_by == "comment"
+    assert view.shots[0].held_by_comment == "c-1"
+    assert all(s.held_by_comment is None for s in view.shots[1:])
+
+
+def test_a_resolved_comment_holds_nothing() -> None:
+    view = program_view(_commented(resolved=True))
+
+    assert view.shots[0].locked_by is None
+    assert view.shots[0].held_by_comment is None

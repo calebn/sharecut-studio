@@ -7,7 +7,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from podcast_mcp.edits.program_direct import LockedBy, duration_of, locks, switch_count
+from podcast_mcp.edits.program_direct import (
+    LockedBy,
+    comment_holds,
+    duration_of,
+    locks,
+    switch_count,
+)
 from podcast_mcp.engines.camera_frame import CameraFrame, Hole, Picture
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject
@@ -39,6 +45,7 @@ class ProgramShotView(BaseModel):
     reviewed: bool
     reason: str | None
     locked_by: LockedBy | None
+    held_by_comment: str | None
 
 
 class ProgramCameraView(BaseModel):
@@ -92,6 +99,7 @@ def program_view(project: EpisodeProject) -> ProgramView:
     program = project.timeline.program
     duration = duration_of(project)
     held = locks(project)
+    commented = comment_holds(project)
     count = switch_count(program.shots, duration)
     return ProgramView(
         mode="auto" if program.director.enabled else "manual",
@@ -120,6 +128,7 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 reviewed=s.reviewed,
                 reason=s.reason,
                 locked_by=held.get(s.id),
+                held_by_comment=commented.get(s.id),
             )
             for s in program.shots
         ],

@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { useDawStore } from "../../state/dawStore";
 import type { InspectorSection } from "../../system/InspectorSheet";
-import type { Selection } from "../../types/project";
+import { selectCommentOnTimeline } from "../../timeline/selectOnTimeline";
+import type { Selection, TimelineComment } from "../../types/project";
 import type {
   ProgramCameraView,
   ProgramShotView,
@@ -17,6 +18,15 @@ import { note } from "./sheetNote";
 const SAVING = "Saving…";
 const OVERLAY_COPY =
   "Lower thirds and logos over this shot are edited in Overlays.";
+const COMMENT_EXCERPT_CHARS = 40;
+
+function commentLine(comment: TimelineComment): string {
+  const body = comment.body.trim();
+  const cut = body.length > COMMENT_EXCERPT_CHARS;
+  const excerpt = cut ? body.slice(0, COMMENT_EXCERPT_CHARS).trimEnd() : body;
+  return `Held by a comment: "${excerpt}${cut ? "…" : ""}"`;
+}
+
 function holdLine(model: ReturnType<typeof buildShotInspectorModel>): string {
   if (model.pinned) return "Pinned by you";
   if (model.reviewed) return "Reviewed";
@@ -33,9 +43,10 @@ function buildShotSections(input: {
   readonly shot: ProgramShotView;
   readonly cameras: readonly ProgramCameraView[];
   readonly speakerName: string | null;
+  readonly comment: TimelineComment | null;
   readonly saving: boolean;
 }): readonly InspectorSection[] {
-  const { shot, cameras, saving } = input;
+  const { shot, cameras, saving, comment } = input;
   const model = buildShotInspectorModel({
     hasVideo: true,
     cameras,
@@ -78,7 +89,16 @@ function buildShotSections(input: {
           id: "hold",
           control: (
             <span className="shot-hold">
-              {holdLine(model)}
+              {model.lockedBy === "comment" && comment ? (
+                <Button
+                  variant="link"
+                  onClick={() => selectCommentOnTimeline(comment)}
+                >
+                  {commentLine(comment)}
+                </Button>
+              ) : (
+                holdLine(model)
+              )}
               {model.reviewed && model.pinned ? (
                 <Pill tone="ok">Reviewed</Pill>
               ) : null}
@@ -154,6 +174,7 @@ export function useShotSectionsFor(
 ): readonly InspectorSection[] | null {
   const video = useDawStore((s) => s.project?.video);
   const tracks = useDawStore((s) => s.project?.tracks);
+  const comments = useDawStore((s) => s.project?.comments);
   const inFlight = useDawStore((s) => s.programSession?.inFlightShotId ?? null);
   return useMemo(() => {
     if (shotId === null) return null;
@@ -170,9 +191,10 @@ export function useShotSectionsFor(
       shot,
       cameras: video.cameras,
       speakerName: track?.speaker?.trim() || track?.label?.trim() || null,
+      comment: comments?.find((c) => c.id === shot.held_by_comment) ?? null,
       saving: inFlight === shot.id,
     });
-  }, [handlers, inFlight, shotId, tracks, video]);
+  }, [comments, handlers, inFlight, shotId, tracks, video]);
 }
 
 export function useShotSections(
