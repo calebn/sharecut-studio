@@ -87,6 +87,7 @@ export type PhoneVideoControlsModel = {
   readonly selectLayout: (layout: AngleSheetLayoutKind) => void;
   readonly stepReframe: (action: CompactReframeAction) => Promise<void>;
   readonly refresh: () => Promise<void>;
+  readonly reloadEpoch: number;
 };
 
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
@@ -192,6 +193,7 @@ export function usePhoneVideoControls(
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
+  const [reloadEpoch, setReloadEpoch] = useState(0);
 
   const [monitorSizeByPath, setMonitorSizeByPath] = useState<
     Readonly<Record<string, PhoneMonitorSize>>
@@ -315,6 +317,7 @@ export function usePhoneVideoControls(
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!active) return;
+    setReloadEpoch((prev) => prev + 1);
     loadControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
@@ -782,5 +785,6 @@ export function usePhoneVideoControls(
     selectLayout,
     stepReframe,
     refresh,
+    reloadEpoch,
   };
 }

@@ -28,6 +28,7 @@ export type VideoMonitorSlotMediaProps = {
   readonly fps?: number;
   readonly framing?: MonitorSlotFraming | null;
   readonly sourceUv?: NormalizedUvRect | null;
+  readonly reloadEpoch?: number;
 };
 
 function noopSubscribe(): () => void {
@@ -133,6 +134,7 @@ export function VideoMonitorSlotMedia({
   fps,
   framing,
   sourceUv,
+  reloadEpoch = 0,
 }: VideoMonitorSlotMediaProps) {
   const surface = useResolvedSlotSurface(
     explicitSurface,
@@ -141,9 +143,15 @@ export function VideoMonitorSlotMedia({
     lipOffsetMs,
   );
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [failedSurface, setFailedSurface] = useState<{
+    readonly url: string;
+    readonly epoch: number;
+  } | null>(null);
 
-  const hasError = surface.kind !== "none" && failedUrl === surface.url;
+  const hasError =
+    surface.kind !== "none" &&
+    failedSurface?.url === surface.url &&
+    failedSurface.epoch === reloadEpoch;
   const videoUrl = surface.kind === "video" && !hasError ? surface.url : null;
   const segmentStartSec =
     surface.kind === "video" ? surface.segmentStartSec : 0;
@@ -160,7 +168,7 @@ export function VideoMonitorSlotMedia({
       lipOffsetMs,
       fps,
     });
-  }, [fps, lipOffsetMs, segmentEndSec, segmentStartSec, videoUrl]);
+  }, [fps, lipOffsetMs, reloadEpoch, segmentEndSec, segmentStartSec, videoUrl]);
 
   if (surface.kind === "none" || hasError) {
     return null;
@@ -174,6 +182,7 @@ export function VideoMonitorSlotMedia({
   if (surface.kind === "still") {
     return (
       <img
+        key={reloadEpoch}
         className="video-monitor-media"
         src={authenticatedSrc}
         alt=""
@@ -183,15 +192,18 @@ export function VideoMonitorSlotMedia({
         data-framed={framingAttr}
         style={framingStyle}
         onLoad={() => {
-          if (failedUrl !== null) setFailedUrl(null);
+          if (failedSurface !== null) setFailedSurface(null);
         }}
-        onError={() => setFailedUrl(surface.url)}
+        onError={() =>
+          setFailedSurface({ url: surface.url, epoch: reloadEpoch })
+        }
       />
     );
   }
 
   return (
     <video
+      key={reloadEpoch}
       ref={videoRef}
       className="video-monitor-media"
       src={authenticatedSrc}
@@ -205,9 +217,9 @@ export function VideoMonitorSlotMedia({
       aria-hidden="true"
       tabIndex={-1}
       onLoadedData={() => {
-        if (failedUrl !== null) setFailedUrl(null);
+        if (failedSurface !== null) setFailedSurface(null);
       }}
-      onError={() => setFailedUrl(surface.url)}
+      onError={() => setFailedSurface({ url: surface.url, epoch: reloadEpoch })}
     />
   );
 }

@@ -698,6 +698,7 @@ export function useVideoMonitor(
                   }
                 : prev,
             );
+            setReloadEpoch((prev) => prev + 1);
           }
           setProxyBuildState({
             scopeKey: targetScope,

@@ -646,4 +646,97 @@ describe("VideoMonitor", () => {
     ).not.toBeDisabled();
     await expectNoA11yViolations(container);
   });
+
+  it("recovers an errored VideoMonitorSlotMedia on the same URL when Refresh or Build proxies completes", async () => {
+    setHostProject();
+    const stillManifest = videoManifest({
+      quick_fp: "fp-cam-a",
+      tiers: {},
+      sprites: [],
+      stills: [
+        {
+          pts_ms: 4000,
+          sha256: "still-fp-cam-a",
+          byte_size: 12_000,
+          asset_key: "stills/fp-cam-a/4000.jpg",
+        },
+      ],
+    });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Host Cam" })],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(stillManifest);
+    vi.mocked(fetchVideoStill).mockResolvedValue(
+      videoStill({
+        quick_fp: "fp-cam-a",
+        pts_ms: 4000,
+        asset_key: "stills/fp-cam-a/4000.jpg",
+      }),
+    );
+    vi.mocked(buildVideoProxies).mockResolvedValue(videoProxyBuild());
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(
+      () => undefined,
+    );
+
+    const user = userEvent.setup();
+    const { container } = renderMonitor(true);
+    const monitor = await screen.findByRole("region", {
+      name: "Video monitor",
+    });
+
+    await waitFor(() => {
+      expect(
+        monitor.querySelector<HTMLImageElement>("img.video-monitor-media"),
+      ).not.toBeNull();
+    });
+    const imgInitial = monitor.querySelector<HTMLImageElement>(
+      "img.video-monitor-media",
+    ) as HTMLImageElement;
+    expect(imgInitial).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/stills/fp-cam-a/4000.jpg",
+    );
+
+    // Transient error hides the slot image.
+    fireEvent.error(imgInitial);
+    expect(monitor.querySelector("img.video-monitor-media")).toBeNull();
+
+    // Clicking Refresh advances reloadEpoch and recovers the exact same still URL.
+    await user.click(within(monitor).getByRole("button", { name: "Refresh" }));
+    await waitFor(() => {
+      expect(
+        monitor.querySelector<HTMLImageElement>("img.video-monitor-media"),
+      ).not.toBeNull();
+    });
+    const imgAfterRefresh = monitor.querySelector<HTMLImageElement>(
+      "img.video-monitor-media",
+    ) as HTMLImageElement;
+    expect(imgAfterRefresh).not.toBe(imgInitial);
+    expect(imgAfterRefresh).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/stills/fp-cam-a/4000.jpg",
+    );
+
+    // Fail again, then click Build proxies -> reloadEpoch advances again and recovers the slot.
+    fireEvent.error(imgAfterRefresh);
+    expect(monitor.querySelector("img.video-monitor-media")).toBeNull();
+    await user.click(
+      within(monitor).getByRole("button", { name: "Build proxies" }),
+    );
+    await waitFor(() => {
+      expect(
+        monitor.querySelector<HTMLImageElement>("img.video-monitor-media"),
+      ).not.toBeNull();
+    });
+    const imgAfterProxyBuild = monitor.querySelector<HTMLImageElement>(
+      "img.video-monitor-media",
+    ) as HTMLImageElement;
+    expect(imgAfterProxyBuild).not.toBe(imgAfterRefresh);
+    expect(imgAfterProxyBuild).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/stills/fp-cam-a/4000.jpg",
+    );
+    await expectNoA11yViolations(container);
+  });
 });

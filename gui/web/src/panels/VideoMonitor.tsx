@@ -404,6 +404,7 @@ export function VideoMonitorPanel({
                   lipOffsetMs={model.lipOffsetMs}
                   framing={entry?.camera.framing_default ?? null}
                   sourceUv={slot.sourceUv}
+                  reloadEpoch={model.reloadEpoch}
                 />
                 <div className="video-monitor-slot-top">
                   <ToggleButton

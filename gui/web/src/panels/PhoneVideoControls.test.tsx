@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -543,6 +549,78 @@ describe("PhoneVideoControls", () => {
     expect(
       screen.getByText(/Aspect: 9:16 · Center \(0\.40, 0\.45\) · Zoom 1\.25x/),
     ).toBeInTheDocument();
+
+    await expectNoA11yViolations(container);
+  });
+
+  it("announces Checking cameras with role=status and recovers errored preview media on Refresh cameras", async () => {
+    setHostProject();
+    let resolveInitial!: (value: {
+      visible: boolean;
+      cameras: ReturnType<typeof videoCamera>[];
+    }) => void;
+    const initialLoad = new Promise<{
+      visible: boolean;
+      cameras: ReturnType<typeof videoCamera>[];
+    }>((res) => {
+      resolveInitial = res;
+    });
+    vi.mocked(fetchVideoCameras)
+      .mockReturnValueOnce(initialLoad)
+      .mockResolvedValue({
+        visible: true,
+        cameras: [
+          videoCamera({
+            camera_id: "cam-a",
+            label: "Host Cam",
+            media: [videoCameraMedia({ synced: true })],
+          }),
+        ],
+      });
+
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <PhoneVideoControls emptyFallback={<p>No phone cameras</p>} />
+      </ModelsContext.Provider>,
+    );
+
+    const checking = screen.getByRole("status");
+    expect(checking).toHaveTextContent("Checking cameras…");
+
+    resolveInitial({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Host Cam",
+          media: [videoCameraMedia({ synced: true })],
+        }),
+      ],
+    });
+
+    const preview = await screen.findByRole("region", {
+      name: "Phone video preview",
+    });
+    await waitFor(() => {
+      expect(preview.querySelector(".video-monitor-media")).not.toBeNull();
+    });
+    const mediaBefore = preview.querySelector(
+      ".video-monitor-media",
+    ) as HTMLElement;
+    const expectedSrc = mediaBefore.getAttribute("src");
+    fireEvent.error(mediaBefore);
+    expect(preview.querySelector(".video-monitor-media")).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Refresh cameras" }));
+    await waitFor(() => {
+      expect(preview.querySelector(".video-monitor-media")).not.toBeNull();
+    });
+    const mediaAfter = preview.querySelector(
+      ".video-monitor-media",
+    ) as HTMLElement;
+    expect(mediaAfter).not.toBe(mediaBefore);
+    expect(mediaAfter.getAttribute("src")).toBe(expectedSrc);
 
     await expectNoA11yViolations(container);
   });
