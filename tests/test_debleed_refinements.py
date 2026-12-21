@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 import pytest
@@ -21,10 +22,24 @@ from podcast_mcp.engines.debleed_envelope import downsample_for_coupling
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig, apply_hybrid_debleed
 from podcast_mcp.engines.debleed_roomtone import (
     OffSpeakerRoomToneConfig,
+    OffSpeakerRoomToneSpan,
     WordTiming,
     apply_off_speaker_room_tone_replacement,
 )
 from podcast_mcp.util.dsp import db_to_amplitude
+
+
+@dataclass(frozen=True)
+class _Replaced:
+    tracks: dict[str, np.ndarray]
+    spans: tuple[OffSpeakerRoomToneSpan, ...]
+
+
+def _replace_room_tone(tracks: dict[str, np.ndarray], words: dict, **kwargs) -> _Replaced:
+    """Run the in-place replacement on copies, detecting on the untouched ``tracks``."""
+    out = {tid: arr.copy() for tid, arr in tracks.items()}
+    spans = apply_off_speaker_room_tone_replacement(out, words, SR, raw_tracks=tracks, **kwargs)
+    return _Replaced(out, spans)
 
 
 def _rms(a: np.ndarray) -> float:
@@ -279,11 +294,9 @@ def test_post_asr_room_tone_replacement_safety_fills_and_j1_invariance(
         ],
     }
 
-    res = apply_off_speaker_room_tone_replacement(
+    res = _replace_room_tone(
         raw_tracks,
         words,
-        SR,
-        raw_tracks=raw_tracks,
         room_tone_beds=None if gated_victim else {"victim": room_bed},
         config=OffSpeakerRoomToneConfig(min_span_sec=1.5),
     )
@@ -321,11 +334,9 @@ def test_post_asr_room_tone_replacement_safety_fills_and_j1_invariance(
         "peer": raw_tracks["peer"].copy(),
         "victim": (raw_tracks["victim"] * scale).astype(np.float32),
     }
-    res_s = apply_off_speaker_room_tone_replacement(
+    res_s = _replace_room_tone(
         scaled_tracks,
         words,
-        SR,
-        raw_tracks=scaled_tracks,
         room_tone_beds=None if gated_victim else {"victim": (room_bed * scale).astype(np.float32)},
         config=OffSpeakerRoomToneConfig(min_span_sec=1.5),
     )
@@ -384,9 +395,7 @@ def test_post_asr_room_tone_leaves_clean_isolated_and_reverse_mics_untouched() -
         "host": [WordTiming(0.6 + 0.4 * k, 0.95 + 0.4 * k) for k in range(14)],
         "guest": [WordTiming(7.6 + 0.4 * k, 7.95 + 0.4 * k) for k in range(14)],
     }
-    iso_res = apply_off_speaker_room_tone_replacement(
-        isolated, words, SR, raw_tracks=isolated, config=OffSpeakerRoomToneConfig(min_span_sec=1.5)
-    )
+    iso_res = _replace_room_tone(isolated, words, config=OffSpeakerRoomToneConfig(min_span_sec=1.5))
     assert iso_res.spans == ()
     assert np.allclose(iso_res.tracks["host"], isolated["host"])
     assert np.allclose(iso_res.tracks["guest"], isolated["guest"])
@@ -401,11 +410,9 @@ def test_post_asr_room_tone_leaves_clean_isolated_and_reverse_mics_untouched() -
             )
         ).astype(np.float32),
     }
-    rev_res = apply_off_speaker_room_tone_replacement(
+    rev_res = _replace_room_tone(
         combined_pair,
         {"clean_mic": words["host"], "combined": words["guest"]},
-        SR,
-        raw_tracks=combined_pair,
         config=OffSpeakerRoomToneConfig(min_span_sec=1.5),
     )
     assert all(s.track_id == "combined" for s in rev_res.spans)
@@ -444,11 +451,9 @@ def test_post_asr_room_tone_ignores_out_of_media_zero_padding() -> None:
     from podcast_mcp.engines.debleed_envelope import resolve_profiles
 
     live_profs = resolve_profiles({"peer": tracks["peer"], "victim": victim_live}, SR)
-    res = apply_off_speaker_room_tone_replacement(
+    res = _replace_room_tone(
         tracks,
         words,
-        SR,
-        raw_tracks=tracks,
         profiles=live_profs,
         active_ranges_samples={"peer": (0, total_n), "victim": (pad_n, total_n)},
         config=OffSpeakerRoomToneConfig(min_span_sec=1.5),

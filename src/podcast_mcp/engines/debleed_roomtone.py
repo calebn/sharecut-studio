@@ -32,6 +32,14 @@ from podcast_mcp.engines.debleed_envelope import (
     resolve_pair_couplings,
     resolve_profiles,
 )
+from podcast_mcp.engines.debleed_samples import (
+    COPY_CHUNK,
+    MutableSamples,
+    Samples,
+    SampleView,
+    head,
+    iter_spans,
+)
 from podcast_mcp.engines.debleed_similarity import (
     compute_pair_similarity,
     resample_frame_curve,
@@ -93,14 +101,6 @@ class OffSpeakerRoomToneSpan:
     start_sec: float
     end_sec: float
     mode: str
-
-
-@dataclass(frozen=True)
-class OffSpeakerRoomToneResult:
-    """Output tracks and transparent per-span replacement metadata."""
-
-    tracks: dict[str, np.ndarray]
-    spans: tuple[OffSpeakerRoomToneSpan, ...]
 
 
 def _victim_room_offset_db(profile: LevelProfile, v_db: np.ndarray) -> float:
@@ -174,73 +174,99 @@ def _word_block_mask(
     return mask
 
 
-def _tile_bed_segment(bed: np.ndarray, total_samples: int, fade_samples: int) -> np.ndarray:
-    """Deterministically fill ``total_samples`` from ``bed`` with smooth cosine tile joins."""
-    src = np.asarray(bed, dtype=np.float64).reshape(-1)
-    if src.size == 0 or total_samples <= 0:
-        return np.zeros(total_samples, dtype=np.float64)
-    if src.size >= total_samples:
-        return src[:total_samples].copy()
-    if src.size <= max(2 * fade_samples, 32):
-        return np.tile(src, math.ceil(total_samples / src.size))[:total_samples]
+def _bed_window(bed: Samples, total: int, fade: int, lo: int, hi: int) -> np.ndarray:
+    """Samples ``[lo, hi)`` of ``total`` samples of ``bed`` tiled with cosine joins, as float64.
 
-    step = src.size - fade_samples
-    out = np.zeros(total_samples, dtype=np.float64)
-    pos = 0
-    tile_idx = 0
-    while pos < total_samples:
-        take = min(src.size, total_samples - pos)
-        chunk = src[:take].copy()
-        if tile_idx > 0 and fade_samples > 0:
-            ov = min(fade_samples, take)
-            fade_in = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, ov)))
-            out[pos : pos + ov] = out[pos : pos + ov] * (1.0 - fade_in) + chunk[:ov] * fade_in
-            if take > ov:
-                out[pos + ov : pos + take] = chunk[ov:]
-        else:
-            out[pos : pos + take] = chunk
-        pos += step
-        tile_idx += 1
+    Deterministic: a bed at least ``total`` long is cut; a very short one repeats; otherwise tile
+    ``k`` starts ``k * (bed.size - fade)`` samples in and fades in over ``fade`` samples across
+    the tail of tile ``k - 1``. Only the bed samples ``[lo, hi)`` needs are read.
+    """
+    size = bed.size
+    count = hi - lo
+    if size == 0 or total <= 0:
+        return np.zeros(count, dtype=np.float64)
+    if size >= total:
+        return np.array(bed[lo:hi], dtype=np.float64)
+    if size <= max(2 * fade, 32):
+        return np.asarray(bed[:size], dtype=np.float64)[np.arange(lo, hi) % size]
+
+    step = size - fade
+    out = np.empty(count, dtype=np.float64)
+    for k in range(lo // step, (hi - 1) // step + 1):
+        pos = k * step
+        seg_lo, seg_hi = max(lo, pos), min(hi, pos + step)
+        j0, j1 = seg_lo - pos, seg_hi - pos
+        tile = np.array(bed[j0:j1], dtype=np.float64)
+        blend = min(j1, fade) - j0 if k > 0 and fade > 0 else 0
+        if blend > 0:
+            overlap = min(fade, total - pos)
+            fade_in = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, overlap)))[j0 : j0 + blend]
+            prev = np.asarray(bed[j0 + step : j0 + step + blend], dtype=np.float64)
+            tile[:blend] = prev * (1.0 - fade_in) + tile[:blend] * fade_in
+        out[seg_lo - lo : seg_hi - lo] = tile
     return out
 
 
 def _crossfade_replace(
-    audio: np.ndarray, fill_buf: np.ndarray, start_idx: int, end_idx: int, fade_samples: int
+    audio: MutableSamples,
+    bed: Samples | None,
+    start_idx: int,
+    end_idx: int,
+    fade_samples: int,
+    *,
+    chunk: int = COPY_CHUNK,
 ) -> None:
-    """Replace ``audio[start_idx:end_idx]`` in place with raised-cosine boundary crossfades."""
+    """Replace ``audio[start_idx:end_idx]`` in place with raised-cosine boundary crossfades.
+
+    The fill is ``bed`` tiled over the span, or silence when ``bed`` is None. It is rendered
+    and written ``chunk`` samples at a time, so a span of any length needs one chunk of memory.
+    """
     span_len = end_idx - start_idx
     if span_len <= 0:
         return
     fade = min(fade_samples, span_len // 3)
-    if fade <= 0:
-        audio[start_idx:end_idx] = fill_buf[:span_len]
-        return
-    ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, fade)))
-    audio[start_idx : start_idx + fade] = (
-        audio[start_idx : start_idx + fade] * (1.0 - ramp) + fill_buf[:fade] * ramp
-    )
-    if span_len > 2 * fade:
-        audio[start_idx + fade : end_idx - fade] = fill_buf[fade : span_len - fade]
-    audio[end_idx - fade : end_idx] = (
-        fill_buf[span_len - fade : span_len] * (1.0 - ramp) + audio[end_idx - fade : end_idx] * ramp
-    )
+    ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, fade))) if fade > 0 else None
+    for c_lo, c_hi in iter_spans(span_len, chunk):
+        fill = (
+            np.zeros(c_hi - c_lo, dtype=np.float64)
+            if bed is None
+            else _bed_window(bed, span_len, fade_samples, c_lo, c_hi)
+        )
+        if ramp is not None:
+            old = np.asarray(audio[start_idx + c_lo : start_idx + c_hi], dtype=np.float64)
+            if c_lo < fade:
+                end = min(c_hi, fade)
+                r = ramp[c_lo:end]
+                fill[: end - c_lo] = old[: end - c_lo] * (1.0 - r) + fill[: end - c_lo] * r
+            tail = span_len - fade
+            if c_hi > tail:
+                begin = max(c_lo, tail)
+                r = ramp[begin - tail : c_hi - tail]
+                sl = slice(begin - c_lo, c_hi - c_lo)
+                fill[sl] = fill[sl] * (1.0 - r) + old[sl] * r
+        audio[start_idx + c_lo : start_idx + c_hi] = fill
 
 
 def _resolve_victim_bed(
     victim_id: str,
-    arr: np.ndarray,
+    track: Samples,
     v_db: np.ndarray,
     v_prof: LevelProfile,
     in_media: np.ndarray,
     excluded: np.ndarray,
     ctx: _RoomToneContext,
-) -> tuple[str, np.ndarray | None]:
+) -> tuple[str, Samples | None]:
+    """The victim's fill mode and its bed, read lazily.
+
+    The bed is a stretch of the victim's own track outside every peer turn, and a replaced
+    span lies inside one, so patching spans never changes a bed sample.
+    """
     cfg = ctx.cfg
     if v_prof.room_db <= float(DIGITAL_SILENCE_DB) + 1.0:
         return "silence", None
     ext_bed = ctx.room_tone_beds.get(victim_id) if ctx.room_tone_beds is not None else None
-    if ext_bed is not None and np.asarray(ext_bed).size > 0:
-        return "room_tone", np.asarray(ext_bed, dtype=np.float64).reshape(-1)
+    if ext_bed is not None and ext_bed.size > 0:
+        return "room_tone", ext_bed
     quiet = in_media & (~excluded) & (v_db > float(DIGITAL_SILENCE_DB) + 1.0)
     q_edges = np.flatnonzero(np.diff(np.concatenate(([0], quiet.astype(np.int8), [0]))))
     q_runs = [(int(s), int(e)) for s, e in zip(q_edges[0::2], q_edges[1::2], strict=True) if e > s]
@@ -248,24 +274,24 @@ def _resolve_victim_bed(
         return "silence", None
     best_s, best_e = max(q_runs, key=lambda r: r[1] - r[0])
     s0 = max(0, round(best_s * cfg.hop_sec * ctx.sample_rate))
-    s1 = min(arr.size, round(best_e * cfg.hop_sec * ctx.sample_rate))
+    s1 = min(track.size, round(best_e * cfg.hop_sec * ctx.sample_rate))
     if ctx.active_ranges_samples is not None and victim_id in ctx.active_ranges_samples:
         lo, hi = ctx.active_ranges_samples[victim_id]
-        s0, s1 = max(s0, lo), min(s1, min(arr.size, hi))
+        s0, s1 = max(s0, lo), min(s1, min(track.size, hi))
     if s1 <= s0:
         return "silence", None
-    return "room_tone", arr[s0:s1].copy()
+    return "room_tone", SampleView(track, s0, s1 - s0)
 
 
 @dataclass(frozen=True)
 class _RoomToneContext:
     track_ids: list[str]
-    tracks: Mapping[str, np.ndarray]
-    detect_src: Mapping[str, np.ndarray]
+    tracks: Mapping[str, Samples]
+    detect_src: Mapping[str, Samples]
     words_by_track: Mapping[str, Sequence[WordLike]]
     prof_map: Mapping[str, LevelProfile]
     couplings: Mapping[tuple[str, str], PairBleedCoupling]
-    room_tone_beds: Mapping[str, np.ndarray] | None
+    room_tone_beds: Mapping[str, Samples] | None
     active_ranges_samples: Mapping[str, tuple[int, int]] | None
     total_samples: int
     sample_rate: int
@@ -296,8 +322,8 @@ def _collect_peer_bleed_signals(
         if not np.any(p_mask):
             continue
         sim = compute_pair_similarity(
-            ctx.detect_src[victim_id][: ctx.total_samples],
-            ctx.detect_src[peer_id][: ctx.total_samples],
+            head(ctx.detect_src[victim_id], ctx.total_samples),
+            head(ctx.detect_src[peer_id], ctx.total_samples),
             ctx.sample_rate,
             v_prof,
             ctx.prof_map[peer_id],
@@ -339,17 +365,25 @@ def _in_media_mask(
     return (starts >= max(0, lo_s)) & ((starts + hop_samples) <= max(0, hi_s))
 
 
-def _process_victim_track(
-    victim_id: str, ctx: _RoomToneContext
-) -> tuple[np.ndarray, list[OffSpeakerRoomToneSpan]]:
+@dataclass(frozen=True)
+class _VictimPlan:
+    """Where one victim's spans go and what fills them; nothing here has touched the audio yet."""
+
+    ranges: tuple[tuple[int, int], ...]
+    bed: Samples | None
+    fade_samples: int
+    spans: tuple[OffSpeakerRoomToneSpan, ...]
+
+
+def _plan_victim(victim_id: str, ctx: _RoomToneContext) -> _VictimPlan | None:
     cfg = ctx.cfg
-    arr = np.asarray(ctx.tracks[victim_id][: ctx.total_samples], dtype=np.float64).copy()
+    track = head(ctx.tracks[victim_id], ctx.total_samples)
     v_prof = ctx.prof_map[victim_id]
     if not v_prof.live:
-        return arr.astype(np.float32), []
+        return None
 
     v_env, _ = normalized_frame_envelope(
-        arr, ctx.sample_rate, v_prof, hop_sec=cfg.hop_sec, win_sec=cfg.win_sec
+        track, ctx.sample_rate, v_prof, hop_sec=cfg.hop_sec, win_sec=cfg.win_sec
     )
     n_frames = v_env.size
     v_db = envelope_to_db(v_env)
@@ -361,7 +395,7 @@ def _process_victim_track(
         victim_id, v_prof, n_frames, ctx
     )
     if not np.any(peer_turn_frames & in_media & matched_bleed):
-        return arr.astype(np.float32), []
+        return None
 
     min_event_frames = max(1, round(cfg.min_acoustic_event_sec / max(cfg.hop_sec, _NUM_GUARD)))
     pad_frames = max(0, round(cfg.acoustic_pad_sec / max(cfg.hop_sec, _NUM_GUARD)))
@@ -381,11 +415,11 @@ def _process_victim_track(
         if e - s >= min_frames and int(np.count_nonzero(matched_bleed[s:e])) >= min_event_frames
     ]
     if not spans_idx:
-        return arr.astype(np.float32), []
+        return None
 
     excluded = elevated | peer_turn_frames | _word_block_mask(v_words, n_frames, cfg.hop_sec, 0.2)
-    mode, bed_arr = _resolve_victim_bed(victim_id, arr, v_db, v_prof, in_media, excluded, ctx)
-    fade_samples = max(1, round(cfg.fade_sec * ctx.sample_rate))
+    mode, bed = _resolve_victim_bed(victim_id, track, v_db, v_prof, in_media, excluded, ctx)
+    ranges: list[tuple[int, int]] = []
     applied: list[OffSpeakerRoomToneSpan] = []
     for f0, f1 in spans_idx:
         s_sec = f0 * cfg.hop_sec
@@ -396,12 +430,7 @@ def _process_victim_track(
         )
         if i1 <= i0:
             continue
-        fill_buf = (
-            np.zeros(i1 - i0, dtype=np.float64)
-            if bed_arr is None or mode == "silence"
-            else _tile_bed_segment(bed_arr, i1 - i0, fade_samples)
-        )
-        _crossfade_replace(arr, fill_buf, i0, i1, fade_samples)
+        ranges.append((i0, i1))
         best_peer = max(
             per_peer_masks, key=lambda pid: int(np.count_nonzero(per_peer_masks[pid][f0:f1]))
         )
@@ -414,40 +443,41 @@ def _process_victim_track(
                 mode=mode,
             )
         )
-    return arr.astype(np.float32), applied
+    return _VictimPlan(
+        ranges=tuple(ranges),
+        bed=bed if mode == "room_tone" else None,
+        fade_samples=max(1, round(cfg.fade_sec * ctx.sample_rate)),
+        spans=tuple(applied),
+    )
 
 
 def apply_off_speaker_room_tone_replacement(
-    tracks: Mapping[str, np.ndarray],
+    tracks: Mapping[str, MutableSamples],
     words_by_track: Mapping[str, Sequence[WordLike]],
     sample_rate: int,
     *,
-    raw_tracks: Mapping[str, np.ndarray] | None = None,
+    raw_tracks: Mapping[str, Samples] | None = None,
     profiles: Mapping[str, LevelProfile] | None = None,
-    room_tone_beds: Mapping[str, np.ndarray] | None = None,
+    room_tone_beds: Mapping[str, Samples] | None = None,
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     active_ranges_samples: Mapping[str, tuple[int, int]] | None = None,
     config: OffSpeakerRoomToneConfig | None = None,
-) -> OffSpeakerRoomToneResult:
-    """Apply post-ASR off-speaker room-tone replacement across de-bled dialogue tracks.
+) -> tuple[OffSpeakerRoomToneSpan, ...]:
+    """Apply post-ASR off-speaker room-tone replacement across de-bled dialogue tracks, in place.
 
     Only confirmed multi-second stretches where a peer speaks uninterruptedly, the victim
     has zero non-suppressed recognized words, and uncorrelated acoustic energy is low
-    (preserving victim laughs, breaths, and backchannels) are replaced.
+    (preserving victim laughs, breaths, and backchannels) are replaced. Every victim is
+    planned from the unedited audio before any span is written, because ``tracks`` may also
+    be the detection source. Returns the spans written.
     """
     cfg = config or OffSpeakerRoomToneConfig()
     track_ids = list(tracks.keys())
     if len(track_ids) < 2 or sample_rate <= 0:
-        return OffSpeakerRoomToneResult(
-            tracks={tid: np.asarray(arr, dtype=np.float32).copy() for tid, arr in tracks.items()},
-            spans=(),
-        )
-    total_samples = min(np.asarray(tracks[tid]).size for tid in track_ids)
+        return ()
+    total_samples = min(tracks[tid].size for tid in track_ids)
     if total_samples <= 0:
-        return OffSpeakerRoomToneResult(
-            tracks={tid: np.zeros(0, dtype=np.float32) for tid in track_ids},
-            spans=(),
-        )
+        return ()
 
     detect_src = raw_tracks if raw_tracks is not None else tracks
     prof_map = resolve_profiles(detect_src, sample_rate, profiles)
@@ -467,10 +497,12 @@ def apply_off_speaker_room_tone_replacement(
         sample_rate=sample_rate,
         cfg=cfg,
     )
-    out_tracks: dict[str, np.ndarray] = {}
+    plans = {tid: _plan_victim(tid, ctx) for tid in track_ids}
     applied_spans: list[OffSpeakerRoomToneSpan] = []
-    for victim_id in track_ids:
-        proc, spans = _process_victim_track(victim_id, ctx)
-        out_tracks[victim_id] = proc
-        applied_spans.extend(spans)
-    return OffSpeakerRoomToneResult(tracks=out_tracks, spans=tuple(applied_spans))
+    for victim_id, plan in plans.items():
+        if plan is None:
+            continue
+        for i0, i1 in plan.ranges:
+            _crossfade_replace(tracks[victim_id], plan.bed, i0, i1, plan.fade_samples)
+        applied_spans.extend(plan.spans)
+    return tuple(applied_spans)
