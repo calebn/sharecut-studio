@@ -130,6 +130,7 @@ export function VideoFilmstripBar({
   }));
   const [hoverSec, setHoverSec] = useState<number | null>(null);
   const pointerScrubbingRef = useRef(false);
+  const activePointerIdRef = useRef<number | null>(null);
 
   const liveExternalSec =
     playheadSec !== undefined ? clampSec(playheadSec, track.durationSec) : null;
@@ -204,24 +205,75 @@ export function VideoFilmstripBar({
 
   const handlePointerDown = (event: PointerEvent<HTMLInputElement>) => {
     if (event.button !== 0 && event.pointerType === "mouse") return;
-    pointerScrubbingRef.current = true;
+    const pointerId =
+      typeof event.pointerId === "number" ? event.pointerId : null;
+    if (
+      pointerScrubbingRef.current &&
+      activePointerIdRef.current !== null &&
+      pointerId !== null &&
+      activePointerIdRef.current !== pointerId
+    ) {
+      return;
+    }
     const sec = pointerSecFromEvent(event, track.durationSec);
     if (sec === null) return;
+    pointerScrubbingRef.current = true;
+    activePointerIdRef.current = pointerId;
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Synthetic or jsdom pointer events may lack an active browser pointer ID.
+    }
     setHoverSec(sec);
     commitSeek(sec, true);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLInputElement>) => {
+    const pointerId =
+      typeof event.pointerId === "number" ? event.pointerId : null;
+    if (
+      pointerScrubbingRef.current &&
+      activePointerIdRef.current !== null &&
+      pointerId !== null &&
+      activePointerIdRef.current !== pointerId
+    ) {
+      return;
+    }
     const sec = pointerSecFromEvent(event, track.durationSec);
     if (sec === null) return;
     setHoverSec(sec);
     if (pointerScrubbingRef.current || (event.buttons & 1) === 1) {
-      pointerScrubbingRef.current = true;
+      if (!pointerScrubbingRef.current) {
+        pointerScrubbingRef.current = true;
+        activePointerIdRef.current = pointerId;
+      }
       commitSeek(sec, true);
     }
   };
 
-  const endPointerScrub = () => {
+  const endPointerScrub = (event?: PointerEvent<HTMLInputElement>) => {
+    const pointerId =
+      event && typeof event.pointerId === "number" ? event.pointerId : null;
+    if (
+      pointerScrubbingRef.current &&
+      activePointerIdRef.current !== null &&
+      pointerId !== null &&
+      activePointerIdRef.current !== pointerId
+    ) {
+      return;
+    }
+    const capturedPointerId = activePointerIdRef.current;
+    activePointerIdRef.current = null;
+    const target = event?.currentTarget;
+    if (target && capturedPointerId !== null) {
+      try {
+        if (target.hasPointerCapture?.(capturedPointerId) ?? true) {
+          target.releasePointerCapture?.(capturedPointerId);
+        }
+      } catch {
+        // Ignore release errors when the browser already ended capture.
+      }
+    }
     setHoverSec(null);
     if (!pointerScrubbingRef.current) return;
     pointerScrubbingRef.current = false;
@@ -233,8 +285,9 @@ export function VideoFilmstripBar({
   };
 
   const clearHover = () => {
-    endPointerScrub();
-    setHoverSec(null);
+    if (!pointerScrubbingRef.current) {
+      setHoverSec(null);
+    }
   };
 
   return (
@@ -299,7 +352,7 @@ export function VideoFilmstripBar({
           onPointerUp={endPointerScrub}
           onLostPointerCapture={endPointerScrub}
           onPointerLeave={clearHover}
-          onPointerCancel={clearHover}
+          onPointerCancel={endPointerScrub}
         />
       </div>
     </div>

@@ -93,20 +93,39 @@ describe("VideoSegmentLandingPanel", () => {
     expect(camSpy).not.toHaveBeenCalled();
   });
 
-  it("shows Retry fallback on load error when hidden, and recovers on retry", async () => {
+  it("shows Retry fallback on load error when hidden, marks section aria-busy during retry, and recovers on retry", async () => {
     const user = userEvent.setup();
     setHostProject();
 
+    let resolveRetry!: (resp: { visible: boolean; cameras: never[] }) => void;
     const camSpy = vi
       .spyOn(api, "fetchVideoCameras")
       .mockRejectedValueOnce(new Error("Host unreachable"))
-      .mockResolvedValueOnce({ visible: false, cameras: [] });
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetry = resolve;
+          }),
+      );
 
-    renderPanel(true);
+    const { container } = renderPanel(true);
     expect(await screen.findByText("Host unreachable")).toBeTruthy();
+    const errorRegion = screen.getByRole("region", {
+      name: "Video segment landing",
+    });
+    expect(errorRegion).not.toHaveAttribute("aria-busy");
+    await expectNoA11yViolations(container);
+
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(camSpy).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Video segment landing" }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    resolveRetry({ visible: false, cameras: [] });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
   });
 
   it("renders camera fallback label, continuity spans, TURN refusal, reclaim blockers, and passes axe", async () => {
@@ -246,8 +265,13 @@ describe("VideoSegmentLandingPanel", () => {
     const { container } = renderPanel(true, {
       emptyFallback: <div>Empty segments notice</div>,
     });
-    expect(screen.getByText("Checking cameras…")).toBeTruthy();
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveTextContent("Checking cameras…");
+    expect(
+      screen.getByRole("region", { name: "Video segment landing" }),
+    ).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByText("Empty segments notice")).toBeNull();
+    await expectNoA11yViolations(container);
 
     resolveCameras({ visible: false, cameras: [] });
     expect(await screen.findByText("Empty segments notice")).toBeTruthy();

@@ -89,10 +89,12 @@ describe("VideoFilmstripBar", () => {
     fireEvent.pointerMove(slider, { clientX: 100, buttons: 0 });
     expect(onSeek).toHaveBeenCalledTimes(callsBeforeHover);
     expect(within(region).getByText(/Preview 01:00\.000/)).toBeInTheDocument();
+    fireEvent.pointerLeave(slider);
+    expect(within(region).queryByText(/Preview /)).not.toBeInTheDocument();
 
     fireEvent.pointerDown(slider, { clientX: 50, button: 0 });
     expect(onSeek).toHaveBeenLastCalledWith(30);
-    fireEvent.pointerLeave(slider);
+    fireEvent.pointerUp(slider);
     expect(within(region).queryByText(/Preview /)).not.toBeInTheDocument();
     rectSpy.mockRestore();
 
@@ -365,6 +367,138 @@ describe("VideoFilmstripBar", () => {
       ).getByRole("slider", { name: "Scrub Host camera filmstrip" }),
     ).toHaveValue("12");
     await expectNoA11yViolations(container);
+  });
+
+  it("acquires pointer capture on pointerDown, keeps drag scrubbing across pointerLeave, ignores secondary pointers, and ends cleanly on up/cancel/lostcapture", () => {
+    const onSeek = vi.fn();
+    const manifest = videoManifest({ duration_sec: 100 });
+    const { rerender } = render(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        playheadSec={10}
+        onSeek={onSeek}
+      />,
+    );
+
+    const region = screen.getByRole("region", {
+      name: "Host camera filmstrip",
+    });
+    const slider = within(region).getByRole("slider", {
+      name: "Scrub Host camera filmstrip",
+    }) as HTMLInputElement;
+    const rectSpy = vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 40,
+      width: 200,
+      height: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const capturedIds = new Set<number>();
+    const setCaptureSpy = vi.fn((id: number) => {
+      capturedIds.add(id);
+    });
+    const hasCaptureSpy = vi.fn((id: number) => capturedIds.has(id));
+    const releaseCaptureSpy = vi.fn((id: number) => {
+      capturedIds.delete(id);
+    });
+    slider.setPointerCapture = setCaptureSpy;
+    slider.hasPointerCapture = hasCaptureSpy;
+    slider.releasePointerCapture = releaseCaptureSpy;
+
+    // 1. Primary drag acquires pointer capture and survives vertical pointerLeave drift.
+    fireEvent.pointerDown(slider, {
+      clientX: 50,
+      button: 0,
+      pointerId: 7,
+      pointerType: "touch",
+    });
+    expect(setCaptureSpy).toHaveBeenCalledWith(7);
+    expect(onSeek).toHaveBeenLastCalledWith(25);
+
+    fireEvent.pointerLeave(slider, { pointerId: 7, pointerType: "touch" });
+    expect(within(region).getByText(/Preview 00:25\.000/)).toBeInTheDocument();
+
+    // Secondary touch pointer must not hijack or cancel the active drag.
+    fireEvent.pointerDown(slider, {
+      clientX: 180,
+      pointerId: 9,
+      pointerType: "touch",
+    });
+    fireEvent.pointerMove(slider, {
+      clientX: 180,
+      pointerId: 9,
+      pointerType: "touch",
+    });
+    fireEvent.pointerUp(slider, { pointerId: 9, pointerType: "touch" });
+    expect(onSeek).toHaveBeenLastCalledWith(25);
+
+    // Primary pointer move outside strip continues scrubbing; external playhead ticks stay suppressed.
+    fireEvent.pointerMove(slider, {
+      clientX: 150,
+      pointerId: 7,
+      pointerType: "touch",
+    });
+    expect(onSeek).toHaveBeenLastCalledWith(75);
+    rerender(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        playheadSec={12}
+        onSeek={onSeek}
+      />,
+    );
+    expect(slider).toHaveValue("75");
+
+    // Releasing primary pointer releases capture and restores keyboard range changes.
+    fireEvent.pointerUp(slider, { pointerId: 7, pointerType: "touch" });
+    expect(releaseCaptureSpy).toHaveBeenCalledWith(7);
+    expect(within(region).queryByText(/Preview /)).not.toBeInTheDocument();
+    fireEvent.change(slider, { target: { value: "40" } });
+    expect(onSeek).toHaveBeenLastCalledWith(40);
+
+    // 2. pointerCancel ends drag cleanly across vertical drift and restores keyboard changes.
+    fireEvent.pointerDown(slider, {
+      clientX: 100,
+      button: 0,
+      pointerId: 11,
+      pointerType: "mouse",
+    });
+    expect(setCaptureSpy).toHaveBeenCalledWith(11);
+    fireEvent.pointerLeave(slider, { pointerId: 11, pointerType: "mouse" });
+    fireEvent.pointerCancel(slider, { pointerId: 11, pointerType: "mouse" });
+    expect(releaseCaptureSpy).toHaveBeenCalledWith(11);
+    expect(within(region).queryByText(/Preview /)).not.toBeInTheDocument();
+    fireEvent.change(slider, { target: { value: "55" } });
+    expect(onSeek).toHaveBeenLastCalledWith(55);
+
+    // 3. lostPointerCapture ends drag without redundant releasePointerCapture when browser already released it.
+    releaseCaptureSpy.mockClear();
+    fireEvent.pointerDown(slider, {
+      clientX: 40,
+      button: 0,
+      pointerId: 15,
+      pointerType: "mouse",
+    });
+    expect(setCaptureSpy).toHaveBeenCalledWith(15);
+    capturedIds.delete(15);
+    fireEvent.lostPointerCapture(slider, {
+      pointerId: 15,
+      pointerType: "mouse",
+    });
+    expect(releaseCaptureSpy).not.toHaveBeenCalled();
+    expect(within(region).queryByText(/Preview /)).not.toBeInTheDocument();
+    fireEvent.change(slider, { target: { value: "65" } });
+    expect(onSeek).toHaveBeenLastCalledWith(65);
+
+    rectSpy.mockRestore();
   });
 });
 
