@@ -43,7 +43,7 @@ function timedClip(c: ShellCase) {
   } as ClipRow;
 }
 
-describe("clip timing pinned to Clip in models/episode.py (#2862)", () => {
+describe("clip timing pinned to Clip in models/timeline.py (#2862)", () => {
   it.each(CASES)("virtual pieces and timeline end: $name", (c) => {
     const clip = timedClip(c);
     const pieces = clipVirtualPieces(clip);
