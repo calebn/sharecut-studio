@@ -36,6 +36,7 @@ from podcast_mcp.engines.debleed_samples import (
     Samples,
     SampleView,
     iter_spans,
+    merged_spans,
 )
 from podcast_mcp.engines.level_profile import VOICE_FLOOR_UNDER_SPEECH_DB, LevelProfile
 from podcast_mcp.util.dsp import db_to_amplitude
@@ -61,6 +62,7 @@ _OWN_ALPHA_MAX = 4.0
 _OWN_AGC_WINDOW_SEC = 0.6
 _OWN_FLOOR_MULT = 2.0
 _OWN_SMOOTH_SEC = 0.05
+_FLOOR_BANDS_PER_READ = 4
 _OWN_RATIO_MID = 0.45
 _OWN_RATIO_SPAN = 0.08
 _FREQ_SMOOTH_KERNEL = np.array([0.2, 0.6, 0.2], dtype=np.float64)
@@ -203,6 +205,33 @@ def _band_correlation_rows(
     return np.clip(out, -1.0, 1.0)
 
 
+def _fit_band_sums(
+    v_band: np.ndarray,
+    p_band: np.ndarray,
+    fit_mask: np.ndarray,
+    chunk_frames: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per-band ``sum(v*p)`` and ``sum(p*p)`` over the fit frames, ``chunk_frames`` rows at a time.
+
+    Each chunk's sum starts from the running total, so rows are added in the same order as one
+    ``np.sum(..., axis=0)`` over all fit rows and the result is bit-identical.
+    """
+    vp_dot = pp_dot = None
+    for lo, hi in merged_spans(v_band.shape[0], chunk_frames):
+        sel = fit_mask[lo:hi]
+        if not np.any(sel):
+            continue
+        v_rows, p_rows = v_band[lo:hi][sel], p_band[lo:hi][sel]
+        vp_rows, pp_rows = v_rows * p_rows, p_rows * p_rows
+        if vp_dot is None or pp_dot is None:
+            vp_dot, pp_dot = np.sum(vp_rows, axis=0), np.sum(pp_rows, axis=0)
+        else:
+            vp_dot = np.sum(np.concatenate([vp_dot[None], vp_rows]), axis=0)
+            pp_dot = np.sum(np.concatenate([pp_dot[None], pp_rows]), axis=0)
+    assert vp_dot is not None and pp_dot is not None
+    return vp_dot, pp_dot
+
+
 def _agc_uncorrelated_ratio(
     v_band: np.ndarray,
     p_band: np.ndarray,
@@ -211,6 +240,7 @@ def _agc_uncorrelated_ratio(
     *,
     alpha_min: float = 0.15,
     alpha_max: float = 6.5,
+    chunk_frames: int = FRAME_CHUNK,
 ) -> np.ndarray:
     """Compute AGC-invariant uncorrelated victim spectral energy ratio in ``[0, 1]``."""
     n_frames = v_band.shape[0]
@@ -222,21 +252,22 @@ def _agc_uncorrelated_ratio(
     if int(np.count_nonzero(fit_mask)) < 4:
         return np.ones(n_frames, dtype=np.float64)
     # Per-band static transfer shape G_b (ratio of RMS amplitude across correlated frames).
-    vp_dot = np.sum(v_band[fit_mask] * p_band[fit_mask], axis=0)
-    pp_dot = np.sum(p_band[fit_mask] * p_band[fit_mask], axis=0) + _NUM_GUARD
-    g_band = np.maximum(vp_dot / pp_dot, 0.0)
-    pred = p_band * g_band[None, :]
-    # Per-frame broadband AGC scalar alpha(t) absorbs ±12..16 dB Zoom AGC gain pumping while
-    # preserving spectral-shape mismatches from genuine uncorrelated victim speech.
-    v_pow = np.sum(v_band * v_band, axis=1)
-    pred_pow = np.sum(pred * pred, axis=1)
-    alpha = np.sum(v_band * pred, axis=1) / np.maximum(pred_pow, _NUM_GUARD)
-    alpha = np.clip(alpha, alpha_min, alpha_max)
-    excess = np.maximum(v_band - alpha[:, None] * pred, 0.0)
-    excess_pow = np.sum(excess * excess, axis=1)
+    vp_dot, pp_dot = _fit_band_sums(v_band, p_band, fit_mask, chunk_frames)
+    g_band = np.maximum(vp_dot / (pp_dot + _NUM_GUARD), 0.0)
     ratio = np.ones(n_frames, dtype=np.float64)
-    live = v_pow > _NUM_GUARD
-    ratio[live] = np.clip(excess_pow[live] / v_pow[live], 0.0, 1.0)
+    for lo, hi in merged_spans(n_frames, chunk_frames):
+        v_rows = v_band[lo:hi]
+        pred = p_band[lo:hi] * g_band[None, :]
+        # Per-frame broadband AGC scalar alpha(t) absorbs ±12..16 dB Zoom AGC gain pumping while
+        # preserving spectral-shape mismatches from genuine uncorrelated victim speech.
+        v_pow = np.sum(v_rows * v_rows, axis=1)
+        pred_pow = np.sum(pred * pred, axis=1)
+        alpha = np.sum(v_rows * pred, axis=1) / np.maximum(pred_pow, _NUM_GUARD)
+        alpha = np.clip(alpha, alpha_min, alpha_max)
+        excess = np.maximum(v_rows - alpha[:, None] * pred, 0.0)
+        excess_pow = np.sum(excess * excess, axis=1)
+        live = v_pow > _NUM_GUARD
+        ratio[lo:hi][live] = np.clip(excess_pow[live] / v_pow[live], 0.0, 1.0)
     return ratio
 
 
@@ -245,6 +276,7 @@ def _wideband_envelope_corr(
     p_db: np.ndarray,
     *,
     window_frames: int = 13,
+    chunk_frames: int = FRAME_CHUNK,
 ) -> np.ndarray:
     """Compute sliding Pearson correlation of wideband log envelopes for unvoiced burst bleed."""
     n_frames = min(v_db.size, p_db.size)
@@ -254,15 +286,20 @@ def _wideband_envelope_corr(
     pad = w // 2
     vp = np.pad(np.asarray(v_db[:n_frames], dtype=np.float64), (pad, pad), mode="edge")
     pp = np.pad(np.asarray(p_db[:n_frames], dtype=np.float64), (pad, pad), mode="edge")
-    v_win = np.lib.stride_tricks.sliding_window_view(vp, w)[:n_frames]
-    p_win = np.lib.stride_tricks.sliding_window_view(pp, w)[:n_frames]
-    v_c = v_win - np.mean(v_win, axis=1, keepdims=True)
-    p_c = p_win - np.mean(p_win, axis=1, keepdims=True)
-    num = np.sum(v_c * p_c, axis=1)
-    denom = (
-        np.sqrt(np.maximum(np.sum(v_c * v_c, axis=1) * np.sum(p_c * p_c, axis=1), 0.0)) + _NUM_GUARD
-    )
-    return np.clip(num / denom, 0.0, 1.0)
+    v_all = np.lib.stride_tricks.sliding_window_view(vp, w)
+    p_all = np.lib.stride_tricks.sliding_window_view(pp, w)
+    out = np.empty(n_frames, dtype=np.float64)
+    for lo, hi in merged_spans(n_frames, chunk_frames):
+        v_win, p_win = v_all[lo:hi], p_all[lo:hi]
+        v_c = v_win - np.mean(v_win, axis=1, keepdims=True)
+        p_c = p_win - np.mean(p_win, axis=1, keepdims=True)
+        num = np.sum(v_c * p_c, axis=1)
+        denom = (
+            np.sqrt(np.maximum(np.sum(v_c * v_c, axis=1) * np.sum(p_c * p_c, axis=1), 0.0))
+            + _NUM_GUARD
+        )
+        out[lo:hi] = np.clip(num / denom, 0.0, 1.0)
+    return out
 
 
 def _moving_mean(values: np.ndarray, frames: int) -> np.ndarray:
@@ -284,6 +321,7 @@ def _own_speech_prob(
     hop_sec: float,
     *,
     uncorr_ratio: np.ndarray | None = None,
+    chunk_frames: int = FRAME_CHUNK,
 ) -> np.ndarray:
     """Probability that the victim speaks over the peer's bleed (double-talk), per frame.
 
@@ -301,12 +339,15 @@ def _own_speech_prob(
         fit_mask = peer_active & (band_corr >= 0.72)
     if int(np.count_nonzero(fit_mask)) < 4:
         return np.zeros(n_frames, dtype=np.float64)
-    vp_dot = np.sum(v_band[fit_mask] * p_band[fit_mask], axis=0)
-    pp_dot = np.sum(p_band[fit_mask] * p_band[fit_mask], axis=0) + _NUM_GUARD
-    pred = p_band * np.maximum(vp_dot / pp_dot, 0.0)[None, :]
-    frame_alpha = np.sum(v_band * pred, axis=1) / np.maximum(
-        np.sum(pred * pred, axis=1), _NUM_GUARD
-    )
+    vp_dot, pp_dot = _fit_band_sums(v_band, p_band, fit_mask, chunk_frames)
+    g_band = np.maximum(vp_dot / (pp_dot + _NUM_GUARD), 0.0)
+    spans = merged_spans(n_frames, chunk_frames)
+    frame_alpha = np.empty(n_frames, dtype=np.float64)
+    for lo, hi in spans:
+        pred = p_band[lo:hi] * g_band[None, :]
+        frame_alpha[lo:hi] = np.sum(v_band[lo:hi] * pred, axis=1) / np.maximum(
+            np.sum(pred * pred, axis=1), _NUM_GUARD
+        )
     # Median log-alpha filled at non-fit frames prevents double-talk frames from dragging
     # expected peer gain below actual bleed during continuous overlap (#5695).
     fill_log = float(np.median(np.log(np.clip(frame_alpha[fit_mask], 0.1, 10.0))))
@@ -314,29 +355,37 @@ def _own_speech_prob(
     slow_win = max(5, round(_OWN_AGC_WINDOW_SEC / max(hop_sec, _NUM_GUARD)) | 1)
     pad = slow_win // 2
     padded = np.pad(log_alpha, (pad, pad), mode="edge")
-    slow_log = np.median(
-        np.lib.stride_tricks.sliding_window_view(padded, slow_win)[:n_frames], axis=1
-    )
-    floor = np.percentile(v_band, 10.0, axis=0) * _OWN_FLOOR_MULT
-    expected = np.maximum(pred * np.exp(slow_log)[:, None], floor[None, :])
-    v_pow = np.sum(v_band * v_band, axis=1)
-    # Uncorrelated additions add in power (V^2 ~= S^2 + B^2), whereas amplitude subtraction
-    # under-detects 0 dB simultaneous overlap (#5695).
-    v_pow_band = v_band * v_band
-    exp_pow_band = expected * expected
-    uncorr_pow = np.maximum(v_pow_band - exp_pow_band, 0.0)
-    power_ratio = np.where(
-        v_pow > _NUM_GUARD,
-        np.sum(uncorr_pow, axis=1) / np.maximum(v_pow, _NUM_GUARD),
-        0.0,
-    )
-    distinct_band = np.where(
-        v_pow > _NUM_GUARD,
-        np.sum(np.where(v_pow_band > 2.25 * exp_pow_band, uncorr_pow, 0.0), axis=1)
-        / np.maximum(v_pow, _NUM_GUARD),
-        0.0,
-    )
-    ratio = np.maximum(power_ratio, distinct_band)
+    windows = np.lib.stride_tricks.sliding_window_view(padded, slow_win)
+    slow_log = np.empty(n_frames, dtype=np.float64)
+    for lo, hi in spans:
+        slow_log[lo:hi] = np.median(windows[lo:hi], axis=1)
+    floor = np.empty(v_band.shape[1], dtype=np.float64)
+    for band in range(0, v_band.shape[1], _FLOOR_BANDS_PER_READ):
+        cols = slice(band, band + _FLOOR_BANDS_PER_READ)
+        floor[cols] = np.percentile(v_band[:, cols], 10.0, axis=0) * _OWN_FLOOR_MULT
+    ratio = np.empty(n_frames, dtype=np.float64)
+    for lo, hi in spans:
+        v_rows = v_band[lo:hi]
+        pred = p_band[lo:hi] * g_band[None, :]
+        expected = np.maximum(pred * np.exp(slow_log[lo:hi])[:, None], floor[None, :])
+        v_pow = np.sum(v_rows * v_rows, axis=1)
+        # Uncorrelated additions add in power (V^2 ~= S^2 + B^2), whereas amplitude subtraction
+        # under-detects 0 dB simultaneous overlap (#5695).
+        v_pow_band = v_rows * v_rows
+        exp_pow_band = expected * expected
+        uncorr_pow = np.maximum(v_pow_band - exp_pow_band, 0.0)
+        power_ratio = np.where(
+            v_pow > _NUM_GUARD,
+            np.sum(uncorr_pow, axis=1) / np.maximum(v_pow, _NUM_GUARD),
+            0.0,
+        )
+        distinct_band = np.where(
+            v_pow > _NUM_GUARD,
+            np.sum(np.where(v_pow_band > 2.25 * exp_pow_band, uncorr_pow, 0.0), axis=1)
+            / np.maximum(v_pow, _NUM_GUARD),
+            0.0,
+        )
+        ratio[lo:hi] = np.maximum(power_ratio, distinct_band)
     # When >=80% of speech bands correlate cleanly with the peer, EQ/room coloration
     # still mirrors peer speech rather than simultaneous uncorrelated victim speech.
     z_hi_bc = np.clip((band_corr - 0.80) / 0.05, -_SIGMOID_CLIP, _SIGMOID_CLIP)

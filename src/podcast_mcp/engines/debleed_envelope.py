@@ -71,7 +71,7 @@ class PairBleedCoupling:
 
 
 def resolve_profiles(
-    tracks: Mapping[str, np.ndarray],
+    tracks: Mapping[str, Samples],
     sample_rate: int,
     profiles: Mapping[str, LevelProfile] | None = None,
 ) -> dict[str, LevelProfile]:
@@ -81,7 +81,9 @@ def resolve_profiles(
         if profiles is not None and tid in profiles:
             resolved[tid] = profiles[tid]
         else:
-            resolved[tid] = track_profile(np.asarray(samples, dtype=np.float32), sample_rate)
+            resolved[tid] = track_profile(
+                np.asarray(samples[: samples.size], dtype=np.float32), sample_rate
+            )
     return resolved
 
 

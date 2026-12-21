@@ -561,17 +561,16 @@ def run_debleed_dsp(
         step("Replacing room tone")
         beds = _load_track_room_tone_beds(project, live_tracks, sr)
         words_by_track = _aligned_words_by_track(reconciled_trs, starts_samples, sr)
-        v2_res = apply_off_speaker_room_tone_replacement(
-            {tid: arr[: arr.size] for tid, arr in final_aligned.items()},
+        apply_off_speaker_room_tone_replacement(
+            final_aligned,
             words_by_track,
             sr,
-            raw_tracks={tid: view[:total_samples] for tid, view in aligned.items()},
+            raw_tracks=aligned,
             profiles=raw_profiles,
             room_tone_beds=beds or None,
             couplings=result.couplings,
             active_ranges_samples=active_ranges,
         )
-        final_aligned = v2_res.tracks
 
     now = {t.id: stamped_sha256(p) for t, p in live_tracks}
     v2_now = _v2_state_digest(project, live_tracks, reconciled_trs)
