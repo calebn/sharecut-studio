@@ -42,13 +42,23 @@ describe("startBlockerItems", () => {
         capturingRoomTone: true,
       }).map((item) => item.text),
     ).toEqual([
-      "Waiting for Ava to accept recording.",
       "Storage is blocked.",
       "Recording room tone. Start is available when it finishes.",
     ]);
     expect(
       startBlockerItems(recordSnapshot({ start_blockers: [] }), ready),
     ).toEqual([]);
+  });
+});
+
+describe("a guest who has not joined", () => {
+  it("is not a reason to disable Start", () => {
+    const snap = recordSnapshot({
+      start_blockers: [
+        { code: "consent_pending", participant_id: "p_g", display_name: "Ava" },
+      ],
+    });
+    expect(startBlockerItems(snap, ready)).toEqual([]);
   });
 });
 
@@ -82,13 +92,23 @@ describe("startBlockerItems with the host mic off", () => {
 
   it("keeps the server's own blockers and does not add a second one", () => {
     const snap = recordSnapshot({
+      start_blockers: [{ code: "no_recorder" }],
+      participants: [host],
+    });
+    expect(startBlockerItems(snap, off).map((item) => item.key)).toEqual([
+      "no_recorder",
+    ]);
+  });
+
+  it("gives the mic-off reason even while a guest who has not joined is pending", () => {
+    const snap = recordSnapshot({
       start_blockers: [
         { code: "consent_pending", participant_id: "p_g", display_name: "Ava" },
       ],
       participants: [host, recordParticipant({ consented: null })],
     });
     expect(startBlockerItems(snap, off).map((item) => item.key)).toEqual([
-      "consent:p_g",
+      "nobody_recording",
     ]);
   });
 });

@@ -1,5 +1,6 @@
 import { TAKE_REASON } from "./deviceSheet";
 import { someoneAccepted } from "./hostRecording";
+import { MIC_OFF_NO_GUEST_REASON } from "./startPrompt";
 import {
   LOCAL_KEEPER_PENDING_COPY,
   type RecordRoomState,
@@ -41,20 +42,17 @@ export function startBlockerItems(
   snapshot: RecordSnapshot,
   local: LocalStartReadiness,
 ): StartBlockerItem[] {
-  const items: StartBlockerItem[] = (snapshot.start_blockers ?? []).map(
+  const items: StartBlockerItem[] = (snapshot.start_blockers ?? []).flatMap(
     (blocker) =>
       blocker.code === "no_recorder"
-        ? { key: "no_recorder", text: "Joining the room." }
-        : {
-            key: `consent:${blocker.participant_id}`,
-            text: `Waiting for ${blocker.display_name || "a guest"} to accept recording.`,
-          },
+        ? [{ key: "no_recorder", text: "Joining the room." }]
+        : [],
   );
   if (local.hostMicOff) {
     if (items.length === 0 && !someoneAccepted(snapshot)) {
       items.push({
         key: "nobody_recording",
-        text: "Your mic is off. Start is available when a guest has accepted.",
+        text: MIC_OFF_NO_GUEST_REASON,
       });
     }
     return items;

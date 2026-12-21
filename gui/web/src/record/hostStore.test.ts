@@ -296,3 +296,61 @@ describe("record room status", () => {
     expect(recordRoomStatus(store())).toBe("none");
   });
 });
+
+describe("the start prompt", () => {
+  const pending = {
+    code: "consent_pending" as const,
+    participant_id: "p_ben",
+    display_name: "Ben",
+  };
+  const lobby = (extra: Partial<RecordSnapshot> = {}) =>
+    recordSnapshot({
+      state: "lobby",
+      take_index: -1,
+      start_blockers: [pending],
+      server_time_ns: 1,
+      ...extra,
+    });
+
+  beforeEach(() => {
+    useRecordHostStore.getState().setSnapshot(null);
+    useRecordHostStore.getState().setSnapshot(lobby());
+    useRecordHostStore.getState().setStartPromptOpen(true);
+  });
+
+  afterEach(() => {
+    useRecordHostStore.getState().setSnapshot(null);
+    useRecordHostStore.getState().setStartPromptOpen(false);
+  });
+
+  it("stays open while the same room still has someone pending", () => {
+    useRecordHostStore.getState().setSnapshot(lobby({ server_time_ns: 2 }));
+    expect(useRecordHostStore.getState().startPromptOpen).toBe(true);
+    useRecordHostStore.getState().setSnapshot(
+      lobby({
+        state: "stopped",
+        take_index: 0,
+        server_time_ns: 3,
+      }),
+    );
+    expect(useRecordHostStore.getState().startPromptOpen).toBe(true);
+  });
+
+  it.each<[string, Partial<RecordSnapshot>]>([
+    ["everyone has joined", { start_blockers: [], server_time_ns: 2 }],
+    ["the room is replaced", { session_id: "other", server_time_ns: 2 }],
+    ["a take opens", { state: "recording", take_index: 0, server_time_ns: 2 }],
+    [
+      "nobody is in the room",
+      { start_blockers: [{ code: "no_recorder" }], server_time_ns: 2 },
+    ],
+  ])("closes when %s", (_name, change) => {
+    useRecordHostStore.getState().setSnapshot(lobby(change));
+    expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
+  });
+
+  it("closes when the room ends", () => {
+    useRecordHostStore.getState().markEnded("sess-1");
+    expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
+  });
+});

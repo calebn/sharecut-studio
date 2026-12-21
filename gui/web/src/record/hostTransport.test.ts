@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
+import { ApiError } from "../utils/apiError";
 import { useRecordHostStore } from "./hostStore";
 import { submitHostRecordTransport } from "./hostTransport";
 
@@ -344,5 +345,84 @@ describe("submitHostRecordTransport", () => {
     });
     await submitHostRecordTransport("Start");
     expect(useRecordHostStore.getState().snapshot?.state).toBe("recording");
+  });
+
+  describe("a Start the server refused", () => {
+    const room = (extra: Record<string, unknown> = {}) => ({
+      session_id: "room1",
+      state: "lobby",
+      take_index: -1,
+      recording_ms: 0,
+      start_blockers: [],
+      participants: [],
+      caps: { recorded: 4, producers: 2 },
+      ...extra,
+    });
+
+    it("stores the reread room and clears the close guard when someone is still waiting", async () => {
+      postHost.mockRejectedValueOnce(
+        new ApiError(
+          "cannot start: Ava has not accepted recording",
+          "record_start_waiting",
+          400,
+        ),
+      );
+      loadState.mockResolvedValueOnce(
+        room({
+          start_blockers: [
+            {
+              code: "consent_pending",
+              participant_id: "p_a",
+              display_name: "Ava",
+            },
+          ],
+        }),
+      );
+      await expect(submitHostRecordTransport("Start", {})).rejects.toThrow(
+        /Ava/,
+      );
+      expect(
+        useRecordHostStore.getState().snapshot?.start_blockers?.[0],
+      ).toMatchObject({ participant_id: "p_a" });
+      expect(useRecordHostStore.getState().startPending).toBe(false);
+    });
+
+    it("says nothing when another screen already has the take recording", async () => {
+      postHost.mockRejectedValueOnce(
+        new ApiError("start superseded: the take already changed", null, 400),
+      );
+      loadState.mockResolvedValueOnce(
+        room({ state: "recording", take_index: 0 }),
+      );
+      await expect(
+        submitHostRecordTransport("Start", { expected_take_index: -1 }),
+      ).resolves.toBeUndefined();
+      expect(useRecordHostStore.getState().snapshot?.state).toBe("recording");
+      expect(useRecordHostStore.getState().startPending).toBe(false);
+    });
+
+    it("tells the host to press Record again when the take is somewhere else", async () => {
+      postHost.mockRejectedValueOnce(
+        new ApiError("start superseded: the take already changed", null, 400),
+      );
+      loadState.mockResolvedValueOnce(
+        room({ state: "stopped", take_index: 0 }),
+      );
+      await expect(
+        submitHostRecordTransport("Start", { expected_take_index: -1 }),
+      ).rejects.toThrow(
+        "The take changed on another screen. Press Record again.",
+      );
+      expect(useRecordHostStore.getState().startPending).toBe(false);
+    });
+
+    it("stores the reread room after a PreRoll refused for a guest who is waiting", async () => {
+      postHost.mockRejectedValueOnce(
+        new ApiError("cannot start", "record_start_waiting", 400),
+      );
+      loadState.mockResolvedValueOnce(room({ server_time_ns: 7 }));
+      await expect(submitHostRecordTransport("PreRoll", {})).rejects.toThrow();
+      expect(useRecordHostStore.getState().snapshot?.server_time_ns).toBe(7);
+    });
   });
 });

@@ -36,6 +36,7 @@ import {
   recordOrSkipPreRoll,
   sendRecordHostCommand,
   submitHostRecordTransport,
+  uncoveredPendingIds,
   useRecordHostStore,
 } from "../record";
 import { canManageProjects, canRefreshMix } from "../shareMode";
@@ -65,6 +66,12 @@ export function hostProjectGate(ctx: CommandContext): ExecuteResult | null {
   return gate.ok ? null : { status: "disabled", reason: gate.reason };
 }
 /** Same rule and reason as the `recordRoomOpen` when-clause (handlers run with skipWhen). */
+function stringIds(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
 function recordRoomGate(ctx: CommandContext): ExecuteResult | null {
   const gate = evaluateWhen("recordRoomOpen", ctx);
   return gate.ok ? null : { status: "disabled", reason: gate.reason };
@@ -469,10 +476,20 @@ export function registerHostCommands(): void {
 
   registerCommand(
     "record.start",
-    (_args, ctx) =>
+    (args, ctx) =>
       recordRoomGate(ctx) ??
       runRecordCommand(async () => {
-        await recordOrSkipPreRoll();
+        const without = stringIds(args.without);
+        const live = useRecordHostStore.getState().snapshot;
+        const daw = useDawStore.getState();
+        if (
+          live &&
+          daw.stage !== "record" &&
+          uncoveredPendingIds(live, without).length > 0
+        ) {
+          daw.openStage("record");
+        }
+        await recordOrSkipPreRoll({ without });
         return { status: "ok" };
       }),
   );
@@ -596,10 +613,13 @@ export function registerHostCommands(): void {
     "room.mute",
     roomKey((k) => k.mute),
   );
-  registerCommand(
-    "room.take",
-    roomKey((k) => k.start),
-  );
+  const startFromKey = roomKey((k) => k.start);
+  registerCommand("room.take", (): ExecuteResult => {
+    if (useRecordHostStore.getState().startPromptOpen) {
+      return { status: "ok" };
+    }
+    return startFromKey();
+  });
   registerCommand(
     "room.stop",
     roomKey((k) => k.stop),
