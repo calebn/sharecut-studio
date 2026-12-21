@@ -2627,10 +2627,15 @@ describe("HomeScreen", () => {
       await screen.findByRole("list", { name: "Recent episodes" });
       await user.keyboard("?");
       await screen.findByRole("dialog", { name: "Commands and shortcuts" });
+      await user.click(
+        screen.getByRole("combobox", { name: "Search commands" }),
+      );
       await user.keyboard("{Enter}");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("dialog", { name: REPORT_TITLE })).toBeNull();
       expect(
         screen.getByRole("dialog", { name: "Commands and shortcuts" }),
-      ).toBeTruthy();
+      ).toBeInTheDocument();
     });
 
     it("publishes the shell, so a dialog on Home rises as a sheet on a phone", async () => {
