@@ -315,7 +315,7 @@ function requireEditStage(
 export function evaluateWhen(
   when: ContextPredicateId,
   ctx: CommandContext,
-): { ok: true } | { ok: false; reason: string } {
+): { ok: true } | { ok: false; reason: string; quiet?: true } {
   if (isProgramPredicate(when)) return evaluateProgramWhen(when, ctx);
   switch (when) {
     case "focusedFadeHandle":

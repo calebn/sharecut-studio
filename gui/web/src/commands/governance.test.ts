@@ -690,10 +690,12 @@ describe("command governance", () => {
     expect(evaluateWhen("canUndo", idle)).toEqual({
       ok: false,
       reason: "Nothing to undo",
+      quiet: true,
     });
     expect(evaluateWhen("canRedo", idle)).toEqual({
       ok: false,
       reason: "Nothing to redo",
+      quiet: true,
     });
 
     useDawStore.setState({ project: history(true, true) });
@@ -722,10 +724,12 @@ describe("command governance", () => {
     expect(evaluateWhen("canUndo", guest)).toEqual({
       ok: false,
       reason: "There is nothing of yours to undo.",
+      quiet: true,
     });
     expect(evaluateWhen("canRedo", guest)).toEqual({
       ok: false,
       reason: "There is nothing of yours to redo.",
+      quiet: true,
     });
     useDawStore.setState({ project: history(true, true) });
     const owned = buildCommandContext();

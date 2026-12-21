@@ -6,7 +6,8 @@ import type { DawStore } from "../state/types";
 
 export type HistoryMoveAvailability =
   | { ok: true }
-  | { ok: false; reason: string };
+  /** `quiet`: the move has nothing to do, which is no failure to report as one. */
+  | { ok: false; reason: string; quiet?: true };
 
 export type HistoryAvailability = {
   undo: HistoryMoveAvailability;
@@ -83,8 +84,12 @@ export function historyAvailability(s: HistoryState): HistoryAvailability {
   const canUndo = (history?.can_undo ?? false) || editUnsaved(s.projectPath);
   const canRedo = history?.can_redo ?? false;
   return {
-    undo: canUndo ? { ok: true } : { ok: false, reason: words.undo },
-    redo: canRedo ? { ok: true } : { ok: false, reason: words.redo },
+    undo: canUndo
+      ? { ok: true }
+      : { ok: false, reason: words.undo, quiet: true },
+    redo: canRedo
+      ? { ok: true }
+      : { ok: false, reason: words.redo, quiet: true },
     restore,
     saveSnapshot: restore,
   };

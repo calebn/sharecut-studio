@@ -63,12 +63,14 @@ function enter(role: Role, canUndo: boolean, canRedo: boolean) {
 
 const OK = { ok: true } as const;
 const no = (reason: string) => ({ ok: false, reason }) as const;
+const nothing = (reason: string) =>
+  ({ ok: false, reason, quiet: true }) as const;
 
 const TABLE: {
   role: Role;
   flags: [boolean, boolean];
-  undo: ReturnType<typeof no> | typeof OK;
-  redo: ReturnType<typeof no> | typeof OK;
+  undo: ReturnType<typeof no> | ReturnType<typeof nothing> | typeof OK;
+  redo: ReturnType<typeof no> | ReturnType<typeof nothing> | typeof OK;
 }[] = [
   {
     role: "viewer",
@@ -83,20 +85,20 @@ const TABLE: {
     redo: no("Redo needs Editor access"),
   },
   { role: "editor", flags: [true, true], undo: OK, redo: OK },
-  { role: "editor", flags: [true, false], undo: OK, redo: no(GUEST_REDO) },
-  { role: "editor", flags: [false, true], undo: no(GUEST_UNDO), redo: OK },
+  { role: "editor", flags: [true, false], undo: OK, redo: nothing(GUEST_REDO) },
+  { role: "editor", flags: [false, true], undo: nothing(GUEST_UNDO), redo: OK },
   {
     role: "editor",
     flags: [false, false],
-    undo: no(GUEST_UNDO),
-    redo: no(GUEST_REDO),
+    undo: nothing(GUEST_UNDO),
+    redo: nothing(GUEST_REDO),
   },
   { role: "host", flags: [true, true], undo: OK, redo: OK },
   {
     role: "host",
     flags: [false, false],
-    undo: no("Nothing to undo"),
-    redo: no("Nothing to redo"),
+    undo: nothing("Nothing to undo"),
+    redo: nothing("Nothing to redo"),
   },
 ];
 
