@@ -298,24 +298,33 @@ function staleLinksRoom(error: unknown): MintedRecordRoom | null {
   return { ...room, linksStale: true };
 }
 
+export type CreateHostRecordRoomOptions = {
+  readonly withVideo?: boolean;
+};
+
 export async function createHostRecordRoom(
   projectPath: string,
   expiresAt?: string | null,
+  options?: CreateHostRecordRoomOptions,
 ): Promise<MintedRecordRoom> {
   if (isShareProjectKey(projectPath)) {
     throw new Error("Share management is not available for shared guests");
   }
   try {
+    const payload: Record<string, unknown> = {
+      path: projectPath,
+      expires_at: expiresAt ?? null,
+    };
+    if (options?.withVideo === true) {
+      payload.with_video = true;
+    }
     const res = await apiFetch(
       HOST_KEY,
       { host: "/api/shares/record" },
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          path: projectPath,
-          expires_at: expiresAt ?? null,
-        }),
+        body: JSON.stringify(payload),
       },
     );
     const data = (await res.json()) as { room: HostRecordRoom };

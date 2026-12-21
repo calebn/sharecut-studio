@@ -2141,6 +2141,19 @@ describe("record rooms", () => {
     await waitFor(() => expect(flow.rows).toHaveLength(2));
   });
 
+  it("forwards withVideo: true only when requested on createRecord", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    setClipboard({ writeText });
+    createHostRecordRoom.mockResolvedValue(room);
+    listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
+    await mountLoaded();
+    act(() => flow.createRecord({ withVideo: true }));
+    await waitFor(() => expect(flow.copiedKey).toBe(`link:${guestRow.token}`));
+    expect(createHostRecordRoom).toHaveBeenCalledWith(PATH, undefined, {
+      withVideo: true,
+    });
+  });
+
   it("keeps and lists a room whose earlier links could not all be revoked, and says so", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     setClipboard({ writeText });

@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { useId, useState } from "react";
+import { useModels } from "../../../models";
 import {
   earlierRoomEndable,
   liveRoomHold,
@@ -15,7 +16,7 @@ import {
 } from "../../../stages/deliver/shareLogic";
 import { ONLINE_SHARING_GUIDE_URL } from "../../../stages/deliver/tunnelStatusCopy";
 import type { HostShareRow } from "../../../types/shares";
-import { Button, EmptyState } from "../../../ui";
+import { Button, EmptyState, Pill } from "../../../ui";
 import { BUSY_REASON, useDisabledReasonNote } from "../../../ui/disabledReason";
 import {
   copyReasonOf,
@@ -30,12 +31,20 @@ type EndProps = {
   onEndRoom: (sessionId: string) => void;
 };
 
+function roomHasVideo(room: RecordRoomGroup): boolean {
+  return [...room.guests, ...room.producers].some(
+    (row) => row.capabilities?.includes("video") === true,
+  );
+}
+
 /** The record rooms of the project, each with its guest and producer links, an End room for an earlier room, and Create record links. */
 export function RecordLinks({
   labelledBy,
   ...props
 }: EndProps & { labelledBy: string }) {
   const { options } = props;
+  const videoEnabled = useModels().video;
+  const [withVideo, setWithVideo] = useState(false);
   const { rooms } = shareRowsOf(options.rows);
   const held = useRecordHostStore((s) =>
     s.snapshot
@@ -46,6 +55,7 @@ export function RecordLinks({
       : null,
   );
   const heldNote = useDisabledReasonNote(held, "inv-note inv-held-note", true);
+  const createBlockedReason = held ?? copyReasonOf(options) ?? undefined;
   return (
     <>
       {rooms.length === 0 ? (
@@ -63,6 +73,7 @@ export function RecordLinks({
               key={room.sessionId}
               room={room}
               rooms={rooms}
+              videoEnabled={videoEnabled}
               {...props}
             />
           ))}
@@ -70,12 +81,29 @@ export function RecordLinks({
       )}
       <div className="inv-actions">
         <Button
-          disabledReason={held ?? copyReasonOf(options) ?? undefined}
+          disabledReason={createBlockedReason}
           {...heldNote.describedBy}
-          onClick={options.onCreateRecord}
+          onClick={() => {
+            if (videoEnabled && withVideo) {
+              options.onCreateRecord({ withVideo: true });
+            } else {
+              options.onCreateRecord();
+            }
+          }}
         >
           Create record links
         </Button>
+        {videoEnabled ? (
+          <label className="inv-video-toggle">
+            <input
+              type="checkbox"
+              checked={withVideo}
+              disabled={Boolean(createBlockedReason)}
+              onChange={(event) => setWithVideo(event.currentTarget.checked)}
+            />
+            <span>Record video</span>
+          </label>
+        ) : null}
         {rooms.length > 0 && options.onOpenRecord ? (
           <Button
             disabledReason={options.busy ? BUSY_REASON : undefined}
@@ -93,15 +121,18 @@ export function RecordLinks({
 function RoomCard({
   room,
   rooms,
+  videoEnabled,
   options,
   onEndRoom,
 }: EndProps & {
   room: RecordRoomGroup;
   rooms: readonly RecordRoomGroup[];
+  videoEnabled: boolean;
 }) {
   const { busy } = options;
   const labelId = useId();
   const noteId = useId();
+  const showVideoBadge = videoEnabled && roomHasVideo(room);
   const localOnly =
     !options.tunnelPending && roomIsLocalOnly(room, options.tunnel);
   const endable = useRecordHostStore((s) =>
@@ -119,9 +150,12 @@ function RoomCard({
   return (
     <li className="inv-item inv-room">
       <div className="inv-room-main">
-        <span id={labelId} className="inv-room-title">
-          Record room
-        </span>
+        <div className="inv-room-heading">
+          <span id={labelId} className="inv-room-title">
+            Record room
+          </span>
+          {showVideoBadge ? <Pill>Video</Pill> : null}
+        </div>
         {created ? (
           <span className="inv-note">Created {formatWhen(created)}</span>
         ) : null}

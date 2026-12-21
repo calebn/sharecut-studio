@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type {
+  RecordOpts,
   ShareChoices,
   ShareCopiedKey,
   ShareCopyKind,
@@ -63,7 +64,7 @@ export type ShareFlow = {
     token: string,
     options?: { openBench?: boolean; focusReturn?: () => HTMLElement | null },
   ) => boolean;
-  createRecord: () => void;
+  createRecord: (options?: RecordOpts) => void;
   replaceInvite: (sourceToken: string) => void;
   endRoom: (sessionId: string, focus?: () => HTMLElement | null) => boolean;
   /** Ends a record room and settles with the outcome; it needs no visit to the links. */
