@@ -244,6 +244,9 @@ describe("VideoStorageSection", () => {
     expect(
       within(section).getByRole("button", { name: "Clearing unused cache…" }),
     ).toBeDisabled();
+    expect(
+      within(section).getByRole("button", { name: "Refresh" }),
+    ).toBeDisabled();
 
     pendingEvict.resolve(videoEvictionResult());
 
@@ -324,5 +327,81 @@ describe("VideoStorageSection", () => {
       "Camera check failed.",
     );
     expect(evictVideoStorage).not.toHaveBeenCalled();
+  });
+
+  it("renders Retry on initial error, disables while loading, recovers on success, and passes axe", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    const retryPending = deferred<ReturnType<typeof videoStorageStatus>>();
+    vi.mocked(fetchVideoStorage)
+      .mockRejectedValueOnce(
+        new ApiError("Could not read cache stats", "storage_error", 500),
+      )
+      .mockReturnValueOnce(retryPending.promise);
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["active-cam-fp"]);
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+    const retryBtn = within(section).getByRole("button", { name: "Retry" });
+    expect(retryBtn).toBeEnabled();
+    await expectNoA11yViolations(section);
+
+    await user.click(retryBtn);
+    expect(section).toHaveAttribute("aria-busy", "true");
+    expect(retryBtn).toBeDisabled();
+    expect(retryBtn).toHaveAttribute("title", "Refreshing video cache status.");
+
+    retryPending.resolve(videoStorageStatus());
+    const refreshBtn = await within(section).findByRole("button", {
+      name: "Refresh",
+    });
+    expect(refreshBtn).toBeEnabled();
+    expect(section).not.toHaveAttribute("aria-busy");
+    expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+    expect(refreshBtn).toHaveFocus();
+    await expectNoA11yViolations(section);
+  });
+
+  it("refreshes loaded cache status, disables actions while loading, and updates usage cleanly", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    const refreshedStatus = videoStorageStatus({
+      total_used_bytes: 4 * GB,
+      reclaimable_bytes: 2 * GB,
+    });
+    const pendingRefresh = deferred<ReturnType<typeof videoStorageStatus>>();
+    vi.mocked(fetchVideoStorage)
+      .mockResolvedValueOnce(videoStorageStatus())
+      .mockReturnValueOnce(pendingRefresh.promise);
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["active-cam-fp"]);
+
+    renderSection(true);
+    const section = await screen.findByRole("region", { name: "Video cache" });
+    const refreshBtn = within(section).getByRole("button", { name: "Refresh" });
+    const clearBtn = within(section).getByRole("button", {
+      name: "Clear unused cache",
+    });
+
+    await user.click(refreshBtn);
+    expect(section).toHaveAttribute("aria-busy", "true");
+    expect(refreshBtn).toBeDisabled();
+    expect(refreshBtn).toHaveAttribute(
+      "title",
+      "Refreshing video cache status.",
+    );
+    expect(clearBtn).toBeDisabled();
+    expect(clearBtn).toHaveAttribute("title", "Refreshing video cache status.");
+
+    pendingRefresh.resolve(refreshedStatus);
+    await waitFor(() =>
+      expect(
+        within(section).getByText("4.0 GB of 20.0 GB"),
+      ).toBeInTheDocument(),
+    );
+    expect(section).not.toHaveAttribute("aria-busy");
+    expect(refreshBtn).toBeEnabled();
+    expect(clearBtn).toBeEnabled();
+    expect(refreshBtn).toHaveFocus();
+    await expectNoA11yViolations(section);
   });
 });

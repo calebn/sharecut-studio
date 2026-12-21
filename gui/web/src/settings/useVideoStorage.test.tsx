@@ -288,4 +288,89 @@ describe("useVideoStorage", () => {
     pending.reject(new DOMException("Aborted", "AbortError"));
     await Promise.resolve();
   });
+
+  it("fences loading by request ID across superseded refreshes, project switches, and reclaim", async () => {
+    const initial = videoStorageStatus({ total_used_bytes: 100 });
+    const ref1 = deferred<ReturnType<typeof videoStorageStatus>>();
+    const ref2 = deferred<ReturnType<typeof videoStorageStatus>>();
+    const ref3 = deferred<ReturnType<typeof videoStorageStatus>>();
+    const evictDeferred = deferred<ReturnType<typeof videoEvictionResult>>();
+    const afterEvict = videoStorageStatus({
+      total_used_bytes: 50,
+      reclaimable_bytes: 0,
+    });
+
+    vi.mocked(fetchVideoStorage)
+      .mockResolvedValueOnce(initial)
+      .mockReturnValueOnce(ref1.promise)
+      .mockReturnValueOnce(ref2.promise)
+      .mockReturnValueOnce(ref3.promise)
+      .mockResolvedValueOnce(afterEvict);
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue(["fp-1"]);
+    vi.mocked(evictVideoStorage).mockReturnValueOnce(evictDeferred.promise);
+
+    const { result, rerender } = renderHook(
+      ({ path }: { path: string }) => useVideoStorage(true, path),
+      { initialProps: { path: PROJECT_A } },
+    );
+    await waitFor(() => expect(result.current.status).toEqual(initial));
+    expect(result.current.loading).toBe(false);
+
+    let p1!: Promise<void>;
+    let p2!: Promise<void>;
+    act(() => {
+      p1 = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+
+    act(() => {
+      p2 = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      ref1.reject(new DOMException("Aborted", "AbortError"));
+      await p1;
+    });
+    // Superseded refresh #1 must not clear active loading for #2.
+    expect(result.current.loading).toBe(true);
+
+    const ref2Status = videoStorageStatus({ total_used_bytes: 200 });
+    await act(async () => {
+      ref2.resolve(ref2Status);
+      await p2;
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.status).toEqual(ref2Status);
+
+    // If reclaim() supersedes an in-flight refresh, loading clears cleanly.
+    let p3!: Promise<void>;
+    let pEvict!: Promise<void>;
+    act(() => {
+      p3 = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+    act(() => {
+      pEvict = result.current.reclaim();
+    });
+    await waitFor(() => expect(evictVideoStorage).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      evictDeferred.resolve(videoEvictionResult());
+      ref3.reject(new DOMException("Aborted", "AbortError"));
+      await Promise.all([p3, pEvict]);
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.status).toEqual(afterEvict);
+
+    // Project switch clears loading scope immediately.
+    vi.mocked(fetchVideoStorage).mockReturnValueOnce(
+      deferred<ReturnType<typeof videoStorageStatus>>().promise,
+    );
+    act(() => {
+      void result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+    rerender({ path: PROJECT_B });
+    expect(result.current.loading).toBe(false);
+  });
 });
