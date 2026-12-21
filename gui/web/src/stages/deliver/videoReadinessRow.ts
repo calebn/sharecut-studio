@@ -1,4 +1,4 @@
-import type { VideoExportReadinessResponse } from "../../api/videoExport";
+import type { VideoExportReadinessResponse } from "../../api";
 import { plural, type ReadinessRow } from "./deliverLogic";
 
 export type VideoReadinessState =

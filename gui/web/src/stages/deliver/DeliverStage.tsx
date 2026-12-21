@@ -200,7 +200,6 @@ export function DeliverStage({
   const deliverView = useDawStore((s) => s.deliverView);
   const pendingDeliverItem = useDawStore((s) => s.pendingDeliverItem);
   const setPendingDeliverItem = useDawStore((s) => s.setPendingDeliverItem);
-  const readinessOpen = deliverView.readinessOpen;
   const setDeliverView = useDawStore((s) => s.setDeliverView);
   const [benchStatus, setBenchStatus] = useState<string | null>(null);
   const [focusClip, setFocusClip] = useState<{
@@ -429,7 +428,10 @@ export function DeliverStage({
     setLocalTranscriptFocus(false);
     transcriptOnFocused?.();
   }, [transcriptOnFocused]);
-  const rows = useReadinessRows(facts, projectPath, canAdd, editorReadiness);
+  const rows = useReadinessRows(facts, projectPath, canAdd, {
+    editorOnly: editorReadiness,
+    exportPhase: shownState.phase,
+  });
 
   if (guest) {
     return (
@@ -658,7 +660,7 @@ export function DeliverStage({
       rows={rows}
       state={sharedState}
       onFix={onFix}
-      open={readinessOpen}
+      open={deliverView.readinessOpen}
       onToggle={(open) => setDeliverView({ readinessOpen: open })}
     />
   );
