@@ -9,6 +9,7 @@ import {
   joinGuestModel,
   joinHeadline,
   joinProducerModel,
+  lateTakeLine,
   listenersLine,
   micRow,
   STORAGE_BLOCKED_TEXT,
@@ -125,6 +126,35 @@ describe("consentDetails", () => {
   it("explains audio and camera local recording and staying audio-only when videoCapable is true", () => {
     expect(consentDetails("Maya Okafor", true)).toBe(
       "Recording starts when Maya starts a take and stops when the take ends. Your audio and camera video (when your camera is on) are saved on this device first, then sent to Maya's project. You can stay audio-only or turn your camera off at any time. Joining means you agree to be recorded.",
+    );
+  });
+});
+
+describe("a take that is already running", () => {
+  it("says when the guest will be recorded from", () => {
+    expect(lateTakeLine("Maya Okafor", "recording")).toBe(
+      "Maya is already recording. You'll be recorded from the moment you join.",
+    );
+    expect(lateTakeLine("Maya Okafor", "paused")).toBe(
+      "The take is paused. You'll be recorded when it resumes.",
+    );
+    expect(lateTakeLine(" ", "recording")).toBe(
+      "The host is already recording. You'll be recorded from the moment you join.",
+    );
+  });
+
+  it("changes when recording starts in the details, for audio and for video", () => {
+    expect(consentDetails("Maya Okafor", false, "recording")).toBe(
+      "Recording starts when you join and stops when the take ends. Your audio is saved on this device first, then sent to Maya's project. Joining means you agree to be recorded.",
+    );
+    expect(consentDetails("Maya Okafor", false, "paused")).toBe(
+      "Recording starts when Maya resumes the take and stops when the take ends. Your audio is saved on this device first, then sent to Maya's project. Joining means you agree to be recorded.",
+    );
+    expect(consentDetails("Maya Okafor", true, "recording")).toBe(
+      "Recording starts when you join and stops when the take ends. Your audio and camera video (when your camera is on) are saved on this device first, then sent to Maya's project. You can stay audio-only or turn your camera off at any time. Joining means you agree to be recorded.",
+    );
+    expect(consentDetails(" ", true, "paused")).toContain(
+      "Recording starts when the host resumes the take",
     );
   });
 });

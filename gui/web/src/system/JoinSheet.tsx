@@ -30,10 +30,12 @@ import {
   type JoinRow,
   type JoinRowAction,
   type JoinStep,
+  type JoinTake,
   joinFocus,
   joinGuestModel,
   joinHeadline,
   joinProducerModel,
+  lateTakeLine,
   listenersLine,
   STORAGE_BLOCKED_TEXT,
   storageSeenLine,
@@ -85,6 +87,7 @@ export type JoinSheetProps = {
   notice?: string;
   /** True only when the live room supports camera video (`PODCAST_VIDEO` + room `video` capability). */
   videoCapable?: boolean;
+  take?: JoinTake;
   /** Not now, Escape and Close all decline, also while joining. A press beside the sheet does not. */
   onDecline: () => void;
 };
@@ -94,11 +97,13 @@ function Consent({
   listeners,
   blocker,
   videoCapable = false,
+  take,
 }: {
   host: string;
   listeners: string | null;
   blocker?: JoinBlocker;
   videoCapable?: boolean;
+  take?: JoinTake;
 }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -113,6 +118,11 @@ function Consent({
   }
   return (
     <div className="sys-join-consent">
+      {take ? (
+        <p className="sys-join-line" role="status">
+          {lateTakeLine(host, take)}
+        </p>
+      ) : null}
       <p className="sys-join-line">{consentLine(host, videoCapable)}</p>
       <Button
         variant="link"
@@ -124,7 +134,7 @@ function Consent({
       </Button>
       {open ? (
         <div id={detailsId} className="sys-join-details">
-          <p>{consentDetails(host, videoCapable)}</p>
+          <p>{consentDetails(host, videoCapable, take)}</p>
           {listeners ? <p>{listeners}</p> : null}
         </div>
       ) : null}
@@ -230,6 +240,7 @@ export function JoinSheet({
   seenByRoom = false,
   notice,
   videoCapable = false,
+  take,
   onJoin,
   onDecline,
 }: JoinSheetProps) {
@@ -454,6 +465,7 @@ export function JoinSheet({
                 listeners={listenersLine(here, lookingIn)}
                 blocker={blocker}
                 videoCapable={videoCapable}
+                take={take}
               />
             ) : null
           }

@@ -236,6 +236,42 @@ export const GuestReady: Story = {
   },
 };
 
+export const GuestJoiningLiveTake: Story = {
+  args: { mic: MIC_READY, headphones: "on", take: "recording" },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+    await expect(
+      dialog.getByText(
+        "Maya is already recording. You'll be recorded from the moment you join.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const GuestJoiningPausedTake: Story = {
+  args: { mic: MIC_READY, headphones: "on", take: "paused" },
+  play: async ({ viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await sheet();
+    await expect(
+      dialog.getByText(
+        "The take is paused. You'll be recorded when it resumes.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const GuestPhoneJoiningLiveTake: Story = {
+  args: {
+    roomWidth: "phone",
+    mic: MIC_READY,
+    headphones: "on",
+    take: "recording",
+  },
+  globals: PHONE,
+};
+
 export const GuestLookingIn: Story = {
   args: { mic: MIC_READY, headphones: "on", lookingIn: 1 },
   play: async ({ viewMode }) => {

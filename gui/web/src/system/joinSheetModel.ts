@@ -235,12 +235,37 @@ export function consentLine(host: string, videoCapable = false): string {
   return `You'll be recorded in full quality on this device. It saves to ${owner} project when the take ends.`;
 }
 
-export function consentDetails(host: string, videoCapable = false): string {
-  const owner = hostName(host);
-  if (videoCapable) {
-    return `Recording starts when ${owner} starts a take and stops when the take ends. Your audio and camera video (when your camera is on) are saved on this device first, then sent to ${possessive(owner)} project. You can stay audio-only or turn your camera off at any time. Joining means you agree to be recorded.`;
+export type JoinTake = "recording" | "paused";
+
+export function lateTakeLine(host: string, take: JoinTake): string {
+  if (take === "paused") {
+    return "The take is paused. You'll be recorded when it resumes.";
   }
-  return `Recording starts when ${owner} starts a take and stops when the take ends. Your audio is saved on this device first, then sent to ${possessive(owner)} project. Joining means you agree to be recorded.`;
+  const owner = hostName(host);
+  return `${owner.charAt(0).toUpperCase()}${owner.slice(1)} is already recording. You'll be recorded from the moment you join.`;
+}
+
+function recordingStarts(owner: string, take?: JoinTake): string {
+  if (take === "recording") {
+    return "Recording starts when you join and stops when the take ends.";
+  }
+  if (take === "paused") {
+    return `Recording starts when ${owner} resumes the take and stops when the take ends.`;
+  }
+  return `Recording starts when ${owner} starts a take and stops when the take ends.`;
+}
+
+export function consentDetails(
+  host: string,
+  videoCapable = false,
+  take?: JoinTake,
+): string {
+  const owner = hostName(host);
+  const starts = recordingStarts(owner, take);
+  if (videoCapable) {
+    return `${starts} Your audio and camera video (when your camera is on) are saved on this device first, then sent to ${possessive(owner)} project. You can stay audio-only or turn your camera off at any time. Joining means you agree to be recorded.`;
+  }
+  return `${starts} Your audio is saved on this device first, then sent to ${possessive(owner)} project. Joining means you agree to be recorded.`;
 }
 
 /**
