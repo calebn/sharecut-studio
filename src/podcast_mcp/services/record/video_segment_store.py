@@ -175,6 +175,7 @@ _TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
 
 _WORK_STATES = (_S.OPEN, _S.COMPLETING, _S.UPLOADED, _S.STAGED, _S.LAND_FAILED)
 _REPLACEABLE = frozenset({_S.OPEN, _S.FAILED, _S.EXPIRED})
+_PURGE_STATES = frozenset({_S.REFUSED, _S.DISCARDED, _S.EXPIRED})
 _FILE_ACK_STATES = frozenset({_S.STAGED, _S.LAND_FAILED, _S.LANDED})
 
 
@@ -545,7 +546,7 @@ class VideoSegmentStore:
                 "UPDATE record_video_segments SET state = ?, reason = ?, retry_after_ns = ?, "
                 "attempts = attempts + ?, land_attempts = land_attempts + ?, probe_json = COALESCE(?, probe_json), "
                 "relpath = COALESCE(?, relpath), media_id = COALESCE(?, media_id), "
-                "updated_ns = ?, acked_ns = CASE WHEN ? THEN COALESCE(acked_ns, ?) ELSE acked_ns END, "
+                "purge_owed = CASE WHEN ? THEN 1 ELSE purge_owed END, updated_ns = ?, acked_ns = CASE WHEN ? THEN COALESCE(acked_ns, ?) ELSE acked_ns END, "
                 "landed_ns = CASE WHEN ? THEN ? ELSE landed_ns END "
                 "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
                 "AND segment_index = ? AND sha256 = ? AND state = ?",
@@ -558,6 +559,7 @@ class VideoSegmentStore:
                     probe_json,
                     path,
                     media,
+                    target in _PURGE_STATES,
                     now,
                     target is _S.STAGED,
                     now,
@@ -633,11 +635,38 @@ class VideoSegmentStore:
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             cur = self._conn.execute(
                 "UPDATE record_video_segments SET state = 'discarded', reason = NULL, "
-                "retry_after_ns = 0, updated_ns = ? WHERE session_id = ? AND take_index = ? "
+                "retry_after_ns = 0, updated_ns = ?, "
+                "purge_owed = CASE WHEN state = 'landed' THEN purge_owed ELSE 1 END WHERE session_id = ? AND take_index = ? "
                 "AND state NOT IN ('discarded', 'refused')",
                 (now, sid, take),
             )
         return int(cur.rowcount)
+
+    def rows_owing_purge(self, session_id: str | None = None) -> list[VideoSegmentRow]:
+        sid = None if session_id is None else parse_session_id(session_id)
+        with store_access(self._workspace_ref, self._lock):
+            raw = self._conn.execute(
+                "SELECT * FROM record_video_segments WHERE purge_owed = 1 "
+                "AND (? IS NULL OR session_id = ?) "
+                "ORDER BY session_id, take_index, participant_id, segment_index",
+                (sid, sid),
+            ).fetchall()
+        return [_row(item) for item in raw]
+
+    def mark_purged(
+        self, key: VideoSegmentKey, sha256: str, state: VideoSegmentState
+    ) -> TransitionResult:
+        slot = _checked_key(key)
+        digest = _checked_sha(sha256)
+        wanted = _checked_state(state)
+        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
+            cur = self._conn.execute(
+                "UPDATE record_video_segments SET purge_owed = 0 "
+                "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
+                "AND segment_index = ? AND sha256 = ? AND state = ? AND purge_owed = 1",
+                (*slot, digest, wanted.value),
+            )
+            return TransitionResult(self._fetch(slot), cur.rowcount == 1)
 
     def expire_open(
         self, *, now_ns: int | None = None, max_age_s: int = VIDEO_OPEN_EXPIRY_S
@@ -646,7 +675,7 @@ class VideoSegmentStore:
         cutoff = now - max_age_s * 10**9
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
             raw = self._conn.execute(
-                "SELECT * FROM record_video_segments WHERE state = 'open' AND updated_ns < ? "
+                "SELECT * FROM record_video_segments WHERE state = 'open' AND resumed_ns < ? "
                 "ORDER BY session_id, take_index, participant_id, segment_index",
                 (cutoff,),
             ).fetchall()
@@ -654,7 +683,7 @@ class VideoSegmentStore:
             for row in expired:
                 self._conn.execute(
                     "UPDATE record_video_segments SET state = 'expired', reason = NULL, "
-                    "updated_ns = ? WHERE session_id = ? AND take_index = ? "
+                    "purge_owed = 1, updated_ns = ? WHERE session_id = ? AND take_index = ? "
                     "AND participant_id = ? AND segment_index = ? AND sha256 = ? "
                     "AND state = 'open'",
                     (now, *row.key, row.sha256),
