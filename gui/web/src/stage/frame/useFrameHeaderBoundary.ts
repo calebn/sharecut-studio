@@ -1,6 +1,25 @@
 import { type RefObject, useLayoutEffect } from "react";
 import type { ShellBreakpoint } from "../../state/types";
 import { useResizeObserver } from "../../ui/useResizeObserver";
+import { useRafSchedule } from "./useRafSchedule";
+
+const HEADER_BOUNDARY_VAR = "--frame-header-end";
+
+function setRootHeaderBoundary(
+  root: HTMLElement | undefined,
+  nextValue: string | null,
+): void {
+  if (!root) return;
+  if (nextValue === null) {
+    if (root.style.getPropertyValue(HEADER_BOUNDARY_VAR) !== "") {
+      root.style.removeProperty(HEADER_BOUNDARY_VAR);
+    }
+    return;
+  }
+  if (root.style.getPropertyValue(HEADER_BOUNDARY_VAR) !== nextValue) {
+    root.style.setProperty(HEADER_BOUNDARY_VAR, nextValue);
+  }
+}
 
 export function useFrameHeaderBoundary(
   frameRef: RefObject<HTMLDivElement | null>,
@@ -16,7 +35,7 @@ export function useFrameHeaderBoundary(
     const header = getHeader();
     const root = frame?.ownerDocument.documentElement;
     if (!frame || !header || !root || shell !== "phone") {
-      root?.style.removeProperty("--frame-header-end");
+      setRootHeaderBoundary(root, null);
       return;
     }
 
@@ -31,23 +50,26 @@ export function useFrameHeaderBoundary(
       !Number.isFinite(inset) ||
       inset < 0
     ) {
-      root.style.removeProperty("--frame-header-end");
+      setRootHeaderBoundary(root, null);
       return;
     }
 
-    root.style.setProperty("--frame-header-end", `${inset}px`);
+    setRootHeaderBoundary(root, `${inset}px`);
   };
 
-  useResizeObserver([frameRef, getHeader], measure, shell === "phone");
+  const { schedule, cancel } = useRafSchedule(measure);
+  useResizeObserver([frameRef, getHeader], schedule, shell === "phone");
 
   useLayoutEffect(() => {
+    cancel();
     measure();
   });
 
   useLayoutEffect(
     () => () => {
-      document.documentElement.style.removeProperty("--frame-header-end");
+      cancel();
+      setRootHeaderBoundary(document.documentElement, null);
     },
-    [],
+    [cancel],
   );
 }
