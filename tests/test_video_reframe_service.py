@@ -599,6 +599,7 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
         aspect="9:16",
         apply_to_camera=False,
         model_path=corrupt_onnx,
+        frame_sampler=lambda _p, _t, _s: ((0.0, np.zeros((16, 16, 3), dtype=np.uint8)),),
     )
     assert bad_model.source == "fallback"
 
