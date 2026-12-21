@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  discoverVideoCameraFolder,
   fetchVideoCameras,
   importVideoCameras,
   relinkVideoCamera,
@@ -11,6 +12,7 @@ import {
   videoCameraImportResult,
   videoCameraRelinkResult,
   videoCameraSyncResult,
+  videoFolderDiscoveryResult,
 } from "../test/videoIngestFixtures";
 import { videoCamera } from "../test/videoMonitorFixtures";
 import { useVideoIngest } from "./useVideoIngest";
@@ -19,6 +21,7 @@ vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return {
     ...actual,
+    discoverVideoCameraFolder: vi.fn(),
     fetchVideoCameras: vi.fn(),
     importVideoCameras: vi.fn(),
     relinkVideoCamera: vi.fn(),
@@ -191,5 +194,82 @@ describe("useVideoIngest", () => {
     });
     expect(result.current.error).toBe("No sync peak");
     expect(result.current.cameras[0]!.camera_id).toBe("cam-a");
+  });
+
+  it("discovers vendor folders, prefills candidates preserving track fallback, and isolates across projects", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    const discovery = videoFolderDiscoveryResult();
+    vi.mocked(discoverVideoCameraFolder).mockResolvedValue(discovery);
+
+    const { result, rerender } = renderHook(
+      ({ path }: { path: string }) =>
+        useVideoIngest({
+          enabled: true,
+          projectPath: path,
+          trackIds: ["track-1", "track-alice"],
+        }),
+      { initialProps: { path: "/ep-a" } },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    // Blank folder path validates client-side without hitting API.
+    await act(async () => {
+      await result.current.discoverFolder();
+    });
+    expect(discoverVideoCameraFolder).not.toHaveBeenCalled();
+    expect(result.current.error).toBe("Enter a workspace folder to scan.");
+
+    act(() => result.current.setFolderPathText("imports/riverside"));
+    await act(async () => {
+      await result.current.discoverFolder();
+    });
+    expect(discoverVideoCameraFolder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: "/ep-a",
+        folderPath: "imports/riverside",
+      }),
+    );
+    expect(result.current.folderDiscovery).toEqual(discovery);
+    expect(result.current.error).toBeNull();
+
+    // Prefill updates sourcePathsText, label, and suggestedTrackId when present.
+    act(() => {
+      result.current.applyDiscoveredCandidate({
+        sourcePaths: ["cam/GH01.MP4", "cam/GH02.MP4"],
+        label: "Alice",
+        suggestedTrackId: "track-alice",
+      });
+    });
+    expect(result.current.importDraft.sourcePathsText).toBe(
+      "cam/GH01.MP4\ncam/GH02.MP4",
+    );
+    expect(result.current.importDraft.label).toBe("Alice");
+    expect(result.current.importDraft.followsTrackId).toBe("track-alice");
+
+    // When suggestedTrackId is null/blank, preserve existing followsTrackId.
+    act(() => {
+      result.current.applyDiscoveredCandidate({
+        sourcePaths: ["cam/Bob.MP4"],
+        label: "Bob",
+        suggestedTrackId: null,
+      });
+    });
+    expect(result.current.importDraft.sourcePathsText).toBe("cam/Bob.MP4");
+    expect(result.current.importDraft.label).toBe("Bob");
+    expect(result.current.importDraft.followsTrackId).toBe("track-alice");
+
+    // Project switch clears/isolates folderPathText and folderDiscovery.
+    rerender({ path: "/ep-b" });
+    await waitFor(() =>
+      expect(fetchVideoCameras).toHaveBeenCalledWith(
+        "/ep-b",
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(result.current.folderPathText).toBe("");
+    expect(result.current.folderDiscovery).toBeNull();
   });
 });

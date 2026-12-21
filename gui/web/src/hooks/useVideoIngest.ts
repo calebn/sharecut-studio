@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  discoverVideoCameraFolder,
   fetchVideoCameras,
   importVideoCameras,
   relinkVideoCamera,
@@ -8,6 +9,7 @@ import {
   type VideoCameraRelinkResponse,
   type VideoCameraResponse,
   type VideoCameraSyncResponse,
+  type VideoFolderDiscoveryResponse,
   type VideoStorageMode,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
@@ -22,6 +24,13 @@ type IngestSnapshot = {
   readonly lastImport: VideoCameraImportResponse | null;
   readonly lastRelink: VideoCameraRelinkResponse | null;
   readonly lastSync: VideoCameraSyncResponse | null;
+  readonly folderDiscovery: VideoFolderDiscoveryResponse | null;
+};
+
+export type DiscoveredCameraCandidate = {
+  readonly sourcePaths: readonly string[];
+  readonly label: string;
+  readonly suggestedTrackId: string | null;
 };
 
 export type ImportDraft = {
@@ -47,6 +56,8 @@ export type VideoIngestModel = {
   readonly cameras: readonly VideoCameraResponse[];
   readonly importDraft: ImportDraft;
   readonly searchRootsText: string;
+  readonly folderPathText: string;
+  readonly folderDiscovery: VideoFolderDiscoveryResponse | null;
   readonly lastImport: VideoCameraImportResponse | null;
   readonly lastRelink: VideoCameraRelinkResponse | null;
   readonly lastSync: VideoCameraSyncResponse | null;
@@ -57,6 +68,11 @@ export type VideoIngestModel = {
   readonly setManualOffsetText: (value: string) => void;
   readonly setLipOffsetText: (value: string) => void;
   readonly setSearchRootsText: (value: string) => void;
+  readonly setFolderPathText: (value: string) => void;
+  readonly discoverFolder: () => Promise<void>;
+  readonly applyDiscoveredCandidate: (
+    candidate: DiscoveredCameraCandidate,
+  ) => void;
   readonly importCamera: () => Promise<void>;
   readonly relinkMedia: (cameraId: string, mediaId: string) => Promise<void>;
   readonly syncCameras: (cameraId?: string | null) => Promise<void>;
@@ -64,6 +80,59 @@ export type VideoIngestModel = {
 };
 
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
+
+function defaultImportDraft(defaultTrackId: string): ImportDraft {
+  return {
+    sourcePathsText: "",
+    followsTrackId: defaultTrackId,
+    label: "",
+    storageMode: "auto",
+    manualOffsetText: "",
+    lipOffsetText: "0",
+  };
+}
+
+function mergeSnapshot(
+  prev: IngestSnapshot | null,
+  targetPath: string,
+  patch: Partial<Omit<IngestSnapshot, "projectPath">>,
+): IngestSnapshot {
+  const same = prev?.projectPath === targetPath;
+  return {
+    projectPath: targetPath,
+    visible: patch.visible ?? (same && prev ? prev.visible : false),
+    cameras:
+      patch.cameras !== undefined
+        ? patch.cameras
+        : same && prev
+          ? prev.cameras
+          : EMPTY_CAMERAS,
+    lastImport:
+      patch.lastImport !== undefined
+        ? patch.lastImport
+        : same && prev
+          ? prev.lastImport
+          : null,
+    lastRelink:
+      patch.lastRelink !== undefined
+        ? patch.lastRelink
+        : same && prev
+          ? prev.lastRelink
+          : null,
+    lastSync:
+      patch.lastSync !== undefined
+        ? patch.lastSync
+        : same && prev
+          ? prev.lastSync
+          : null,
+    folderDiscovery:
+      patch.folderDiscovery !== undefined
+        ? patch.folderDiscovery
+        : same && prev
+          ? prev.folderDiscovery
+          : null,
+  };
+}
 
 function splitPaths(text: string): string[] {
   return text
@@ -109,6 +178,9 @@ export function useVideoIngest(
     Readonly<Record<string, ImportDraft>>
   >({});
   const [searchRootsByPath, setSearchRootsByPath] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  const [folderPathByPath, setFolderPathByPath] = useState<
     Readonly<Record<string, string>>
   >({});
 
@@ -163,16 +235,12 @@ export function useVideoIngest(
       .then(
         (camResp) => {
           if (!isCurrent()) return;
-          setSnapshot((prev) => ({
-            projectPath,
-            visible: camResp.visible && camResp.cameras.length > 0,
-            cameras: camResp.visible ? camResp.cameras : EMPTY_CAMERAS,
-            lastImport:
-              prev?.projectPath === projectPath ? prev.lastImport : null,
-            lastRelink:
-              prev?.projectPath === projectPath ? prev.lastRelink : null,
-            lastSync: prev?.projectPath === projectPath ? prev.lastSync : null,
-          }));
+          setSnapshot((prev) =>
+            mergeSnapshot(prev, projectPath, {
+              visible: camResp.visible && camResp.cameras.length > 0,
+              cameras: camResp.visible ? camResp.cameras : EMPTY_CAMERAS,
+            }),
+          );
           setErrorOwner(null);
           setError(null);
         },
@@ -213,14 +281,12 @@ export function useVideoIngest(
     try {
       const camResp = await fetchVideoCameras(projectPath, controller.signal);
       if (!isCurrent()) return;
-      setSnapshot((prev) => ({
-        projectPath,
-        visible: camResp.visible && camResp.cameras.length > 0,
-        cameras: camResp.visible ? camResp.cameras : EMPTY_CAMERAS,
-        lastImport: prev?.projectPath === projectPath ? prev.lastImport : null,
-        lastRelink: prev?.projectPath === projectPath ? prev.lastRelink : null,
-        lastSync: prev?.projectPath === projectPath ? prev.lastSync : null,
-      }));
+      setSnapshot((prev) =>
+        mergeSnapshot(prev, projectPath, {
+          visible: camResp.visible && camResp.cameras.length > 0,
+          cameras: camResp.visible ? camResp.cameras : EMPTY_CAMERAS,
+        }),
+      );
       setErrorOwner(null);
       setError(null);
     } catch (failure: unknown) {
@@ -238,30 +304,17 @@ export function useVideoIngest(
   const importDraft = useMemo<ImportDraft>(() => {
     const stored = draftByPath[projectPath];
     if (stored) return stored;
-    return {
-      sourcePathsText: "",
-      followsTrackId: defaultTrackId,
-      label: "",
-      storageMode: "auto",
-      manualOffsetText: "",
-      lipOffsetText: "0",
-    };
+    return defaultImportDraft(defaultTrackId);
   }, [defaultTrackId, draftByPath, projectPath]);
 
   const searchRootsText = searchRootsByPath[projectPath] ?? "";
+  const folderPathText = folderPathByPath[projectPath] ?? "";
 
   const updateDraft = useCallback(
     (patch: Partial<ImportDraft>) => {
       if (!active) return;
       setDraftByPath((prev) => {
-        const base = prev[projectPath] ?? {
-          sourcePathsText: "",
-          followsTrackId: defaultTrackId,
-          label: "",
-          storageMode: "auto" as const,
-          manualOffsetText: "",
-          lipOffsetText: "0",
-        };
+        const base = prev[projectPath] ?? defaultImportDraft(defaultTrackId);
         return { ...prev, [projectPath]: { ...base, ...patch } };
       });
     },
@@ -299,6 +352,13 @@ export function useVideoIngest(
     },
     [active, projectPath],
   );
+  const setFolderPathText = useCallback(
+    (value: string) => {
+      if (!active) return;
+      setFolderPathByPath((prev) => ({ ...prev, [projectPath]: value }));
+    },
+    [active, projectPath],
+  );
 
   const runAction = useCallback(
     async <T>(
@@ -306,8 +366,9 @@ export function useVideoIngest(
       onSuccess: (
         targetPath: string,
         result: T,
-        refreshed: Awaited<ReturnType<typeof fetchVideoCameras>>,
+        refreshed: Awaited<ReturnType<typeof fetchVideoCameras>> | null,
       ) => void,
+      refreshCameras = true,
     ): Promise<void> => {
       if (!active || mutationControllerRef.current !== null) return;
       const controller = new AbortController();
@@ -319,18 +380,19 @@ export function useVideoIngest(
         const outcome = await runMutation(async () => {
           try {
             const result = await action(targetPath, controller.signal);
-            const refreshed = await fetchVideoCameras(
-              targetPath,
-              controller.signal,
-            );
+            const refreshed = refreshCameras
+              ? await fetchVideoCameras(targetPath, controller.signal)
+              : null;
             if (
               mountedRef.current &&
               !controller.signal.aborted &&
               projectPathRef.current === targetPath
             ) {
-              requestIdRef.current += 1;
-              loadControllerRef.current?.abort();
-              loadControllerRef.current = null;
+              if (refreshCameras) {
+                requestIdRef.current += 1;
+                loadControllerRef.current?.abort();
+                loadControllerRef.current = null;
+              }
               onSuccess(targetPath, result, refreshed);
             }
             return result;
@@ -366,6 +428,53 @@ export function useVideoIngest(
     [active, projectPath, runMutation],
   );
 
+  const discoverFolder = useCallback(async () => {
+    if (!active) return;
+    const folderPath = folderPathText.trim();
+    if (!folderPath) {
+      setErrorOwner(projectPath);
+      setError("Enter a workspace folder to scan.");
+      return;
+    }
+    await runAction(
+      (targetPath, signal) =>
+        discoverVideoCameraFolder({
+          projectPath: targetPath,
+          folderPath,
+          signal,
+        }),
+      (targetPath, discovery) => {
+        setSnapshot((prev) =>
+          mergeSnapshot(prev, targetPath, { folderDiscovery: discovery }),
+        );
+      },
+      false,
+    );
+  }, [active, folderPathText, projectPath, runAction, setError]);
+
+  const applyDiscoveredCandidate = useCallback(
+    (candidate: DiscoveredCameraCandidate) => {
+      if (!active) return;
+      const cleanPaths = candidate.sourcePaths
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0);
+      const cleanTrack = candidate.suggestedTrackId?.trim() ?? "";
+      setDraftByPath((prev) => {
+        const base = prev[projectPath] ?? defaultImportDraft(defaultTrackId);
+        return {
+          ...prev,
+          [projectPath]: {
+            ...base,
+            sourcePathsText: cleanPaths.join("\n"),
+            label: candidate.label.trim(),
+            followsTrackId: cleanTrack || base.followsTrackId,
+          },
+        };
+      });
+    },
+    [active, defaultTrackId, projectPath],
+  );
+
   const importCamera = useCallback(async () => {
     await runAction(
       async (targetPath, signal) => {
@@ -395,14 +504,14 @@ export function useVideoIngest(
             label: "",
           },
         }));
-        setSnapshot((prev) => ({
-          projectPath: targetPath,
-          visible: refreshed.visible && refreshed.cameras.length > 0,
-          cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
-          lastImport: imported,
-          lastRelink: prev?.projectPath === targetPath ? prev.lastRelink : null,
-          lastSync: prev?.projectPath === targetPath ? prev.lastSync : null,
-        }));
+        if (!refreshed) return;
+        setSnapshot((prev) =>
+          mergeSnapshot(prev, targetPath, {
+            visible: refreshed.visible && refreshed.cameras.length > 0,
+            cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
+            lastImport: imported,
+          }),
+        );
       },
     );
   }, [importDraft, runAction]);
@@ -419,15 +528,14 @@ export function useVideoIngest(
             signal,
           }),
         (targetPath, relinked, refreshed) => {
-          setSnapshot((prev) => ({
-            projectPath: targetPath,
-            visible: refreshed.visible && refreshed.cameras.length > 0,
-            cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
-            lastImport:
-              prev?.projectPath === targetPath ? prev.lastImport : null,
-            lastRelink: relinked,
-            lastSync: prev?.projectPath === targetPath ? prev.lastSync : null,
-          }));
+          if (!refreshed) return;
+          setSnapshot((prev) =>
+            mergeSnapshot(prev, targetPath, {
+              visible: refreshed.visible && refreshed.cameras.length > 0,
+              cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
+              lastRelink: relinked,
+            }),
+          );
         },
       );
     },
@@ -452,16 +560,14 @@ export function useVideoIngest(
           });
         },
         (targetPath, synced, refreshed) => {
-          setSnapshot((prev) => ({
-            projectPath: targetPath,
-            visible: refreshed.visible && refreshed.cameras.length > 0,
-            cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
-            lastImport:
-              prev?.projectPath === targetPath ? prev.lastImport : null,
-            lastRelink:
-              prev?.projectPath === targetPath ? prev.lastRelink : null,
-            lastSync: synced,
-          }));
+          if (!refreshed) return;
+          setSnapshot((prev) =>
+            mergeSnapshot(prev, targetPath, {
+              visible: refreshed.visible && refreshed.cameras.length > 0,
+              cameras: refreshed.visible ? refreshed.cameras : EMPTY_CAMERAS,
+              lastSync: synced,
+            }),
+          );
         },
       );
     },
@@ -480,6 +586,8 @@ export function useVideoIngest(
     cameras: scoped?.cameras ?? EMPTY_CAMERAS,
     importDraft,
     searchRootsText,
+    folderPathText,
+    folderDiscovery: scoped?.folderDiscovery ?? null,
     lastImport: scoped?.lastImport ?? null,
     lastRelink: scoped?.lastRelink ?? null,
     lastSync: scoped?.lastSync ?? null,
@@ -490,6 +598,9 @@ export function useVideoIngest(
     setManualOffsetText,
     setLipOffsetText,
     setSearchRootsText,
+    setFolderPathText,
+    discoverFolder,
+    applyDiscoveredCandidate,
     importCamera,
     relinkMedia,
     syncCameras,

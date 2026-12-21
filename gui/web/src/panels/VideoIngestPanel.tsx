@@ -2,6 +2,8 @@ import { useId, useMemo } from "react";
 import type {
   VideoCameraMediaResponse,
   VideoCameraResponse,
+  VideoFolderDiscoveryResponse,
+  VideoFolderPersonResponse,
   VideoStorageMode,
 } from "../api";
 import { useVideoIngest, type VideoIngestModel } from "../hooks/useVideoIngest";
@@ -94,6 +96,44 @@ function rotationBadgeLabel(media: VideoCameraMediaResponse): string | null {
   return null;
 }
 
+const VENDOR_LABELS: Readonly<
+  Record<VideoFolderDiscoveryResponse["vendor"], string>
+> = {
+  riverside: "Riverside",
+  zoom: "Zoom",
+  squadcast: "SquadCast",
+  zencastr: "Zencastr",
+  unknown: "Generic",
+};
+
+function vendorBadgeLabel(
+  vendor: VideoFolderDiscoveryResponse["vendor"],
+): string {
+  return VENDOR_LABELS[vendor] ?? "Generic";
+}
+
+function buildCandidateGroups(person: VideoFolderPersonResponse) {
+  if (person.chapter_groups.length > 0) {
+    return person.chapter_groups.map((g, idx) => ({
+      key: `${g.group_key}:${g.file_relpaths.join("|")}:${idx}`,
+      label: `${g.camera_family}: ${g.file_relpaths.join(", ")}`,
+      paths: g.file_relpaths,
+      actionLabel: `Use ${person.speaker_label} group ${idx + 1} for import`,
+    }));
+  }
+  if (person.video_relpaths.length > 0) {
+    return [
+      {
+        key: `video:${person.speaker_label}`,
+        label: `video: ${person.video_relpaths.join(", ")}`,
+        paths: person.video_relpaths,
+        actionLabel: `Use ${person.speaker_label} for import`,
+      },
+    ];
+  }
+  return [];
+}
+
 export type VideoIngestPanelProps = {
   readonly onOpenReframe?: (cameraId: string) => void;
   readonly onOpenMonitor?: (cameraId: string) => void;
@@ -108,6 +148,7 @@ export function VideoIngestPanelView({
 }: {
   readonly model: VideoIngestModel;
 } & VideoIngestPanelProps) {
+  const folderPathId = useId();
   const searchRootsId = useId();
   const sourcePathsId = useId();
   const trackInputId = useId();
@@ -116,7 +157,16 @@ export function VideoIngestPanelView({
   const lipInputId = useId();
 
   const hasCameras = model.cameras.length > 0;
+  const hasVideoCandidates =
+    model.folderDiscovery?.people.some(
+      (person) => buildCandidateGroups(person).length > 0,
+    ) ?? false;
   const hasSearchRoots = model.searchRootsText.trim().length > 0;
+  const scanDisabledReason = model.busy
+    ? BUSY_REASON
+    : !model.folderPathText.trim()
+      ? "Enter a workspace folder to scan."
+      : undefined;
   const importDisabledReason = model.busy
     ? BUSY_REASON
     : !model.importDraft.sourcePathsText.trim()
@@ -247,15 +297,113 @@ export function VideoIngestPanelView({
       <div
         className="video-ingest-form"
         role="group"
+        aria-label="Discover vendor folder"
+      >
+        <div className="video-ingest-row">
+          <label className="video-ingest-field" htmlFor={folderPathId}>
+            <span>Vendor folder</span>
+            <input
+              id={folderPathId}
+              className="video-ingest-input"
+              type="text"
+              value={model.folderPathText}
+              onChange={(event) => model.setFolderPathText(event.target.value)}
+            />
+          </label>
+          <Button
+            disabledReason={scanDisabledReason}
+            onClick={() => void model.discoverFolder()}
+          >
+            Scan folder
+          </Button>
+        </div>
+
+        {model.folderDiscovery ? (
+          <div className="video-ingest-card">
+            <div className="video-ingest-row" role="status">
+              <Pill tone="ok">
+                {vendorBadgeLabel(model.folderDiscovery.vendor)}
+              </Pill>
+              <span className="video-ingest-meta">
+                {`Scanned ${model.folderDiscovery.scanned_files} files (${model.folderDiscovery.people.length} speakers).`}
+              </span>
+              {model.folderDiscovery.truncated ? (
+                <Pill tone="warning">Truncated</Pill>
+              ) : null}
+              {model.folderDiscovery.unmatched_relpaths.length > 0 ? (
+                <span className="video-ingest-meta">
+                  {`${model.folderDiscovery.unmatched_relpaths.length} unmatched`}
+                </span>
+              ) : null}
+            </div>
+            {!hasVideoCandidates ? (
+              <p className="video-ingest-empty">
+                No camera candidates found in this folder.
+              </p>
+            ) : (
+              <ul className="video-ingest-list">
+                {model.folderDiscovery.people.map((person, personIdx) => {
+                  const candidateGroups = buildCandidateGroups(person);
+                  return (
+                    <li
+                      key={`${person.speaker_label}:${personIdx}`}
+                      className="video-ingest-card"
+                    >
+                      <div className="video-ingest-row">
+                        <strong>{person.speaker_label}</strong>
+                        {person.suggested_track_id ? (
+                          <span className="video-ingest-meta">
+                            {`Suggested track: ${resolveTrackDisplayName(person.suggested_track_id, trackOptions)}`}
+                          </span>
+                        ) : null}
+                      </div>
+                      {candidateGroups.length === 0 ? (
+                        <span className="video-ingest-meta">
+                          Audio only — no video files.
+                        </span>
+                      ) : (
+                        candidateGroups.map((group) => (
+                          <div key={group.key} className="video-ingest-row">
+                            <span className="video-ingest-meta">
+                              {group.label}
+                            </span>
+                            <Button
+                              aria-label={group.actionLabel}
+                              onClick={() =>
+                                model.applyDiscoveredCandidate({
+                                  sourcePaths: group.paths,
+                                  label: person.speaker_label,
+                                  suggestedTrackId:
+                                    person.suggested_track_id ?? null,
+                                })
+                              }
+                            >
+                              Use for import
+                            </Button>
+                          </div>
+                        ))
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        className="video-ingest-form"
+        role="group"
         aria-label="Import camera"
       >
         <div className="video-ingest-row">
           <label className="video-ingest-field" htmlFor={sourcePathsId}>
             <span>Camera files</span>
-            <input
+            <textarea
               id={sourcePathsId}
               className="video-ingest-input"
-              type="text"
+              rows={2}
               value={model.importDraft.sourcePathsText}
               onChange={(event) => model.setSourcePathsText(event.target.value)}
             />

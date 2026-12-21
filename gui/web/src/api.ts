@@ -499,6 +499,7 @@ export {
   renderVideoSocialClip,
 } from "./api/videoExport";
 export type {
+  DiscoverVideoCameraFolderOptions,
   ImportVideoCamerasOptions,
   RelinkVideoCameraOptions,
   SyncVideoCamerasOptions,
@@ -506,10 +507,14 @@ export type {
   VideoCameraRelinkResponse,
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
+  VideoChapterGroupResponse,
+  VideoFolderDiscoveryResponse,
+  VideoFolderPersonResponse,
   VideoImportedMediaResponse,
   VideoStorageMode,
 } from "./api/videoIngest";
 export {
+  discoverVideoCameraFolder,
   importVideoCameras,
   relinkVideoCamera,
   syncVideoCameras,
