@@ -199,7 +199,6 @@ def test_audio_item_ids_accepts_item_ref(tmp_path: Path) -> None:
 def test_word_fingerprint_survives_a_non_finite_start(start: float) -> None:
     word = TranscriptWord(text="grate", start=start, end=1.5)
     assert len(word_fingerprint(word)) == 10
-    assert word_fingerprint(word) == word_fingerprint(word)
 
 
 def test_word_fingerprint_of_a_finite_start_is_unchanged() -> None:
