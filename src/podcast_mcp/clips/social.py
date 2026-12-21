@@ -19,6 +19,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.waveform_media import track_pyramid
 from podcast_mcp.engines.waveform_pyramid import PyramidMeta, pyramid_peak
 from podcast_mcp.models import CombinedTranscript, EpisodeProject, SocialClipCandidate
+from podcast_mcp.models.actor import current_history_author
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -268,6 +269,7 @@ def propose_social_clips(
                 speaker=utt.speaker,
                 review_required=True,
                 approved=False,
+                author=current_history_author(),
             )
         )
 
@@ -349,6 +351,7 @@ def add_manual_social_clip(
         title_suggestion=title,
         review_required=True,
         approved=False,
+        author=current_history_author(),
     )
     project.social_clip_candidates.append(clip)
     return clip

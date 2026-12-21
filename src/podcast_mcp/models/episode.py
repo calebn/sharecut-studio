@@ -68,6 +68,7 @@ from podcast_mcp.models.project_format import (
 )
 from podcast_mcp.models.proxy_basis import ProxyProjectBasis
 from podcast_mcp.models.review_mix import ReviewMixVersion as ReviewMixVersion
+from podcast_mcp.models.social import SocialClipCandidate as SocialClipCandidate
 from podcast_mcp.models.source_clipping import SourceClippingRegion
 from podcast_mcp.models.storage import ProjectStorage, omit_absent_storage
 from podcast_mcp.models.video import (
@@ -1012,22 +1013,6 @@ class AppliedEditRecord(BaseModel):
     _serialize_triage = model_serializer(mode="wrap")(
         lambda self, handler: serialize_edit_triage(self, handler)
     )
-
-
-class SocialClipCandidate(BaseModel):
-    id: str
-    track_id: str
-    start: float
-    end: float
-    score: float = 0.0
-    reasons: list[str] = Field(default_factory=list)
-    title_suggestion: str | None = None
-    caption_suggestion: str | None = None
-    transcript_excerpt: str | None = None
-    speaker: str | None = None
-    review_required: bool = True
-    approved: bool = False
-    exported_path: str | None = None
 
 
 class AutomationPoint(BaseModel):

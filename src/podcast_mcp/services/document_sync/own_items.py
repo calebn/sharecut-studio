@@ -3,14 +3,22 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from podcast_mcp.models import EditDecision
+from podcast_mcp.models import EditDecision, RestoreDebleed
 from podcast_mcp.models.actor import DEFAULT_AGENT_SLUG, HTTP_AGENT_SLUG, agent_slug_of
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.policy import Gate, refuse_not_own
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 UNNAMED_AGENT_SLUGS = frozenset({DEFAULT_AGENT_SLUG, HTTP_AGENT_SLUG})
+OWN_SOCIAL_CLIP_COMMANDS = frozenset(
+    {
+        "UpdateSocialClip",
+        "UpdateSocialClipDetails",
+        "RejectSocialClips",
+        "DeleteSocialClip",
+    }
+)
 OWN_CHECKED_COMMANDS = frozenset(
     {
         "UpdatePendingEdit",
@@ -20,6 +28,8 @@ OWN_CHECKED_COMMANDS = frozenset(
         "RestoreAppliedEdit",
         "RenameSnapshot",
         "DeleteSnapshot",
+        "RestoreClipBleed",
+        *OWN_SOCIAL_CLIP_COMMANDS,
     }
 )
 OWN_STEP_COMMANDS = frozenset({"UndoHistory", "RedoHistory"})
@@ -40,6 +50,23 @@ def _snapshot_authors(payload: Mapping[str, Any], ws: ProjectWorkspace) -> list[
         return []
 
 
+def _bleed_restore_authors(payload: Mapping[str, Any], ws: ProjectWorkspace) -> list[str | None]:
+    target = payload.get("target")
+    if not isinstance(target, Mapping):
+        return [None]
+    track = ws.project.track_by_id(str(target.get("track_id") or ""))
+    if track is None or track.debleed is None:
+        return [None]
+    for record in reversed(ws.project.editorial.edit_log):
+        inverse = record.inverse
+        if isinstance(inverse, RestoreDebleed) and any(
+            entry.track_id == track.id and entry.applied_debleed == track.debleed
+            for entry in inverse.tracks
+        ):
+            return [record.applied_by]
+    return [None]
+
+
 def target_authors(
     command_type: str, payload: Mapping[str, Any], ws: ProjectWorkspace
 ) -> Iterable[str | None]:
@@ -47,8 +74,13 @@ def target_authors(
     if command_type == "RestoreAppliedEdit":
         wanted = _ids(payload, "ids")
         return [r.applied_by for r in project.editorial.edit_log if r.id in wanted]
+    if command_type == "RestoreClipBleed":
+        return _bleed_restore_authors(payload, ws)
     if command_type in {"RenameSnapshot", "DeleteSnapshot"}:
         return _snapshot_authors(payload, ws)
+    if command_type in OWN_SOCIAL_CLIP_COMMANDS:
+        wanted = _ids(payload, "id") | _ids(payload, "ids")
+        return [c.author for c in project.social_clip_candidates if c.id in wanted]
     if command_type in {"UpdatePendingEdit", "RejectEdits", "ApproveEdits"}:
         wanted = _ids(payload, "id") | _ids(payload, "ids")
         return [e.author for e in project.edit_decisions if e.id in wanted]
@@ -84,12 +116,23 @@ def authorize_own_targets(
     checked = command_type in OWN_CHECKED_COMMANDS | OWN_STEP_COMMANDS | {"ApproveEdits"}
     if mine is None or unnamed or not checked:
         refuse_not_own(gate)
+    if command_type == "UpdateSocialClipDetails" and payload.get("approved") is not None:
+        raise CodedPermissionError(
+            "approving or unapproving social clips is the host's decision",
+            code="actor_not_permitted",
+        )
     if command_type in OWN_STEP_COMMANDS:
         if not _owns_head_step(command_type, ws, mine):
             refuse_not_own(gate)
         return
     project = ws.project
     if any(author != mine for author in target_authors(command_type, payload, ws)):
+        refuse_not_own(gate)
+    if command_type in OWN_SOCIAL_CLIP_COMMANDS and any(
+        clip.approved
+        for clip in project.social_clip_candidates
+        if clip.id in (_ids(payload, "id") | _ids(payload, "ids"))
+    ):
         refuse_not_own(gate)
     if command_type == "ApproveEdits" and not all(
         _plain_own_item(e) for e in project.edit_decisions if e.id in _ids(payload, "ids")

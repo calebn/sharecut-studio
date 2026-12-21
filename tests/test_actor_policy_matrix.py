@@ -25,7 +25,17 @@ from fixtures.command_samples import (
     build_fixture_project,
     fixture_baseline,
 )
-from podcast_mcp.models import EditDecision, TimelineComment, load_project, save_project
+from podcast_mcp.models import (
+    AppliedEditRecord,
+    DebleedSpan,
+    EditDecision,
+    RestoreDebleed,
+    SocialClipCandidate,
+    TimelineComment,
+    TrackDebleed,
+    load_project,
+    save_project,
+)
 from podcast_mcp.models.actor import HostPerson, author_of
 from podcast_mcp.models.agent_policy import (
     ActorClass,
@@ -39,6 +49,7 @@ from podcast_mcp.models.agent_policy import (
     Refuse,
     Verdict,
 )
+from podcast_mcp.models.edit_inverses import DebleedBefore
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.collaboration.share import (
@@ -470,6 +481,11 @@ def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
         "RenameSnapshot",
         "DeleteSnapshot",
         "EditSelectedRange",
+        "UpdateSocialClip",
+        "RejectSocialClips",
+        "UpdateSocialClipDetails",
+        "DeleteSocialClip",
+        "RestoreClipBleed",
     }
     for key, verdict_required in required.items():
         if key[1] != "host_agent":
@@ -540,6 +556,7 @@ def test_samples_cover_every_command(template: Path) -> None:
 
 AGENT_OWN_EDIT = "agent-edit"
 AGENT_OWN_COMMENT = "agent-comment"
+AGENT_OWN_SOCIAL = "agent-social"
 AGENT_OWN_TARGETS: dict[str, dict[str, Any]] = {
     "RejectEdits": {"ids": [AGENT_OWN_EDIT]},
     "UpdateComment": {"comment_id": AGENT_OWN_COMMENT},
@@ -550,6 +567,8 @@ PREVIEW_ANSWERS = {"RestoreAppliedEdit"}
 
 
 def _agent_cell(fresh: Callable[[], Cell], review: str = "required") -> Cell:
+    from podcast_mcp.util.hashing import sha256_file
+
     cell = fresh()
     project = load_project(cell.file)
     project.meta.agent_review = review  # type: ignore[assignment]
@@ -573,6 +592,47 @@ def _agent_cell(fresh: Callable[[], Cell], review: str = "required") -> Cell:
             author=AGENT_AUTHOR,
             created_at="2026-01-01T00:00:00Z",
             timeline_start=3.0,
+        )
+    )
+    project.social.clip_candidates.append(
+        SocialClipCandidate(
+            id=AGENT_OWN_SOCIAL,
+            track_id="a",
+            start=9.0,
+            end=12.0,
+            author=AGENT_AUTHOR,
+        )
+    )
+    raw_b = project.workspace_path() / "raw" / "b.wav"
+    debleed_b = project.artifacts_dir() / "debleed" / "b.wav"
+    debleed_b.parent.mkdir(parents=True, exist_ok=True)
+    debleed_b.write_bytes(raw_b.read_bytes())
+    track_b = project.track_by_id("b")
+    assert track_b is not None
+    track_b.debleed = TrackDebleed(
+        path="artifacts/debleed/b.wav",
+        source_sha256=sha256_file(raw_b),
+        config_hash="0" * 16,
+        regime="same_room",
+        spans=[DebleedSpan(start_s=1.0, end_s=2.0, depth_db=12.0)],
+        reduction_db=12.0,
+    )
+    project.editorial.edit_log.append(
+        AppliedEditRecord(
+            id="agent-debleed-b",
+            operation="debleed_tracks",
+            applied_at="2026-01-01T00:00:00Z",
+            track_ids=["b"],
+            applied_by=AGENT_AUTHOR,
+            inverse=RestoreDebleed(
+                tracks=[
+                    DebleedBefore(
+                        track_id="b",
+                        prev_debleed=None,
+                        applied_debleed=track_b.debleed.model_copy(deep=True),
+                    )
+                ]
+            ),
         )
     )
     with write_grant(WriteGrantKind.DISPATCHER):
@@ -658,7 +718,15 @@ def test_the_agent_column_drives_real_submits(
             assert not [d for d in added if d.type.value == "command"]
 
 
-AGENT_OWN_OFF_TARGETS: dict[str, dict[str, Any]] = {
+def _restore_bleed_target(cell: Cell) -> dict[str, Any]:
+    from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
+
+    inspection = inspect_clip_bleed(cell.svc.ws, "moved", track_id="b")
+    assert inspection.regions[0].target is not None
+    return {"target": inspection.regions[0].target.model_dump(mode="json")}
+
+
+AGENT_OWN_OFF_TARGETS: dict[str, dict[str, Any] | Callable[[Cell], dict[str, Any]]] = {
     "ApproveEdits": {"ids": [AGENT_OWN_EDIT]},
     "UpdatePendingEdit": {
         "id": AGENT_OWN_EDIT,
@@ -672,6 +740,11 @@ AGENT_OWN_OFF_TARGETS: dict[str, dict[str, Any]] = {
             "end": 6.5,
         },
     },
+    "UpdateSocialClip": {"id": AGENT_OWN_SOCIAL, "start": 9.5, "end": 11.5},
+    "UpdateSocialClipDetails": {"id": AGENT_OWN_SOCIAL, "title": "Agent clip"},
+    "RejectSocialClips": {"ids": [AGENT_OWN_SOCIAL]},
+    "DeleteSocialClip": {"id": AGENT_OWN_SOCIAL},
+    "RestoreClipBleed": _restore_bleed_target,
 }
 OWN_STEP_TYPES = ("UndoHistory", "RedoHistory")
 
@@ -688,8 +761,9 @@ OWN_CELLS = [
 def test_an_agent_changes_only_its_own_item(
     fresh: Callable[[], Cell], command_type: str, review: str
 ) -> None:
-    target = (AGENT_OWN_TARGETS | AGENT_OWN_OFF_TARGETS)[command_type]
+    entry = (AGENT_OWN_TARGETS | AGENT_OWN_OFF_TARGETS)[command_type]
     cell = _agent_cell(fresh, review)
+    target = entry(cell) if callable(entry) else entry
     assert _agent_outcome(cell, command_type, target) == "ran"
     other = _agent_cell(fresh, review)
     rows = _journal_rows(other)

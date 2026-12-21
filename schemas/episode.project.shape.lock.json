@@ -1,5 +1,5 @@
 {
-  "project_version": "2.26",
+  "project_version": "2.27",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -2184,7 +2184,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.26",
+              "default": "2.27",
               "type": "string"
             }
           },
@@ -4306,6 +4306,17 @@
             "approved": {
               "default": false,
               "type": "boolean"
+            },
+            "author": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "caption_suggestion": {
               "anyOf": [
@@ -8159,7 +8170,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.26",
+              "default": "2.27",
               "type": "string"
             }
           },
@@ -10377,6 +10388,17 @@
             "approved": {
               "default": false,
               "type": "boolean"
+            },
+            "author": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "caption_suggestion": {
               "anyOf": [

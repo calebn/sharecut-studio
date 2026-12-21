@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.26" },
+    "version": { "const": "2.27" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1804,7 +1804,8 @@
         "track_id": { "type": "string" },
         "start": { "type": "number" },
         "end": { "type": "number" },
-        "score": { "type": "number" }
+        "score": { "type": "number" },
+        "author": { "type": ["string", "null"], "default": null }
       }
     },
     "ReviewSection": {

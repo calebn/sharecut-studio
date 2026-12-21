@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import SerializerFunctionWrapHandler
+
 OMITTED_WHEN_NONE = (
     "triage_rationale",
     "triage_source",
@@ -17,3 +19,13 @@ def omit_unset(record: object, data: dict[str, Any]) -> None:
     for name in OMITTED_WHEN_NONE:
         if getattr(record, name, False) is None:
             data.pop(name, None)
+
+
+def serialize_social_clip_author(
+    clip: object, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    """Omit ``SocialClipCandidate.author`` when unset so pre-2.27 files keep their shape."""
+    data: dict[str, Any] = handler(clip)
+    if getattr(clip, "author", False) is None:
+        data.pop("author", None)
+    return data
