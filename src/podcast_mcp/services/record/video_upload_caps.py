@@ -41,6 +41,14 @@ class VideoPartsMissingError(RecordUploadError):
     code = "video_parts_missing"
 
 
+class VideoUploadGoneError(RecordUploadError):
+    code = "video_upload_gone"
+
+
+class VideoObjectRejectedError(RecordUploadError):
+    code = "video_object_rejected"
+
+
 def _byte_count(value: int, *, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise RecordUploadError(f"invalid {name}")
@@ -122,10 +130,12 @@ __all__ = [
     "VIDEO_SESSION_BYTES",
     "VIDEO_START_MAX_SEC",
     "VideoAttemptsExceededError",
+    "VideoObjectRejectedError",
     "VideoPartsMissingError",
     "VideoQuotaExceededError",
     "VideoSegmentConflictError",
     "VideoSegmentTooLargeError",
+    "VideoUploadGoneError",
     "check_video_declared",
     "check_video_segment",
     "check_video_timing",

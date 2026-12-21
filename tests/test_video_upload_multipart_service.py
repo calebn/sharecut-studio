@@ -45,10 +45,17 @@ from podcast_mcp.services.record import (
     plan_video_multipart,
     presign_video_multipart_parts,
     stage_video_segment,
+    video_segment_object_key,
 )
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
-from podcast_mcp.util.object_store import part_checksum_b64, upload_part_headers
+from podcast_mcp.util.object_store import (
+    MultipartPart,
+    MultipartPartSizeError,
+    MultipartUploadGoneError,
+    part_checksum_b64,
+    upload_part_headers,
+)
 
 _GIB = 1024**3
 _SESSION = "rec_sess_6446"
@@ -962,7 +969,9 @@ def test_complete_with_a_missing_part_refuses_and_keeps_the_upload_open(tmp_path
         ]
 
 
-def test_complete_for_an_upload_that_is_gone_without_an_object_refuses(tmp_path: Path) -> None:
+def test_complete_for_an_upload_that_is_gone_without_an_object_says_it_is_gone(
+    tmp_path: Path,
+) -> None:
     payload = b"gone" * 200
     with FakeS3Server("s3") as server:
         client = server.client()
@@ -970,4 +979,119 @@ def test_complete_for_an_upload_that_is_gone_without_an_object_refuses(tmp_path:
         client.abort(slot.object_key, slot.upload_id)
         with pytest.raises(CodedError) as caught:
             slot.complete(client)
-        assert caught.value.code == "video_parts_missing"
+        assert caught.value.code == "video_upload_gone"
+
+
+class _Stub:
+    def __init__(
+        self,
+        *,
+        numbers: tuple[int, ...] = (1,),
+        part_size: int = 1024,
+        head_size: int | None = None,
+        list_error: Exception | None = None,
+        complete_error: Exception | None = None,
+    ) -> None:
+        self.numbers = numbers
+        self.part_size = part_size
+        self.head_size = head_size
+        self.list_error = list_error
+        self.complete_error = complete_error
+        self.completed: list[list[int]] = []
+
+    def list_parts(self, _key: str, _upload_id: str) -> list[MultipartPart]:
+        if self.list_error is not None:
+            raise self.list_error
+        return [MultipartPart(n, self.part_size, f"e{n}") for n in self.numbers]
+
+    def complete(self, _key: str, _upload_id: str, parts: Any, *, expected_size: int) -> str:
+        self.completed.append([part.part_number for part in parts])
+        if self.complete_error is not None:
+            raise self.complete_error
+        return "etag"
+
+    def head_object(self, _key: str) -> Any:
+        return None if self.head_size is None else SimpleNamespace(size=self.head_size)
+
+
+def _stub_target(declared: int = 1024) -> tuple[VideoMultipartSegmentTarget, str]:
+    sha = hashlib.sha256(b"stub").hexdigest()
+    key = video_segment_object_key(_SESSION, _PID, 0, 0, sha)
+    return VideoMultipartSegmentTarget(_SESSION, _PID, 0, 0, sha, declared), key
+
+
+def _complete_stub(stub: _Stub, declared: int = 1024) -> None:
+    target, key = _stub_target(declared)
+    complete_video_multipart(stub, target=target, object_key=key, upload_id="up-1")
+
+
+def test_a_wrong_part_size_is_a_rejected_object_and_not_a_missing_part() -> None:
+    stub = _Stub(complete_error=MultipartPartSizeError("every part but the last must be 16 MiB"))
+    with pytest.raises(CodedError) as caught:
+        _complete_stub(stub)
+    assert caught.value.code == "video_object_rejected"
+
+
+def test_a_wrong_size_after_complete_is_a_rejected_object() -> None:
+    stub = _Stub(complete_error=MultipartPartSizeError("completed object size differs"))
+    with pytest.raises(CodedError) as caught:
+        _complete_stub(stub)
+    assert caught.value.code == "video_object_rejected"
+
+
+def test_a_gone_upload_with_a_whole_object_is_success() -> None:
+    stub = _Stub(complete_error=MultipartUploadGoneError("gone"), head_size=1024)
+    _complete_stub(stub)
+
+
+def test_a_gone_upload_with_an_object_of_another_size_is_a_rejected_object() -> None:
+    stub = _Stub(complete_error=MultipartUploadGoneError("gone"), head_size=999)
+    with pytest.raises(CodedError) as caught:
+        _complete_stub(stub)
+    assert caught.value.code == "video_object_rejected"
+
+
+def test_a_gone_upload_found_while_listing_parts_without_an_object_is_gone() -> None:
+    stub = _Stub(list_error=MultipartUploadGoneError("gone"))
+    with pytest.raises(CodedError) as caught:
+        _complete_stub(stub)
+    assert caught.value.code == "video_upload_gone"
+
+
+def test_a_missing_number_in_the_range_is_a_missing_part() -> None:
+    stub = _Stub(numbers=(1, 3))
+    with pytest.raises(CodedError) as caught:
+        _complete_stub(stub, declared=VIDEO_PART_BYTES + 1)
+    assert caught.value.code == "video_parts_missing"
+    assert stub.completed == []
+
+
+def test_one_part_too_many_goes_on_to_complete_and_is_judged_there() -> None:
+    stub = _Stub(numbers=(1, 2), complete_error=MultipartPartSizeError("too many bytes"))
+    with pytest.raises(CodedError) as caught:
+        _complete_stub(stub)
+    assert caught.value.code == "video_object_rejected"
+    assert stub.completed == [[1, 2]]
+    ok = _Stub(numbers=(2, 1))
+    _complete_stub(ok)
+    assert ok.completed == [[1, 2]]
+
+
+def test_presigning_for_an_aborted_upload_says_it_is_gone() -> None:
+    payload = b"aborted" * 100
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        client.abort(slot.object_key, slot.upload_id)
+        digest = part_checksum_b64(slot.checksum, payload)
+        with pytest.raises(CodedError) as caught:
+            presign_video_multipart_parts(
+                client,
+                target=slot.target,
+                object_key=slot.object_key,
+                upload_id=slot.upload_id,
+                part_numbers=[1],
+                part_digests_b64={1: digest},
+                checksum=slot.checksum,
+            )
+        assert caught.value.code == "video_upload_gone"
