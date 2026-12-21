@@ -1840,10 +1840,6 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   overflow-wrap: anywhere;
 }
 
-.sys-join-input:focus-visible {
-  border-color: var(--color-accent);
-}
-
 .sys-join-meter {
   position: relative;
   inline-size: 100%;
