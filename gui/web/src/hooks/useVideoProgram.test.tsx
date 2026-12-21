@@ -67,11 +67,12 @@ type HarnessProps = Partial<UseVideoProgramOptions> & {
 function useVideoProgram(options: UseVideoProgramOptions) {
   useProgramSession(options.projectPath);
   useLayoutEffect(() => {
-    useDawStore.setState((s) => ({
-      project: s.project
-        ? { ...s.project, video: options.program }
-        : minimalProject({ video: options.program }),
-    }));
+    const { project, setProject } = useDawStore.getState();
+    if (project) setProject({ ...project, video: options.program });
+    else
+      useDawStore.setState({
+        project: minimalProject({ video: options.program }),
+      });
   }, [options.program]);
   return useVideoProgramHook(options);
 }
@@ -201,6 +202,7 @@ describe("useVideoProgram", () => {
       { initialProps: { program: view("s1", "s2") } },
     );
     act(() => {
+      useDawStore.getState().patchProgramSession({ studioOpen: true });
       result.current.selectShot("s2");
     });
     expect(result.current.activeShot?.id).toBe("s2");
@@ -240,6 +242,7 @@ describe("useVideoProgram", () => {
       }),
     );
     act(() => {
+      useDawStore.getState().patchProgramSession({ studioOpen: true });
       result.current.selectShot("shot-2");
     });
     expect(useDawStore.getState().selection).toEqual({
@@ -259,6 +262,7 @@ describe("useVideoProgram", () => {
     expect(result.current.activeShot).toBeNull();
     expect(result.current.inspector.title).toBe("No shot at the playhead");
     act(() => {
+      useDawStore.getState().patchProgramSession({ studioOpen: true });
       result.current.selectShot("shot-1");
     });
     expect(result.current.activeShot?.id).toBe("shot-1");

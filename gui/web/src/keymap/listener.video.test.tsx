@@ -223,6 +223,79 @@ describe("Program keys through the keymap listener", () => {
   });
 });
 
+describe("a shot selection lives only while something shows it", () => {
+  const AUTO = programView({
+    mode: "auto",
+    cameras: VIDEO.cameras,
+    shots: VIDEO.shots,
+  });
+  const reviewing = (id: string) =>
+    act(() => {
+      useDawStore.getState().patchProgramSession({ reviewShotId: id });
+      useDawStore.getState().setSelection({ kind: "shot", id }, null);
+    });
+
+  it("goes back to live switching after one Escape from review", async () => {
+    setup(AUTO);
+    const canvas = screen.getByTestId("canvas");
+    reviewing("shot-1");
+    press(canvas, { key: "Escape", code: "Escape" });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.reviewShotId).toBeNull(),
+    );
+    expect(useDawStore.getState().selection).toBeNull();
+    act(() => useDawStore.setState({ isPlaying: true, playheadSec: 6 }));
+    press(canvas, { key: "2", code: "Digit2" });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.livePin).not.toBeNull(),
+    );
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("goes back to live switching after the studio closes on a selected shot", async () => {
+    setup(AUTO, { stage: "record" }, vi.fn());
+    const canvas = screen.getByTestId("canvas");
+    act(() => {
+      useDawStore.getState().patchProgramSession({ studioOpen: true });
+      useDawStore.getState().setSelection({ kind: "shot", id: "shot-2" }, null);
+    });
+    expect(useDawStore.getState().selection).not.toBeNull();
+    act(() =>
+      useDawStore.getState().patchProgramSession({ studioOpen: false }),
+    );
+    expect(useDawStore.getState().selection).toBeNull();
+    act(() =>
+      useDawStore.setState({ stage: "edit", isPlaying: true, playheadSec: 6 }),
+    );
+    press(canvas, { key: "2", code: "Digit2" });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.livePin).not.toBeNull(),
+    );
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("keeps a shot the Inspector is open on after review ends, and the keys re-angle it", async () => {
+    setup(AUTO);
+    const canvas = screen.getByTestId("canvas");
+    reviewing("shot-1");
+    act(() => useDawStore.setState({ inspectorKey: "shot:shot-1" }));
+    press(canvas, { key: "Escape", code: "Escape" });
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().programSession?.reviewShotId).toBeNull(),
+    );
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "shot",
+      id: "shot-1",
+    });
+    press(canvas, { key: "2", code: "Digit2" });
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    expect(sent.mock.calls[0]?.[1]).toEqual({
+      kind: "angle",
+      payload: { shot_id: "shot-1", cam: "cam-2" },
+    });
+  });
+});
+
 describe("held camera preview", () => {
   it("announces once while Alt+2 repeats", async () => {
     setup(VIDEO);

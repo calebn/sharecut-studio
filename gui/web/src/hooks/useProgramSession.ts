@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useDawStore } from "../state/dawStore";
 import { emptyProgramSession } from "../state/programSessionSlice";
+import { inspectKeyOf } from "../state/selection";
 import { dispatchProgram } from "../video/programDispatch";
 import { dropLivePin, runEndLivePin } from "../video/programSessionOps";
 import { programShown } from "../video/videoProgramViewModel";
@@ -38,6 +39,20 @@ export function useProgramSession(hostPath: string): void {
           s.playheadSeekRevision !== p.playheadSeekRevision ||
           s.playheadSec < p.playheadSec;
         if (broke) endOpenPin(p.playheadSec);
+      }),
+    [],
+  );
+
+  useEffect(
+    () =>
+      useDawStore.subscribe((s) => {
+        const { selection, programSession } = s;
+        if (selection?.kind !== "shot" || !programSession) return;
+        const shown =
+          programSession.reviewShotId === selection.id ||
+          programSession.studioOpen ||
+          s.inspectorKey === inspectKeyOf(selection);
+        if (!shown) s.setSelection(null, null);
       }),
     [],
   );

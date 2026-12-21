@@ -29,6 +29,7 @@ import {
   NO_SELECTION,
   transcriptSelectionFollowPatch,
 } from "./selectionSlice";
+import { shotFollowPatch } from "./shotFollow";
 import { stageProjectInitial } from "./stageSlice";
 import { zoomReclampPatch } from "./storeMath";
 import { timelineViewportRegistry } from "./timelineViewportRegistry";
@@ -155,6 +156,7 @@ export const createProjectSlice: StateCreator<
           ...chapterFollowPatch(state, project),
           ...transcriptSelectionFollowPatch(state, project),
           ...appliedMuteFollowPatch(state, project),
+          ...shotFollowPatch(state, project),
           ...zoomReclampPatch(state, sessionSecOf({ project })),
         };
       });
@@ -237,6 +239,7 @@ export const createProjectSlice: StateCreator<
               ...chapterFollowPatch(prev, initialProject),
               ...transcriptSelectionFollowPatch(prev, initialProject),
               ...appliedMuteFollowPatch(prev, initialProject),
+              ...shotFollowPatch(prev, initialProject),
               ...previewProjectPatch(prev, initialProject),
             }
           : {

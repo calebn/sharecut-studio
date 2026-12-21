@@ -91,7 +91,7 @@ function clearHostProject() {
 }
 
 function renderPanel(video = true) {
-  return render(
+  const view = render(
     <ModelsContext.Provider value={models(video)}>
       <main>
         {video ? <ProgramSessionHost hostPath={PROJECT_PATH} /> : null}
@@ -99,6 +99,8 @@ function renderPanel(video = true) {
       </main>
     </ModelsContext.Provider>,
   );
+  act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));
+  return view;
 }
 
 beforeEach(() => {

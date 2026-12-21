@@ -14,6 +14,8 @@ import { parseHistoryEntryId } from "../types/project";
 import type { ProgramView } from "../types/project.generated";
 import { ApiError } from "../utils/apiError";
 import { sendProgramCommand } from "../video/programCommands";
+import { COMMANDS } from "./catalog";
+import { buildCommandContext, evaluateWhen } from "./context";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
 
@@ -46,9 +48,8 @@ const SHOTS = [
 function useHarness({ video }: { readonly video: ProgramView | null }) {
   useProgramSession(PATH);
   useLayoutEffect(() => {
-    useDawStore.setState((s) =>
-      s.project ? { project: { ...s.project, video } } : s,
-    );
+    const { project, setProject } = useDawStore.getState();
+    if (project) setProject({ ...project, video });
   }, [video]);
 }
 
@@ -231,7 +232,10 @@ const click = (id: string, args: Record<string, unknown> = {}) =>
 
 describe("a selected shot", () => {
   const select = (id: string) =>
-    act(() => useDawStore.getState().setSelection({ kind: "shot", id }, null));
+    act(() => {
+      useDawStore.getState().patchProgramSession({ studioOpen: true });
+      useDawStore.getState().setSelection({ kind: "shot", id }, null);
+    });
 
   it("takes the camera keys as its angle and pins it", async () => {
     mount();
@@ -310,6 +314,43 @@ describe("a selected shot", () => {
     expect(toast()?.message).toBe(
       "That shot changed after an edit. Pick it again.",
     );
+  });
+
+  it("lets go of the selection when an undo removes its shot, and Pin shot goes with it", () => {
+    const { rerender } = mount();
+    select("shot-1");
+    expect(useDawStore.getState().selection).not.toBeNull();
+    rerender({ video: programView({ cameras: CAMERAS, shots: [] }) });
+    expect(useDawStore.getState().selection).toBeNull();
+    const gate = evaluateWhen(
+      COMMANDS["video.togglePin"]!.when,
+      buildCommandContext(),
+    );
+    expect(gate.ok).toBe(false);
+  });
+
+  it("moves review to the first unreviewed switch at the playhead when an edit re-cuts its shot", () => {
+    const cut = (...ids: string[]) =>
+      programView({
+        mode: "auto",
+        cameras: CAMERAS,
+        shots: ids.map((id, at) =>
+          programShot(id, at * 5, at * 5 + 5, "cam-1"),
+        ),
+      });
+    const { rerender } = mount(cut("old-1", "old-2"));
+    transport({ playheadSec: 6 });
+    act(() =>
+      useDawStore.getState().patchProgramSession({ reviewShotId: "old-1" }),
+    );
+    rerender({ video: cut("new-1", "new-2", "new-3") });
+    expect(session()?.reviewShotId).toBe("new-2");
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "shot",
+      id: "new-2",
+    });
+    rerender({ video: cut() });
+    expect(session()?.reviewShotId).toBeNull();
   });
 
   it("is hidden on a project without a Program", async () => {

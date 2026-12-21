@@ -178,16 +178,6 @@ export function useVideoProgram(
   const selectedId = useDawStore((s) =>
     s.selection?.kind === "shot" ? s.selection.id : null,
   );
-  useEffect(() => {
-    if (
-      visible &&
-      selectedId !== null &&
-      !shots.some((s) => s.id === selectedId)
-    ) {
-      useDawStore.getState().setSelection(null, null);
-    }
-  }, [selectedId, shots, visible]);
-
   const directShowCard = useMemo(
     () =>
       buildDirectTheShowCard({
