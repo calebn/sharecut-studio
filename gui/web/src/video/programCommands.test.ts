@@ -6,13 +6,19 @@ vi.mock("../api", () => ({ submitDocumentCommand: vi.fn() }));
 
 const PATH = "/episodes/ep/episode.sharecut";
 
+const envelope = (result: Record<string, unknown>) => ({
+  command: { payload: { result } },
+});
+
 beforeEach(() => {
   vi.mocked(submitDocumentCommand).mockReset();
 });
 
 describe("sendProgramCommand", () => {
   it("sends each Program command under its document command type with the built payload", async () => {
-    vi.mocked(submitDocumentCommand).mockResolvedValue({ changed: true });
+    vi.mocked(submitDocumentCommand).mockResolvedValue(
+      envelope({ changed: true }),
+    );
     await sendProgramCommand(PATH, {
       kind: "pin",
       payload: { cam: "camA", start: 1, end: 4 },
@@ -48,13 +54,15 @@ describe("sendProgramCommand", () => {
   });
 
   it("returns the parsed reply and lets a refusal reach the caller", async () => {
-    vi.mocked(submitDocumentCommand).mockResolvedValueOnce({
-      changed: true,
-      switch_count: 3,
-      summary: "Director made 3 switches",
-      still_locked: ["s4"],
-      shot_id: "s9",
-    });
+    vi.mocked(submitDocumentCommand).mockResolvedValueOnce(
+      envelope({
+        changed: true,
+        switch_count: 3,
+        summary: "Director made 3 switches",
+        still_locked: ["s4"],
+        shot_id: "s9",
+      }),
+    );
     await expect(
       sendProgramCommand(PATH, { kind: "mode", payload: { mode: "auto" } }),
     ).resolves.toEqual({
@@ -84,7 +92,7 @@ describe("parseProgramReply", () => {
       shotId: null,
     });
     expect(
-      parseProgramReply({ changed: "yes", still_locked: [1, "a"] }),
+      parseProgramReply(envelope({ changed: "yes", still_locked: [1, "a"] })),
     ).toEqual({
       changed: false,
       switchCount: 0,
@@ -93,6 +101,6 @@ describe("parseProgramReply", () => {
       queued: false,
       shotId: null,
     });
-    expect(parseProgramReply({ shot_id: 4 }).shotId).toBeNull();
+    expect(parseProgramReply(envelope({ shot_id: 4 })).shotId).toBeNull();
   });
 });
