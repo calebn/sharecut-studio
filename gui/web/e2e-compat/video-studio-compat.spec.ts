@@ -324,6 +324,192 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test("scans Riverside folder, shows Cameras badges, Monitor framing/filmstrip sprites, and hydrates Reframe framing and captions on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+
+    const stub = await enableVideoCapabilityAndStubApi(page, {
+      cameraFramingDefault: { aspect: "9:16", cx: 0.35, cy: 0.25, zoom: 1.4 },
+      captionsConfig: { enabled: false, style_id: "bold_gold", max_lines: 1 },
+    });
+    await openHostProject(page);
+
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Video studio" });
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole("tab", { name: "Cameras", exact: true }).click();
+    const camerasRegion = dialog.getByRole("region", {
+      name: "Video cameras",
+    });
+    await expect(camerasRegion).toBeVisible();
+    await expect(camerasRegion.getByText("9:16 · 1.40x")).toBeVisible();
+    await expect(camerasRegion.getByText("Rotated 90°")).toBeVisible();
+
+    const discoverGroup = camerasRegion.getByRole("group", {
+      name: "Discover vendor folder",
+    });
+    await discoverGroup.getByLabel("Vendor folder").fill("imports/riverside");
+    await discoverGroup
+      .getByRole("button", { name: "Scan folder", exact: true })
+      .click();
+    await expect(
+      discoverGroup.getByText("Riverside", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      discoverGroup.getByText("Audio only — no video files."),
+    ).toBeVisible();
+    expect(stub.folderDiscoverCalls).toHaveLength(1);
+
+    await discoverGroup
+      .getByRole("button", {
+        name: "Use Alice group 1 for import",
+        exact: true,
+      })
+      .click();
+    await expect(camerasRegion.getByLabel("Camera files")).toHaveValue(
+      /imports\/riverside\/Alice_video\.mp4/,
+    );
+    await expect(camerasRegion.getByLabel("Follows track ID")).toHaveValue(
+      "track-0",
+    );
+
+    await dialog.getByRole("tab", { name: "Monitor", exact: true }).click();
+    const monitorRegion = dialog.getByRole("region", { name: "Video monitor" });
+    await expect(
+      monitorRegion.locator('.video-monitor-media[data-framed="true"]').first(),
+    ).toBeVisible();
+    const spriteTile = monitorRegion
+      .locator('.video-filmstrip-tile[data-has-image="true"]')
+      .first();
+    await expect(spriteTile).toBeVisible();
+    await expect(spriteTile).toHaveAttribute(
+      "style",
+      /\/api\/video\/assets\/.*sprites\//,
+    );
+
+    await dialog.getByRole("tab", { name: "Reframe", exact: true }).click();
+    const reframeRegion = dialog.getByRole("region", {
+      name: "Video reframe and captions",
+    });
+    await expect(
+      reframeRegion
+        .getByRole("group", { name: "Reframe aspect" })
+        .getByRole("button", { name: "9:16", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      reframeRegion.locator(".video-reframe-readout").first(),
+    ).toContainText("cx=0.35 cy=0.25 zoom=1.40x");
+    await expect(
+      reframeRegion.getByRole("button", { name: "Captions off", exact: true }),
+    ).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      reframeRegion.getByText("1 lines", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      reframeRegion.getByText("Saved captions (off, bold_gold, 1 lines)."),
+    ).toBeVisible();
+
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("renders Export video and social clip with Burn captions, and prefills Segments reclaim then opens Monitor on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+
+    const stub = await enableVideoCapabilityAndStubApi(page, {
+      socialClips: [
+        {
+          id: "clip-hook",
+          start: 2,
+          end: 12,
+          approved: true,
+          title_suggestion: "Best hook",
+        },
+      ],
+    });
+    await openHostProject(page);
+
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Video studio" });
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole("tab", { name: "Export", exact: true }).click();
+    const exportRegion = dialog.getByRole("region", { name: "Video export" });
+    await expect(exportRegion).toBeVisible();
+
+    await exportRegion
+      .getByRole("button", { name: "Render video", exact: true })
+      .click();
+    await expect(
+      exportRegion.getByText(
+        /Rendered youtube_1080p to export\/youtube_1080p\.mp4/,
+      ),
+    ).toBeVisible();
+    expect(stub.exportRenderCalls).toHaveLength(1);
+
+    const clipsGroup = exportRegion.getByRole("group", {
+      name: "Episode social clips",
+    });
+    await clipsGroup.getByRole("button", { name: /Best hook/ }).click();
+    await expect(exportRegion.getByLabel("Clip ID")).toHaveValue("clip-hook");
+
+    const burnBtn = exportRegion.getByRole("button", {
+      name: "Burn captions",
+      exact: true,
+    });
+    await burnBtn.click();
+    await expect(burnBtn).toHaveAttribute("aria-pressed", "true");
+    await exportRegion
+      .getByRole("button", { name: "Render social clip", exact: true })
+      .click();
+    await expect(
+      exportRegion.getByText(
+        /Rendered social clip clip-hook to export\/clips\/clip-hook\.mp4.*burned in/,
+      ),
+    ).toBeVisible();
+    expect(stub.socialClipRenderCalls).toHaveLength(1);
+    expect(stub.socialClipRenderCalls[0]?.payload).toMatchObject({
+      clip_id: "clip-hook",
+      burn_captions: true,
+    });
+
+    await dialog.getByRole("tab", { name: "Segments", exact: true }).click();
+    const segmentsRegion = dialog.getByRole("region", {
+      name: "Video segment landing",
+    });
+    await expect(segmentsRegion).toBeVisible();
+    await segmentsRegion
+      .getByRole("button", { name: "Use segment #0 for reclaim" })
+      .click();
+    await expect(segmentsRegion.getByLabel("Take ID")).toHaveValue("take-1");
+    await expect(segmentsRegion.getByLabel("Segment index")).toHaveValue("0");
+
+    await segmentsRegion
+      .getByRole("button", { name: "Open in Monitor", exact: true })
+      .click();
+    await expect(
+      dialog.getByRole("tab", { name: "Monitor", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.locator(".video-monitor-stage")).toBeVisible();
+
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
+    expect(pageErrors).toEqual([]);
+  });
+
   test.describe("phone", () => {
     test.use(phone);
 
@@ -432,6 +618,56 @@ test.describe("video studio cross-browser compatibility", () => {
 
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
+      expect(pageErrors).toEqual([]);
+    });
+
+    test("renders Phone preview crop box and triggers Auto-frame on Chromium and WebKit", async ({
+      page,
+      browserName,
+    }) => {
+      const pageErrors: Error[] = [];
+      page.on("pageerror", (error) => pageErrors.push(error));
+
+      const stub = await enableVideoCapabilityAndStubApi(page);
+      await openHostProject(page);
+
+      await page.getByRole("button", { name: "Video", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Video studio" });
+      await expect(dialog).toBeVisible();
+
+      await dialog.getByRole("radio", { name: "Mini", exact: true }).click();
+      const previewStage = dialog.locator(".phone-video-preview-stage");
+      const phoneCropBox = dialog.locator(".phone-video-crop-box");
+      await expect(previewStage).toBeVisible();
+      await expect(phoneCropBox).toBeVisible();
+
+      const stageBox = await previewStage.boundingBox();
+      const cropBox = await phoneCropBox.boundingBox();
+      expect(stageBox).not.toBeNull();
+      expect(cropBox).not.toBeNull();
+      expect(stageBox!.width).toBeGreaterThan(0);
+      expect(stageBox!.height).toBeGreaterThan(0);
+      expect(cropBox!.width).toBeGreaterThan(0);
+      expect(cropBox!.height).toBeGreaterThan(0);
+
+      await dialog
+        .getByRole("button", { name: "Auto-frame", exact: true })
+        .click();
+      await expect
+        .poll(() => stub.autoReframeCalls.length)
+        .toBeGreaterThanOrEqual(1);
+      expect(stub.autoReframeCalls[0]?.payload).toMatchObject({
+        apply_to_camera: true,
+      });
+      await expect(phoneCropBox).toHaveAttribute("data-auto-framed", "true");
+      await expect(
+        dialog.getByText(/Auto-framed \(face detection · 22\/24 frames\)/),
+      ).toBeVisible();
+
+      await expectNoHorizontalOverflow(page);
+      if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+        await expectPageAxeClean(page);
+      }
       expect(pageErrors).toEqual([]);
     });
   });
