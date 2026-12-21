@@ -130,7 +130,7 @@ def test_mcp_steers_the_picture_one_step_at_a_time(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("action", "kwargs", "needs"),
     [
-        ("pin", {"cam": "camB"}, "start, end"),
+        ("pin", {"cam": "camB"}, "needs start"),
         ("angle", {"shot_id": "shot-0001"}, "cam"),
         ("angle", {"cam": "camA"}, "shot_id"),
     ],
@@ -142,6 +142,16 @@ def test_mcp_names_the_missing_steering_argument(
         video_program_tool(str(_manual(tmp_path)), action, **kwargs)
     assert raised.value.code == "invalid_arguments"
     assert needs in str(raised.value)
+
+
+def test_mcp_and_cli_pin_without_an_end_runs_to_the_next_cut(tmp_path: Path) -> None:
+    by_tool = _manual(tmp_path / "tool")
+    by_cli = _manual(tmp_path / "cli")
+    reply = _mcp(by_tool, "pin", cam="camB", start=14.0)
+    _cli("pin", "camB", "--project", str(by_cli), "--start", "14")
+    assert _program(by_tool) == _program(by_cli)
+    pin = next(s for s in load_project(by_tool).timeline.program.shots if s.id == reply["shot_id"])
+    assert (pin.start, pin.end, pin.source) == (14.0, 18.0, "pinned")
 
 
 def test_mcp_unpin_needs_ids_or_a_range(tmp_path: Path) -> None:

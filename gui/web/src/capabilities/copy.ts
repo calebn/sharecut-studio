@@ -654,7 +654,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   "daw.video.pinShot": {
     label: "Pin a camera over a range",
     tooltip:
-      "Hold one camera, or a split, over a range the director leaves alone",
+      "Hold one camera, or a split, over a range the director leaves alone, or from a start to the next cut",
   },
   "daw.video.unpinShots": {
     label: "Unpin shots",

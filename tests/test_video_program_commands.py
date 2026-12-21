@@ -27,7 +27,14 @@ from podcast_mcp.services.document_sync.host_submit import (
 from podcast_mcp.util.coded_error import CodedError
 from ripple_helpers import ripple_cut
 
-REPLY_KEYS = {"changed", "switch_count", "summary", "history_head_id", "edit_head_id"}
+REPLY_KEYS = {
+    "changed",
+    "switch_count",
+    "summary",
+    "history_head_id",
+    "edit_head_id",
+    "shot_id",
+}
 
 
 def _saved(tmp_path: Path, project: EpisodeProject) -> Path:
@@ -299,6 +306,71 @@ def test_a_pin_overwrites_the_pin_a_reviewed_shot_and_a_commented_shot_under_it(
     _send(path, "PinShot", {"cam": "camB", "start": 90.0, "end": 91.2})
     rest = next(s for s in _program(path).shots if abs(s.start - 91.2) < 1e-6)
     assert (rest.end, rest.id in locks(load_project(path))) == (96.0, True)
+
+
+def _pinned_spans(path: Path) -> list[tuple[float, float, str]]:
+    return [(s.start, s.end, s.id) for s in _program(path).shots if s.source == "pinned"]
+
+
+@pytest.mark.parametrize(
+    ("start", "span"),
+    [(8.0, (8.0, 12.0)), (6.0, (6.0, 12.0)), (0.0, (0.0, 6.0))],
+)
+def test_a_pin_without_an_end_runs_to_the_end_of_the_shot_under_it(
+    tmp_path: Path, start: float, span: tuple[float, float]
+) -> None:
+    path = _manual(tmp_path)
+    reply = _send(path, "PinShot", {"cam": "camB", "start": start})
+    ((lo, hi, pin_id),) = _pinned_spans(path)
+    assert (lo, hi) == span
+    assert reply["shot_id"] == pin_id
+
+
+def test_a_pin_without_an_end_in_a_gap_runs_to_the_next_shot(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _edit(path, lambda p: p.timeline.program.shots.pop(1))
+    reply = _send(path, "PinShot", {"cam": "camB", "start": 7.0})
+    ((lo, hi, pin_id),) = _pinned_spans(path)
+    assert (lo, hi, reply["shot_id"]) == (7.0, 12.0, pin_id)
+
+
+def test_a_pin_without_an_end_in_an_empty_program_runs_to_the_episode_end(
+    tmp_path: Path,
+) -> None:
+    path = _manual(tmp_path)
+    _edit(path, lambda p: p.timeline.program.shots.clear())
+    _send(path, "PinShot", {"cam": "camA", "start": 3.0})
+    ((lo, hi, _),) = _pinned_spans(path)
+    assert (lo, hi) == (3.0, 590.0)
+
+
+def test_a_pin_without_an_end_at_or_after_the_episode_end_is_refused(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    entries = _entries(path)
+    assert _refused(path, "PinShot", {"cam": "camA", "start": 590.0}) == "invalid_arguments"
+    assert _refused(path, "PinShot", {"cam": "camA", "start": 700.0}) == "invalid_arguments"
+    assert _entries(path) == entries
+
+
+def test_a_pin_without_an_end_is_worked_out_after_the_pin_before_it(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "PinShot", {"cam": "camB", "start": 4.0, "end": 8.0})
+    _send(path, "PinShot", {"cam": "camA", "start": 8.0})
+    assert [(lo, hi) for lo, hi, _ in _pinned_spans(path)] == [(4.0, 8.0), (8.0, 12.0)]
+
+
+def test_the_edit_replies_name_the_shot_they_made_or_changed(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    first = _send(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})
+    ((_, _, pin_id),) = _pinned_spans(path)
+    assert first["shot_id"] == pin_id
+    again = _send(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})
+    assert (again["changed"], again["shot_id"]) == (False, pin_id)
+    angled = _send(path, "SetShotAngle", {"shot_id": "shot-0003", "cam": "camB"})
+    assert angled["shot_id"] == "shot-0003"
+    assert _send(path, "MarkShotsReviewed", {})["shot_id"] is None
+    assert _send(path, "UnpinShots", {"shot_ids": [pin_id]})["shot_id"] is None
+    assert _send(path, "SetProgramMode", {"mode": "manual"})["shot_id"] is None
 
 
 def test_pin_with_also_is_a_layout_override(tmp_path: Path) -> None:

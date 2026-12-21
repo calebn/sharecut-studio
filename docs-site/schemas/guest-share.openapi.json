@@ -11745,10 +11745,17 @@
             "type": "string"
           },
           "end": {
-            "description": "Timeline second the pin ends, after start.",
-            "exclusiveMinimum": 0.0,
-            "title": "End",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timeline second the pin ends, after start. Omit it to pin to the next cut: the end of the shot under start, else the next shot's start, else the episode end.",
+            "title": "End"
           },
           "start": {
             "description": "Timeline second the pin starts.",
@@ -11759,8 +11766,7 @@
         },
         "required": [
           "cam",
-          "start",
-          "end"
+          "start"
         ],
         "title": "PinShotPayload",
         "type": "object"

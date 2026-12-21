@@ -92,11 +92,14 @@ def program_pin_cmd(
     cam: str = typer.Argument(..., help="Camera id"),
     project: Path = typer.Option(..., "--project"),
     start: float = typer.Option(..., "--start", help="Timeline seconds"),
-    end: float = typer.Option(..., "--end", help="Timeline seconds"),
+    end: float | None = typer.Option(
+        None, "--end", help="Timeline seconds. Omit it to pin to the next cut"
+    ),
     also: list[str] = typer.Option([], "--also", help="Another camera for a split or grid"),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
     payload = {"cam": cam, "start": start, "end": end, "also": also}
+    payload = {k: v for k, v in payload.items() if v is not None}
     _echo(f"pinned {cam}", submit_host_command_result(project, "PinShot", payload), json_out)
 
 
