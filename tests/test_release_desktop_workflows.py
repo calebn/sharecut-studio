@@ -405,6 +405,17 @@ def test_extension_wheel_freeze_isolated_from_signing_jobs() -> None:
         if step.get("name") == "Fetch private extension wheel from the object store"
     )
     assert fetch["if"] == "inputs.extension_object_key != ''"
+    install = next(
+        step for step in prepare["steps"] if step.get("name") == "Install object-store client"
+    )
+    assert install["if"] == "inputs.extension_object_key != ''"
+    assert "secrets." not in str(install)
+    assert re.search(r"boto3==\d+\.\d+\.\d+", install["run"])
+    assert prepare["steps"].index(install) < prepare["steps"].index(fetch)
+    artifact_download = next(
+        step for step in prepare["steps"] if step.get("name") == "Download private extension wheel"
+    )
+    assert artifact_download["if"] == "inputs.extension_object_key == ''"
     assert all(
         "secrets.EXTENSION_STORE_" in value
         for value in fetch["env"].values()
