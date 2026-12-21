@@ -15,8 +15,8 @@ Pre-compression acoustic de-bleed (`debleed_tracks`, #5631, #5695) runs automati
 ## When to use
 
 - `audition_context_tool` / `podcast play context` reports **`echo_risk`** or `diagnose_bleed_tool` shows measurable peer-only residual bleed or comb-filter risk.
-- You want to run or re-run pre-compression acoustic de-bleed outside a full pipeline run (`debleed_tracks_tool` / `podcast edit debleed`).
-- You want to bypass or re-enable de-bleed on one track (`set_track_debleed_tool` / `podcast edit set-debleed`), bypass or re-enable automatic reduction on one clip (`set_clip_auto_reduction_tool` / `podcast edit set-clip-auto-reduction`), or restore a specific clip span back to untouched raw audio (`inspect_clip_bleed_tool` + `restore_clip_bleed_tool`). A host agent's clip auto-reduction and restore changes are held for host approval by default and apply at once at agent review `off` (verify once they have applied); its `set_track_debleed_tool` change applies at once for now and the host can undo it.
+- You want to run or re-run pre-compression acoustic de-bleed outside a full pipeline run (`debleed_tracks_tool`).
+- You want to bypass or re-enable de-bleed on one track (`set_track_debleed_tool`), bypass or re-enable automatic reduction on one clip (`set_clip_auto_reduction_tool`), or restore a specific clip span back to untouched raw audio (`inspect_clip_bleed_tool` + `restore_clip_bleed_tool`). A host agent's track de-bleed, clip auto-reduction and restore changes are held for host approval by default and apply at once at agent review `off` (verify once they have applied).
 
 ## Tools
 

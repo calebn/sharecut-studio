@@ -342,6 +342,10 @@ def current_cancel_check() -> Callable[[], bool] | None:
     return _render_cancel_check.get()
 
 
+class RenderLockOrderError(RuntimeError):
+    """A first ``render_lock`` acquire while this thread holds the project commit lock (#482)."""
+
+
 def render_lock_held(project: EpisodeProject) -> bool:
     """Whether this thread holds ``render_lock(project)`` (the file lock is thread-local)."""
     return shared_file_lock_held(render_lock_path(project))
@@ -379,7 +383,7 @@ def render_lock(
     ``CancelledProgress``. After ``timeout`` it raises ``RenderBusyError``.
     """
     if not render_lock_held(project) and _commit_lock_held(project):
-        raise RuntimeError(
+        raise RenderLockOrderError(
             "render_lock taken while holding project_commit_lock; lock order is the render "
             "lock, then the project locks (#482)"
         )
