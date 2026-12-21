@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { videoCamera } from "../test/videoMonitorFixtures";
 import {
   ANGLE_TILE_MIN_HEIGHT_PX,
   ANGLE_TILE_MIN_WIDTH_PX,
@@ -6,6 +7,7 @@ import {
   clampPhoneSheetHeightPx,
   createCompactReframeState,
   HEADER_PINNED_CONTROLS,
+  hydrateCompactReframeFromCamera,
   MIN_TAP_TARGET_PX,
   PHONE_MAX_OVERLAY_ROWS,
   PHONE_VIDEO_TOUCH_GESTURES,
@@ -680,6 +682,48 @@ describe("phoneEditControls", () => {
           ),
         ).toThrow(RangeError);
       }
+    });
+
+    it("hydrates compact reframe state safely from camera.framing_default", () => {
+      expect(hydrateCompactReframeFromCamera(null)).toEqual(
+        createCompactReframeState(),
+      );
+      expect(hydrateCompactReframeFromCamera(videoCamera())).toEqual(
+        createCompactReframeState(),
+      );
+      expect(
+        hydrateCompactReframeFromCamera(
+          videoCamera({
+            framing_default: { aspect: "9:16", cx: 0.35, cy: 0.45, zoom: 1.5 },
+          }),
+        ),
+      ).toEqual({
+        aspectRatio: "9:16",
+        focalX: 0.35,
+        focalY: 0.45,
+        zoom: 1.5,
+        autoFramed: false,
+        isDirty: true,
+      });
+      expect(
+        hydrateCompactReframeFromCamera(
+          videoCamera({
+            framing_default: {
+              aspect: "1:1",
+              cx: Number.NaN,
+              cy: 1.6,
+              zoom: 9,
+            },
+          }),
+        ),
+      ).toEqual({
+        aspectRatio: "1:1",
+        focalX: 0.5,
+        focalY: 1,
+        zoom: 4,
+        autoFramed: false,
+        isDirty: true,
+      });
     });
   });
 });

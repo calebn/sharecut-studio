@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CropReframeAspect } from "../api";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
+  cameraFramingScopeKey,
   clampNormalizedFrameBox,
   DEFAULT_SOURCE_ASPECT,
   deriveSourceAspect,
@@ -9,6 +10,8 @@ import {
   framingToNormalizedBox,
   MIN_CROP_SPAN,
   normalizedBoxToFraming,
+  patchCameraFramingDefault,
+  resolveSavedCameraFraming,
   splitHighlightWord,
   TARGET_ASPECT_RATIOS,
   targetAspectRatio,
@@ -372,6 +375,58 @@ describe("videoReframeMath", () => {
       expect(offCenterRoundTrip.cx).toBeCloseTo(0.4, 2);
       expect(offCenterRoundTrip.cy).toBeCloseTo(0.65, 2);
       expect(offCenterRoundTrip.zoom).toBe(2.5);
+    });
+  });
+
+  describe("camera framing_default helpers", () => {
+    it("resolves, clamps, scopes, and immutably patches persisted camera framing", () => {
+      expect(cameraFramingScopeKey("/ep.sharecut", "cam-a")).toBe(
+        "/ep.sharecut\0cam-a",
+      );
+      expect(resolveSavedCameraFraming(null)).toBeNull();
+      expect(resolveSavedCameraFraming(videoCamera())).toBeNull();
+      expect(
+        resolveSavedCameraFraming(
+          videoCamera({
+            framing_default: {
+              aspect: "4:5" as "16:9",
+              cx: 0.5,
+              cy: 0.5,
+              zoom: 1,
+            },
+          }),
+        ),
+      ).toBeNull();
+      expect(
+        resolveSavedCameraFraming(
+          videoCamera({
+            framing_default: { aspect: "9:16", cx: 1.4, cy: -0.2, zoom: 6 },
+          }),
+        ),
+      ).toEqual({
+        aspect: "9:16",
+        framing: { cx: 1, cy: 0, zoom: 4 },
+      });
+
+      const list = [
+        videoCamera({ camera_id: "cam-a" }),
+        videoCamera({ camera_id: "cam-b" }),
+      ];
+      const patched = patchCameraFramingDefault(list, "cam-b", {
+        aspect: "1:1",
+        cx: 0.4,
+        cy: 0.6,
+        zoom: 1.75,
+      });
+      expect(patched).not.toBe(list);
+      expect(patched[0]?.framing_default).toBeUndefined();
+      expect(patched[1]?.framing_default).toEqual({
+        aspect: "1:1",
+        cx: 0.4,
+        cy: 0.6,
+        zoom: 1.75,
+      });
+      expect(patchCameraFramingDefault(list, "missing", null)).toBe(list);
     });
   });
 });

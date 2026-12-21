@@ -521,4 +521,114 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.lastAutoReframe).toBeNull();
     expect(result.current.lastReframe).toBeNull();
   });
+
+  it("hydrates framing_default per camera on load/refresh and patches snapshot on setCameraReframe/reset/autoReframe", async () => {
+    vi.mocked(fetchVideoCameras)
+      .mockResolvedValueOnce({
+        visible: true,
+        cameras: [
+          videoCamera({
+            camera_id: "cam-a",
+            label: "Host",
+            framing_default: { aspect: "9:16", cx: 0.35, cy: 0.4, zoom: 1.5 },
+            media: [videoCameraMedia({ synced: true })],
+          }),
+          videoCamera({
+            camera_id: "cam-b",
+            label: "Guest",
+            framing_default: { aspect: "1:1", cx: 0.6, cy: 0.5, zoom: 2 },
+            media: [
+              videoCameraMedia({
+                media_id: "m-b",
+                quick_fp: "fp-cam-b",
+                synced: true,
+              }),
+            ],
+          }),
+        ],
+      })
+      .mockResolvedValueOnce({
+        visible: true,
+        cameras: [
+          videoCamera({
+            camera_id: "cam-a",
+            label: "Host",
+            framing_default: { aspect: "16:9", cx: 0.25, cy: 0.5, zoom: 2 },
+            media: [videoCameraMedia({ synced: true })],
+          }),
+        ],
+      });
+    vi.mocked(autoReframeCamera).mockResolvedValueOnce({
+      camera_id: "cam-a",
+      aspect: "9:16",
+      cx: 0.42,
+      cy: 0.38,
+      zoom: 1.75,
+      source: "yunet",
+      pixel_crop: { x: 100, y: 20, width: 608, height: 1080 },
+      sampled_frames: 5,
+      face_frames: 5,
+      face_count_median: 1,
+      split_recommended: false,
+      outlier_count: 0,
+      confidence: 0.95,
+      applied: true,
+    });
+
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+
+    expect(result.current.reframeState).toEqual({
+      aspectRatio: "9:16",
+      focalX: 0.35,
+      focalY: 0.4,
+      zoom: 1.5,
+      autoFramed: false,
+      isDirty: true,
+    });
+
+    act(() => result.current.selectCamera("cam-b"));
+    expect(result.current.reframeState).toEqual({
+      aspectRatio: "1:1",
+      focalX: 0.6,
+      focalY: 0.5,
+      zoom: 2,
+      autoFramed: false,
+      isDirty: true,
+    });
+
+    // Reset on cam-b patches snapshot camera framing_default to null.
+    await act(async () => {
+      await result.current.stepReframe({ type: "reset" });
+    });
+    expect(result.current.cameras[1]?.framing_default).toBeNull();
+    expect(result.current.reframeState.isDirty).toBe(false);
+
+    // Back to cam-a, run auto_frame_face -> patches snapshot camera framing_default.
+    act(() => result.current.selectCamera("cam-a"));
+    await act(async () => {
+      await result.current.stepReframe({ type: "auto_frame_face" });
+    });
+    expect(result.current.cameras[0]?.framing_default).toEqual({
+      aspect: "9:16",
+      cx: 0.42,
+      cy: 0.38,
+      zoom: 1.75,
+    });
+
+    // refresh() drops local override and hydrates fresh server framing_default.
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.reframeState).toEqual({
+      aspectRatio: "16:9",
+      focalX: 0.25,
+      focalY: 0.5,
+      zoom: 2,
+      autoFramed: false,
+      isDirty: true,
+    });
+  });
 });

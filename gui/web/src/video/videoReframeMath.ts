@@ -372,6 +372,102 @@ export function asWireAspect(
   return aspect === "4:5" ? null : aspect;
 }
 
+export function cameraFramingScopeKey(
+  projectPath: string,
+  cameraId: string | null | undefined,
+): string {
+  return `${projectPath}\0${cameraId ?? ""}`;
+}
+
+export function resolveSavedCameraFraming(
+  camera: VideoCameraResponse | null | undefined,
+): {
+  readonly aspect: CropReframeAspect;
+  readonly framing: FramingDraft;
+} | null {
+  const saved = camera?.framing_default;
+  if (!saved) return null;
+  if (
+    saved.aspect !== "16:9" &&
+    saved.aspect !== "9:16" &&
+    saved.aspect !== "1:1"
+  ) {
+    return null;
+  }
+  return {
+    aspect: saved.aspect,
+    framing: clampFramingDraft({
+      cx: saved.cx,
+      cy: saved.cy,
+      zoom: saved.zoom,
+    }),
+  };
+}
+
+export type EchoFocusPending = {
+  readonly projectPath: string;
+  readonly expected: string | null;
+};
+
+export function syncEchoedFocus(params: {
+  readonly projectPath: string;
+  readonly normalizedInitial: string | null;
+  readonly prevByPath: Readonly<Record<string, string | null>>;
+  readonly setPrevByPath: (
+    updater: (
+      prev: Readonly<Record<string, string | null>>,
+    ) => Readonly<Record<string, string | null>>,
+  ) => void;
+  readonly pendingEcho: EchoFocusPending | null;
+  readonly setPendingEcho: (next: EchoFocusPending | null) => void;
+  readonly selectedByPath: Readonly<Record<string, string>>;
+  readonly setSelectedByPath: (
+    updater: (
+      prev: Readonly<Record<string, string>>,
+    ) => Readonly<Record<string, string>>,
+  ) => void;
+}): void {
+  const {
+    projectPath,
+    normalizedInitial,
+    prevByPath,
+    setPrevByPath,
+    pendingEcho,
+    setPendingEcho,
+    selectedByPath,
+    setSelectedByPath,
+  } = params;
+  const hasSeen = Object.hasOwn(prevByPath, projectPath);
+  const prevVal = ownGet(prevByPath, projectPath) ?? null;
+  if (hasSeen && prevVal === normalizedInitial) return;
+  setPrevByPath((prev) => ({ ...prev, [projectPath]: normalizedInitial }));
+  const isOwnEcho =
+    pendingEcho !== null &&
+    pendingEcho.projectPath === projectPath &&
+    pendingEcho.expected === normalizedInitial;
+  if (isOwnEcho) {
+    setPendingEcho(null);
+  } else if (hasSeen) {
+    if (pendingEcho?.projectPath === projectPath) setPendingEcho(null);
+    if (Object.hasOwn(selectedByPath, projectPath)) {
+      setSelectedByPath((prev) => omitRecordKey(prev, projectPath));
+    }
+  }
+}
+
+export function patchCameraFramingDefault(
+  cameras: readonly VideoCameraResponse[],
+  cameraId: string,
+  framing: NonNullable<VideoCameraResponse["framing_default"]> | null,
+): readonly VideoCameraResponse[] {
+  if (!cameras.some((cam) => cam.camera_id === cameraId)) {
+    return cameras;
+  }
+  return cameras.map((cam) =>
+    cam.camera_id === cameraId ? { ...cam, framing_default: framing } : cam,
+  );
+}
+
 export function resolveSelectedCameraId(params: {
   readonly cameras: readonly VideoCameraResponse[];
   readonly manual: string | undefined;
