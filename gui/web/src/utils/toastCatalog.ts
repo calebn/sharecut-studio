@@ -213,7 +213,6 @@ export const TOAST_COPY = {
   "models.removeFailed": (name: string, detail: string) =>
     `Couldn't remove ${name}. ${detail}`,
   "models.removed": (name: string) => `${name} removed.`,
-  "palette.notRemappable": "1–9 follow the camera order and can't be changed",
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,
   "pending.appliedFallback": "Applied the suggestion",

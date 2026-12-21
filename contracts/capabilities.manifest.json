@@ -5112,7 +5112,8 @@
       "surfaces": {
         "command": "edit.inspect",
         "gui": [
-          "actionBar"
+          "actionBar",
+          "programBar"
         ],
         "keyboard": "I"
       },
@@ -5413,8 +5414,7 @@
       "surfaces": {
         "command": "video.switchAngle",
         "gui": [
-          "videoProgram.angleStrip",
-          "shotInspector"
+          "videoProgram.angleStrip"
         ],
         "keyboard": "1\u20139",
         "cli": "podcast video program pin",
@@ -5441,8 +5441,7 @@
       "surfaces": {
         "command": "video.wide",
         "gui": [
-          "videoProgram.angleStrip",
-          "shotInspector"
+          "videoProgram.angleStrip"
         ],
         "keyboard": "W",
         "cli": "podcast video program pin",
@@ -5469,8 +5468,7 @@
       "surfaces": {
         "command": "video.grid",
         "gui": [
-          "videoProgram.angleStrip",
-          "shotInspector"
+          "videoProgram.angleStrip"
         ],
         "keyboard": "G",
         "cli": "podcast video program pin",
@@ -5601,7 +5599,8 @@
       "surfaces": {
         "command": "video.markReviewed",
         "gui": [
-          "programBar"
+          "programBar",
+          "shotInspector"
         ],
         "keyboard": "Enter",
         "cli": "podcast video program review",

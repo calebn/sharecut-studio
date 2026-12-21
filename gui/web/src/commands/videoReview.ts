@@ -63,10 +63,15 @@ function step(direction: "prev" | "next"): ExecuteResult {
   return OK;
 }
 
-async function markReviewed(): Promise<ExecuteResult> {
+async function markReviewed(
+  args: Record<string, unknown>,
+): Promise<ExecuteResult> {
   const { programSession, project } = useDawStore.getState();
   const video = project?.video;
-  const id = programSession?.reviewShotId;
+  const id =
+    typeof args.shotId === "string"
+      ? args.shotId
+      : programSession?.reviewShotId;
   if (!programSession || !video || !id) return OK;
   if (programSession.inFlightShotId === id) return OK;
   const next = nextAfterId(video, id);

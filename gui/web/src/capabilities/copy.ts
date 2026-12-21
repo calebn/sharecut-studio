@@ -774,7 +774,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "inspector.clip.joinType": "daw.edit.setClipJoin",
   "prepare.applyWordList": "daw.transcript.applyWordList",
   "videoProgram.angleStrip": "daw.video.pinGrid",
-  shotInspector: "daw.video.shotAngle",
+  shotInspector: "daw.video.reviewShots",
 };
 
 export function capabilityTooltip(

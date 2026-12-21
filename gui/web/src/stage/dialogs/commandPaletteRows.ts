@@ -131,6 +131,7 @@ export function paletteCommands(
         ...(def.keywords ? { keywords: def.keywords } : {}),
         shortcut: displayShortcutFor(def.id) ?? null,
         ...(keyed ? { defaultKey: keyed.keys[0] } : {}),
+        ...(keyed?.remappable === false ? { fixedKeys: true as const } : {}),
         ...(keyed?.collision ? { note: keyed.collision } : {}),
         ...(COMMAND_DESCRIPTIONS[def.id]
           ? { description: COMMAND_DESCRIPTIONS[def.id] }

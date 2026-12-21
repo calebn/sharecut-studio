@@ -9,10 +9,7 @@ import type {
 import { Button, Pill } from "../../ui";
 import { CommandButton } from "../../ui/CommandButton";
 import { formatTimeShort } from "../../utils/time";
-import {
-  markShotReviewed,
-  openStudioFor,
-} from "../../video/programShotActions";
+import { openStudioFor } from "../../video/programShotActions";
 import { buildShotInspectorModel } from "../../video/videoProgramViewModel";
 import { ShotAngleChips } from "./ShotAngleChips";
 import { note } from "./sheetNote";
@@ -100,12 +97,13 @@ function buildShotSections(input: {
                 {model.canUnpin ? "Unpin shot" : "Pin shot"}
               </CommandButton>
               {model.canMarkReviewed ? (
-                <Button
+                <CommandButton
+                  commandId="video.markReviewed"
+                  args={{ shotId: shot.id }}
                   disabledReason={busy}
-                  onClick={() => void markShotReviewed(shot.id)}
                 >
                   Mark reviewed
-                </Button>
+                </CommandButton>
               ) : null}
               <Button
                 onClick={() =>

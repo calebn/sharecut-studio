@@ -36,6 +36,8 @@ type Row =
 
 type Section = { key: string; label: string | null; rows: Row[] };
 
+const FIXED_KEYS_LINE = "Follows the camera order and can't be changed";
+
 const commandRow = (command: PaletteCommand, key = command.id): Row => ({
   kind: "command",
   key,
@@ -585,11 +587,15 @@ function RemapField({
     dirty.current ? input.value.trim() : undefined;
   return (
     <label className="command-palette-remap">
-      Remap
+      {command.fixedKeys ? null : "Remap"}
       <input
         ref={ref}
-        aria-label={`Remap ${command.label}`}
+        aria-label={
+          command.fixedKeys ? `${command.label} keys` : `Remap ${command.label}`
+        }
         placeholder={command.defaultKey}
+        readOnly={command.fixedKeys}
+        defaultValue={command.fixedKeys ? FIXED_KEYS_LINE : undefined}
         onChange={() => {
           dirty.current = true;
         }}

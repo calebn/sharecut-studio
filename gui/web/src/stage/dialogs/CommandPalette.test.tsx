@@ -14,6 +14,7 @@ import { submitHostRecordTransport } from "../../record/hostTransport";
 import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { presenceProjectInitial } from "../../state/presenceSlice";
+import { emptyProgramSession } from "../../state/programSessionSlice";
 import { DawProvider } from "../../state/store";
 import { recordAt } from "../../test/at";
 import { setChrome } from "../../test/chrome";
@@ -26,6 +27,7 @@ import {
   sessionRoster,
 } from "../../test/fixtures";
 import { stubMatchMedia } from "../../test/matchMedia";
+import { programCamera, programView } from "../../test/programFixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { useShellAttributes } from "../frame/useShellAttributes";
 import { CommandPalette } from "./CommandPalette";
@@ -236,6 +238,59 @@ describe("CommandPalette", () => {
     expect(getKeymapOverride("view.fit")).toEqual(["Q"]);
     await user.keyboard("{Tab}Q{Backspace}{Enter}");
     expect(getKeymapOverride("view.fit")).toBeUndefined();
+  });
+
+  describe("on a project with cameras", () => {
+    function renderVideoPalette() {
+      const video = programView({
+        mode: "manual",
+        cameras: [programCamera("cam-1"), programCamera("cam-2")],
+        shots: [],
+      });
+      render(
+        <DawProvider
+          projectPath="/tmp/p.json"
+          initialProject={minimalProject({ video })}
+        >
+          <CommandPalette />
+        </DawProvider>,
+      );
+      act(() =>
+        useDawStore
+          .getState()
+          .setProgramSession(emptyProgramSession("/tmp/p.json")),
+      );
+    }
+
+    it("lists a Video group with Switch to camera", async () => {
+      renderVideoPalette();
+      await waitForDialogFocus();
+      await userEvent.type(screen.getByRole("combobox"), "Switch to camera");
+      expect(
+        screen.getByRole("option", { name: /^Switch to camera/ }),
+      ).toBeInTheDocument();
+    });
+
+    it("says the 1-9 keys are fixed in place of a remap field", async () => {
+      const user = userEvent.setup();
+      renderVideoPalette();
+      await waitForDialogFocus();
+      await user.type(screen.getByRole("combobox"), "Switch to camera");
+      await user.keyboard("{Tab}");
+      expect(
+        screen.getByDisplayValue(
+          "Follows the camera order and can't be changed",
+        ),
+      ).toHaveAttribute("readonly");
+      expect(screen.queryByRole("textbox", { name: /^Remap/ })).toBeNull();
+      expect(getKeymapOverride("video.switchAngle")).toBeUndefined();
+      await user.keyboard("{Enter}");
+      expect(
+        screen.queryByDisplayValue(
+          "Follows the camera order and can't be changed",
+        ),
+      ).toBeNull();
+    });
   });
 
   it("closes on Escape", async () => {

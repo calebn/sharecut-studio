@@ -4,6 +4,11 @@ import { useDawStore } from "../../state/dawStore";
 import { Button, Pill } from "../../ui";
 import { CommandButton } from "../../ui/CommandButton";
 import { formatTimeShort } from "../../utils/time";
+import {
+  directorStateText,
+  reviewLine,
+  summaryText,
+} from "../../video/programBarCopy";
 import { dismissCard, isCardDismissed } from "../../video/programCardDismissal";
 import {
   allReviewedText,
@@ -16,13 +21,11 @@ import {
   programShown,
   syncedCameraCount,
 } from "../../video/videoProgramViewModel";
+import { ProgramBarMore } from "./ProgramBarMore";
 import { ShotAngleChips } from "./ShotAngleChips";
 
 const SAVING = "Saving…";
 const NOT_NOW_NOTICE = "Direct the show is in Commands and shortcuts any time.";
-
-const plural = (n: number, one: string, many: string) =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 function Cap({ keys }: { readonly keys: string }) {
   const phone = useDawStore((s) => s.shellBreakpoint === "phone");
@@ -41,6 +44,7 @@ export function ProgramBar({
   const session = useDawStore((s) => s.programSession);
   const video = useDawStore((s) => s.project?.video);
   const isPlaying = useDawStore((s) => s.isPlaying);
+  const tracks = useDawStore((s) => s.project?.tracks);
   const [dismissedHere, setDismissedHere] = useState<Readonly<
     Record<string, boolean>
   > | null>(null);
@@ -68,7 +72,19 @@ export function ProgramBar({
 
   let body: React.ReactNode;
   let label = "Program";
-  if (canDirect(video) && !dismissed) {
+  if (pin) {
+    const cam = cams.find((c) => c.id === pin.pick.cam);
+    body = (
+      <>
+        <Pill tone="warning">
+          {`Live · ${cam?.label.trim() || "camera"} since ${formatTimeShort(pin.startedAtSec)}`}
+        </Pill>
+        <CommandButton commandId="video.endLivePin" {...SPACE_PLAYS}>
+          End <Cap keys="Esc" />
+        </CommandButton>
+      </>
+    );
+  } else if (canDirect(video) && !dismissed) {
     label = "Direct the show";
     body = (
       <div className="program-bar-card">
@@ -98,26 +114,19 @@ export function ProgramBar({
         </div>
       </div>
     );
-  } else if (pin) {
-    const cam = cams.find((c) => c.id === pin.pick.cam);
-    body = (
-      <>
-        <Pill tone="warning">
-          {`Live · ${cam?.label.trim() || "camera"} since ${formatTimeShort(pin.startedAtSec)}`}
-        </Pill>
-        <CommandButton commandId="video.endLivePin" {...SPACE_PLAYS}>
-          End <Cap keys="Esc" />
-        </CommandButton>
-      </>
-    );
   } else if (review) {
-    const position = reviewPosition(video, review.id);
-    const cam = cams.find((c) => c.id === review.cam);
     const held = saving && session.inFlightShotId === review.id;
+    const cam = cams.find((c) => c.id === review.cam);
+    const track = tracks?.find((t) => t.id === cam?.follows_track_id);
     body = (
       <>
         <span className="program-bar-text" aria-live="polite">
-          {`Switch ${String((position?.index ?? 0) + 1)} of ${String(position?.total ?? totals.total)} · ${formatTimeShort(review.start)} · ${cam?.label.trim() || "Camera"}${review.reason ? ` · ${review.reason.replaceAll("_", " ")}` : ""}`}
+          {reviewLine(
+            video,
+            review,
+            reviewPosition(video, review.id),
+            track?.speaker?.trim() || track?.label?.trim() || null,
+          )}
         </span>
         <CommandButton commandId="video.reviewPrev" {...SPACE_PLAYS}>
           Previous switch <Cap keys="←" />
@@ -167,15 +176,11 @@ export function ProgramBar({
   } else if (hasUnreviewed(video)) {
     body = (
       <>
-        <span className="program-bar-text">
-          {`Director made ${plural(totals.left, "switch", "switches")}`}
-        </span>
+        <span className="program-bar-text">{summaryText(totals.total)}</span>
         <CommandButton commandId="video.review" variant="primary">
           Review switches
         </CommandButton>
-        <CommandButton commandId="video.markAllReviewed">
-          Mark all reviewed
-        </CommandButton>
+        <ProgramBarMore commandId="video.markAllReviewed" />
       </>
     );
   } else if (totals.total > 0) {
@@ -183,18 +188,11 @@ export function ProgramBar({
       <span className="program-bar-text">{allReviewedText(totals.total)}</span>
     );
   } else {
-    const pinned = video.shots.filter((s) => s.source === "pinned").length;
     body = (
       <>
-        <span className="program-bar-text">
-          {pinned > 0
-            ? `Director off · ${plural(pinned, "pinned shot", "pinned shots")}`
-            : "Director off"}
-        </span>
+        <span className="program-bar-text">{directorStateText(video)}</span>
         {canDirect(video) ? (
-          <CommandButton commandId="video.directTheShow">
-            Direct the show
-          </CommandButton>
+          <ProgramBarMore commandId="video.directTheShow" />
         ) : null}
       </>
     );
@@ -204,7 +202,7 @@ export function ProgramBar({
     <section
       className="program-bar"
       aria-label={label}
-      data-state={review ? "review" : pin ? "live" : "idle"}
+      data-state={pin ? "live" : review ? "review" : "idle"}
     >
       {play}
       {body}
