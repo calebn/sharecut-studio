@@ -1265,3 +1265,144 @@ def test_a_reopened_row_starts_with_clean_counters(store: VideoSegmentStore) -> 
     assert (reopened.row.land_attempts, reopened.row.attempts) == (0, 1)
     assert reopened.row.resumed_ns == 9_000
     assert reopened.row.purge_owed is False
+
+
+def test_deferring_an_open_row_does_not_keep_it_from_expiring(store: VideoSegmentStore) -> None:
+    window = caps.VIDEO_OPEN_EXPIRY_S * 10**9
+    half_hour = 30 * 60 * 10**9
+    _reserve(store, _key(), now_ns=1_000)
+    tick = 1_000
+    while tick < 1_000 + window + half_hour:
+        tick += half_hour
+        deferred = store.defer(
+            _key(),
+            _sha("a"),
+            VideoSegmentState.OPEN,
+            reason=VideoSegmentReason.TAKE_OPEN,
+            retry_after_ns=tick,
+            now_ns=tick,
+        )
+        assert deferred.applied
+    expired = store.expire_open(now_ns=tick)
+    assert [row.key for row in expired] == [_key()]
+
+
+def test_going_back_from_completing_does_not_restart_the_expiry_clock(
+    store: VideoSegmentStore,
+) -> None:
+    window = caps.VIDEO_OPEN_EXPIRY_S * 10**9
+    _reserve(store, _key(), now_ns=1_000)
+    sha = _sha("a")
+    store.transition(
+        _key(), sha, VideoSegmentState.OPEN, VideoSegmentState.COMPLETING, now_ns=window
+    )
+    store.transition(
+        _key(), sha, VideoSegmentState.COMPLETING, VideoSegmentState.OPEN, now_ns=window + 5
+    )
+    assert [row.key for row in store.expire_open(now_ns=1_000 + window + 1)] == [_key()]
+
+
+def test_expire_open_leaves_an_old_uploaded_row_alone(store: VideoSegmentStore) -> None:
+    _reserve(store, _key(), now_ns=1_000)
+    _walk(store, _key(), _sha("a"), VideoSegmentState.UPLOADED)
+    assert store.expire_open(now_ns=10**18) == []
+    assert _state(store, _key()) is VideoSegmentState.UPLOADED
+
+
+def _take_with_three_rows(store: VideoSegmentStore) -> None:
+    _reserve(store, _key(0, take=1))
+    _walk(store, _key(0, take=1), _sha("a"), VideoSegmentState.STAGED)
+    _reserve(store, _key(1, take=1))
+    store.set_upload_id(_key(1, take=1), _sha("a"), "upload-1")
+    _reserve(store, _key(2, take=1))
+    _walk(store, _key(2, take=1), _sha("a"), VideoSegmentState.LANDED)
+
+
+def test_discarding_a_take_marks_a_purge_owed_for_every_row_but_the_landed_one(
+    store: VideoSegmentStore,
+) -> None:
+    _take_with_three_rows(store)
+    assert store.mark_take_discarded(SESSION, 1) == 3
+    staged = store.get(_key(0, take=1))
+    opened = store.get(_key(1, take=1))
+    landed = store.get(_key(2, take=1))
+    assert staged.purge_owed and staged.relpath == _relpath(_key(0, take=1))
+    assert opened.purge_owed and opened.upload_id == "upload-1"
+    assert landed.state is VideoSegmentState.DISCARDED and not landed.purge_owed
+    assert {row.key for row in store.rows_owing_purge()} == {_key(0, take=1), _key(1, take=1)}
+    assert {row.key for row in store.rows_owing_purge(SESSION)} == {
+        _key(0, take=1),
+        _key(1, take=1),
+    }
+    assert store.rows_owing_purge("rec_sess_other") == []
+
+
+def test_a_purge_owed_survives_closing_and_reopening_the_store(tmp_path: Path) -> None:
+    db = tmp_path / "sync.db"
+    first = VideoSegmentStore(db)
+    _take_with_three_rows(first)
+    first.mark_take_discarded(SESSION, 1)
+    first.close()
+    second = VideoSegmentStore(db)
+    assert len(second.rows_owing_purge()) == 2
+    second.close()
+
+
+def test_marking_a_purge_done_clears_one_row_once(store: VideoSegmentStore) -> None:
+    _take_with_three_rows(store)
+    store.mark_take_discarded(SESSION, 1)
+    done = store.mark_purged(_key(0, take=1), _sha("a").upper(), VideoSegmentState.DISCARDED)
+    assert done.applied and done.row.purge_owed is False
+    assert done.row.relpath == _relpath(_key(0, take=1))
+    again = store.mark_purged(_key(0, take=1), _sha("a"), VideoSegmentState.DISCARDED)
+    assert again.applied is False
+    assert [row.key for row in store.rows_owing_purge()] == [_key(1, take=1)]
+    wrong_state = store.mark_purged(_key(1, take=1), _sha("a"), VideoSegmentState.EXPIRED)
+    assert wrong_state.applied is False and wrong_state.row.purge_owed
+    wrong_sha = store.mark_purged(_key(1, take=1), _sha("b"), VideoSegmentState.DISCARDED)
+    assert wrong_sha.applied is False
+    assert store.mark_purged(_key(9), _sha("a"), VideoSegmentState.DISCARDED).row is None
+
+
+def test_refused_and_expired_rows_owe_a_purge(store: VideoSegmentStore) -> None:
+    _reserve(store, _key(0))
+    store.transition(
+        _key(0),
+        _sha("a"),
+        VideoSegmentState.OPEN,
+        VideoSegmentState.REFUSED,
+        reason=VideoSegmentReason.CONSENT_WITHDRAWN,
+    )
+    _reserve(store, _key(1))
+    store.transition(_key(1), _sha("a"), VideoSegmentState.OPEN, VideoSegmentState.DISCARDED)
+    _reserve(store, _key(2), now_ns=1_000)
+    store.expire_open(now_ns=10**18)
+    owing = {row.key: row.state for row in store.rows_owing_purge()}
+    assert owing == {
+        _key(0): VideoSegmentState.REFUSED,
+        _key(1): VideoSegmentState.DISCARDED,
+        _key(2): VideoSegmentState.EXPIRED,
+    }
+
+
+def test_a_failed_row_owes_nothing_and_a_landed_row_is_never_flagged(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key(0))
+    _walk(store, _key(0), _sha("a"), VideoSegmentState.UPLOADED)
+    store.transition(_key(0), _sha("a"), VideoSegmentState.UPLOADED, VideoSegmentState.FAILED)
+    _reserve(store, _key(1))
+    _walk(store, _key(1), _sha("a"), VideoSegmentState.LANDED)
+    assert store.rows_owing_purge() == []
+
+
+def test_reopening_an_expired_row_clears_the_flag_and_a_late_purge_mark_is_refused(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key(), now_ns=1_000)
+    store.expire_open(now_ns=10**18)
+    assert len(store.rows_owing_purge()) == 1
+    _reserve(store, _key(), now_ns=10**18 + 1)
+    assert store.rows_owing_purge() == []
+    late = store.mark_purged(_key(), _sha("a"), VideoSegmentState.EXPIRED)
+    assert late.applied is False and late.row.state is VideoSegmentState.OPEN
