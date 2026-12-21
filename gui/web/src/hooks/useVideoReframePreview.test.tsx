@@ -58,6 +58,15 @@ describe("useVideoReframePreview", () => {
       }),
     );
     expect(guest.result.current).toBeNull();
+
+    const recordScoped = renderHook(() =>
+      useVideoReframePreview({
+        enabled: true,
+        projectPath: "record:rec-1",
+        quickFp: "fp-a",
+      }),
+    );
+    expect(recordScoped.result.current).toBeNull();
     expect(fetchVideoManifest).not.toHaveBeenCalled();
   });
 

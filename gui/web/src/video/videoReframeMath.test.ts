@@ -1,0 +1,273 @@
+import { describe, expect, it } from "vitest";
+import type { CropReframeAspect } from "../api";
+import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import {
+  clampNormalizedFrameBox,
+  DEFAULT_SOURCE_ASPECT,
+  deriveSourceAspect,
+  extractCaptionPreviewLines,
+  framingToNormalizedBox,
+  MIN_CROP_SPAN,
+  splitHighlightWord,
+  TARGET_ASPECT_RATIOS,
+  targetAspectRatio,
+} from "./videoReframeMath";
+
+describe("videoReframeMath", () => {
+  describe("deriveSourceAspect", () => {
+    it("returns width / height from the first media entry with finite positive dimensions", () => {
+      const cam16x9 = videoCamera({
+        media: [videoCameraMedia({ width: 1920, height: 1080 })],
+      });
+      expect(deriveSourceAspect(cam16x9)).toBeCloseTo(16 / 9, 6);
+
+      const cam9x16 = videoCamera({
+        media: [
+          videoCameraMedia({ width: 0, height: 1080 }),
+          videoCameraMedia({ media_id: "media-b", width: 1080, height: 1920 }),
+        ],
+      });
+      expect(deriveSourceAspect(cam9x16)).toBeCloseTo(9 / 16, 6);
+    });
+
+    it("falls back to DEFAULT_SOURCE_ASPECT when camera or media dimensions are missing/invalid", () => {
+      expect(deriveSourceAspect(null)).toBe(DEFAULT_SOURCE_ASPECT);
+      expect(deriveSourceAspect(undefined)).toBe(DEFAULT_SOURCE_ASPECT);
+      expect(deriveSourceAspect(videoCamera({ media: [] }))).toBe(
+        DEFAULT_SOURCE_ASPECT,
+      );
+      expect(
+        deriveSourceAspect(
+          videoCamera({
+            media: [videoCameraMedia({ width: -10, height: 1080 })],
+          }),
+        ),
+      ).toBe(DEFAULT_SOURCE_ASPECT);
+      expect(
+        deriveSourceAspect(
+          videoCamera({
+            media: [videoCameraMedia({ width: Number.NaN, height: 1080 })],
+          }),
+        ),
+      ).toBe(DEFAULT_SOURCE_ASPECT);
+    });
+  });
+
+  describe("clampNormalizedFrameBox", () => {
+    it("preserves default 1-arg minSpan = 1/MAX_ZOOM for legacy callers", () => {
+      expect(clampNormalizedFrameBox({ x: -1, y: -1, w: 0, h: 0 })).toEqual({
+        x: 0,
+        y: 0,
+        w: 0.25,
+        h: 0.25,
+      });
+    });
+
+    it("permits narrow boxes with MIN_CROP_SPAN and prevents FP overshoot past 1.0", () => {
+      const clamped = clampNormalizedFrameBox(
+        { x: 0.99, y: 0.8, w: 0.079, h: 0.25 },
+        MIN_CROP_SPAN,
+      );
+      expect(clamped).toEqual({ x: 0.921, y: 0.75, w: 0.079, h: 0.25 });
+      expect(clamped.x + clamped.w).toBeLessThanOrEqual(1);
+      expect(clamped.y + clamped.h).toBeLessThanOrEqual(1);
+    });
+  });
+
+  describe("framingToNormalizedBox", () => {
+    it("keeps 1-arg backward compatibility with 16:9 on 16:9", () => {
+      expect(framingToNormalizedBox({ cx: 0.5, cy: 0.5, zoom: 1 })).toEqual({
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+      });
+      expect(framingToNormalizedBox({ cx: 0.5, cy: 0.5, zoom: 2 })).toEqual({
+        x: 0.25,
+        y: 0.25,
+        w: 0.5,
+        h: 0.5,
+      });
+    });
+
+    it("computes accurate crop dimensions across 16:9, 9:16, 1:1, and 4:5 on 16:9 and 9:16 sources", () => {
+      const aspects: readonly CropReframeAspect[] = [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:5",
+      ];
+      expect(targetAspectRatio("4:5")).toBe(TARGET_ASPECT_RATIOS["4:5"]);
+
+      for (const sourceAspect of [16 / 9, 9 / 16]) {
+        for (const targetAspect of aspects) {
+          for (const zoom of [1, 2, 4]) {
+            const box = framingToNormalizedBox(
+              { cx: 0.5, cy: 0.5, zoom },
+              { targetAspect, sourceAspect },
+            );
+            expect(box.w).toBeGreaterThan(0);
+            expect(box.h).toBeGreaterThan(0);
+            expect(box.w).toBeLessThanOrEqual(1);
+            expect(box.h).toBeLessThanOrEqual(1);
+            expect(box.x).toBeGreaterThanOrEqual(0);
+            expect(box.y).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.w).toBeLessThanOrEqual(1);
+            expect(box.y + box.h).toBeLessThanOrEqual(1);
+            const expectedRatio = TARGET_ASPECT_RATIOS[targetAspect];
+            const realizedPixelAspect = (box.w * sourceAspect) / box.h;
+            expect(realizedPixelAspect).toBeCloseTo(expectedRatio, 1);
+          }
+        }
+      }
+
+      // Specific geometry check: 9:16 crop on 16:9 source at zoom=1 and zoom=4.
+      const portraitOnLandscape = framingToNormalizedBox(
+        { cx: 0.5, cy: 0.5, zoom: 1 },
+        { targetAspect: "9:16", sourceAspect: 16 / 9 },
+      );
+      expect(portraitOnLandscape).toEqual({
+        x: 0.342,
+        y: 0,
+        w: 0.316,
+        h: 1,
+      });
+
+      const narrowZoomed = framingToNormalizedBox(
+        { cx: 0.99, cy: 0.99, zoom: 4 },
+        { targetAspect: "9:16", sourceAspect: 16 / 9 },
+      );
+      expect(narrowZoomed.w).toBe(0.079);
+      expect(narrowZoomed.h).toBe(0.25);
+      expect(narrowZoomed.x).toBe(0.921);
+      expect(narrowZoomed.y).toBe(0.75);
+      expect(narrowZoomed.x + narrowZoomed.w).toBeLessThanOrEqual(1);
+      expect(narrowZoomed.y + narrowZoomed.h).toBeLessThanOrEqual(1);
+
+      // Specific geometry check: 16:9 crop on 9:16 source at zoom=1.
+      const landscapeOnPortrait = framingToNormalizedBox(
+        { cx: 0.5, cy: 0.5, zoom: 1 },
+        { targetAspect: "16:9", sourceAspect: 9 / 16 },
+      );
+      expect(landscapeOnPortrait).toEqual({
+        x: 0,
+        y: 0.342,
+        w: 1,
+        h: 0.316,
+      });
+    });
+
+    it("clamps edge centers cleanly within [0, 1]", () => {
+      for (const cx of [0, 1]) {
+        for (const cy of [0, 1]) {
+          const box = framingToNormalizedBox(
+            { cx, cy, zoom: 3 },
+            { targetAspect: "4:5", sourceAspect: 16 / 9 },
+          );
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.w).toBeLessThanOrEqual(1);
+          expect(box.y + box.h).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  });
+
+  describe("extractCaptionPreviewLines", () => {
+    it("falls back when text is null, empty, or header-only", () => {
+      expect(extractCaptionPreviewLines(null, 2)).toEqual([
+        "Sample live caption preview",
+      ]);
+      expect(extractCaptionPreviewLines("   ", 2)).toEqual([
+        "Sample live caption preview",
+      ]);
+      expect(
+        extractCaptionPreviewLines(
+          "[Script Info]\nTitle: ShareCut Captions\n",
+          2,
+        ),
+      ).toEqual(["Sample live caption preview"]);
+      expect(
+        extractCaptionPreviewLines("WEBVTT\nKind: captions\nLanguage: en\n", 2),
+      ).toEqual(["Sample live caption preview"]);
+    });
+
+    it("parses ASS Dialogue lines, preserves commas in text, splits \\N/\\n, and strips {...} tags", () => {
+      const ass = [
+        "[Script Info]",
+        "Title: ShareCut Captions",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        "Dialogue: 0,0:00:00.00,0:00:02.00,Default,Host,0,0,0,,{\\b1}Hello, world\\N{\\k20}Second {\\c&HFFFFFF&}line\\nThird line",
+      ].join("\n");
+      expect(extractCaptionPreviewLines(ass, 2)).toEqual([
+        "Hello, world",
+        "Second line",
+      ]);
+      expect(extractCaptionPreviewLines(ass, 4)).toEqual([
+        "Hello, world",
+        "Second line",
+        "Third line",
+      ]);
+      expect(extractCaptionPreviewLines(ass, 0)).toEqual(["Hello, world"]);
+      expect(extractCaptionPreviewLines(ass, 10)).toEqual([
+        "Hello, world",
+        "Second line",
+        "Third line",
+      ]);
+    });
+
+    it("parses VTT and SRT cues, skips headers/NOTE/indices/timestamps, and strips markup tags", () => {
+      const vtt = [
+        "WEBVTT",
+        "Kind: captions",
+        "Language: en",
+        "",
+        "NOTE comment block",
+        "still comment",
+        "",
+        "1",
+        "00:00:01.000 --> 00:00:03.500",
+        "<c.active>First</c> cue line",
+        "<i>Second</i> cue line",
+        "",
+        "2",
+        "00:00:04.000 --> 00:00:06.000",
+        "Next cue should not mix",
+      ].join("\n");
+      expect(extractCaptionPreviewLines(vtt, 1)).toEqual(["First cue line"]);
+      expect(extractCaptionPreviewLines(vtt, 3)).toEqual([
+        "First cue line",
+        "Second cue line",
+      ]);
+
+      const srt = [
+        "1",
+        "00:00:00,500 --> 00:00:02,000",
+        "<b>Line one</b>",
+        "Line two",
+        "Line three",
+        "Line four",
+        "Line five",
+      ].join("\n");
+      expect(extractCaptionPreviewLines(srt, 4)).toEqual([
+        "Line one",
+        "Line two",
+        "Line three",
+        "Line four",
+      ]);
+    });
+
+    it("handles plain text fallback and splitHighlightWord", () => {
+      expect(
+        extractCaptionPreviewLines("{\\an2}Plain <b>caption</b>\nLine 2", 2),
+      ).toEqual(["Plain caption", "Line 2"]);
+      expect(splitHighlightWord("Hello world today")).toEqual({
+        active: "Hello",
+        rest: " world today",
+      });
+      expect(splitHighlightWord("Solo")).toEqual({ active: "Solo", rest: "" });
+      expect(splitHighlightWord("   ")).toEqual({ active: "", rest: "" });
+    });
+  });
+});
