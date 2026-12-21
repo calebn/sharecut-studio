@@ -558,6 +558,12 @@
       "advisory": {
         "include": [
           "src/podcast_mcp/models/episode.py",
+          "src/podcast_mcp/models/timeline.py",
+          "src/podcast_mcp/models/transcript.py",
+          "src/podcast_mcp/models/editorial.py",
+          "src/podcast_mcp/models/session_records.py",
+          "src/podcast_mcp/models/render.py",
+          "src/podcast_mcp/models/document_sync.py",
           "src/podcast_mcp/models/project_format.py",
           "src/podcast_mcp/models/words_revision.py",
           "src/podcast_mcp/project/io.py",
