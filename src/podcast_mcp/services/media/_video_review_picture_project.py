@@ -10,13 +10,17 @@ from typing import Any
 from urllib.parse import quote
 
 from podcast_mcp.engines.video_cache import VideoCacheLocation, validate_quick_fp
+from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_proxy_plan import PROXY_TIER_SPECS, ProxyTier
 from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.video import Camera, VideoStreamInfo
 from podcast_mcp.services.media.video_review_picture import (
     _LISTEN_ONLY_MODES,
+    REVIEW_PICTURE_ASPECT_RATIOS,
     REVIEW_SEGMENT_DURATION_SEC,
     GuestReviewPictureRequest,
     PinnedReviewPictureVersion,
+    ReviewPictureAspectRatio,
     ReviewPictureManifestEntry,
     ReviewSegmentDescriptor,
     VersionedReviewPictureManifest,
@@ -28,6 +32,27 @@ from podcast_mcp.util.hashing import sha256_file
 
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _GUEST_PROXY_TIERS: tuple[ProxyTier, ...] = ("proxy_360p", "proxy_540p")
+_CANONICAL_ASPECT_TARGETS: tuple[tuple[ReviewPictureAspectRatio, float], ...] = (
+    ("16:9", 16.0 / 9.0),
+    ("9:16", 9.0 / 16.0),
+    ("1:1", 1.0),
+    ("4:5", 4.0 / 5.0),
+)
+
+
+def _derive_camera_aspect_ratio(
+    cam: Camera, video: VideoStreamInfo | None
+) -> ReviewPictureAspectRatio | None:
+    if cam.framing_default is not None:
+        aspect = cam.framing_default.aspect
+        for candidate in REVIEW_PICTURE_ASPECT_RATIOS:
+            if aspect == candidate:
+                return candidate
+    if video is None:
+        return None
+    disp_w, disp_h = effective_display_dimensions(video.width, video.height, video.rotation)
+    ratio = disp_w / disp_h
+    return min(_CANONICAL_ASPECT_TARGETS, key=lambda item: abs(math.log(ratio / item[1])))[0]
 
 
 def _clean_opt_id(raw: str | None) -> str | None:
@@ -51,7 +76,15 @@ def _scan_camera_assets(
     project: EpisodeProject,
     cache_loc: VideoCacheLocation,
     token: str,
-) -> tuple[str, list[ReviewPictureManifestEntry], dict[str, list[ReviewSegmentDescriptor]]] | None:
+) -> (
+    tuple[
+        str,
+        ReviewPictureAspectRatio | None,
+        list[ReviewPictureManifestEntry],
+        dict[str, list[ReviewSegmentDescriptor]],
+    ]
+    | None
+):
     from podcast_mcp.services.media.video_proxies import (
         _STILL_RE,
         _asset_key,
@@ -68,6 +101,7 @@ def _scan_camera_assets(
         still_idx = 0
         time_offset = 0.0
         seg_offsets: dict[ProxyTier, int] = {"proxy_540p": 0, "proxy_360p": 0}
+        primary_video: VideoStreamInfo | None = None
         for media in cam.media:
             src = src_by_id.get(media.source_id)
             raw_fp = src.storage.quick_fp if src is not None and src.storage is not None else None
@@ -88,6 +122,8 @@ def _scan_camera_assets(
             )
             if v is None or not math.isfinite(duration) or duration <= 0.0:
                 continue
+            if primary_video is None:
+                primary_video = v
             for tier in _GUEST_PROXY_TIERS:
                 spec = PROXY_TIER_SPECS[tier]
                 if not spec.local_only:
@@ -150,7 +186,7 @@ def _scan_camera_assets(
                 still_idx += 1
             time_offset += duration
         if entries:
-            return cam.id, entries, tier_segs
+            return cam.id, _derive_camera_aspect_ratio(cam, primary_video), entries, tier_segs
     return None
 
 
@@ -216,7 +252,7 @@ def build_project_guest_review_picture(
     scanned = _scan_camera_assets(project, cache_loc, clean_token)
     if scanned is None:
         return None
-    camera_id, entries, tier_segs = scanned
+    camera_id, aspect_ratio, entries, tier_segs = scanned
     manifest_ver = _manifest_version(
         camera_id,
         entries,
@@ -264,6 +300,7 @@ def build_project_guest_review_picture(
             frozen_manifest=frozen_manifest,
             live_manifest=live_manifest,
             camera_id=camera_id,
+            aspect_ratio=aspect_ratio,
         )
     )
 

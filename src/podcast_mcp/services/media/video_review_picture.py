@@ -36,6 +36,18 @@ EgressBudgetReason = Literal[
     "egress_cap_reached",
     "segment_exceeds_remaining_cap",
 ]
+ReviewPictureAspectRatio = Literal["16:9", "9:16", "1:1", "4:5"]
+REVIEW_PICTURE_ASPECT_RATIOS: tuple[ReviewPictureAspectRatio, ...] = ("16:9", "9:16", "1:1", "4:5")
+
+
+def _validate_aspect_ratio(raw: object) -> ReviewPictureAspectRatio:
+    if isinstance(raw, str):
+        for ratio in REVIEW_PICTURE_ASPECT_RATIOS:
+            if ratio == raw:
+                return ratio
+    raise CodedValueError(
+        "aspect_ratio must be one of 16:9, 9:16, 1:1, or 4:5.", code="invalid_input"
+    )
 
 
 def _req_non_empty_id(raw: object, field: str, *, code: str = "invalid_input") -> str:
@@ -269,6 +281,7 @@ class GuestReviewPictureRequest:
     frozen_manifest: VersionedReviewPictureManifest | None = None
     live_manifest: VersionedReviewPictureManifest | None = None
     camera_id: str | None = None
+    aspect_ratio: ReviewPictureAspectRatio | None = None
     egress_budget: ReviewEgressBudgetDecision | None = None
 
 
@@ -283,6 +296,7 @@ class GuestReviewPicturePayloadResult:
     frozen_manifest: VersionedReviewPictureManifest | None = None
     live_manifest: VersionedReviewPictureManifest | None = None
     camera_id: str | None = None
+    aspect_ratio: ReviewPictureAspectRatio | None = None
     egress_budget: ReviewEgressBudgetDecision | None = None
     egress_exhausted: bool | None = None
 
@@ -304,6 +318,8 @@ class GuestReviewPicturePayloadResult:
             payload["versionedManifests"] = versioned
         if self.camera_id is not None:
             payload["cameraId"] = self.camera_id
+        if self.aspect_ratio is not None:
+            payload["aspectRatio"] = self.aspect_ratio
         if self.egress_budget is not None:
             payload["egressBudget"] = self.egress_budget.to_wire()
         if self.egress_exhausted is not None:
@@ -598,46 +614,32 @@ def _validate_pin_alignment(
     pin: PinnedReviewPictureVersion,
     frozen_manifest: VersionedReviewPictureManifest | None,
 ) -> PinnedReviewPictureVersion:
-    pin_vid = _req_non_empty_id(
-        pin.version_id, "pinned_version.version_id", code="frozen_review_view_unavailable"
-    )
-    pin_mver = _req_non_empty_id(
-        pin.manifest_version,
-        "pinned_version.manifest_version",
-        code="frozen_review_view_unavailable",
-    )
+    fc = "frozen_review_view_unavailable"
+    pin_vid = _req_non_empty_id(pin.version_id, "pinned_version.version_id", code=fc)
+    pin_mver = _req_non_empty_id(pin.manifest_version, "pinned_version.manifest_version", code=fc)
     clean_label = (
-        _req_non_empty_id(
-            pin.version_label, "pinned_version.version_label", code="frozen_review_view_unavailable"
-        )
+        _req_non_empty_id(pin.version_label, "pinned_version.version_label", code=fc)
         if pin.version_label is not None
         else None
     )
     expected_hashes = tuple(
-        _req_non_empty_id(
-            h, "pinned_version.expected_segment_hashes", code="frozen_review_view_unavailable"
-        )
+        _req_non_empty_id(h, "pinned_version.expected_segment_hashes", code=fc)
         for h in pin.expected_segment_hashes
     )
     if pin_mver != sanitized.manifest_version:
         raise CodedValueError(
-            "pinned_version.manifest_version does not match guest manifest_version.",
-            code="frozen_review_view_unavailable",
+            "pinned_version.manifest_version does not match guest manifest_version.", code=fc
         )
     if frozen_manifest is None:
-        raise CodedValueError(
-            "frozen_manifest is required when pinned_version is set.",
-            code="frozen_review_view_unavailable",
-        )
+        raise CodedValueError("frozen_manifest is required when pinned_version is set.", code=fc)
     if frozen_manifest.manifest_version != pin_mver:
         raise CodedValueError(
             "frozen_manifest.manifest_version does not match pinned_version.manifest_version.",
-            code="frozen_review_view_unavailable",
+            code=fc,
         )
     if frozen_manifest.version_id is not None and frozen_manifest.version_id != pin_vid:
         raise CodedValueError(
-            "frozen_manifest.version_id does not match pinned_version.version_id.",
-            code="frozen_review_view_unavailable",
+            "frozen_manifest.version_id does not match pinned_version.version_id.", code=fc
         )
     hashes = tuple(seg.hash for seg in frozen_manifest.segments)
     contiguous = all(seg.index == idx for idx, seg in enumerate(frozen_manifest.segments))
@@ -696,6 +698,9 @@ def build_guest_review_picture_result(
     camera_id = (
         _req_non_empty_id(request.camera_id, "camera_id") if request.camera_id is not None else None
     )
+    aspect_ratio = (
+        _validate_aspect_ratio(request.aspect_ratio) if request.aspect_ratio is not None else None
+    )
     re_evaluated_budget = (
         evaluate_review_egress_budget(
             request.egress_budget.cap_bytes,
@@ -716,6 +721,7 @@ def build_guest_review_picture_result(
         frozen_manifest=frozen_validated,
         live_manifest=live_validated,
         camera_id=camera_id,
+        aspect_ratio=aspect_ratio,
         egress_budget=re_evaluated_budget,
         egress_exhausted=egress_exhausted,
     )
@@ -746,7 +752,7 @@ def build_project_guest_review_picture(
         build_project_guest_review_picture as _assemble,
     )
 
-    return _assemble(
+    args = (
         project,
         cache_loc,
         token,
@@ -758,16 +764,19 @@ def build_project_guest_review_picture(
         review_version_id,
         review_version_label,
     )
+    return _assemble(*args)
 
 
 __all__ = [
     "GUEST_SAFE_PICTURE_TIERS",
+    "REVIEW_PICTURE_ASPECT_RATIOS",
     "REVIEW_SEGMENT_DURATION_SEC",
     "EgressBudgetReason",
     "GuestReviewPicturePayloadResult",
     "GuestReviewPictureRequest",
     "PinnedReviewPictureVersion",
     "ReviewEgressBudgetDecision",
+    "ReviewPictureAspectRatio",
     "ReviewPictureManifestEntry",
     "ReviewSegmentDescriptor",
     "ReviewSegmentDiff",

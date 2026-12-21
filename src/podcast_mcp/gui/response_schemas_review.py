@@ -199,6 +199,7 @@ class GuestReviewPictureResponse(_DropNoneReviewModel):
     pinnedVersion: GuestReviewPicturePinnedVersionResponse | None = None
     versionedManifests: GuestReviewPictureVersionedManifestsResponse | None = None
     cameraId: str | None = None
+    aspectRatio: Literal["16:9", "9:16", "1:1", "4:5"] | None = None
     egressBudget: GuestReviewPictureEgressBudgetResponse | None = None
     egressExhausted: bool | None = None
 

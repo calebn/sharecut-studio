@@ -12,6 +12,7 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
+    FrameBox,
     MediaStorage,
     Shot,
     SourceRecording,
@@ -38,7 +39,9 @@ def _dist(tmp_path: Path) -> Path:
     return dist
 
 
-def _seed_camera_episode(minimal_project: Path, sample_wav: Path, *, with_camera: bool = True):
+def _seed_camera_episode(
+    minimal_project: Path, sample_wav: Path, *, with_camera: bool = True
+) -> ProjectWorkspace:
     proj = load_project(minimal_project)
     ws_dir = Path(proj.workspace_dir)
     art = ws_dir / "artifacts"
@@ -294,6 +297,7 @@ def test_review_project_populates_sanitized_review_picture_and_fetches_every_uri
     assert pic["enabled"] is True
     assert pic["deliver_listen"] is False
     assert pic["cameraId"] == "cam_a"
+    assert pic["aspectRatio"] == "16:9"
     assert "pinnedVersion" not in pic
     assert "egressBudget" not in pic
     assert "frozenManifest" not in pic["versionedManifests"]
@@ -362,6 +366,38 @@ def test_openapi_schema_preserves_nested_guest_review_picture_models() -> None:
         "pinnedVersion",
         "versionedManifests",
         "cameraId",
+        "aspectRatio",
         "egressBudget",
         "egressExhausted",
     }
+
+
+def test_review_project_emits_canonical_aspect_ratio_over_http(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    ws = _seed_camera_episode(minimal_project, sample_wav, with_camera=True)
+    _populate_cache(ws)
+    proj = load_project(ws.path)
+    assert proj.sources[-1].video is not None
+    proj.sources[-1].video.rotation = 90
+    save_project(proj, ws.path)
+    ws = ProjectWorkspace.open(ws.path)
+    ver = ReviewService(ws).publish(label="Portrait Cam")
+    token = ShareService(ws).create(review_version_id=ver["id"])["token"]
+    client = TestClient(create_app(static_dir=_dist(tmp_path)))
+
+    res_rot = client.get(f"/api/review/{token}/project")
+    assert res_rot.status_code == 200
+    assert res_rot.json()["review_picture"]["aspectRatio"] == "9:16"
+
+    proj_after = load_project(ws.path)
+    proj_after.timeline.cameras[0].framing_default = FrameBox(aspect="1:1")
+    save_project(proj_after, ws.path)
+    res_framed = client.get(f"/api/review/{token}/project")
+    assert res_framed.status_code == 200
+    assert res_framed.json()["review_picture"]["aspectRatio"] == "1:1"
