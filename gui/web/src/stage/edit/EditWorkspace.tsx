@@ -269,10 +269,10 @@ function EditWorkspaceAdapter({
     ) : state === "ingest" ? (
       <EmptySession drop={drop} phone={phone} />
     ) : (
-      <>
+      <div className="edit-lanes-stack">
         <ProgramBar />
         <TimelineView fixedPlayhead={phone} headerSlot={headers} />
-      </>
+      </div>
     );
 
   // The pane is the Script region once it shows; before that the shell names it.
