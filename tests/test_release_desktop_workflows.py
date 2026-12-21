@@ -8,6 +8,7 @@ import re
 import stat
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -438,6 +439,9 @@ def test_extension_wheel_freeze_isolated_from_signing_jobs() -> None:
     mask = fetch["run"].index("::add-mask::")
     assert mask < fetch["run"].index("boto3.client")
     assert "posixpath.basename(key)" in fetch["run"][:mask]
+    assert "name, version = parts[0], parts[1]" in fetch["run"][:mask]
+    assert 'name.replace("_", "-")' in fetch["run"][:mask]
+    assert "\n        version,\n" in fetch["run"][:mask]
     assert "inputs.extension_object_key" not in BUILD.read_text(encoding="utf-8")
     assert "secrets." not in str([step for step in prepare["steps"][1:] if step is not fetch])
     assert (
@@ -1204,3 +1208,81 @@ def test_public_release_entry_builds_only_from_main_dispatch() -> None:
     forwarded = set(build["secrets"])
     assert forwarded <= declared
     assert {name for name in declared if name.startswith("EXTENSION_STORE_")} <= forwarded
+
+
+def test_fetch_step_masks_wheel_name_and_version_before_any_other_output(tmp_path: Path) -> None:
+    data = load_github_yaml(BUILD)
+    fetch = next(
+        step
+        for step in data["jobs"]["prepare-extension-runtime"]["steps"]
+        if step.get("name") == "Fetch private extension wheel from the object store"
+    )
+    snippets = re.findall(r"python3 -I - <<'PY'\n(.*?)\n\s*PY\n", fetch["run"], re.S)
+    mask_snippet = textwrap.dedent(snippets[0])
+    fetch_snippet = textwrap.dedent(snippets[1])
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "boto3.py").write_text(
+        "def client(*args, **kwargs):\n    raise RuntimeError('no network')\n",
+        encoding="utf-8",
+    )
+    env = {
+        "PATH": os.environ["PATH"],
+        "EXTENSION_OBJECT_KEY": "private/dir/Acme.Private-1.2.3-py3-none-any.whl",
+        "EXTENSION_STORE_ENDPOINT_URL": "https://store.invalid",
+        "EXTENSION_STORE_BUCKET": "bucket",
+        "EXTENSION_WHEELS_DIR": str(tmp_path / "wheels"),
+    }
+    masked = subprocess.run(
+        [sys.executable, "-I", "-c", mask_snippet],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    lines = masked.stdout.splitlines()
+    assert all(line.startswith("::add-mask::") for line in lines)
+    values = {line.removeprefix("::add-mask::") for line in lines}
+    assert {
+        "private/dir/Acme.Private-1.2.3-py3-none-any.whl",
+        "Acme.Private-1.2.3-py3-none-any.whl",
+        "Acme.Private",
+        "Acme-Private",
+        "Acme_Private",
+        "acme-private",
+        "acme_private",
+        "acme.private",
+        "1.2.3",
+    } <= values
+    assert masked.stderr == ""
+    assert not any("store.invalid" in value or value == "bucket" for value in values)
+
+    plain = subprocess.run(
+        [sys.executable, "-I", "-c", mask_snippet],
+        env={**env, "EXTENSION_OBJECT_KEY": "acme_private-1.2.3-py3-none-any.whl"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    plain_values = {line.removeprefix("::add-mask::") for line in plain.stdout.splitlines()}
+    assert {"acme_private", "acme-private", "1.2.3"} <= plain_values
+
+    # The fetch snippet still fails with the generic message and prints no key or name.
+    failed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "exec(compile(sys.argv[2], 'fetch', 'exec'))",
+            str(stub),
+            fetch_snippet,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode != 0
+    assert "object-store fetch failed" in failed.stderr
+    assert "acme" not in (failed.stdout + failed.stderr).lower()
+    assert "1.2.3" not in failed.stdout + failed.stderr

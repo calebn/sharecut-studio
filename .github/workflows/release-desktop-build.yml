@@ -411,9 +411,28 @@ jobs:
           python3 -I - <<'PY'
           import os
           import posixpath
+          import re
 
           key = os.environ["EXTENSION_OBJECT_KEY"]
-          for value in (key, posixpath.basename(key)):
+          base = posixpath.basename(key)
+          values = [key, base]
+          # PEP 427: {name}-{version}(-{build})?-{python}-{abi}-{platform}.whl. uv prints
+          # the normalised name and version for the install, so mask every spelling.
+          parts = base[: -len(".whl")].split("-") if base.endswith(".whl") else []
+          if len(parts) >= 5:
+              name, version = parts[0], parts[1]
+              values += [
+                  name,
+                  name.replace("_", "-"),
+                  name.replace("-", "_"),
+                  name.replace(".", "-"),
+                  name.replace(".", "_"),
+                  re.sub(r"[-_.]+", "-", name).lower(),
+                  re.sub(r"[-_.]+", "_", name).lower(),
+                  re.sub(r"[-_.]+", ".", name).lower(),
+                  version,
+              ]
+          for value in dict.fromkeys(values):
               if value and "\n" not in value and "\r" not in value:
                   print("::add-mask::" + value)
           PY

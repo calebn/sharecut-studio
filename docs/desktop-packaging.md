@@ -1825,4 +1825,4 @@ builds the installers on free public-repo runners with
   Each prepare leg needs its own reviewer approval, in addition to `desktop-signing`
   approvals for signed legs.
 - **Public logs:** run logs are public. Keep `set +x` on any step that touches a
-  secret, and never print a value derived from one or the wheel's key, URL or name. The fetch step masks the key and wheel name first and reports download failures with a generic message.
+  secret, and never print a value derived from one or the wheel's key, URL or name. The fetch step masks the key, the wheel name, and the distribution name (every `-`/`_`/`.` spelling) and version parsed from the wheel filename first, so uv's install line is redacted in later steps, and reports download failures with a generic message.
