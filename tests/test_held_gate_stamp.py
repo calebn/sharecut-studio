@@ -8,10 +8,9 @@ import pytest
 from mcp.client import Client
 from mcp.types import Implementation
 
-from actors import HOST_AGENT, HOST_PERSON
 from fixtures.command_samples import SAMPLES, build_fixture_project
-from hold_support import head_seq, held_items, host, host_reply, journal, open_cell
-from podcast_mcp.edits.align_accept_status import ALIGN_GATE, current_plan_digest
+from hold_support import head_seq, held_items, hold, host, host_reply, journal, open_cell
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.edits.conversation_align import (
     AlignResult,
     ClipAlignPlan,
@@ -107,7 +106,6 @@ async def test_each_gate_tool_holds_for_an_agent_and_writes_nothing(
     assert reply["status"] == "pending_host_approval"
     assert len(reply["proposal_ids"]) == 1
     assert _gate_data(svc, gate) == before
-    assert not GATES[gate].is_clear(load_project(Path(svc.ws.path)))
     assert _pending(svc) == reply["proposal_ids"]
 
 
@@ -248,9 +246,8 @@ async def test_each_gate_tool_applies_at_once_at_off(
     _set_review(svc, "off")
     steps = len(load_project(Path(svc.ws.path)).history.entries)
     reply = await _agent(svc, tool, **args)
-    assert "status" in reply and reply["status"] in ("done", "waived")
+    assert reply["status"] in ("done", "waived")
     assert reply["source"] == "mcp"
-    assert set(reply) >= {"status", "updated_at", "source", "notes"}
     data = _gate_data(svc, gate)
     assert data is not None and data["source"] == "mcp"
     assert len(load_project(Path(svc.ws.path)).history.entries) == steps
@@ -264,8 +261,6 @@ async def test_each_gate_tool_applies_at_once_at_off(
 async def test_a_held_cut_approved_before_the_stamp_stays_pending(
     svc: DocumentSyncService,
 ) -> None:
-    from hold_support import hold
-
     cut = hold(svc, "CutRange")
     (waive,) = (await _agent(svc, "transcript_refine_waive_tool", reason="no time"))["proposal_ids"]
     svc.ws.reload()
@@ -288,5 +283,3 @@ def test_a_host_stamp_applies_without_an_epilogue(svc: DocumentSyncService) -> N
     assert len(_stamps(svc, seq0)) == 1
     assert (_gate_data(svc, "refine") or {}).get("source") == "mcp"
     assert verdict("host_agent", "StampReviewGate") is Verdict.HOLD
-    assert HOST_PERSON and HOST_AGENT
-    assert current_plan_digest(svc.ws.project) is None

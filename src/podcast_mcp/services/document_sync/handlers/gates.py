@@ -13,15 +13,15 @@ from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.media import TranscriptChangedSinceReviewError
 
 GATES = {"refine": REFINE_GATE, "align": ALIGN_GATE}
-_CHANGED_REFINE = (
-    "The transcript changed after you reviewed it. Review it again, then mark it checked."
-)
 
 
 def _changed(gate: str) -> DocumentConflictError:
     if gate == "refine":
         return DocumentConflictError.wrapping(
-            TranscriptChangedSinceReviewError(_CHANGED_REFINE), code="transcript_changed"
+            TranscriptChangedSinceReviewError(
+                "The transcript changed after you reviewed it. Review it again, then mark it checked."
+            ),
+            code="transcript_changed",
         )
     return DocumentConflictError(
         "The alignment changed after it was reviewed.", code="alignment_changed"

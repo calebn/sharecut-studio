@@ -217,7 +217,7 @@ def _stamp_refine(
     project_path: str,
     status: Literal["done", "waived"],
     text: str | None,
-    fingerprint: str | None = None,
+    fingerprint: str | None,
 ) -> str:
     payload = TranscriptRefineService(ProjectWorkspace.open(project_path)).stamp_payload(
         status, text, expected_fingerprint=fingerprint
