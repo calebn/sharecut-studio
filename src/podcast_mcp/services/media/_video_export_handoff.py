@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from fractions import Fraction
 from pathlib import Path
@@ -22,6 +23,14 @@ from podcast_mcp.services.media._video_export_paths import (
 )
 
 _HANDOFF_EPS = 1e-9
+
+
+def _to_frames(sec: float, rate: Fraction) -> int:
+    return round(Fraction(str(sec)) * rate)
+
+
+def _frames_to_sec(frames: int, rate: Fraction) -> float:
+    return float(Fraction(frames, 1) / rate)
 
 
 def _canvas_aspect(width: int, height: int) -> Aspect:
@@ -210,6 +219,7 @@ def _collect_overlays(
 ) -> tuple[list[_vh.HandoffVideoTrack], list[_vh.HandoffMarker]]:
     rate, w, h, dur = defaults
     aspect = _canvas_aspect(w, h)
+    total_frames = _to_frames(dur, rate)
     lt_markers: list[_vh.HandoffMarker] = []
     media_candidates: list[tuple[int, int, int, str, float, float, Overlay]] = []
 
@@ -218,6 +228,11 @@ def _collect_overlays(
         if s1 <= s0 + _HANDOFF_EPS:
             continue
         if ov.kind == "lower_third":
+            m_start_f = _to_frames(s0, rate)
+            m_end_f = min(_to_frames(s1, rate), total_frames)
+            m_dur_f = m_end_f - m_start_f
+            if m_dur_f <= 0:
+                continue
             speaker = _resolve_speaker_name(project, ov.ref)
             box = resolve_frame_box(ov.framing, aspect, None)
             lt_meta = {
@@ -232,8 +247,8 @@ def _collect_overlays(
             lt_markers.append(
                 _vh.HandoffMarker(
                     name=f"Lower Third: {speaker}",
-                    timeline_start_sec=s0,
-                    duration_sec=s1 - s0,
+                    timeline_start_sec=_frames_to_sec(m_start_f, rate),
+                    duration_sec=_frames_to_sec(m_dur_f, rate),
                     color="CYAN",
                     comment=comment,
                     metadata=lt_meta,
@@ -241,23 +256,27 @@ def _collect_overlays(
             )
             continue
         if ov.kind in ("broll", "still"):
-            s0_f = round(Fraction(str(s0)) * rate)
-            s1_f = round(Fraction(str(s1)) * rate)
+            s0_f = _to_frames(s0, rate)
+            s1_f = min(_to_frames(s1, rate), total_frames)
             if s1_f > s0_f:
                 media_candidates.append((s0_f, ov.z, s1_f, ov.id, s0, s1, ov))
 
     lanes: list[tuple[int, list[_vh.HandoffClip]]] = []
-    for s0_f, _, s1_f, _, s0, s1, ov in sorted(media_candidates, key=lambda item: item[:4]):
+    for s0_f, _, s1_f, _, s0, _, ov in sorted(media_candidates, key=lambda item: item[:4]):
         allocated = _allocate_overlay_asset(project, ws_root, ov, defaults, assets)
         if allocated is None:
             continue
         aid, adur = allocated
+        asset = assets[aid]
         src_s = max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
-        clip_dur = min(s1 - s0, max(0.0, adur - src_s))
-        clip_dur_f = round(Fraction(str(clip_dur)) * rate)
-        if clip_dur <= _HANDOFF_EPS or clip_dur_f <= 0:
+        a_rate = asset.frame_rate
+        avail_f = _to_frames(adur, a_rate)
+        src_start_f = _to_frames(src_s, a_rate)
+        max_asset_tl_f = math.floor(Fraction(max(0, avail_f - src_start_f), 1) * rate / a_rate)
+        clip_dur_f = min(s1_f - s0_f, max_asset_tl_f)
+        if clip_dur_f <= 0:
             continue
-        clip_end_f = min(s1_f, s0_f + clip_dur_f)
+        clip_end_f = s0_f + clip_dur_f
         box = resolve_frame_box(ov.framing, aspect, None)
         ov_meta = {
             "overlay_id": ov.id,
@@ -269,8 +288,8 @@ def _collect_overlays(
             f"ov_{ov.id}",
             ov.id,
             aid,
-            s0,
-            clip_dur,
+            _frames_to_sec(s0_f, rate),
+            _frames_to_sec(clip_dur_f, rate),
             src_s,
             "video",
             metadata=ov_meta,

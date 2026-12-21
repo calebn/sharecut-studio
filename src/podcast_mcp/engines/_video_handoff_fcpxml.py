@@ -116,11 +116,12 @@ def _attach_clip_metadata(clip_el: ET.Element, clip: HandoffClip) -> None:
 
 def _populate_fcpxml_spine(
     spine: ET.Element, vt: _ValidatedTimeline, asset_ref: dict[str, str], tc_fmt: str
-) -> tuple[list[tuple[int, int, Fraction, ET.Element]], bool]:
+) -> tuple[list[tuple[int, int, Fraction, ET.Element]], list[tuple[ET.Element, HandoffClip]], bool]:
     rate = vt.spec.frame_rate
     has_video_track = bool(vt.spec.video_clips)
     primary_slots = vt.video_slots if has_video_track else vt.audio_slots
     entries: list[tuple[int, int, Fraction, ET.Element]] = []
+    deferred_meta: list[tuple[ET.Element, HandoffClip]] = []
     for slot in primary_slots:
         off_s, dur_s = (
             _format_fcpxml_time(slot.start_frames, rate),
@@ -145,9 +146,9 @@ def _populate_fcpxml_spine(
                     "tcFormat": tc_fmt,
                 },
             )
-            _attach_clip_metadata(el, slot.clip)
+            deferred_meta.append((el, slot.clip))
             entries.append((slot.start_frames, slot.duration_frames, start_frac, el))
-    return entries, has_video_track
+    return entries, deferred_meta, has_video_track
 
 
 def _attach_connected_clip(
@@ -241,8 +242,10 @@ def render_fcpxml(spec: HandoffTimelineSpec) -> str:
         },
     )
     spine = ET.SubElement(seq, "spine")
-    entries, attach_audio = _populate_fcpxml_spine(spine, vt, asset_ref, tc_fmt)
+    entries, deferred_meta, attach_audio = _populate_fcpxml_spine(spine, vt, asset_ref, tc_fmt)
     _attach_fcpxml_lanes_and_markers(entries, vt, asset_ref, tc_fmt, attach_audio)
+    for clip_el, clip in deferred_meta:
+        _attach_clip_metadata(clip_el, clip)
     ET.indent(root, space="  ")
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n'
