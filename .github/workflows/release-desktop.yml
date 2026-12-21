@@ -1,8 +1,5 @@
-# Public release entry point: builds (and optionally signs) the desktop installers
-# on free public-repo runners. Nothing is uploaded or published from here.
-# Secrets live only in the desktop-signing and desktop-extension environments;
-# the private provider wheel is fetched inside the prepare job and is never a run
-# artifact. Runs only by manual dispatch from main.
+# Public run artifacts are downloadable by any signed-in GitHub user, so the private
+# provider wheel is fetched inside the prepare job and never uploaded.
 name: release-desktop
 
 on:
