@@ -12,8 +12,6 @@ import {
   useVideoNativeCapture,
   type VideoNativeCaptureModel,
 } from "../hooks/useVideoNativeCapture";
-import { useModels } from "../models";
-import { useDaw } from "../state/useDaw";
 import {
   Button,
   InlineError,
@@ -23,6 +21,7 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import type { PillTone } from "../ui/pillClassName";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Native video capture";
 
@@ -657,14 +656,8 @@ function VideoNativeCapturePanelHost({
  * is disabled, for guests, on Home, or when `visible === false`.
  */
 export function VideoNativeCapturePanel() {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
-  const projectPath = useDaw((s) => s.projectPath);
-  return video &&
-    guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
-    <VideoNativeCapturePanelHost projectPath={projectPath} />
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
+    <VideoNativeCapturePanelHost projectPath={hostPath} />
   ) : null;
 }

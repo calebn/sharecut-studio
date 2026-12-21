@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -9,7 +10,10 @@ import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import { videoCamera } from "../test/videoMonitorFixtures";
 import { ApiError } from "../utils/apiError";
-import { VideoSegmentLandingPanel } from "./VideoSegmentLandingPanel";
+import {
+  VideoSegmentLandingPanel,
+  type VideoSegmentLandingPanelProps,
+} from "./VideoSegmentLandingPanel";
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
 
@@ -20,9 +24,9 @@ function models(video: boolean): ModelsApi {
   };
 }
 
-function setHostProject() {
+function setHostProject(path = PROJECT_PATH) {
   useDawStore.getState().hydrate(
-    PROJECT_PATH,
+    path,
     minimalProject({
       tracks: [sampleTrack({ id: "track-1", label: "Host" })],
     }),
@@ -34,10 +38,15 @@ function clearHostProject() {
   useDawStore.setState({ guestMode: null, project: null, projectPath: "" });
 }
 
-function renderPanel(video: boolean) {
+function renderPanel(
+  video: boolean,
+  props: VideoSegmentLandingPanelProps & {
+    readonly emptyFallback?: ReactNode;
+  } = {},
+) {
   return render(
     <ModelsContext.Provider value={models(video)}>
-      <VideoSegmentLandingPanel />
+      <VideoSegmentLandingPanel {...props} />
     </ModelsContext.Provider>,
   );
 }
@@ -52,7 +61,7 @@ describe("VideoSegmentLandingPanel", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders null with zero network calls when video disabled, guest, or Home", () => {
+  it("renders null with zero network calls when video disabled, guest, blank, share/record, or Home", () => {
     const camSpy = vi.spyOn(api, "fetchVideoCameras");
 
     setHostProject();
@@ -64,6 +73,18 @@ describe("VideoSegmentLandingPanel", () => {
     });
     const { container: guest } = renderPanel(true);
     expect(guest.firstChild).toBeNull();
+
+    setHostProject("   ");
+    const { container: blank } = renderPanel(true);
+    expect(blank.firstChild).toBeNull();
+
+    setHostProject("share:tok-1");
+    const { container: share } = renderPanel(true);
+    expect(share.firstChild).toBeNull();
+
+    setHostProject("record:rec-1");
+    const { container: record } = renderPanel(true);
+    expect(record.firstChild).toBeNull();
 
     clearHostProject();
     const { container: home } = renderPanel(true);
@@ -210,5 +231,121 @@ describe("VideoSegmentLandingPanel", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Check reclaim" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("shows Checking cameras while loading emptyFallback and renders emptyFallback only after 0 cameras resolve", async () => {
+    setHostProject();
+    let resolveCameras!: (resp: { visible: boolean; cameras: never[] }) => void;
+    vi.spyOn(api, "fetchVideoCameras").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCameras = resolve;
+        }),
+    );
+
+    const { container } = renderPanel(true, {
+      emptyFallback: <div>Empty segments notice</div>,
+    });
+    expect(screen.getByText("Checking cameras…")).toBeTruthy();
+    expect(screen.queryByText("Empty segments notice")).toBeNull();
+
+    resolveCameras({ visible: false, cameras: [] });
+    expect(await screen.findByText("Empty segments notice")).toBeTruthy();
+    expect(screen.queryByText("Checking cameras…")).toBeNull();
+    await expectNoA11yViolations(container);
+  });
+
+  it("wires Monitor/Reframe camera actions and prefills reclaim from landed segment cards", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    const onOpenMonitor = vi.fn();
+    const onOpenReframe = vi.fn();
+    const onSelectCamera = vi.fn();
+
+    vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Cam A" }),
+        videoCamera({ camera_id: "cam-b", label: "Cam B" }),
+      ],
+    });
+    vi.spyOn(api, "fetchCameraSegmentContinuity").mockImplementation(
+      async ({ cameraId }) => ({
+        visible: true,
+        take_id: cameraId === "cam-b" ? "  take-b  " : "   ",
+        camera_id: cameraId,
+        spans: [
+          {
+            segment_index: 0,
+            media_id: `${cameraId}-m0`,
+            rung_id: "4k30",
+            width: 3840,
+            height: 2160,
+            fps: 30,
+            timeline_start_sec: 0,
+            timeline_end_sec: 120,
+            is_rung_transition: false,
+            gap_before_sec: 0,
+          },
+          {
+            segment_index: 3,
+            media_id: `${cameraId}-m3`,
+            rung_id: "1080p30",
+            width: 1920,
+            height: 1080,
+            fps: 30,
+            timeline_start_sec: 120,
+            timeline_end_sec: 240,
+            is_rung_transition: false,
+            gap_before_sec: 0,
+          },
+        ],
+        rung_sequence: ["4k30", "1080p30"],
+        rung_transition_count: 0,
+        missing_segment_indices: [],
+        has_gaps: false,
+        total_playable_duration_sec: 240,
+        remux_required: false,
+      }),
+    );
+
+    const { container } = renderPanel(true, {
+      initialCameraId: "cam-b",
+      onSelectCamera,
+      onOpenMonitor,
+      onOpenReframe,
+    });
+
+    const seg3Button = await screen.findByRole("button", {
+      name: "Use segment #3 for reclaim",
+    });
+    await user.click(screen.getByRole("button", { name: "Open in Monitor" }));
+    await user.click(screen.getByRole("button", { name: "Reframe" }));
+    expect(onOpenMonitor).toHaveBeenCalledWith("cam-b");
+    expect(onOpenReframe).toHaveBeenCalledWith("cam-b");
+
+    const takeInput = screen.getByLabelText("Take ID");
+    await user.clear(takeInput);
+    await user.type(takeInput, "manual-take");
+    await user.click(seg3Button);
+    expect(screen.getByLabelText("Take ID")).toHaveValue("take-b");
+    expect(screen.getByLabelText("Segment index")).toHaveValue(3);
+
+    // Switch to cam-a where continuity.take_id is blank: existing Take ID stays intact.
+    await user.click(screen.getByRole("radio", { name: "Cam A" }));
+    expect(onSelectCamera).toHaveBeenCalledWith("cam-a");
+    await screen.findByRole("button", { name: "Use segment #3 for reclaim" });
+    const camATake = screen.getByLabelText("Take ID");
+    await user.clear(camATake);
+    await user.type(camATake, "custom-operator-take");
+    await user.click(
+      screen.getByRole("button", { name: "Use segment #3 for reclaim" }),
+    );
+    expect(screen.getByLabelText("Take ID")).toHaveValue(
+      "custom-operator-take",
+    );
+    expect(screen.getByLabelText("Segment index")).toHaveValue(3);
+
+    await expectNoA11yViolations(container);
   });
 });

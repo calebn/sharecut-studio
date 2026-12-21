@@ -1,11 +1,9 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import type { ReclaimBlockReason, SegmentTransportResponse } from "../api";
 import {
   useVideoSegmentLanding,
   type VideoSegmentLandingModel,
 } from "../hooks/useVideoSegmentLanding";
-import { useModels } from "../models";
-import { useDaw } from "../state/useDaw";
 import {
   Button,
   InlineError,
@@ -15,6 +13,7 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import type { PillTone } from "../ui/pillClassName";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Video segment landing";
 
@@ -58,10 +57,22 @@ function blockingReasonLabel(reason: ReclaimBlockReason): string {
   }
 }
 
+export type VideoSegmentLandingPanelProps = {
+  readonly initialCameraId?: string | null;
+  readonly onSelectCamera?: (cameraId: string) => void;
+  readonly onOpenMonitor?: (cameraId: string) => void;
+  readonly onOpenReframe?: (cameraId: string) => void;
+  readonly emptyFallback?: ReactNode;
+};
+
 export function VideoSegmentLandingPanelView({
   model,
+  onOpenMonitor,
+  onOpenReframe,
 }: {
   readonly model: VideoSegmentLandingModel;
+  readonly onOpenMonitor?: (cameraId: string) => void;
+  readonly onOpenReframe?: (cameraId: string) => void;
 }) {
   const takeInputId = useId();
   const segIndexInputId = useId();
@@ -111,7 +122,37 @@ export function VideoSegmentLandingPanelView({
 
       {model.cameras.length > 0 ? (
         <div className="video-segment-landing-section">
-          <h4 className="video-segment-landing-section-title">Camera</h4>
+          <div className="video-segment-landing-header">
+            <h4 className="video-segment-landing-section-title">Camera</h4>
+            {model.selectedCameraId && (onOpenMonitor || onOpenReframe) ? (
+              <div className="video-segment-landing-row">
+                {onOpenMonitor ? (
+                  <Button
+                    disabledReason={busyReason}
+                    onClick={() => {
+                      if (model.selectedCameraId) {
+                        onOpenMonitor(model.selectedCameraId);
+                      }
+                    }}
+                  >
+                    Open in Monitor
+                  </Button>
+                ) : null}
+                {onOpenReframe ? (
+                  <Button
+                    disabledReason={busyReason}
+                    onClick={() => {
+                      if (model.selectedCameraId) {
+                        onOpenReframe(model.selectedCameraId);
+                      }
+                    }}
+                  >
+                    Reframe
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           <SegmentedControl label="Camera selection" role="radiogroup">
             {model.cameras.map((cam) => {
               const label = cam.label.trim() || cam.camera_id;
@@ -176,6 +217,19 @@ export function VideoSegmentLandingPanelView({
                         {`Gap ${span.gap_before_sec.toFixed(2)}s`}
                       </Pill>
                     ) : null}
+                    <Button
+                      aria-label={`Use segment #${String(span.segment_index)} for reclaim`}
+                      disabledReason={busyReason}
+                      onClick={() => {
+                        const cleanTakeId = continuity.take_id.trim();
+                        model.updateReclaimDraft({
+                          segmentIndexText: String(span.segment_index),
+                          ...(cleanTakeId ? { takeId: cleanTakeId } : {}),
+                        });
+                      }}
+                    >
+                      Use for reclaim
+                    </Button>
                   </div>
                 </li>
               ))}
@@ -365,48 +419,83 @@ export function VideoSegmentLandingPanelView({
 
 function VideoSegmentLandingPanelHost({
   projectPath,
-}: {
+  initialCameraId,
+  onSelectCamera,
+  onOpenMonitor,
+  onOpenReframe,
+  emptyFallback,
+}: VideoSegmentLandingPanelProps & {
   readonly projectPath: string;
 }) {
-  const model = useVideoSegmentLanding({ enabled: true, projectPath });
+  const model = useVideoSegmentLanding({
+    enabled: true,
+    projectPath,
+    initialCameraId,
+    onSelectCamera,
+  });
   if (!model.visible) {
-    if (!model.error) return null;
-    return (
-      <section
-        className="video-segment-landing-panel"
-        aria-label={SECTION_LABEL}
-      >
-        <InlineError message={model.error} origin="action" />
-        <div className="video-segment-landing-row">
-          <Button
-            disabledReason={
-              model.loading ? "Refreshing segment landing state." : undefined
-            }
-            onClick={() => void model.refresh()}
-          >
-            Retry
-          </Button>
-        </div>
-      </section>
-    );
+    if (model.error) {
+      return (
+        <section
+          className="video-segment-landing-panel"
+          aria-label={SECTION_LABEL}
+        >
+          <InlineError message={model.error} origin="action" />
+          <div className="video-segment-landing-row">
+            <Button
+              disabledReason={
+                model.loading ? "Refreshing segment landing state." : undefined
+              }
+              onClick={() => void model.refresh()}
+            >
+              Retry
+            </Button>
+          </div>
+        </section>
+      );
+    }
+    if (model.loading && emptyFallback) {
+      return (
+        <section
+          className="video-segment-landing-panel"
+          aria-label={SECTION_LABEL}
+        >
+          <p className="video-segment-landing-meta">Checking cameras…</p>
+        </section>
+      );
+    }
+    return emptyFallback ? <>{emptyFallback}</> : null;
   }
-  return <VideoSegmentLandingPanelView model={model} />;
+  return (
+    <VideoSegmentLandingPanelView
+      model={model}
+      onOpenMonitor={onOpenMonitor}
+      onOpenReframe={onOpenReframe}
+    />
+  );
 }
 
 /**
  * Host-only `PODCAST_VIDEO`-gated Video Segment Landing, Continuity & Reclaim
- * panel (`VID-14` Slice 5): renders `null` with zero network calls when video is
- * disabled, for guests, on Home, or when `visible === false`.
+ * panel (`VID-14` Slice 5/7): renders `null` with zero network calls when video is
+ * disabled, for guests, on Home, or when `visible === false` without `emptyFallback`.
  */
-export function VideoSegmentLandingPanel() {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
-  const projectPath = useDaw((s) => s.projectPath);
-  return video &&
-    guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
-    <VideoSegmentLandingPanelHost projectPath={projectPath} />
+export function VideoSegmentLandingPanel({
+  initialCameraId,
+  onSelectCamera,
+  onOpenMonitor,
+  onOpenReframe,
+  emptyFallback,
+}: VideoSegmentLandingPanelProps = {}) {
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
+    <VideoSegmentLandingPanelHost
+      projectPath={hostPath}
+      initialCameraId={initialCameraId}
+      onSelectCamera={onSelectCamera}
+      onOpenMonitor={onOpenMonitor}
+      onOpenReframe={onOpenReframe}
+      emptyFallback={emptyFallback}
+    />
   ) : null;
 }
