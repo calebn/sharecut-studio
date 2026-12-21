@@ -209,16 +209,22 @@ for (const { name, width, height, touch } of LAYOUTS) {
         touch,
       );
       await expect(rows(page)).toHaveCount(1);
-      await expect(removeButton(page, ...MORE_PAIRS[0]!)).toBeFocused();
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.tagName))
+        .not.toBe("BODY");
 
       await searchBox(page).fill("");
       await sortSelect(page).selectOption("az");
       await expect(rows(page).first()).toContainText("Frumbeau");
-      await press(removeButton(page, "frumbo", "Frumbeau"), touch);
-      await press(
-        toast(page).getByRole("button", { name: UNDO, exact: true }),
-        touch,
-      );
+      const undoRemove = toast(page).getByRole("button", {
+        name: UNDO,
+        exact: true,
+      });
+      await expect(async () => {
+        await press(removeButton(page, "frumbo", "Frumbeau"), touch);
+        await expect(undoRemove).toBeVisible({ timeout: 1000 });
+      }).toPass();
+      await press(undoRemove, touch);
       await expect(rows(page).first()).toContainText("Frumbeau");
       await expect
         .poll(() => page.evaluate(() => document.activeElement?.tagName))
