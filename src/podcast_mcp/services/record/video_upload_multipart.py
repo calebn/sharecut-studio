@@ -7,13 +7,14 @@ import hashlib
 import hmac
 import logging
 import os
-import uuid
+import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 from podcast_mcp.models import record_artifacts_dir
-from podcast_mcp.services.media import DownloadResult, download_object_to_file
+from podcast_mcp.services.media import DownloadBusy, DownloadResult, download_object_to_file
 from podcast_mcp.services.record.upload import (
     RecordUploadError,
     parse_participant_id,
@@ -66,6 +67,16 @@ class StagedVideoSegment:
     sha256: str
     size: int
     reused: bool
+
+
+class VideoUploadReadiness(StrEnum):
+    READY = "ready"
+    MISSING = "missing"
+    GONE = "gone"
+
+
+STAGING_DIR_NAME = "video_direct_staging"
+MISMATCH_SUFFIX = ".mismatch"
 
 
 @dataclass(frozen=True)
@@ -163,6 +174,36 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
+def video_staging_path(
+    root: Path,
+    *,
+    session_id: str,
+    participant_id: str,
+    take_index: int,
+    segment_index: int,
+    sha256: str,
+) -> Path:
+    sid = parse_session_id(session_id)
+    pid = parse_participant_id(participant_id)
+    take = parse_video_index(take_index, name="take_index")
+    seg = parse_video_index(segment_index, name="segment_index")
+    digest = sha256.strip().lower()[:16]
+    name = f"{sid}-{pid}-t{take}-s{seg}-{digest}.stage"
+    return record_artifacts_dir(root) / STAGING_DIR_NAME / name
+
+
+def _make_parents(directory: Path) -> None:
+    missing: list[Path] = []
+    cursor = directory
+    while not cursor.exists() and cursor != cursor.parent:
+        missing.append(cursor)
+        cursor = cursor.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    for created in reversed(missing):
+        _fsync_dir(created)
+        _fsync_dir(created.parent)
+
+
 def _cleanup_staging_files(staged_dest: Path) -> None:
     for candidate in (
         staged_dest,
@@ -251,7 +292,7 @@ def presign_video_multipart_parts(
 
 
 def _install_staged(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
-    final_path.parent.mkdir(parents=True, exist_ok=True)
+    _make_parents(final_path.parent)
     try:
         os.link(staged_path, final_path)
     except FileExistsError:
@@ -307,6 +348,7 @@ def stage_video_segment(
     target: VideoMultipartSegmentTarget,
     object_key: str,
     on_staged: Callable[[StagedVideoSegment], None],
+    cancel: Callable[[], bool] | None = None,
 ) -> StagedVideoSegment:
     sid, pid, take_idx, seg_idx, sha_lower, declared = _verify_target_and_key(target, object_key)
     seg_rel = video_segment_relpath(sid, pid, take_idx, seg_idx, sha_lower)
@@ -317,7 +359,14 @@ def stage_video_segment(
         on_staged(staged)
         _delete_object(client, object_key)
         return staged
-    staging_dest = record_artifacts_dir(root) / "video_direct_staging" / f"{uuid.uuid4().hex}.stage"
+    staging_dest = video_staging_path(
+        root,
+        session_id=sid,
+        participant_id=pid,
+        take_index=take_idx,
+        segment_index=seg_idx,
+        sha256=sha_lower,
+    )
     staged_out: list[StagedVideoSegment] = []
 
     def ack(result: DownloadResult) -> None:
@@ -335,10 +384,89 @@ def stage_video_segment(
             expected_sha256=sha_lower,
             max_bytes=VIDEO_SEGMENT_MAX_BYTES,
             ack=ack,
+            cancel=cancel,
         )
-    finally:
+    except DownloadBusy:
+        raise
+    except BaseException:
         _cleanup_staging_files(staging_dest)
+        raise
+    _cleanup_staging_files(staging_dest)
     return staged_out[0]
+
+
+def purge_video_segment_files(
+    root: Path,
+    *,
+    session_id: str,
+    participant_id: str,
+    take_index: int,
+    segment_index: int,
+    sha256: str,
+    keep_final: bool = False,
+) -> None:
+    sid = parse_session_id(session_id)
+    pid = parse_participant_id(participant_id)
+    take = parse_video_index(take_index, name="take_index")
+    seg = parse_video_index(segment_index, name="segment_index")
+    digest = sha256.strip().lower()
+    final_path = root / video_segment_relpath(sid, pid, take, seg, digest)
+    staging = video_staging_path(
+        root,
+        session_id=sid,
+        participant_id=pid,
+        take_index=take,
+        segment_index=seg,
+        sha256=digest,
+    )
+    _cleanup_staging_files(staging)
+    with contextlib.suppress(OSError):
+        final_path.with_name(final_path.name + MISMATCH_SUFFIX).unlink(missing_ok=True)
+    if not keep_final:
+        with contextlib.suppress(OSError):
+            final_path.unlink(missing_ok=True)
+
+
+def sweep_video_staging(root: Path) -> int:
+    directory = record_artifacts_dir(root) / STAGING_DIR_NAME
+    removed = 0
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def video_upload_ready(
+    client: ObjectStoreClient,
+    *,
+    target: VideoMultipartSegmentTarget,
+    object_key: str,
+    upload_id: str,
+) -> VideoUploadReadiness:
+    _sid, _pid, _take, _seg, _sha, declared = _verify_target_and_key(target, object_key)
+    clean_upload_id = _clean_upload_id(upload_id)
+    total_parts = video_part_count(declared)
+    try:
+        parts = client.list_parts(object_key, clean_upload_id)
+    except MultipartUploadGoneError:
+        head = client.head_object(object_key)
+        if head is not None and head.size == declared:
+            return VideoUploadReadiness.READY
+        return VideoUploadReadiness.GONE
+    stored = {part.part_number for part in parts}
+    if stored.issuperset(range(1, total_parts + 1)):
+        return VideoUploadReadiness.READY
+    return VideoUploadReadiness.MISSING
 
 
 def complete_video_multipart(
@@ -400,8 +528,13 @@ __all__ = [
     "PresignedVideoPartsResult",
     "StagedVideoSegment",
     "VideoMultipartSegmentTarget",
+    "VideoUploadReadiness",
     "abort_video_multipart",
     "complete_video_multipart",
     "presign_video_multipart_parts",
+    "purge_video_segment_files",
     "stage_video_segment",
+    "sweep_video_staging",
+    "video_staging_path",
+    "video_upload_ready",
 ]

@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS record_video_segments (
 );
 """
 
+_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS record_video_segments_state ON record_video_segments (state)",
+    "CREATE INDEX IF NOT EXISTS record_video_segments_purge ON record_video_segments (purge_owed)",
+)
+
 _ADDED_COLUMNS = (
     ("resumed_ns", "INTEGER NOT NULL DEFAULT 0"),
     ("purge_owed", "INTEGER NOT NULL DEFAULT 0"),
@@ -88,6 +93,8 @@ def _add_missing_columns(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE record_video_segments ADD COLUMN {name} {definition}")
             if name == "resumed_ns":
                 conn.execute("UPDATE record_video_segments SET resumed_ns = updated_ns")
+    for statement in _INDEXES:
+        conn.execute(statement)
     conn.commit()
 
 
@@ -156,6 +163,8 @@ class VideoSegmentReason(StrEnum):
     CONSENT_WITHDRAWN = "consent_withdrawn"
     PERSON_REMOVED = "person_removed"
     NOT_RECORDED_ROLE = "not_recorded_role"
+    FILE_MISSING = "file_missing"
+    PROBE_UNREADABLE = "probe_unreadable"
 
 
 _S = VideoSegmentState
@@ -164,8 +173,8 @@ _TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
     _S.OPEN: frozenset({_S.COMPLETING, _S.EXPIRED, _S.REFUSED, _S.DISCARDED}),
     _S.COMPLETING: frozenset({_S.UPLOADED, _S.OPEN, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
     _S.UPLOADED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
-    _S.STAGED: frozenset({_S.LANDED, _S.LAND_FAILED, _S.REFUSED, _S.DISCARDED}),
-    _S.LAND_FAILED: frozenset({_S.STAGED, _S.REFUSED, _S.DISCARDED}),
+    _S.STAGED: frozenset({_S.LANDED, _S.LAND_FAILED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
+    _S.LAND_FAILED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
     _S.FAILED: frozenset({_S.REFUSED, _S.DISCARDED}),
     _S.EXPIRED: frozenset({_S.REFUSED, _S.DISCARDED}),
     _S.LANDED: frozenset(),
@@ -173,6 +182,7 @@ _TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
     _S.DISCARDED: frozenset(),
 }
 
+_CLEARING_MOVES = frozenset({(_S.STAGED, _S.FAILED), (_S.LAND_FAILED, _S.FAILED)})
 _WORK_STATES = (_S.OPEN, _S.COMPLETING, _S.UPLOADED, _S.STAGED, _S.LAND_FAILED)
 _REPLACEABLE = frozenset({_S.OPEN, _S.FAILED, _S.EXPIRED})
 _PURGE_STATES = frozenset({_S.REFUSED, _S.DISCARDED, _S.EXPIRED})
@@ -542,11 +552,16 @@ class VideoSegmentStore:
                 return TransitionResult(current, False)
             if target is _S.LANDED and not (media or current.media_id):
                 return TransitionResult(current, False)
+            clearing = (source, target) in _CLEARING_MOVES
             self._conn.execute(
                 "UPDATE record_video_segments SET state = ?, reason = ?, retry_after_ns = ?, "
-                "attempts = attempts + ?, land_attempts = land_attempts + ?, probe_json = COALESCE(?, probe_json), "
-                "relpath = COALESCE(?, relpath), media_id = COALESCE(?, media_id), "
-                "purge_owed = CASE WHEN ? THEN 1 ELSE purge_owed END, updated_ns = ?, acked_ns = CASE WHEN ? THEN COALESCE(acked_ns, ?) ELSE acked_ns END, "
+                "attempts = attempts + ?, land_attempts = land_attempts + ?, "
+                "probe_json = CASE WHEN ? THEN NULL ELSE COALESCE(?, probe_json) END, "
+                "relpath = CASE WHEN ? THEN NULL ELSE COALESCE(?, relpath) END, "
+                "media_id = COALESCE(?, media_id), "
+                "purge_owed = CASE WHEN ? THEN 1 ELSE purge_owed END, updated_ns = ?, "
+                "acked_ns = CASE WHEN ? THEN NULL WHEN ? THEN COALESCE(acked_ns, ?) "
+                "ELSE acked_ns END, "
                 "landed_ns = CASE WHEN ? THEN ? ELSE landed_ns END "
                 "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
                 "AND segment_index = ? AND sha256 = ? AND state = ?",
@@ -556,11 +571,14 @@ class VideoSegmentStore:
                     retry_after_ns,
                     1 if target is _S.FAILED else 0,
                     1 if target is _S.LAND_FAILED else 0,
+                    clearing,
                     probe_json,
+                    clearing,
                     path,
                     media,
                     target in _PURGE_STATES,
                     now,
+                    clearing,
                     target is _S.STAGED,
                     now,
                     target is _S.LANDED,
@@ -669,16 +687,27 @@ class VideoSegmentStore:
             return TransitionResult(self._fetch(slot), cur.rowcount == 1)
 
     def expire_open(
-        self, *, now_ns: int | None = None, max_age_s: int = VIDEO_OPEN_EXPIRY_S
+        self,
+        *,
+        now_ns: int | None = None,
+        max_age_s: int = VIDEO_OPEN_EXPIRY_S,
+        key: VideoSegmentKey | None = None,
     ) -> list[VideoSegmentRow]:
         now = time.time_ns() if now_ns is None else now_ns
         cutoff = now - max_age_s * 10**9
+        slot = None if key is None else _checked_key(key)
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
-            raw = self._conn.execute(
-                "SELECT * FROM record_video_segments WHERE state = 'open' AND resumed_ns < ? "
-                "ORDER BY session_id, take_index, participant_id, segment_index",
-                (cutoff,),
-            ).fetchall()
+            if slot is None:
+                raw = self._conn.execute(
+                    "SELECT * FROM record_video_segments WHERE state = 'open' "
+                    "AND resumed_ns < ? "
+                    "ORDER BY session_id, take_index, participant_id, segment_index",
+                    (cutoff,),
+                ).fetchall()
+            else:
+                raw = self._conn.execute(
+                    _SELECT_SLOT + " AND state = 'open' AND resumed_ns < ?", (*slot, cutoff)
+                ).fetchall()
             expired = [_row(item) for item in raw]
             for row in expired:
                 self._conn.execute(
