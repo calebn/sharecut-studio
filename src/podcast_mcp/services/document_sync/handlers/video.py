@@ -17,6 +17,7 @@ class ProgramEditReply(TypedDict):
     changed: bool
     switch_count: int
     summary: str
+    shot_id: str | None
     history_head_id: str
     edit_head_id: str
 
@@ -30,6 +31,7 @@ def _reply(ws: ProjectWorkspace, outcome: ProgramEditOutcome) -> ProgramEditRepl
         changed=outcome.changed,
         switch_count=outcome.switch_count,
         summary=outcome.summary,
+        shot_id=outcome.shot_id,
         history_head_id=ws.project.history.head_id(),
         edit_head_id=ws.project.history.edit_head_id(),
     )

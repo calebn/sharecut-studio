@@ -55,8 +55,14 @@ class PinShotPayload(BaseModel):
 
     cam: str = Field(min_length=1, description="The camera the pinned shot shows.")
     start: float = Field(ge=0, allow_inf_nan=False, description="Timeline second the pin starts.")
-    end: float = Field(
-        gt=0, allow_inf_nan=False, description="Timeline second the pin ends, after start."
+    end: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description=(
+            "Timeline second the pin ends, after start. Omit it to pin to the next cut: "
+            "the end of the shot under start, else the next shot's start, else the episode end."
+        ),
     )
     also: list[_Name] = Field(
         default_factory=list,
@@ -65,7 +71,7 @@ class PinShotPayload(BaseModel):
 
     @model_validator(mode="after")
     def _ordered_and_distinct(self) -> PinShotPayload:
-        if self.end <= self.start:
+        if self.end is not None and self.end <= self.start:
             raise ValueError("end must be after start")
         if _repeats(self.cam, self.also):
             raise ValueError("also must name each other camera once and not cam")

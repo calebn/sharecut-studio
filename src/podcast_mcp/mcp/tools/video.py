@@ -40,8 +40,9 @@ def _steer(
         _need(action, director=director)
         return "SetDirectorParams", dict(director or {})
     if action == "pin":
-        _need(action, cam=cam, start=start, end=end)
-        return "PinShot", {"cam": cam, "start": start, "end": end, "also": also or []}
+        _need(action, cam=cam, start=start)
+        span = {"start": start} if end is None else {"start": start, "end": end}
+        return "PinShot", {"cam": cam, **span, "also": also or []}
     if action == "unpin":
         return "UnpinShots", {"shot_ids": shot_ids, "start": start, "end": end}
     if action == "angle":
@@ -85,9 +86,12 @@ def register(mcp: MCPServer) -> None:
             "manual keeps the shots and edits only move them. action params: director is a "
             "dict of min_shot_sec, max_shot_sec, interjection_sec, lead_in_sec, "
             "recut_window_sec; in auto a shot-length change re-cuts the show. action pin: "
-            "cam, start, end (and also for a split or grid) pins that range to a camera; in "
+            "cam, start and optional end (and also for a split or grid) pins that range to a "
+            "camera; with no end the pin runs to the next cut: the end of the shot under start, "
+            "else the next shot's start, else the episode end. In "
             "auto the director heals the fragments beside the pin, and a pin overwrites "
-            "whatever lies under its range. action unpin: shot_ids or start and end; it "
+            "whatever lies under its range. Each change replies shot_id, the shot a pin made or "
+            "an angle changed. action unpin: shot_ids or start and end; it "
             "frees pinned or reviewed shots, and still_locked lists those an open comment "
             "holds. action angle: shot_id, cam (and also) re-angles one shot and pins "
             "it. action review: shot_ids, or none for every unreviewed director shot; do not "

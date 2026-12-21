@@ -5414,7 +5414,7 @@
       "omit": {
         "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons and keys, not from a global shortcut"
       },
-      "tooltip": "Hold one camera, or a split, over a range the director leaves alone",
+      "tooltip": "Hold one camera, or a split, over a range the director leaves alone, or from a start to the next cut",
       "presence": {
         "cursor": "none",
         "follow": "none"

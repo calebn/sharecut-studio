@@ -234,6 +234,7 @@ class ProgramEditOutcome:
     changed: bool
     switch_count: int
     still_locked: tuple[str, ...] = ()
+    shot_id: str | None = None
 
     @property
     def summary(self) -> str:
@@ -247,13 +248,17 @@ class ProgramEditOutcome:
 
 
 def _outcome(
-    project: EpisodeProject, before: str, still_locked: tuple[str, ...] = ()
+    project: EpisodeProject,
+    before: str,
+    still_locked: tuple[str, ...] = (),
+    shot_id: str | None = None,
 ) -> ProgramEditOutcome:
     program = project.timeline.program
     return ProgramEditOutcome(
         changed=program.model_dump_json() != before,
         switch_count=switch_count(program.shots, duration_of(project)),
         still_locked=still_locked,
+        shot_id=shot_id,
     )
 
 
@@ -341,7 +346,7 @@ def set_director_params(
 
 def _splice_shot(
     shots: Sequence[Shot], span: tuple[float, float], cam: str, also: tuple[str, ...], reason: str
-) -> list[Shot]:
+) -> tuple[list[Shot], str]:
     lo, hi = span
     numbers = itertools.count(next_shot_number(shots))
 
@@ -366,7 +371,7 @@ def _splice_shot(
         Shot(id=pin_id, start=lo, end=hi, cam=cam, also=list(also), source="pinned", reason=reason)
     )
     out.sort(key=lambda s: (s.start, s.end))
-    return out
+    return out, pin_id
 
 
 def _check_cameras(
@@ -402,31 +407,46 @@ def _layout_reason(also: Sequence[str]) -> str:
     return "layout_override" if also else "manual_pin"
 
 
+def _next_cut(shots: Sequence[Shot], start: float, duration: float) -> float:
+    ordered = sorted(shots, key=lambda s: (s.start, s.end))
+    under = next((s for s in ordered if s.start - _EPS <= start < s.end - _EPS), None)
+    if under is not None:
+        return under.end
+    return next((s.start for s in ordered if s.start > start), duration)
+
+
 def apply_pin_shot(
-    project: EpisodeProject, cam: str, start: float, end: float, also: Sequence[str]
+    project: EpisodeProject, cam: str, start: float, end: float | None, also: Sequence[str]
 ) -> ProgramEditOutcome:
     _require_video(project)
     program = project.timeline.program
     before = program.model_dump_json()
-    lo, hi = round(start, 6), round(min(end, duration_of(project)), 6)
+    duration = duration_of(project)
+    lo = round(start, 6)
+    hi = round(min(_next_cut(program.shots, lo, duration) if end is None else end, duration), 6)
     if hi - lo <= _EPS:
         raise _refuse("The pin lies outside the episode.")
     _check_cameras(project, [cam, *also], lo, hi)
-    twin = any(
-        s.source == "pinned"
-        and (s.cam, s.also) == (cam, list(also))
-        and abs(s.start - lo) <= _EPS
-        and abs(s.end - hi) <= _EPS
-        for s in program.shots
+    twin = next(
+        (
+            s
+            for s in program.shots
+            if s.source == "pinned"
+            and (s.cam, s.also) == (cam, list(also))
+            and abs(s.start - lo) <= _EPS
+            and abs(s.end - hi) <= _EPS
+        ),
+        None,
     )
-    if not twin:
-        program.shots = _splice_shot(
-            program.shots, (lo, hi), cam, tuple(also), _layout_reason(also)
-        )
-        redirect_after_edit(project, [(lo, hi)])
-        if program.director.enabled:
-            _absorb_slivers(project, (lo, hi), [cam, *also])
-    return _outcome(project, before)
+    if twin is not None:
+        return _outcome(project, before, shot_id=twin.id)
+    program.shots, pin_id = _splice_shot(
+        program.shots, (lo, hi), cam, tuple(also), _layout_reason(also)
+    )
+    redirect_after_edit(project, [(lo, hi)])
+    if program.director.enabled:
+        _absorb_slivers(project, (lo, hi), [cam, *also])
+    return _outcome(project, before, shot_id=pin_id)
 
 
 def _absorb_slivers(
@@ -497,7 +517,7 @@ def apply_set_shot_angle(
     if (shot.cam, shot.also, shot.source) != (cam, list(also), "pinned"):
         shot.cam, shot.also, shot.source = cam, list(also), "pinned"
         shot.reason = _layout_reason(also)
-    return _outcome(project, before)
+    return _outcome(project, before, shot_id=shot.id)
 
 
 def apply_mark_shots_reviewed(
@@ -523,7 +543,7 @@ def apply_pin_edit(
 ) -> ProgramEditOutcome:
     if edit == "pin_shot":
         return apply_pin_shot(
-            project, payload["cam"], payload["start"], payload["end"], payload.get("also", [])
+            project, payload["cam"], payload["start"], payload.get("end"), payload.get("also", [])
         )
     if edit == "unpin_shots":
         return apply_unpin_shots(

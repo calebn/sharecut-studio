@@ -75,7 +75,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `MoveClips` | `clips` (array[object]) | — |
 | `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]) |
-| `PinShot` | `cam` (string), `end` (number), `start` (number) | `also` (array[string]) |
+| `PinShot` | `cam` (string), `start` (number) | `also` (array[string]), `end` (number \| null) |
 | `PrecorrectTranscript` | — | — |
 | `ProposeChapter` | `time` (number), `title` (string) | `end` (number \| null), `reason` (string), `review_required` (boolean), `url` (string \| null) |
 | `ProposeCommand` | `command_type` (string), `proposed_command_id` (string) | `payload` (object) |

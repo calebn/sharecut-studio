@@ -511,7 +511,7 @@ picture there changes only at the next edit in that window. The three remap
 limits above still stand, so a move re-cuts only at its origin. The director has
 two modes, auto and manual, stored as `Director.enabled` with no format change;
 pinning in auto already is the assisted case. `PinShot`, `UnpinShots`,
-`SetShotAngle` and `MarkShotsReviewed` steer the picture by hand: in auto a pin
+`SetShotAngle` and `MarkShotsReviewed` steer the picture by hand. A pin may omit `end`: it then runs to the next cut, which the server works out when it applies the pin, after any pin queued before it (the end of the shot under `start`, else the next shot's start, else the episode end). Every reply carries `shot_id`, the shot a pin made (or the matching pin it already had) or an angle changed. In auto a pin
 or an unpin re-cuts the window around it, so no auto shot beside it is left under
 the shortest shot while its camera covers the widened range, and in manual the fragments stay. A pin overwrites
 whatever lies under its range, and a remainder keeps its lock. A pin or a
@@ -541,13 +541,18 @@ The pure switch and view-model modules read the generated server types, and the
 The Video studio Program panel (`panels/VideoProgramPanel.tsx`, driven by
 `hooks/useVideoProgram.ts`) reads this Program from `ProjectView.video` and runs no
 director of its own. It sends `SetProgramMode` (the mode toggle and **Direct the show**),
-`PinShot` (a live pin, sent once when it ends), `SetShotAngle` (a paused re-angle, and
-**Pin shot**), `UnpinShots` (**Unpin shot**) and `MarkShotsReviewed` (one shot, or every
-unreviewed director shot) through `video/programCommands.ts`, with payloads built by
+`PinShot` (sent when a live pin ends: pause, Stop, a seek, or leaving the episode, with the
+end at the last second played; and from a paused key, from the playhead to the next cut,
+with no `end`), `SetShotAngle` (**Pin shot** only), `UnpinShots` (**Unpin shot**) and
+`MarkShotsReviewed` (one shot from **Mark reviewed**, and **Mark all reviewed** with no ids,
+so the server marks every unreviewed director shot when it applies) through `video/programCommands.ts`, with payloads built by
 `video/programPayloads.ts`. Those five commands are `GUI_SENT`. `SetDirectorParams` stays
-`NO_GUI_SENDER`: the panel has no director settings. A reply with `changed: false` says
-nothing. A reply that reports `still_locked` shows the server's `summary`, which names
-the comment holding the shot. A refusal such as `camera_has_no_media_here` shows the
+`NO_GUI_SENDER`: the panel has no director settings. The panel shows a notice from the reply, never before it. A queued reply shows nothing. A reply
+that reports `still_locked` shows the server's `summary`, which names the comment holding
+the shot, whatever `changed` says. Any other reply with `changed: false` shows a no-op line
+("That switch is already pinned.", "That shot already shows this angle.", "Nothing to
+unpin.", "Already reviewed."), and a mode change shows nothing. The panel selects the shot
+the reply names in `shot_id` once the Program view holds it. A refusal such as `camera_has_no_media_here` shows the
 server's message. The panel's keys 1 to 9, Alt+1 to 9, W, G and Esc work only inside the
 focused panel and are not global shortcuts, so no keymap row exists.
 

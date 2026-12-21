@@ -758,8 +758,8 @@ export interface PinShotPayload {
   cam: string;
   /** Timeline second the pin starts. */
   start: number;
-  /** Timeline second the pin ends, after start. */
-  end: number;
+  /** Timeline second the pin ends, after start. Omit it to pin to the next cut: the end of the shot under start, else the next shot's start, else the episode end. */
+  end?: number | null;
   /** Cameras shown beside cam, for a 2-up, 3-up or 4-up layout. */
   also?: Array<string>;
 }
