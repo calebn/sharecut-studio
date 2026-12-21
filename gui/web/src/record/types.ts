@@ -114,6 +114,7 @@ export type PreRollRound = {
   round: number;
   requested_wall_ms: number;
   duration_ms: number;
+  participant_ids?: string[];
 };
 
 /** The first take's "Quiet please" countdown; the server's PRE_ROLL_MS must match. */

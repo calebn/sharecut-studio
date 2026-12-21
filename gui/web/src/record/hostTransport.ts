@@ -4,6 +4,7 @@ import { useDawStore } from "../state/dawStore";
 import { prepareHostKeeperStorage } from "./hostKeeperStorage";
 import { hostRecordsMic } from "./hostRecording";
 import { useRecordHostStore } from "./hostStore";
+import { isWaitingStart, TAKE_CHANGED_REASON } from "./startRefusals";
 
 const EXPECTED: Record<string, string> = {
   Start: "recording",
@@ -17,6 +18,15 @@ let transportEpoch = 0;
 /** The server's definite refusal of a Start whose `expected_take_index` was stale. */
 function isSupersededStart(err: unknown): boolean {
   return err instanceof Error && err.message.includes("start superseded");
+}
+
+async function storeCurrentRoom(path: string): Promise<boolean> {
+  const current = await loadHostRecordState(path).catch(() => null);
+  if (!current) {
+    return false;
+  }
+  useRecordHostStore.getState().setSnapshot(current);
+  return current.state === "recording";
 }
 
 export async function submitHostRecordTransport(
@@ -35,9 +45,16 @@ export async function submitHostRecordTransport(
     commandType === "SetGuestsSeeNotes" ||
     commandType === "Consent"
   ) {
-    useRecordHostStore
-      .getState()
-      .setSnapshot(await postHostRecordCommand(path, commandType, payload));
+    try {
+      useRecordHostStore
+        .getState()
+        .setSnapshot(await postHostRecordCommand(path, commandType, payload));
+    } catch (err) {
+      if (commandType === "PreRoll" && isWaitingStart(err)) {
+        await storeCurrentRoom(path);
+      }
+      throw err;
+    }
     return;
   }
   const token = ++transportEpoch;
@@ -65,10 +82,18 @@ export async function submitHostRecordTransport(
     if (token !== transportEpoch) {
       return;
     }
+    if (commandType === "Start" && isWaitingStart(err)) {
+      outcomeVerified = true;
+      await storeCurrentRoom(path);
+      throw err;
+    }
     if (commandType === "Start" && isSupersededStart(err)) {
       // The server answered: another surface changed the take first. The risk is over.
       outcomeVerified = true;
-      throw err;
+      if (await storeCurrentRoom(path)) {
+        return;
+      }
+      throw new Error(TAKE_CHANGED_REASON);
     }
     const current = await loadHostRecordState(path);
     if (token !== transportEpoch) {

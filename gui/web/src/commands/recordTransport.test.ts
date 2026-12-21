@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecordHostStore } from "../record/hostStore";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject, recordSnapshot } from "../test/fixtures";
+import {
+  minimalProject,
+  recordParticipant,
+  recordSnapshot,
+} from "../test/fixtures";
 import { clearRegisteredCommands, execute } from "./execute";
 import { executePointerCommand } from "./pointer";
 import { runAndAnnounceRefusal } from "./refusal";
@@ -66,7 +70,10 @@ describe("record transport command failures", () => {
       submit.mockRejectedValue(new Error("Room is not ready"));
       const result = await execute(id);
       expect(result.status).toBe("disabled");
-      expect(submit).toHaveBeenCalledWith(type);
+      expect(submit).toHaveBeenCalledWith(
+        type,
+        ...(type === "Start" ? [{ expected_take_index: 0, without: [] }] : []),
+      );
       expect(useRecordHostStore.getState().transportError).toBe(
         "Room is not ready",
       );
@@ -227,5 +234,102 @@ describe("record transport command failures", () => {
         reason: "Landing recordings is host-only",
       });
     });
+  });
+});
+
+describe("record.start with a guest who has not joined", () => {
+  const ben = {
+    code: "consent_pending" as const,
+    participant_id: "p_ben",
+    display_name: "Ben",
+  };
+
+  beforeEach(() => {
+    clearRegisteredCommands();
+    registerDawCommands();
+    submit.mockReset();
+    submit.mockResolvedValue(undefined);
+    useDawStore.getState().hydrate("/tmp/p.json", minimalProject());
+    useDawStore.setState({ stage: "record" });
+    useRecordHostStore.getState().setStartPromptOpen(false);
+    useRecordHostStore.setState({
+      connected: true,
+      recordSettled: true,
+      snapshot: recordSnapshot({
+        state: "lobby",
+        take_index: 0,
+        pre_roll_enabled: false,
+        start_blockers: [ben],
+        participants: [
+          recordParticipant({ participant_id: "p_host", role: "host" }),
+        ],
+      }),
+    });
+  });
+
+  afterEach(() => {
+    useRecordHostStore.getState().setStartPromptOpen(false);
+    useRecordHostStore.setState({ connected: false, snapshot: null });
+  });
+
+  it("opens the prompt and sends no Start", async () => {
+    expect(await execute("record.start")).toEqual({ status: "ok" });
+    expect(submit).not.toHaveBeenCalled();
+    expect(useRecordHostStore.getState().startPromptOpen).toBe(true);
+  });
+
+  it("opens the Record stage first when it runs from another stage", async () => {
+    useDawStore.setState({ stage: "edit" });
+    expect(await execute("record.start")).toEqual({ status: "ok" });
+    expect(useDawStore.getState().stage).toBe("record");
+    expect(submit).not.toHaveBeenCalled();
+    expect(useRecordHostStore.getState().startPromptOpen).toBe(true);
+  });
+
+  it("starts with exactly the ids it is given, and no prompt", async () => {
+    expect(await execute("record.start", { without: ["p_ben"] })).toEqual({
+      status: "ok",
+    });
+    expect(submit).toHaveBeenCalledWith("Start", {
+      expected_take_index: 0,
+      without: ["p_ben"],
+    });
+    expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
+  });
+
+  it("ignores ids that are not strings", async () => {
+    await execute("record.start", { without: ["p_ben", 7, null] });
+    expect(submit).toHaveBeenCalledWith("Start", {
+      expected_take_index: 0,
+      without: ["p_ben"],
+    });
+  });
+
+  it("does nothing on R while the prompt is open, and opens it on the first R", async () => {
+    useRecordHostStore.setState({ startPromptOpen: false });
+    const { setRoomKeys } = await import("../state/roomKeys");
+    setRoomKeys({
+      take: "idle",
+      start: () => void execute("record.start"),
+      stop: undefined,
+      pause: undefined,
+      mute: undefined,
+    });
+    expect(await execute("room.take")).toEqual({ status: "ok" });
+    await vi.waitFor(() =>
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(true),
+    );
+    const handler = vi.fn();
+    setRoomKeys({
+      take: "idle",
+      start: handler,
+      stop: undefined,
+      pause: undefined,
+      mute: undefined,
+    });
+    expect(await execute("room.take")).toEqual({ status: "ok" });
+    expect(handler).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    setRoomKeys(null);
   });
 });

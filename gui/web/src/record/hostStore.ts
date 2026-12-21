@@ -8,6 +8,7 @@ import {
 } from "./goneGuestNotices";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { ByteSink } from "./keeper/store";
+import { startPromptFor } from "./startPrompt";
 import {
   type CaptureHealth,
   type RecordSessionSummary,
@@ -29,6 +30,8 @@ type RecordHostState = {
   /** Kept here, not in a component, so a Stage switch or an unmount never loses the Start. */
   preRoll: HostPreRoll | null;
   setPreRoll: (preRoll: HostPreRoll | null) => void;
+  startPromptOpen: boolean;
+  setStartPromptOpen: (open: boolean) => void;
   snapshot: RecordSnapshot | null;
   receivedAtMs: number | null;
   connected: boolean;
@@ -125,6 +128,8 @@ const clearViewport = () => {
 export const useRecordHostStore = create<RecordHostState>((set) => ({
   preRoll: null,
   setPreRoll: (preRoll) => set({ preRoll }),
+  startPromptOpen: false,
+  setStartPromptOpen: (startPromptOpen) => set({ startPromptOpen }),
   snapshot: null,
   receivedAtMs: null,
   connected: false,
@@ -161,6 +166,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
           snapshot: null,
           receivedAtMs: null,
           preRoll: null,
+          startPromptOpen: false,
           goneGuests: EMPTY_GONE_GUESTS,
           recoveryRefreshTick,
         };
@@ -210,6 +216,12 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
         state.preRoll &&
         snapshot.state === "lobby" &&
         snapshot.session_id === state.preRoll.sessionId;
+      const keepStartPrompt =
+        state.startPromptOpen &&
+        snapshot !== null &&
+        snapshot.session_id === state.snapshot?.session_id &&
+        (snapshot.state === "lobby" || snapshot.state === "stopped") &&
+        startPromptFor(snapshot) !== null;
       return {
         ...cleared,
         ...(snapshot
@@ -218,6 +230,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
         snapshot,
         receivedAtMs: snapshot ? performance.now() : null,
         preRoll: keepPreRoll ? state.preRoll : null,
+        startPromptOpen: keepStartPrompt,
         goneGuests: reconcileGoneGuests(state.goneGuests, snapshot),
       };
     }),

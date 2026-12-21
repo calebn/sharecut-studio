@@ -178,8 +178,14 @@ export {
 export { announceRoomToneAsks } from "./roomToneAskToast";
 export { StorageHeadroomWarning } from "./StorageHeadroomWarning";
 export { SAVE_STATE_COPY, type SegmentAckRow } from "./saveStatus";
+export {
+  type StartPrompt,
+  startPromptFor,
+  uncoveredPendingIds,
+} from "./startPrompt";
 export { clippingFromRows } from "./takeClippingRows";
 export { type TakeInput, takeInputs } from "./takeInputs";
+export { tookPartInAnyTake } from "./takePart";
 export {
   type CaptureHealth,
   HEARING_COPY,

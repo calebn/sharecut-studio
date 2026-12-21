@@ -12,6 +12,15 @@ import {
   preRollActive,
   preRollLeftMs,
 } from "./preRollClock";
+import {
+  hasHardBlocker,
+  MIC_OFF_NO_GUEST_REASON,
+  nobodyAccepted,
+  refusedAtCountdownCopy,
+  startPromptFor,
+  uncoveredPendingIds,
+} from "./startPrompt";
+import { isWaitingStart } from "./startRefusals";
 import type { RecordSnapshot } from "./types";
 
 /**
@@ -83,6 +92,31 @@ async function startedElsewhereDuringPreRoll(
   return false;
 }
 
+function countdownFailure(err: unknown): string {
+  const live = useRecordHostStore.getState().snapshot;
+  return isWaitingStart(err) && live
+    ? refusedAtCountdownCopy(live)
+    : errorMessage(err);
+}
+
+function startPayload(
+  snapshot: RecordSnapshot | null,
+  without: readonly string[],
+): Record<string, unknown> {
+  return snapshot
+    ? { expected_take_index: snapshot.take_index, without: [...without] }
+    : {};
+}
+
+function reopenStartPrompt(): boolean {
+  const live = useRecordHostStore.getState().snapshot;
+  if (!live || startPromptFor(live) === null) {
+    return false;
+  }
+  useRecordHostStore.getState().setStartPromptOpen(true);
+  return true;
+}
+
 function superseded(err: unknown): boolean {
   return err instanceof Error && err.message.includes(SUPERSEDED);
 }
@@ -91,12 +125,14 @@ function superseded(err: unknown): boolean {
 export function shouldPreRoll(
   snapshot: RecordSnapshot,
   elapsedSinceSnapshotMs: number,
+  without: readonly string[] = [],
 ): boolean {
   return (
     snapshot.state === "lobby" &&
     !snapshot.takes?.length &&
     snapshot.pre_roll_enabled !== false &&
-    (snapshot.start_blockers ?? []).length === 0 &&
+    hasHardBlocker(snapshot) === false &&
+    uncoveredPendingIds(snapshot, without).length === 0 &&
     roomToneRoundLeftMs(snapshot, elapsedSinceSnapshotMs) === 0 &&
     !preRollActive(snapshot, elapsedSinceSnapshotMs)
   );
@@ -127,7 +163,7 @@ async function fire(round: number): Promise<void> {
       !superseded(err) &&
       useRecordHostStore.getState().snapshot?.state !== "recording"
     ) {
-      useRecordHostStore.getState().setTransportError(errorMessage(err));
+      useRecordHostStore.getState().setTransportError(countdownFailure(err));
     }
   } finally {
     if (useRecordHostStore.getState().preRoll?.round === round) {
@@ -180,7 +216,11 @@ export function cancelPreRollTimer(): void {
  * one, and otherwise sends Start as before. It returns once the countdown is
  * announced; it never waits it out, so a second tap can skip it.
  */
-export async function recordOrSkipPreRoll(): Promise<void> {
+export async function recordOrSkipPreRoll({
+  without = [],
+}: {
+  without?: readonly string[];
+} = {}): Promise<void> {
   const store = useRecordHostStore.getState();
   const snapshot = store.snapshot;
   const now = performance.now();
@@ -194,13 +234,13 @@ export async function recordOrSkipPreRoll(): Promise<void> {
       return;
     }
     try {
-      await submitHostRecordTransport("Start", {
-        expected_take_index: snapshot.take_index,
-      });
+      await submitHostRecordTransport("Start", startPayload(snapshot, without));
     } catch (err) {
       // Another surface started first: the take is open, nothing to show. Any other
       // refusal leaves the countdown and its timer as they were, so the Start still comes.
-      if (!superseded(err)) {
+      if (isWaitingStart(err)) {
+        useRecordHostStore.getState().setTransportError(countdownFailure(err));
+      } else if (!superseded(err)) {
         throw err;
       }
     }
@@ -210,11 +250,21 @@ export async function recordOrSkipPreRoll(): Promise<void> {
     }
     return;
   }
-  if (opening) {
+  if (opening || store.startPromptOpen) {
     return;
   }
-  if (!snapshot || !shouldPreRoll(snapshot, elapsed)) {
-    await submitHostRecordTransport("Start");
+  if (snapshot && uncoveredPendingIds(snapshot, without).length > 0) {
+    if (!hasHardBlocker(snapshot)) {
+      if (nobodyAccepted(snapshot)) {
+        throw new Error(MIC_OFF_NO_GUEST_REASON);
+      }
+      store.setStartPromptOpen(true);
+      return;
+    }
+  }
+  store.setStartPromptOpen(false);
+  if (!snapshot || !shouldPreRoll(snapshot, elapsed, without)) {
+    await startOrPrompt(snapshot, without);
     return;
   }
   opening = true;
@@ -224,10 +274,13 @@ export async function recordOrSkipPreRoll(): Promise<void> {
       void prepareHostKeeperStorage().catch(() => undefined);
     }
     try {
-      await submitHostRecordTransport("PreRoll");
+      await submitHostRecordTransport("PreRoll", { without: [...without] });
     } catch (err) {
+      if (isWaitingStart(err) && reopenStartPrompt()) {
+        return;
+      }
       if (refusedAsUnknown(err) || refusedAsOff(err)) {
-        await submitHostRecordTransport("Start");
+        await startOrPrompt(snapshot, without);
         return;
       }
       if (await startedElsewhereDuringPreRoll(err, snapshot.session_id)) {
@@ -245,5 +298,19 @@ export async function recordOrSkipPreRoll(): Promise<void> {
     }
   } finally {
     opening = false;
+  }
+}
+
+async function startOrPrompt(
+  snapshot: RecordSnapshot | null,
+  without: readonly string[],
+): Promise<void> {
+  try {
+    await submitHostRecordTransport("Start", startPayload(snapshot, without));
+  } catch (err) {
+    if (isWaitingStart(err) && reopenStartPrompt()) {
+      return;
+    }
+    throw err;
   }
 }

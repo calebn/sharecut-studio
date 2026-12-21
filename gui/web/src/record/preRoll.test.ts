@@ -125,7 +125,7 @@ describe("recordOrSkipPreRoll", () => {
     await vi.advanceTimersByTimeAsync(200);
     await recordOrSkipPreRoll();
     expect(startCalls()).toEqual([
-      ["/tmp/p.json", "Start", { expected_take_index: -1 }],
+      ["/tmp/p.json", "Start", { expected_take_index: -1, without: [] }],
     ]);
     // the cleared timer never sends a second Start
     await vi.advanceTimersByTimeAsync(10_000);
@@ -177,8 +177,8 @@ describe("recordOrSkipPreRoll", () => {
     postHost.mockResolvedValueOnce(recording());
     await recordOrSkipPreRoll();
     expect(postHost.mock.calls.map((call) => [call[1], call[2]])).toEqual([
-      ["PreRoll", {}],
-      ["Start", {}],
+      ["PreRoll", { without: [] }],
+      ["Start", { expected_take_index: -1, without: [] }],
     ]);
     expect(useRecordHostStore.getState().preRoll).toBeNull();
   });
@@ -260,9 +260,25 @@ describe("recordOrSkipPreRoll", () => {
     postHost.mockRejectedValueOnce(
       new ApiError("start superseded: the take already changed", null, 400),
     );
+    loadState.mockResolvedValueOnce(recording());
     await expect(recordOrSkipPreRoll()).resolves.toBeUndefined();
     expect(useRecordHostStore.getState().transportError).toBeNull();
+    expect(useRecordHostStore.getState().snapshot?.state).toBe("recording");
     // the verified refusal also ends the close-guard risk
+    expect(useRecordHostStore.getState().startPending).toBe(false);
+  });
+
+  it("tells the host when a superseded skip left the room somewhere else", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    await vi.advanceTimersByTimeAsync(PRE_ROLL_SKIP_GUARD_MS + 100);
+    postHost.mockRejectedValueOnce(
+      new ApiError("start superseded: the take already changed", null, 400),
+    );
+    loadState.mockResolvedValueOnce(lobby());
+    await expect(recordOrSkipPreRoll()).rejects.toThrow(
+      "The take changed on another screen. Press Record again.",
+    );
     expect(useRecordHostStore.getState().startPending).toBe(false);
   });
 
@@ -305,8 +321,8 @@ describe("recordOrSkipPreRoll", () => {
     postHost.mockResolvedValueOnce(recording());
     await recordOrSkipPreRoll();
     expect(postHost.mock.calls.map((call) => [call[1], call[2]])).toEqual([
-      ["PreRoll", {}],
-      ["Start", {}],
+      ["PreRoll", { without: [] }],
+      ["Start", { expected_take_index: -1, without: [] }],
     ]);
     expect(useRecordHostStore.getState().transportError).toBeNull();
   });
@@ -370,6 +386,170 @@ describe("recordOrSkipPreRoll", () => {
     }
   });
 
+  describe("with a guest who has not joined", () => {
+    const ben = (extra: Partial<RecordSnapshot> = {}) =>
+      lobby({
+        start_blockers: [
+          {
+            code: "consent_pending",
+            participant_id: "p_ben",
+            display_name: "Ben",
+          },
+        ],
+        participants: [
+          {
+            participant_id: "p_host",
+            role: "host",
+            display_name: "Host",
+            connected: true,
+            consented: true,
+            muted: false,
+            headphones_ack: false,
+            joined_wall_ms: 0,
+            removed: false,
+          },
+        ],
+        ...extra,
+      });
+
+    beforeEach(() => {
+      useRecordHostStore.getState().setSnapshot(null);
+      useRecordHostStore.getState().setSnapshot(ben());
+    });
+
+    it("opens the prompt and sends nothing", async () => {
+      await recordOrSkipPreRoll();
+      expect(postHost).not.toHaveBeenCalled();
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(true);
+    });
+
+    it("does nothing on a second press while the prompt is open", async () => {
+      await recordOrSkipPreRoll();
+      await recordOrSkipPreRoll();
+      expect(postHost).not.toHaveBeenCalled();
+    });
+
+    it("sends the skip with the take it expects, and the countdown with it", async () => {
+      postHost.mockResolvedValueOnce(counting());
+      await recordOrSkipPreRoll({ without: ["p_ben"] });
+      expect(postHost.mock.calls.map((call) => [call[1], call[2]])).toEqual([
+        ["PreRoll", { without: ["p_ben"] }],
+      ]);
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
+    });
+
+    it("sends a skip with a Start once the first take is behind it", async () => {
+      useRecordHostStore.getState().setSnapshot(null);
+      useRecordHostStore
+        .getState()
+        .setSnapshot(ben({ state: "stopped", take_index: 0, takes: [] }));
+      postHost.mockResolvedValueOnce(recording());
+      await recordOrSkipPreRoll({ without: ["p_ben"] });
+      expect(postHost.mock.calls.map((call) => [call[1], call[2]])).toEqual([
+        ["Start", { expected_take_index: 0, without: ["p_ben"] }],
+      ]);
+    });
+
+    it("does not cover a second guest with the first one's skip", async () => {
+      useRecordHostStore.getState().setSnapshot(null);
+      useRecordHostStore.getState().setSnapshot(
+        ben({
+          start_blockers: [
+            {
+              code: "consent_pending",
+              participant_id: "p_ben",
+              display_name: "Ben",
+            },
+            {
+              code: "consent_pending",
+              participant_id: "p_cy",
+              display_name: "Cy",
+            },
+          ],
+        }),
+      );
+      await recordOrSkipPreRoll({ without: ["p_ben"] });
+      expect(postHost).not.toHaveBeenCalled();
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(true);
+    });
+
+    it("fails with the mic-off reason instead of opening the prompt when nobody has accepted", async () => {
+      useRecordHostStore.getState().setSnapshot(null);
+      useRecordHostStore.getState().setSnapshot(ben({ participants: [] }));
+      await expect(recordOrSkipPreRoll()).rejects.toThrow(
+        "Your mic is off. Start is available when a guest has accepted.",
+      );
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
+    });
+
+    it("reopens the prompt with the current names when the server refuses a Start", async () => {
+      useRecordHostStore.getState().setSnapshot(null);
+      useRecordHostStore
+        .getState()
+        .setSnapshot(ben({ pre_roll_enabled: false }));
+      postHost.mockRejectedValueOnce(
+        new ApiError(
+          "cannot start: Ava has not accepted recording",
+          "record_start_waiting",
+          400,
+        ),
+      );
+      loadState.mockResolvedValueOnce(
+        ben({
+          pre_roll_enabled: false,
+          server_time_ns: 5,
+          start_blockers: [
+            {
+              code: "consent_pending",
+              participant_id: "p_ava",
+              display_name: "Ava",
+            },
+          ],
+        }),
+      );
+      await recordOrSkipPreRoll({ without: ["p_ben"] });
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(true);
+      expect(useRecordHostStore.getState().startPending).toBe(false);
+    });
+
+    it("words a refusal at zero for the guest who needs to join again", async () => {
+      useRecordHostStore.getState().setSnapshot(null);
+      useRecordHostStore.getState().setSnapshot(ben());
+      postHost.mockResolvedValueOnce(counting());
+      await recordOrSkipPreRoll({ without: ["p_ben"] });
+      postHost.mockRejectedValueOnce(
+        new ApiError(
+          "cannot start: Ava has not accepted recording",
+          "record_start_waiting",
+          400,
+        ),
+      );
+      loadState.mockResolvedValueOnce(
+        lobby({
+          server_time_ns: 9,
+          pre_roll: {
+            round: 1,
+            requested_wall_ms: 0,
+            duration_ms: 3000,
+            participant_ids: ["p_host", "p_ava"],
+          },
+          start_blockers: [
+            {
+              code: "consent_pending",
+              participant_id: "p_ava",
+              display_name: "Ava",
+            },
+          ],
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(3001);
+      expect(useRecordHostStore.getState().transportError).toBe(
+        "Ava needs to join again, so the take didn't start.",
+      );
+      expect(useRecordHostStore.getState().startPending).toBe(false);
+    });
+  });
+
   it("shouldPreRoll needs a first take, the setting, no blockers", () => {
     expect(shouldPreRoll(lobby(), 0)).toBe(true);
     expect(shouldPreRoll(lobby({ pre_roll_enabled: false }), 0)).toBe(false);
@@ -377,5 +557,16 @@ describe("recordOrSkipPreRoll", () => {
       shouldPreRoll(lobby({ start_blockers: [{ code: "no_recorder" }] }), 0),
     ).toBe(false);
     expect(shouldPreRoll(counting(), 0)).toBe(false);
+    const pending = lobby({
+      start_blockers: [
+        {
+          code: "consent_pending",
+          participant_id: "p_ben",
+          display_name: "Ben",
+        },
+      ],
+    });
+    expect(shouldPreRoll(pending, 0)).toBe(false);
+    expect(shouldPreRoll(pending, 0, ["p_ben"])).toBe(true);
   });
 });
