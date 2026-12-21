@@ -553,21 +553,37 @@ def _rich_serialization_project(tmp_path: Path) -> EpisodeProject:
     return project
 
 
+def _assert_saved_matches_pydantic(project: EpisodeProject, out: Path) -> dict[str, object]:
+    """The file is compact, holds every section a model dump holds, and loads to the same words."""
+    save_project(project, out)
+    actual = out.read_bytes()
+    assert b"\n" not in actual
+    saved = json.loads(actual)
+    portable = project.model_copy(
+        update={"meta": project.meta.model_copy(update={"workspace_dir": "."})}
+    )
+    expected = json.loads(portable.model_dump_json(by_alias=True))
+    assert {k: v for k, v in saved.items() if k != "transcripts"} == {
+        k: v for k, v in expected.items() if k != "transcripts"
+    }
+    assert '"words"' not in json.dumps(saved["transcripts"])
+    loaded = load_project(out)
+    assert loaded.transcript_data.model_dump(mode="json") == project.transcript_data.model_dump(
+        mode="json"
+    )
+    return loaded.model_dump(mode="json", by_alias=True)
+
+
 def test_save_project_matches_pydantic_model_dump_json_bit_for_bit(tmp_path):
     project = _rich_serialization_project(tmp_path)
     for join_fade_max_ms in (None, 40):
         project.timeline.join_fade_max_ms = join_fade_max_ms
-        saved_path = save_project(project, tmp_path / "episode.sharecut")
-        portable = project.model_copy(
-            update={"meta": project.meta.model_copy(update={"workspace_dir": "."})}
-        )
-        expected = portable.model_dump_json(indent=2, by_alias=True).encode("utf-8")
-        actual = saved_path.read_bytes()
-        assert actual == expected
-        assert json.loads(actual) == json.loads(expected)
-        # Second warm save reuses memoized transcript bytes with identical output.
-        save_project(project, tmp_path / "episode.sharecut")
-        assert saved_path.read_bytes() == expected
+        out = tmp_path / "episode.sharecut"
+        _assert_saved_matches_pydantic(project, out)
+        first = out.read_bytes()
+        # A second warm save reuses the memoized words and writes the same bytes.
+        save_project(project, out)
+        assert out.read_bytes() == first
 
 
 def test_clip_and_timeline_fast_json_cover_all_model_fields():
@@ -609,14 +625,7 @@ def test_transcript_serialization_cache_invalidates_on_word_scalar_and_archive_e
     out = tmp_path / "episode.sharecut"
 
     def assert_matches_pydantic() -> dict[str, object]:
-        save_project(project, out)
-        portable = project.model_copy(
-            update={"meta": project.meta.model_copy(update={"workspace_dir": "."})}
-        )
-        expected = portable.model_dump_json(indent=2, by_alias=True).encode("utf-8")
-        actual = out.read_bytes()
-        assert actual == expected
-        return json.loads(actual)
+        return _assert_saved_matches_pydantic(project, out)
 
     assert_matches_pydantic()
     tr = project.transcripts[0]

@@ -1,0 +1,270 @@
+"""The project file at 2.28: words live in objects/, the file holds references (#6495, #6496)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from podcast_mcp.cli.main import app
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, ProjectUnreadableError
+from podcast_mcp.models.project_format import STEPS, migrate_document, pack_project
+from podcast_mcp.models.timeline import Clip, MediaAsset, Track, TrackRole
+from podcast_mcp.models.transcript import (
+    ArchivedTranscriptWord,
+    CombinedTranscript,
+    CombinedUtterance,
+    Transcript,
+    TranscriptWord,
+)
+from podcast_mcp.project.io import copy_relocated_workspace
+from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
+from podcast_mcp.project.transcript_objects import (
+    MIGRATED_OBJECTS_KEY,
+    hydrate_section,
+    pack_section,
+    take_migrated_objects,
+)
+from podcast_mcp.project.upgrade import upgrade_workspace
+from podcast_mcp.services.app import ProjectWorkspace
+
+pytestmark = pytest.mark.unscoped_ok
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASED = ROOT / "tests/fixtures/project_compat/released"
+PROJECT = EPISODE_PROJECT_FILENAME
+
+
+def _words(prefix: str, count: int = 6) -> list[TranscriptWord]:
+    return [
+        TranscriptWord(
+            text=f"{prefix}{i}",
+            start=i * 0.5,
+            end=i * 0.5 + 0.4,
+            confidence=0.5 + i / 20,
+            segment_avg_logprob=-0.3,
+            suppressed=i == 2,
+        )
+        for i in range(count)
+    ]
+
+
+def _workspace(tmp_path: Path) -> ProjectWorkspace:
+    ws = ProjectWorkspace.create(tmp_path / "ws")
+    project = ws.project
+    for track_id in ("host", "guest"):
+        project.tracks.append(
+            Track(
+                id=track_id,
+                label=track_id,
+                role=TrackRole.DIALOGUE,
+                speaker=track_id,
+                media=MediaAsset(path=f"raw/{track_id}.wav", duration_sec=10.0),
+            )
+        )
+        project.clips.append(
+            Clip(
+                id=f"clip_{track_id}",
+                track_id=track_id,
+                source_start=0.0,
+                source_end=10.0,
+                timeline_start=0.0,
+            )
+        )
+        project.transcripts.append(Transcript(track_id=track_id, words=_words(track_id)))
+    host = project.transcripts[0]
+    host.archived_words.append(ArchivedTranscriptWord(ordinal=1, word=_words("cut", 1)[0]))
+    project.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(track_id="host", speaker="Host", start=0.0, end=1.0, text="hello"),
+            CombinedUtterance(track_id="guest", speaker="Guest", start=1.0, end=2.0, text="hi"),
+        ]
+    )
+    ws.save()
+    return ws
+
+
+def _blobs(workspace: Path) -> set[str]:
+    folder = workspace / OBJECTS_DIRNAME
+    return {path.name for path in folder.iterdir()} if folder.is_dir() else set()
+
+
+def test_the_file_holds_references_and_is_compact(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    raw = ws.path.read_bytes()
+    document = json.loads(raw)
+    assert b"\n" not in raw
+    assert document["version"] == "2.28"
+    host = document["transcripts"]["per_track"][0]
+    assert set(host["words_ref"]) == {"sha256", "count"}
+    assert host["words_ref"]["count"] == 7
+    assert host["archived"] == [[1, 1, 1]]
+    assert "words" not in host and "archived_words" not in host
+    assert set(document["transcripts"]["combined"]) == {"sha256", "count"}
+    assert _blobs(ws.path.parent) == {
+        host["words_ref"]["sha256"],
+        document["transcripts"]["per_track"][1]["words_ref"]["sha256"],
+        document["transcripts"]["combined"]["sha256"],
+    }
+
+
+def test_load_gives_back_every_word_and_loading_never_writes(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    before = {p: p.read_bytes() for p in ws.path.parent.rglob("*") if p.is_file()}
+    loaded = load_project(ws.path)
+    assert loaded.transcript_data == ws.project.transcript_data
+    after = {p: p.read_bytes() for p in ws.path.parent.rglob("*") if p.is_file()}
+    assert {p for p in after if p.name != "episode.sharecut.lock"} == {
+        p for p in before if p.name != "episode.sharecut.lock"
+    }
+    assert after[ws.path] == before[ws.path]
+
+
+def test_a_cut_changes_the_ranges_and_writes_no_new_word_object(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    before = _blobs(ws.path.parent)
+    host = ws.project.transcripts[0]
+    moved = host.words.pop(0)
+    host.archived_words.append(ArchivedTranscriptWord(ordinal=0, word=moved))
+    ws.save()
+    document = json.loads(ws.path.read_bytes())
+    assert _blobs(ws.path.parent) == before
+    assert document["transcripts"]["per_track"][0]["archived"] == [[1, 1, 1], [0, 0, 1]]
+    assert load_project(ws.path).transcript_data == ws.project.transcript_data
+
+
+def test_an_old_inline_document_is_packed_in_memory_by_the_step(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    inline = json.loads(ws.path.read_bytes())
+    inline["transcripts"] = ws.project.transcript_data.model_dump(mode="json")
+    inline["version"] = "2.27"
+    stored = pack_section(ws.project.transcript_data)
+    assert migrate_document(inline) == "2.27"
+    assert inline["transcripts"] == stored.stored
+    assert set(inline[MIGRATED_OBJECTS_KEY]) == set(stored.objects)
+    assert take_migrated_objects(inline).blobs == stored.objects
+    assert MIGRATED_OBJECTS_KEY not in inline
+    assert STEPS["2.27"][0] == "2.28"
+
+
+def test_an_old_file_loads_without_writing_and_the_next_save_publishes_blobs(
+    tmp_path: Path,
+) -> None:
+    ws = _workspace(tmp_path)
+    old = tmp_path / "old"
+    old.mkdir()
+    inline = json.loads(ws.path.read_bytes())
+    inline["transcripts"] = ws.project.transcript_data.model_dump(mode="json")
+    inline["version"] = "2.27"
+    (old / PROJECT).write_text(json.dumps(inline, indent=2), encoding="utf-8")
+    raw = (old / PROJECT).read_bytes()
+    loaded = load_project(old / PROJECT)
+    assert loaded.transcript_data == ws.project.transcript_data
+    assert (old / PROJECT).read_bytes() == raw
+    assert not (old / OBJECTS_DIRNAME).exists()
+    save_project(loaded)
+    assert json.loads((old / PROJECT).read_bytes())["version"] == "2.28"
+    assert _blobs(old) == _blobs(ws.path.parent)
+    assert load_project(old / PROJECT).transcript_data == ws.project.transcript_data
+
+
+@pytest.mark.parametrize("fixture", sorted(p.name for p in RELEASED.iterdir()))
+def test_every_released_format_keeps_its_words_through_load_save_and_upgrade(
+    fixture: str, tmp_path: Path
+) -> None:
+    source = tmp_path / "source"
+    shutil.copytree(RELEASED / fixture, source)
+    words = load_project(source / PROJECT).transcript_data
+    upgrade_workspace(source / PROJECT, tmp_path / "upgraded")
+    assert load_project(tmp_path / "upgraded" / PROJECT).transcript_data == words
+    resaved = load_project(source / PROJECT)
+    save_project(resaved)
+    assert load_project(source / PROJECT).transcript_data == words
+    assert json.loads((source / PROJECT).read_bytes())["version"] == "2.28"
+
+
+def test_the_captured_builds_hold_real_words_cut_words_and_a_second_recording() -> None:
+    for fixture in ("v0-1-6", "develop-2-27"):
+        section = load_project(RELEASED / fixture / PROJECT).transcript_data
+        assert {t.track_id for t in section.per_track} == {"host", "guest", "room"}
+        assert any(t.archived_words for t in section.per_track)
+        assert any(t.source_id for t in section.per_track)
+        assert section.combined is not None and section.combined.utterances
+
+
+def test_a_missing_object_refuses_the_project_instead_of_loading_it_empty(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    sha = json.loads(ws.path.read_bytes())["transcripts"]["per_track"][1]["words_ref"]["sha256"]
+    (ws.path.parent / OBJECTS_DIRNAME / sha).unlink()
+    with pytest.raises(ProjectUnreadableError) as refusal:
+        load_project(ws.path)
+    assert refusal.value.code == "project_unreadable"
+    assert "transcript 2" in str(refusal.value)
+
+
+def test_a_damaged_object_refuses_the_project(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    sha = json.loads(ws.path.read_bytes())["transcripts"]["per_track"][0]["words_ref"]["sha256"]
+    (ws.path.parent / OBJECTS_DIRNAME / sha).write_bytes(b"not zlib")
+    with pytest.raises(ProjectUnreadableError):
+        load_project(ws.path)
+
+
+def test_a_commit_that_dies_before_its_objects_land_leaves_the_old_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(tmp_path)
+    before = ws.path.read_bytes()
+    ws.project.transcripts[0].words[0].text = "changed"
+
+    def die(self: ObjectStore, blobs: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ObjectStore, "put_all", die)
+    with pytest.raises(OSError, match="disk full"):
+        ws.save()
+    assert ws.path.read_bytes() == before
+    monkeypatch.undo()
+    assert load_project(ws.path).transcripts[0].words[0].text == "host0"
+
+
+def test_a_save_after_a_new_word_publishes_the_blob_before_the_file(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    ws.project.transcripts[0].words[0].text = "changed"
+    packed = pack_project(ws.project)
+    new = set(packed.objects) - _blobs(ws.path.parent)
+    assert len(new) == 1
+    ws.save()
+    assert new <= _blobs(ws.path.parent)
+    assert load_project(ws.path).transcripts[0].words[0].text == "changed"
+
+
+def test_a_pack_is_deterministic_and_hydrate_inverts_it(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    one = pack_section(ws.project.transcript_data)
+    two = pack_section(load_project(ws.path).transcript_data)
+    assert one == two
+    store = ObjectStore(tmp_path / "elsewhere")
+    store.put_all(one.objects)
+    assert hydrate_section(one.stored, store) == ws.project.transcript_data
+
+
+def test_copies_carry_the_objects_so_the_words_come_along(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    dest = tmp_path / "copy"
+    copy_relocated_workspace(ws.path, dest)
+    assert (dest / OBJECTS_DIRNAME).is_dir()
+    assert load_project(dest / PROJECT).transcript_data == ws.project.transcript_data
+
+
+def test_episode_cat_prints_the_project_with_its_words_readable(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    result = CliRunner().invoke(app, ["--no-progress", "episode", "cat", "--project", str(ws.path)])
+    assert result.exit_code == 0, result.output
+    printed = json.loads(result.output)
+    assert printed["transcripts"]["per_track"][0]["words"][0]["text"] == "host0"
+    assert "\n  " in result.output

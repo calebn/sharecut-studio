@@ -5,6 +5,7 @@ import { postDocumentCommand, postHistoryMove } from "./documentCommand";
 import { e2eProjectPath } from "./env";
 import { controlGeometry } from "./inspectorResponsiveEvidence";
 import { expectNoHorizontalScroll } from "./modelsMock";
+import { activeWordText } from "./projectWords";
 import { setRootFontSize } from "./rootFontSize";
 import { scriptScrollTo } from "./scriptBarFlow";
 import { withShareableProject } from "./shareableProject";
@@ -371,12 +372,7 @@ for (const { name, viewport, touch, short } of [
           list.getByRole("button", { name: /^My(?: \(.*\))?$/ }).first(),
         ).toBeVisible();
         expect(commands).toHaveLength(1);
-        const doc = JSON.parse(fs.readFileSync(projectPath, "utf8"));
-        expect(
-          doc.transcripts.per_track.find(
-            (item: { track_id: string }) => item.track_id === "reference",
-          ).words[0].text,
-        ).toBe("My");
+        expect(activeWordText(projectPath, "reference", 0)).toBe("My");
       });
     });
   });

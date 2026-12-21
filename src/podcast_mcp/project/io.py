@@ -161,7 +161,7 @@ def rewrite_workspace_dir(
             history = ProjectHistory.model_validate(data.get("history") or {})
             if not history.is_empty() or history.snapshots:
                 data["history"] = ProjectHistory().model_dump(mode="json")
-        write_json_atomic(path, data)
+        write_json_atomic(path, data, compact=True, ensure_ascii=False)
         return path
 
 

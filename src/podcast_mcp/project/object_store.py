@@ -25,10 +25,12 @@ import hashlib
 import os
 import re
 import zlib
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Protocol
 
+from podcast_mcp.models.project_errors import ProjectUnreadableError
 from podcast_mcp.util.atomic_file import atomic_write
-from podcast_mcp.util.coded_error import CodedError
 
 OBJECTS_DIRNAME = "objects"
 MAX_OBJECT_BYTES = 64 * 1024 * 1024
@@ -36,7 +38,7 @@ COMPRESS_LEVEL = 1
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
-class ObjectUnavailableError(CodedError, ValueError):
+class ObjectUnavailableError(ProjectUnreadableError):
     """An object is missing, damaged or unsafe to read; the project cannot be opened as is."""
 
     code = "project_unreadable"
@@ -65,6 +67,43 @@ def _inflate(blob: bytes) -> bytes:
     if inflater.unused_data:
         raise _unavailable("an object has data after its end")
     return data
+
+
+class ObjectReader(Protocol):
+    def get(self, sha256: str) -> bytes: ...
+
+
+class MemoryObjects:
+    """Blobs held in memory only: what a migration step packed, or a snapshot not yet written.
+
+    Nothing here is on disk until a writer calls ``ObjectStore.put_all`` with ``blobs``.
+    """
+
+    def __init__(self, blobs: Mapping[str, bytes] | None = None) -> None:
+        self.blobs: dict[str, bytes] = dict(blobs or {})
+
+    def add(self, data: bytes) -> str:
+        sha256 = object_sha256(data)
+        self.blobs[sha256] = data
+        return sha256
+
+    def get(self, sha256: str) -> bytes:
+        data = self.blobs.get(sha256)
+        if data is None:
+            raise _unavailable("an object is missing")
+        return data
+
+
+class LayeredObjects:
+    """Reads ``memory`` first, then ``store``: one reader for a document that may be both."""
+
+    def __init__(self, memory: MemoryObjects, store: ObjectReader) -> None:
+        self.memory = memory
+        self.store = store
+
+    def get(self, sha256: str) -> bytes:
+        data = self.memory.blobs.get(sha256)
+        return data if data is not None else self.store.get(sha256)
 
 
 class ObjectStore:
@@ -128,3 +167,9 @@ class ObjectStore:
         compressed = zlib.compress(data, COMPRESS_LEVEL)
         atomic_write(path, lambda handle: handle.write(compressed), creation_mode=0o666)
         return sha256
+
+    def put_all(self, blobs: Mapping[str, bytes]) -> None:
+        """``put`` every blob; each key must be the sha256 of its bytes (a name is never trusted)."""
+        for sha256, data in blobs.items():
+            if self.put(data) != sha256:
+                raise _unavailable("an object does not match its name")

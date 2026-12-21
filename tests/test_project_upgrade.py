@@ -40,7 +40,12 @@ def _dispatcher_grant():
 def synthetic_old(tmp_path: Path, version: str = "2.0") -> Path:
     source = tmp_path / "old"
     shutil.copytree(DEVELOPMENT, source)
+    shutil.rmtree(source / "objects")
     document = json.loads((source / PROJECT).read_text(encoding="utf-8"))
+    # An old file holds its words inline; the saved development file holds references.
+    document["transcripts"] = load_project(DEVELOPMENT / PROJECT).transcript_data.model_dump(
+        mode="json"
+    )
     document["version"] = version
     (source / PROJECT).write_text(json.dumps(document, indent=2), encoding="utf-8")
     return source

@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectSurfaceAxeClean } from "./axe";
 import { fontsReady } from "./fontsReady";
 import { createRelocatedE2eProject } from "./liveProject";
+import { replaceWords, setWordConfidence } from "./projectWords";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { openProject } from "./stageNav";
@@ -30,10 +31,13 @@ function chromeProject(prefix: string) {
     reason: "filler:um",
   }));
   data.editorial.edit_log = [];
-  const track = data.transcripts.per_track.find(
-    (t: { track_id: string }) => t.track_id === "reference",
+  setWordConfidence(
+    data,
+    copy.workspaceDir,
+    "reference",
+    UNSURE_WORDS,
+    0.4,
   );
-  for (const index of UNSURE_WORDS) track.words[index].confidence = 0.4;
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }
@@ -58,15 +62,17 @@ function denseChromeProject(prefix: string) {
     timeline_start: 1 + i * 0.25,
     resolved: false,
   }));
-  const track = data.transcripts.per_track.find(
-    (t: { track_id: string }) => t.track_id === "reference",
+  replaceWords(
+    data,
+    copy.workspaceDir,
+    "reference",
+    Array.from({ length: 105 }, (_, i) => ({
+      text: "um",
+      start: 0.1 + i * 0.1,
+      end: 0.15 + i * 0.1,
+      confidence: 0.4,
+    })),
   );
-  track.words = Array.from({ length: 105 }, (_, i) => ({
-    text: "um",
-    start: 0.1 + i * 0.1,
-    end: 0.15 + i * 0.1,
-    confidence: 0.4,
-  }));
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }

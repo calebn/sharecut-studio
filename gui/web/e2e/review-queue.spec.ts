@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { expectSurfaceAxeClean } from "./axe";
 import { createRelocatedE2eProject } from "./liveProject";
+import { setWordConfidence } from "./projectWords";
 import { withShareableProject } from "./shareableProject";
 import { openPanel, openProject } from "./stageNav";
 
@@ -60,10 +61,7 @@ function groupProject(prefix: string) {
     { ...DECISION, id: "um-3", start: 8.0, end: 8.2, reason: "filler:um" },
   ];
   data.editorial.edit_log = [];
-  const track = data.transcripts.per_track.find(
-    (t: { track_id: string }) => t.track_id === "reference",
-  );
-  track.words[UNSURE_WORD].confidence = 0.4;
+  setWordConfidence(data, copy.workspaceDir, "reference", [UNSURE_WORD], 0.4);
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }

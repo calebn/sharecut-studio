@@ -138,8 +138,8 @@ type FixtureProject = {
   };
   timeline: { duration_sec: number; tracks: unknown[]; clips: unknown[] };
   transcripts: {
-    combined?: { utterances: unknown[] } | null;
-    per_track?: { words: unknown[] }[];
+    combined?: { sha256: string; count: number } | null;
+    per_track?: { words_ref: { sha256: string; count: number } }[];
   };
   history?: {
     entries: (Record<string, unknown> & {
@@ -337,10 +337,12 @@ export function fixtureIdentity(
     durationSec: project.timeline.duration_sec,
     tracks: project.timeline.tracks.length,
     clips: project.timeline.clips.length,
-    utterances: project.transcripts.combined?.utterances.length ?? 0,
+    utterances: project.transcripts.combined?.count ?? 0,
     words:
-      project.transcripts.per_track?.reduce((n, t) => n + t.words.length, 0) ??
-      0,
+      project.transcripts.per_track?.reduce(
+        (n, t) => n + t.words_ref.count,
+        0,
+      ) ?? 0,
     historyEntries: project.history?.entries.length ?? 0,
   };
   return {

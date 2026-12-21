@@ -63,7 +63,8 @@ def _project_with(tmp_path: Path, words: list[TranscriptWord]) -> ProjectWorkspa
 
 
 def _stored_words(path: Path) -> list[dict]:
-    return json.loads(path.read_text(encoding="utf-8"))["transcripts"]["per_track"][0]["words"]
+    words = load_project(path).transcript_data.per_track[0].words
+    return [word.model_dump(mode="json") for word in words]
 
 
 def _doc(*confidences, archived=()) -> dict:
@@ -215,15 +216,16 @@ def _committed_fixture_documents() -> list[Path]:
 def test_no_committed_fixture_at_the_current_format_has_an_unmarked_full_confidence_word() -> None:
     checked = 0
     for path in _committed_fixture_documents():
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("version") != compat.SUPPORTED_PROJECT_VERSION:
+        if json.loads(path.read_text(encoding="utf-8")).get("version") != (
+            compat.SUPPORTED_PROJECT_VERSION
+        ):
             continue
         checked += 1
-        for track in data["transcripts"]["per_track"]:
-            words = track["words"] + [a["word"] for a in track.get("archived_words", [])]
+        for track in load_project(path).transcript_data.per_track:
+            words = [*track.words, *(entry.word for entry in track.archived_words)]
             for word in words:
-                if word.get("confidence") == 1.0:
-                    assert "text_source" in word, path
+                if word.confidence == 1.0:
+                    assert "text_source" in word.model_fields_set, path
     assert checked
 
 

@@ -15,6 +15,7 @@ from podcast_mcp.models.project_format import (
     migrate_document,
 )
 from podcast_mcp.models.video import MediaStorage, RemoteCopy
+from podcast_mcp.project.transcript_objects import take_migrated_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASED = ROOT / "tests/fixtures/project_compat/released"
@@ -183,9 +184,13 @@ def test_older_versions_migrate_to_2_23_changing_only_the_version(source: Path) 
     document = json.loads((source / "episode.sharecut").read_text(encoding="utf-8"))
     before = json.loads(json.dumps(document))
     migrate_document(document)
-    assert document["version"] == "2.29"
-    before["version"] = "2.29"
-    assert document == before
+    take_migrated_objects(document)
+    assert document["version"] == "2.30"
+    before["version"] = "2.30"
+    # The 2.30 step moves the transcripts out of the document; nothing else changes.
+    assert {k: v for k, v in document.items() if k != "transcripts"} == {
+        k: v for k, v in before.items() if k != "transcripts"
+    }
 
 
 @pytest.mark.parametrize("version", ["2.30", "2.29.1"])

@@ -60,7 +60,7 @@ def test_load_project_raises_unreadable_for_a_wrong_shaped_project(minimal_proje
 def _damaged_deep(project_file, marker):
     data = json.loads(project_file.read_text())
     data["transcripts"]["per_track"] = [
-        {"track_id": "t", "words": [{"text": "ok", "start": marker, "end": [marker]}]}
+        {"track_id": "t", "words_ref": {"sha256": marker, "count": [marker]}}
     ]
     data["meta"]["name"] = {"deep": marker}
     project_file.write_text(json.dumps(data))

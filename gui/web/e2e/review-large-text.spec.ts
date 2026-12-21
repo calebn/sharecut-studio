@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { createRelocatedE2eProject } from "./liveProject";
+import { setWordConfidence } from "./projectWords";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { openProject } from "./stageNav";
@@ -28,10 +29,13 @@ function reviewProject(prefix: string) {
     reason: "filler:um",
   }));
   data.editorial.edit_log = [];
-  const track = data.transcripts.per_track.find(
-    (t: { track_id: string }) => t.track_id === "reference",
+  setWordConfidence(
+    data,
+    copy.workspaceDir,
+    "reference",
+    UNSURE_WORDS,
+    0.4,
   );
-  for (const index of UNSURE_WORDS) track.words[index].confidence = 0.4;
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }

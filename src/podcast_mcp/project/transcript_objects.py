@@ -1,0 +1,269 @@
+"""The one boundary between a project's transcripts in memory and on disk (#6495).
+
+In memory a transcript holds ``list[TranscriptWord]``. On disk the project file (and, from
+format 2.28, every history snapshot) holds a reference instead:
+
+    "transcripts": {
+      "per_track": [{"track_id": "host", ..., "words_ref": {"sha256": "9f..", "count": 3500},
+                     "archived": [[120, 120, 7]]}],
+      "combined": {"sha256": "c1..", "count": 675}}
+
+The words live in ``objects/<sha256>`` (``project/object_store.py``), packed by
+``models/stored_transcripts.py``. This module owns the three crossings and nothing else
+reads or writes the stored form:
+
+* ``pack_section`` turns a ``TranscriptsSection`` into the JSON-native stored dict plus the
+  blobs a writer must publish *before* the file that refers to them.
+* ``hydrate_section`` turns a stored dict back into a ``TranscriptsSection``, reading blobs
+  from any ``ObjectReader``. It is the only decoder.
+* ``pack_raw_document`` is the format step 2.27 to 2.28: it packs the inline words of an
+  old project or snapshot dict. The blobs wait in memory under ``MIGRATED_OBJECTS_KEY`` (a
+  transient key no writer ever emits) so the loader never sees inline words.
+
+None of this is a pydantic serializer: ``Transcript.model_dump`` stays inline, so merge,
+fingerprints, MCP output and the web wire do not change.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field, StrictInt, ValidationError
+
+from podcast_mcp.models.stored_transcripts import (
+    ArchivedRun,
+    ObjectRef,
+    StoredWordsError,
+    pack_combined,
+    pack_combined_rows,
+    pack_rows,
+    pack_transcript,
+    unpack_combined,
+    unpack_words,
+)
+from podcast_mcp.models.transcript import Transcript, TranscriptsSection
+from podcast_mcp.project.object_store import (
+    LayeredObjects,
+    MemoryObjects,
+    ObjectReader,
+    ObjectStore,
+    ObjectUnavailableError,
+)
+
+MIGRATED_OBJECTS_KEY = "__migrated_objects__"
+_WORD_KEYS = ("words", "archived_words")
+SCALAR_FIELDS = tuple(name for name in Transcript.model_fields if name not in _WORD_KEYS)
+ArchivedRunJson = tuple[StrictInt, StrictInt, StrictInt]
+
+
+class StoredTranscript(BaseModel):
+    """One transcript as stored: its scalar fields, a reference to its words, its cut ranges."""
+
+    track_id: str
+    language: str = "en"
+    asr_language: str | None = None
+    source_id: str | None = None
+    vocabulary_revision: str | None = None
+    audio_sha256: str | None = None
+    audio_size: int | None = None
+    audio_mtime_ns: int | None = None
+    silence_filter_fingerprint: str | None = None
+    word_aligner: str | None = None
+    alignment_score_method: str | None = None
+    user_edited: bool = False
+    words_ref: ObjectRef
+    archived: list[ArchivedRunJson] = Field(default_factory=list)
+
+
+class StoredTranscripts(BaseModel):
+    """``EpisodeProject.transcripts`` as stored. ``combined`` null means never initialized."""
+
+    per_track: list[StoredTranscript] = Field(default_factory=list)
+    combined: ObjectRef | None = None
+
+
+def _check_shapes() -> None:
+    stored = tuple(
+        name for name in StoredTranscript.model_fields if name not in ("words_ref", "archived")
+    )
+    if stored != SCALAR_FIELDS:
+        raise RuntimeError(
+            "StoredTranscript must list every scalar Transcript field in order "
+            f"(model {SCALAR_FIELDS}, stored {stored})"
+        )
+
+
+_check_shapes()
+
+
+@dataclass(frozen=True, slots=True)
+class PackedSection:
+    stored: dict[str, Any]
+    objects: dict[str, bytes]
+
+
+def _ref_json(ref: ObjectRef) -> dict[str, Any]:
+    return {"sha256": ref.sha256, "count": ref.count}
+
+
+def pack_section(section: TranscriptsSection) -> PackedSection:
+    """The stored dict of ``section`` and the blobs it refers to. Pure; reads and writes no file."""
+    objects: dict[str, bytes] = {}
+    per_track: list[dict[str, Any]] = []
+    for transcript in section.per_track:
+        packed = pack_transcript(transcript)
+        objects[packed.ref.sha256] = packed.data
+        row: dict[str, Any] = {name: getattr(transcript, name) for name in SCALAR_FIELDS}
+        row["words_ref"] = _ref_json(packed.ref)
+        row["archived"] = [list(run) for run in packed.archived]
+        per_track.append(row)
+    combined: dict[str, Any] | None = None
+    if section.combined is not None:
+        packed_combined = pack_combined(section.combined)
+        objects[packed_combined.ref.sha256] = packed_combined.data
+        combined = _ref_json(packed_combined.ref)
+    return PackedSection({"per_track": per_track, "combined": combined}, objects)
+
+
+_SAFE_NAMES = frozenset(
+    {*StoredTranscripts.model_fields, *StoredTranscript.model_fields, *ObjectRef.model_fields}
+)
+
+
+def _damaged_location(error: ValidationError) -> StoredWordsError:
+    # Not chained and never echoing input: a transcript's own text must not reach an error.
+    loc = ".".join(
+        str(part) if isinstance(part, int) or part in _SAFE_NAMES else "*"
+        for part in error.errors()[0]["loc"]
+    )
+    return StoredWordsError(
+        "The project file is damaged and could not be read "
+        f"(unexpected contents at transcripts.{loc}). "
+        "Restore it from a backup, or open a copy of the project."
+    )
+
+
+def _read(objects: ObjectReader, ref: ObjectRef, what: str) -> bytes:
+    try:
+        return objects.get(ref.sha256)
+    except ObjectUnavailableError as exc:
+        raise ObjectUnavailableError(
+            f"The project's stored data is damaged or incomplete ({what}: {exc.args[0]}) "
+            "Restore the project folder from a backup, or open a copy of it."
+        ) from None
+
+
+def hydrate_section(stored: Any, objects: ObjectReader) -> TranscriptsSection:
+    """The ``TranscriptsSection`` a stored dict names, decoded from ``objects``.
+
+    A missing, damaged or hostile blob is a coded ``project_unreadable`` refusal that names
+    the transcript's position; it is never an empty transcript.
+    """
+    try:
+        model = StoredTranscripts.model_validate(stored)
+    except ValidationError as exc:
+        raise _damaged_location(exc) from None
+    per_track: list[Transcript] = []
+    for position, row in enumerate(model.per_track, start=1):
+        data = _read(objects, row.words_ref, f"the words of transcript {position}")
+        words, cut_words = unpack_words(data, row.archived, count=row.words_ref.count)
+        scalars = {name: getattr(row, name) for name in SCALAR_FIELDS}
+        per_track.append(Transcript(**scalars, words=words, archived_words=cut_words))
+    combined = None
+    if model.combined is not None:
+        data = _read(objects, model.combined, "the combined transcript")
+        combined = unpack_combined(data, count=model.combined.count)
+    return TranscriptsSection(per_track=per_track, combined=combined)
+
+
+def _raw_rows(value: Any, what: str) -> list[Mapping[str, Any]]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        raise StoredWordsError(f"A stored transcript is damaged ({what} is not a list of objects).")
+    return value
+
+
+def _raw_archived(value: Any) -> list[tuple[int, Mapping[str, Any]]]:
+    pairs: list[tuple[int, Mapping[str, Any]]] = []
+    for entry in _raw_rows(value, "its archived words"):
+        ordinal, word = entry.get("ordinal"), entry.get("word")
+        if (
+            not isinstance(ordinal, int)
+            or isinstance(ordinal, bool)
+            or ordinal < 0
+            or not isinstance(word, dict)
+        ):
+            raise StoredWordsError("A stored transcript is damaged (an archived word is invalid).")
+        pairs.append((ordinal, word))
+    return pairs
+
+
+def pack_raw_document(data: dict[str, Any]) -> None:
+    """Format step 2.27 to 2.28 on a raw project or snapshot dict: inline words become refs.
+
+    Reads plain rows, never the live models, so the step keeps working whatever the models
+    become. The blobs are left in ``data[MIGRATED_OBJECTS_KEY]`` for ``take_migrated_objects``.
+    """
+    section = data.get("transcripts")
+    if not isinstance(section, dict):
+        return
+    blobs: dict[str, bytes] = data.setdefault(MIGRATED_OBJECTS_KEY, {})
+    per_track = section.get("per_track")
+    if per_track is not None and not isinstance(per_track, list):
+        raise StoredWordsError("A stored transcript is damaged (the transcript list is invalid).")
+    packed_tracks: list[dict[str, Any]] = []
+    for raw in per_track or ():
+        if not isinstance(raw, dict):
+            raise StoredWordsError("A stored transcript is damaged (a transcript is invalid).")
+        packed = pack_rows(
+            _raw_rows(raw.get("words"), "its words"), _raw_archived(raw.get("archived_words"))
+        )
+        blobs[packed.ref.sha256] = packed.data
+        row = {key: value for key, value in raw.items() if key not in _WORD_KEYS}
+        row["words_ref"] = _ref_json(packed.ref)
+        row["archived"] = [list(run) for run in packed.archived]
+        packed_tracks.append(row)
+    section["per_track"] = packed_tracks
+    combined = section.get("combined")
+    if combined is not None:
+        if not isinstance(combined, dict):
+            raise StoredWordsError("A stored transcript is damaged (the combined part is invalid).")
+        packed_combined = pack_combined_rows(
+            _raw_rows(combined.get("utterances"), "its utterances")
+        )
+        blobs[packed_combined.ref.sha256] = packed_combined.data
+        section["combined"] = _ref_json(packed_combined.ref)
+
+
+def take_migrated_objects(data: dict[str, Any]) -> MemoryObjects:
+    """The blobs a migration packed into ``data``; removes the transient key."""
+    return MemoryObjects(data.pop(MIGRATED_OBJECTS_KEY, None))
+
+
+def hydrate_document(data: dict[str, Any], workspace: Path) -> None:
+    """Replace ``data["transcripts"]`` (stored form, migrated or current) by its decoded section.
+
+    The one decode of a project file: blobs a migration packed in memory win over the
+    workspace's ``objects/`` folder. Nothing is written.
+    """
+    objects = LayeredObjects(take_migrated_objects(data), ObjectStore(workspace))
+    if "transcripts" in data:
+        data["transcripts"] = hydrate_section(data["transcripts"], objects)
+
+
+__all__ = [
+    "MIGRATED_OBJECTS_KEY",
+    "ArchivedRun",
+    "PackedSection",
+    "StoredTranscript",
+    "StoredTranscripts",
+    "hydrate_document",
+    "hydrate_section",
+    "pack_raw_document",
+    "pack_section",
+    "take_migrated_objects",
+]

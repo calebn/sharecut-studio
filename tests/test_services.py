@@ -540,7 +540,7 @@ def test_transcript_combined_get_does_not_change_unsaved_project(minimal_project
     assert ws.project.combined_transcript is None
 
 
-def test_transcript_combined_get_projects_current_words_without_repairing_stale_cache(
+def test_transcript_combined_get_projects_current_words_without_repairing_stale_combined(
     minimal_project,
 ):
     ws = ProjectWorkspace.open(minimal_project)
@@ -555,13 +555,10 @@ def test_transcript_combined_get_projects_current_words_without_repairing_stale_
     ws.save()
     stored = ws.project.combined_transcript
     before = ws.path.read_bytes()
-    mirror = ws.project.transcripts_dir() / "combined.json"
-    mirror_before = mirror.read_bytes()
     body = TranscriptService(ws).get(combined=True)
     assert "current" in body and "previous" not in body
     assert ws.project.combined_transcript == stored
     assert ws.path.read_bytes() == before
-    assert mirror.read_bytes() == mirror_before
 
 
 def test_transcript_service_single_track_returns_only_processed_id(minimal_project):

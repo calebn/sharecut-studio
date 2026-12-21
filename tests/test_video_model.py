@@ -55,6 +55,7 @@ from podcast_mcp.project.invariants import (
     validate_project_invariants,
 )
 from podcast_mcp.project.merge import ProjectMergeConflict, merged_project, project_merge_data
+from podcast_mcp.project.transcript_objects import take_migrated_objects
 from podcast_mcp.project.upgrade import upgrade_workspace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -541,9 +542,13 @@ def test_the_2_21_to_2_22_step_changes_only_the_version() -> None:
     document["version"] = "2.21"
     before = copy.deepcopy(document)
     assert migrate_document(document) == "2.21"
-    assert document["version"] == "2.29"
-    before["version"] = "2.29"
-    assert document == before
+    take_migrated_objects(document)
+    assert document["version"] == "2.30"
+    before["version"] = "2.30"
+    # The 2.30 step moves the transcripts out of the document; nothing else changes.
+    assert {k: v for k, v in document.items() if k != "transcripts"} == {
+        k: v for k, v in before.items() if k != "transcripts"
+    }
     assert pf.STEPS["2.21"][0] == "2.22"
 
 

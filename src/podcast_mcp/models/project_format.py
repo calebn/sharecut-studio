@@ -17,6 +17,7 @@ from podcast_mcp.models.project_steps import (
     add_word_text_source,
     agent_suggestions_to_agent_reason,
     strip_legacy_bleed_fields,
+    transcripts_to_objects,
 )
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.atomic_file import atomic_write
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.29"
+SUPPORTED_PROJECT_VERSION = "2.30"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -167,6 +168,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.26": ("2.27", _additive_only),
     "2.27": ("2.28", _additive_only),
     "2.28": ("2.29", _additive_only),
+    "2.29": ("2.30", transcripts_to_objects),
 }
 
 
@@ -536,15 +538,20 @@ def _splice_per_track_chunks(
     return tuple(chunks)
 
 
-def portable_project_json_chunks(project: Any) -> tuple[bytes, ...]:
-    """Serialize ``project`` to portable UTF-8 JSON byte chunks matching ``model_dump_json(indent=2, by_alias=True)``."""
+@dataclass(frozen=True, slots=True)
+class PackedProject:
+    """A project as written: compact JSON bytes plus the blobs they refer to (publish those first)."""
+
+    data: bytes
+    objects: dict[str, bytes]
+
+
+def pack_project(project: Any) -> PackedProject:
+    """Serialize ``project`` to compact UTF-8 JSON in its stored form. Pure; writes nothing."""
+    from podcast_mcp.project.transcript_objects import pack_section
+
     project.version = SUPPORTED_PROJECT_VERSION
-    per_track = project.transcript_data.per_track
-    per_track_bytes = [transcript_indented_json_bytes(tr) for tr in per_track]
-    transcripts_placeholder: dict[str, Any] = {
-        "per_track": [],
-        "combined": project.transcript_data.combined,
-    }
+    packed = pack_section(project.transcript_data)
     payload: dict[str, Any] = {}
     for name, field in type(project).model_fields.items():
         key = field.serialization_alias or name
@@ -555,12 +562,12 @@ def portable_project_json_chunks(project: Any) -> tuple[bytes, ...]:
         elif name == "timeline":
             payload[key] = timeline_json_dict(project.timeline)
         elif name == "transcript_data":
-            payload[key] = transcripts_placeholder
+            payload[key] = packed.stored
         elif name == "storage" and project.storage is None:
             continue
         else:
             payload[key] = getattr(project, name)
-    return _splice_per_track_chunks(payload, transcripts_placeholder, per_track_bytes)
+    return PackedProject(_JSON_OBJECT_ADAPTER.dump_json(payload, by_alias=True), packed.objects)
 
 
 def serialize_normalized_snapshot_chunks(
