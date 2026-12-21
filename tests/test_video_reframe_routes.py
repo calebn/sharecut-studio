@@ -530,3 +530,71 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     no_cookie = untrusted_client.post("/api/video/captions/render", json={"fmt": "ass"})
     assert no_cookie.status_code == 403
     assert no_cookie.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+
+def test_auto_reframe_route_with_empty_detections_uses_yunet_and_falls_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines.video_face_yunet import FaceDetection, FaceLandmarks, Point2D
+    from podcast_mcp.engines.video_reframe import SampledFrameDetections
+    from podcast_mcp.services.media import _video_reframe_sample as sample_mod
+    from podcast_mcp.services.media import video_reframe as vr_svc
+
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    monkeypatch.delenv("PODCAST_MCP_YUNET_MODEL", raising=False)
+    empty_cache = tmp_path / "empty_cache"
+    monkeypatch.setattr(sample_mod, "_cache_root", lambda: empty_cache)
+
+    proj_path = _save_project_fixture(tmp_path / "ep_route_yunet", with_video=True)
+    client = _make_client(served_project=proj_path)
+
+    # Empty detections with no model/file falls back without creating cache folders.
+    fb = client.post(
+        "/api/video/cameras/cam1/auto-reframe",
+        params={"path": str(proj_path)},
+        json={"detections": [], "aspect": "9:16", "apply_to_camera": False},
+    )
+    assert fb.status_code == 200
+    fb_body = fb.json()
+    assert fb_body["source"] == "fallback"
+    assert fb_body["face_frames"] == 0
+    assert fb_body["applied"] is False
+    assert not empty_cache.exists()
+
+    # Empty detections with local YuNet detections reports source=="yunet" & persists.
+    face = FaceDetection(
+        x=0.18,
+        y=0.28,
+        width=0.14,
+        height=0.24,
+        score=0.95,
+        landmarks=FaceLandmarks(
+            right_eye=Point2D(0.22, 0.36),
+            left_eye=Point2D(0.28, 0.36),
+            nose_tip=Point2D(0.25, 0.41),
+            right_mouth=Point2D(0.22, 0.45),
+            left_mouth=Point2D(0.28, 0.45),
+        ),
+    )
+    monkeypatch.setattr(
+        vr_svc,
+        "sample_camera_face_detections",
+        lambda *_args, **_kwargs: (
+            SampledFrameDetections(0.2, (face,)),
+            SampledFrameDetections(0.5, (face,)),
+        ),
+    )
+    yn = client.post(
+        "/api/video/cameras/cam1/auto-reframe",
+        params={"path": str(proj_path)},
+        json={"detections": [], "aspect": "9:16", "apply_to_camera": True},
+    )
+    assert yn.status_code == 200
+    yn_body = yn.json()
+    assert yn_body["source"] == "yunet"
+    assert yn_body["applied"] is True
+    assert yn_body["face_frames"] == 2
+    assert abs(yn_body["cx"] - 0.25) < 0.04
+    saved_cam = load_project(proj_path).timeline.cameras[0]
+    assert saved_cam.framing_default is not None
+    assert saved_cam.framing_default.cx == yn_body["cx"]
