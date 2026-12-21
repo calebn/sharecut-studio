@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from podcast_mcp.engines import video_segment_landing as _eng
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.video_encoder_tier import probe_video_encoder_tier
+from podcast_mcp.engines.video_probe_parser import parse_video_probe_payload
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -1056,3 +1060,168 @@ class TestContinuityAuditAndReclaim:
         )
         assert no_sha.reclaimable is False
         assert no_sha.blocking_reasons == ("sha256_unverified",)
+
+
+def test_land_video_segment_probes_real_rotated_mp4_metadata(tmp_path: Path) -> None:
+    from podcast_mcp.util.binaries import FFmpegPairResolutionError
+
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    probe = probe_video_encoder_tier(eng)
+    if probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+    encoder = probe.encoder or "libopenh264"
+
+    ws = _make_workspace(tmp_path)
+    seg_path = ws.path.parent / "raw/segments/rot90.mp4"
+    seg_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-noautorotate",
+            "-display_rotation:v:0",
+            "90",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=navy:s=320x240:r=15:d=0.5",
+            "-c:v",
+            encoder,
+            "-pix_fmt",
+            "yuv420p",
+            str(seg_path),
+        ],
+        check=True,
+        timeout=30,
+    )
+    meta = parse_video_probe_payload(eng.probe_video_json(seg_path))
+    assert meta.rotation_deg == 90
+
+    raw_bytes = seg_path.read_bytes()
+    sha = hashlib.sha256(raw_bytes).hexdigest()
+    res = land_video_segment(
+        ws,
+        segment=VideoSegmentSpec(
+            take_id="take_rot",
+            participant_id="p_host",
+            camera_id="cam_host",
+            segment_index=0,
+            rung_id="1080p",
+            width=1920,
+            height=1080,
+            fps=30.0,
+            start_session_sec=0.0,
+            duration_sec=0.5,
+            sha256=sha,
+            codec="vp9",
+            expected_bytes=len(raw_bytes),
+        ),
+        segment_path=seg_path,
+    )
+    src = ws.project.source_by_id(res.source_id)
+    assert src is not None and src.video is not None
+    assert src.video.rotation == 90
+    assert src.video.codec == "h264"
+    assert src.video.width == 320
+    assert src.video.height == 240
+    assert src.video.pix_fmt == "yuv420p"
+    assert src.video.fps_num == 15 and src.video.fps_den == 1
+    assert src.video.duration_sec == 0.5
+    assert src.video.frame_count is not None and src.video.frame_count >= 5
+    assert project_invariant_violations(ProjectWorkspace.open(ws.path).project) == []
+
+
+def test_land_video_segment_probe_fallback_and_dedup_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util.binaries import FFmpegPairResolutionError
+
+    ws = _make_workspace(tmp_path)
+    seg0_path, sha0, bytes0 = _write_seg(
+        ws.path.parent, "raw/segments/s0.mp4", b"synthetic-bytes-0"
+    )
+    res0 = land_video_segment(
+        ws,
+        segment=VideoSegmentSpec(
+            take_id="take_fb",
+            participant_id="p_host",
+            camera_id="cam_host",
+            segment_index=0,
+            rung_id="720p",
+            width=1280,
+            height=720,
+            fps=24.0,
+            start_session_sec=0.0,
+            duration_sec=4.0,
+            sha256=sha0,
+            codec="h264",
+            expected_bytes=bytes0,
+        ),
+        segment_path=seg0_path,
+    )
+    src0 = ws.project.source_by_id(res0.source_id)
+    assert src0 is not None and src0.video is not None
+    assert src0.video.width == 1280 and src0.video.height == 720
+    assert src0.video.rotation == 0 and src0.video.fps_num == 24
+
+    def _no_ffprobe() -> FFmpegEngine:
+        raise FFmpegPairResolutionError("ffprobe unavailable")
+
+    monkeypatch.setattr(svc, "FFmpegEngine", _no_ffprobe)
+    seg1_path, sha1, bytes1 = _write_seg(
+        ws.path.parent, "raw/segments/s1.mp4", b"synthetic-bytes-1"
+    )
+    res1 = land_video_segment(
+        ws,
+        segment=VideoSegmentSpec(
+            take_id="take_fb",
+            participant_id="p_host",
+            camera_id="cam_host",
+            segment_index=1,
+            rung_id="720p",
+            width=1280,
+            height=720,
+            fps=24.0,
+            start_session_sec=4.0,
+            duration_sec=4.0,
+            sha256=sha1,
+            codec="hevc",
+            expected_bytes=bytes1,
+        ),
+        segment_path=seg1_path,
+    )
+    src1 = ws.project.source_by_id(res1.source_id)
+    assert src1 is not None and src1.video is not None
+    assert src1.video.codec == "hevc" and src1.video.width == 1280
+
+    # Deduplicated re-landing skips FFprobe entirely.
+    def _must_not_probe() -> FFmpegEngine:
+        raise AssertionError("FFprobe must not be called on deduplicated re-landing")
+
+    monkeypatch.setattr(svc, "FFmpegEngine", _must_not_probe)
+    dedup_res = land_video_segment(
+        ws,
+        segment=VideoSegmentSpec(
+            take_id="take_fb",
+            participant_id="p_host",
+            camera_id="cam_host",
+            segment_index=1,
+            rung_id="720p",
+            width=1280,
+            height=720,
+            fps=24.0,
+            start_session_sec=4.0,
+            duration_sec=4.0,
+            sha256=sha1,
+            codec="hevc",
+            expected_bytes=bytes1,
+        ),
+        segment_path=seg1_path,
+    )
+    assert dedup_res.deduplicated is True
