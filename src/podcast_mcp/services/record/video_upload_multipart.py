@@ -27,8 +27,10 @@ from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PART_BYTES,
     VIDEO_PRESIGN_TTL_S,
     VIDEO_SEGMENT_MAX_BYTES,
+    VideoObjectRejectedError,
     VideoPartsMissingError,
     VideoSegmentConflictError,
+    VideoUploadGoneError,
     check_video_declared,
     parse_video_index,
     video_part_count,
@@ -36,6 +38,7 @@ from podcast_mcp.services.record.video_upload_caps import (
 from podcast_mcp.util.object_store import (
     MultipartIncompleteError,
     MultipartPart,
+    MultipartPartSizeError,
     MultipartUploadGoneError,
     ObjectStoreClient,
     PartChecksumMode,
@@ -192,7 +195,10 @@ def presign_video_multipart_parts(
     if mode not in ("sha256", "md5"):
         raise RecordUploadError(f"unsupported part checksum mode {mode!r}")
 
-    uploaded_parts = tuple(client.list_parts(object_key, clean_upload_id))
+    try:
+        uploaded_parts = tuple(client.list_parts(object_key, clean_upload_id))
+    except MultipartUploadGoneError as exc:
+        raise VideoUploadGoneError("the upload is gone") from exc
     uploaded_numbers = {part.part_number for part in uploaded_parts}
     digests = part_digests_b64 or {}
 
@@ -323,22 +329,23 @@ def complete_video_multipart(
     clean_upload_id = _clean_upload_id(upload_id)
     total_parts = video_part_count(declared)
 
-    def object_is_whole() -> bool:
-        head = client.head_object(object_key)
-        return head is not None and head.size == declared
-
     try:
         parts = client.list_parts(object_key, clean_upload_id)
         ordered = sorted(parts, key=lambda part: part.part_number)
-        if [part.part_number for part in ordered] != list(range(1, total_parts + 1)):
+        stored = {part.part_number for part in ordered}
+        if not stored.issuperset(range(1, total_parts + 1)):
             raise VideoPartsMissingError("not every part of the segment is stored yet")
         client.complete(object_key, clean_upload_id, ordered, expected_size=declared)
     except MultipartIncompleteError as exc:
         raise VideoPartsMissingError("not every part of the segment is stored yet") from exc
+    except MultipartPartSizeError as exc:
+        raise VideoObjectRejectedError("the stored parts do not make the declared object") from exc
     except MultipartUploadGoneError as exc:
-        if object_is_whole():
-            return
-        raise VideoPartsMissingError("the upload is gone and no whole object is stored") from exc
+        head = client.head_object(object_key)
+        if head is None:
+            raise VideoUploadGoneError("the upload is gone and no object is stored") from exc
+        if head.size != declared:
+            raise VideoObjectRejectedError("the stored object has another size") from exc
 
 
 def abort_video_multipart(
