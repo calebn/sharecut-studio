@@ -187,6 +187,7 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         ("tests/fixtures/proxy_basis/**", Scope.GUI),
         ("tests/fixtures/timing_map/**", Scope.GUI),
         ("tests/fixtures/video_plan/**", Scope.GUI),
+        ("tests/fixtures/video_program_payloads.json", Scope.GUI),
         ("tests/fixtures/edit_head/**", Scope.GUI),
         ("tests/fixtures/bootstrap_status/**", Scope.GUI),
         ("tests/fixtures/feed/**", Scope.GUI),
