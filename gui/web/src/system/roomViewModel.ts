@@ -34,7 +34,14 @@ export type RoomPerson = {
   person: PersonData;
   /** The viewer's own entry. */
   you?: boolean;
-  presence: "live" | "joining" | "declined" | "left" | "cantRecord";
+  tookPart?: boolean;
+  presence:
+    | "live"
+    | "joining"
+    | "notInTake"
+    | "declined"
+    | "left"
+    | "cantRecord";
   level?: number;
   speaking?: boolean;
   muted?: boolean;
@@ -143,6 +150,12 @@ const RECORDED_CAP = 4;
 
 export { isGone, isRecorded };
 
+const leftWithoutTakingPart = (person: RoomPerson): boolean =>
+  person.role === "guest" &&
+  !person.you &&
+  person.presence === "left" &&
+  person.tookPart === false;
+
 /** The id when the caller has one; otherwise role and name, which collide for two guests called "Guest". */
 const personKey = (entry: RoomPerson) =>
   entry.id ?? `${entry.role}-${entry.person.name}`;
@@ -235,7 +248,7 @@ export function notePeek(
   };
 }
 
-function hostRecord(people: RoomPerson[], phase: RoomPhase): RoomRecord {
+function hostRecord(phase: RoomPhase): RoomRecord {
   if (phase.kind === "preroll") {
     return { face: "countdown", numeral: phase.secondsLeft };
   }
@@ -244,13 +257,7 @@ function hostRecord(people: RoomPerson[], phase: RoomPhase): RoomRecord {
   if (phase.kind === "reconnecting") {
     return { face: "idle", disabledReason: "Reconnecting" };
   }
-  const joining = people.find((person) => person.presence === "joining");
-  return joining && phase.kind === "waiting"
-    ? {
-        face: "idle",
-        disabledReason: `Waiting for ${joining.person.name} to join`,
-      }
-    : { face: "idle" };
+  return { face: "idle" };
 }
 
 function savingLine(phase: Extract<RoomPhase, { kind: "saving" }>): string {
@@ -383,7 +390,10 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
 
   const hostInvites = role === "host" && input.invite !== false;
   const recorded = people.filter(
-    (person) => isRecorded(person) && !(hostInvites && isGone(person, phase)),
+    (person) =>
+      isRecorded(person) &&
+      !(hostInvites && isGone(person, phase)) &&
+      !leftWithoutTakingPart(person),
   );
   // The host leads with their own tile everywhere; a guest only on the phone.
   const ordered =
@@ -451,9 +461,7 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
     notesOpen: railOpen || sheetOpen,
     peek,
     record:
-      role === "host" && input.canRecord === true
-        ? hostRecord(people, phase)
-        : null,
+      role === "host" && input.canRecord === true ? hostRecord(phase) : null,
     dock: roomDock(
       role,
       people.find((person) => person.role === "host")?.person.name ??

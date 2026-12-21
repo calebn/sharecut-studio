@@ -626,14 +626,76 @@ describe("roomViewModel host", () => {
     ).toEqual({ face: "idle", disabledReason: "Reconnecting" });
   });
 
-  it("holds the first take back while a guest is still joining", () => {
+  it("leaves Record enabled while a guest is still joining", () => {
     const people = [host({ you: true }), guest(JON, { presence: "joining" })];
     expect(
       roomViewModel(base({ role: "host", people, phase: WAITING })).record,
-    ).toEqual({ face: "idle", disabledReason: "Waiting for Jon to join" });
+    ).toEqual({ face: "idle" });
     expect(
       roomViewModel(base({ role: "host", people, phase: LIVE })).record,
     ).toEqual({ face: "live" });
+  });
+
+  describe("a guest who has gone", () => {
+    const viewers = ["host", "guest", "producer"] as const;
+    const phases: RoomPhase[] = [
+      WAITING,
+      LIVE,
+      { kind: "paused", clockSec: 5 } as RoomPhase,
+      { kind: "saved" } as RoomPhase,
+    ];
+    const tilesFor = (
+      role: (typeof viewers)[number],
+      phase: RoomPhase,
+      tookPart: boolean,
+    ) =>
+      roomViewModel(
+        base({
+          role,
+          phase,
+          people: [
+            host({ you: role === "host" }),
+            guest(JON, { presence: "left", tookPart }),
+          ],
+        }),
+      ).tiles.filter(
+        (tile) =>
+          tile.kind === "person" &&
+          tile.props.presence !== "placeholder" &&
+          tile.props.person.name === "Jon",
+      );
+
+    it.each(
+      viewers.flatMap((role) => phases.map((phase) => [role, phase] as const)),
+    )("leaves no tile for %s when they never took part (%j)", (role, phase) => {
+      expect(tilesFor(role, phase, false)).toHaveLength(0);
+    });
+
+    it.each(
+      viewers.flatMap((role) => phases.map((phase) => [role, phase] as const)),
+    )(
+      "keeps a tile reading Left for %s once they took part (%j)",
+      (role, phase) => {
+        const tiles = tilesFor(role, phase, true);
+        if (role === "host" && phase.kind === "waiting") {
+          expect(tiles).toHaveLength(0);
+          return;
+        }
+        expect(tiles).toHaveLength(1);
+        expect(tiles[0]).toMatchObject({ props: { presence: "left" } });
+      },
+    );
+
+    it("keeps the host's own tile when they drop before any take", () => {
+      const model = roomViewModel(
+        base({
+          role: "guest",
+          phase: WAITING,
+          people: [host({ presence: "left", tookPart: false }), guest(JON)],
+        }),
+      );
+      expect(names(model.tiles)).toContain("Maya Okafor");
+    });
   });
 
   it("lets the host record past a guest whose device can't record, and says so", () => {

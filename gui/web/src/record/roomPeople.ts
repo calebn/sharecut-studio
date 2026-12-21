@@ -1,6 +1,7 @@
 import type { RoomSaving } from "../system/roomTileModel";
 import type { RoomPerson } from "../system/roomViewModel";
 import { HOST_PARTICIPANT_ID, presenceOf } from "./participantPresence";
+import { tookPartInAnyTake } from "./takePart";
 import type { RecordSnapshot } from "./types";
 
 export { HOST_PARTICIPANT_ID };
@@ -30,6 +31,8 @@ export function roomPeople(
     return [];
   }
   const { youId } = options;
+  const takeOpen =
+    snapshot.state === "recording" || snapshot.state === "paused";
   const people: RoomPerson[] = [];
   snapshot.participants.forEach((participant, index) => {
     if (participant.removed) {
@@ -40,7 +43,8 @@ export function roomPeople(
       id: participant.participant_id,
       role: participant.role,
       person: { name: participant.display_name, colorIndex: index },
-      presence: presenceOf(participant, you),
+      presence: presenceOf(participant, you, takeOpen),
+      tookPart: tookPartInAnyTake(snapshot, participant.participant_id),
       muted: participant.muted,
       saving: options.saving?.[participant.participant_id] ?? null,
     };

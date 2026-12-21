@@ -431,7 +431,7 @@
   border-color: var(--sys-person-color);
 }
 
-.sys-room-tile[data-presence="joining"] {
+.sys-room-tile:is([data-presence="joining"], [data-presence="notInTake"]) {
   border-style: dashed;
 }
 

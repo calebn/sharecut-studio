@@ -30,6 +30,7 @@ export const PERSON_STATES: Record<
 /** Words on a live-room tile (RoomTile), shared with the vocabulary above. */
 export const ROOM_TILE_TEXT = {
   joining: "Joining…",
+  notInTake: "Not in this take yet",
   lost: "Reconnecting…",
   left: "Left",
   // The spec names the room tile state "Declined"; the flat PersonTile keeps its own wording.
