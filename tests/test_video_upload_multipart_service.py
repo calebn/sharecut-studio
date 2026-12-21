@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -1095,3 +1097,125 @@ def test_presigning_for_an_aborted_upload_says_it_is_gone() -> None:
                 checksum=slot.checksum,
             )
         assert caught.value.code == "video_upload_gone"
+
+
+def _final_for(root: Path, slot: Any) -> Path:
+    return _final_dir(root) / f"take-0-seg-0-{slot.sha[:16]}.mp4"
+
+
+def _uploaded_slot(client: Any, payload: bytes) -> Any:
+    slot = _Slot(client, payload)
+    slot.upload(client)
+    slot.complete(client)
+    return slot
+
+
+def test_a_link_that_loses_a_race_to_other_bytes_keeps_those_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, b"racing-link" * 100)
+        final = _final_for(tmp_path, slot)
+
+        def link(_src: Any, dst: Any, **_kw: Any) -> None:
+            Path(dst).write_bytes(b"other bytes")
+            raise FileExistsError(errno.EEXIST, "exists", str(dst))
+
+        monkeypatch.setattr(os, "link", link)
+        with pytest.raises(CodedError) as caught:
+            slot.stage(tmp_path, client)
+        assert caught.value.code == "video_segment_conflict"
+        assert final.read_bytes() == b"other bytes"
+        assert client.head_object(slot.object_key) is not None
+        assert _staging_leftovers(tmp_path) == []
+
+
+def _no_hard_links(_src: Any, _dst: Any, **_kw: Any) -> None:
+    raise PermissionError(errno.EPERM, "no hard links here")
+
+
+def test_without_hard_links_other_bytes_that_appear_before_the_claim_are_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, b"racing-claim" * 100)
+        final = _final_for(tmp_path, slot)
+        real_open = os.open
+
+        def open_after_other_bytes(path: Any, flags: int, *args: Any, **kw: Any) -> int:
+            if Path(path) == final and flags & os.O_EXCL:
+                final.write_bytes(b"other bytes")
+            return real_open(path, flags, *args, **kw)
+
+        monkeypatch.setattr(os, "link", _no_hard_links)
+        monkeypatch.setattr(os, "open", open_after_other_bytes)
+        with pytest.raises(CodedError) as caught:
+            slot.stage(tmp_path, client)
+        assert caught.value.code == "video_segment_conflict"
+        assert final.read_bytes() == b"other bytes"
+        assert client.head_object(slot.object_key) is not None
+        assert _staging_leftovers(tmp_path) == []
+
+
+def test_without_hard_links_the_bytes_install_when_nothing_is_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"no-links" * 100
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, payload)
+        monkeypatch.setattr(os, "link", _no_hard_links)
+        staged = slot.stage(tmp_path, client)
+        assert staged.reused is False
+        assert _final_for(tmp_path, slot).read_bytes() == payload
+        assert _staging_leftovers(tmp_path) == []
+
+
+def test_an_empty_final_file_is_an_abandoned_claim_and_is_replaced(tmp_path: Path) -> None:
+    payload = b"after-a-crash" * 100
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, payload)
+        final = _final_for(tmp_path, slot)
+        final.parent.mkdir(parents=True)
+        final.write_bytes(b"")
+        staged = slot.stage(tmp_path, client)
+        assert staged.reused is False and staged.size == len(payload)
+        assert final.read_bytes() == payload
+
+
+def test_a_failed_move_after_the_claim_leaves_no_empty_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, b"fails-to-move" * 100)
+        monkeypatch.setattr(os, "link", _no_hard_links)
+
+        def replace(_src: Any, _dst: Any, **_kw: Any) -> None:
+            raise OSError(errno.EIO, "io")
+
+        monkeypatch.setattr(os, "replace", replace)
+        with pytest.raises(OSError, match="io"):
+            slot.stage(tmp_path, client)
+        assert not _final_for(tmp_path, slot).exists()
+        assert client.head_object(slot.object_key) is not None
+
+
+def test_a_full_disk_while_linking_is_raised_and_nothing_is_claimed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _uploaded_slot(client, b"disk-full-link" * 100)
+
+        def link(_src: Any, _dst: Any, **_kw: Any) -> None:
+            raise OSError(errno.ENOSPC, "full")
+
+        monkeypatch.setattr(os, "link", link)
+        with pytest.raises(OSError, match="full"):
+            slot.stage(tmp_path, client)
+        assert not _final_for(tmp_path, slot).exists()
+        assert client.head_object(slot.object_key) is not None
