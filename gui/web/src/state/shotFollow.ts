@@ -1,5 +1,5 @@
 import type { Selection } from "../types/project";
-import { firstReviewId } from "../video/programReview";
+import { firstReviewId } from "../utils/programReview";
 import { selectionPatch } from "./selectionSlice";
 import type { DawStore } from "./types";
 

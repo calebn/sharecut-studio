@@ -1,5 +1,6 @@
 /** Frontend UX command ids — not SyncCommand / DocumentCommand wire types. */
 
+import type { ExecuteResult } from "../types/executeResult";
 import type { StageId } from "../types/stage";
 import type { CommandContext } from "./context";
 
@@ -78,17 +79,7 @@ export type ContextPredicateId =
   | "programCanDirect"
   | `stageAllowed:${StageId}`;
 
-export type ExecuteResult =
-  | { status: "ok" }
-  | {
-      status: "disabled";
-      reason: string;
-      /** The command dealt with this outcome itself (it announced the failure in its own words, or the project changed under it); callers must not announce the reason again. */
-      told?: true;
-      hint?: true;
-      outcome?: "busy" | "cancelled" | "failed";
-    }
-  | { status: "unknown" };
+export type { ExecuteResult };
 
 export type CommandHandler = (
   args: Record<string, unknown>,

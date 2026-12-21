@@ -13,7 +13,7 @@ import {
   programView,
 } from "../test/programFixtures";
 import type { ProgramView } from "../types/project.generated";
-import { registerInlineConfirm } from "../ui/inlineConfirmGate";
+import { registerInlineConfirm } from "../utils/inlineConfirmGate";
 import { sendProgramCommand } from "../video/programCommands";
 import { useDawKeymapListener } from "./listener";
 import { VIDEO_SHEET_SHORTCUTS } from "./registryVideo";

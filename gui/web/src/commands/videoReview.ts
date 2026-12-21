@@ -1,7 +1,4 @@
 import { useDawStore } from "../state/dawStore";
-import { formatTimeShort } from "../utils/time";
-import { dispatchProgram } from "../video/programDispatch";
-import { reviewCommand } from "../video/programEpisodeState";
 import {
   allReviewedText,
   directorShotIds,
@@ -10,7 +7,10 @@ import {
   REVIEW_LEAD_SEC,
   reviewTotals,
   stepReviewId,
-} from "../video/programReview";
+} from "../utils/programReview";
+import { formatTimeShort } from "../utils/time";
+import { dispatchProgram } from "../video/programDispatch";
+import { reviewCommand } from "../video/programEpisodeState";
 import { readPlayheadSec } from "../video/programSessionOps";
 import { registerCommand } from "./execute";
 import { executePointerCommand } from "./pointer";

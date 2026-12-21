@@ -1,3 +1,4 @@
+export { registerInlineConfirm } from "../utils/inlineConfirmGate";
 export { Avatar } from "./Avatar";
 export {
   placeAnchored,
@@ -26,7 +27,6 @@ export {
   InspectorSeekFooterView,
   type InspectorSeekFooterViewProps,
 } from "./InspectorSeekFooterView";
-export { registerInlineConfirm } from "./inlineConfirmGate";
 export {
   LevelMeter,
   type LevelMeterOrientation,

@@ -8,11 +8,15 @@ import {
   InspectorSheet,
 } from "../../system/InspectorSheet";
 import { AnchorMark, Framed } from "../../system/inspectorSheetFixtures";
+import {
+  DIRECTED,
+  sessionWith,
+  withVideo,
+} from "../../test/programStoryFixtures";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import type { Selection } from "../../types/project";
 import type { ProgramView } from "../../types/project.generated";
 import { inspectorHeading } from "./inspectorHeading";
-import { DIRECTED, sessionWith, withVideo } from "./programStoryFixtures";
 import { useShotSections } from "./shotSections";
 
 const SHOT: Selection = { kind: "shot", id: "shot-2" };
