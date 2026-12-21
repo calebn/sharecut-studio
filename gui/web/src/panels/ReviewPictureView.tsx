@@ -131,6 +131,7 @@ export function ReviewPictureBody({
     sanitizedManifest,
   } = model;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [retryAttempt, setRetryAttempt] = useState(0);
 
   const mediaFailed = activeEntry !== null && failedUrl === activeEntry.uri;
   const activeIsStill = activeEntry?.tier === "full_res_still";
@@ -193,6 +194,7 @@ export function ReviewPictureBody({
           </p>
         ) : hasMedia && activeEntry && activeIsStill ? (
           <img
+            key={retryAttempt}
             className="review-picture-media"
             src={activeEntry.uri}
             alt=""
@@ -205,6 +207,7 @@ export function ReviewPictureBody({
           />
         ) : hasMedia && activeEntry && activeIsVideo ? (
           <ReviewPictureVideo
+            key={retryAttempt}
             uri={activeEntry.uri}
             segmentStartSec={activeEntry.startSec ?? 0}
             segmentEndSec={activeEntry.endSec}
@@ -219,6 +222,23 @@ export function ReviewPictureBody({
             <p className="review-picture-notice">
               {`Active tier: ${tierPillLabel(tierSelection.tier)}${tierSelection.saveData ? " (Data Saver)" : ""}`}
             </p>
+            {mediaFailed ? (
+              <>
+                <p className="review-picture-notice" role="status">
+                  Picture couldn&apos;t load; audio review stays active.
+                </p>
+                <div className="review-picture-row">
+                  <Button
+                    onClick={() => {
+                      setFailedUrl(null);
+                      setRetryAttempt((n) => n + 1);
+                    }}
+                  >
+                    Retry picture
+                  </Button>
+                </div>
+              </>
+            ) : null}
           </>
         ) : (
           <p className="review-picture-notice">

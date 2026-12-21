@@ -144,7 +144,7 @@ export function GuestReviewPicture({
   return (
     <ReviewPictureView
       headingLevel={headingLevel}
-      aspectRatio={aspectRatio}
+      aspectRatio={aspectRatio ?? payload.aspectRatio}
       currentTimeSec={currentTimeSec}
       getCurrentTimeSec={
         currentTimeSec === undefined ? readLivePlayheadSec : undefined
