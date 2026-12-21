@@ -571,28 +571,42 @@ live in the `programSession` slice of the DAW store, which exists only while the
 holds (a host project with video). The Program keys are global keymap rows in the `video`
 category (`keymap/registryVideo.ts`, `commands/catalogVideo.ts`), not panel keys. They run only
 on a project that shows a Program (two synced cameras or any shot), in Edit or with the Video
-studio open, not on the phone layout and not while typing. On an audio-only project they stay
-unbound and the video rows stay out of Commands and shortcuts.
+studio open, not on the phone layout and not while typing. One surface rule (`onProgramSurface`
+in `commands/programContext.ts`) gates the digits, W, G and the review keys (Left, Right, Enter
+and Esc while reviewing), so on Record, Prepare, Review or Deliver with the studio closed those
+keys go back to their normal owners; the bar's buttons work everywhere. A key's own character
+beats its position: a digit row matches only when no other shortcut binds the character the key
+types on your layout, and with Shift held only when it types that digit (AZERTY Shift+6 is
+camera 6 and "-" stays Zoom out; US Shift+1 types "!" and does nothing). On an audio-only
+project they stay unbound and the video rows stay out of Commands and shortcuts.
 
 | Key | What it does |
 | --- | --- |
 | 1 to 9 | Switch to that camera, by key position (the number pad and AZERTY too). While playing it starts or moves a live switch; paused it pins from the playhead to the next cut; with a range selected it pins over the range; while reviewing or with a shot selected it sets that shot's angle. The family cannot be remapped. |
-| Alt+1 to 9 | Show that camera in the Monitor while held. Writes nothing. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
+| Alt+1 to 9 | Show that camera in the Monitor while held, only while the Video studio is open (Edit has no picture to preview into until VID-08). Writes nothing, ends when the digit or Alt is released and ignores key repeat. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
 | W, G | The wide, and a grid (G again cycles 2-up, 3-up and 4-up), with the same targets as the digits. They remap like any single-key row. |
 | Esc | Ends the live switch, then review, then the selection. Inside the Video studio sheet the same keys work, and Esc ends the live switch, then review, before it closes the sheet. |
-| Left, Right, Enter | While reviewing: previous switch, next switch (neither marks), and mark reviewed. |
+| Left, Right, Enter | While reviewing: previous switch, next switch (neither marks), and mark reviewed. Stepping goes by start time from the shot under review, so a re-angle does not lose the place; at either end it says First switch or Last switch. Marking the last switch wraps to the earliest unreviewed one, or ends review when none is left. |
+| Space | Plays and pauses wherever a review button has focus and inside the Video studio sheet. |
 
 The Program bar (`stage/edit/ProgramBar.tsx`) is one row above the Edit timeline and at the
 top of the Video studio sheet, where a Play and Pause button leads it because the Player bar
 is inert behind the sheet. It shows the card, the live switch with **End**, the review row,
-the summary "Director made 212 switches" with **Review switches** and **Mark all reviewed**,
-"All 212 switches reviewed", or "Director off". **Review switches** opens on the first
+the summary "Director made 212 switches" with **Review switches** and **Mark all reviewed**
+under **More**, "All 212 switches reviewed", "Director on · no switches yet", or "Director off".
+A running live switch shows ahead of the card. The review row reads "Switch 3 of 212 · 12:04 ·
+Cam 2 (Sam) · Active speaker", counts by position among the director's switches, and has
+**Inspect** (I), which opens the Shot inspector and keeps it on the switch as you step. **Review switches** opens on the first
 unreviewed switch at or after the playhead, selects it, seeks 1.5 s before it and plays. Right
 never marks; **Mark reviewed** sends one `MarkShotsReviewed` and moves on.
 
-Selecting a shot (`{kind: "shot"}`, local to the client and never sent over the wire) opens
+A shot selection lives only while review is on it, an open Shot inspector shows it or the
+Video studio is open; ending review or closing the studio hands the keys back to live
+switching, and a project change drops a selection whose shot is gone. Selecting a shot
+(`{kind: "shot"}`, local to the client and never sent over the wire) opens
 the Inspector's **Shot** section (angle chips, why this angle, **Pin shot** or **Unpin shot**,
-**Mark reviewed**, **Reframe…**) and a placeholder **Overlay** section that points to the
+**Mark reviewed**, **Reframe…**; a shot held by an open comment names it, "Held by a comment:
+..." with the start of its text, and opens it) and a placeholder **Overlay** section that points to the
 Overlays tab. The Program panel renders the same sections.
 
 | Switch rule | Value |
