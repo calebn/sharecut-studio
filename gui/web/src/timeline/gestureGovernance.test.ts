@@ -329,6 +329,8 @@ const SRC_ARROW_ALLOWLIST: Record<string, string> = {
     "the Appearance radiogroup steps to the previous or next theme with the arrows and stops there, like a radio group; the host sets the theme",
   "ui/Tabs.tsx": "the ARIA tablist pattern: arrows move among the tabs",
   "ui/useMenuKeyboard.ts": "arrows step through the items of an open menu",
+  "panels/VideoReframePanel.tsx":
+    "the focused 2D crop frame slider nudges cx/cy (0.05, 0.01 with Shift), zooms (+/-), and resets (0) locally without grabbing global keys",
 };
 
 function srcSources() {
