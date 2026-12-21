@@ -5,28 +5,24 @@ import sqlite3
 import time
 from collections.abc import Callable
 
-from podcast_mcp.util.sqlite_tx import is_sqlite_busy
+from podcast_mcp.util.sqlite_tx import (
+    connection_main_writable,
+    is_sqlite_busy,
+    is_transient_readonly_code,
+    is_transient_sidecar_code,
+)
 
 
 def _transient_readonly(connection: sqlite3.Connection, exc: sqlite3.OperationalError) -> bool:
-    """True for ``SQLITE_READONLY`` on a database file this process may write.
+    """True for transient ``SQLITE_READONLY*`` answers on a database file this process may write."""
+    return is_transient_readonly_code(exc) and connection_main_writable(
+        connection, access=os.access
+    )
 
-    Two processes making a fresh file WAL at once can leave one with ``attempt to write a
-    readonly database`` while the other holds the switch (seen on Windows, #1880); it clears
-    once the other connection is done. A file the process cannot write stays an error.
-    """
-    code = getattr(exc, "sqlite_errorcode", None)
-    if code is None:
-        if "readonly" not in str(exc).lower():
-            return False
-    elif code not in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_READONLY_RECOVERY):
-        return False
-    try:
-        rows = connection.execute("PRAGMA database_list").fetchall()
-    except sqlite3.Error:
-        return False
-    path = next((row[2] for row in rows if row[1] == "main"), "")
-    return bool(path) and os.access(path, os.W_OK)
+
+def _transient_sidecar(connection: sqlite3.Connection, exc: sqlite3.OperationalError) -> bool:
+    """True for transient WAL/SHM sidecar contention on a database file this process may write."""
+    return is_transient_sidecar_code(exc) and connection_main_writable(connection, access=os.access)
 
 
 WINDOWS_ACCESS_DENIED = 5
@@ -116,8 +112,10 @@ def retry_transient(
             return
         except sqlite3.OperationalError as exc:
             busy = is_sqlite_busy(exc)
-            readonly = not busy and _transient_readonly(connection, exc)
-            transient = busy or readonly
+            needs_reopen = not busy and (
+                _transient_readonly(connection, exc) or _transient_sidecar(connection, exc)
+            )
+            transient = busy or needs_reopen
             now = monotonic()
             if not transient or now >= deadline:
                 reason = "deadline" if transient else "not_transient"
@@ -129,7 +127,7 @@ def retry_transient(
                 )
                 raise
             sleep(retry_sec)
-            if readonly and reopen is not None:
+            if needs_reopen and reopen is not None:
                 reopens += 1
                 try:
                     connection = reopen()

@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -13,12 +14,36 @@ from pathlib import Path
 from filelock import FileLock, Timeout
 
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.sqlite_tx import transient_windows_sharing
 
 if host_platform.current().is_posix:
     import fcntl
 
 _LOCKS: dict[Path, FileLock] = {}
 _GUARD = threading.Lock()
+_LOCK_RETRY_STEP_SEC = 0.02
+
+
+def acquire_file_lock(lock: FileLock, *, timeout: float) -> None:
+    """Acquire *lock* within *timeout*, retrying transient Windows delete-pending lock errors."""
+    if timeout <= 0:
+        lock.acquire(timeout=timeout)
+        return
+    started = time.monotonic()
+    deadline = started + timeout
+    remaining = timeout
+    while True:
+        try:
+            lock.acquire(timeout=remaining)
+            return
+        except PermissionError as exc:
+            if not transient_windows_sharing(exc):
+                raise
+            now = time.monotonic()
+            if now >= deadline:
+                raise
+            time.sleep(min(_LOCK_RETRY_STEP_SEC, deadline - now))
+            remaining = max(0.0, deadline - time.monotonic())
 
 
 def shared_file_lock_held(lock_path: Path) -> bool:
@@ -75,8 +100,11 @@ def hold_shared_file_lock(lock_path: Path, *, timeout: float) -> Iterator[FileLo
     elapses first; re-entrant like the underlying instance.
     """
     lock = shared_file_lock(lock_path)
-    with lock.acquire(timeout=timeout):
+    acquire_file_lock(lock, timeout=timeout)
+    try:
         yield lock
+    finally:
+        lock.release()
 
 
 def unlink_if_unheld(lock_path: Path) -> None:

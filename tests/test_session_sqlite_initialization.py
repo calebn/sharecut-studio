@@ -282,3 +282,52 @@ def test_sqlite_accepts_the_empty_authority_uri_form(tmp_path) -> None:
     sqlite3.connect(path).close()
     uri = session_sqlite._with_empty_uri_authority("file://" + str(path).lstrip("/"))
     sqlite3.connect(f"{uri}?mode=rw", uri=True).close()
+
+
+def test_existing_uri_probe_recovers_from_cantlock_and_cantopen_during_cold_create(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "document.db"
+    first = SyncStore(db_path, create=True)
+    real_connect = sqlite3.connect
+    connect_calls = 0
+
+    def racing_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        nonlocal connect_calls
+        connect_calls += 1
+        if connect_calls == 1:
+            exc = sqlite3.OperationalError("unable to open database file")
+            exc.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN  # type: ignore[attr-defined]
+            raise exc
+        conn = real_connect(*args, **kwargs)
+        if connect_calls == 2:
+
+            class _CantLockOnFirstSetup:
+                def __init__(self, wrapped: sqlite3.Connection) -> None:
+                    self._wrapped = wrapped
+
+                def __getattr__(self, name: str) -> Any:
+                    return getattr(self._wrapped, name)
+
+                def executescript(self, _sql_script: str) -> sqlite3.Cursor:
+                    err = sqlite3.OperationalError("attempt to write a readonly database")
+                    err.sqlite_errorcode = getattr(  # type: ignore[attr-defined]
+                        sqlite3, "SQLITE_READONLY_CANTLOCK", 520
+                    )
+                    raise err
+
+            return _CantLockOnFirstSetup(conn)  # type: ignore[return-value]
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", racing_connect)
+    monkeypatch.setattr("podcast_mcp.util.sqlite_wal.time.sleep", lambda _s: None)
+    monkeypatch.setattr("podcast_mcp.util.sqlite_open.time.sleep", lambda _s: None)
+    try:
+        second = SyncStore(db_path, create=False)
+        try:
+            assert connect_calls == 3
+            assert second._conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        finally:
+            second.close()
+    finally:
+        first.close()

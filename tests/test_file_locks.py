@@ -210,3 +210,37 @@ def test_holder_observation_requires_a_regular_lock_file(tmp_path, kind):
         lock_path.mkdir()
     with using(LINUX, real_syscalls=False):
         assert file_locks.file_lock_holder_pid(lock_path) is None
+
+
+def test_acquire_file_lock_retries_transient_windows_sharing_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("podcast_mcp.util.file_locks.time.sleep", lambda _s: None)
+    attempts = 0
+
+    def acquire(*, timeout: float = -1) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            err = PermissionError(13, "delete pending")
+            err.winerror = 5 if attempts == 1 else 32  # type: ignore[attr-defined]
+            raise err
+
+    with using(WINDOWS, real_syscalls=False):
+        file_locks.acquire_file_lock(SimpleNamespace(acquire=acquire), timeout=1.0)  # type: ignore[arg-type]
+    assert attempts == 3
+
+    sleeps: list[float] = []
+    monkeypatch.setattr("podcast_mcp.util.file_locks.time.sleep", sleeps.append)
+
+    def denied(*, timeout: float = -1) -> None:
+        raise PermissionError(13, "not writable")
+
+    with (
+        using(WINDOWS, real_syscalls=False),
+        pytest.raises(PermissionError, match="not writable"),
+    ):
+        file_locks.acquire_file_lock(SimpleNamespace(acquire=denied), timeout=1.0)  # type: ignore[arg-type]
+    assert sleeps == []
