@@ -8,7 +8,7 @@ import logging
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
@@ -421,10 +421,10 @@ def _verify_segment_file(
 
 def _extract_probe_frame_count(payload: Mapping[str, Any], video_stream_index: int) -> int | None:
     streams = payload.get("streams")
-    if not isinstance(streams, list):
+    if not isinstance(streams, Sequence) or isinstance(streams, str | bytes):
         return None
-    for stream in streams:
-        if not isinstance(stream, Mapping) or stream.get("index") != video_stream_index:
+    for pos, stream in enumerate(streams):
+        if not isinstance(stream, Mapping) or stream.get("index", pos) != video_stream_index:
             continue
         raw = stream.get("nb_frames")
         if isinstance(raw, bool):
@@ -537,9 +537,6 @@ def land_video_segment(
         existing_plans, [landing_in], expected_segment_count=expected_segment_count
     )
     lands = list(reconciled.landed_by_segment.values())
-    cont_plan = _eng.build_take_continuity_plan(
-        lands, expected_segment_count=expected_segment_count
-    )
     dedup = bool(reconciled.deduplicated_media_ids)
     plan = reconciled.landed_by_segment[landing_in.segment_index]
     method: SyncMethod = "ledger" if plan.sync.method == "ledger" else "timecode"
@@ -562,7 +559,25 @@ def land_video_segment(
             start_pts_sec=0.0,
         )
         vinfo = _probe_segment_video_info(resolved_file, fallback=fallback_vinfo)
+        probed_fps = float(vinfo.fps_num) / float(vinfo.fps_den)
+        plan = replace(
+            plan,
+            media=replace(
+                m,
+                width=vinfo.width,
+                height=vinfo.height,
+                fps=probed_fps,
+                duration_sec=vinfo.duration_sec,
+            ),
+        )
+        lands = [
+            plan if entry.media.segment_index == landing_in.segment_index else entry
+            for entry in lands
+        ]
         _persist_landed_segment(ws, cam_id=cam.id, plan=plan, rel=rel, vinfo=vinfo)
+    cont_plan = _eng.build_take_continuity_plan(
+        lands, expected_segment_count=expected_segment_count
+    )
     head = (m.media_id, out_src_id, cam.id, m.take_id, m.segment_index, m.rung_id, out_rel)
     sync_out = (method, plan.sync.confidence, plan.sync.status == "synced")
     missing, cont = reconciled.missing_segment_indices, _to_continuity_result(cont_plan)
