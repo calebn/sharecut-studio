@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Any, Literal, cast
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.edits.speaker_plans import (
     MISMATCH,
@@ -30,8 +32,36 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressReporter, resolve_progress
 
 PLAN_COMMAND: Literal["ApplySpeakerPlan"] = "ApplySpeakerPlan"
-__all__ = ["PLAN_COMMAND", "PlanKind", "SpeakerPlanService", "applied_report", "preview_report"]
+__all__ = [
+    "PLAN_COMMAND",
+    "PlanKind",
+    "SpeakerPlanReply",
+    "SpeakerPlanService",
+    "applied_report",
+    "preview_report",
+]
 _CHANGED_COUNTERS = ("words_suppressed", "attributions_changed")
+
+
+class SpeakerPlanReply(TypedDict, total=False):
+    """The gate or attribution report of a plan, with the preview's token when it has one."""
+
+    dry_run: bool
+    plan_token: str | None
+    backend: str
+    expected_speaker_count: int | None
+    speaker_count_source: str | None
+    speaker_count_warning: str | None
+    words_would_suppress: int
+    words_suppressed: int
+    tracks: list[dict[str, Any]]
+    ran: bool
+    skipped_reason: str | None
+    profiles: list[str]
+    windows_scored: int
+    attributions_would_change: int
+    attributions_changed: int
+    scores: list[dict[str, Any]]
 
 
 class SpeakerPlanService:
@@ -113,7 +143,7 @@ class SpeakerPlanService:
         check_current(self.ws.project, plan)
 
 
-def preview_report(plan: SpeakerPlan, token: str | None) -> dict[str, Any]:
+def preview_report(plan: SpeakerPlan, token: str | None) -> SpeakerPlanReply:
     """The dry-run reply: the report of an apply with nothing applied, and the plan's token."""
     report = {**plan.report, "dry_run": True}
     for key in _CHANGED_COUNTERS:
@@ -121,8 +151,8 @@ def preview_report(plan: SpeakerPlan, token: str | None) -> dict[str, Any]:
             report[key] = 0
     if "tracks" in report:
         report["tracks"] = [{**t, "words_suppressed": 0} for t in report["tracks"]]
-    return {**report, "plan_token": token}
+    return cast(SpeakerPlanReply, {**report, "plan_token": token})
 
 
-def applied_report(plan: SpeakerPlan) -> dict[str, Any]:
-    return {**plan.report, "dry_run": False}
+def applied_report(plan: SpeakerPlan) -> SpeakerPlanReply:
+    return cast(SpeakerPlanReply, {**plan.report, "dry_run": False})
