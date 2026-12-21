@@ -289,4 +289,96 @@ describe("VideoMonitorSlotMedia", () => {
       "/api/video/assets/fp-cam-a/stills/fp-cam-a/2000.jpg",
     );
   });
+
+  it("applies clamped framing CSS vars and data-framed on still and video media only when framing is provided", () => {
+    const stillSurface = {
+      kind: "still" as const,
+      url: "/api/video/assets/fp-cam-a/stills/fp-cam-a/2000.jpg",
+      assetKey: "stills/fp-cam-a/2000.jpg",
+      ptsMs: 2000,
+    };
+    const videoSurface = {
+      kind: "video" as const,
+      tier: "proxy_540p" as const,
+      url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0000.mp4",
+      assetKey: "proxies/fp-cam-a/540p/0000.mp4",
+      segmentStartSec: 0,
+      segmentEndSec: 60,
+    };
+
+    const { container, rerender } = render(
+      <VideoMonitorSlotMedia
+        surface={stillSurface}
+        fit="cover"
+        lipOffsetMs={0}
+      />,
+    );
+    const unframedImg = container.querySelector("img") as HTMLImageElement;
+    expect(unframedImg).not.toHaveAttribute("data-framed");
+    expect(unframedImg).not.toHaveAttribute("style");
+
+    rerender(
+      <VideoMonitorSlotMedia
+        surface={stillSurface}
+        fit="cover"
+        lipOffsetMs={0}
+        framing={{ cx: 0.25, cy: 0.75, zoom: 2 }}
+      />,
+    );
+    const framedImg = container.querySelector("img") as HTMLImageElement;
+    expect(framedImg).toHaveAttribute("data-framed", "true");
+    expect(framedImg.style.getPropertyValue("--slot-media-left")).toBe(
+      "0.0000%",
+    );
+    expect(framedImg.style.getPropertyValue("--slot-media-top")).toBe(
+      "-100.0000%",
+    );
+    expect(framedImg.style.getPropertyValue("--slot-media-width")).toBe(
+      "200.0000%",
+    );
+    expect(framedImg.style.getPropertyValue("--slot-media-height")).toBe(
+      "200.0000%",
+    );
+
+    rerender(
+      <VideoMonitorSlotMedia
+        surface={videoSurface}
+        fit="cover"
+        lipOffsetMs={0}
+        framing={{ cx: 0.32, cy: 0.68, zoom: 1.6 }}
+        sourceUv={{ u0: 0.16375, u1: 0.47625, v0: 0.3675, v1: 0.9925 }}
+      />,
+    );
+    const framedVideo = container.querySelector("video") as HTMLVideoElement;
+    expect(framedVideo).toHaveAttribute("data-framed", "true");
+    expect(framedVideo.style.getPropertyValue("--slot-media-left")).toBe(
+      "-52.4000%",
+    );
+    expect(framedVideo.style.getPropertyValue("--slot-media-top")).toBe(
+      "-58.8000%",
+    );
+    expect(framedVideo.style.getPropertyValue("--slot-media-width")).toBe(
+      "320.0000%",
+    );
+    expect(framedVideo.style.getPropertyValue("--slot-media-height")).toBe(
+      "160.0000%",
+    );
+
+    rerender(
+      <VideoMonitorSlotMedia
+        surface={videoSurface}
+        fit="cover"
+        lipOffsetMs={0}
+        framing={null}
+      />,
+    );
+    const unframedVideo = container.querySelector("video") as HTMLVideoElement;
+    expect(unframedVideo).not.toHaveAttribute("data-framed");
+    expect(unframedVideo.style.getPropertyValue("--slot-media-left")).toBe("");
+    expect(unframedVideo.style.getPropertyValue("--slot-media-top")).toBe("");
+    expect(unframedVideo.style.getPropertyValue("--slot-media-width")).toBe("");
+    expect(unframedVideo.style.getPropertyValue("--slot-media-height")).toBe(
+      "",
+    );
+  });
 });

@@ -38,6 +38,7 @@ import {
   primaryQuickFp,
 } from "../video/monitorHelpers";
 import {
+  clampFramingDraft,
   normalizeFocusId,
   resolveSelectedCameraId,
 } from "../video/videoReframeMath";
@@ -491,11 +492,21 @@ export function useVideoMonitor(
           };
         }
         const dims = primaryMediaDimensions(entry.camera);
+        const framing = entry.camera.framing_default
+          ? clampFramingDraft(entry.camera.framing_default)
+          : null;
         return {
           cameraId: entry.camera.camera_id,
           sourceWidth: dims.width,
           sourceHeight: dims.height,
           fit: "cover",
+          ...(framing
+            ? {
+                focalX: framing.cx,
+                focalY: framing.cy,
+                zoom: framing.zoom,
+              }
+            : {}),
         };
       },
     );

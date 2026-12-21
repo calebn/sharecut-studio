@@ -12,6 +12,7 @@ import type {
 import {
   buildMonitorAssetUrl,
   computeMonitorVideoSyncAction,
+  monitorSlotMediaFramingVars,
   resolveMonitorSlotMedia,
   sanitizeMonitorAssetPath,
 } from "./monitorSlotMedia";
@@ -428,6 +429,81 @@ describe("computeMonitorVideoSyncAction", () => {
       playbackRate: 1,
       seekToSec: 15,
       localTargetSec: 15,
+    });
+  });
+
+  it("maps framing_default and sourceUv into CSS box placement vars or undefined when absent", () => {
+    expect(monitorSlotMediaFramingVars(undefined)).toBeUndefined();
+    expect(monitorSlotMediaFramingVars(null)).toBeUndefined();
+
+    expect(monitorSlotMediaFramingVars({ cx: 0.5, cy: 0.5, zoom: 1 })).toEqual({
+      "--slot-media-left": "0.0000%",
+      "--slot-media-top": "0.0000%",
+      "--slot-media-width": "100.0000%",
+      "--slot-media-height": "100.0000%",
+    });
+
+    // Centers crop window [0, 0.5] x [0.5, 1] around focal point (0.25, 0.75) at 2x zoom.
+    expect(
+      monitorSlotMediaFramingVars({ cx: 0.25, cy: 0.75, zoom: 2 }),
+    ).toEqual({
+      "--slot-media-left": "0.0000%",
+      "--slot-media-top": "-100.0000%",
+      "--slot-media-width": "200.0000%",
+      "--slot-media-height": "200.0000%",
+    });
+
+    // Interior pan (0.6, 0.4) at 2x zoom places crop [0.35, 0.85] x [0.15, 0.65] cleanly.
+    expect(monitorSlotMediaFramingVars({ cx: 0.6, cy: 0.4, zoom: 2 })).toEqual({
+      "--slot-media-left": "-70.0000%",
+      "--slot-media-top": "-30.0000%",
+      "--slot-media-width": "200.0000%",
+      "--slot-media-height": "200.0000%",
+    });
+
+    // Out-of-range coordinates and zoom clamp to [0, 1] and [1, MAX_ZOOM] without revealing margins.
+    expect(
+      monitorSlotMediaFramingVars({ cx: -0.5, cy: 1.5, zoom: 10 }),
+    ).toEqual({
+      "--slot-media-left": "0.0000%",
+      "--slot-media-top": "-300.0000%",
+      "--slot-media-width": "400.0000%",
+      "--slot-media-height": "400.0000%",
+    });
+
+    expect(
+      monitorSlotMediaFramingVars({ cx: 0.25, cy: 0.75, zoom: 0.5 }),
+    ).toEqual({
+      "--slot-media-left": "0.0000%",
+      "--slot-media-top": "0.0000%",
+      "--slot-media-width": "100.0000%",
+      "--slot-media-height": "100.0000%",
+    });
+
+    expect(
+      monitorSlotMediaFramingVars({
+        cx: Number.NaN,
+        cy: Number.POSITIVE_INFINITY,
+        zoom: Number.NEGATIVE_INFINITY,
+      }),
+    ).toEqual({
+      "--slot-media-left": "0.0000%",
+      "--slot-media-top": "0.0000%",
+      "--slot-media-width": "100.0000%",
+      "--slot-media-height": "100.0000%",
+    });
+
+    // Honors compositor-planned aspect-aware sourceUv (e.g. 16:9 camera in 8:9 split slot at 1.6x zoom).
+    expect(
+      monitorSlotMediaFramingVars(
+        { cx: 0.32, cy: 0.68, zoom: 1.6 },
+        { u0: 0.16375, u1: 0.47625, v0: 0.3675, v1: 0.9925 },
+      ),
+    ).toEqual({
+      "--slot-media-left": "-52.4000%",
+      "--slot-media-top": "-58.8000%",
+      "--slot-media-width": "320.0000%",
+      "--slot-media-height": "160.0000%",
     });
   });
 });

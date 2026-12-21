@@ -108,6 +108,16 @@
   object-fit: contain;
 }
 
+.video-monitor-media[data-framed="true"] {
+  inset: auto;
+  inset-inline-start: var(--slot-media-left, 0%);
+  inset-block-start: var(--slot-media-top, 0%);
+  inline-size: var(--slot-media-width, 100%);
+  block-size: var(--slot-media-height, 100%);
+  max-inline-size: none;
+  max-block-size: none;
+}
+
 .video-monitor-slot-top {
   position: relative;
   z-index: 1;

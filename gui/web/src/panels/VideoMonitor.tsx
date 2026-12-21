@@ -367,6 +367,8 @@ export function VideoMonitorPanel({
                   fallbackTargetSec={model.targetVideoSec}
                   fit={slot.fit}
                   lipOffsetMs={model.lipOffsetMs}
+                  framing={entry?.camera.framing_default ?? null}
+                  sourceUv={slot.sourceUv}
                 />
                 <div className="video-monitor-slot-top">
                   <ToggleButton

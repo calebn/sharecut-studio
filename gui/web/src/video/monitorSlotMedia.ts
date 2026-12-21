@@ -11,12 +11,17 @@ import type {
   VideoManifestStillResponse,
   VideoStillResponse,
 } from "../api";
+import {
+  computeCameraFitGeometry,
+  type NormalizedUvRect,
+} from "./compositorLayout";
 import type { VideoFrameSourceTier } from "./frameSourceTiers";
 import {
   type AVSyncAction,
   audioClockToVideoTargetSec,
   evaluateAVSyncError,
 } from "./lipSyncCalibration";
+import { clampFramingDraft } from "./videoReframeMath";
 
 export type MonitorSlotMediaInput = {
   readonly quickFp: string | null;
@@ -452,5 +457,67 @@ export function computeMonitorVideoSyncAction(
         ? Math.max(0, Math.min(segmentDurationSec, correction.seekToSec))
         : null,
     localTargetSec,
+  };
+}
+
+export type MonitorSlotFraming = {
+  readonly cx: number;
+  readonly cy: number;
+  readonly zoom: number;
+};
+
+function isValidUvRect(
+  uv: NormalizedUvRect | null | undefined,
+): uv is NormalizedUvRect {
+  if (!uv) return false;
+  return (
+    Number.isFinite(uv.u0) &&
+    Number.isFinite(uv.u1) &&
+    Number.isFinite(uv.v0) &&
+    Number.isFinite(uv.v1) &&
+    uv.u0 >= 0 &&
+    uv.u1 <= 1 &&
+    uv.v0 >= 0 &&
+    uv.v1 <= 1 &&
+    uv.u1 - uv.u0 > 0 &&
+    uv.v1 - uv.v0 > 0
+  );
+}
+
+function formatSlotPct(value: number): string {
+  const safe = Math.abs(value) < 1e-9 ? 0 : value;
+  return `${safe.toFixed(4)}%`;
+}
+
+/**
+ * Convert a framed slot's `sourceUv` rectangle (or clamped `framing` fallback)
+ * into CSS box placement variables so `(cx, cy)` centers in the clipped slot and
+ * edge-clamped/aspect-cropped pans never reveal empty margin. Returns `undefined`
+ * when no framing override is configured.
+ */
+export function monitorSlotMediaFramingVars(
+  framing: MonitorSlotFraming | null | undefined,
+  sourceUv?: NormalizedUvRect | null,
+): Readonly<Record<string, string>> | undefined {
+  if (!framing) return undefined;
+  const clamped = clampFramingDraft(framing);
+  const uv = isValidUvRect(sourceUv)
+    ? sourceUv
+    : computeCameraFitGeometry({
+        sourceWidth: 1,
+        sourceHeight: 1,
+        slotRect: { x: 0, y: 0, width: 1, height: 1 },
+        fit: "cover",
+        focalX: clamped.cx,
+        focalY: clamped.cy,
+        zoom: clamped.zoom,
+      }).sourceUv;
+  const du = uv.u1 - uv.u0;
+  const dv = uv.v1 - uv.v0;
+  return {
+    "--slot-media-left": formatSlotPct((-uv.u0 / du) * 100),
+    "--slot-media-top": formatSlotPct((-uv.v0 / dv) * 100),
+    "--slot-media-width": formatSlotPct(100 / du),
+    "--slot-media-height": formatSlotPct(100 / dv),
   };
 }

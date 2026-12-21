@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   useCallback,
   useEffect,
   useRef,
@@ -7,11 +8,13 @@ import {
 } from "react";
 import { withSessionTokenQuery } from "../sessionAuth";
 import { useDawStore } from "../state/dawStore";
-import type { FitMode } from "../video/compositorLayout";
+import type { FitMode, NormalizedUvRect } from "../video/compositorLayout";
 import { audioClockToVideoTargetSec } from "../video/lipSyncCalibration";
 import {
+  type MonitorSlotFraming,
   type MonitorSlotMediaInput,
   type MonitorSlotMediaSurface,
+  monitorSlotMediaFramingVars,
   resolveMonitorSlotMedia,
 } from "../video/monitorSlotMedia";
 import { attachVideoElementClockSync } from "./videoElementSync";
@@ -23,6 +26,8 @@ export type VideoMonitorSlotMediaProps = {
   readonly fit: FitMode;
   readonly lipOffsetMs: number;
   readonly fps?: number;
+  readonly framing?: MonitorSlotFraming | null;
+  readonly sourceUv?: NormalizedUvRect | null;
 };
 
 function noopSubscribe(): () => void {
@@ -126,6 +131,8 @@ export function VideoMonitorSlotMedia({
   fit,
   lipOffsetMs,
   fps,
+  framing,
+  sourceUv,
 }: VideoMonitorSlotMediaProps) {
   const surface = useResolvedSlotSurface(
     explicitSurface,
@@ -160,6 +167,9 @@ export function VideoMonitorSlotMedia({
   }
 
   const authenticatedSrc = withSessionTokenQuery(surface.url);
+  const framingVars = monitorSlotMediaFramingVars(framing, sourceUv);
+  const framingAttr = framingVars ? "true" : undefined;
+  const framingStyle = framingVars as CSSProperties | undefined;
 
   if (surface.kind === "still") {
     return (
@@ -170,6 +180,8 @@ export function VideoMonitorSlotMedia({
         decoding="async"
         data-fit={fit}
         data-media-kind="still"
+        data-framed={framingAttr}
+        style={framingStyle}
         onLoad={() => {
           if (failedUrl !== null) setFailedUrl(null);
         }}
@@ -185,6 +197,8 @@ export function VideoMonitorSlotMedia({
       src={authenticatedSrc}
       data-fit={fit}
       data-media-kind="video"
+      data-framed={framingAttr}
+      style={framingStyle}
       muted
       playsInline
       preload="metadata"
