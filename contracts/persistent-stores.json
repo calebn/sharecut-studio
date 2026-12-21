@@ -77,7 +77,8 @@
       "copied_on_move": true,
       "literals": [
         "transcripts",
-        "combined.json"
+        "combined.json",
+        ".word_align_*.json"
       ],
       "note": "Whisper output and forced-alignment sidecars keyed by audio identity, so a duplicate keeps working cache hits."
     },
@@ -94,7 +95,8 @@
       "copied_on_duplicate": true,
       "copied_on_move": true,
       "literals": [
-        "prosody"
+        "prosody",
+        "_*.json"
       ],
       "note": "Per-track prosody profiles and their writer locks; outside artifacts, so a duplicate copies them."
     },
@@ -117,7 +119,9 @@
       "copied_on_move": true,
       "literals": [
         "export",
-        "chapters.json"
+        "chapters.json",
+        ".chapters.json",
+        ".partial.json"
       ],
       "note": "Exported masters, bounces, clips and chapter files the user takes away; rebuilt by exporting again."
     },
@@ -360,7 +364,8 @@
       "copied_on_duplicate": false,
       "copied_on_move": true,
       "literals": [
-        "record"
+        "record",
+        ".partial.lock"
       ],
       "note": "Keeper uploads and chunk staging for a recording room before they land on the timeline."
     },
@@ -721,7 +726,8 @@
       "copied_on_move": true,
       "literals": [
         "peaks",
-        ".wfpk"
+        ".wfpk",
+        ".*.wfpk"
       ],
       "note": "Min/max/RMS pyramids whose key hashes the workspace path, so a stale copy would miss anyway."
     },
