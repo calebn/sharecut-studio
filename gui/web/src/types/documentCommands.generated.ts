@@ -15,6 +15,7 @@ export type DocumentCommandType =
   | "ApplyEditPlan"
   | "ApplyFadeRecommendationList"
   | "ApplyFadeRecommendations"
+  | "ApplySpeakerPlan"
   | "ApplySuggestedActions"
   | "ApplyTranscriptCleanup"
   | "ApplyWordList"
@@ -45,6 +46,7 @@ export type DocumentCommandType =
   | "MarkShotsReviewed"
   | "MoveByText"
   | "MoveClips"
+  | "MoveLaneSpan"
   | "MoveSegment"
   | "PasteSegment"
   | "PinShot"
@@ -145,6 +147,7 @@ export const DocumentCommand = {
   ApplyEditPlan: "ApplyEditPlan",
   ApplyFadeRecommendationList: "ApplyFadeRecommendationList",
   ApplyFadeRecommendations: "ApplyFadeRecommendations",
+  ApplySpeakerPlan: "ApplySpeakerPlan",
   ApplySuggestedActions: "ApplySuggestedActions",
   ApplyTranscriptCleanup: "ApplyTranscriptCleanup",
   ApplyWordList: "ApplyWordList",
@@ -175,6 +178,7 @@ export const DocumentCommand = {
   MarkShotsReviewed: "MarkShotsReviewed",
   MoveByText: "MoveByText",
   MoveClips: "MoveClips",
+  MoveLaneSpan: "MoveLaneSpan",
   MoveSegment: "MoveSegment",
   PasteSegment: "PasteSegment",
   PinShot: "PinShot",
@@ -358,6 +362,14 @@ export interface ApplyFadeRecommendationListPayload {
 
 export interface ApplyFadeRecommendationsPayload {
   track_id?: string | null;
+}
+
+export interface ApplySpeakerPlanPayload {
+  kind: "gate" | "attribute";
+  /** The sha256 of the stored plan. */
+  plan_digest: string;
+  /** What the plan changes, by track name. */
+  counts: PlanCounts;
 }
 
 export interface ApplySuggestedActionsPayload {
@@ -741,6 +753,15 @@ export interface MoveClipsPayload {
   clips: Array<ClipMoveItem>;
 }
 
+export interface MoveLaneSpanPayload {
+  from_lane: string;
+  to_lane: string;
+  /** Source seconds. */
+  source_start: number;
+  /** Source seconds. */
+  source_end: number;
+}
+
 export interface MoveSegmentPayload {
   source_start: number;
   source_end: number;
@@ -786,6 +807,12 @@ export interface PinShotPayload {
   end?: number | null;
   /** Cameras shown beside cam, for a 2-up, 3-up or 4-up layout. */
   also?: Array<string>;
+}
+
+/** What a plan changes, by track name, as the host reads it. */
+export interface PlanCounts {
+  words: number;
+  tracks: Array<TrackCount>;
 }
 
 export type PrecorrectTranscriptPayload = Record<string, unknown>;
@@ -1324,6 +1351,11 @@ export interface TimingStep {
   quiet?: QuietSpan | null;
 }
 
+export interface TrackCount {
+  track: string;
+  words: number;
+}
+
 export type TrackRole = "dialogue" | "music" | "sfx" | "intro" | "outro";
 
 export interface TrimClipEdgePayload {
@@ -1443,6 +1475,7 @@ export type DocumentCommandPayloads = {
   ApplyEditPlan: ApplyEditPlanPayload;
   ApplyFadeRecommendationList: ApplyFadeRecommendationListPayload;
   ApplyFadeRecommendations: ApplyFadeRecommendationsPayload;
+  ApplySpeakerPlan: ApplySpeakerPlanPayload;
   ApplySuggestedActions: ApplySuggestedActionsPayload;
   ApplyTranscriptCleanup: ApplyTranscriptCleanupPayload;
   ApplyWordList: ApplyWordListPayload;
@@ -1473,6 +1506,7 @@ export type DocumentCommandPayloads = {
   MarkShotsReviewed: MarkShotsReviewedPayload;
   MoveByText: MoveByTextPayload;
   MoveClips: MoveClipsPayload;
+  MoveLaneSpan: MoveLaneSpanPayload;
   MoveSegment: MoveSegmentPayload;
   PasteSegment: PasteSegmentPayload;
   PinShot: PinShotPayload;

@@ -389,6 +389,7 @@ def test_the_held_list_of_a_settled_replay_joins_the_report(
 _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "ApplyAutoEdits": "needs the transcript refine pass",
     "ApplyDucking": "the fixture has no music track",
+    "ApplySpeakerPlan": "needs a stored plan; tests/test_held_speaker_plans.py",
     "ApplyWordList": "the fixture has no word list",
     "ClearExtractedRoomToneBed": "changes nothing on the fixture",
     "CutRange": "needs the transcript refine pass",
@@ -398,6 +399,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "InsertSegment": "no segment library",
     "KeepRoomToneBed": "changes nothing on the fixture",
     "LabelSpeakerWindow": "needs the speaker model",
+    "MoveLaneSpan": "the fixture has no split lanes; tests/test_held_speaker_plans.py",
     "PinShot": "the fixture has no video",
     "ProposeTighten": "needs the transcript refine pass",
     "RemoveGlossaryEntry": "the fixture has no word-list entry; tests/test_held_context_writes.py",

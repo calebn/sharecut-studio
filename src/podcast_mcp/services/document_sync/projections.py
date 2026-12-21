@@ -24,6 +24,8 @@ TRANSCRIPT_AUDIO_COMMANDS: frozenset[str] = frozenset(
         "SetTranscriptWordsIgnored",
         "SetTranscriptWordTiming",
         "LabelSpeakerWindow",
+        "ApplySpeakerPlan",
+        "MoveLaneSpan",
     }
 )
 TRANSCRIPT_WORD_COMMANDS: frozenset[str] = (

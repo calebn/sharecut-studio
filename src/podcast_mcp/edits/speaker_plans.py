@@ -1,0 +1,222 @@
+"""A speaker plan: the word changes a gate or attribution would make, kept for the host to review."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from podcast_mcp.engines import speaker_id
+from podcast_mcp.engines.speaker_id_audio import resolve_source_audio
+from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
+from podcast_mcp.models.words_revision import set_word
+from podcast_mcp.util.atomic_json import write_bytes_atomic
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.project_state import file_revision_key
+from podcast_mcp.util.tracks import dialogue_track_ids
+
+PlanKind = Literal["gate", "attribute"]
+PLAN_DIR = "held_plans"
+PLAN_GRACE_SEC = 24 * 3600
+MISMATCH = "speaker_plan_mismatch"
+STALE = "speaker_plan_stale"
+MISSING = "speaker_plan_missing"
+
+
+class PlanInputs(BaseModel):
+    """What a plan was computed from; any change makes the plan stale."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    track_id: str | None
+    stems: dict[str, str | None]
+    words: dict[str, str]
+    profiles: str
+
+
+class WordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    track_id: str
+    source_id: str | None
+    index: int
+    update: dict[str, Any]
+
+
+class TrackCount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    track: str
+    words: int
+
+
+class PlanCounts(BaseModel):
+    """What a plan changes, by track name, as the host reads it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    words: int
+    tracks: list[TrackCount]
+
+
+class SpeakerPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: PlanKind
+    inputs: PlanInputs
+    changes: list[WordChange]
+    counts: PlanCounts
+    report: dict[str, Any]
+
+
+def _key(transcript: Transcript) -> str:
+    return f"{transcript.track_id}:{transcript.source_id or ''}"
+
+
+def _scope(project: EpisodeProject, kind: PlanKind, track_id: str | None) -> list[Transcript]:
+    if kind == "attribute":
+        return list(project.transcripts)
+    ids = [track_id] if track_id else dialogue_track_ids(project)
+    found = (project.transcript_for_track(i) for i in ids)
+    return [t for t in found if t is not None]
+
+
+def _stem_key(project: EpisodeProject, track_id: str, source_id: str | None) -> str | None:
+    path, _ = resolve_source_audio(project, track_id, source_id)
+    return file_revision_key(path) if path is not None else None
+
+
+def _words_digest(transcript: Transcript) -> str:
+    digest = hashlib.sha256()
+    for word in transcript.words:
+        digest.update(word.model_dump_json().encode())
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _profiles_digest(project: EpisodeProject) -> str:
+    profiles = speaker_id.load_all_profiles(project)
+    rows = [profiles[name].to_dict() for name in sorted(profiles)]
+    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+
+
+def current_inputs(project: EpisodeProject, kind: PlanKind, track_id: str | None) -> PlanInputs:
+    """The inputs a plan of ``kind`` over ``track_id`` would be computed from right now."""
+    scope = _scope(project, kind, track_id)
+    stems = {_key(t): _stem_key(project, t.track_id, t.source_id) for t in scope}
+    if kind == "attribute":
+        for tid in dialogue_track_ids(project):
+            stems.setdefault(f"{tid}:", _stem_key(project, tid, None))
+    return PlanInputs(
+        track_id=track_id,
+        stems=stems,
+        words={_key(t): _words_digest(t) for t in scope},
+        profiles=_profiles_digest(project),
+    )
+
+
+def diff_changes(before: EpisodeProject, after: EpisodeProject) -> list[WordChange]:
+    """Every word ``after`` holds differently from ``before``, as the fields that changed."""
+    fields = TranscriptWord.model_fields
+    changes: list[WordChange] = []
+    for old, new in zip(before.transcripts, after.transcripts, strict=True):
+        for index, (was, now) in enumerate(zip(old.words, new.words, strict=True)):
+            if was == now:
+                continue
+            update = {k: getattr(now, k) for k in fields if getattr(was, k) != getattr(now, k)}
+            changes.append(
+                WordChange(
+                    track_id=old.track_id, source_id=old.source_id, index=index, update=update
+                )
+            )
+    return changes
+
+
+def count_changes(project: EpisodeProject, changes: Iterable[WordChange]) -> PlanCounts:
+    per_track: dict[str, int] = {}
+    for change in changes:
+        track = project.track_by_id(change.track_id)
+        name = (track.speaker or track.label) if track is not None else None
+        label = name or change.track_id
+        per_track[label] = per_track.get(label, 0) + 1
+    return PlanCounts(
+        words=sum(per_track.values()),
+        tracks=[TrackCount(track=t, words=n) for t, n in per_track.items()],
+    )
+
+
+def apply_changes(project: EpisodeProject, changes: Iterable[WordChange]) -> None:
+    """Write each change onto the word it names; a word that is gone makes the plan stale."""
+    for change in changes:
+        transcript = project.transcript_by_key((change.track_id, change.source_id))
+        if transcript is None or change.index >= len(transcript.words):
+            raise CodedValueError("A word this plan changes is gone", code=STALE)
+        word = transcript.words[change.index]
+        set_word(transcript, change.index, word.model_copy(update=change.update))
+
+
+def check_current(project: EpisodeProject, plan: SpeakerPlan) -> None:
+    """Refuse a plan whose transcripts, recordings or voiceprints moved since it was computed."""
+    if current_inputs(project, plan.kind, plan.inputs.track_id) != plan.inputs:
+        raise CodedValueError(
+            "The words, a recording or a voiceprint changed after this plan was computed. "
+            "Compute it again.",
+            code=STALE,
+        )
+
+
+def _plan_bytes(plan: SpeakerPlan) -> bytes:
+    return json.dumps(plan.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()
+
+
+def plan_path(project: EpisodeProject, kind: PlanKind, digest: str) -> Path:
+    return project.artifacts_dir() / PLAN_DIR / f"{kind}-{digest}.json"
+
+
+def write_plan(project: EpisodeProject, plan: SpeakerPlan) -> str:
+    """Store ``plan`` under its own sha256 and return that digest."""
+    data = _plan_bytes(plan)
+    digest = hashlib.sha256(data).hexdigest()
+    path = plan_path(project, plan.kind, digest)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_bytes_atomic(path, data)
+    return digest
+
+
+def read_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> SpeakerPlan:
+    """The plan stored under ``digest``, checked against it byte for byte."""
+    try:
+        data = plan_path(project, kind, digest).read_bytes()
+    except FileNotFoundError as exc:
+        raise CodedValueError(
+            "The plan this item names is gone. Compute it again.", code=MISSING
+        ) from exc
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise CodedValueError("The stored plan does not match its digest", code=MISMATCH)
+    try:
+        plan = SpeakerPlan.model_validate_json(data)
+    except ValidationError as exc:
+        raise CodedValueError("The stored plan cannot be read", code=MISMATCH) from exc
+    if plan.kind != kind:
+        raise CodedValueError("The stored plan is for another speaker tool", code=MISMATCH)
+    return plan
+
+
+def delete_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> None:
+    plan_path(project, kind, digest).unlink(missing_ok=True)
+
+
+def drop_orphan_plans(project: EpisodeProject, named: Mapping[str, str] | Iterable[str]) -> None:
+    """Delete stored plans no pending item names, once they are older than the grace period."""
+    directory = project.artifacts_dir() / PLAN_DIR
+    keep = set(named)
+    cutoff = time.time() - PLAN_GRACE_SEC
+    for path in directory.glob("*.json") if directory.is_dir() else ():
+        digest = path.stem.partition("-")[2]
+        if digest not in keep and path.stat().st_mtime < cutoff:
+            path.unlink(missing_ok=True)

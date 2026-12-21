@@ -33,6 +33,7 @@ REFUSED = {
     "UpdateSegment",
     "PrecorrectTranscript",
     "SetAgentReview",
+    "ApplySpeakerPlan",
 }
 
 
@@ -65,6 +66,7 @@ def test_every_registry_type_is_submittable_or_has_a_reasoned_refusal() -> None:
                 "UpdateSegment": "segment_update_tool",
                 "PrecorrectTranscript": "precorrect_transcript_tool",
                 "SetAgentReview": "podcast episode set-agent-review",
+                "ApplySpeakerPlan": "speaker tools",
             }[command_type] in row.refusal
 
 

@@ -1,12 +1,23 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models import SpeakerSplitCrosstalk
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_host_command_result
-from podcast_mcp.services.media import SpeakerService, coerce_enrollment
+from podcast_mcp.services.media import (
+    PLAN_COMMAND,
+    PlanKind,
+    SpeakerPlanService,
+    SpeakerService,
+    applied_report,
+    coerce_enrollment,
+    preview_report,
+)
 from podcast_mcp.util.progress import resolve_progress
 
 
@@ -110,29 +121,62 @@ def speaker_set_count_tool(
     )
 
 
+def _plan_tool(
+    project_path: str,
+    kind: PlanKind,
+    track_id: str | None,
+    dry_run: bool,
+    plan_token: str | None,
+) -> Mapping[str, Any]:
+    ws = ProjectWorkspace.open(project_path)
+    plans = SpeakerPlanService(ws)
+    plan = (
+        plans.stored(kind, track_id, plan_token)
+        if plan_token
+        else plans.plan(kind, track_id=track_id, progress=resolve_progress())
+    )
+    if dry_run:
+        return preview_report(plan, plans.keep(plan) if plan.changes else None)
+    if not plan.changes:
+        return applied_report(plan)
+    plans.refuse_if_stale(plan)
+    digest = plans.keep(plan)
+    return submit_host_command_result(
+        project_path,
+        PLAN_COMMAND,
+        {"kind": kind, "plan_digest": digest, "counts": plan.counts.model_dump()},
+    )
+
+
 def speaker_attribute_tool(
     project_path: str,
     dry_run: bool = True,
+    plan_token: str | None = None,
 ) -> str:
-    """Attribute speaker labels across the project from voiceprints (dry_run by default)."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(SpeakerService(ws).attribute(dry_run=dry_run, progress=resolve_progress()))
+    """Attribute speaker labels across the project from voiceprints (dry_run by default).
+
+    The dry run returns ``plan_token`` for the words an apply would change. Pass it back with
+    ``dry_run=false`` to apply exactly that plan; without it the apply computes a new plan. An
+    agent's apply is held for the host by default (pending_host_approval; stop and wait, do not
+    retry) and applies at once at agent review `off`. A plan the host's edits or a new
+    voiceprint made stale is refused as ``speaker_plan_stale``.
+    """
+    return to_json(_plan_tool(project_path, "attribute", None, dry_run, plan_token))
 
 
 def speaker_gate_track_tool(
     project_path: str,
     track_id: str | None = None,
     dry_run: bool = True,
+    plan_token: str | None = None,
 ) -> str:
-    """Suppress transcript words from other speakers on home tracks; use debleed_tracks_tool to attenuate bleed audio."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(
-        SpeakerService(ws).gate_track(
-            track_id=track_id,
-            dry_run=dry_run,
-            progress=resolve_progress(),
-        )
-    )
+    """Suppress transcript words from other speakers on home tracks; use debleed_tracks_tool to attenuate bleed audio.
+
+    The dry run returns ``plan_token``; pass it back with ``dry_run=false`` to apply exactly
+    that plan. An agent's apply is held for the host by default (pending_host_approval; stop
+    and wait, do not retry) and applies at once at agent review `off`.
+    """
+    return to_json(_plan_tool(project_path, "gate", track_id, dry_run, plan_token))
 
 
 def speaker_compare_pair_tool(
@@ -160,15 +204,22 @@ def speaker_move_lane_span_tool(
 ) -> str:
     """Move a source span from one speaker-split lane to a sibling lane (one undo step).
 
-    TOOL_TIMEBASE: source.
+    TOOL_TIMEBASE: source. An agent's call is held for the host by default
+    (pending_host_approval; stop and wait, do not retry) and applies at once at agent review
+    `off`. The move is worked out again when the host approves.
     """
     ws = ProjectWorkspace.open(project_path)
+    SpeakerPlanService(ws).check_move(from_lane, to_lane, source_start, source_end)
     return to_json(
-        SpeakerService(ws).move_lane_span(
-            from_lane,
-            to_lane,
-            source_start=source_start,
-            source_end=source_end,
+        submit_host_command_result(
+            project_path,
+            "MoveLaneSpan",
+            {
+                "from_lane": from_lane,
+                "to_lane": to_lane,
+                "source_start": source_start,
+                "source_end": source_end,
+            },
         )
     )
 

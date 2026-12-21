@@ -1,0 +1,116 @@
+"""Compute, preview and store the speaker plans the gate and attribution tools hold."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from podcast_mcp.edits.speaker_plans import (
+    MISMATCH,
+    PlanKind,
+    SpeakerPlan,
+    check_current,
+    count_changes,
+    current_inputs,
+    diff_changes,
+    drop_orphan_plans,
+    read_plan,
+    write_plan,
+)
+from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
+from podcast_mcp.engines.speaker_id import (
+    label_track_home_speaker,
+    resolve_speaker_backend,
+    run_speaker_attribution,
+)
+from podcast_mcp.project.transcript_context import load_transcript_context
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress import ProgressReporter, resolve_progress
+
+PLAN_COMMAND: Literal["ApplySpeakerPlan"] = "ApplySpeakerPlan"
+__all__ = ["PLAN_COMMAND", "PlanKind", "SpeakerPlanService", "applied_report", "preview_report"]
+_CHANGED_COUNTERS = ("words_suppressed", "attributions_changed")
+
+
+class SpeakerPlanService:
+    def __init__(self, workspace: ProjectWorkspace) -> None:
+        self.ws = workspace
+
+    def plan(
+        self,
+        kind: PlanKind,
+        *,
+        track_id: str | None = None,
+        progress: ProgressReporter | None = None,
+    ) -> SpeakerPlan:
+        """Run the gate or attribution on a copy of the project and keep the words it changed.
+
+        Nothing is locked and nothing is saved, so the model work never holds the project.
+        """
+        project = self.ws.project
+        ctx = load_transcript_context(project.workspace_path(), defaults=self.ws.effective_config())
+        work = project.model_copy(deep=True)
+        reporter = resolve_progress(progress)
+        if kind == "gate":
+            report = label_track_home_speaker(
+                work,
+                ctx.speaker_id,
+                resolve_speaker_backend(),
+                track_ids=[track_id] if track_id else None,
+                dry_run=False,
+                progress=reporter,
+            )
+        else:
+            report = run_speaker_attribution(work, ctx, dry_run=False, progress=reporter)
+        changes = diff_changes(project, work)
+        return SpeakerPlan(
+            kind=kind,
+            inputs=current_inputs(project, kind, track_id),
+            changes=changes,
+            counts=count_changes(project, changes),
+            report=report,
+        )
+
+    def stored(self, kind: PlanKind, track_id: str | None, token: str) -> SpeakerPlan:
+        plan = read_plan(self.ws.project, kind, token)
+        if plan.inputs.track_id != track_id:
+            raise CodedValueError("This plan_token was computed for another track", code=MISMATCH)
+        return plan
+
+    def check_move(self, from_lane: str, to_lane: str, start: float, end: float) -> None:
+        """Raise what the move would raise, on a copy, so a move that cannot run is never held."""
+        move_lane_span(
+            self.ws.project.model_copy(deep=True), LaneSpanMove(from_lane, to_lane, start, end)
+        )
+
+    def pending_digests(self) -> set[str]:
+        return {
+            str(e.command_proposal.payload.get("plan_digest"))
+            for e in self.ws.project.edit_decisions
+            if e.command_proposal is not None and e.command_proposal.command_type == PLAN_COMMAND
+        }
+
+    def keep(self, plan: SpeakerPlan) -> str:
+        """Store ``plan`` for a preview or a hold, first dropping old plans nothing names."""
+        drop_orphan_plans(self.ws.project, self.pending_digests())
+        return write_plan(self.ws.project, plan)
+
+    def refuse_if_stale(self, plan: SpeakerPlan) -> None:
+        """Refuse before holding a plan the project has already moved past."""
+        self.ws.reload()
+        check_current(self.ws.project, plan)
+
+
+def preview_report(plan: SpeakerPlan, token: str | None) -> dict[str, Any]:
+    """The dry-run reply: the report of an apply with nothing applied, and the plan's token."""
+    report = {**plan.report, "dry_run": True}
+    for key in _CHANGED_COUNTERS:
+        if key in report:
+            report[key] = 0
+    if "tracks" in report:
+        report["tracks"] = [{**t, "words_suppressed": 0} for t in report["tracks"]]
+    return {**report, "plan_token": token}
+
+
+def applied_report(plan: SpeakerPlan) -> dict[str, Any]:
+    return {**plan.report, "dry_run": False}

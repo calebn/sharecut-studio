@@ -141,6 +141,13 @@ if TYPE_CHECKING:
         SpeakerService,
         coerce_enrollment,
     )
+    from podcast_mcp.services.media.speaker_plans import (
+        PLAN_COMMAND,
+        PlanKind,
+        SpeakerPlanService,
+        applied_report,
+        preview_report,
+    )
     from podcast_mcp.services.media.storage_modes import (
         StorageModeError,
         StorageStatus,
@@ -345,6 +352,7 @@ __all__ = [
     "DEFAULT_PRESIGN_TTL_SEC",
     "EXPIRE_REC_UPLOADS_RULE_ID",
     "PINNED_OPENH264_DIGESTS",
+    "PLAN_COMMAND",
     "PROFILES_FILENAME",
     "REC_UPLOADS_EXPIRE_DAYS",
     "REC_UPLOADS_PREFIX",
@@ -422,6 +430,7 @@ __all__ = [
     "OverlayPlanOptions",
     "OverlayRippleResult",
     "OverlayUpdateSpec",
+    "PlanKind",
     "Point2D",
     "ProgramEditOutcome",
     "ProgramMode",
@@ -449,6 +458,7 @@ __all__ = [
     "SocialClipRenderOptions",
     "SocialClipRenderResult",
     "SocialVideoClipPlanResult",
+    "SpeakerPlanService",
     "SpeakerService",
     "StagedMediaItem",
     "StaleWaveformKeyError",
@@ -496,6 +506,7 @@ __all__ = [
     "active_features",
     "add_project_overlay",
     "admin_config_path",
+    "applied_report",
     "apply_director_params",
     "apply_pin_edit",
     "apply_program_mode",
@@ -563,6 +574,7 @@ __all__ = [
     "plan_vendor_video_folder",
     "presigned_proxy_urls",
     "presigned_review_audio_url",
+    "preview_report",
     "probe_guest_put_cors",
     "project_basis",
     "project_camera_quick_fps",

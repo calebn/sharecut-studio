@@ -1,0 +1,64 @@
+"""Document-plane speaker plans and lane moves, each applied as one credited History step."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import asdict
+from typing import Any
+
+from podcast_mcp.edits.speaker_plans import (
+    MISMATCH,
+    PlanCounts,
+    apply_changes,
+    check_current,
+    delete_plan,
+    read_plan,
+)
+from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
+
+
+def _conflict(exc: CodedError) -> DocumentConflictError:
+    return DocumentConflictError.wrapping(exc, code=exc.code)
+
+
+def apply_speaker_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    """Apply the stored plan the item names, if the words it was computed from are unchanged.
+
+    The sha256, the counts and the inputs are checked before any word changes, so a plan
+    that was edited, relabelled or outdated is refused and the item stays pending.
+    """
+    kind = p["kind"]
+    try:
+        plan = read_plan(ws.project, kind, p["plan_digest"])
+        if plan.counts != PlanCounts.model_validate(p["counts"]):
+            raise CodedValueError("The counts on this item are not the plan's", code=MISMATCH)
+    except CodedError as exc:
+        raise _conflict(exc) from exc
+
+    def mutate(project: EpisodeProject) -> None:
+        try:
+            check_current(project, plan)
+            apply_changes(project, plan.changes)
+        except CodedError as exc:
+            raise _conflict(exc) from exc
+
+    ws.mutate(f"before speaker {kind}", f"after speaker {kind}", mutate)
+    delete_plan(ws.project, kind, p["plan_digest"])
+    return {**plan.report, "dry_run": False}
+
+
+def move_lane_span_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    """Move a source span between sibling lanes, computed at approval from the lanes as they are."""
+    move = LaneSpanMove(p["from_lane"], p["to_lane"], p["source_start"], p["source_end"])
+    result = ws.mutate(
+        f"before move lane span on {move.from_lane}",
+        f"after move lane span to {move.to_lane}",
+        lambda project: move_lane_span(project, move),
+        operation="move_lane_span",
+        params=asdict(move),
+    )
+    return {**result, "history_head_id": ws.project.history.head_id()}

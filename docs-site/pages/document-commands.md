@@ -45,6 +45,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ApplyEditPlan` | `edits` (array[object]) | `review_required` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `ApplyFadeRecommendationList` | `recommendations` (array[object]) | — |
 | `ApplyFadeRecommendations` | — | `track_id` (string \| null) |
+| `ApplySpeakerPlan` | `counts` (object), `kind` (gate \| attribute), `plan_digest` (string) | — |
 | `ApplySuggestedActions` | — | `ids` (array \| null), `override_audio_checks` (boolean), `overrides` (object), `revise` (boolean), `skip_unsure` (boolean) |
 | `ApplyTranscriptCleanup` | `track_id` (string) | `phrases` (array \| null), `words` (array \| null) |
 | `ApplyWordList` | — | `dry_run` (boolean), `expected_plan_token` (string \| null) |
@@ -75,6 +76,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `MarkShotsReviewed` | — | `shot_ids` (array \| null) |
 | `MoveByText` | `destination_query` (string), `source_query` (string) | `position` (string) |
 | `MoveClips` | `clips` (array[object]) | — |
+| `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
 | `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]) |
 | `PinShot` | `cam` (string), `start` (number) | `also` (array[string]), `end` (number \| null) |
@@ -159,7 +161,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 127 command types._
+_Generated 129 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`
