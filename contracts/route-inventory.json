@@ -1596,6 +1596,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_config_get",
+      "method": "GET",
+      "path": "/api/video/captions/config"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_config_set",
       "method": "PUT",
       "path": "/api/video/captions/config"
@@ -1626,9 +1632,21 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_export:video_export_render",
+      "method": "POST",
+      "path": "/api/video/export/render"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_export:video_export_social_clip",
       "method": "POST",
       "path": "/api/video/export/social-clip"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_export:video_export_social_clip_render",
+      "method": "POST",
+      "path": "/api/video/export/social-clip/render"
     },
     {
       "gate": "host",

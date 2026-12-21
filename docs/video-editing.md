@@ -681,6 +681,7 @@ master mux), `_video_render_sources.py`, `_video_render_overlays.py`,
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
 | `PUT` | `/api/video/cameras/{camera_id}/reframe` | `host_gate` | `video_reframe:video_camera_reframe_set` |
 | `PUT` | `/api/video/shots/{shot_id}/reframe` | `host_gate` | `video_reframe:video_shot_reframe_set` |
+| `GET` | `/api/video/captions/config` | `host_gate` | `video_reframe:video_captions_config_get` |
 | `PUT` | `/api/video/captions/config` | `host_gate` | `video_reframe:video_captions_config_set` |
 | `POST` | `/api/video/captions/render` | `host_gate` | `video_reframe:video_captions_render` |
 | `GET` | `/api/video/cameras/{camera_id}/segments/continuity` | `host_gate` | `video_segment_landing:video_camera_segments_continuity_get` |
@@ -689,8 +690,10 @@ master mux), `_video_render_sources.py`, `_video_render_overlays.py`,
 | `POST` | `/api/video/segments/transport` | `host_gate` | `video_segment_landing:video_segments_transport_post` |
 | `GET` | `/api/video/export/readiness` | `host_gate` | `video_export:video_export_readiness_get` |
 | `POST` | `/api/video/export/plan` | `host_gate` | `video_export:video_export_plan` |
+| `POST` | `/api/video/export/render` | `host_gate` | `video_export:video_export_render` |
 | `POST` | `/api/video/export/handoff` | `host_gate` | `video_export:video_export_handoff` |
 | `POST` | `/api/video/export/social-clip` | `host_gate` | `video_export:video_export_social_clip` |
+| `POST` | `/api/video/export/social-clip/render` | `host_gate` | `video_export:video_export_social_clip_render` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | `video_proxies:video_manifest` |
 | `POST` | `/api/video/proxies/{quick_fp}/build` | `host_gate` | `video_proxies:video_proxies_build` |
 | `GET` | `/api/video/still/{quick_fp}` | `host_gate` | `video_proxies:video_still` |

@@ -297,6 +297,14 @@ if TYPE_CHECKING:
         set_camera_reframe,
         set_shot_reframe,
     )
+    from podcast_mcp.services.media.video_render import (
+        SocialClipRenderOptions,
+        SocialClipRenderResult,
+        VideoRenderOptions,
+        VideoRenderResult,
+        render_project_social_clip,
+        render_project_video,
+    )
     from podcast_mcp.services.media.video_segment_landing import (
         CameraContinuityAuditResult,
         LandVideoSegmentResult,
@@ -430,6 +438,8 @@ __all__ = [
     "SegmentReclaimEvaluationResult",
     "SegmentReclaimRequest",
     "SegmentTransportResult",
+    "SocialClipRenderOptions",
+    "SocialClipRenderResult",
     "SocialVideoClipPlanResult",
     "SpeakerService",
     "StagedMediaItem",
@@ -462,6 +472,8 @@ __all__ = [
     "VideoImportOptions",
     "VideoProxyService",
     "VideoProxyStorageStatus",
+    "VideoRenderOptions",
+    "VideoRenderResult",
     "VideoSegmentSpec",
     "VocabularyConflictError",
     "WaveformBusyError",
@@ -551,6 +563,8 @@ __all__ = [
     "remove_profile",
     "remove_project_overlay",
     "render_project_captions",
+    "render_project_social_clip",
+    "render_project_video",
     "render_range_audio",
     "resolve_project_camera_source",
     "restore_local",

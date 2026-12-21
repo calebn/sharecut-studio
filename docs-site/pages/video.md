@@ -58,6 +58,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | Compute automated framing (`FrameBox`) from face detection (`video_face_yunet`) |
 | `PUT` | `/api/video/cameras/{camera_id}/reframe` | `host_gate` | Set per-camera `framing_default` |
 | `PUT` | `/api/video/shots/{shot_id}/reframe` | `host_gate` | Override framing on a specific `Shot` |
+| `GET` | `/api/video/captions/config` | `host_gate` | Read persisted `CaptionSettings` on the episode Program |
 | `PUT` | `/api/video/captions/config` | `host_gate` | Update `CaptionSettings` on the episode Program |
 | `POST` | `/api/video/captions/render` | `host_gate` | Render burned/ASS caption output for video |
 
@@ -78,8 +79,10 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 |---|---|---|---|
 | `GET` | `/api/video/export/readiness` | `host_gate` | Check camera media, encoder tier, and Program readiness for video export |
 | `POST` | `/api/video/export/plan` | `host_gate` | Build a chunked video export plan for the project |
+| `POST` | `/api/video/export/render` | `host_gate` | Execute chunked FFmpeg video render and master audio mux |
 | `POST` | `/api/video/export/handoff` | `host_gate` | Prepare/emit external NLE handoff artifacts |
-| `POST` | `/api/video/export/social-clip` | `host_gate` | Render a vertical/square/4:5/landscape social clip with cover crops and overlays |
+| `POST` | `/api/video/export/social-clip` | `host_gate` | Plan a vertical/square/4:5/landscape social clip with optional JSON sidecar |
+| `POST` | `/api/video/export/social-clip/render` | `host_gate` | Execute FFmpeg social clip render with optional burned captions and sidecar |
 
 ### Segment landing, multipart & native capture
 

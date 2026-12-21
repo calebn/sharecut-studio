@@ -8,7 +8,9 @@ import type {
   SocialClipExportPlanResponse,
   SocialClipSidecarResponse,
   SocialVideoClipPlanResponse,
+  SocialVideoClipRenderResponse,
   VideoExportReadinessResponse,
+  VideoExportRenderResponse,
   VideoHandoffExportResponse,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
@@ -23,7 +25,9 @@ export type {
   SocialClipExportPlanResponse,
   SocialClipSidecarResponse,
   SocialVideoClipPlanResponse,
+  SocialVideoClipRenderResponse,
   VideoExportReadinessResponse,
+  VideoExportRenderResponse,
   VideoHandoffExportResponse,
 } from "../types/api.generated";
 
@@ -71,10 +75,38 @@ export type PlanVideoSocialClipOptions = {
   readonly signal?: AbortSignal;
 };
 
+export type RenderVideoExportOptions = {
+  readonly projectPath: string;
+  readonly presetId?: VideoPresetId;
+  readonly outputPath?: string | null;
+  readonly masterAudioPath?: string | null;
+  readonly cacheDirRel?: string | null;
+  readonly allowHevcHardware?: boolean;
+  readonly requireMasterAudio?: boolean;
+  readonly signal?: AbortSignal;
+};
+
+export type RenderVideoSocialClipOptions = {
+  readonly projectPath: string;
+  readonly clipId: string;
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly presetId?: VideoPresetId;
+  readonly burnCaptions?: boolean;
+  readonly highlightActiveWord?: boolean;
+  readonly writeSidecar?: boolean;
+  readonly requireMasterAudio?: boolean;
+  readonly allowHevcHardware?: boolean;
+  readonly masterAudioPath?: string | null;
+  readonly signal?: AbortSignal;
+};
+
 const READINESS_PATH = "/api/video/export/readiness";
 const HANDOFF_PATH = "/api/video/export/handoff";
 const PLAN_PATH = "/api/video/export/plan";
+const RENDER_PATH = "/api/video/export/render";
 const SOCIAL_CLIP_PATH = "/api/video/export/social-clip";
+const SOCIAL_CLIP_RENDER_PATH = "/api/video/export/social-clip/render";
 
 const PRESET_IDS = new Set<string>([
   "youtube_4k",
@@ -399,6 +431,69 @@ function parseSocialClipPlanResponse(
   return body as unknown as SocialVideoClipPlanResponse;
 }
 
+function parseVideoRenderResponse(body: unknown): VideoExportRenderResponse {
+  if (
+    !isRecord(body) ||
+    typeof body.preset_id !== "string" ||
+    !PRESET_IDS.has(body.preset_id) ||
+    typeof body.output_relpath !== "string" ||
+    !isFiniteNum(body.total_chunks) ||
+    !isFiniteNum(body.cache_hits) ||
+    !isFiniteNum(body.chunks_rendered) ||
+    typeof body.encoder_tier !== "string" ||
+    !ENCODER_TIERS.has(body.encoder_tier) ||
+    typeof body.encoder_used !== "string" ||
+    typeof body.plan_digest !== "string" ||
+    !isFiniteNum(body.bytes_written) ||
+    !isFiniteNum(body.duration_sec) ||
+    typeof body.master_audio_muxed !== "boolean"
+  ) {
+    throw new Error("Invalid video export render payload.");
+  }
+  return body as unknown as VideoExportRenderResponse;
+}
+
+function parseSocialClipRenderResponse(
+  body: unknown,
+): SocialVideoClipRenderResponse {
+  if (
+    !isRecord(body) ||
+    typeof body.clip_id !== "string" ||
+    typeof body.preset_id !== "string" ||
+    !PRESET_IDS.has(body.preset_id) ||
+    typeof body.video_relpath !== "string" ||
+    (body.sidecar_relpath !== undefined &&
+      body.sidecar_relpath !== null &&
+      typeof body.sidecar_relpath !== "string") ||
+    typeof body.captions_burned_in !== "boolean" ||
+    typeof body.encoder_used !== "string" ||
+    typeof body.plan_digest !== "string" ||
+    !isFiniteNum(body.bytes_written) ||
+    !isFiniteNum(body.duration_sec) ||
+    typeof body.master_audio_muxed !== "boolean"
+  ) {
+    throw new Error("Invalid social video clip render payload.");
+  }
+  return body as unknown as SocialVideoClipRenderResponse;
+}
+
+function validateSocialClipArgs(options: {
+  readonly clipId: string;
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly presetId?: VideoPresetId;
+}): { readonly clipId: string; readonly presetId: VideoPresetId } {
+  const clipId = requireNonEmpty(options.clipId, "social clip ID");
+  const presetId = requirePresetId(options.presetId ?? "social_vertical");
+  if (!Number.isFinite(options.startSec) || options.startSec < 0) {
+    throw new Error("Social clip start time must be zero or greater.");
+  }
+  if (!Number.isFinite(options.endSec) || options.endSec <= options.startSec) {
+    throw new Error("Social clip end time must be after start time.");
+  }
+  return { clipId, presetId };
+}
+
 /**
  * Fetch host-only video export readiness checks for a project and preset.
  */
@@ -491,14 +586,7 @@ export async function planVideoExport(
 export async function planVideoSocialClip(
   options: PlanVideoSocialClipOptions,
 ): Promise<SocialVideoClipPlanResponse> {
-  const clipId = requireNonEmpty(options.clipId, "social clip ID");
-  const presetId = requirePresetId(options.presetId ?? "social_vertical");
-  if (!Number.isFinite(options.startSec) || options.startSec < 0) {
-    throw new Error("Social clip start time must be zero or greater.");
-  }
-  if (!Number.isFinite(options.endSec) || options.endSec <= options.startSec) {
-    throw new Error("Social clip end time must be after start time.");
-  }
+  const { clipId, presetId } = validateSocialClipArgs(options);
   const payload = {
     clip_id: clipId,
     start_sec: options.startSec,
@@ -518,4 +606,78 @@ export async function planVideoSocialClip(
   );
   const body: unknown = await res.json();
   return parseSocialClipPlanResponse(body);
+}
+
+/**
+ * Execute host-only chunked FFmpeg video render (`POST /api/video/export/render`).
+ */
+export async function renderVideoExport(
+  options: RenderVideoExportOptions,
+): Promise<VideoExportRenderResponse> {
+  const presetId = requirePresetId(options.presetId ?? "youtube_1080p");
+  const payload: Record<string, unknown> = {
+    preset_id: presetId,
+    allow_hevc_hardware: options.allowHevcHardware === true,
+    require_master_audio: options.requireMasterAudio ?? true,
+  };
+  const cleanOutput = options.outputPath?.trim();
+  if (cleanOutput) {
+    payload.output_path = cleanOutput;
+  }
+  const cleanMasterAudio = options.masterAudioPath?.trim();
+  if (cleanMasterAudio) {
+    payload.master_audio_path = cleanMasterAudio;
+  }
+  const cleanCacheDir = options.cacheDirRel?.trim();
+  if (cleanCacheDir) {
+    payload.cache_dir_rel = cleanCacheDir;
+  }
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(RENDER_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: options.signal,
+    },
+  );
+  const body: unknown = await res.json();
+  return parseVideoRenderResponse(body);
+}
+
+/**
+ * Render a social video clip MP4 (`POST /api/video/export/social-clip/render`).
+ */
+export async function renderVideoSocialClip(
+  options: RenderVideoSocialClipOptions,
+): Promise<SocialVideoClipRenderResponse> {
+  const { clipId, presetId } = validateSocialClipArgs(options);
+  const payload: Record<string, unknown> = {
+    clip_id: clipId,
+    start_sec: options.startSec,
+    end_sec: options.endSec,
+    preset_id: presetId,
+    burn_captions: options.burnCaptions === true,
+    highlight_active_word: options.highlightActiveWord === true,
+    write_sidecar: options.writeSidecar ?? true,
+    require_master_audio: options.requireMasterAudio ?? true,
+    allow_hevc_hardware: options.allowHevcHardware === true,
+  };
+  const cleanMasterAudio = options.masterAudioPath?.trim();
+  if (cleanMasterAudio) {
+    payload.master_audio_path = cleanMasterAudio;
+  }
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(SOCIAL_CLIP_RENDER_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: options.signal,
+    },
+  );
+  const body: unknown = await res.json();
+  return parseSocialClipRenderResponse(body);
 }
