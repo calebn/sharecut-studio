@@ -21,6 +21,7 @@ describe("programSession slice", () => {
       previewIndex: null,
       gridLayout: null,
       reviewShotId: null,
+      reviewRoster: [],
       inFlightShotId: null,
       studioOpen: false,
       studioIntent: null,

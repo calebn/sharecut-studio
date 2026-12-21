@@ -4,6 +4,7 @@ import { dispatchProgram } from "../video/programDispatch";
 import { reviewCommand } from "../video/programEpisodeState";
 import {
   allReviewedText,
+  directorShotIds,
   firstReviewId,
   nextAfterId,
   REVIEW_LEAD_SEC,
@@ -39,7 +40,9 @@ function showShot(shotId: string): void {
 }
 
 function endReview(): void {
-  useDawStore.getState().patchProgramSession({ reviewShotId: null });
+  useDawStore
+    .getState()
+    .patchProgramSession({ reviewShotId: null, reviewRoster: [] });
 }
 
 function step(direction: "prev" | "next"): ExecuteResult {
@@ -109,7 +112,12 @@ export function registerVideoReviewCommands(): void {
   registerCommand("video.review", () => {
     const video = useDawStore.getState().project?.video;
     const id = video ? firstReviewId(video, readPlayheadSec()) : null;
-    if (id !== null) showShot(id);
+    if (video && id !== null) {
+      useDawStore
+        .getState()
+        .patchProgramSession({ reviewRoster: directorShotIds(video) });
+      showShot(id);
+    }
     return OK;
   });
   registerCommand("video.endReview", () => {

@@ -299,7 +299,7 @@ describe("ProgramBar", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Next switch/ }));
     expect(session()?.reviewShotId).toBe("d");
     expect(seekTransport).toHaveBeenCalledWith(18.5, null);
-    expect(screen.getByText(/^Switch 3 of 3/)).toBeVisible();
+    expect(screen.getByText(/^Switch 4 of 4/)).toBeVisible();
   });
 
   it("says First switch and Last switch at the ends and keeps its place", async () => {

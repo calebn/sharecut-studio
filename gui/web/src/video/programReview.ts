@@ -48,12 +48,23 @@ export function nextAfterId(video: Shots, id: string): ReviewAfterMark {
   return { id: rest[0]?.id ?? null, wrapped: rest.length > 0 };
 }
 
+export function directorShotIds(video: Shots): string[] {
+  return video.shots
+    .filter((shot) => shot.source === "auto")
+    .sort((a, b) => a.start - b.start)
+    .map((shot) => shot.id);
+}
+
 export function reviewPosition(
   video: Shots,
   id: string,
+  roster: readonly string[] = [],
 ): { readonly index: number; readonly total: number } | null {
+  const kept = new Set(roster);
   const rows = video.shots
-    .filter((shot) => shot.source === "auto" || shot.id === id)
+    .filter(
+      (shot) => shot.source === "auto" || kept.has(shot.id) || shot.id === id,
+    )
     .sort((a, b) => a.start - b.start);
   const index = rows.findIndex((shot) => shot.id === id);
   return index < 0 ? null : { index, total: rows.length };

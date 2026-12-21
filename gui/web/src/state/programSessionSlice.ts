@@ -21,6 +21,7 @@ export type ProgramSession = Readonly<{
   previewIndex: number | null;
   gridLayout: ProgramGridLayout | null;
   reviewShotId: string | null;
+  reviewRoster: readonly string[];
   inFlightShotId: string | null;
   studioOpen: boolean;
   studioIntent: StudioIntent | null;
@@ -41,6 +42,7 @@ export function emptyProgramSession(hostPath: string): ProgramSession {
     previewIndex: null,
     gridLayout: null,
     reviewShotId: null,
+    reviewRoster: [],
     inFlightShotId: null,
     studioOpen: false,
     studioIntent: null,
