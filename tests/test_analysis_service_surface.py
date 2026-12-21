@@ -12,8 +12,10 @@ from podcast_mcp.services.document.effects import EffectsService
 PINNED_SIGNATURES: dict[str, str] = {
     "add_effect": "(self, *, track_id: 'str | None' = None, speaker: 'str | None' = None, preset: 'str | None' = None, effect: 'str | None' = None, params: 'dict[str, Any] | None' = None) -> 'AddEffectResult'",
     "analyze_cleanup": "(self, *, track_id: 'str | None' = None, speaker: 'str | None' = None, progress: 'ProgressReporter | None' = None) -> 'CleanupAnalysisReport'",
+    "apply_debleed_tracks": "(self, *, force: 'bool' = False, progress: 'ProgressReporter | None' = None, lock_timeout: 'float' = 3600.0, cancel_check: 'Callable[[], bool] | None' = None) -> 'DebleedTracksResult'",
     "apply_fade_recommendations": "(self, recommendations: 'list[dict[str, Any]]') -> 'AppliedFadeUpdates'",
     "apply_fade_recommendations_for_track": "(self, *, track_id: 'str | None' = None, speaker: 'str | None' = None) -> 'AppliedFadeRecommendations'",
+    "apply_set_track_debleed": "(self, *, track_id: 'str', enabled: 'bool', lock_timeout: 'float' = 3600.0) -> 'SetTrackDebleedResult'",
     "audibility_map": "(self, *, track_id: 'str | None' = None, speaker: 'str | None' = None, progress: 'ProgressReporter | None' = None) -> 'list[dict[str, Any]]'",
     "audio_diagnostics": "(self, *, track_id: 'str | None' = None, speaker: 'str | None' = None, start_sec: 'float | None' = None, end_sec: 'float | None' = None) -> 'AudioDiagnosticsReport'",
     "check_loudness": "(self, audio_path: 'str | None' = None) -> 'LoudnessReport'",

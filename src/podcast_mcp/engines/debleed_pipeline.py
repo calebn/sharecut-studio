@@ -47,7 +47,6 @@ from podcast_mcp.engines.debleed_roomtone import (
     apply_off_speaker_room_tone_replacement,
 )
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
-from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.room_tone import BedUnavailable, RecordedBedSample, room_tone_bed
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.ungated_audio import load_mono_full
@@ -56,12 +55,11 @@ from podcast_mcp.models import (
     EpisodeProject,
     Track,
     TrackDebleed,
-    TrackRole,
     Transcript,
 )
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.fingerprint import file_stamp
-from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.hashing import stamped_sha256
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -151,7 +149,7 @@ def current_debleed_path(project: EpisodeProject, track: Track) -> Path | None:
     debleed_path = resolve_under_workspace(project, track.debleed.path)
     if debleed_path is None or not debleed_path.is_file():
         return None
-    if sha256_file(raw_path) != track.debleed.source_sha256:
+    if stamped_sha256(raw_path) != track.debleed.source_sha256:
         return None
     return debleed_path
 
@@ -390,7 +388,7 @@ def _v2_state_digest(
             continue
         try:
             bed_path = resolve_under_workspace(project, track.room_tone.path)
-            bed_sha = sha256_file(bed_path) if bed_path.is_file() else None
+            bed_sha = stamped_sha256(bed_path) if bed_path.is_file() else None
         except (OSError, ValueError):
             bed_sha = None
         bed_sig[track.id] = (track.room_tone.path, bed_sha)
@@ -494,12 +492,12 @@ def _write_debleed_outputs(
     cfg_hash: str,
     regime: str,
     sample_rate: int,
-    outcomes: list[DebleedTrackOutcome],
-) -> None:
-    """Persist attenuated source-clock WAVs and ``TrackDebleed`` metadata per track."""
+) -> dict[str, TrackDebleed | None]:
+    """Write attenuated source-clock WAVs; return each track's ``TrackDebleed`` (``None`` if clean)."""
     out_dir = project.artifacts_dir() / "debleed"
     out_dir.mkdir(parents=True, exist_ok=True)
     ws_root = project.workspace_path().resolve()
+    written: dict[str, TrackDebleed | None] = {}
     for track, _ in live_tracks:
         tid = track.id
         s0 = starts_samples[tid]
@@ -507,89 +505,37 @@ def _write_debleed_outputs(
         proc_arr = final_aligned[tid][s0 : s0 + raw_arr.size]
         max_change = float(np.max(np.abs(proc_arr.astype(np.float64) - raw_arr.astype(np.float64))))
         if max_change <= 1e-6:
-            track.debleed = None
-            outcomes.append(DebleedTrackOutcome(tid, "unchanged", "clean track untouched"))
+            written[tid] = None
             continue
         out_path = out_dir / f"{tid}_{cfg_hash[:16]}.wav"
         write_pcm16_mono_wav(out_path, proc_arr, sample_rate)
         spans, reduction_db = extract_attenuated_spans(raw_arr, proc_arr, sample_rate)
-        rel_path = str(out_path.resolve().relative_to(ws_root))
-        meta = TrackDebleed(
-            path=rel_path,
+        written[tid] = TrackDebleed(
+            path=str(out_path.resolve().relative_to(ws_root)),
             source_sha256=shas[tid],
             config_hash=cfg_hash,
             regime=regime,
             reduction_db=reduction_db,
             spans=spans,
         )
-        track.debleed = meta
-        outcomes.append(DebleedTrackOutcome(tid, "applied", None, meta))
+    return written
 
 
-def run_project_debleed(
+def run_debleed_dsp(
     project: EpisodeProject,
-    defaults: Mapping[str, Any] | None = None,
-    *,
-    force: bool = False,
-) -> list[DebleedTrackOutcome]:
-    """Run pre-compression acoustic de-bleed across all aligned dialogue tracks."""
-    section = (defaults or {}).get("debleed")
-    enabled = True if not isinstance(section, Mapping) else bool(section.get("enabled", True))
-    dialogue = [t for t in project.tracks if t.role == TrackRole.DIALOGUE]
-    if not enabled:
-        return [DebleedTrackOutcome(t.id, "skipped", "disabled in config") for t in dialogue]
-
-    live_tracks: list[tuple[Track, Path]] = []
-    outcomes: list[DebleedTrackOutcome] = []
-    for track in dialogue:
-        if track.debleed_disabled:
-            outcomes.append(DebleedTrackOutcome(track.id, "skipped", "track bypass enabled"))
-            continue
-        raw_path = _track_raw_path(project, track)
-        if raw_path is None:
-            outcomes.append(DebleedTrackOutcome(track.id, "skipped", "no media"))
-            continue
-        live_tracks.append((track, raw_path))
-
-    if len(live_tracks) < 2:
-        for track, _ in live_tracks:
-            outcomes.append(DebleedTrackOutcome(track.id, "skipped", "single dialogue track"))
-        return outcomes
-
-    cfg = debleed_config_from_defaults(defaults)
-    sample_rates = [
-        (
-            info.sample_rate
-            if (info := probe_media(p)) is not None and info.sample_rate
-            else _DEFAULT_SAMPLE_RATE
-        )
-        for _, p in live_tracks
-    ]
-    sr = max(sample_rates) if sample_rates else _DEFAULT_SAMPLE_RATE
-    shas = {t.id: sha256_file(p) for t, p in live_tracks}
-    offsets = _resolve_track_offsets(project, live_tracks)
-    reconciled_trs = _reconciled_transcripts(project, live_tracks, shas)
-    v2_digest = _v2_state_digest(project, live_tracks, reconciled_trs)
-    cfg_hash = _config_digest(cfg, shas, offsets, sr, v2_digest=v2_digest)
-
-    if (
-        not force
-        and any(t.debleed is not None and t.debleed.config_hash == cfg_hash for t, _ in live_tracks)
-        and all(
-            t.debleed is None
-            or (t.debleed.config_hash == cfg_hash and current_debleed_path(project, t) is not None)
-            for t, _ in live_tracks
-        )
-    ):
-        for track, _ in live_tracks:
-            if track.debleed is not None:
-                outcomes.append(DebleedTrackOutcome(track.id, "cached", None, track.debleed))
-            else:
-                outcomes.append(DebleedTrackOutcome(track.id, "unchanged", "clean track untouched"))
-        return outcomes
-
+    live_tracks: Sequence[tuple[Track, Path]],
+    shas: Mapping[str, str],
+    offsets: Mapping[str, float],
+    reconciled_trs: Mapping[str, Transcript] | None,
+    cfg: HybridDebleedConfig,
+    cfg_hash: str,
+    sr: int,
+    step: Callable[[str], None] = lambda _message: None,
+) -> tuple[str, dict[str, TrackDebleed | None]]:
+    """Run the de-bleed DSP and write its WAVs; return the regime and each track's result."""
     raw_arrays: dict[str, np.ndarray] = {}
     for track, raw_path in live_tracks:
+        step("Loading audio")
         raw_arrays[track.id] = load_mono_full(raw_path, sample_rate=sr)
     raw_profiles = resolve_profiles(raw_arrays, sr)
 
@@ -607,9 +553,11 @@ def run_project_debleed(
         buf[s0 : s0 + arr.size] = arr
         aligned_bufs[tid] = buf
 
+    step("Removing bleed")
     result = apply_hybrid_debleed(aligned_bufs, sr, profiles=raw_profiles, config=cfg)
     final_aligned = result.tracks
     if reconciled_trs is not None:
+        step("Replacing room tone")
         beds = _load_track_room_tone_beds(project, live_tracks, sr)
         words_by_track = _aligned_words_by_track(reconciled_trs, starts_samples, sr)
         v2_res = apply_off_speaker_room_tone_replacement(
@@ -624,7 +572,8 @@ def run_project_debleed(
         )
         final_aligned = v2_res.tracks
 
-    _write_debleed_outputs(
+    step("Writing audio")
+    written = _write_debleed_outputs(
         project,
         live_tracks,
         raw_arrays,
@@ -634,6 +583,18 @@ def run_project_debleed(
         cfg_hash,
         result.stage2_regime,
         sr,
-        outcomes,
     )
-    return outcomes
+    return result.stage2_regime, written
+
+
+def run_project_debleed(
+    project: EpisodeProject,
+    defaults: Mapping[str, Any] | None = None,
+    *,
+    force: bool = False,
+) -> list[DebleedTrackOutcome]:
+    """Run pre-compression acoustic de-bleed across all aligned dialogue tracks."""
+    from podcast_mcp.engines.debleed_plan import apply_prepared_debleed, prepare_project_debleed
+
+    prepare_project_debleed(project, defaults, force=force)
+    return apply_prepared_debleed(project, defaults, force=force)

@@ -12,7 +12,7 @@ from podcast_mcp.services.document import (
     TrackTopologyService,
     to_mcp_audio_content,
 )
-from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.document_sync import prepare_unless_held, submit_host_command_result
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import resolve_track
 
@@ -84,8 +84,9 @@ def debleed_tracks_tool(
     ``debleed_disabled=true`` are bypassed. One History Undo by the host reverses the change. An
     agent's call is held for the host by default (the reply is pending_host_approval and no
     audio changes until the host approves; stop and wait, do not retry); the counts come back
-    only at agent review `off`, where it applies at once.
+    only at agent review `off`, where the audio is prepared first and then applies at once.
     """
+    prepare_unless_held(project_path, "DebleedTracks", {"force": force})
     return to_json(submit_host_command_result(project_path, "DebleedTracks", {"force": force}))
 
 
@@ -104,11 +105,9 @@ def set_track_debleed_tool(
     """
     ws = ProjectWorkspace.open(project_path)
     resolved = resolve_track(ws.project, track_id=track_id, speaker=speaker)
-    return to_json(
-        submit_host_command_result(
-            project_path, "SetTrackDebleed", {"track_id": resolved, "enabled": enabled}
-        )
-    )
+    payload = {"track_id": resolved, "enabled": enabled}
+    prepare_unless_held(project_path, "SetTrackDebleed", payload)
+    return to_json(submit_host_command_result(project_path, "SetTrackDebleed", payload))
 
 
 def set_clip_auto_reduction_tool(project_path: str, clip_id: str, auto_reduction: bool) -> str:

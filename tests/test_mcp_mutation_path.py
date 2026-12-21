@@ -97,10 +97,13 @@ def test_mcp_tools_call_edit_service_only_for_reads() -> None:
     assert _called_methods() == _READ_ONLY
 
 
-_AUDIO_EDIT_METHODS = frozenset({"debleed_tracks", "set_track_debleed"})
+_AUDIO_EDIT_METHODS = frozenset(
+    {"debleed_tracks", "set_track_debleed", "apply_debleed_tracks", "apply_set_track_debleed"}
+)
 _SRC = _MCP.parent.parent
 _AUDIO_EDIT_BODIES = {
     "podcast_mcp/services/jobs/audio_edits.py",
+    "podcast_mcp/services/document/analysis.py",
     "podcast_mcp/services/document_sync/handlers/debleed.py",
 }
 

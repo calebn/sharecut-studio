@@ -31,6 +31,7 @@ from podcast_mcp.services.document_sync.commands import (
 )
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
 from podcast_mcp.services.document_sync.expected_file import check_expected_file
+from podcast_mcp.services.document_sync.held_runs import prepare_held
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
 from podcast_mcp.services.document_sync.render_locks import held_render_lock
@@ -157,6 +158,7 @@ def approve_held(
 ) -> Mapping[str, Any] | None:
     from podcast_mcp.services.document_sync.service import _file_wire, existing_document_command
 
+    failed = prepare_held(svc, command, actor)
     with held_render_lock(svc.ws.project, command), svc._project_ownership():
         store = svc._existing_store()
         if not approves_commands(command, actor, svc.ws.project) or (
@@ -169,7 +171,7 @@ def approve_held(
             project_path=svc.ws.path,
         )
         command.expected_file = None
-        return _approve_each(svc, command, actor, intent, trusted_context)
+        return _approve_each(svc, command, actor, intent, trusted_context, failed)
 
 
 def _approve_each(
@@ -178,6 +180,7 @@ def _approve_each(
     actor: SubmitActor,
     intent: Intent | None,
     trusted_context: TrustedCommandContext,
+    failed: Mapping[str, HeldEditSummary],
 ) -> Mapping[str, Any]:
     outer = dict(validate_payload("ApproveEdits", command.payload))
     requested = list(dict.fromkeys(map(str, outer["ids"])))
@@ -224,6 +227,8 @@ def _approve_each(
             for key in ("needs_confirmation", "confirm_ids"):
                 if key in result:
                     report.asked.setdefault(key, result[key])
+        elif run[0].id in failed:
+            report.held.append(failed[run[0].id])
         else:
             _replay_held(run[0], command, submit, report)
     after = {e.id for e in svc.ws.project.edit_decisions}

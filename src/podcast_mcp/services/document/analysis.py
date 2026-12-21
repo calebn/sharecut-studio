@@ -17,7 +17,6 @@ from podcast_mcp.edits.inaudible_cuts import (
     optimize_timeline_cut_range,
 )
 from podcast_mcp.edits.loudness import check_loudness
-from podcast_mcp.edits.pipeline_restorers import apply_and_archive_debleed
 from podcast_mcp.edits.silence_islands import (
     SilenceIsland,
     silence_islands_from_hops,
@@ -34,10 +33,8 @@ from podcast_mcp.edits.strip_silence import (
 from podcast_mcp.edits.transcript_reconcile import (
     run_reconciliation,
 )
-from podcast_mcp.engines.debleed_pipeline import run_project_debleed
-from podcast_mcp.models import EpisodeProject, TrackRole
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document.analysis_edit_results import (
-    DebleedTrackOutcomeWire,
     DebleedTracksResult,
     ReconcileTranscriptPreview,
     ReconcileTranscriptResult,
@@ -45,6 +42,11 @@ from podcast_mcp.services.document.analysis_edit_results import (
     SuggestHandoffCut,
 )
 from podcast_mcp.services.document.analysis_reports import AnalysisReportService
+from podcast_mcp.services.document.debleed_apply import (
+    apply_debleed_to_project,
+    apply_track_debleed_to_project,
+)
+from podcast_mcp.services.document.debleed_prepare import prepare_debleed
 from podcast_mcp.services.document.fade_recommendation_results import (
     AppliedFadeRecommendations,
     AppliedFadeUpdates,
@@ -68,11 +70,10 @@ from podcast_mcp.services.document.suppress_results import (
     SuppressBleedPreview,
     SuppressLowAudibilityResult,
 )
-from podcast_mcp.services.pipeline import rerender_preview
 from podcast_mcp.util.progress import ProgressReporter
 from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC, render_lock
 from podcast_mcp.util.timeline_zoom import snap_tick_decimals
-from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path
+from podcast_mcp.util.tracks import dialogue_track_ids
 
 log = logging.getLogger(__name__)
 
@@ -455,46 +456,29 @@ class AnalysisService(AnalysisReportService):
         cancel_check: Callable[[], bool] | None = None,
     ) -> DebleedTracksResult:
         """Run pre-compression multitrack acoustic de-bleed across aligned dialogue tracks."""
+        prepare_debleed(
+            self.ws, "DebleedTracks", {"force": force}, progress=progress, cancel_check=cancel_check
+        )
+        return self.apply_debleed_tracks(
+            force=force, progress=progress, lock_timeout=lock_timeout, cancel_check=cancel_check
+        )
+
+    def apply_debleed_tracks(
+        self,
+        *,
+        force: bool = False,
+        progress: ProgressReporter | None = None,
+        lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> DebleedTracksResult:
+        """Apply the prepared de-bleed under the locks; ``debleed_stale`` when none is ready."""
         defaults = self.ws.effective_config()
-
-        def mutate(p: EpisodeProject) -> DebleedTracksResult:
-            dialogue = [t for t in p.tracks if t.role == TrackRole.DIALOGUE]
-            prev_map = {
-                t.id: t.debleed.model_copy(deep=True) if t.debleed is not None else None
-                for t in dialogue
-            }
-            outcomes = run_project_debleed(p, defaults, force=force)
-            updates = [
-                (track, prev_map.get(track.id), track.debleed)
-                for track in dialogue
-                if prev_map.get(track.id) != track.debleed
-            ]
-            if updates:
-                apply_and_archive_debleed(p, updates)
-                if any(existing_stem_path(p, t.id) is not None for t in dialogue):
-                    rerender_preview(p, reconcile=False, progress=progress, defaults=defaults)
-            rows: list[DebleedTrackOutcomeWire] = [
-                {
-                    "track_id": o.track_id,
-                    "status": o.status,
-                    "reason": o.reason,
-                    "reduction_db": o.debleed.reduction_db if o.debleed is not None else 0.0,
-                    "bleed_before_db": None,
-                    "bleed_after_db": None,
-                    "span_count": len(o.debleed.spans) if o.debleed is not None else 0,
-                }
-                for o in outcomes
-            ]
-            return {
-                "applied_count": sum(1 for o in outcomes if o.status == "applied"),
-                "cached_count": sum(1 for o in outcomes if o.status == "cached"),
-                "unchanged_count": sum(1 for o in outcomes if o.status == "unchanged"),
-                "skipped_count": sum(1 for o in outcomes if o.status == "skipped"),
-                "tracks": rows,
-            }
-
         with render_lock(self.ws.project, timeout=lock_timeout, cancel_check=cancel_check):
-            return self.ws.mutate("before debleed tracks", "after debleed tracks", mutate)
+            return self.ws.mutate(
+                "before debleed tracks",
+                "after debleed tracks",
+                lambda p: apply_debleed_to_project(p, defaults, force=force, progress=progress),
+            )
 
     def set_track_debleed(
         self,
@@ -506,35 +490,22 @@ class AnalysisService(AnalysisReportService):
     ) -> SetTrackDebleedResult:
         """Enable or bypass pre-compression acoustic de-bleed on one dialogue track."""
         tid = self._resolve(track_id, speaker)
+        prepare_debleed(self.ws, "SetTrackDebleed", {"track_id": tid, "enabled": enabled})
+        return self.apply_set_track_debleed(
+            track_id=tid, enabled=enabled, lock_timeout=lock_timeout
+        )
+
+    def apply_set_track_debleed(
+        self, *, track_id: str, enabled: bool, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC
+    ) -> SetTrackDebleedResult:
+        """Apply the prepared per-track change under the locks."""
         defaults = self.ws.effective_config()
-
-        def mutate(p: EpisodeProject) -> SetTrackDebleedResult:
-            track = p.track_by_id(tid)
-            if track is None:
-                from podcast_mcp.util.coded_error import CodedValueError
-
-                raise CodedValueError(f"Track {tid!r} not found", code="track_not_found")
-            prev = track.debleed.model_copy(deep=True) if track.debleed is not None else None
-            track.debleed_disabled = not enabled
-            has_stem = existing_stem_path(p, tid) is not None
-            if not enabled:
-                track.debleed = None
-                if prev is not None:
-                    apply_and_archive_debleed(p, [(track, prev, None)])
-            elif has_stem:
-                run_project_debleed(p, defaults)
-                if prev != track.debleed:
-                    apply_and_archive_debleed(p, [(track, prev, track.debleed)])
-            if has_stem:
-                rerender_preview(p, reconcile=False, defaults=defaults)
-            return {
-                "track_id": tid,
-                "enabled": enabled,
-                "debleed_disabled": track.debleed_disabled,
-            }
-
         with render_lock(self.ws.project, timeout=lock_timeout):
-            return self.ws.mutate("before set track debleed", "after set track debleed", mutate)
+            return self.ws.mutate(
+                "before set track debleed",
+                "after set track debleed",
+                lambda p: apply_track_debleed_to_project(p, track_id, enabled, defaults),
+            )
 
     def preview_reconcile_transcript(
         self,
