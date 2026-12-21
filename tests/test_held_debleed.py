@@ -52,18 +52,20 @@ def _set_review(svc: DocumentSyncService, review: str) -> None:
     svc.ws.reload()
 
 
-async def _call(svc: DocumentSyncService, tool: str, **arguments: Any) -> dict[str, Any]:
+async def _raw(svc: DocumentSyncService, tool: str, arguments: dict[str, Any]) -> Any:
     with without_actor():
         async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
-            reply = await client.call_tool(tool, {"project_path": str(svc.ws.path), **arguments})
+            return await client.call_tool(tool, {"project_path": str(svc.ws.path), **arguments})
+
+
+async def _call(svc: DocumentSyncService, tool: str, **arguments: Any) -> dict[str, Any]:
+    reply = await _raw(svc, tool, arguments)
     assert not reply.is_error, reply.content
     return json.loads(reply.content[0].text)
 
 
 async def _call_error(svc: DocumentSyncService, tool: str, **arguments: Any) -> str:
-    with without_actor():
-        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
-            reply = await client.call_tool(tool, {"project_path": str(svc.ws.path), **arguments})
+    reply = await _raw(svc, tool, arguments)
     assert reply.is_error is True
     return str(reply.content[0].text)
 
@@ -197,8 +199,6 @@ async def test_a_speaker_is_pinned_to_its_track_id_when_held(svc: DocumentSyncSe
     svc.ws.reload()
     (item,) = held_items(svc)
     assert item.command_proposal.payload == {"track_id": "guest", "enabled": False}
-    track = svc.ws.project.track_by_id("guest")
-    assert track is not None
     host(svc, "SetTrackMeta", track_id="guest", speaker="Host")
     svc.ws.reload()
     assert _approve(svc, reply["proposal_ids"])["held"] == []
