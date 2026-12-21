@@ -126,6 +126,30 @@ export function ProgramBar({
           Next switch <Cap keys="→" />
         </CommandButton>
         <ShotAngleChips shot={review} cameras={cams} saving={held} />
+        {withPlay ? (
+          <Button
+            onClick={() =>
+              useDawStore.getState().patchProgramSession({
+                studioIntent: {
+                  tab: "program",
+                  shotId: review.id,
+                  cameraId: null,
+                },
+              })
+            }
+            {...SPACE_PLAYS}
+          >
+            Inspect
+          </Button>
+        ) : (
+          <CommandButton
+            commandId="edit.inspect"
+            args={{ open: true }}
+            {...SPACE_PLAYS}
+          >
+            Inspect <Cap keys="I" />
+          </CommandButton>
+        )}
         <CommandButton
           commandId="video.markReviewed"
           variant="primary"

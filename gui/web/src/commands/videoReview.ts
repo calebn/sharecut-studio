@@ -22,8 +22,11 @@ function showShot(shotId: string): void {
   const live = useDawStore.getState();
   const shot = live.project?.video?.shots.find((entry) => entry.id === shotId);
   if (!shot) return;
+  const before = live.programSession?.reviewShotId;
+  const following = before != null && live.inspectorKey === `shot:${before}`;
   live.patchProgramSession({ reviewShotId: shotId });
   live.setSelection({ kind: "shot", id: shotId }, null);
+  if (following) live.setInspectorOpen(true);
   void seekTransport(Math.max(0, shot.start - REVIEW_LEAD_SEC), null).then(
     () => {
       if (!useDawStore.getState().isPlaying) {
