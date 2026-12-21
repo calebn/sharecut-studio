@@ -1,7 +1,8 @@
 """Hold a guest's Leave for a grace after their last socket closes.
 
-A producer is held 5 s. A recorded guest is held 30 s, and meanwhile the room
-snapshot marks them reconnecting so their tile reads Reconnecting… (#5683).
+A producer is held 5 s, and so is a guest who has not accepted and took part in no take.
+A recorded guest who has accepted, or took part in a take, is held 30 s, and meanwhile the
+room snapshot marks them reconnecting so their tile reads Reconnecting… (#5683).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from podcast_mcp.services.record.state import (
     RECORDED_RECONNECT_HOLD_MS,
     RECORDED_ROLES,
     find_participant,
+    recording_at_stake,
 )
 from podcast_mcp.util.workspace_admission import operation
 
@@ -148,15 +150,18 @@ class LeaveGrace:
         leaves = self._leaves
         key = guest_key(self._hub_key, participant_id)
         try:
-            person = find_participant(self._model(), participant_id)
+            snap = self._model()
+            person = find_participant(snap, participant_id)
         except Exception:  # a failed read must never leave the person live for good
             log.exception("could not read the room before holding a closed socket")
-            person = None
+            snap = person = None
         recorded = (
-            person is not None
+            snap is not None
+            and person is not None
             and person.role in RECORDED_ROLES
             and person.connected
             and not person.removed
+            and recording_at_stake(snap, person)
         )
         pending = PendingLeave(
             reconnecting_since_wall_ms=time.time_ns() // 1_000_000 if recorded else None
