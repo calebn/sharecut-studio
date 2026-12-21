@@ -710,7 +710,7 @@ def analyze_prosody(
 ) -> dict[str, Any]:
     """Compute the prosody profile for one track's in-memory audio.
 
-    ``samples`` is mono float audio at ``sr`` Hz (see ``engines.audio_audit.load_mono_full``).
+    ``samples`` is mono float audio at ``sr`` Hz (see ``engines.ungated_audio.load_mono_full``).
     ``words`` are that same track's word timings in the same source-media clock
     (empty is fine; segments then come from energy runs). Raises
     :class:`ProsodyUnavailable` when ``praat-parselmouth`` is not installed.
@@ -742,7 +742,7 @@ def analyze_prosody_file(
 
     The bounded-memory entry point: decodes ``path`` once, forward-only, at
     :data:`SAMPLE_RATE` mono via ``FFmpegEngine.stream_mono_f32`` (identical
-    samples to ``engines.audio_audit.load_mono_full``), and analyses each segment
+    samples to ``engines.ungated_audio.load_mono_full``), and analyses each segment
     in its own Praat ``Sound`` over the segment padded by :data:`_WINDOW_PAD_SEC`
     on each side, served by ``util.pcm_stream.SequentialWindowReader``. Resident
     audio is about one window plus one decode chunk, whatever the track length.

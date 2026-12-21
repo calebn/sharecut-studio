@@ -253,8 +253,8 @@ def test_prosody_matches_praat_reference_on_fixture(entry: str) -> None:
     pytest.importorskip("parselmouth")
     if entry == "file" and shutil.which("ffmpeg") is None:
         pytest.skip("ffmpeg not available")
-    from podcast_mcp.engines.audio_audit import load_mono_full
     from podcast_mcp.engines.prosody import analyze_prosody, analyze_prosody_file
+    from podcast_mcp.engines.ungated_audio import load_mono_full
 
     assert parselmouth_version() is not None
     gold = json.loads(GOLD.read_text(encoding="utf-8"))
@@ -288,7 +288,7 @@ def test_prosody_matches_praat_reference_on_fixture(entry: str) -> None:
 
 def _two_copy_track() -> tuple[np.ndarray, list[WordSpan], list[WordSpan], int]:
     """Loud fixture copy, then a 0.1x quiet copy, separated by silence, with gold words."""
-    from podcast_mcp.engines.audio_audit import load_mono_full
+    from podcast_mcp.engines.ungated_audio import load_mono_full
 
     sr = 16000
     s = load_mono_full(FIXTURE, sample_rate=sr)

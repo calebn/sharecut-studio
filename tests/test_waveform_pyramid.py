@@ -558,7 +558,7 @@ def test_decode_media_float_wav_and_stream_chunks(tmp_path):
 
 @needs_ffmpeg
 def test_stream_mono_f32_matches_load_mono_full(tmp_path):
-    from podcast_mcp.engines.audio_audit import load_mono_full
+    from podcast_mcp.engines.ungated_audio import load_mono_full
 
     _float_wav(tmp_path)
     path = tmp_path / "float.wav"

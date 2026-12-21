@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,10 +13,11 @@ import numpy as np
 from podcast_mcp.engines.level_profile import (
     LEVEL_FRAME_SEC,
     LevelProfile,
-    frame_levels_db,
     profile_from_levels,
 )
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, frame_rms_db_stream
+from podcast_mcp.util.pcm_stream import SequentialWindowReader, array_chunks
 
 # Analyze's noise floor at -50 dBFS against the lab tape's -15.3 dBFS voice.
 NOISE_FLOOR_UNDER_VOICE_DB = 35.0
@@ -34,6 +37,7 @@ HUM_MIN_HARMONICS = 2
 HUM_UNDER_SPEECH_DB = 45.0
 HUM_SIDEBAND_FLOOR_MARGIN_DB = 20.0
 _PSD_FLOOR = 1e-30
+HUM_ARRAY_CHUNK_SEC = 60
 
 
 @dataclass(frozen=True)
@@ -77,9 +81,9 @@ def _contiguous_runs(
     return runs
 
 
-def _select_analysis_segments(
-    pcm: np.ndarray, levels: np.ndarray, prof: LevelProfile, sample_rate: int
-) -> list[np.ndarray]:
+def _analysis_runs(
+    total: int, levels: np.ndarray, prof: LevelProfile, sample_rate: int
+) -> list[tuple[int, int]]:
     frame_samples = max(1, round(sample_rate * LEVEL_FRAME_SEC))
     min_run_samples = max(1, round(sample_rate * HUM_MIN_QUIET_RUN_SEC))
     min_quiet_total = round(sample_rate * HUM_MIN_QUIET_TOTAL_SEC)
@@ -93,17 +97,26 @@ def _select_analysis_segments(
             kernel = np.ones(2 * edge_frames + 1, dtype=np.int8)
             near_speech = np.convolve(speech_mask.astype(np.int8), kernel, mode="same") > 0
             quiet_mask = quiet_mask & ~near_speech
-        quiet_runs = _contiguous_runs(quiet_mask, pcm.size, frame_samples, min_run_samples)
+        quiet_runs = _contiguous_runs(quiet_mask, total, frame_samples, min_run_samples)
         if sum(e - s for s, e in quiet_runs) >= min_quiet_total:
-            return [pcm[s:e] for s, e in quiet_runs]
+            return quiet_runs
 
-    live_runs = _contiguous_runs(live_mask, pcm.size, frame_samples, min_run_samples)
-    if live_runs:
-        return [pcm[s:e] for s, e in live_runs]
-    return [pcm]
+    live_runs = _contiguous_runs(live_mask, total, frame_samples, min_run_samples)
+    return live_runs or [(0, total)]
 
 
-def _welch_psd(segments: list[np.ndarray], sample_rate: int) -> _WelchSpectrum:
+def _read_window(reader: SequentialWindowReader, start: int, end: int) -> np.ndarray:
+    window, _ = reader.window_samples(start, end)
+    if window.size != end - start:
+        raise CodedValueError(
+            "audio changed while it was being read", code="audio_changed_while_read"
+        )
+    return window.astype(np.float64)
+
+
+def _welch_psd(
+    reader: SequentialWindowReader, runs: list[tuple[int, int]], sample_rate: int
+) -> _WelchSpectrum:
     nfft = max(HUM_MIN_NFFT, 1 << (2 * sample_rate - 1).bit_length())
     freqs = np.fft.rfftfreq(nfft, d=1.0 / sample_rate)
     df = sample_rate / nfft
@@ -113,8 +126,8 @@ def _welch_psd(segments: list[np.ndarray], sample_rate: int) -> _WelchSpectrum:
     full_window: np.ndarray | None = None
     full_norm = 0.0
 
-    for seg in segments:
-        length = seg.size
+    for run_start, run_end in runs:
+        length = run_end - run_start
         if length < 2:
             continue
         if length >= nfft:
@@ -127,7 +140,7 @@ def _welch_psd(segments: list[np.ndarray], sample_rate: int) -> _WelchSpectrum:
                 starts.append(length - nfft)
             frame_dur = nfft / sample_rate
             for start in starts:
-                frame = seg[start : start + nfft]
+                frame = _read_window(reader, run_start + start, run_start + start + nfft)
                 centered = frame - float(np.mean(frame))
                 spec = np.fft.rfft(centered * full_window, n=nfft)
                 psd = (spec.real**2 + spec.imag**2) / full_norm
@@ -140,6 +153,7 @@ def _welch_psd(segments: list[np.ndarray], sample_rate: int) -> _WelchSpectrum:
             norm = sample_rate * float(np.sum(window**2))
             if norm <= 0.0:
                 continue
+            seg = _read_window(reader, run_start, run_end)
             centered = seg - float(np.mean(seg))
             spec = np.fft.rfft(centered * window, n=nfft)
             psd = (spec.real**2 + spec.imag**2) / norm
@@ -228,8 +242,8 @@ def _evaluate_hum_candidate(
     )
 
 
-def mains_hum_samples(
-    samples: np.ndarray,
+def mains_hum_stream(
+    open_pcm: Callable[[], Iterable[np.ndarray]],
     *,
     sample_rate: int,
     hum_freqs: tuple[float, ...] = (50.0, 60.0),
@@ -237,12 +251,25 @@ def mains_hum_samples(
     bandwidth_hz: float = 2.0,
     threshold_ratio: float = 0.05,
 ) -> dict[str, Any]:
-    """Flag mains hum via quiet-frame Welch PSD tonal prominence and speech-relative audibility."""
-    if samples.size < sample_rate * HUM_MIN_SEC:
+    """Flag mains hum via quiet-frame Welch PSD tonal prominence and speech-relative audibility.
+
+    ``open_pcm`` opens the mono audio as chunks and is called twice: once for the frame
+    levels, once for the quiet-run windows, so no pass holds more than a window and a chunk.
+    """
+    total = 0
+
+    def counted() -> Generator[np.ndarray, None, None]:
+        nonlocal total
+        for chunk in open_pcm():
+            total += chunk.size
+            yield chunk
+
+    frame = max(1, round(sample_rate * LEVEL_FRAME_SEC))
+    with contextlib.closing(counted()) as chunks:
+        levels = frame_rms_db_stream(chunks, frame, frame, floor_db=DIGITAL_SILENCE_DB)
+    if total < sample_rate * HUM_MIN_SEC:
         return {"hum_detected": False, "reason": "clip too short to analyze"}
 
-    pcm = np.ascontiguousarray(samples, dtype=np.float64)
-    levels = frame_levels_db(pcm, sample_rate)
     prof = profile_from_levels(levels, whole_track=True)
     if prof is None:
         ratios = {f"{int(base)}hz_ratio": 0.0 for base in hum_freqs}
@@ -257,8 +284,9 @@ def mains_hum_samples(
             "recommendation": None,
         }
 
-    segments = _select_analysis_segments(pcm, levels, prof, sample_rate)
-    spectrum = _welch_psd(segments, sample_rate)
+    runs = _analysis_runs(total, levels, prof, sample_rate)
+    with contextlib.closing(SequentialWindowReader(open_pcm(), sample_rate)) as reader:
+        spectrum = _welch_psd(reader, runs, sample_rate)
     min_audible_db = prof.voice_db - HUM_UNDER_SPEECH_DB
     candidates = [
         _evaluate_hum_candidate(spectrum, base, harmonics, bandwidth_hz, min_audible_db)
@@ -296,3 +324,23 @@ def mains_hum_samples(
             else None
         ),
     }
+
+
+def mains_hum_samples(
+    samples: np.ndarray,
+    *,
+    sample_rate: int,
+    hum_freqs: tuple[float, ...] = (50.0, 60.0),
+    harmonics: int = 4,
+    bandwidth_hz: float = 2.0,
+    threshold_ratio: float = 0.05,
+) -> dict[str, Any]:
+    """:func:`mains_hum_stream` over samples already in memory."""
+    return mains_hum_stream(
+        lambda: array_chunks(samples, HUM_ARRAY_CHUNK_SEC * sample_rate),
+        sample_rate=sample_rate,
+        hum_freqs=hum_freqs,
+        harmonics=harmonics,
+        bandwidth_hz=bandwidth_hz,
+        threshold_ratio=threshold_ratio,
+    )
