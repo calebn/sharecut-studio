@@ -228,6 +228,7 @@ const EVERY_KIND: Record<SelectionKind, NonNullable<Selection>> = {
   chapter: { kind: "chapter", id: "Intro", time: 3 },
   social: { kind: "social", id: "s1" },
   comment: { kind: "comment", id: "k1" },
+  shot: { kind: "shot", id: "shot-1" },
   envelope: { kind: "envelope", trackId: "host" },
   envelopePoint: { kind: "envelopePoint", trackId: "host", pointId: "e1" },
 };

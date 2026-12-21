@@ -12,6 +12,7 @@ import {
 } from "../test/programFixtures";
 import { parseHistoryEntryId } from "../types/project";
 import type { ProgramView } from "../types/project.generated";
+import { ApiError } from "../utils/apiError";
 import { sendProgramCommand } from "../video/programCommands";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
@@ -220,5 +221,106 @@ describe("video.endLivePin", () => {
     transport({ playheadSec: 9 });
     await run("video.endLivePin");
     expect(toast()).toMatchObject({ undo: HEAD });
+  });
+});
+
+const click = (id: string, args: Record<string, unknown> = {}) =>
+  act(async () => {
+    await execute(id, args, { skipWhen: true });
+  });
+
+describe("a selected shot", () => {
+  const select = (id: string) =>
+    act(() => useDawStore.getState().setSelection({ kind: "shot", id }, null));
+
+  it("takes the camera keys as its angle and pins it", async () => {
+    mount();
+    select("shot-1");
+    transport({ playheadSec: 7, isPlaying: true });
+    await run("video.switchAngle", { index: 1 });
+    expect(commands()).toEqual([
+      { kind: "angle", payload: { shot_id: "shot-1", cam: "cam-2" } },
+    ]);
+    expect(session()?.livePin).toBeNull();
+    expect(toast()).toMatchObject({
+      message: "Changed to Guest",
+      undo: HEAD,
+    });
+  });
+
+  it("takes the wide and a grid for the shot as well", async () => {
+    mount();
+    select("shot-2");
+    await run("video.wide");
+    await run("video.grid");
+    expect(commands()).toEqual([
+      { kind: "angle", payload: { shot_id: "shot-2", cam: "cam-1" } },
+      {
+        kind: "angle",
+        payload: { shot_id: "shot-2", cam: "cam-2", also: ["cam-1"] },
+      },
+    ]);
+  });
+
+  it("video.setShotAngle changes the named shot and refuses an unsynced camera", async () => {
+    mount();
+    await click("video.setShotAngle", {
+      shotId: "shot-1",
+      cam: "cam-2",
+      also: [],
+    });
+    expect(commands()).toEqual([
+      { kind: "angle", payload: { shot_id: "shot-1", cam: "cam-2" } },
+    ]);
+    sent.mockClear();
+    select("shot-1");
+    await click("video.setShotAngle", { shotId: "shot-1", cam: "cam-3" });
+    expect(sent).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Third is still syncing.",
+    );
+  });
+
+  it("video.togglePin pins an auto shot and gives a pinned one back", async () => {
+    mount(
+      programView({
+        cameras: CAMERAS,
+        shots: [
+          programShot("shot-1", 0, 5, "cam-1"),
+          programShot("shot-2", 5, 10, "cam-2", { source: "pinned" }),
+        ],
+      }),
+    );
+    await click("video.togglePin", { shotId: "shot-1" });
+    expect(toast()).toMatchObject({ message: "Pinned the shot", undo: HEAD });
+    await click("video.togglePin", { shotId: "shot-2" });
+    expect(commands()).toEqual([
+      { kind: "angle", payload: { shot_id: "shot-1", cam: "cam-1" } },
+      { kind: "unpin", payload: { shot_ids: ["shot-2"] } },
+    ]);
+    expect(toast()).toMatchObject({ message: "Unpinned the shot", undo: HEAD });
+  });
+
+  it("clears the selection when the server no longer has the shot", async () => {
+    mount();
+    select("shot-1");
+    sent.mockRejectedValue(new ApiError("gone", "shot_not_found", 404));
+    await click("video.togglePin", {});
+    expect(useDawStore.getState().selection).toBeNull();
+    expect(toast()?.message).toBe(
+      "That shot changed after an edit. Pick it again.",
+    );
+  });
+
+  it("is hidden on a project without a Program", async () => {
+    mount(null);
+    select("shot-1");
+    expect(
+      await execute(
+        "video.togglePin",
+        { shotId: "shot-1" },
+        { skipWhen: false },
+      ),
+    ).toMatchObject({ status: "disabled" });
   });
 });

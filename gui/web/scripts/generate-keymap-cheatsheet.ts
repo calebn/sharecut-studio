@@ -67,6 +67,7 @@ const WHEN_HINTS: Record<string, string> = {
   programKeysActive:
     "A project with cameras, in Edit or with the Video studio open (desktop or tablet)",
   programLivePin: "A live camera switch is running",
+  shotSelected: "A shot selected in a project with cameras",
 };
 
 const MARKER_START = "<!-- keymap-cheatsheet:generated -->";

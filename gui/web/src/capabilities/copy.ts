@@ -676,12 +676,14 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip: "Keep what was switched up to the playhead and stop the live pin",
   },
   "daw.video.unpinShots": {
-    label: "Unpin shots",
-    tooltip: "Give pinned shots back to the director",
+    label: "Pin or unpin the shot",
+    tooltip:
+      "Hold the selected shot on its camera so the director leaves it alone, or give a pinned shot back",
   },
   "daw.video.shotAngle": {
     label: "Change a shot's angle",
-    tooltip: "Show another camera in one shot and pin it",
+    tooltip:
+      "Show another camera, the wide or a grid in the selected shot and pin it",
   },
   "daw.video.reviewShots": {
     label: "Mark shots reviewed",
@@ -756,6 +758,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "inspector.clip.joinType": "daw.edit.setClipJoin",
   "prepare.applyWordList": "daw.transcript.applyWordList",
   "videoProgram.angleStrip": "daw.video.endLivePin",
+  shotInspector: "daw.video.shotAngle",
 };
 
 export function capabilityTooltip(

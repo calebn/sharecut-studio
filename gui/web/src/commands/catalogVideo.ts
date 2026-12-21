@@ -40,6 +40,27 @@ export const VIDEO_COMMANDS: Record<string, CommandDef> = {
       "Shows a grid of cameras; each press moves to the next of 2-up, 3-up and 4-up.",
     mutates: true,
   },
+  "video.togglePin": {
+    id: "video.togglePin",
+    category: "video",
+    label: "Pin or unpin the shot",
+    keywords: ["camera", "shot", "pin", "unpin", "director"],
+    when: "shotSelected",
+    notes:
+      "Pins the selected shot to its camera so the director leaves it alone, or gives a pinned shot back.",
+    mutates: true,
+  },
+  "video.setShotAngle": {
+    id: "video.setShotAngle",
+    category: "video",
+    label: "Change a shot's angle",
+    keywords: ["camera", "shot", "angle", "wide", "grid"],
+    when: "shotSelected",
+    notes:
+      "Shows another camera, the wide or a grid in the selected shot and pins it.",
+    paletteRunnable: false,
+    mutates: true,
+  },
   "video.endLivePin": {
     id: "video.endLivePin",
     category: "video",

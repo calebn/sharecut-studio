@@ -11,6 +11,7 @@ export type ProgramOpResult = {
   readonly path: string;
   readonly send: ProgramCommand | null;
   readonly notice: string | null;
+  readonly done?: string;
 };
 
 function commit(step: ProgramStep, path: string): ProgramOpResult {

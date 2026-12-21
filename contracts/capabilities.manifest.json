@@ -5408,7 +5408,8 @@
       "surfaces": {
         "command": "video.switchAngle",
         "gui": [
-          "videoProgram.angleStrip"
+          "videoProgram.angleStrip",
+          "shotInspector"
         ],
         "keyboard": "1\u20139",
         "cli": "podcast video program pin",
@@ -5435,7 +5436,8 @@
       "surfaces": {
         "command": "video.wide",
         "gui": [
-          "videoProgram.angleStrip"
+          "videoProgram.angleStrip",
+          "shotInspector"
         ],
         "keyboard": "W",
         "cli": "podcast video program pin",
@@ -5462,7 +5464,8 @@
       "surfaces": {
         "command": "video.grid",
         "gui": [
-          "videoProgram.angleStrip"
+          "videoProgram.angleStrip",
+          "shotInspector"
         ],
         "keyboard": "G",
         "cli": "podcast video program pin",
@@ -5526,23 +5529,27 @@
     },
     {
       "id": "daw.video.unpinShots",
-      "label": "Unpin shots",
+      "label": "Pin or unpin the shot",
       "effect": "project",
       "service": "video_program.apply_unpin_shots (via the document command bus)",
       "industry_standard_key": false,
       "gates": [
-        "hostProjectLoaded"
+        "shotSelected"
       ],
       "surfaces": {
+        "command": "video.togglePin",
+        "gui": [
+          "shotInspector"
+        ],
         "cli": "podcast video program unpin",
         "mcp": [
           "video_program_tool"
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons"
+        "keyboard_reason": "A button in the Shot section; CLI and MCP"
       },
-      "tooltip": "Give pinned shots back to the director",
+      "tooltip": "Hold the selected shot on its camera so the director leaves it alone, or give a pinned shot back",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -5555,18 +5562,22 @@
       "service": "video_program.apply_set_shot_angle (via the document command bus)",
       "industry_standard_key": false,
       "gates": [
-        "hostProjectLoaded"
+        "shotSelected"
       ],
       "surfaces": {
+        "command": "video.setShotAngle",
+        "gui": [
+          "shotInspector"
+        ],
         "cli": "podcast video program angle",
         "mcp": [
           "video_program_tool"
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons"
+        "keyboard_reason": "The angle chips in the Shot section; while a shot is selected, 1-9, W and G do it through Switch to camera; CLI and MCP"
       },
-      "tooltip": "Show another camera in one shot and pin it",
+      "tooltip": "Show another camera, the wide or a grid in the selected shot and pin it",
       "presence": {
         "cursor": "none",
         "follow": "none"

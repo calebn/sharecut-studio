@@ -352,7 +352,7 @@ describe("VideoWorkspacePanel", () => {
     const shotButtons = shotsGroup.querySelectorAll("button");
     await user.click(shotButtons[1]!);
 
-    await user.click(screen.getByRole("button", { name: "Reframe shot" }));
+    await user.click(screen.getByRole("button", { name: "Reframe…" }));
     expect(screen.getByRole("tab", { name: "Reframe" })).toHaveAttribute(
       "aria-selected",
       "true",

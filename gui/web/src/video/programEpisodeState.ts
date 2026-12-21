@@ -116,6 +116,7 @@ export function reduceRangePin(
   intent: ProgramSwitchKeyIntent,
   span: { readonly start: number; readonly end: number },
   program: Pick<ProgramView, "cameras" | "shots">,
+  shotId?: string,
 ): ProgramStep {
   if (intent.kind === "camera_out_of_range") {
     return {
@@ -140,7 +141,10 @@ export function reduceRangePin(
   }
   return {
     session: { ...prev, gridLayout: nextGridLayout, previewIndex: null },
-    send: { kind: "pin", payload: pinPayload(pick, span.start, span.end) },
+    send:
+      shotId === undefined
+        ? { kind: "pin", payload: pinPayload(pick, span.start, span.end) }
+        : { kind: "angle", payload: anglePayload(shotId, pick) },
     notice: null,
   };
 }

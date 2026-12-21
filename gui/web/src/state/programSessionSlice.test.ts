@@ -23,6 +23,7 @@ describe("programSession slice", () => {
       reviewShotId: null,
       inFlightShotId: null,
       studioOpen: false,
+      studioIntent: null,
     });
   });
 

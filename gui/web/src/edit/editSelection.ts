@@ -31,7 +31,8 @@ export type EditKind =
   | "track"
   | "envelope"
   | "envelopePoint"
-  | "bleed";
+  | "bleed"
+  | "shot";
 
 export type PendingSuggestedAction = NonNullable<
   PendingEditView["suggested_action"]
@@ -97,6 +98,8 @@ export function selectionKind(selection: Selection): EditKind {
       return "envelopePoint";
     case "bleedAttenuation":
       return "bleed";
+    case "shot":
+      return "shot";
     default: {
       const unhandled: never = selection;
       return unhandled;
@@ -186,6 +189,12 @@ export function selectionSpan(
         end: edit.timeline_end,
         trackIds: edit.track_ids ?? [edit.track_id],
       };
+    }
+    case "shot": {
+      const shot = project.video?.shots.find(
+        (entry) => entry.id === selection.id,
+      );
+      return shot ? { start: shot.start, end: shot.end, trackIds: [] } : null;
     }
     case "chapter":
       return { start: selection.time, end: selection.time, trackIds: [] };

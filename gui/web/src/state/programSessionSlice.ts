@@ -9,6 +9,12 @@ export type LivePin = NonNullable<ProgramSwitchState["activeLivePin"]>;
 
 export const NO_SHOT_IN_FLIGHT = "none";
 
+export type StudioIntent = Readonly<{
+  tab: "reframe" | "overlays";
+  shotId: string;
+  cameraId: string | null;
+}>;
+
 export type ProgramSession = Readonly<{
   hostPath: string;
   livePin: LivePin | null;
@@ -17,6 +23,7 @@ export type ProgramSession = Readonly<{
   reviewShotId: string | null;
   inFlightShotId: string | null;
   studioOpen: boolean;
+  studioIntent: StudioIntent | null;
 }>;
 
 export interface ProgramSessionSliceState {
@@ -36,6 +43,7 @@ export function emptyProgramSession(hostPath: string): ProgramSession {
     reviewShotId: null,
     inFlightShotId: null,
     studioOpen: false,
+    studioIntent: null,
   };
 }
 

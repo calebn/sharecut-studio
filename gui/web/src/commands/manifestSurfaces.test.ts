@@ -42,6 +42,7 @@ const FILE_SURFACES: Record<string, string[]> = {
   "stage/edit/clipSections.tsx": ["clipInspector"],
   "stage/edit/trackSections.tsx": ["trackInspector"],
   "stage/edit/duckingRows.tsx": ["trackInspector"],
+  "stage/edit/shotSections.tsx": ["shotInspector"],
   "stage/edit/RoomToneFromSession.tsx": ["trackInspector"],
   "stage/edit/RoomToneAskRow.tsx": ["trackInspector", "RecordStage"],
   "stage/edit/EditCornerView.tsx": ["editCorner"],

@@ -200,6 +200,7 @@ export const ACTION_SETS: Readonly<Record<EditKind, ActionSet>> = {
     bar: [bar("hearBefore"), bar("hearAfter"), bar("keep"), bar("inspect")],
     more: [],
   },
+  shot: { bar: [], more: [] },
 };
 
 const hasNoBounds = (facts: EditFacts) =>

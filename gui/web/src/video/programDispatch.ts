@@ -19,8 +19,16 @@ function cameraLabel(
   return cam?.label.trim() || `Camera ${String(index + 1)}`;
 }
 
-function announceReply(command: ProgramCommand, reply: ProgramReply): void {
+function announceReply(
+  command: ProgramCommand,
+  reply: ProgramReply,
+  done?: string,
+): void {
   const live = useDawStore.getState();
+  if (done !== undefined && reply.changed && reply.stillLocked.length === 0) {
+    live.announceStatus(done, { undo: reply.historyHead });
+    return;
+  }
   if (reply.changed && reply.stillLocked.length === 0) {
     if (command.kind === "pin") {
       const { cam, also, start, end } = command.payload;
@@ -30,6 +38,17 @@ function announceReply(command: ProgramCommand, reply: ProgramReply): void {
           cameraLabel(live.project?.video, cam, (also?.length ?? 0) + 1),
           formatTimeShort(start),
           end == null ? null : formatTimeShort(end),
+        ),
+        { undo: reply.historyHead },
+      );
+      return;
+    }
+    if (command.kind === "angle") {
+      const { cam, also } = command.payload;
+      live.announceStatus(
+        toastCopy(
+          "program.reangled",
+          cameraLabel(live.project?.video, cam, (also?.length ?? 0) + 1),
         ),
         { undo: reply.historyHead },
       );
@@ -59,6 +78,7 @@ export async function dispatchProgram(
     }
     return { status: "disabled", reason: outcome.message, told: true };
   }
-  if (outcome.status === "sent") announceReply(result.send, outcome.reply);
+  if (outcome.status === "sent")
+    announceReply(result.send, outcome.reply, result.done);
   return { status: "ok" };
 }

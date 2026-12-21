@@ -73,6 +73,10 @@ export const SELECTION_SURFACES: {
       );
     },
   },
+  shot: {
+    screens: ANYWHERE,
+    body: () => <SectionsBody withRange={false} />,
+  },
   seam: {
     screens: ANYWHERE,
     body: () => <SectionsBody withRange={false} />,

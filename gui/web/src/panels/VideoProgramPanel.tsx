@@ -5,6 +5,7 @@ import {
   useVideoProgram,
   type VideoProgramModel,
 } from "../hooks/useVideoProgram";
+import { ShotSections } from "../stage/edit/ShotSectionsView";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -17,7 +18,6 @@ import { formatTimecodeCompact } from "../utils/time";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Program director";
-const SAVING = "Saving…";
 const GRID_LAYOUT_LABELS: Readonly<Record<string, string>> = {
   split_2up: "2-up",
   grid_3up: "3-up",
@@ -42,6 +42,16 @@ export function VideoProgramPanelView({
   readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
   readonly onOpenMonitor?: (cameraId: string) => void;
 }) {
+  const handlers = useMemo(
+    () =>
+      onOpenReframe
+        ? {
+            onReframe: (shot: { id: string; cam: string }) =>
+              onOpenReframe(shot.id, shot.cam),
+          }
+        : undefined,
+    [onOpenReframe],
+  );
   if (!model.visible) {
     if (model.error) {
       return (
@@ -61,7 +71,6 @@ export function VideoProgramPanelView({
 
   const queue = model.reviewQueue;
   const activeShot = model.activeShot;
-  const saving = activeShot !== null && model.inFlightShotId === activeShot.id;
   const singleOrUnsyncedNotice =
     model.cameras.length === 1
       ? "Single camera connected. Add a second synced camera for automatic director cuts."
@@ -285,54 +294,22 @@ export function VideoProgramPanelView({
             </div>
           </div>
 
-          <div className="video-program-why">
-            <span className="video-program-why-label">
-              {model.inspector.whyHeading}:
-            </span>{" "}
-            <span className="video-program-why-text">
-              {model.inspector.explanation}
-            </span>
-          </div>
-
-          {model.inspector.detail ? (
-            <div className="video-program-detail">
-              {model.inspector.detail}
-              {model.inspector.lockStatus
-                ? ` · ${model.inspector.lockStatus}`
-                : ""}
-            </div>
-          ) : null}
-
           {model.inspector.hasShot && activeShot ? (
-            <div className="video-program-inspector-actions">
-              <Button
-                disabledReason={saving ? SAVING : undefined}
-                onClick={() => model.toggleShotPin(activeShot.id)}
-              >
-                {model.inspector.canUnpin ? "Unpin shot" : "Pin shot"}
-              </Button>
-              {model.inspector.canMarkReviewed ? (
-                <Button
-                  disabledReason={saving ? SAVING : undefined}
-                  onClick={() => model.markShotReviewed(activeShot.id)}
-                >
-                  Mark shot reviewed
-                </Button>
-              ) : null}
+            <>
+              <ShotSections shotId={activeShot.id} handlers={handlers} />
               {onOpenMonitor ? (
-                <Button onClick={() => onOpenMonitor(activeShot.cam)}>
-                  Open Monitor
-                </Button>
+                <div className="video-program-inspector-actions">
+                  <Button onClick={() => onOpenMonitor(activeShot.cam)}>
+                    Open Monitor
+                  </Button>
+                </div>
               ) : null}
-              {onOpenReframe ? (
-                <Button
-                  onClick={() => onOpenReframe(activeShot.id, activeShot.cam)}
-                >
-                  Reframe shot
-                </Button>
-              ) : null}
+            </>
+          ) : (
+            <div className="video-program-detail">
+              {model.inspector.explanation}
             </div>
-          ) : null}
+          )}
         </div>
       ) : null}
 

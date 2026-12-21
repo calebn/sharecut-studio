@@ -249,6 +249,9 @@ export const TOAST_COPY = {
   "presence.leaderLeft": (name: string) => `${name} left`,
   "presence.stoppedFollowing": "Stopped following",
   "program.queued": "Camera change queued. Reconnect to send it.",
+  "program.pinned": "Pinned the shot",
+  "program.reangled": (camera: string) => `Changed to ${camera}`,
+  "program.unpinned": "Unpinned the shot",
   "program.switched": (camera: string, from: string, to: string | null) =>
     to === null
       ? `Switched to ${camera} from ${from}`
