@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -211,7 +211,7 @@ def delete_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> None:
     plan_path(project, kind, digest).unlink(missing_ok=True)
 
 
-def drop_orphan_plans(project: EpisodeProject, named: Mapping[str, str] | Iterable[str]) -> None:
+def drop_orphan_plans(project: EpisodeProject, named: Iterable[str]) -> None:
     """Delete stored plans no pending item names, once they are older than the grace period."""
     directory = project.artifacts_dir() / PLAN_DIR
     keep = set(named)

@@ -170,7 +170,7 @@ def speaker_gate_track_tool(
     dry_run: bool = True,
     plan_token: str | None = None,
 ) -> str:
-    """Suppress transcript words from other speakers on home tracks; use debleed_tracks_tool to attenuate bleed audio.
+    """Suppress other speakers' words on home tracks; debleed_tracks_tool attenuates the audio.
 
     The dry run returns ``plan_token``; pass it back with ``dry_run=false`` to apply exactly
     that plan. An agent's apply is held for the host by default (pending_host_approval; stop
