@@ -187,28 +187,43 @@ describe("useWordList remove", () => {
       const options = removeFromList.mock.calls.at(-1)?.[2] as {
         returnFocus: () => HTMLElement | null;
       };
-      return options.returnFocus();
+      return { options, result };
     };
+    const back = () =>
+      act(() => notifyWordListChanged("/p", { kind: "added", entry: B }));
+    const input = '<input type="search">';
+    const rowB =
+      '<ul><li data-word-id="b"><button class="sys-wordlist-remove"></button></li></ul>';
 
-    it("gives the row's Remove button when the row is on screen", async () => {
-      const target = await restore(
-        '<div data-word-list><h3 tabindex="-1"></h3><input type="search"><ul><li data-word-id="b"><button class="sys-wordlist-remove"></button></li></ul></div>',
+    it("gives nothing while the word is still removed, even with a search input", async () => {
+      const { options } = await restore(
+        `<div data-word-list><h3 tabindex="-1"></h3>${input}</div>`,
       );
-      expect(target?.className).toBe("sys-wordlist-remove");
+      expect(options.returnFocus()).toBeNull();
     });
 
-    it("gives the search input when the row is hidden", async () => {
-      const target = await restore(
-        '<div data-word-list><h3 tabindex="-1"></h3><input type="search"></div>',
+    it("gives the row's Remove button once the word is back on screen", async () => {
+      const { options } = await restore(
+        `<div data-word-list><h3 tabindex="-1"></h3>${input}${rowB}</div>`,
       );
-      expect(target?.tagName).toBe("INPUT");
+      back();
+      expect(options.returnFocus()?.className).toBe("sys-wordlist-remove");
     });
 
-    it("gives nothing when there are no tools", async () => {
-      const target = await restore(
+    it("gives the search input once the word is back but hidden", async () => {
+      const { options } = await restore(
+        `<div data-word-list><h3 tabindex="-1"></h3>${input}</div>`,
+      );
+      back();
+      expect(options.returnFocus()?.tagName).toBe("INPUT");
+    });
+
+    it("gives the title once the word is back with no tools or row", async () => {
+      const { options } = await restore(
         '<div data-word-list><h3 tabindex="-1"></h3></div>',
       );
-      expect(target).toBeNull();
+      back();
+      expect(options.returnFocus()?.tagName).toBe("H3");
     });
   });
 

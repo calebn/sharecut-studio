@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { listGlossaryEntries } from "../../api";
 import { execute } from "../../commands/execute";
@@ -34,7 +40,8 @@ export function sortWordRows(entries: readonly WordRow[]): WordRow[] {
     .map(({ row }) => row);
 }
 
-function restoredFocus(id: string): HTMLElement | null {
+function restoredFocus(id: string, back: boolean): HTMLElement | null {
+  if (!back) return null;
   const row = [
     ...document.querySelectorAll<HTMLElement>(
       "[data-word-list] [data-word-id]",
@@ -42,7 +49,10 @@ function restoredFocus(id: string): HTMLElement | null {
   ].find((one) => one.dataset.wordId === id);
   return (
     row?.querySelector<HTMLElement>(".sys-wordlist-remove") ??
-    document.querySelector<HTMLElement>('[data-word-list] input[type="search"]')
+    document.querySelector<HTMLElement>(
+      '[data-word-list] input[type="search"]',
+    ) ??
+    document.querySelector<HTMLElement>("[data-word-list] h3")
   );
 }
 
@@ -64,6 +74,11 @@ export function useWordList(
   const applying = useWordListApplying();
   const wasApplying = useRef(false);
   const scope = useRef({ projectPath, projectEpoch });
+  const shown = useRef(held.rows);
+
+  useLayoutEffect(() => {
+    shown.current = held.rows;
+  });
 
   useEffect(() => {
     scope.current = { projectPath, projectEpoch };
@@ -186,7 +201,11 @@ export function useWordList(
       rows: prev.rows.filter((one) => one.id !== row.id),
     }));
     void removeWordFromList(scope.current, row, {
-      returnFocus: () => restoredFocus(row.id),
+      returnFocus: () =>
+        restoredFocus(
+          row.id,
+          shown.current.some((one) => one.id === row.id),
+        ),
     }).then((outcome) => {
       if (outcome !== "failed") return;
       removing.current.delete(row.id);

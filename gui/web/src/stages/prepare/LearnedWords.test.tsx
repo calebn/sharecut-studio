@@ -430,7 +430,7 @@ describe("LearnedWords search and sort", () => {
     ).toBeTruthy();
   });
 
-  it("collapses a long match list never, even when it was collapsed", () => {
+  it("shows every match while searching, even when the list was collapsed", () => {
     setup(ready(Array.from({ length: 9 }, (_, at) => row(at + 1))));
     expect(items()).toHaveLength(5);
     typeQuery("heard");
@@ -509,14 +509,98 @@ describe("LearnedWords search and sort", () => {
     expect(document.activeElement).toBe(search());
   });
 
-  it("keeps the controls at six words while a query is set and drops them once cleared", () => {
+  it("keeps the controls once shown while words remain", async () => {
+    const user = userEvent.setup();
     const rows = named(8);
     const view = setup(ready(rows));
-    typeQuery("heard");
     rerenderRows(view, rows.slice(0, 6));
+    await user.type(search(), "heard");
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search()).toBe(document.activeElement);
+    expect((search() as HTMLInputElement).value).toBe("");
+    await user.type(search(), "z");
+    await user.keyboard("{Backspace}");
+    expect(search()).toBe(document.activeElement);
+    const select = screen.getByRole("combobox", { name: "Sort" });
+    await user.selectOptions(select, "az");
+    await user.selectOptions(select, "newest");
+    expect(screen.getByRole("combobox", { name: "Sort" })).toBe(
+      document.activeElement,
+    );
+    rerenderRows(view, rows.slice(0, 3));
     expect(search()).toBeTruthy();
-    typeQuery("");
+  });
+
+  it("keeps A to Z below 7 words", async () => {
+    const rows = named(8);
+    const view = setup(ready(rows));
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Sort" }),
+      "az",
+    );
+    rerenderRows(view, rows.slice(0, 6));
+    expect(
+      (screen.getByRole("combobox", { name: "Sort" }) as HTMLSelectElement)
+        .value,
+    ).toBe("az");
+    expect(items().map((item) => item.textContent)).toEqual(
+      [4, 5, 6, 1, 2, 3].map((n) =>
+        expect.stringContaining(n > 3 ? `Fixed ${n}` : `Zorro ${n}`),
+      ),
+    );
+  });
+
+  it("resets search and sort when the list empties", async () => {
+    const rows = named(8);
+    const view = setup(ready(rows));
+    typeQuery("zor");
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Sort" }),
+      "az",
+    );
+    rerenderRows(view, []);
     expect(screen.queryByRole("searchbox")).toBeNull();
+    rerenderRows(view, rows);
+    expect((search() as HTMLInputElement).value).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Sort" }) as HTMLSelectElement)
+        .value,
+    ).toBe("newest");
+    expect((items()[0] as HTMLElement).textContent).toContain("Zorro 1");
+    expect(items()).toHaveLength(5);
+  });
+
+  it("blanks the status at once when the query changes", () => {
+    vi.useFakeTimers();
+    setup(ready(named(8)));
+    typeQuery("zor");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(status().textContent).toBe("3 of 8 words");
+    typeQuery("nine");
+    expect(status().textContent).toBe("");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(status().textContent).toBe("No words match “nine”.");
+    typeQuery("heard");
+    expect(status().textContent).toBe("");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(status().textContent).toBe("5 of 8 words");
+    typeQuery("");
+    expect(status().textContent).toBe("");
+  });
+
+  it("shows Clear search while a query is set, with or without matches", () => {
+    setup(ready(named(8)));
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    typeQuery("zor");
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeTruthy();
+    typeQuery("");
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   });
 
   it("keeps the query and the sort across new rows from a refetch", async () => {
