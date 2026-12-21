@@ -1,5 +1,4 @@
 import { type KeyboardEvent, useCallback, useMemo } from "react";
-import { episodeDurationSec, seekLimitSec } from "../audio/proxyMath";
 import { seekTransport } from "../commands/seek";
 import {
   useVideoProgram,
@@ -72,13 +71,6 @@ export function VideoProgramPanelView({
       return (
         <section className="video-program-panel" aria-label={SECTION_LABEL}>
           <InlineError message={model.error} />
-        </section>
-      );
-    }
-    if (model.loading) {
-      return (
-        <section className="video-program-panel" aria-label={SECTION_LABEL}>
-          <p className="video-program-status">Loading program director…</p>
         </section>
       );
     }
@@ -282,15 +274,15 @@ export function VideoProgramPanelView({
           aria-label="Program shots"
         >
           {model.shots.map((shot) => {
-            const selected = activeShot?.shotId === shot.shotId;
+            const selected = activeShot?.id === shot.id;
             return (
               <ToggleButton
-                key={shot.shotId}
+                key={shot.id}
                 quiet
                 pressed={selected}
-                onClick={() => model.selectShot(shot.shotId)}
+                onClick={() => model.selectShot(shot.id)}
               >
-                {`${formatTimecodeCompact(shot.startSec)}–${formatTimecodeCompact(shot.endSec)} · ${shot.origin === "pinned" ? "Pinned" : "Auto"}`}
+                {`${formatTimecodeCompact(shot.start)}–${formatTimecodeCompact(shot.end)} · ${shot.source === "pinned" ? "Pinned" : "Auto"}`}
               </ToggleButton>
             );
           })}
@@ -312,7 +304,7 @@ export function VideoProgramPanelView({
               </h4>
               {model.inspector.hasShot ? (
                 <span className="video-program-readout">
-                  {`${model.inspector.durationLabel} · ${model.inspector.origin === "pinned" ? "Pinned" : "Auto"}`}
+                  {`${model.inspector.durationLabel} · ${model.inspector.source === "pinned" ? "Pinned" : "Auto"}`}
                 </span>
               ) : null}
             </div>
@@ -348,40 +340,22 @@ export function VideoProgramPanelView({
 
           {model.inspector.hasShot && activeShot ? (
             <div className="video-program-inspector-actions">
-              <Button onClick={() => model.toggleShotPin(activeShot.shotId)}>
+              <Button onClick={() => model.toggleShotPin(activeShot.id)}>
                 {model.inspector.canUnpin ? "Unpin shot" : "Pin shot"}
               </Button>
               {model.inspector.canMarkReviewed ? (
-                <Button
-                  onClick={() => model.markShotReviewed(activeShot.shotId)}
-                >
+                <Button onClick={() => model.markShotReviewed(activeShot.id)}>
                   Mark shot reviewed
                 </Button>
               ) : null}
               {onOpenMonitor ? (
-                <Button
-                  disabledReason={
-                    !activeShot.cameraId
-                      ? "This shot has no camera assigned."
-                      : undefined
-                  }
-                  onClick={() => {
-                    if (activeShot.cameraId) {
-                      onOpenMonitor(activeShot.cameraId);
-                    }
-                  }}
-                >
+                <Button onClick={() => onOpenMonitor(activeShot.cam)}>
                   Open Monitor
                 </Button>
               ) : null}
               {onOpenReframe ? (
                 <Button
-                  onClick={() =>
-                    onOpenReframe(
-                      activeShot.shotId,
-                      activeShot.cameraId ?? undefined,
-                    )
-                  }
+                  onClick={() => onOpenReframe(activeShot.id, activeShot.cam)}
                 >
                   Reframe shot
                 </Button>
@@ -413,13 +387,7 @@ function VideoProgramPanelHost({
 }) {
   const isPlaying = useDaw((s) => s.isPlaying);
   const projectTracks = useDaw((s) => s.project?.tracks);
-  const project = useDaw((s) => s.project);
-  const rawLimit = seekLimitSec(project);
-  const fallbackDur = episodeDurationSec(project);
-  const resolvedDur =
-    Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : fallbackDur;
-  const durationSec =
-    Number.isFinite(resolvedDur) && resolvedDur > 0 ? resolvedDur : undefined;
+  const program = useDaw((s) => s.project?.video);
   const readPlayheadSec = useCallback(
     () => useDawStore.getState().playheadSec,
     [],
@@ -444,8 +412,8 @@ function VideoProgramPanelHost({
   const model = useVideoProgram({
     enabled: true,
     projectPath,
+    program,
     isPlaying,
-    durationSec,
     trackSpeakerById,
     getPlayheadSec: readPlayheadSec,
     onSeek: handleSeek,

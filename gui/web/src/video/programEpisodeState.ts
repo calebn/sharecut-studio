@@ -1,513 +1,202 @@
-/**
- * Pure episode program-switching state transitions (`#6266`, VID-09 Slice 4).
- *
- * Bridges `VideoCameraResponse` + `programSwitchState` transitions into immutable
- * shot/pin state updates without touching React, DOM, window, or storage APIs.
- */
-
-import type { VideoCameraResponse } from "../api";
 import type { ProjectView } from "../types/project";
+import type {
+  ProgramCameraView,
+  ProgramShotView,
+  ProgramView,
+} from "../types/project.generated";
+import type { ProgramCommand, ProgramReply } from "./programCommands";
+import {
+  anglePayload,
+  type NonEmpty,
+  type PickRefusal,
+  unpinPayload,
+} from "./programPayloads";
 import {
   applyProgramSwitchIntent,
   closeLivePinAt,
   createProgramSwitchState,
-  type DirectorReviewShotInput,
   markShotsReviewed,
-  PROGRAM_GRID_CYCLE,
-  type ProgramGridLayout,
-  type ProgramPinTarget,
+  type ProgramSend,
   type ProgramSwitchKeyIntent,
   type ProgramSwitchState,
 } from "./programSwitchState";
-import type {
-  ProgramCameraDescriptor,
-  ProgramLayout,
-  ProgramMode,
-  ShotInspectorInputData,
-} from "./videoProgramViewModel";
 
-export const DEFAULT_PROGRAM_DURATION_SEC = 16;
-
-export type ProgramEpisodeState = {
+export type ProgramUiState = {
   readonly projectPath: string;
-  readonly programMode: ProgramMode;
-  readonly directorHasRun: boolean;
-  readonly shots: readonly ShotInspectorInputData[];
   readonly selectedShotId: string | null;
   readonly currentReviewShotId: string | null;
   readonly switchState: ProgramSwitchState;
   readonly notice: string | null;
 };
 
-function ownGet<V>(record: Readonly<Record<string, V>>, key: string): V | null {
-  return Object.hasOwn(record, key) ? (record[key] ?? null) : null;
-}
+export type ProgramStep = {
+  readonly state: ProgramUiState;
+  readonly send: ProgramCommand | null;
+};
 
-function isGridLayout(
-  layout: ProgramLayout | null | undefined,
-): layout is ProgramGridLayout {
-  return (
-    layout !== null &&
-    layout !== undefined &&
-    (PROGRAM_GRID_CYCLE as readonly string[]).includes(layout)
-  );
-}
+const REFUSAL_NOTICE: Readonly<Record<PickRefusal, string>> = {
+  camera_unsynced: "",
+  no_wide_camera: "No synced wide camera is set.",
+  too_few_cameras: "A grid needs at least 2 synced cameras.",
+  no_shot_here: "Move the playhead onto a shot to change its angle.",
+};
 
-/** Deduplicates blank or repeated `camera_id` values before view-model validation. */
-export function mapCameraDescriptors(
-  rawCameras: readonly VideoCameraResponse[],
-  speakerByTrack: Readonly<Record<string, string>>,
-): ProgramCameraDescriptor[] {
-  const seenIds = new Set<string>();
-  const result: ProgramCameraDescriptor[] = [];
-  for (const cam of rawCameras) {
-    const cleanId = cam.camera_id.trim();
-    if (!cleanId || seenIds.has(cleanId)) continue;
-    seenIds.add(cleanId);
-    const speaker = ownGet(speakerByTrack, cam.follows_track_id)?.trim();
-    const synced = cam.media.some((m) => m.synced);
-    result.push(
-      speaker
-        ? {
-            cameraId: cleanId,
-            label: cam.label.trim() || cleanId,
-            synced,
-            speakerName: speaker,
-          }
-        : {
-            cameraId: cleanId,
-            label: cam.label.trim() || cleanId,
-            synced,
-          },
-    );
-  }
-  return result;
-}
+const cameraName = (cam: ProgramCameraView, index: number): string =>
+  cam.label.trim() || `Camera ${String(index + 1)}`;
 
-export function nextShotId(
-  shots: readonly ShotInspectorInputData[],
-  prefix: string,
-): string {
-  const existing = new Set(shots.map((s) => s.shotId));
-  let counter = shots.length + 1;
-  while (existing.has(`${prefix}-${String(counter)}`)) {
-    counter += 1;
-  }
-  return `${prefix}-${String(counter)}`;
-}
+const syncingNotice = (cam: ProgramCameraView, index: number): string =>
+  `${cameraName(cam, index)} is still syncing.`;
 
-export function findShotIdAtPlayhead(
-  shots: readonly ShotInspectorInputData[],
-  playheadSec: number,
-  selectedShotId: string | null,
-  durationSec: number,
-): string | null {
-  if (shots.length === 0 || !Number.isFinite(playheadSec) || playheadSec < 0) {
-    return null;
-  }
-  const atEpisodeEnd =
-    Number.isFinite(durationSec) &&
-    durationSec > 0 &&
-    playheadSec >= durationSec;
-  const covers = (shot: ShotInspectorInputData): boolean =>
-    (shot.startSec <= playheadSec && playheadSec < shot.endSec) ||
-    (atEpisodeEnd && playheadSec === shot.endSec);
-
-  if (selectedShotId) {
-    const selected = shots.find((s) => s.shotId === selectedShotId);
-    if (selected && covers(selected)) return selected.shotId;
-  }
-  for (let i = shots.length - 1; i >= 0; i -= 1) {
-    const shot = shots[i];
-    if (shot && covers(shot)) return shot.shotId;
-  }
-  return null;
-}
-
-export function buildInitialAutoShots(
-  cameras: readonly ProgramCameraDescriptor[],
-  totalDurationSec: number,
-): ShotInspectorInputData[] {
-  const synced = cameras.filter((c) => c.synced);
-  if (synced.length < 2) return [];
-  const safeDur =
-    Number.isFinite(totalDurationSec) && totalDurationSec >= 4
-      ? totalDurationSec
-      : DEFAULT_PROGRAM_DURATION_SEC;
-  const count = Math.min(synced.length * 2, 4);
-  const seg = Number((safeDur / count).toFixed(2));
-  return Array.from({ length: count }, (_, idx) => {
-    const cam = synced[idx % synced.length]!;
-    const startSec = Number((idx * seg).toFixed(2));
-    const endSec =
-      idx === count - 1
-        ? Number(safeDur.toFixed(2))
-        : Number(((idx + 1) * seg).toFixed(2));
-    return {
-      shotId: `shot-auto-${String(idx + 1)}`,
-      startSec,
-      endSec: Math.max(startSec, endSec),
-      origin: "auto",
-      kind: "camera",
-      cameraId: cam.cameraId,
-      layout: "single",
-      reason: idx % 2 === 0 ? "active_speaker" : "cut_lead",
-      pinned: false,
-      reviewed: false,
-      speakerName: cam.speakerName ?? null,
-    };
-  });
-}
-
-function resolveTargetFields(
-  target: ProgramPinTarget,
-  cameras: readonly ProgramCameraDescriptor[],
-): {
-  readonly cameraId: string | null;
-  readonly layout: ProgramLayout;
-  readonly reason: string;
-  readonly speakerName: string | null;
-} {
-  if (target.kind === "wide") {
-    return {
-      cameraId: null,
-      layout: "wide",
-      reason: "default_wide",
-      speakerName: null,
-    };
-  }
-  if (target.kind === "grid") {
-    return {
-      cameraId: null,
-      layout: target.layout,
-      reason: "layout_override",
-      speakerName: null,
-    };
-  }
-  const cam =
-    (target.cameraId
-      ? cameras.find((c) => c.cameraId === target.cameraId)
-      : undefined) ?? cameras[target.cameraIndex];
-  return {
-    cameraId: cam?.cameraId ?? target.cameraId ?? null,
-    layout: "single",
-    reason: "manual_pin",
-    speakerName: cam?.speakerName ?? null,
-  };
-}
-
-function unpinnedReason(layout: ProgramLayout | null | undefined): string {
-  if (layout === "wide") return "default_wide";
-  if (isGridLayout(layout)) return "layout_override";
-  return "active_speaker";
-}
-
-export function createEpisodeState(
+export function createUiState(
   projectPath: string,
   hasVideo: boolean,
   isPlaying: boolean,
-  initialMode: ProgramMode,
-  initialShots: readonly ShotInspectorInputData[],
-): ProgramEpisodeState {
-  const firstShot = initialShots[0] ?? null;
+): ProgramUiState {
   return {
     projectPath,
-    programMode: initialMode,
-    directorHasRun: initialShots.length > 0,
-    shots: initialShots,
-    selectedShotId: firstShot?.shotId ?? null,
+    selectedShotId: null,
     currentReviewShotId: null,
     switchState: createProgramSwitchState({ hasVideo, isPlaying }),
     notice: null,
   };
 }
 
-export function toReviewInputs(
-  shots: readonly ShotInspectorInputData[],
-): DirectorReviewShotInput[] {
-  return shots.map((s) => ({
-    id: s.shotId,
-    startSec: s.startSec,
-    endSec: s.endSec,
-    origin: s.origin,
-    kind: s.kind,
-    reviewed: s.reviewed,
-  }));
-}
+const toCommand = (send: ProgramSend | null): ProgramCommand | null =>
+  send === null || send.kind === "refused" ? null : send;
 
-function appendLivePinShot(
-  shots: readonly ShotInspectorInputData[],
-  target: ProgramPinTarget,
-  startSec: number,
-  endSec: number,
-  cameras: readonly ProgramCameraDescriptor[],
-): {
-  readonly shots: readonly ShotInspectorInputData[];
-  readonly newId: string;
-} {
-  const resolved = resolveTargetFields(target, cameras);
-  const newId = nextShotId(shots, "shot-live");
-  return {
-    newId,
-    shots: [
-      ...shots,
-      {
-        shotId: newId,
-        startSec,
-        endSec,
-        origin: "pinned",
-        kind: "camera",
-        cameraId: resolved.cameraId,
-        layout: resolved.layout,
-        reason: "live_switch",
-        speakerName: resolved.speakerName,
-        pinned: true,
-        reviewed: false,
-        lockedBy: "pin",
-      },
-    ],
-  };
-}
-
-function normalizeStaleLivePin(
-  prev: ProgramEpisodeState,
+function dropStaleLivePin(
+  state: ProgramSwitchState,
   playheadSec: number,
-  cameras: readonly ProgramCameraDescriptor[],
-): ProgramEpisodeState {
-  const pin = prev.switchState.activeLivePin;
-  if (!pin) return prev;
-  if (prev.switchState.isPlaying && playheadSec >= pin.startedAtSec) {
-    return prev;
-  }
-  const safeEnd = Math.max(pin.startedAtSec, playheadSec);
-  const closed = closeLivePinAt(prev.switchState, safeEnd);
-  if (!closed.command || closed.command.type !== "PinShot") {
-    return { ...prev, switchState: closed.state };
-  }
-  const appended = appendLivePinShot(
-    prev.shots,
-    closed.command.target,
-    closed.command.startSec,
-    closed.command.endSec,
-    cameras,
-  );
-  return {
-    ...prev,
-    shots: appended.shots,
-    selectedShotId: appended.newId,
-    switchState: closed.state,
-  };
-}
-
-export function reduceSwitchIntent(
-  prev: ProgramEpisodeState,
-  intent: ProgramSwitchKeyIntent,
-  playheadSec: number,
-  cameras: readonly ProgramCameraDescriptor[],
-  durationSec: number,
-): ProgramEpisodeState {
-  if (intent.kind === "pin_camera" || intent.kind === "preview_camera") {
-    const cam = cameras[intent.cameraIndex];
-    if (cam && !cam.synced) {
-      return {
-        ...prev,
-        notice: `${cam.label} is still syncing.`,
-      };
-    }
-  }
-
-  const normalizedPrev = normalizeStaleLivePin(prev, playheadSec, cameras);
-  const activeShotId = normalizedPrev.switchState.isPlaying
-    ? (normalizedPrev.selectedShotId ?? normalizedPrev.shots[0]?.shotId ?? null)
-    : findShotIdAtPlayhead(
-        normalizedPrev.shots,
-        playheadSec,
-        normalizedPrev.selectedShotId,
-        durationSec,
-      );
-
-  const result = applyProgramSwitchIntent({
-    state: normalizedPrev.switchState,
-    intent,
-    playheadSec,
-    cameras,
-    activeShotId,
-  });
-  if (result.audio_only_blocked) return normalizedPrev;
-
-  let nextShots = normalizedPrev.shots;
-  let nextSelectedId = normalizedPrev.selectedShotId;
-  let nextNotice: string | null = normalizedPrev.notice;
-
-  if (intent.kind === "camera_out_of_range") {
-    nextNotice = `Camera ${String(intent.digit)} is not configured (${String(cameras.length)} available).`;
-  } else if (result.command?.type === "SetShotAngle") {
-    const resolved = resolveTargetFields(result.command.target, cameras);
-    const targetShotId = result.command.shotId;
-    const exists =
-      targetShotId !== null &&
-      normalizedPrev.shots.some((s) => s.shotId === targetShotId);
-    if (exists && targetShotId) {
-      nextShots = normalizedPrev.shots.map((shot) =>
-        shot.shotId === targetShotId
-          ? {
-              ...shot,
-              origin: "pinned",
-              kind: "camera",
-              cameraId: resolved.cameraId,
-              layout: resolved.layout,
-              reason: resolved.reason,
-              speakerName: resolved.speakerName,
-              pinned: true,
-              lockedBy: "pin",
-            }
-          : shot,
-      );
-      nextSelectedId = targetShotId;
-    } else {
-      const newId = nextShotId(normalizedPrev.shots, "shot-pin");
-      const boundedEnd =
-        Number.isFinite(durationSec) && durationSec > playheadSec
-          ? Math.min(durationSec, playheadSec + 4)
-          : playheadSec + 4;
-      nextShots = [
-        ...normalizedPrev.shots,
-        {
-          shotId: newId,
-          startSec: playheadSec,
-          endSec: Math.max(playheadSec, boundedEnd),
-          origin: "pinned",
-          kind: "camera",
-          cameraId: resolved.cameraId,
-          layout: resolved.layout,
-          reason: resolved.reason,
-          speakerName: resolved.speakerName,
-          pinned: true,
-          reviewed: false,
-          lockedBy: "pin",
-        },
-      ];
-      nextSelectedId = newId;
-    }
-    nextNotice = "Updated shot angle.";
-  } else if (result.command?.type === "PinShot") {
-    const appended = appendLivePinShot(
-      normalizedPrev.shots,
-      result.command.target,
-      result.command.startSec,
-      result.command.endSec,
-      cameras,
-    );
-    nextShots = appended.shots;
-    nextSelectedId = appended.newId;
-    nextNotice = "Pinned live switch shot.";
-  } else if (intent.kind === "preview_camera") {
-    nextNotice = `Previewing ${cameras[intent.cameraIndex]?.label ?? `Camera ${String(intent.digit)}`} (Esc to clear).`;
-  } else if (intent.kind === "clear_preview") {
-    nextNotice = null;
-  }
-
-  return {
-    ...normalizedPrev,
-    shots: nextShots,
-    selectedShotId: nextSelectedId,
-    switchState: result.state,
-    notice: nextNotice,
-  };
+): ProgramSwitchState {
+  const pin = state.activeLivePin;
+  return pin && playheadSec < pin.startedAtSec
+    ? closeLivePinAt(state, pin.startedAtSec).state
+    : state;
 }
 
 export function reduceEndLivePin(
-  prev: ProgramEpisodeState,
+  prev: ProgramUiState,
   playheadSec: number,
-  cameras: readonly ProgramCameraDescriptor[],
-): ProgramEpisodeState {
+): ProgramStep {
   const pin = prev.switchState.activeLivePin;
-  if (!pin) return prev;
+  if (!pin) return { state: prev, send: null };
   const endSec = Math.max(
     pin.startedAtSec,
-    Number.isFinite(playheadSec) && playheadSec >= 0 ? playheadSec : 0,
+    Number.isFinite(playheadSec) ? playheadSec : 0,
   );
   const closed = closeLivePinAt(prev.switchState, endSec);
-  if (closed.audio_only_blocked) return prev;
-  let nextShots = prev.shots;
-  let nextSelected = prev.selectedShotId;
-  if (closed.command?.type === "PinShot") {
-    const appended = appendLivePinShot(
-      prev.shots,
-      closed.command.target,
-      closed.command.startSec,
-      closed.command.endSec,
-      cameras,
-    );
-    nextShots = appended.shots;
-    nextSelected = appended.newId;
-  }
+  if (closed.audio_only_blocked) return { state: prev, send: null };
   return {
-    ...prev,
-    shots: nextShots,
-    selectedShotId: nextSelected,
-    switchState: closed.state,
-    notice: "Ended live pin.",
+    state: { ...prev, switchState: closed.state, notice: "Ended live pin." },
+    send: toCommand(closed.send),
   };
 }
 
-export function reduceMarkReviewed(
-  prev: ProgramEpisodeState,
-  shotIds?: readonly string[],
-): ProgramEpisodeState {
-  if (prev.shots.length === 0) return prev;
-  if (
-    shotIds &&
-    !shotIds.some((id) => prev.shots.some((s) => s.shotId === id))
-  ) {
-    return prev;
-  }
-  const cmd = markShotsReviewed(toReviewInputs(prev.shots), shotIds);
-  if (cmd.shotIds.length === 0) return prev;
-  const ids = new Set(cmd.shotIds);
-  return {
-    ...prev,
-    shots: prev.shots.map((shot) =>
-      ids.has(shot.shotId) ? { ...shot, reviewed: true } : shot,
-    ),
-    currentReviewShotId: shotIds ? prev.currentReviewShotId : null,
-    notice: shotIds
-      ? "Marked shot reviewed."
-      : "All director switches reviewed.",
-  };
+function refusal(
+  reason: PickRefusal,
+  intent: ProgramSwitchKeyIntent,
+  cameras: readonly ProgramCameraView[],
+): string {
+  if (reason !== "camera_unsynced") return REFUSAL_NOTICE[reason];
+  const index = "cameraIndex" in intent ? intent.cameraIndex : 0;
+  const cam = cameras[index];
+  return cam ? syncingNotice(cam, index) : "";
 }
 
-export function reduceToggleShotPin(
-  prev: ProgramEpisodeState,
-  shotId: string,
-): ProgramEpisodeState {
-  if (!prev.shots.some((s) => s.shotId === shotId)) return prev;
-  return {
+export function reduceSwitchIntent(
+  prev: ProgramUiState,
+  intent: ProgramSwitchKeyIntent,
+  playheadSec: number,
+  program: Pick<ProgramView, "cameras" | "shots">,
+): ProgramStep {
+  const base = {
     ...prev,
-    shots: prev.shots.map((shot) => {
-      if (shot.shotId !== shotId) return shot;
-      const nextPinned = !shot.pinned;
-      if (nextPinned) {
-        return {
-          ...shot,
-          origin: "pinned",
-          pinned: true,
-          reason:
-            unpinnedReason(shot.layout) === "active_speaker"
-              ? "manual_pin"
-              : unpinnedReason(shot.layout),
-          lockedBy: "pin",
-        };
-      }
+    switchState: dropStaleLivePin(prev.switchState, playheadSec),
+  };
+  if (!base.switchState.isPlaying && base.switchState.activeLivePin) {
+    return reduceEndLivePin(base, playheadSec);
+  }
+  if (intent.kind === "preview_camera") {
+    const cam = program.cameras[intent.cameraIndex];
+    if (cam && !cam.synced) {
       return {
-        ...shot,
-        origin: "auto",
-        pinned: false,
-        reason: unpinnedReason(shot.layout),
-        lockedBy: shot.reviewed ? "reviewed" : null,
+        state: { ...base, notice: syncingNotice(cam, intent.cameraIndex) },
+        send: null,
       };
-    }),
+    }
+  }
+  const result = applyProgramSwitchIntent({
+    state: base.switchState,
+    intent,
+    playheadSec,
+    program,
+  });
+  if (result.audio_only_blocked) return { state: base, send: null };
+
+  let notice = base.notice;
+  let selectedShotId = base.selectedShotId;
+  if (intent.kind === "camera_out_of_range") {
+    notice = `Camera ${String(intent.digit)} is not configured (${String(intent.cameraCount)} available).`;
+  } else if (result.send?.kind === "refused") {
+    notice = refusal(result.send.reason, intent, program.cameras);
+  } else if (intent.kind === "preview_camera") {
+    const cam = program.cameras[intent.cameraIndex];
+    const name = cam
+      ? cameraName(cam, intent.cameraIndex)
+      : `Camera ${String(intent.digit)}`;
+    notice = `Previewing ${name} (Esc to clear).`;
+  } else if (intent.kind === "clear_preview") {
+    notice = null;
+  }
+  if (result.send?.kind === "angle") {
+    selectedShotId = result.send.payload.shot_id;
+  }
+  return {
+    state: { ...base, switchState: result.state, selectedShotId, notice },
+    send: toCommand(result.send),
   };
+}
+
+export function reviewCommand(
+  shots: readonly ProgramShotView[],
+  ids?: readonly string[],
+): ProgramCommand | null {
+  const payload = markShotsReviewed(shots, ids);
+  return payload ? { kind: "review", payload } : null;
+}
+
+export function togglePinCommand(shot: ProgramShotView): ProgramCommand {
+  if (shot.source === "pinned") {
+    const ids: NonEmpty<string> = [shot.id];
+    return { kind: "unpin", payload: unpinPayload(ids) };
+  }
+  return {
+    kind: "angle",
+    payload: anglePayload(shot.id, { cam: shot.cam, also: shot.also }),
+  };
+}
+
+export function replyNotice(
+  command: ProgramCommand,
+  reply: ProgramReply,
+): string | null {
+  if (!reply.changed) return null;
+  switch (command.kind) {
+    case "mode":
+      return command.payload.mode === "auto"
+        ? reply.summary
+        : "Manual camera selection active.";
+    case "pin":
+      return "Pinned live switch.";
+    case "angle":
+      return "Updated shot angle.";
+    case "unpin":
+      return reply.stillLocked.length > 0 ? reply.summary : "Unpinned shot.";
+    case "review":
+      return command.payload.shot_ids.length === 1
+        ? "Marked shot reviewed."
+        : "All director switches reviewed.";
+  }
 }
 
 export function extractEpisodeProgramShotIds(

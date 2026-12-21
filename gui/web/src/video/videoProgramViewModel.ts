@@ -421,7 +421,7 @@ const BASE_INSPECTOR = {
   overlayCount: 0,
 };
 
-const layoutOf = (count: number): ProgramLayout | null =>
+export const layoutOf = (count: number): ProgramLayout | null =>
   count === 1 ? "single" : (PROGRAM_GRID_CYCLE[count - 2] ?? null);
 
 export function buildShotInspectorModel(input: {

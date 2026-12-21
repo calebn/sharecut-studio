@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchVideoCameras, type VideoCameraResponse } from "../api";
-import { errorMessage, isAbortError } from "../utils/apiError";
+import type {
+  ProgramCameraView,
+  ProgramShotView,
+  ProgramView,
+} from "../types/project.generated";
+import { errorMessage } from "../utils/apiError";
 import { readLocal, writeLocal } from "../utils/storage";
 import {
-  buildInitialAutoShots,
-  createEpisodeState,
-  DEFAULT_PROGRAM_DURATION_SEC,
-  mapCameraDescriptors,
-  type ProgramEpisodeState,
+  type ProgramCommand,
+  sendProgramCommand,
+} from "../video/programCommands";
+import {
+  createUiState,
+  type ProgramStep,
+  type ProgramUiState,
   reduceEndLivePin,
-  reduceMarkReviewed,
   reduceSwitchIntent,
-  reduceToggleShotPin,
-  toReviewInputs,
+  replyNotice,
+  reviewCommand,
+  togglePinCommand,
 } from "../video/programEpisodeState";
 import {
   type DirectorReviewQueue,
@@ -27,32 +33,30 @@ import {
   buildDirectTheShowCard,
   buildProgramToolbarState,
   buildShotInspectorModel,
-  type ProgramCameraDescriptor,
-  type ProgramLayout,
+  layoutOf,
   type ProgramMode,
   type ProgramModeOption,
-  type ShotInspectorInputData,
   type ShotInspectorModel,
 } from "../video/videoProgramViewModel";
 
-const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
+const SEND_FAILED = "Couldn't update the Program. Try again.";
 const DISMISS_KEY_PREFIX = "sharecut:video-program-dismissed:";
-const EMPTY_SHOTS: readonly ShotInspectorInputData[] = [];
 const EMPTY_SPEAKERS: Readonly<Record<string, string>> = {};
-
-type ProgramSnapshot = {
-  readonly projectPath: string;
-  readonly visible: boolean;
-  readonly rawCameras: readonly VideoCameraResponse[];
+const NO_PROGRAM: ProgramView = {
+  mode: "manual",
+  director: {},
+  switch_count: 0,
+  summary: "",
+  cameras: [],
+  shots: [],
+  unreviewed_ids: [],
 };
 
 export type UseVideoProgramOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
+  readonly program: ProgramView | null | undefined;
   readonly isPlaying?: boolean;
-  readonly durationSec?: number;
-  readonly initialMode?: ProgramMode;
-  readonly initialShots?: readonly ShotInspectorInputData[];
   readonly trackSpeakerById?: Readonly<Record<string, string>>;
   readonly getPlayheadSec?: () => number;
   readonly onSeek?: (sec: number) => void;
@@ -60,13 +64,12 @@ export type UseVideoProgramOptions = {
 
 export type VideoProgramModel = {
   readonly visible: boolean;
-  readonly loading: boolean;
   readonly error: string | null;
   readonly notice: string | null;
-  readonly cameras: readonly ProgramCameraDescriptor[];
+  readonly cameras: readonly ProgramCameraView[];
   readonly syncedCameraCount: number;
-  readonly shots: readonly ShotInspectorInputData[];
-  readonly activeShot: ShotInspectorInputData | null;
+  readonly shots: readonly ProgramShotView[];
+  readonly activeShot: ProgramShotView | null;
   readonly directShowCard: ReturnType<typeof buildDirectTheShowCard>;
   readonly toolbar: ReturnType<typeof buildProgramToolbarState>;
   readonly modeOptions: readonly ProgramModeOption[];
@@ -81,7 +84,6 @@ export type VideoProgramModel = {
   readonly switchState: ProgramSwitchState;
   readonly hasActivePin: boolean;
   readonly hasActivePreview: boolean;
-  readonly directorHasRun: boolean;
   readonly directTheShow: () => void;
   readonly dismissCard: () => void;
   readonly setProgramMode: (mode: ProgramMode) => void;
@@ -109,16 +111,14 @@ export type VideoProgramModel = {
     readonly repeat?: boolean;
     readonly isTextInputFocused?: boolean;
   }) => boolean;
-  readonly refresh: () => Promise<void>;
 };
 
 function isActiveHostPath(enabled: boolean, projectPath: string): boolean {
-  const clean = projectPath.trim();
   return (
     enabled &&
-    clean !== "" &&
-    !clean.startsWith("share:") &&
-    !clean.startsWith("record:")
+    projectPath !== "" &&
+    !projectPath.startsWith("share:") &&
+    !projectPath.startsWith("record:")
   );
 }
 
@@ -126,19 +126,14 @@ function dismissKey(cleanPath: string): string {
   return `${DISMISS_KEY_PREFIX}${encodeURIComponent(cleanPath)}`;
 }
 
-function readDismissedPref(cleanPath: string): boolean {
-  return readLocal(dismissKey(cleanPath)) === "1";
-}
-
 function ownGet<V>(record: Readonly<Record<string, V>>, key: string): V | null {
   return Object.hasOwn(record, key) ? (record[key] ?? null) : null;
 }
 
 /**
- * Host-only Video Program Director & Live Switching controller (`#6266`,
- * `VID-09` Slice 4): loads cameras via `../api`, persists onboarding dismissal
- * via `utils/storage`, composes `programEpisodeState` + `videoProgramViewModel`,
- * and avoids subscribing to hot `playheadSec`.
+ * Host-only Video Program controller (`VID-09` slice 4a): reads the server
+ * Program from `ProjectView.video`, keeps only transient live-switching state
+ * locally, and sends the real Program document commands.
  */
 export function useVideoProgram(
   options: UseVideoProgramOptions,
@@ -146,10 +141,8 @@ export function useVideoProgram(
   const {
     enabled,
     projectPath,
+    program,
     isPlaying = false,
-    durationSec = DEFAULT_PROGRAM_DURATION_SEC,
-    initialMode = "auto_director",
-    initialShots = EMPTY_SHOTS,
     trackSpeakerById = EMPTY_SPEAKERS,
     getPlayheadSec,
     onSeek,
@@ -157,223 +150,166 @@ export function useVideoProgram(
 
   const cleanPath = projectPath.trim();
   const active = isActiveHostPath(enabled, cleanPath);
+  const visible = active && program != null;
+  const view = visible && program ? program : NO_PROGRAM;
+  const { cameras, shots } = view;
 
-  const [snapshot, setSnapshot] = useState<ProgramSnapshot | null>(null);
-  const [trackedPath, setTrackedPath] = useState(cleanPath);
-  const [settledPath, setSettledPath] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  if (trackedPath !== cleanPath) {
-    setTrackedPath(cleanPath);
-    setSettledPath(null);
-  }
+  const [ui, setUi] = useState<ProgramUiState>(() =>
+    createUiState(cleanPath, false, isPlaying),
+  );
   const [errorState, setErrorState] = useState<{
     readonly path: string;
-    readonly message: string | null;
-  }>({ path: "", message: null });
-
+    readonly message: string;
+  } | null>(null);
   const [dismissedByPath, setDismissedByPath] = useState<
     Readonly<Record<string, boolean>>
   >({});
-
-  const [episodeState, setEpisodeState] = useState<ProgramEpisodeState>(() =>
-    createEpisodeState(cleanPath, false, isPlaying, initialMode, initialShots),
-  );
+  const [pendingPinSec, setPendingPinSec] = useState<number | null>(null);
 
   const mountedRef = useRef(true);
-  const loadControllerRef = useRef<AbortController | null>(null);
-  const projectPathRef = useRef(cleanPath);
-  const fetchSeqRef = useRef(0);
+  const uiRef = useRef(ui);
+  const pathRef = useRef(cleanPath);
+  pathRef.current = cleanPath;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      fetchSeqRef.current += 1;
-      loadControllerRef.current?.abort();
-      loadControllerRef.current = null;
     };
   }, []);
 
-  const fetchIntoState = useCallback((targetPath: string): Promise<void> => {
-    loadControllerRef.current?.abort();
-    const seq = fetchSeqRef.current + 1;
-    fetchSeqRef.current = seq;
-    const controller = new AbortController();
-    loadControllerRef.current = controller;
+  const liveUi = useCallback(
+    (from: ProgramUiState): ProgramUiState => {
+      const base =
+        from.projectPath === cleanPath
+          ? from
+          : createUiState(cleanPath, visible, isPlaying);
+      return {
+        ...base,
+        switchState: { ...base.switchState, hasVideo: visible, isPlaying },
+      };
+    },
+    [cleanPath, isPlaying, visible],
+  );
+  const current = useMemo(() => liveUi(ui), [liveUi, ui]);
 
-    const isCurrent = () =>
-      mountedRef.current &&
-      !controller.signal.aborted &&
-      projectPathRef.current === targetPath &&
-      fetchSeqRef.current === seq;
-
-    return fetchVideoCameras(targetPath, controller.signal).then(
-      (result) => {
-        if (!isCurrent()) return;
-        setSnapshot({
-          projectPath: targetPath,
-          visible: result.visible,
-          rawCameras: result.cameras,
-        });
-        setSettledPath(targetPath);
-        setErrorState({ path: targetPath, message: null });
-        if (loadControllerRef.current === controller) {
-          loadControllerRef.current = null;
-        }
-      },
-      (err: unknown) => {
-        if (isAbortError(err) || !isCurrent()) return;
-        setSettledPath(targetPath);
-        setErrorState({
-          path: targetPath,
-          message: errorMessage(err, LOAD_FAILED),
-        });
-        if (loadControllerRef.current === controller) {
-          loadControllerRef.current = null;
-        }
-      },
-    );
+  const commit = useCallback((next: ProgramUiState) => {
+    uiRef.current = next;
+    setUi(next);
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!active) {
-      loadControllerRef.current?.abort();
-      loadControllerRef.current = null;
-      return;
-    }
-    setIsRefreshing(true);
-    try {
-      await fetchIntoState(cleanPath);
-    } finally {
-      if (mountedRef.current) {
-        setIsRefreshing(false);
-      }
-    }
-  }, [active, cleanPath, fetchIntoState]);
-
-  useEffect(() => {
-    projectPathRef.current = cleanPath;
-    if (!active) {
-      fetchSeqRef.current += 1;
-      loadControllerRef.current?.abort();
-      loadControllerRef.current = null;
-      return;
-    }
-    void fetchIntoState(cleanPath);
-    return () => {
-      loadControllerRef.current?.abort();
-    };
-  }, [active, cleanPath, fetchIntoState]);
-
-  const scopedSnapshot =
-    active && snapshot && snapshot.projectPath === cleanPath ? snapshot : null;
-  const visible = Boolean(scopedSnapshot?.visible);
-
-  const cameras = useMemo(
-    () =>
-      scopedSnapshot
-        ? mapCameraDescriptors(scopedSnapshot.rawCameras, trackSpeakerById)
-        : [],
-    [scopedSnapshot, trackSpeakerById],
+  const send = useCallback(
+    (command: ProgramCommand) => {
+      const path = cleanPath;
+      const isCurrent = () => mountedRef.current && pathRef.current === path;
+      setErrorState(null);
+      sendProgramCommand(path, command).then(
+        (reply) => {
+          if (!isCurrent()) return;
+          const notice = replyNotice(command, reply);
+          if (notice !== null) {
+            commit({ ...liveUi(uiRef.current), notice });
+          }
+          if (command.kind === "pin" && reply.changed) {
+            setPendingPinSec(command.payload.start);
+          }
+        },
+        (err: unknown) => {
+          if (!isCurrent()) return;
+          setErrorState({ path, message: errorMessage(err, SEND_FAILED) });
+        },
+      );
+    },
+    [cleanPath, commit, liveUi],
   );
 
-  const activeEpisode: ProgramEpisodeState = useMemo(() => {
-    const base =
-      episodeState.projectPath === cleanPath
-        ? episodeState
-        : createEpisodeState(
-            cleanPath,
-            visible,
-            isPlaying,
-            initialMode,
-            initialShots,
-          );
-    return {
-      ...base,
-      switchState: {
-        ...base.switchState,
-        hasVideo: visible,
-        isPlaying,
-      },
-    };
-  }, [cleanPath, episodeState, initialMode, initialShots, isPlaying, visible]);
+  const run = useCallback(
+    (step: ProgramStep) => {
+      commit(step.state);
+      if (step.send) send(step.send);
+    },
+    [commit, send],
+  );
+
+  const readPlayheadSec = useCallback(() => {
+    const raw = getPlayheadSec ? getPlayheadSec() : 0;
+    return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+  }, [getPlayheadSec]);
+
+  const hasLivePin = current.switchState.activeLivePin !== null;
+  useEffect(() => {
+    if (!visible || isPlaying || !hasLivePin) return;
+    run(reduceEndLivePin(liveUi(uiRef.current), readPlayheadSec()));
+  }, [hasLivePin, isPlaying, liveUi, readPlayheadSec, run, visible]);
+
+  useEffect(() => {
+    if (pendingPinSec === null) return;
+    const pinned = shots.find(
+      (s) =>
+        s.source === "pinned" &&
+        s.start <= pendingPinSec &&
+        pendingPinSec < s.end,
+    );
+    if (!pinned) return;
+    setPendingPinSec(null);
+    commit({ ...liveUi(uiRef.current), selectedShotId: pinned.id });
+  }, [commit, liveUi, pendingPinSec, shots]);
+
+  useEffect(() => {
+    if (cleanPath !== "") setPendingPinSec(null);
+  }, [cleanPath]);
 
   const cardDismissed = active
-    ? (ownGet(dismissedByPath, cleanPath) ?? readDismissedPref(cleanPath))
+    ? (ownGet(dismissedByPath, cleanPath) ??
+      readLocal(dismissKey(cleanPath)) === "1")
     : false;
 
   const directShowCard = useMemo(
     () =>
       buildDirectTheShowCard({
         hasVideo: visible,
-        cameras,
-        directorHasRun: activeEpisode.directorHasRun,
+        program: view,
         cardDismissed,
-        programMode: activeEpisode.programMode,
       }),
-    [
-      activeEpisode.directorHasRun,
-      activeEpisode.programMode,
-      cameras,
-      cardDismissed,
-      visible,
-    ],
+    [cardDismissed, view, visible],
   );
 
-  const activeShot = useMemo(() => {
-    if (activeEpisode.shots.length === 0) return null;
-    if (activeEpisode.selectedShotId) {
-      const match = activeEpisode.shots.find(
-        (s) => s.shotId === activeEpisode.selectedShotId,
-      );
-      if (match) return match;
-    }
-    return activeEpisode.shots[0] ?? null;
-  }, [activeEpisode.selectedShotId, activeEpisode.shots]);
-
-  const activeLayout: ProgramLayout | null = activeShot?.layout ?? null;
-  const activeCameraId: string | null = activeShot
-    ? (activeShot.cameraId ?? null)
-    : (cameras.find((c) => c.synced)?.cameraId ?? null);
+  const activeShot = useMemo(
+    () =>
+      shots.find((s) => s.id === current.selectedShotId) ?? shots[0] ?? null,
+    [current.selectedShotId, shots],
+  );
+  const activeCameraId =
+    activeShot?.cam ?? cameras.find((c) => c.synced)?.id ?? null;
 
   const angleStrip = useMemo(
     () =>
       buildAngleStripItems({
         hasVideo: visible,
         cameras,
-        switchState: activeEpisode.switchState,
+        switchState: current.switchState,
         activeCameraId,
-        activeLayout,
+        activeLayout: activeShot ? layoutOf(activeShot.layout) : null,
         includeLayoutTiles: true,
       }),
-    [activeCameraId, activeEpisode.switchState, activeLayout, cameras, visible],
-  );
-
-  const reviewInputs = useMemo(
-    () => toReviewInputs(activeEpisode.shots),
-    [activeEpisode.shots],
+    [activeCameraId, activeShot, cameras, current.switchState, visible],
   );
 
   const toolbar = useMemo(
     () =>
       buildProgramToolbarState({
         hasVideo: visible,
-        programMode: activeEpisode.programMode,
-        cameras,
-        switchState: activeEpisode.switchState,
-        shots: reviewInputs,
-        currentReviewShotId: activeEpisode.currentReviewShotId,
+        program: view,
+        switchState: current.switchState,
+        currentReviewShotId: current.currentReviewShotId,
       }),
-    [
-      activeEpisode.currentReviewShotId,
-      activeEpisode.programMode,
-      activeEpisode.switchState,
-      cameras,
-      reviewInputs,
-      visible,
-    ],
+    [current.currentReviewShotId, current.switchState, view, visible],
   );
+
+  const activeSpeaker = useMemo(() => {
+    const cam = cameras.find((c) => c.id === activeShot?.cam);
+    return cam ? ownGet(trackSpeakerById, cam.follows_track_id)?.trim() : null;
+  }, [activeShot, cameras, trackSpeakerById]);
 
   const inspector = useMemo(
     () =>
@@ -381,100 +317,58 @@ export function useVideoProgram(
         hasVideo: visible,
         cameras,
         shot: activeShot,
+        ...(activeSpeaker ? { extras: { speakerName: activeSpeaker } } : {}),
       }),
-    [activeShot, cameras, visible],
+    [activeShot, activeSpeaker, cameras, visible],
   );
 
-  const readSafePlayheadSec = useCallback(() => {
-    const raw = getPlayheadSec ? getPlayheadSec() : 0;
-    return Number.isFinite(raw) && raw >= 0 ? raw : 0;
-  }, [getPlayheadSec]);
-
-  const updateEpisode = useCallback(
-    (updater: (prev: ProgramEpisodeState) => ProgramEpisodeState) => {
-      if (!active) return;
-      setEpisodeState((prev) => {
-        const base =
-          prev.projectPath === cleanPath
-            ? prev
-            : createEpisodeState(
-                cleanPath,
-                visible,
-                isPlaying,
-                initialMode,
-                initialShots,
-              );
-        return updater({
-          ...base,
-          switchState: {
-            ...base.switchState,
-            hasVideo: visible,
-            isPlaying,
-          },
-        });
-      });
+  const applyIntent = useCallback(
+    (intent: ProgramSwitchKeyIntent) => {
+      if (!visible) return;
+      run(
+        reduceSwitchIntent(
+          liveUi(uiRef.current),
+          intent,
+          readPlayheadSec(),
+          view,
+        ),
+      );
     },
-    [active, cleanPath, initialMode, initialShots, isPlaying, visible],
+    [liveUi, readPlayheadSec, run, view, visible],
+  );
+
+  const sendEdit = useCallback(
+    (command: ProgramCommand | null) => {
+      if (visible && command) send(command);
+    },
+    [send, visible],
   );
 
   const directTheShow = useCallback(() => {
-    if (!active || !visible) return;
-    updateEpisode((prev) => {
-      const generated =
-        prev.shots.length > 0
-          ? prev.shots
-          : buildInitialAutoShots(cameras, durationSec);
-      const nextSelected = generated[0]?.shotId ?? prev.selectedShotId;
-      return {
-        ...prev,
-        programMode:
-          prev.programMode === "manual" ? "auto_director" : prev.programMode,
-        directorHasRun: true,
-        shots: generated,
-        selectedShotId: nextSelected,
-        notice:
-          generated.length > 0
-            ? `Directed ${String(generated.length)} shots across ${String(cameras.filter((c) => c.synced).length)} cameras.`
-            : "Director armed.",
-      };
-    });
-  }, [active, cameras, durationSec, updateEpisode, visible]);
+    sendEdit({ kind: "mode", payload: { mode: "auto" } });
+  }, [sendEdit]);
 
   const dismissCard = useCallback(() => {
     if (!active) return;
     setDismissedByPath((prev) => ({ ...prev, [cleanPath]: true }));
     writeLocal(dismissKey(cleanPath), "1");
-    updateEpisode((prev) => ({
-      ...prev,
-      programMode: "manual",
+    commit({
+      ...liveUi(uiRef.current),
       notice: "Manual camera selection active.",
-    }));
-  }, [active, cleanPath, updateEpisode]);
+    });
+  }, [active, cleanPath, commit, liveUi]);
 
   const setProgramMode = useCallback(
     (mode: ProgramMode) => {
-      if (!active) return;
-      updateEpisode((prev) => ({ ...prev, programMode: mode, notice: null }));
+      if (mode !== view.mode) sendEdit({ kind: "mode", payload: { mode } });
     },
-    [active, updateEpisode],
-  );
-
-  const applyIntent = useCallback(
-    (intent: ProgramSwitchKeyIntent) => {
-      if (!active || !visible) return;
-      const playheadSec = readSafePlayheadSec();
-      updateEpisode((prev) =>
-        reduceSwitchIntent(prev, intent, playheadSec, cameras, durationSec),
-      );
-    },
-    [active, cameras, durationSec, readSafePlayheadSec, updateEpisode, visible],
+    [sendEdit, view.mode],
   );
 
   const triggerCameraAngle = useCallback(
     (cameraIndex: number, previewOnly = false) => {
       if (!Number.isInteger(cameraIndex) || cameraIndex < 0) return;
-      const targetCam = cameras[cameraIndex];
-      if (!targetCam || !targetCam.synced) return;
+      if (!cameras[cameraIndex]?.synced) return;
       applyIntent({
         kind: previewOnly ? "preview_camera" : "pin_camera",
         cameraIndex,
@@ -493,17 +387,9 @@ export function useVideoProgram(
   }, [applyIntent]);
 
   const endLivePin = useCallback(() => {
-    if (!active || !visible || !activeEpisode.switchState.activeLivePin) return;
-    const playheadSec = readSafePlayheadSec();
-    updateEpisode((prev) => reduceEndLivePin(prev, playheadSec, cameras));
-  }, [
-    active,
-    activeEpisode.switchState,
-    cameras,
-    readSafePlayheadSec,
-    updateEpisode,
-    visible,
-  ]);
+    if (!visible) return;
+    run(reduceEndLivePin(liveUi(uiRef.current), readPlayheadSec()));
+  }, [liveUi, readPlayheadSec, run, visible]);
 
   const clearPreview = useCallback(() => {
     applyIntent({ kind: "clear_preview" });
@@ -511,47 +397,43 @@ export function useVideoProgram(
 
   const selectShot = useCallback(
     (shotId: string) => {
-      if (!active) return;
-      const target = activeEpisode.shots.find((s) => s.shotId === shotId);
-      if (!target) return;
-      updateEpisode((prev) => ({ ...prev, selectedShotId: shotId }));
-      onSeek?.(target.startSec);
+      const target = shots.find((s) => s.id === shotId);
+      if (!visible || !target) return;
+      commit({ ...liveUi(uiRef.current), selectedShotId: shotId });
+      onSeek?.(target.start);
     },
-    [active, activeEpisode.shots, onSeek, updateEpisode],
+    [commit, liveUi, onSeek, shots, visible],
   );
 
   const seekReviewShot = useCallback(
     (targetId: string | null) => {
-      const targetShot = targetId
-        ? activeEpisode.shots.find((s) => s.shotId === targetId)
-        : undefined;
-      updateEpisode((prev) => ({
-        ...prev,
+      const target = shots.find((s) => s.id === targetId);
+      const base = liveUi(uiRef.current);
+      commit({
+        ...base,
         currentReviewShotId: targetId,
-        selectedShotId: targetId ?? prev.selectedShotId,
-      }));
-      if (targetShot) {
-        onSeek?.(targetShot.startSec);
-      }
+        selectedShotId: targetId ?? base.selectedShotId,
+      });
+      if (target) onSeek?.(target.start);
     },
-    [activeEpisode.shots, onSeek, updateEpisode],
+    [commit, liveUi, onSeek, shots],
   );
 
   const stepReview = useCallback(
     (direction: "prev" | "next") => {
-      if (!active || !toolbar.reviewQueue) return;
-      const stepped = stepDirectorReview(toolbar.reviewQueue, direction);
-      seekReviewShot(stepped.currentShotId);
+      if (!toolbar.reviewQueue) return;
+      seekReviewShot(
+        stepDirectorReview(toolbar.reviewQueue, direction).currentShotId,
+      );
     },
-    [active, seekReviewShot, toolbar.reviewQueue],
+    [seekReviewShot, toolbar.reviewQueue],
   );
 
   const jumpNextUnreviewed = useCallback(() => {
-    if (!active || !toolbar.reviewQueue) return;
     const queue = toolbar.reviewQueue;
-    if (queue.shotIds.length === 0) return;
+    if (!queue || queue.shotIds.length === 0) return;
     let targetId: string | null;
-    if (activeEpisode.currentReviewShotId !== queue.currentShotId) {
+    if (current.currentReviewShotId !== queue.currentShotId) {
       targetId = queue.currentShotId;
     } else if (queue.canNext) {
       targetId = stepDirectorReview(queue, "next").currentShotId;
@@ -559,32 +441,26 @@ export function useVideoProgram(
       targetId = queue.shotIds[0] ?? null;
     }
     seekReviewShot(targetId);
-  }, [
-    active,
-    activeEpisode.currentReviewShotId,
-    seekReviewShot,
-    toolbar.reviewQueue,
-  ]);
+  }, [current.currentReviewShotId, seekReviewShot, toolbar.reviewQueue]);
 
   const markShotReviewed = useCallback(
     (shotId: string) => {
-      if (!active) return;
-      updateEpisode((prev) => reduceMarkReviewed(prev, [shotId]));
+      sendEdit(reviewCommand(shots, [shotId]));
     },
-    [active, updateEpisode],
+    [sendEdit, shots],
   );
 
   const markAllReviewed = useCallback(() => {
-    if (!active) return;
-    updateEpisode((prev) => reduceMarkReviewed(prev));
-  }, [active, updateEpisode]);
+    sendEdit(reviewCommand(shots));
+    commit({ ...liveUi(uiRef.current), currentReviewShotId: null });
+  }, [commit, liveUi, sendEdit, shots]);
 
   const toggleShotPin = useCallback(
     (shotId: string) => {
-      if (!active) return;
-      updateEpisode((prev) => reduceToggleShotPin(prev, shotId));
+      const target = shots.find((s) => s.id === shotId);
+      if (target) sendEdit(togglePinCommand(target));
     },
-    [active, updateEpisode],
+    [sendEdit, shots],
   );
 
   const handleSwitchKey = useCallback(
@@ -602,8 +478,8 @@ export function useVideoProgram(
         ...input,
         hasVideo: visible,
         cameraCount: cameras.length,
-        hasActiveLivePin: activeEpisode.switchState.activeLivePin !== null,
-        hasActivePreview: activeEpisode.switchState.previewCameraIndex !== null,
+        hasActiveLivePin: current.switchState.activeLivePin !== null,
+        hasActivePreview: current.switchState.previewCameraIndex !== null,
       });
       if (!resolution.handled) return false;
       if (resolution.intent.kind === "end_live_pin") {
@@ -613,24 +489,16 @@ export function useVideoProgram(
       applyIntent(resolution.intent);
       return true;
     },
-    [
-      activeEpisode.switchState.activeLivePin,
-      activeEpisode.switchState.previewCameraIndex,
-      applyIntent,
-      cameras.length,
-      endLivePin,
-      visible,
-    ],
+    [applyIntent, cameras.length, current.switchState, endLivePin, visible],
   );
 
   return {
     visible,
-    loading: active && (settledPath !== cleanPath || isRefreshing),
-    error: active && errorState.path === cleanPath ? errorState.message : null,
-    notice: activeEpisode.notice,
+    error: active && errorState?.path === cleanPath ? errorState.message : null,
+    notice: current.notice,
     cameras,
     syncedCameraCount: cameras.filter((c) => c.synced).length,
-    shots: activeEpisode.shots,
+    shots,
     activeShot,
     directShowCard,
     toolbar,
@@ -638,10 +506,9 @@ export function useVideoProgram(
     angleStrip,
     reviewQueue: toolbar.reviewQueue,
     inspector,
-    switchState: activeEpisode.switchState,
-    hasActivePin: activeEpisode.switchState.activeLivePin !== null,
-    hasActivePreview: activeEpisode.switchState.previewCameraIndex !== null,
-    directorHasRun: activeEpisode.directorHasRun,
+    switchState: current.switchState,
+    hasActivePin: current.switchState.activeLivePin !== null,
+    hasActivePreview: current.switchState.previewCameraIndex !== null,
     directTheShow,
     dismissCard,
     setProgramMode,
@@ -657,6 +524,5 @@ export function useVideoProgram(
     markAllReviewed,
     toggleShotPin,
     handleSwitchKey,
-    refresh,
   };
 }
