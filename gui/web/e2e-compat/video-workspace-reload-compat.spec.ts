@@ -400,7 +400,6 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
       await expectPageAxeClean(page);
     }
 
-    phase = "ready";
     const fixButton = videoRow.getByRole("button", {
       name: "Fix video export",
       exact: true,
@@ -412,6 +411,7 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
       "true",
     );
 
+    phase = "ready";
     await goToStage(page, "deliver");
     await showReadiness(page);
     await expect(videoRow).toBeVisible();
