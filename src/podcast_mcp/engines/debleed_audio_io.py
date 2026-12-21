@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -9,10 +10,13 @@ from typing import Any
 
 import numpy as np
 
+from podcast_mcp.engines.ffmpeg.decode import PCM_STREAM_CHUNK_FRAMES
 from podcast_mcp.engines.media_probe import probe_media
-from podcast_mcp.engines.ungated_audio import load_mono_full
+from podcast_mcp.engines.ungated_audio import mono_chunks
 from podcast_mcp.models import DebleedSpan
 from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.pcm_stream import SequentialWindowReader
 from podcast_mcp.util.wav import open_wav, pcm_wav_header
 
 _DEFAULT_SAMPLE_RATE = 48000
@@ -92,15 +96,18 @@ def extract_attenuated_spans(
     return spans, median_depth
 
 
+def _pcm16_bytes(samples: np.ndarray) -> bytes:
+    arr = np.asarray(samples)
+    if arr.dtype == np.int16:
+        return arr.astype("<i2", copy=False).tobytes()
+    clipped = np.clip(np.asarray(arr, dtype=np.float64), -1.0, 1.0)
+    return np.round(clipped * 32767.0).astype("<i2").tobytes()
+
+
 def _write_pcm16_wav(
     path: Path, samples: np.ndarray, sample_rate: int, *, channels: int = 1
 ) -> None:
-    arr = np.asarray(samples)
-    if arr.dtype == np.int16:
-        pcm = arr.astype("<i2", copy=False).tobytes()
-    else:
-        clipped = np.clip(np.asarray(arr, dtype=np.float64), -1.0, 1.0)
-        pcm = np.round(clipped * 32767.0).astype("<i2").tobytes()
+    pcm = _pcm16_bytes(samples)
     header = pcm_wav_header(len(pcm), sample_rate=sample_rate, channels=channels)
 
     def _write(handle: Any) -> None:
@@ -133,26 +140,82 @@ def _try_read_pcm16_wav(path: Path) -> tuple[int, int, np.ndarray] | None:
 
 
 def _restore_mask(
-    n: int,
+    first: int,
+    count: int,
+    total: int,
     sample_rate: int,
     restore_regions: Sequence[tuple[float, float]],
     fade_sec: float,
 ) -> np.ndarray:
-    mask = np.zeros(n, dtype=np.float64)
+    """Samples ``[first, first + count)`` of the restore mask over ``total`` samples."""
+    mask = np.zeros(count, dtype=np.float64)
+    end = first + count
     fade_n = max(0, round(fade_sec * sample_rate))
     for start_s, end_s in restore_regions:
-        lo = max(0, min(n, round(start_s * sample_rate)))
-        hi = max(lo, min(n, round(end_s * sample_rate)))
+        lo = max(0, min(total, round(start_s * sample_rate)))
+        hi = max(lo, min(total, round(end_s * sample_rate)))
         if hi <= lo:
             continue
+        a, b = max(lo, first), min(hi, end)
+        if b <= a:
+            continue
         w = min(fade_n, (hi - lo) // 2)
-        region_w = np.ones(hi - lo, dtype=np.float64)
+        region_w = np.ones(b - a, dtype=np.float64)
         if w > 0:
             ramp = 0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, w))
-            region_w[:w] = ramp
-            region_w[-w:] = ramp[::-1]
-        mask[lo:hi] = np.maximum(mask[lo:hi], region_w)
+            idx = np.arange(a - lo, b - lo)
+            head = idx < w
+            region_w[head] = ramp[idx[head]]
+            tail = idx >= (hi - lo) - w
+            region_w[tail] = ramp[::-1][idx[tail] - ((hi - lo) - w)]
+        part = mask[a - first : b - first]
+        np.maximum(part, region_w, out=part)
     return mask
+
+
+def _sample_count(path: Path, sample_rate: int) -> int:
+    with contextlib.closing(mono_chunks(path, sample_rate=sample_rate)) as chunks:
+        return sum(chunk.size for chunk in chunks)
+
+
+def _write_restored_stream(
+    debleed: Path,
+    raw: Path,
+    restore_regions: Sequence[tuple[float, float]],
+    out: Path,
+    *,
+    sample_rate: int,
+    fade_sec: float,
+) -> None:
+    total = min(_sample_count(debleed, sample_rate), _sample_count(raw, sample_rate))
+    header = pcm_wav_header(total * 2, sample_rate=sample_rate, channels=1)
+
+    def _write(handle: Any) -> None:
+        handle.write(header)
+        with (
+            contextlib.closing(
+                SequentialWindowReader(mono_chunks(debleed, sample_rate=sample_rate), sample_rate)
+            ) as deb_reader,
+            contextlib.closing(
+                SequentialWindowReader(mono_chunks(raw, sample_rate=sample_rate), sample_rate)
+            ) as raw_reader,
+        ):
+            for at in range(0, total, PCM_STREAM_CHUNK_FRAMES):
+                end = min(at + PCM_STREAM_CHUNK_FRAMES, total)
+                deb, _ = deb_reader.window_samples(at, end)
+                src, _ = raw_reader.window_samples(at, end)
+                if deb.size != end - at or src.size != end - at:
+                    raise CodedValueError(
+                        "audio changed while it was being read", code="audio_changed_while_read"
+                    )
+                mask = _restore_mask(at, end - at, total, sample_rate, restore_regions, fade_sec)
+                handle.write(
+                    _pcm16_bytes(
+                        deb.astype(np.float64) * (1.0 - mask) + src.astype(np.float64) * mask
+                    )
+                )
+
+    atomic_write(out, _write)
 
 
 def write_restored_debleed_wav(
@@ -178,7 +241,7 @@ def write_restored_debleed_wav(
         if n == 0:
             _write_pcm16_wav(out_path, deb_i16, sr, channels=ch)
             return out_path
-        mask = _restore_mask(n, sr, restore_regions, fade_sec)
+        mask = _restore_mask(0, n, n, sr, restore_regions, fade_sec)
         blended_i16 = deb_i16[:n].copy()
         nz = mask > 0.0
         if np.any(nz):
@@ -192,15 +255,7 @@ def write_restored_debleed_wav(
 
     info = probe_media(debleed_path)
     sr = info.sample_rate if info is not None and info.sample_rate else _DEFAULT_SAMPLE_RATE
-    debleed_arr = load_mono_full(debleed_path, sample_rate=sr)
-    raw_arr = load_mono_full(raw_path, sample_rate=sr)
-    n = min(debleed_arr.size, raw_arr.size)
-    if n == 0:
-        write_pcm16_mono_wav(out_path, debleed_arr, sr)
-        return out_path
-    out = debleed_arr[:n].astype(np.float64).copy()
-    raw_f = raw_arr[:n].astype(np.float64)
-    mask = _restore_mask(n, sr, restore_regions, fade_sec)
-    blended = out * (1.0 - mask) + raw_f * mask
-    write_pcm16_mono_wav(out_path, blended, sr)
+    _write_restored_stream(
+        debleed_path, raw_path, restore_regions, out_path, sample_rate=sr, fade_sec=fade_sec
+    )
     return out_path
