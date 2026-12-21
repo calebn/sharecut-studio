@@ -325,8 +325,8 @@ flowchart TD
    the live clock appears, so the room never shows 0. The host can tap Record again
    ("Start now") to start sooner, or turn it off in More ("Quiet please countdown").
    Nothing is recorded for the countdown, and later takes start at once. A guest who
-   joins during it and has not accepted holds the start: the host sees "Waiting for
-   Ava to accept recording."
+   joins during it and has not accepted does not stop it: the take starts without them
+   and they join late (see below)
 4. **Join and record is the consent.** The sheet says "You'll be recorded in full
    quality on this device. It saves to Ava's project when the take ends." and its
    **Details** explain that joining means you agree to be recorded. **Not now**
@@ -342,8 +342,9 @@ flowchart TD
    `403 consent required` — never trust the client alone.
 5. Host Start requires a passed device storage check for the host and
    is enabled when every **recorded guest** currently in the room has consented
-   (producers skip this gate). The host's Start lists what it waits for right
-   under it: "Waiting for Ava to accept recording." per guest. The host can
+   (producers skip this gate), unless the host chooses to start without them: with a
+   guest who has not joined, Record opens "Ava hasn't joined and won't be recorded."
+   with **Wait** and **Start without Ava**. The host can
    start a solo take with nobody else in the room. A host
    with no room yet sees "No record room yet." with **Create record room**,
    which creates it in place and copies the guest link. A
