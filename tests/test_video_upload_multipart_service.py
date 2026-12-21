@@ -1,4 +1,4 @@
-"""Service tests for multipart video upload presign, streamed complete-and-land, and abort (#6446)."""
+"""Service tests for multipart video upload presign, complete, safe staging, and abort (#6446, #6040)."""
 
 from __future__ import annotations
 
@@ -31,21 +31,24 @@ from podcast_mcp.services.media import (
     DownloadHashMismatch,
     DownloadPaused,
     VideoSegmentSpec,
+    land_video_segment,
     streamed_download,
 )
 from podcast_mcp.services.record import (
     VIDEO_PART_BYTES,
     PresignedVideoPartsResult,
     RecordUploadError,
+    StagedVideoSegment,
     VideoMultipartSegmentTarget,
     abort_video_multipart,
-    complete_and_land_video_multipart,
+    complete_video_multipart,
     plan_video_multipart,
     presign_video_multipart_parts,
+    stage_video_segment,
 )
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
-from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.object_store import MultipartPart, part_checksum_b64, upload_part_headers
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.object_store import part_checksum_b64, upload_part_headers
 
 _GIB = 1024**3
 _SESSION = "rec_sess_6446"
@@ -160,6 +163,31 @@ def _spec_for(
     )
 
 
+def _stage_and_land(
+    ws: ProjectWorkspace,
+    client: Any,
+    target: VideoMultipartSegmentTarget,
+    object_key: str,
+    segment: VideoSegmentSpec,
+) -> tuple[StagedVideoSegment, Any]:
+    landed: list[Any] = []
+
+    def on_staged(staged: StagedVideoSegment) -> None:
+        landed.append(
+            land_video_segment(
+                ws,
+                segment=segment,
+                segment_path=staged.relpath,
+                expected_segment_count=None,
+            )
+        )
+
+    staged = stage_video_segment(
+        ws.path.parent, client, target=target, object_key=object_key, on_staged=on_staged
+    )
+    return staged, landed[0]
+
+
 def test_end_to_end_real_mp4_plan_presign_land_and_post_ack_delete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -194,16 +222,13 @@ def test_end_to_end_real_mp4_plan_presign_land_and_post_ack_delete(
             == 200
         )
 
-        import podcast_mcp.services.record.video_upload_multipart as mod
-
         events: list[str] = []
-        real_land = mod.land_video_segment
         real_delete = client.delete_object
 
         def tracked_land(*args: Any, **kwargs: Any) -> Any:
             events.append("land_start")
             assert client.head_object(plan.object_key) is not None
-            res = real_land(*args, **kwargs)
+            res = land_video_segment(*args, **kwargs)
             events.append("land_done")
             return res
 
@@ -211,17 +236,32 @@ def test_end_to_end_real_mp4_plan_presign_land_and_post_ack_delete(
             events.append("delete")
             real_delete(key)
 
-        monkeypatch.setattr(mod, "land_video_segment", tracked_land)
         monkeypatch.setattr(client, "delete_object", tracked_delete)
+        complete_video_multipart(
+            client, target=target, object_key=plan.object_key, upload_id=plan.upload_id
+        )
+        segment = _spec_for(sha256=sha, declared_bytes=len(mp4_bytes), duration_sec=0.5)
 
-        landed = complete_and_land_video_multipart(
-            ws,
+        def on_staged(staged: StagedVideoSegment) -> None:
+            landed_out.append(
+                tracked_land(
+                    ws, segment=segment, segment_path=staged.relpath, expected_segment_count=None
+                )
+            )
+
+        landed_out: list[Any] = []
+        staged = stage_video_segment(
+            ws.path.parent,
             client,
             target=target,
             object_key=plan.object_key,
-            upload_id=plan.upload_id,
-            parts=client.list_parts(plan.object_key, plan.upload_id),
-            segment=_spec_for(sha256=sha, declared_bytes=len(mp4_bytes), duration_sec=0.5),
+            on_staged=on_staged,
+        )
+        landed = landed_out[0]
+        assert staged.reused is False
+        assert staged.size == len(mp4_bytes) and staged.sha256 == sha
+        assert staged.relpath == (
+            f"media/video_segments/{_SESSION}/{_PID}/take-0-seg-0-{sha[:16]}.mp4"
         )
         assert events == ["land_start", "land_done", "delete"]
         assert client.head_object(plan.object_key) is None
@@ -285,14 +325,15 @@ def test_multipart_resume_skips_uploaded_parts_and_supports_minio_md5(tmp_path: 
             == 200
         )
 
-        landed = complete_and_land_video_multipart(
+        complete_video_multipart(
+            client, target=target, object_key=plan.object_key, upload_id=plan.upload_id
+        )
+        _staged, landed = _stage_and_land(
             ws,
             client,
-            target=target,
-            object_key=plan.object_key,
-            upload_id=plan.upload_id,
-            parts=client.list_parts(plan.object_key, plan.upload_id),
-            segment=_spec_for(sha256=sha, declared_bytes=len(full), take_id="take-001"),
+            target,
+            plan.object_key,
+            _spec_for(sha256=sha, declared_bytes=len(full), take_id="take-001"),
         )
         assert landed.durable_bytes == len(full)
         assert landed.sha256 == sha
@@ -366,15 +407,12 @@ def test_disk_full_preserves_staged_object_and_project_then_resume_lands(
             streamed_download.shutil, "disk_usage", lambda _p: SimpleNamespace(free=0)
         )
         with pytest.raises(DownloadPaused):
-            complete_and_land_video_multipart(
+            _stage_and_land(
                 ws,
                 client,
-                target=target,
-                object_key=plan.object_key,
-                upload_id=plan.upload_id,
-                parts=(),
-                segment=_spec_for(sha256=sha, declared_bytes=len(payload)),
-                complete_upload=False,
+                target,
+                plan.object_key,
+                _spec_for(sha256=sha, declared_bytes=len(payload)),
             )
         assert client.head_object(plan.object_key) is not None
         assert load_project(ws.path).model_dump(mode="json") == before_proj
@@ -383,15 +421,12 @@ def test_disk_full_preserves_staged_object_and_project_then_resume_lands(
         monkeypatch.setattr(
             streamed_download.shutil, "disk_usage", lambda _p: SimpleNamespace(free=1 << 40)
         )
-        landed = complete_and_land_video_multipart(
+        _staged, landed = _stage_and_land(
             ws,
             client,
-            target=target,
-            object_key=plan.object_key,
-            upload_id=plan.upload_id,
-            parts=(),
-            segment=_spec_for(sha256=sha, declared_bytes=len(payload)),
-            complete_upload=False,
+            target,
+            plan.object_key,
+            _spec_for(sha256=sha, declared_bytes=len(payload)),
         )
         assert landed.durable_bytes == len(payload)
         assert client.head_object(plan.object_key) is None
@@ -427,14 +462,15 @@ def test_checksum_mismatch_deletes_corrupt_staged_object_without_landing(tmp_pat
         before_proj = load_project(ws.path).model_dump(mode="json")
 
         with pytest.raises(DownloadHashMismatch):
-            complete_and_land_video_multipart(
+            complete_video_multipart(
+                client, target=target, object_key=plan.object_key, upload_id=plan.upload_id
+            )
+            _stage_and_land(
                 ws,
                 client,
-                target=target,
-                object_key=plan.object_key,
-                upload_id=plan.upload_id,
-                parts=client.list_parts(plan.object_key, plan.upload_id),
-                segment=_spec_for(sha256=claimed_sha, declared_bytes=len(corrupt)),
+                target,
+                plan.object_key,
+                _spec_for(sha256=claimed_sha, declared_bytes=len(corrupt)),
             )
         assert client.head_object(plan.object_key) is None
         assert load_project(ws.path).model_dump(mode="json") == before_proj
@@ -467,14 +503,16 @@ def test_overlap_rejection_inside_ack_preserves_staged_object_and_unlinks_orphan
             put_url(u0.presigned_parts[0].url, seg0, upload_part_headers(checksum_sha256_b64=d0))
             == 200
         )
-        complete_and_land_video_multipart(
+        target0 = VideoMultipartSegmentTarget(_SESSION, _PID, 0, 0, sha0, len(seg0))
+        complete_video_multipart(
+            client, target=target0, object_key=p0.object_key, upload_id=p0.upload_id
+        )
+        _stage_and_land(
             ws,
             client,
-            target=VideoMultipartSegmentTarget(_SESSION, _PID, 0, 0, sha0, len(seg0)),
-            object_key=p0.object_key,
-            upload_id=p0.upload_id,
-            parts=client.list_parts(p0.object_key, p0.upload_id),
-            segment=_spec_for(
+            target0,
+            p0.object_key,
+            _spec_for(
                 sha256=sha0, declared_bytes=len(seg0), segment_index=0, start_session_sec=0.0
             ),
         )
@@ -496,15 +534,17 @@ def test_overlap_rejection_inside_ack_preserves_staged_object_and_unlinks_orphan
         )
         before_overlap = load_project(ws.path).model_dump(mode="json")
 
+        target1 = VideoMultipartSegmentTarget(_SESSION, _PID, 0, 1, sha1, len(seg1))
+        complete_video_multipart(
+            client, target=target1, object_key=p1.object_key, upload_id=p1.upload_id
+        )
         with pytest.raises(CodedValueError) as caught:
-            complete_and_land_video_multipart(
+            _stage_and_land(
                 ws,
                 client,
-                target=VideoMultipartSegmentTarget(_SESSION, _PID, 0, 1, sha1, len(seg1)),
-                object_key=p1.object_key,
-                upload_id=p1.upload_id,
-                parts=client.list_parts(p1.object_key, p1.upload_id),
-                segment=_spec_for(
+                target1,
+                p1.object_key,
+                _spec_for(
                     sha256=sha1, declared_bytes=len(seg1), segment_index=1, start_session_sec=10.0
                 ),
             )
@@ -512,9 +552,15 @@ def test_overlap_rejection_inside_ack_preserves_staged_object_and_unlinks_orphan
         assert client.head_object(p1.object_key) is not None
         assert load_project(ws.path).model_dump(mode="json") == before_overlap
         seg1_path = (
-            ws.path.parent / "media" / "video_segments" / _SESSION / _PID / "take-0-seg-1.mp4"
+            ws.path.parent
+            / "media"
+            / "video_segments"
+            / _SESSION
+            / _PID
+            / f"take-0-seg-1-{sha1[:16]}.mp4"
         )
-        assert not seg1_path.exists()
+        assert seg1_path.is_file()
+        assert seg1_path.read_bytes() == seg1
 
 
 def test_cross_participant_key_tampering_validation_and_abort(
@@ -545,14 +591,19 @@ def test_cross_participant_key_tampering_validation_and_abort(
                 part_digests_b64={1: "d"},
             )
         with pytest.raises(RecordUploadError, match="object key"):
-            complete_and_land_video_multipart(
-                ws,
+            complete_video_multipart(
                 client,
                 target=other_target,
                 object_key=plan.object_key,
                 upload_id=plan.upload_id,
-                parts=[MultipartPart(1, 1024, '"e"')],
-                segment=_spec_for(sha256=sha, declared_bytes=1024),
+            )
+        with pytest.raises(RecordUploadError, match="object key"):
+            stage_video_segment(
+                ws.path.parent,
+                client,
+                target=other_target,
+                object_key=plan.object_key,
+                on_staged=lambda _staged: None,
             )
         with pytest.raises(RecordUploadError, match="object key"):
             abort_video_multipart(
@@ -590,3 +641,333 @@ def test_cross_participant_key_tampering_validation_and_abort(
             upload_id=plan.upload_id,
         )
         assert server.open_uploads() == []
+
+
+def _upload_whole(client: Any, plan: Any, payload: bytes, *, seed: bytes = b"") -> None:
+    del seed
+    part_bytes = plan.part_bytes
+    pieces = [payload[i : i + part_bytes] for i in range(0, len(payload), part_bytes)]
+    for number, piece in enumerate(pieces, start=1):
+        digest = part_checksum_b64(plan.checksum, piece)
+        presigned = presign_video_multipart_parts(
+            client,
+            target=plan.target,
+            object_key=plan.object_key,
+            upload_id=plan.upload_id,
+            part_numbers=[number],
+            part_digests_b64={number: digest},
+            checksum=plan.checksum,
+        )
+        headers = (
+            upload_part_headers(checksum_sha256_b64=digest)
+            if plan.checksum == "sha256"
+            else upload_part_headers(content_md5_b64=digest)
+        )
+        assert put_url(presigned.presigned_parts[0].url, piece, headers) == 200
+
+
+class _Slot:
+    def __init__(
+        self, client: Any, payload: bytes, *, take: int = 0, segment: int = 0, pid: str = _PID
+    ) -> None:
+        self.payload = payload
+        self.sha = hashlib.sha256(payload).hexdigest()
+        self.target = VideoMultipartSegmentTarget(
+            _SESSION, pid, take, segment, self.sha, len(payload)
+        )
+        planned = plan_video_multipart(
+            client, _SESSION, pid, take, segment, len(payload), _GIB, self.sha
+        )
+        self.object_key = planned.object_key
+        self.upload_id = planned.upload_id
+        self.checksum = planned.checksum
+        self.part_bytes = planned.part_bytes
+
+    def upload(self, client: Any) -> None:
+        _upload_whole(client, self, self.payload)
+
+    def complete(self, client: Any) -> None:
+        complete_video_multipart(
+            client, target=self.target, object_key=self.object_key, upload_id=self.upload_id
+        )
+
+    def stage(
+        self, root: Path, client: Any, on_staged: Any = lambda _staged: None
+    ) -> StagedVideoSegment:
+        return stage_video_segment(
+            root, client, target=self.target, object_key=self.object_key, on_staged=on_staged
+        )
+
+
+def _final_dir(root: Path, pid: str = _PID) -> Path:
+    return root / "media" / "video_segments" / _SESSION / pid
+
+
+def _staging_leftovers(root: Path) -> list[str]:
+    staging = record_artifacts_dir(root) / "video_direct_staging"
+    return sorted(p.name for p in staging.iterdir()) if staging.exists() else []
+
+
+@pytest.mark.parametrize("profile", ["s3", "r2", "minio"])
+def test_stage_works_on_every_checksum_profile(tmp_path: Path, profile: str) -> None:
+    payload = (b"profile-" + profile.encode()) * 300
+    with FakeS3Server(profile) as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        assert slot.checksum == ("md5" if profile == "minio" else "sha256")
+        slot.upload(client)
+        slot.complete(client)
+        seen: list[StagedVideoSegment] = []
+        staged = slot.stage(tmp_path, client, seen.append)
+        assert seen == [staged]
+        assert staged.reused is False
+        assert staged.sha256 == slot.sha and staged.size == len(payload)
+        final = tmp_path / staged.relpath
+        assert final.read_bytes() == payload
+        assert final.name == f"take-0-seg-0-{slot.sha[:16]}.mp4"
+        assert final.parent == _final_dir(tmp_path)
+        assert client.head_object(slot.object_key) is None
+        assert _staging_leftovers(tmp_path) == []
+
+
+def test_a_second_sha_for_the_same_slot_leaves_the_first_file_byte_identical(
+    tmp_path: Path,
+) -> None:
+    first_bytes = b"first-take-bytes" * 100
+    second_bytes = b"second-take-bytes" * 100
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        first = _Slot(client, first_bytes)
+        first.upload(client)
+        first.complete(client)
+        staged_first = first.stage(tmp_path, client)
+        before = (tmp_path / staged_first.relpath).read_bytes()
+        mtime = (tmp_path / staged_first.relpath).stat().st_mtime_ns
+
+        second = _Slot(client, second_bytes)
+        second.upload(client)
+        second.complete(client)
+        staged_second = second.stage(tmp_path, client)
+        assert staged_second.relpath != staged_first.relpath
+        assert (tmp_path / staged_first.relpath).read_bytes() == before == first_bytes
+        assert (tmp_path / staged_first.relpath).stat().st_mtime_ns == mtime
+        assert (tmp_path / staged_second.relpath).read_bytes() == second_bytes
+
+
+def test_different_bytes_under_the_staged_name_raise_and_touch_nothing(tmp_path: Path) -> None:
+    payload = b"real-bytes" * 100
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        slot.upload(client)
+        slot.complete(client)
+        final = _final_dir(tmp_path) / f"take-0-seg-0-{slot.sha[:16]}.mp4"
+        final.parent.mkdir(parents=True)
+        final.write_bytes(b"someone else's bytes")
+        called: list[object] = []
+        with pytest.raises(CodedError) as caught:
+            slot.stage(tmp_path, client, called.append)
+        assert caught.value.code == "video_segment_conflict"
+        assert called == []
+        assert final.read_bytes() == b"someone else's bytes"
+        assert client.head_object(slot.object_key) is not None
+        assert _staging_leftovers(tmp_path) == []
+
+
+def test_on_staged_raising_keeps_the_final_file_and_the_bucket_object(tmp_path: Path) -> None:
+    payload = b"keep-me" * 200
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        slot.upload(client)
+        slot.complete(client)
+
+        def refuse(_staged: StagedVideoSegment) -> None:
+            raise RuntimeError("ledger down")
+
+        with pytest.raises(RuntimeError, match="ledger down"):
+            slot.stage(tmp_path, client, refuse)
+        final = _final_dir(tmp_path) / f"take-0-seg-0-{slot.sha[:16]}.mp4"
+        assert final.read_bytes() == payload
+        assert client.head_object(slot.object_key) is not None
+        assert _staging_leftovers(tmp_path) == []
+
+
+def test_a_crash_between_the_move_and_the_ledger_write_restages_without_a_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"crash-window" * 200
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        slot.upload(client)
+        slot.complete(client)
+
+        def crash(_staged: StagedVideoSegment) -> None:
+            raise RuntimeError("process died")
+
+        with pytest.raises(RuntimeError):
+            slot.stage(tmp_path, client, crash)
+
+        reads: list[object] = []
+        real_get_range = client.get_range
+
+        def counting(*args: Any, **kwargs: Any) -> Any:
+            reads.append(args)
+            return real_get_range(*args, **kwargs)
+
+        monkeypatch.setattr(client, "get_range", counting)
+        seen: list[StagedVideoSegment] = []
+        staged = slot.stage(tmp_path, client, seen.append)
+        assert reads == []
+        assert staged.reused is True
+        assert seen == [staged]
+        assert staged.sha256 == slot.sha and staged.size == len(payload)
+        assert client.head_object(slot.object_key) is None
+
+
+def test_reuse_deletes_the_object_only_after_on_staged_returns(tmp_path: Path) -> None:
+    payload = b"order" * 300
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        slot.upload(client)
+        slot.complete(client)
+        with pytest.raises(RuntimeError):
+            slot.stage(tmp_path, client, lambda _s: (_ for _ in ()).throw(RuntimeError("x")))
+        present: list[bool] = []
+        slot.stage(
+            tmp_path,
+            client,
+            lambda _s: present.append(client.head_object(slot.object_key) is not None),
+        )
+        assert present == [True]
+        assert client.head_object(slot.object_key) is None
+
+
+def test_hash_mismatch_removes_partials_and_the_object_but_never_a_final_file(
+    tmp_path: Path,
+) -> None:
+    payload = b"mismatch-bytes" * 100
+    claimed = hashlib.sha256(b"something else entirely").hexdigest()
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        planned = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(payload), _GIB, claimed)
+        digest = part_checksum_b64(planned.checksum, payload)
+        target = VideoMultipartSegmentTarget(_SESSION, _PID, 0, 0, claimed, len(payload))
+        presigned = presign_video_multipart_parts(
+            client,
+            target=target,
+            object_key=planned.object_key,
+            upload_id=planned.upload_id,
+            part_numbers=[1],
+            part_digests_b64={1: digest},
+            checksum=planned.checksum,
+        )
+        assert (
+            put_url(
+                presigned.presigned_parts[0].url,
+                payload,
+                upload_part_headers(checksum_sha256_b64=digest),
+            )
+            == 200
+        )
+        complete_video_multipart(
+            client, target=target, object_key=planned.object_key, upload_id=planned.upload_id
+        )
+        sibling = _final_dir(tmp_path) / "take-0-seg-0-keepme.mp4"
+        sibling.parent.mkdir(parents=True)
+        sibling.write_bytes(b"neighbour")
+        called: list[object] = []
+        with pytest.raises(DownloadHashMismatch):
+            stage_video_segment(
+                tmp_path,
+                client,
+                target=target,
+                object_key=planned.object_key,
+                on_staged=called.append,
+            )
+        assert called == []
+        assert client.head_object(planned.object_key) is None
+        assert sorted(p.name for p in _final_dir(tmp_path).iterdir()) == [sibling.name]
+        assert sibling.read_bytes() == b"neighbour"
+        assert _staging_leftovers(tmp_path) == []
+
+
+def test_disk_full_keeps_the_object_and_leaves_no_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"disk-full" * 200
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        slot.upload(client)
+        slot.complete(client)
+        monkeypatch.setattr(
+            streamed_download.shutil, "disk_usage", lambda _p: SimpleNamespace(free=0)
+        )
+        with pytest.raises(DownloadPaused):
+            slot.stage(tmp_path, client)
+        assert client.head_object(slot.object_key) is not None
+        assert not _final_dir(tmp_path).exists()
+        assert _staging_leftovers(tmp_path) == []
+        monkeypatch.undo()
+        assert slot.stage(tmp_path, client).sha256 == slot.sha
+
+
+def test_complete_twice_succeeds_and_the_object_stays_whole(tmp_path: Path) -> None:
+    payload = b"twice" * 400
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        slot.upload(client)
+        slot.complete(client)
+        slot.complete(client)
+        head = client.head_object(slot.object_key)
+        assert head is not None and head.size == len(payload)
+        assert slot.stage(tmp_path, client).size == len(payload)
+
+
+def test_complete_with_a_missing_part_refuses_and_keeps_the_upload_open(tmp_path: Path) -> None:
+    part1 = b"P" * VIDEO_PART_BYTES
+    part2 = b"Q" * 1024
+    full = part1 + part2
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, full)
+        digest = part_checksum_b64(slot.checksum, part1)
+        presigned = presign_video_multipart_parts(
+            client,
+            target=slot.target,
+            object_key=slot.object_key,
+            upload_id=slot.upload_id,
+            part_numbers=[1],
+            part_digests_b64={1: digest},
+            checksum=slot.checksum,
+        )
+        assert (
+            put_url(
+                presigned.presigned_parts[0].url,
+                part1,
+                upload_part_headers(checksum_sha256_b64=digest),
+            )
+            == 200
+        )
+        with pytest.raises(CodedError) as caught:
+            slot.complete(client)
+        assert caught.value.code == "video_parts_missing"
+        assert client.head_object(slot.object_key) is None
+        assert [u.upload_id for u in client.list_multipart_uploads(slot.object_key)] == [
+            slot.upload_id
+        ]
+
+
+def test_complete_for_an_upload_that_is_gone_without_an_object_refuses(tmp_path: Path) -> None:
+    payload = b"gone" * 200
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        slot = _Slot(client, payload)
+        client.abort(slot.object_key, slot.upload_id)
+        with pytest.raises(CodedError) as caught:
+            slot.complete(client)
+        assert caught.value.code == "video_parts_missing"
