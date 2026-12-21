@@ -587,6 +587,9 @@ with axe before the collected results are asserted.
 | recovers failed PhoneVideoControls preview still image on the exact same URL via Refresh cameras on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | keeps Deliver readiness free of /api/video/export/readiness and omits the Video row when PODCAST_VIDEO is off on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | shows Deliver Video readiness row in needs-you and done states and routes Fix to Edit on Chromium and WebKit | `gui/web/e2e-compat/video-workspace-reload-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| renders PhoneVideoControls cleanly at 320x568 with 44px tap targets, 56x44 angle tiles, and axe clean on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| clamps PhoneVideoControls Full preview height at 667x375 short landscape without overflow on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| scales PhoneVideoControls cleanly at 200% text with zero overflow and 44px tap targets on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 

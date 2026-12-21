@@ -17,6 +17,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
 }
 
 .phone-video-title {
@@ -34,6 +35,7 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-bg-elevated);
+  min-inline-size: 0;
 }
 
 .phone-video-section-title {
@@ -48,22 +50,43 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-inline-size: 0;
 }
 
 .phone-video-angles-grid {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+  min-inline-size: 0;
 }
 
-.phone-video-angle-tile {
-  min-block-size: 2.75rem;
+.phone-video-panel .ui-control {
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
+}
+
+.phone-video-panel .ui-segmented {
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--touch-min);
+}
+
+.phone-video-panel .ui-segmented > .ui-control {
+  flex: 1 1 auto;
+  min-inline-size: var(--touch-min);
+  white-space: normal;
+  text-align: center;
+}
+
+.phone-video-panel .phone-video-angle-tile {
+  min-block-size: var(--touch-min);
   min-inline-size: 3.5rem;
 }
 
-.phone-video-twin-btn {
-  min-block-size: 2.75rem;
-  min-inline-size: 2.75rem;
+.phone-video-panel .phone-video-twin-btn {
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
 }
 
 .phone-video-meta {
@@ -90,16 +113,22 @@
 .phone-video-preview-stage {
   position: relative;
   margin-inline: auto;
-  inline-size: min(100%, calc(8.5rem * var(--phone-source-aspect, 1.7778)));
-  max-block-size: 8.5rem;
+  inline-size: min(
+    100%,
+    calc(min(8.5rem, 32dvh) * var(--phone-source-aspect, 1.7778))
+  );
+  max-block-size: min(8.5rem, 32dvh);
   aspect-ratio: var(--phone-source-aspect, 16 / 9);
   background: var(--color-bg-sunken);
   overflow: hidden;
 }
 
 .phone-video-preview[data-size="full"] .phone-video-preview-stage {
-  inline-size: min(100%, calc(16rem * var(--phone-source-aspect, 1.7778)));
-  max-block-size: 16rem;
+  inline-size: min(
+    100%,
+    calc(min(16rem, 45dvh) * var(--phone-source-aspect, 1.7778))
+  );
+  max-block-size: min(16rem, 45dvh);
 }
 
 .phone-video-crop-box {
