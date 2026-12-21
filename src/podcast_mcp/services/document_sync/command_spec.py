@@ -38,7 +38,7 @@ OWN_PENDING_ITEM = AllowOwn("updates only its own pending item")
 LOOSENED_AT_OFF = "applies at off; credited to the agent and undoable in History"
 NO_HISTORY_AT_OFF = Allow(
     "applies at off; credited to the agent in the command journal; writes no History step, "
-    "so the host reverses it with the inverse command, not Undo"
+    "and Undo does not reverse it"
 )
 OWN_HEAD_STEP = AllowOwn("moves only a history step the agent wrote or undid")
 OWN_APPLIED_EDIT = AllowOwn("restores only an applied edit this agent applied")

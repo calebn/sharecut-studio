@@ -37,10 +37,19 @@ def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
             raise DocumentConflictError(
                 "The alignment plan changed after it was reviewed.", code="align_plan_changed"
             )
-        if p["status"] == "done":
-            record = gate.mark_done(project, source="mcp", notes=p.get("text"))
-        else:
-            record = gate.mark_waived(project, reason=p.get("text") or "", source="mcp")
-        run_pending_epilogue(project)
-        ws.save()
+        path = gate.path(project)
+        before = path.read_bytes() if path.exists() else None
+        try:
+            if p["status"] == "done":
+                record = gate.mark_done(project, source="mcp", notes=p.get("text"))
+            else:
+                record = gate.mark_waived(project, reason=p.get("text") or "", source="mcp")
+            run_pending_epilogue(project)
+            ws.save()
+        except BaseException:
+            if before is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(before)
+            raise
     return record

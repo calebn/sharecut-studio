@@ -36,7 +36,7 @@ Order: `transcribe_tracks` → **`align_tracks`** → **`require_align_accept`**
 | `podcast align done` / `align_done_tool` | Clear gate after listen |
 | `podcast align waive --reason …` / `align_waive_tool` | Explicit skip; the reason may be up to 2000 characters |
 
-An agent's `align_done_tool` or `align_waive_tool` returns `pending_host_approval` by default. The gate stays closed and the pipeline gate keeps stopping until the host approves. Stop, do not retry, and read `align_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it. At agent review `off` the stamp applies at once.
+An agent's `align_done_tool` or `align_waive_tool` returns `pending_host_approval` by default. The gate stays closed and the pipeline gate keeps stopping until the host approves. Only these MCP tools are held. Never clear a gate another way: `pipeline_run` or `pipeline_set_config_tool` with `unattended`, and the CLI `refine-done`, `refine-waive`, `align done` and `align waive`, still stamp at once. Stop, do not retry, and read `align_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it. At agent review `off` the stamp applies at once.
 
 1. If pipeline stopped on the gate, read **`align brief`**.
 2. **`play --compare --start 0 --end 90`** (and opening windows).

@@ -27,7 +27,7 @@ Interactive / MCP sessions **must** clear the gate before narrative edits:
 | `transcript refine-done` / `transcript_refine_done_tool` | Mark complete after refine (notes up to 2000 characters). Pass the `fingerprint` you reviewed, from `refine-status` (`--expected-fingerprint` / `expected_fingerprint`) to refuse with `transcript_changed` if the transcript changed since |
 | `transcript refine-waive --reason …` / `transcript_refine_waive_tool` | Explicit skip (user/agent); the reason may be up to 2000 characters |
 
-An agent's `transcript_refine_done_tool` or `transcript_refine_waive_tool` returns `pending_host_approval` by default. The gate stays closed, and focus, tighten and NL edits keep answering `transcript_refine_required` until the host approves. Stop, do not retry, and read `transcript_refine_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it. At agent review `off` the stamp applies at once.
+An agent's `transcript_refine_done_tool` or `transcript_refine_waive_tool` returns `pending_host_approval` by default. The gate stays closed, and focus, tighten and NL edits keep answering `transcript_refine_required` until the host approves. Only these MCP tools are held. Never clear a gate another way: `pipeline_run` or `pipeline_set_config_tool` with `unattended`, and the CLI `refine-done`, `refine-waive`, `align done` and `align waive`, still stamp at once. Stop, do not retry, and read `transcript_refine_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it. At agent review `off` the stamp applies at once.
 
 Precorrect `--apply` resets status to **pending**. After that, a done or waived status goes stale only when word text changes (a correction or re-transcription). Approved cuts, apply-all, and premix renders never stale it. See [docs/transcript-workflow.md § What stales a refine decision](../../../docs/transcript-workflow.md#what-stales-a-refine-decision). Unattended pipelines (`PODCAST_BATCH=1` or `podcast pipeline run --unattended`) auto-waive when `analysis.transcript_refine.mode` is `waive_unattended` (default). Agents must **not** set unattended flags — do the episode pass, then `refine-done`.
 
@@ -104,7 +104,7 @@ For bleed-overlap homophones or both tracks garble differently, hand off to [pod
 1. One `apply_transcript_cleanup_tool` per track per approved batch
 2. Once the corrections have applied (the host approved them, or no `status: pending_host_approval` came back), `search_transcript_tool` for old garbled strings — zero hits
 3. Spot-check `transcripts/combined.json`
-4. **`transcript_refine_done_tool`** (or CLI `refine-done`) with a short notes summary
+4. **`transcript_refine_done_tool`** with a short notes summary
 
 ## Common patterns (Shot of Truth–style)
 

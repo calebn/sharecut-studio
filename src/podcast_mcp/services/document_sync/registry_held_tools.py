@@ -15,7 +15,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
     "StampReviewGate": CommandSpec(
         payload=p.StampReviewGatePayload,
         handler=gates.stamp_review_gate,
-        host_only_reason="a review gate is the host's sign-off; a share link never stamps it",
+        host_only_reason="a review gate is the host's sign-off; an Editor link marks the transcript only through its own guest route",
         gui=NO_GUI_SENDER,
         mcp=named(
             "transcript_refine_done_tool",

@@ -2069,7 +2069,7 @@
         "rule": "hold"
       },
       "agent_off": {
-        "reason": "applies at off; credited to the agent in the command journal; writes no History step, so the host reverses it with the inverse command, not Undo",
+        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
         "rule": "allow"
       },
       "verdicts": {

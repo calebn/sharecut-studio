@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.config.defaults import unsure_word_confidence
-from podcast_mcp.edits.review_gate import ReviewSource
+from podcast_mcp.edits.review_gate import ReviewSource, ReviewStatus
 from podcast_mcp.edits.transcript_correct import list_low_confidence
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.services.app import ProjectWorkspace, ReviewGateService
@@ -38,6 +38,13 @@ class TranscriptRefineService(ReviewGateService):
             "low_confidence_words": len(list_low_confidence(self.ws.project, line)),
             "low_confidence_threshold": line,
         }
+
+    def stamp_payload(
+        self, status: ReviewStatus, text: str | None, *, expected_fingerprint: str | None = None
+    ) -> Mapping[str, Any]:
+        payload = super().stamp_payload(status, text, expected_fingerprint=expected_fingerprint)
+        self._require_unchanged(expected_fingerprint)
+        return payload
 
     def mark_done(
         self,

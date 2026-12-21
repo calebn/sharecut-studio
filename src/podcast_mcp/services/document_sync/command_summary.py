@@ -139,5 +139,5 @@ def describe_stamp_review_gate(payload: Mapping[str, Any]) -> Summary:
             if waived
             else "Mark the transcript check done:"
         )
-    line = f"{lead} {text}".rstrip()
+    line = f"{lead} {text}" if text else lead.removesuffix(":")
     return Summary(line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…", None, ())
