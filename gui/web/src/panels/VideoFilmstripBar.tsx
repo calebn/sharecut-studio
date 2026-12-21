@@ -133,14 +133,23 @@ export function VideoFilmstripBar({
 
   const liveExternalSec =
     playheadSec !== undefined ? clampSec(playheadSec, track.durationSec) : null;
-  const staleLiveScrub =
-    liveExternalSec !== null &&
-    !scrubState.dragging &&
-    scrubState.sec !== null &&
-    scrubState.externalSec !== null &&
-    Math.abs(liveExternalSec - scrubState.externalSec) > 1e-6;
+  if (
+    scrubState.readyKey !== readyKey ||
+    (liveExternalSec !== null &&
+      scrubState.sec !== null &&
+      !scrubState.dragging &&
+      scrubState.externalSec !== null &&
+      Math.abs(liveExternalSec - scrubState.externalSec) > 1e-6)
+  ) {
+    setScrubState({
+      readyKey,
+      sec: null,
+      dragging: false,
+      externalSec: liveExternalSec,
+    });
+  }
   const activeScrubSec =
-    scrubState.readyKey === readyKey && !staleLiveScrub ? scrubState.sec : null;
+    scrubState.readyKey === readyKey ? scrubState.sec : null;
   const baselineSec =
     activeScrubSec !== null
       ? clampSec(activeScrubSec, track.durationSec)
@@ -213,6 +222,7 @@ export function VideoFilmstripBar({
   };
 
   const endPointerScrub = () => {
+    setHoverSec(null);
     if (!pointerScrubbingRef.current) return;
     pointerScrubbingRef.current = false;
     setScrubState((prev) =>

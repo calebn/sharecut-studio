@@ -227,7 +227,7 @@ describe("VideoFilmstripBar", () => {
       "10.0000%",
     );
 
-    // Scrub via change, then advance external playhead -> bar follows external playhead.
+    // Scrub via change, advance external playhead, then return to pre-scrub 10s -> stale 25s does not resurrect.
     fireEvent.change(slider, { target: { value: "25" } });
     expect(slider).toHaveValue("25");
     rerender(
@@ -244,6 +244,21 @@ describe("VideoFilmstripBar", () => {
       "35.0000%",
     );
     expect(slider).toHaveAttribute("aria-valuetext", "00:35.000 of 01:40.000");
+
+    rerender(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        playheadSec={10}
+        onSeek={onSeek}
+      />,
+    );
+    expect(slider).toHaveValue("10");
+    expect(trackEl?.style.getPropertyValue("--filmstrip-playhead-left")).toBe(
+      "10.0000%",
+    );
+    expect(slider).toHaveAttribute("aria-valuetext", "00:10.000 of 01:40.000");
 
     // During an active pointer drag, external ticks do not clobber dragged position.
     const rectSpy = vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({
@@ -271,8 +286,9 @@ describe("VideoFilmstripBar", () => {
     );
     expect(slider).toHaveValue("60");
 
+    // Touch / in-track pointerUp (no pointerLeave) clears hover Preview and resumes live tracking.
     fireEvent.pointerUp(slider);
-    fireEvent.pointerLeave(slider);
+    expect(within(region).queryByText(/Preview /)).not.toBeInTheDocument();
     rerender(
       <VideoFilmstripBar
         cameraId="cam-a"
@@ -286,6 +302,9 @@ describe("VideoFilmstripBar", () => {
     expect(trackEl?.style.getPropertyValue("--filmstrip-playhead-left")).toBe(
       "42.0000%",
     );
+    expect(slider).toHaveAttribute("aria-valuetext", "00:42.000 of 01:40.000");
+    expect(within(region).getByText(/00:42\.000/)).toBeInTheDocument();
+    expect(within(region).queryByText(/Preview /)).not.toBeInTheDocument();
     rectSpy.mockRestore();
     expect(container.querySelector(".video-filmstrip")).toBeInTheDocument();
   });
