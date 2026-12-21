@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from podcast_mcp.models import Camera, EpisodeProject
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+from podcast_mcp.services.media import (
+    SegmentLedgerAnchor,
+    VideoSegmentSpec,
+    find_landed_segment,
+    land_video_segment,
+)
+from podcast_mcp.services.record.landing import (
+    RecordLandingError,
+    record_source_id,
+    room_land_lock,
+)
+from podcast_mcp.services.record.state import owed_segments
+from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.upload_direct import video_segment_relpath
+from podcast_mcp.services.record.video_landing_authority import VerdictKind, decide
+from podcast_mcp.services.record.video_landing_lead import (
+    AudioSpan,
+    Lead,
+    choose_lead,
+    pick_camera,
+)
+from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts
+from podcast_mcp.services.record.video_segment_store import (
+    VideoSegmentReason,
+    VideoSegmentRow,
+    VideoSegmentState,
+)
+from podcast_mcp.services.record.video_upload_multipart import MISMATCH_SUFFIX
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.workspace_admission import operation, project_ref
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle
+
+log = logging.getLogger(__name__)
+
+_S = VideoSegmentState
+_R = VideoSegmentReason
+OVERRUN_TOLERANCE_SEC = 0.5
+CLIENT_ID = "system:video_landing"
+
+
+def _length(declared: float, measured: float) -> float:
+    if measured <= declared or measured - declared > OVERRUN_TOLERANCE_SEC:
+        return measured
+    return declared
+
+
+def _hash_ok(path: Path, expected: str) -> bool:
+    return sha256_file(path).lower() == expected.lower()
+
+
+def _prelock(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bool | None:
+    store = cycle.store()
+    path = cycle.root / rel
+    if not path.is_file():
+        if (cycle.root / "media").is_dir():
+            store.transition(
+                row.key,
+                row.sha256,
+                row.state,
+                _S.FAILED,
+                reason=_R.FILE_MISSING,
+                now_ns=cycle.now(),
+            )
+            return True
+        cycle.defer(row, _R.PROJECT_BUSY)
+        return False
+    if _hash_ok(path, row.sha256) or _hash_ok(path, row.sha256):
+        return None
+    aside = path.with_name(path.name + MISMATCH_SUFFIX)
+    path.replace(aside)
+    store.transition(
+        row.key, row.sha256, row.state, _S.FAILED, reason=_R.SHA256_MISMATCH, now_ns=cycle.now()
+    )
+    return True
+
+
+def _spans(
+    project: EpisodeProject, uploads: RecordUploadService, row: VideoSegmentRow
+) -> tuple[list[AudioSpan], int]:
+    status = uploads.status(session_id=row.session_id, participant_id=row.participant_id)
+    spans: list[AudioSpan] = []
+    have_max = -1
+    for seg in status["segments"]:
+        if int(seg["take_index"]) != row.take_index or not seg.get("file_ack"):
+            continue
+        index = int(seg["segment_index"])
+        have_max = max(have_max, index)
+        source = project.source_by_id(
+            record_source_id(row.session_id, row.take_index, row.participant_id, index)
+        )
+        landed = bool(seg.get("landed")) and source is not None and source.duration_sec is not None
+        spans.append(
+            AudioSpan(
+                index,
+                int(seg.get("join_offset_ms") or 0) / 1000.0,
+                float(source.duration_sec)
+                if landed and source is not None and source.duration_sec
+                else None,
+                landed,
+            )
+        )
+    return spans, have_max
+
+
+def _track_for(project: EpisodeProject, source_id: str, start: float, length: float) -> str | None:
+    best: tuple[float, str] | None = None
+    for clip in project.clips:
+        if clip.source_id != source_id:
+            continue
+        overlap = max(0.0, min(start + length, clip.source_end) - max(start, clip.source_start))
+        if best is None or overlap > best[0]:
+            best = (overlap, clip.track_id)
+    return None if best is None else best[1]
+
+
+def _add_camera(ws: ProjectWorkspace, camera_id: str, track_id: str) -> None:
+    def apply(project: EpisodeProject) -> None:
+        track = project.track_by_id(track_id)
+        if track is None or any(cam.id == camera_id for cam in project.timeline.cameras):
+            raise CodedValueError("camera cannot be added", code="conflict")
+        project.timeline.cameras.append(
+            Camera(id=camera_id, label=f"{track.label} camera", follows_track_id=track_id)
+        )
+
+    history = SystemHistorySpec(
+        before="before add recording camera",
+        after="add recording camera",
+        operation="record_add_camera",
+    )
+    submit_system_mutation(ws, "add recording camera", apply, client_id=CLIENT_ID, history=history)
+
+
+def _facts(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> VideoSegmentFacts:
+    if row.probe_json:
+        try:
+            return VideoSegmentFacts.from_json(row.probe_json)
+        except (ValueError, KeyError, TypeError):
+            pass
+    return cycle.probe(cycle.root / rel)
+
+
+def _mark_landed(cycle: VideoLandingCycle, row: VideoSegmentRow, media_id: str) -> bool:
+    done = cycle.store().transition(
+        row.key, row.sha256, _S.STAGED, _S.LANDED, media_id=media_id, now_ns=cycle.now()
+    )
+    return done.applied
+
+
+def _refuse(cycle: VideoLandingCycle, row: VideoSegmentRow, reason: _R) -> bool:
+    cycle.store().transition(
+        row.key, row.sha256, _S.STAGED, _S.LAND_FAILED, reason=reason, now_ns=cycle.now()
+    )
+    return True
+
+
+def _land_error(cycle: VideoLandingCycle, row: VideoSegmentRow, exc: Exception) -> bool:
+    fresh = ProjectWorkspace.open(cycle.path).project
+    found = find_landed_segment(
+        fresh,
+        take_id=f"{row.session_id}/{row.take_index}/{row.participant_id}",
+        segment_index=row.segment_index,
+        sha256=row.sha256,
+    )
+    if found is not None:
+        return _mark_landed(cycle, row, found)
+    if isinstance(exc, RecordLandingError):
+        cycle.defer(row, _R.PROJECT_BUSY)
+        return False
+    if isinstance(exc, CodedValueError):
+        if exc.code == "conflict":
+            overlap = "overlaps" in str(exc)
+            return _refuse(cycle, row, _R.SEGMENT_OVERLAP if overlap else _R.SEGMENT_CONFLICT)
+        if exc.code in {"missing_media", "sha256_mismatch"}:
+            cycle.defer(row, _R.PROJECT_BUSY)
+            return False
+    return _refuse(cycle, row, _R.PROJECT_REFUSED)
+
+
+def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
+    if cycle.verdict(row) is None:
+        return False
+    rel = video_segment_relpath(
+        row.session_id, row.participant_id, row.take_index, row.segment_index, row.sha256
+    )
+    early = _prelock(cycle, row, rel)
+    if early is not None:
+        return early
+    outer = ProjectWorkspace.open(cycle.path)
+    held = time.monotonic()
+    try:
+        with (
+            operation(project_ref(outer.project)),
+            room_land_lock(outer.project.workspace_path(), row.session_id),
+        ):
+            return _land_locked(cycle, row, rel)
+    except RecordLandingError:
+        cycle.defer(row, _R.PROJECT_BUSY)
+        return False
+    finally:
+        log.info("video landing hold seconds=%.2f", time.monotonic() - held)
+
+
+def _land_locked(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bool:
+    store = cycle.store()
+    current = store.get(row.key)
+    if current is None or current.sha256 != row.sha256 or current.state is not _S.STAGED:
+        return False
+    ws = ProjectWorkspace.open(cycle.path)
+    project = ws.project
+    verdict = decide(project, current)
+    if verdict.kind is not VerdictKind.GO:
+        cycle.apply_verdict(current, verdict)
+        return verdict.kind is not VerdictKind.WAIT and verdict.kind is not VerdictKind.LIVE
+    take_id = f"{row.session_id}/{row.take_index}/{row.participant_id}"
+    found = find_landed_segment(
+        project, take_id=take_id, segment_index=row.segment_index, sha256=row.sha256
+    )
+    if found is not None:
+        return _mark_landed(cycle, row, found)
+    try:
+        facts = _facts(cycle, row, rel)
+        length = _length(row.duration_sec, facts.duration_sec)
+        uploads = RecordUploadService(project)
+        spans, have_max = _spans(project, uploads, row)
+        assert verdict.take is not None and verdict.person is not None
+        owed = owed_segments(verdict.take, verdict.person, have_max)
+        lead = choose_lead(
+            start_sec=row.start_session_sec, length_sec=length, spans=spans, owed=owed
+        )
+        track_id = None if lead is None else _lead_track(project, row, lead, length)
+        if lead is None or track_id is None:
+            cycle.defer(row, _R.WAITING_AUDIO)
+            return False
+        camera_id, exists = pick_camera(project, track_id=track_id, take_id=take_id)
+        if not exists:
+            _add_camera(ws, camera_id, track_id)
+            ws = ProjectWorkspace.open(cycle.path)
+        lead_id = record_source_id(
+            row.session_id, row.take_index, row.participant_id, lead.segment_index
+        )
+        offset = row.start_session_sec - lead.join_sec
+        anchor = SegmentLedgerAnchor(
+            max(facts.start_pts_sec, 0.0), offset - min(facts.start_pts_sec, 0.0)
+        )
+        spec = VideoSegmentSpec(
+            take_id=take_id,
+            participant_id=row.participant_id,
+            camera_id=camera_id,
+            segment_index=row.segment_index,
+            rung_id=row.rung_id,
+            width=facts.width,
+            height=facts.height,
+            fps=facts.fps,
+            start_session_sec=row.start_session_sec,
+            duration_sec=length,
+            sha256=row.sha256,
+            codec=facts.codec,
+            lead_source_id=lead_id,
+            ledger_anchors=(anchor,),
+            expected_bytes=row.declared_bytes,
+        )
+        result = land_video_segment(ws, segment=spec, segment_path=rel, expected_segment_count=None)
+    except Exception as exc:
+        return _land_error(cycle, row, exc)
+    return _mark_landed(cycle, row, result.media_id)
+
+
+def _lead_track(
+    project: EpisodeProject, row: VideoSegmentRow, lead: Lead, length: float
+) -> str | None:
+    source_id = record_source_id(
+        row.session_id, row.take_index, row.participant_id, lead.segment_index
+    )
+    return _track_for(project, source_id, row.start_session_sec - lead.join_sec, length)
+
+
+__all__ = ["land_staged_row"]

@@ -94,9 +94,7 @@ def test_b_frames_do_not_confuse_the_extent(tmp_path: Path) -> None:
     assert facts.start_pts_sec >= 0.0
 
 
-def test_a_negative_first_time_is_kept(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_negative_first_time_is_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = make_mp4(tmp_path / "n.mp4")
     monkeypatch.setattr(FFmpegEngine, "video_packet_extent", lambda *_a, **_k: (-0.1, 1.9))
     facts = probe_staged_video(path)
@@ -177,9 +175,7 @@ def test_a_killed_probe_is_incomplete_not_invalid(
 ) -> None:
     path = make_mp4(tmp_path / "k.mp4")
     real = subprocess.CompletedProcess(args=[], returncode=-9, stdout="", stderr="")
-    monkeypatch.setattr(
-        "podcast_mcp.engines.ffmpeg.probe.runtime.run", lambda *_a, **_k: real
-    )
+    monkeypatch.setattr("podcast_mcp.engines.ffmpeg.probe.runtime.run", lambda *_a, **_k: real)
     with pytest.raises(ProbeIncomplete):
         FFmpegEngine().probe_video_json(path)
 

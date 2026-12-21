@@ -1,0 +1,585 @@
+from __future__ import annotations
+
+import contextlib
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import cast
+
+from podcast_mcp.project.io import resolve_project_path
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import (
+    DownloadBusy,
+    DownloadCancelled,
+    DownloadHashMismatch,
+    DownloadObjectChanged,
+    DownloadObjectRejected,
+    DownloadPaused,
+    DownloadRangeFailed,
+)
+from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.upload_direct import video_segment_relpath
+from podcast_mcp.services.record.video_landing_authority import (
+    Verdict,
+    VerdictKind,
+    decide,
+    take_live,
+)
+from podcast_mcp.services.record.video_landing_land import land_staged_row
+from podcast_mcp.services.record.video_segment_probe import (
+    NotVideoError,
+    ProbeToolMissingError,
+    ProbeUnavailableError,
+    VideoSegmentFacts,
+)
+from podcast_mcp.services.record.video_segment_store import (
+    VideoSegmentReason,
+    VideoSegmentRow,
+    VideoSegmentState,
+    VideoSegmentStore,
+    cached_video_segment_store,
+)
+from podcast_mcp.services.record.video_upload_caps import (
+    VIDEO_OPEN_EXPIRY_S,
+    VideoObjectRejectedError,
+    VideoPartsMissingError,
+    VideoSegmentConflictError,
+    VideoUploadGoneError,
+)
+from podcast_mcp.services.record.video_upload_multipart import (
+    StagedVideoSegment,
+    VideoMultipartSegmentTarget,
+    VideoUploadReadiness,
+    abort_video_multipart,
+    complete_video_multipart,
+    purge_video_segment_files,
+    stage_video_segment,
+    sweep_video_staging,
+    video_upload_ready,
+)
+from podcast_mcp.services.session_sync import sync_db_path
+from podcast_mcp.util.object_store import (
+    MultipartUploadGoneError,
+    ObjectStoreClient,
+)
+from podcast_mcp.util.workspace_admission import project_ref
+from podcast_mcp.util.write_failure import is_disk_full
+
+log = logging.getLogger(__name__)
+
+_S = VideoSegmentState
+_R = VideoSegmentReason
+
+NS = 10**9
+BASE_DELAY_NS = 15 * NS
+LONG_CAP_NS = 30 * 60 * NS
+SHORT_CAP_NS = 2 * 60 * NS
+STALE_AHEAD_NS = 30 * 60 * NS
+LIVE_CHECK_S = 5.0
+LAND_RETRY_LIMIT = 3
+OPEN_RECHECK_NS = 60 * NS
+
+_SHORT_REASONS = frozenset({_R.WAITING_AUDIO, _R.PROJECT_BUSY})
+
+RowId = tuple[str, int, str, int, str]
+
+
+def row_id(row: VideoSegmentRow) -> RowId:
+    return (*row.key, row.sha256)
+
+
+@dataclass
+class WorkerMemory:
+    started_ns: int
+    attempts: dict[RowId, int] = field(default_factory=dict)
+    rechecks: dict[RowId, int] = field(default_factory=dict)
+    primed: set[Path] = field(default_factory=set)
+    waiting_logged: int = -1
+
+
+class CancellableClient:
+    def __init__(self, client: ObjectStoreClient, cancel: Callable[[], bool]) -> None:
+        self._client = client
+        self._cancel = cancel
+
+    def get_range(self, *args: object, **kwargs: object) -> object:
+        if self._cancel():
+            raise DownloadCancelled("The download was cancelled.")
+        return self._client.get_range(*args, **kwargs)  # type: ignore[arg-type]
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._client, name)
+
+
+class _CasLost(Exception):
+    pass
+
+
+class VideoLandingCycle:
+    def __init__(
+        self,
+        *,
+        project_file: Path,
+        memory: WorkerMemory,
+        client_factory: Callable[[], ObjectStoreClient | None],
+        clock: Callable[[], int],
+        probe: Callable[..., VideoSegmentFacts],
+        cancel: Callable[[], bool],
+    ) -> None:
+        self._path = project_file
+        self._mem = memory
+        self._client_factory = client_factory
+        self._clock = clock
+        self._probe = probe
+        self._cancel = cancel
+        self._root = resolve_project_path(project_file).parent
+        self._store: VideoSegmentStore | None = None
+        self._client: ObjectStoreClient | None = None
+        self._client_read = False
+        self._live_checked_at = 0.0
+        self._live = False
+        self._acted = False
+
+    @property
+    def root(self) -> Path:
+        return self._root
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    def probe(self, path: Path) -> VideoSegmentFacts:
+        return self._probe(path, cancel=self._cancel)
+
+    def defer(self, row: VideoSegmentRow, reason: VideoSegmentReason) -> None:
+        self._defer(row, reason)
+
+    def verdict(self, row: VideoSegmentRow) -> Verdict | None:
+        return self._verdict(row)
+
+    def apply_verdict(self, row: VideoSegmentRow, verdict: Verdict) -> Verdict | None:
+        return self._apply_verdict(row, verdict)
+
+    def workspace(self) -> ProjectWorkspace:
+        return ProjectWorkspace.open(self._path)
+
+    def store(self) -> VideoSegmentStore:
+        if self._store is None:
+            ws = self.workspace()
+            self._store = cached_video_segment_store(
+                sync_db_path(ws.project), workspace_ref=project_ref(ws.project)
+            )
+        return self._store
+
+    def client(self) -> ObjectStoreClient | None:
+        if not self._client_read:
+            self._client_read = True
+            try:
+                self._client = self._client_factory()
+            except Exception as exc:
+                log.warning("object store client unavailable (%s)", type(exc).__name__)
+                self._client = None
+        return self._client
+
+    def now(self) -> int:
+        return self._clock()
+
+    def run(self) -> bool:
+        if self._prime():
+            return True
+        if self._heal():
+            return True
+        if self._purge():
+            return True
+        ws = self.workspace()
+        if take_live(ws.project):
+            self._mark_take_open()
+            return False
+        self._log_waiting()
+        worked = self._land() or self._stage() or self._settle()
+        return worked or self._acted
+
+    def _prime(self) -> bool:
+        if self._root in self._mem.primed:
+            return False
+        sweep_video_staging(self._root)
+        store = self.store()
+        moved = 0
+        for row in store.non_terminal_rows():
+            if row.state is _S.LAND_FAILED and row.land_attempts < LAND_RETRY_LIMIT:
+                done = store.transition(row.key, row.sha256, _S.LAND_FAILED, _S.STAGED)
+                moved += 1 if done.applied else 0
+        self._mem.primed.add(self._root)
+        return False
+
+    def _heal(self) -> bool:
+        store = self.store()
+        rows = store.non_terminal_rows()
+        if not rows:
+            return False
+        project = self.workspace().project
+        healed = False
+        checked: dict[str, set[int]] = {}
+        for row in rows:
+            if row.session_id not in checked:
+                try:
+                    checked[row.session_id] = RecordUploadService(project).tombstoned_takes(
+                        row.session_id
+                    )
+                except Exception as exc:
+                    log.warning("tombstones unreadable (%s)", type(exc).__name__)
+                    checked[row.session_id] = set()
+            if row.take_index in checked[row.session_id]:
+                healed = store.mark_take_discarded(row.session_id, row.take_index) > 0 or healed
+        return healed
+
+    def _purge(self) -> bool:
+        store = self.store()
+        owed = store.rows_owing_purge()
+        if not owed:
+            return False
+        project = self.workspace().project
+        used = {src.path for src in project.sources}
+        progress = False
+        for stale in owed:
+            row = store.get(stale.key)
+            if (
+                row is None
+                or row.sha256 != stale.sha256
+                or row.state is not stale.state
+                or not row.purge_owed
+            ):
+                continue
+            if self._purge_row(row, used):
+                progress = True
+        return progress
+
+    def _purge_row(self, row: VideoSegmentRow, used: set[str]) -> bool:
+        rel = video_segment_relpath(
+            row.session_id,
+            row.participant_id,
+            row.take_index,
+            row.segment_index,
+            row.sha256,
+        )
+        purge_video_segment_files(
+            self._root,
+            session_id=row.session_id,
+            participant_id=row.participant_id,
+            take_index=row.take_index,
+            segment_index=row.segment_index,
+            sha256=row.sha256,
+            keep_final=rel in used,
+        )
+        client = self.client()
+        if client is None:
+            return False
+        try:
+            if row.upload_id:
+                with contextlib.suppress(MultipartUploadGoneError):
+                    abort_video_multipart(
+                        client,
+                        session_id=row.session_id,
+                        participant_id=row.participant_id,
+                        take_index=row.take_index,
+                        segment_index=row.segment_index,
+                        sha256=row.sha256,
+                        object_key=row.object_key,
+                        upload_id=row.upload_id,
+                    )
+            client.delete_object(row.object_key)
+        except Exception as exc:
+            log.warning("purge of a video segment is waiting (%s)", type(exc).__name__)
+            return False
+        done = self.store().mark_purged(row.key, row.sha256, row.state)
+        return done.applied
+
+    def _mark_take_open(self) -> None:
+        store = self.store()
+        for row in store.non_terminal_rows():
+            if row.reason != _R.TAKE_OPEN.value or row.retry_after_ns != 0:
+                store.defer(
+                    row.key,
+                    row.sha256,
+                    row.state,
+                    reason=_R.TAKE_OPEN,
+                    retry_after_ns=0,
+                    now_ns=self.now(),
+                )
+
+    def _log_waiting(self) -> None:
+        count = sum(
+            1
+            for row in self.store().non_terminal_rows()
+            if row.reason in {_R.WAITING_AUDIO.value, _R.PROBE_UNREADABLE.value}
+        )
+        if count != self._mem.waiting_logged:
+            self._mem.waiting_logged = count
+            log.info("video segments waiting or unreadable count=%d", count)
+
+    def _due(self, row: VideoSegmentRow) -> bool:
+        now = self.now()
+        if row.state is _S.OPEN and self._mem.rechecks.get(row_id(row), 0) > now:
+            return False
+        return (
+            row.retry_after_ns <= now
+            or row.updated_ns < self._mem.started_ns
+            or row.retry_after_ns > now + STALE_AHEAD_NS
+        )
+
+    def _rows(self, *states: VideoSegmentState) -> list[VideoSegmentRow]:
+        return [
+            row
+            for row in self.store().non_terminal_rows()
+            if row.state in states and self._due(row)
+        ]
+
+    def _defer(self, row: VideoSegmentRow, reason: VideoSegmentReason) -> None:
+        now = self.now()
+        ident = row_id(row)
+        count = self._mem.attempts.get(ident, 0)
+        cap = SHORT_CAP_NS if reason in _SHORT_REASONS else LONG_CAP_NS
+        delay = min(cap, BASE_DELAY_NS * (2**count))
+        self._mem.attempts[ident] = min(count + 1, 30)
+        if row.state is _S.OPEN:
+            self._mem.rechecks[ident] = now + delay
+            return
+        self.store().defer(
+            row.key, row.sha256, row.state, reason=reason, retry_after_ns=now + delay, now_ns=now
+        )
+
+    def _progressed(self, row: VideoSegmentRow) -> bool:
+        self._mem.attempts.pop(row_id(row), None)
+        self._mem.rechecks.pop(row_id(row), None)
+        return True
+
+    def _verdict(self, row: VideoSegmentRow) -> Verdict | None:
+        verdict = decide(self.workspace().project, row)
+        return self._apply_verdict(row, verdict)
+
+    def _apply_verdict(self, row: VideoSegmentRow, verdict: Verdict) -> Verdict | None:
+        store = self.store()
+        if verdict.kind is VerdictKind.GO:
+            return verdict
+        if verdict.kind is VerdictKind.DISCARDED:
+            store.mark_take_discarded(row.session_id, row.take_index)
+            self._acted = True
+        elif verdict.kind is VerdictKind.REFUSED:
+            self._acted = True
+            store.transition(
+                row.key, row.sha256, row.state, _S.REFUSED, reason=verdict.reason, now_ns=self.now()
+            )
+        elif verdict.kind is VerdictKind.LIVE:
+            self._mark_take_open()
+        return None
+
+    def _live_now(self) -> bool:
+        now = time.monotonic()
+        if now - self._live_checked_at >= LIVE_CHECK_S:
+            self._live_checked_at = now
+            self._live = take_live(self.workspace().project)
+        return self._live
+
+    def _land(self) -> bool:
+        for row in self._rows(_S.STAGED):
+            try:
+                if land_staged_row(self, row):
+                    return self._progressed(row)
+            except Exception as exc:
+                log.warning("video landing deferred (%s)", type(exc).__name__)
+                self._defer(row, _R.PROJECT_BUSY)
+        return False
+
+    def _stage(self) -> bool:
+        for row in self._rows(_S.UPLOADED):
+            try:
+                if self._stage_row(row):
+                    return self._progressed(row)
+            except Exception as exc:
+                log.warning("video staging deferred (%s)", type(exc).__name__)
+                self._defer(row, _R.STORE_UNREACHABLE)
+        return False
+
+    def _target(self, row: VideoSegmentRow) -> VideoMultipartSegmentTarget:
+        return VideoMultipartSegmentTarget(
+            row.session_id,
+            row.participant_id,
+            row.take_index,
+            row.segment_index,
+            row.sha256,
+            row.declared_bytes,
+        )
+
+    def _stage_row(self, row: VideoSegmentRow) -> bool:
+        if self._verdict(row) is None:
+            return False
+        client = self.client()
+        if client is None:
+            self._defer(row, _R.STORE_UNREACHABLE)
+            return False
+        store = self.store()
+
+        def cancelled() -> bool:
+            return self._cancel() or self._live_now()
+
+        def on_staged(staged: StagedVideoSegment) -> None:
+            relpath = staged.relpath
+            facts = self._probe(self._root / relpath, cancel=cancelled)
+            moved = store.transition(
+                row.key,
+                row.sha256,
+                _S.UPLOADED,
+                _S.STAGED,
+                relpath=relpath,
+                probe_json=facts.to_json(),
+                now_ns=self.now(),
+            )
+            if not moved.applied:
+                raise _CasLost
+
+        wrapped = cast(ObjectStoreClient, CancellableClient(client, cancelled))
+        try:
+            stage_video_segment(
+                self._root,
+                wrapped,
+                target=self._target(row),
+                object_key=row.object_key,
+                on_staged=on_staged,
+                cancel=cancelled,
+            )
+        except _CasLost:
+            self._acted = True
+            return False
+        except NotVideoError:
+            return self._reject_not_video(row, client)
+        except ProbeToolMissingError:
+            self._defer(row, _R.PROBE_TOOL_MISSING)
+            return False
+        except ProbeUnavailableError:
+            self._defer(row, _R.PROBE_UNREADABLE)
+            return False
+        except DownloadCancelled:
+            return False
+        except DownloadHashMismatch:
+            return self._fail(row, _R.SHA256_MISMATCH)
+        except DownloadObjectRejected:
+            return self._fail(row, _R.OBJECT_REJECTED)
+        except DownloadPaused:
+            self._defer(row, _R.DISK_FULL)
+            return False
+        except (DownloadBusy, DownloadObjectChanged, DownloadRangeFailed):
+            self._defer(row, _R.STORE_UNREACHABLE)
+            return False
+        except VideoSegmentConflictError:
+            self._defer(row, _R.SEGMENT_CONFLICT)
+            return False
+        except OSError as exc:
+            self._defer(row, _R.DISK_FULL if is_disk_full(exc) else _R.STORE_UNREACHABLE)
+            return False
+        return True
+
+    def _fail(self, row: VideoSegmentRow, reason: VideoSegmentReason) -> bool:
+        done = self.store().transition(
+            row.key, row.sha256, row.state, _S.FAILED, reason=reason, now_ns=self.now()
+        )
+        return done.applied
+
+    def _reject_not_video(self, row: VideoSegmentRow, client: ObjectStoreClient) -> bool:
+        try:
+            client.delete_object(row.object_key)
+        except Exception as exc:
+            log.warning("rejected video object not deleted (%s)", type(exc).__name__)
+            self._defer(row, _R.STORE_UNREACHABLE)
+            return False
+        purge_video_segment_files(
+            self._root,
+            session_id=row.session_id,
+            participant_id=row.participant_id,
+            take_index=row.take_index,
+            segment_index=row.segment_index,
+            sha256=row.sha256,
+        )
+        return self._fail(row, _R.NOT_VIDEO)
+
+    def _settle(self) -> bool:
+        for row in self._rows(_S.COMPLETING, _S.OPEN):
+            try:
+                if self._settle_row(row):
+                    return self._progressed(row)
+            except Exception as exc:
+                log.warning("video settle deferred (%s)", type(exc).__name__)
+                self._defer(row, _R.STORE_UNREACHABLE)
+        return False
+
+    def _settle_row(self, row: VideoSegmentRow) -> bool:
+        verdict = self._verdict(row)
+        if verdict is None:
+            return False
+        client = self.client()
+        if client is None:
+            self._defer(row, _R.STORE_UNREACHABLE)
+            return False
+        if row.state is _S.COMPLETING:
+            return self._complete(row, client)
+        readiness = self._readiness(row, client)
+        if readiness is VideoUploadReadiness.READY:
+            moved = self.store().transition(
+                row.key, row.sha256, _S.OPEN, _S.COMPLETING, now_ns=self.now()
+            )
+            if not moved.applied or moved.row is None:
+                return False
+            return self._complete(moved.row, client) or True
+        if verdict.removed:
+            done = self.store().transition(
+                row.key,
+                row.sha256,
+                _S.OPEN,
+                _S.REFUSED,
+                reason=_R.PERSON_REMOVED,
+                now_ns=self.now(),
+            )
+            return done.applied
+        age = self.now() - row.resumed_ns
+        if age > VIDEO_OPEN_EXPIRY_S * NS:
+            expired = self.store().expire_open(now_ns=self.now(), key=row.key)
+            return bool(expired)
+        self._mem.rechecks[row_id(row)] = self.now() + OPEN_RECHECK_NS
+        return False
+
+    def _readiness(self, row: VideoSegmentRow, client: ObjectStoreClient) -> VideoUploadReadiness:
+        if not row.upload_id:
+            return VideoUploadReadiness.MISSING
+        return video_upload_ready(
+            client,
+            target=self._target(row),
+            object_key=row.object_key,
+            upload_id=row.upload_id,
+        )
+
+    def _complete(self, row: VideoSegmentRow, client: ObjectStoreClient) -> bool:
+        store = self.store()
+        if not row.upload_id:
+            back = store.transition(row.key, row.sha256, _S.COMPLETING, _S.OPEN, now_ns=self.now())
+            return back.applied
+        try:
+            complete_video_multipart(
+                client,
+                target=self._target(row),
+                object_key=row.object_key,
+                upload_id=row.upload_id,
+            )
+        except (VideoPartsMissingError, VideoUploadGoneError):
+            back = store.transition(row.key, row.sha256, _S.COMPLETING, _S.OPEN, now_ns=self.now())
+            return back.applied
+        except VideoObjectRejectedError:
+            try:
+                client.delete_object(row.object_key)
+            except Exception as exc:
+                log.warning("rejected video object not deleted (%s)", type(exc).__name__)
+                self._defer(row, _R.STORE_UNREACHABLE)
+                return False
+            return self._fail(row, _R.OBJECT_REJECTED)
+        done = store.transition(row.key, row.sha256, _S.COMPLETING, _S.UPLOADED, now_ns=self.now())
+        return done.applied
