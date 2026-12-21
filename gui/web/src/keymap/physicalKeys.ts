@@ -35,3 +35,17 @@ export function physicalKey(e: {
   if (pad && e.key === pad[1]) return pad[1] ?? null;
   return null;
 }
+
+export function physicalDigitFor(
+  e: {
+    readonly key: string;
+    readonly code?: string;
+    readonly shiftKey: boolean;
+  },
+  characterClaimed: boolean,
+): string | null {
+  const digit = physicalKey(e);
+  if (digit === null || characterClaimed) return null;
+  if (e.shiftKey && e.key !== digit) return null;
+  return digit;
+}

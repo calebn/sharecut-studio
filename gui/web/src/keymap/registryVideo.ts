@@ -14,7 +14,7 @@ export const VIDEO_KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     noRepeat: true,
     when: "programKeysActive",
     notes:
-      "1–9 by key position, number pad too. Playing: from the playhead until the next key, a pause, a seek or Esc. Paused: from the playhead to the next cut. With a range selected: over the range. While reviewing or with a shot selected: that shot's angle",
+      "1–9 by key position, number pad too. Where that key types a shortcut on your layout (AZERTY -), hold Shift for the camera. Playing: from the playhead until the next key, a pause, a seek or Esc. Paused: from the playhead to the next cut. With a range selected: over the range. While reviewing or with a shot selected: that shot's angle",
   },
   {
     id: "video.previewAngle",

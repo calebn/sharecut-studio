@@ -13,7 +13,12 @@
 
 import type { ContextPredicateId } from "../commands/types";
 import { isApplePlatform } from "../utils/platform";
-import { keyFromCode, PRINTABLE_ASCII_KEY, physicalKey } from "./physicalKeys";
+import {
+  keyFromCode,
+  PRINTABLE_ASCII_KEY,
+  physicalDigitFor,
+  physicalKey,
+} from "./physicalKeys";
 import { HISTORY_KEYMAP_COMMANDS } from "./registryHistory";
 import { VIDEO_KEYMAP_COMMANDS } from "./registryVideo";
 import { getKeymapOverride } from "./remaps";
@@ -1102,6 +1107,7 @@ export function matchKeymapCommands(
   const altCandidates = physical ? [...candidates, physical] : candidates;
   const mod = e.metaKey || e.ctrlKey;
   const out: KeymapCommand[] = [];
+  const physicalRows: KeymapCommand[] = [];
 
   for (const cmd of KEYMAP_COMMANDS) {
     const shift = shiftRequired(cmd);
@@ -1109,41 +1115,26 @@ export function matchKeymapCommands(
       if (!e.altKey || mod) {
         continue;
       }
-      if (shift === true && !e.shiftKey) {
-        continue;
-      }
-      if (shift === false && e.shiftKey) {
-        continue;
-      }
     } else if (cmd.requireMod) {
       if (!mod || e.altKey) {
         continue;
       }
-      if (shift === true && !e.shiftKey) {
-        continue;
-      }
-      if (shift === false && e.shiftKey) {
-        continue;
-      }
-    } else {
-      const bare = cmd.bareKey !== false;
-      if (bare && hasCommandModifier(e)) {
-        continue;
-      }
-      if (shift === true && !e.shiftKey) {
-        continue;
-      }
-      if (shift === false && e.shiftKey) {
-        continue;
-      }
+    } else if (cmd.bareKey !== false && hasCommandModifier(e)) {
+      continue;
+    }
+    if (shift === true && !e.shiftKey) {
+      continue;
+    }
+    if (shift === false && e.shiftKey) {
+      continue;
+    }
+    if (cmd.physical) {
+      physicalRows.push(cmd);
+      continue;
     }
 
     const keys = effectiveKeys(cmd);
-    const pool = cmd.physical
-      ? [physicalKey(e) ?? ""]
-      : cmd.requireAlt
-        ? altCandidates
-        : candidates;
+    const pool = cmd.requireAlt ? altCandidates : candidates;
     if (cmd.shiftedGlyph && !getKeymapOverride(cmd.id)) {
       // An ISO "<>" key (IntlBackslash) also types ">" on Shift; that key is not the speed key. Any other key that types ">" is (Dvorak, German, US).
       if (e.key === cmd.shiftedGlyph && e.code !== "IntlBackslash") {
@@ -1159,6 +1150,12 @@ export function matchKeymapCommands(
     if (matched) {
       out.push(cmd);
     }
+  }
+  const digit = physicalDigitFor(e, out.length > 0);
+  if (digit) {
+    out.push(
+      ...physicalRows.filter((cmd) => effectiveKeys(cmd).includes(digit)),
+    );
   }
   if (out.length === 0) {
     out.push(...shiftedGlyphFallback(e));
