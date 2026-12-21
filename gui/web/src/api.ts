@@ -636,6 +636,7 @@ export type {
 export {
   autoReframeCamera,
   configureVideoCaptions,
+  fetchVideoCaptionsConfig,
   renderVideoCaptions,
   setCameraReframe,
   setShotReframe,

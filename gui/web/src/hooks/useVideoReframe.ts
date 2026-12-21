@@ -8,6 +8,7 @@ import {
   configureVideoCaptions,
   type FrameBoxPayload,
   fetchVideoCameras,
+  fetchVideoCaptionsConfig,
   type ReframeUpdateResponse,
   type RenderedCaptionsResponse,
   renderVideoCaptions,
@@ -18,13 +19,18 @@ import {
 import { errorMessage, isAbortError } from "../utils/apiError";
 import {
   asWireAspect,
+  buildCameraLoadSnapshot,
   type CaptionsDraft,
   cameraFramingScopeKey,
   clampFramingDraft,
+  clampNextCaptionLines,
   clampNormalizedFrameBox,
+  DEFAULT_CAPTIONS,
+  DEFAULT_FRAMING,
   deriveSourceAspect,
   type FramingDraft,
   framingToNormalizedBox,
+  hydrateCaptionsDraft,
   MAX_CAPTION_LINES,
   MAX_ZOOM,
   MIN_CAPTION_LINES,
@@ -35,9 +41,14 @@ import {
   omitRecordKey,
   ownGet,
   patchCameraFramingDefault,
+  patchCaptionsOverrideMap,
+  type ReframeSnapshot,
+  resolveAppliedAutoBox,
   resolveSavedCameraFraming,
   resolveSelectedCameraId,
   resolveSelectedShotId,
+  stepFramingCenter,
+  stepFramingZoom,
   syncEchoedFocus,
 } from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
@@ -57,16 +68,6 @@ export {
 };
 
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
-
-type ReframeSnapshot = {
-  readonly projectPath: string;
-  readonly visible: boolean;
-  readonly cameras: readonly VideoCameraResponse[];
-  readonly lastUpdate: ReframeUpdateResponse | null;
-  readonly autoResult: AutoReframeResponse | null;
-  readonly savedCaptions: CaptionsConfigResponse | null;
-  readonly renderedCaptions: RenderedCaptionsResponse | null;
-};
 
 export type UseVideoReframeOptions = {
   readonly enabled: boolean;
@@ -115,15 +116,6 @@ export type VideoReframeModel = {
   readonly setHighlightActiveWord: (highlight: boolean) => void;
   readonly saveCaptionsConfig: () => Promise<void>;
   readonly renderCaptions: () => Promise<void>;
-};
-
-const DEFAULT_FRAMING: FramingDraft = { cx: 0.5, cy: 0.5, zoom: 1 };
-const DEFAULT_CAPTIONS: CaptionsDraft = {
-  enabled: true,
-  styleId: "default",
-  maxLines: 2,
-  fmt: "ass",
-  highlightActiveWord: false,
 };
 
 /**
@@ -189,6 +181,7 @@ export function useVideoReframe(
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
+  const captionsWriteSeqRef = useRef(0);
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
 
@@ -214,6 +207,14 @@ export function useVideoReframe(
       setSelectedByPath: setSelectedShotByPath,
     });
   }
+
+  const patchSnapshot = useCallback(
+    (targetPath: string, patch: Partial<ReframeSnapshot>) =>
+      setSnapshot((prev) =>
+        prev && prev.projectPath === targetPath ? { ...prev, ...patch } : prev,
+      ),
+    [],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -249,37 +250,43 @@ export function useVideoReframe(
       requestIdRef.current === requestId &&
       !controller.signal.aborted;
 
-    fetchVideoCameras(projectPath, controller.signal)
-      .then(
-        (camResp) => {
-          if (!isCurrent()) return;
-          setSnapshot((prev) => ({
+    void (async () => {
+      try {
+        const camResp = await fetchVideoCameras(projectPath, controller.signal);
+        if (!isCurrent()) return;
+        const hasVisibleCameras = camResp.visible && camResp.cameras.length > 0;
+        setSnapshot((prev) =>
+          buildCameraLoadSnapshot(prev, projectPath, camResp),
+        );
+        setErrorOwner(null);
+        setError(null);
+        if (!hasVisibleCameras) return;
+
+        const writeSeqAtStart = captionsWriteSeqRef.current;
+        let hydratedCaptions: CaptionsConfigResponse | null = null;
+        try {
+          hydratedCaptions = await fetchVideoCaptionsConfig(
             projectPath,
-            visible: camResp.visible && camResp.cameras.length > 0,
-            cameras: camResp.visible ? camResp.cameras : [],
-            lastUpdate:
-              prev?.projectPath === projectPath ? prev.lastUpdate : null,
-            autoResult:
-              prev?.projectPath === projectPath ? prev.autoResult : null,
-            savedCaptions:
-              prev?.projectPath === projectPath ? prev.savedCaptions : null,
-            renderedCaptions:
-              prev?.projectPath === projectPath ? prev.renderedCaptions : null,
-          }));
-          setErrorOwner(null);
-          setError(null);
-        },
-        (failure: unknown) => {
-          if (!isCurrent() || isAbortError(failure)) return;
-          setErrorOwner(projectPath);
-          setError(errorMessage(failure, LOAD_FAILED));
-        },
-      )
-      .finally(() => {
+            controller.signal,
+          );
+        } catch (captionFailure: unknown) {
+          if (!isCurrent() || isAbortError(captionFailure)) return;
+          hydratedCaptions = null;
+        }
+        if (!isCurrent() || captionsWriteSeqRef.current !== writeSeqAtStart) {
+          return;
+        }
+        patchSnapshot(projectPath, { savedCaptions: hydratedCaptions });
+      } catch (failure: unknown) {
+        if (!isCurrent() || isAbortError(failure)) return;
+        setErrorOwner(projectPath);
+        setError(errorMessage(failure, LOAD_FAILED));
+      } finally {
         if (loadControllerRef.current === controller) {
           loadControllerRef.current = null;
         }
-      });
+      }
+    })();
 
     return () => {
       requestIdRef.current += 1;
@@ -288,7 +295,7 @@ export function useVideoReframe(
         loadControllerRef.current = null;
       }
     };
-  }, [active, projectPath, setError]);
+  }, [active, patchSnapshot, projectPath, setError]);
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
@@ -333,8 +340,13 @@ export function useVideoReframe(
     savedFraming?.framing ??
     DEFAULT_FRAMING;
   const baseCameraFraming = savedFraming?.framing ?? DEFAULT_FRAMING;
+  const savedCaptions = scoped?.savedCaptions ?? null;
+  const baseCaptions = useMemo(
+    () => hydrateCaptionsDraft(savedCaptions, DEFAULT_CAPTIONS),
+    [savedCaptions],
+  );
   const captions: CaptionsDraft =
-    ownGet(captionsByPath, projectPath) ?? DEFAULT_CAPTIONS;
+    ownGet(captionsByPath, projectPath) ?? baseCaptions;
   const cropBox = useMemo(
     () =>
       framingToNormalizedBox(framing, {
@@ -393,27 +405,13 @@ export function useVideoReframe(
 
   const nudgeCenter = useCallback(
     (dx: number, dy: number) =>
-      updateFraming((cur) =>
-        clampFramingDraft({
-          cx: cur.cx + (Number.isFinite(dx) ? dx : 0),
-          cy: cur.cy + (Number.isFinite(dy) ? dy : 0),
-          zoom: cur.zoom,
-        }),
-      ),
+      updateFraming((cur) => stepFramingCenter(cur, dx, dy)),
     [updateFraming],
   );
 
   const stepZoom = useCallback(
-    (deltaZoom: number) => {
-      if (!Number.isFinite(deltaZoom)) return;
-      updateFraming((cur) =>
-        clampFramingDraft({
-          cx: cur.cx,
-          cy: cur.cy,
-          zoom: cur.zoom + deltaZoom,
-        }),
-      );
-    },
+    (deltaZoom: number) =>
+      updateFraming((cur) => stepFramingZoom(cur, deltaZoom)),
     [updateFraming],
   );
 
@@ -439,10 +437,13 @@ export function useVideoReframe(
       if (!active) return;
       setCaptionsByPath((prev) => ({
         ...prev,
-        [projectPath]: { ...(prev[projectPath] ?? DEFAULT_CAPTIONS), ...patch },
+        [projectPath]: {
+          ...(ownGet(prev, projectPath) ?? baseCaptions),
+          ...patch,
+        },
       }));
     },
-    [active, projectPath],
+    [active, baseCaptions, projectPath],
   );
 
   const setCaptionsEnabled = useCallback(
@@ -459,15 +460,17 @@ export function useVideoReframe(
     (delta: number) => {
       if (!active || !Number.isFinite(delta)) return;
       setCaptionsByPath((prev) => {
-        const cur = prev[projectPath] ?? DEFAULT_CAPTIONS;
-        const maxLines = Math.min(
-          MAX_CAPTION_LINES,
-          Math.max(MIN_CAPTION_LINES, Math.round(cur.maxLines + delta)),
-        );
-        return { ...prev, [projectPath]: { ...cur, maxLines } };
+        const cur = ownGet(prev, projectPath) ?? baseCaptions;
+        return {
+          ...prev,
+          [projectPath]: {
+            ...cur,
+            maxLines: clampNextCaptionLines(cur.maxLines, delta),
+          },
+        };
       });
     },
-    [active, projectPath],
+    [active, baseCaptions, projectPath],
   );
 
   const setCaptionsFormat = useCallback(
@@ -603,23 +606,18 @@ export function useVideoReframe(
 
   const applyLastUpdate = useCallback(
     (targetPath: string, update: ReframeUpdateResponse) =>
-      setSnapshot((prev) =>
-        prev && prev.projectPath === targetPath
-          ? { ...prev, lastUpdate: update }
-          : prev,
-      ),
-    [],
+      patchSnapshot(targetPath, { lastUpdate: update }),
+    [patchSnapshot],
   );
 
-  const saveShotReframe = useCallback(
-    async (explicitShotId?: string) => {
-      const wire = asWireAspect(aspect);
+  const persistShotReframe = useCallback(
+    async (
+      box: FrameBoxPayload | null,
+      wire: NonNullable<ReturnType<typeof asWireAspect>>,
+      explicitShotId?: string,
+    ) => {
       const targetShot = (explicitShotId ?? selectedShotId).trim();
-      if (!targetShot || !wire) return;
-      const box: FrameBoxPayload = {
-        aspect: wire,
-        ...clampFramingDraft(framing),
-      };
+      if (!targetShot) return;
       await runAction(
         (targetPath, signal) =>
           setShotReframe({
@@ -632,27 +630,29 @@ export function useVideoReframe(
         applyLastUpdate,
       );
     },
-    [applyLastUpdate, aspect, framing, runAction, selectedShotId],
+    [applyLastUpdate, runAction, selectedShotId],
+  );
+
+  const saveShotReframe = useCallback(
+    async (explicitShotId?: string) => {
+      const wire = asWireAspect(aspect);
+      if (!wire) return;
+      await persistShotReframe(
+        { aspect: wire, ...clampFramingDraft(framing) },
+        wire,
+        explicitShotId,
+      );
+    },
+    [aspect, framing, persistShotReframe],
   );
 
   const clearShotReframe = useCallback(
     async (explicitShotId?: string) => {
-      const targetShot = (explicitShotId ?? selectedShotId).trim();
       const wire = asWireAspect(aspect);
-      if (!targetShot || !wire) return;
-      await runAction(
-        (targetPath, signal) =>
-          setShotReframe({
-            projectPath: targetPath,
-            shotId: targetShot,
-            framing: null,
-            aspect: wire,
-            signal,
-          }),
-        applyLastUpdate,
-      );
+      if (!wire) return;
+      await persistShotReframe(null, wire, explicitShotId);
     },
-    [applyLastUpdate, aspect, runAction, selectedShotId],
+    [aspect, persistShotReframe],
   );
 
   const runAutoReframe = useCallback(
@@ -672,23 +672,16 @@ export function useVideoReframe(
             signal,
           }),
         (targetPath, result) => {
-          const applied = clampFramingDraft({
-            cx: result.cx,
-            cy: result.cy,
-            zoom: result.zoom,
-          });
-          const respWire =
-            result.aspect === "16:9" ||
-            result.aspect === "9:16" ||
-            result.aspect === "1:1"
-              ? result.aspect
-              : requestedWire;
-          if (applyToCamera && respWire !== null) {
+          const { framing: applied, box } = resolveAppliedAutoBox(
+            result,
+            requestedWire,
+          );
+          if (applyToCamera && box !== null) {
             commitCameraFraming(
               targetPath,
               targetCameraId,
               targetScope,
-              { aspect: respWire, ...applied },
+              box,
               null,
               result,
             );
@@ -698,15 +691,18 @@ export function useVideoReframe(
             ...prev,
             [targetScope]: applied,
           }));
-          setSnapshot((prev) =>
-            prev && prev.projectPath === targetPath
-              ? { ...prev, autoResult: result }
-              : prev,
-          );
+          patchSnapshot(targetPath, { autoResult: result });
         },
       );
     },
-    [activeScope, aspect, commitCameraFraming, runAction, selectedCameraId],
+    [
+      activeScope,
+      aspect,
+      commitCameraFraming,
+      patchSnapshot,
+      runAction,
+      selectedCameraId,
+    ],
   );
 
   const saveCaptionsConfig = useCallback(async () => {
@@ -719,14 +715,21 @@ export function useVideoReframe(
           maxLines: captions.maxLines,
           signal,
         }),
-      (targetPath, savedCaptions) =>
-        setSnapshot((prev) =>
-          prev && prev.projectPath === targetPath
-            ? { ...prev, savedCaptions }
-            : prev,
-        ),
+      (targetPath, saved) => {
+        captionsWriteSeqRef.current += 1;
+        patchSnapshot(targetPath, { savedCaptions: saved });
+        setCaptionsByPath((prev) =>
+          patchCaptionsOverrideMap(prev, targetPath, saved, DEFAULT_CAPTIONS),
+        );
+      },
     );
-  }, [captions.enabled, captions.maxLines, captions.styleId, runAction]);
+  }, [
+    captions.enabled,
+    captions.maxLines,
+    captions.styleId,
+    patchSnapshot,
+    runAction,
+  ]);
 
   const renderCaptions = useCallback(async () => {
     await runAction(
@@ -739,13 +742,15 @@ export function useVideoReframe(
           signal,
         }),
       (targetPath, rendered) =>
-        setSnapshot((prev) =>
-          prev && prev.projectPath === targetPath
-            ? { ...prev, renderedCaptions: rendered }
-            : prev,
-        ),
+        patchSnapshot(targetPath, { renderedCaptions: rendered }),
     );
-  }, [aspect, captions.fmt, captions.highlightActiveWord, runAction]);
+  }, [
+    aspect,
+    captions.fmt,
+    captions.highlightActiveWord,
+    patchSnapshot,
+    runAction,
+  ]);
 
   return {
     visible: Boolean(scoped?.visible),

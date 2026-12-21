@@ -3,14 +3,18 @@ import type { CropReframeAspect } from "../api";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
   cameraFramingScopeKey,
+  clampNextCaptionLines,
   clampNormalizedFrameBox,
   DEFAULT_SOURCE_ASPECT,
   deriveSourceAspect,
   extractCaptionPreviewLines,
   framingToNormalizedBox,
+  hydrateCaptionsDraft,
   MIN_CROP_SPAN,
+  nextCaptionsAfterSave,
   normalizedBoxToFraming,
   patchCameraFramingDefault,
+  patchCaptionsOverrideMap,
   resolveSavedCameraFraming,
   splitHighlightWord,
   TARGET_ASPECT_RATIOS,
@@ -427,6 +431,100 @@ describe("videoReframeMath", () => {
         zoom: 1.75,
       });
       expect(patchCameraFramingDefault(list, "missing", null)).toBe(list);
+    });
+  });
+
+  describe("captions hydration helpers", () => {
+    const defaults = {
+      enabled: true,
+      styleId: "default",
+      maxLines: 2,
+      fmt: "ass" as const,
+      highlightActiveWord: false,
+    };
+
+    it("hydrates persisted captions config onto base with clamping and local-only reconciliation", () => {
+      expect(hydrateCaptionsDraft(null, defaults)).toBe(defaults);
+      expect(
+        hydrateCaptionsDraft(
+          { enabled: false, style_id: "  bold_gold ", max_lines: 1 },
+          defaults,
+        ),
+      ).toEqual({
+        enabled: false,
+        styleId: "bold_gold",
+        maxLines: 1,
+        fmt: "ass",
+        highlightActiveWord: false,
+      });
+
+      // Blank/null style falls back to base; out-of-range max_lines clamps to [1, 4].
+      expect(
+        hydrateCaptionsDraft(
+          { enabled: true, style_id: "   ", max_lines: 9 },
+          defaults,
+        ),
+      ).toEqual({
+        enabled: true,
+        styleId: "default",
+        maxLines: 4,
+        fmt: "ass",
+        highlightActiveWord: false,
+      });
+      expect(clampNextCaptionLines(1, -5)).toBe(1);
+      expect(clampNextCaptionLines(3, 5)).toBe(4);
+      expect(clampNextCaptionLines(2, Number.NaN)).toBe(2);
+
+      // Reconcile drops override when local-only fmt/highlightActiveWord match defaults.
+      const saved = { enabled: false, style_id: "clean", max_lines: 3 };
+      expect(
+        nextCaptionsAfterSave(
+          { ...defaults, enabled: false, styleId: "clean", maxLines: 3 },
+          saved,
+          defaults,
+        ),
+      ).toBeNull();
+      expect(
+        patchCaptionsOverrideMap(
+          {
+            "/ep-a": {
+              ...defaults,
+              enabled: false,
+              styleId: "clean",
+              maxLines: 3,
+            },
+          },
+          "/ep-a",
+          saved,
+          defaults,
+        ),
+      ).toEqual({});
+
+      // Preserves non-default fmt / highlightActiveWord while syncing server fields.
+      expect(
+        patchCaptionsOverrideMap(
+          {
+            "/ep-a": {
+              enabled: true,
+              styleId: "stale",
+              maxLines: 1,
+              fmt: "srt",
+              highlightActiveWord: true,
+            },
+          },
+          "/ep-a",
+          saved,
+          defaults,
+        ),
+      ).toEqual({
+        "/ep-a": {
+          enabled: false,
+          styleId: "clean",
+          maxLines: 3,
+          fmt: "srt",
+          highlightActiveWord: true,
+        },
+      });
     });
   });
 });
