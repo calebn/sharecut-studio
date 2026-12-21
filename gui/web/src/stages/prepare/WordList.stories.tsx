@@ -250,7 +250,7 @@ export const Filtered: Story = {
   render: live,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(searchbox(canvas), "ine");
+    await userEvent.type(searchbox(canvas), "nine");
     await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
     await expect(canvas.queryByRole("button", { name: /^Show/ })).toBeNull();
     await waitFor(() =>
@@ -286,9 +286,7 @@ export const SortedAZ: Story = {
       canvas.getByRole("combobox", { name: "Sort" }),
       "az",
     );
-    await expect(canvas.getAllByRole("listitem")[0]).toHaveTextContent(
-      "bioluminescence",
-    );
+    await expect(canvas.getAllByRole("listitem")[0]).toHaveTextContent("9/11");
   },
 };
 
@@ -298,7 +296,7 @@ export const PhoneFilter: Story = {
   render: live,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(searchbox(canvas), "ine");
+    await userEvent.type(searchbox(canvas), "nine");
     await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
     const group = canvas.getByRole("group", { name: "Word list" });
     await expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth + 1);
