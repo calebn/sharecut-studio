@@ -133,6 +133,25 @@ export function extractTrackSpeakerOptions(
   return options;
 }
 
+/**
+ * Resolve a human-readable display label for an overlay summary:
+ * maps `lower_third` speaker refs to matching dialogue track labels when
+ * available, falling back to `overlay.ref` for unmatched refs, `broll`, or `still`.
+ */
+export function resolveOverlayRefLabel(
+  overlay: Pick<OverlayEntryResponse, "kind" | "ref">,
+  speakerOptions?: readonly VideoOverlaySpeakerOption[],
+): string {
+  if (overlay.kind !== "lower_third" || !speakerOptions?.length) {
+    return overlay.ref;
+  }
+  const target = overlay.ref.trim();
+  if (!target) return overlay.ref;
+  const match = speakerOptions.find((opt) => opt.id.trim() === target);
+  const label = match?.label.trim();
+  return label || overlay.ref;
+}
+
 /** Format `[startText, endText]` at `playheadSec` using `lowerThirdDurationSec` (default 4.0s). */
 export function formatPlayheadRange(
   playheadSec: number,
