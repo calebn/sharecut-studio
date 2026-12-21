@@ -35,6 +35,7 @@ from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
 from podcast_mcp.services.document_sync.render_locks import held_render_lock
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.util.project_state import RenderLockOrderError
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.service import DocumentSyncService
@@ -239,6 +240,9 @@ def _approve_each(
     return decided
 
 
+REAPPROVE_REASON = "It arrived while this approval was starting; approve it again"
+
+
 def _replay_held(
     item: EditDecision,
     command: DocumentCommand,
@@ -284,6 +288,10 @@ def _replay_held(
             mutation_epilogue(lambda p: settled.append(settle_command(p, item.id))),
         ):
             result = submit(inner, PROGRAMMATIC_COMMAND, item.author)
+    except RenderLockOrderError:
+        log.warning("held command %s arrived after the render-lock scan", item.id, exc_info=True)
+        stays(REAPPROVE_REASON, "replay_failed")
+        return
     except Exception as exc:
         log.warning("held command %s could not be replayed", item.id, exc_info=True)
         stays(str(exc), getattr(exc, "code", "replay_failed"))

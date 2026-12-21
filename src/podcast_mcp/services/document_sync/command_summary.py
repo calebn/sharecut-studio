@@ -187,7 +187,9 @@ def describe_set_expected_speaker_count(payload: Mapping[str, Any]) -> Summary:
 
 def describe_debleed_tracks(payload: Mapping[str, Any]) -> Summary:
     again = " again, even where the result is current" if payload.get("force") else ""
-    return Summary(f"Remove bleed from every dialogue track{again}", None, ())
+    return Summary(
+        f"Run bleed removal on the dialogue tracks where it is turned on{again}", None, ()
+    )
 
 
 def describe_set_track_debleed(payload: Mapping[str, Any]) -> Summary:

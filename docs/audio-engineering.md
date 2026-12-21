@@ -1604,7 +1604,7 @@ Changed recording bytes deactivate saved choices cleanly. Ordinary mute regions,
 
 ### Known limitations of acoustic de-bleed
 
-Two acoustic edge cases can still confuse cross-track de-bleed. The owner accepted these limitations on 2026-10-12. Before finalizing an episode with shared program audio or unison singing/chanting, audition those passages with `play --compare` or `diagnose_bleed_tool` and use `restore_clip_bleed_tool` or `set_track_debleed_tool` (`disabled=True`) if own voice is attenuated.
+Two acoustic edge cases can still confuse cross-track de-bleed. The owner accepted these limitations on 2026-10-12. Before finalizing an episode with shared program audio or unison singing/chanting, audition those passages with `play --compare` or `diagnose_bleed_tool` and use `restore_clip_bleed_tool` or `set_track_debleed_tool` (`enabled=False`) if own voice is attenuated.
 
 #### Decision: Accept that a music bed shared by two mics can turn down own voice
 

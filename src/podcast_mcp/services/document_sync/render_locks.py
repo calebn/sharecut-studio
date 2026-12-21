@@ -33,13 +33,14 @@ def held_render_lock(
     """The render lock when an ``ApproveEdits`` names a held item that rerenders stems.
 
     Reads the in-memory project before the project lock is held. An item adopted after this
-    read makes the replay fail with ``replay_failed`` and stay pending.
+    read makes the replay fail with ``replay_failed`` and stay pending with a reason that asks
+    the host to approve again.
     """
     ids = command.payload.get("ids") if command.type == "ApproveEdits" else None
     if isinstance(ids, list) and any(
         e.command_proposal is not None
         and e.id in ids
-        and _wants_render_lock(e.command_proposal.command_type, {})
+        and _wants_render_lock(e.command_proposal.command_type, e.command_proposal.payload)
         for e in project.edit_decisions
     ):
         return render_lock(project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)

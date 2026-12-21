@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import shutil
-from contextlib import nullcontext
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -10,15 +12,16 @@ import pytest
 from mcp.client import Client
 from mcp.types import Implementation
 
-from hold_support import head_seq, held_items, host, journal
+from hold_support import head_seq, held_items, hold, host, journal
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.document_sync import DocumentSyncService, proposals
+from podcast_mcp.services.document_sync import DocumentSyncService, proposals, render_locks
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.registry import COMMANDS
+from podcast_mcp.util.project_state import RenderBusyError, render_lock
 from podcast_mcp.util.tracks import existing_stem_path
 from test_debleed_pipeline import _make_lab_bleed_workspace
 
@@ -162,22 +165,75 @@ async def test_a_track_switch_applies_when_approved_and_at_off(svc: DocumentSync
 
 
 @pytest.mark.asyncio
-async def test_a_missed_pre_scan_leaves_the_item_pending_as_replay_failed(
-    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+async def test_a_hold_the_approving_service_has_not_read_stays_pending_to_approve_again(
+    svc: DocumentSyncService,
 ) -> None:
     reply = await _call(svc, "debleed_tracks_tool", force=False)
-    svc.ws.reload()
-    steps = len(svc.ws.project.history.entries)
-    monkeypatch.setattr(proposals, "held_render_lock", lambda *_: nullcontext())
+    steps = len(load_project(Path(svc.ws.path)).history.entries)
     result = _approve(svc, reply["proposal_ids"])
-    assert [h["code"] for h in result["held"]] == ["replay_failed"]
-    assert "render_lock" in result["held"][0]["reason"]
-    assert result["approved_ids"] == []
+    assert result["held"] == [
+        {
+            "id": reply["proposal_ids"][0],
+            "label": "Run bleed removal on the dialogue tracks where it is turned on",
+            "reason": proposals.REAPPROVE_REASON,
+            "code": "replay_failed",
+        }
+    ]
     assert [e.id for e in held_items(svc)] == reply["proposal_ids"]
     assert len(svc.ws.project.history.entries) == steps
     assert not any(has for has, _ in _debleeds(svc).values())
-    monkeypatch.undo()
     assert _approve(svc, reply["proposal_ids"])["approved_ids"] == reply["proposal_ids"]
+
+
+@contextmanager
+def _render_running(svc: DocumentSyncService, seconds: float = 60.0) -> Iterator[None]:
+    taken, done = threading.Event(), threading.Event()
+
+    def render() -> None:
+        with render_lock(svc.ws.project):
+            taken.set()
+            done.wait(seconds)
+
+    thread = threading.Thread(target=render)
+    thread.start()
+    taken.wait(5)
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
+@pytest.mark.asyncio
+async def test_a_running_render_holds_back_only_an_approval_that_names_a_debleed(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(render_locks, "REQUEST_RENDER_LOCK_TIMEOUT_SEC", 0.5)
+    reply = await _call(svc, "set_track_debleed_tool", track_id="guest", enabled=False)
+    other = hold(svc, "SetExpectedSpeakerCount")
+    with _render_running(svc):
+        assert _approve(svc, [other])["approved_ids"] == [other]
+        with pytest.raises(RenderBusyError):
+            _approve(svc, reply["proposal_ids"])
+    assert [e.id for e in held_items(svc)] == reply["proposal_ids"]
+
+
+@pytest.mark.asyncio
+async def test_an_approval_waits_for_a_render_that_finishes(svc: DocumentSyncService) -> None:
+    reply = await _call(svc, "set_track_debleed_tool", track_id="guest", enabled=False)
+    svc.ws.reload()
+    with _render_running(svc, seconds=0.5):
+        assert _approve(svc, reply["proposal_ids"])["approved_ids"] == reply["proposal_ids"]
+
+
+@pytest.mark.asyncio
+async def test_force_reruns_a_current_debleed(svc: DocumentSyncService) -> None:
+    _set_review(svc, "off")
+    first = await _call(svc, "debleed_tracks_tool", force=False)
+    assert first["applied_count"] >= 1
+    again = await _call(svc, "debleed_tracks_tool", force=True)
+    assert again["cached_count"] == 0
+    assert again["applied_count"] == first["applied_count"]
 
 
 @pytest.mark.asyncio
@@ -230,11 +286,15 @@ def test_only_the_debleed_commands_take_the_render_lock_and_both_hold_for_an_age
 
 def test_the_held_labels_lead_with_the_effect() -> None:
     assert COMMANDS["DebleedTracks"].describe({"force": False}).text == (
-        "Remove bleed from every dialogue track"
+        "Run bleed removal on the dialogue tracks where it is turned on"
     )
     assert COMMANDS["DebleedTracks"].describe({"force": True}).text == (
-        "Remove bleed from every dialogue track again, even where the result is current"
+        "Run bleed removal on the dialogue tracks where it is turned on again, "
+        "even where the result is current"
     )
     assert COMMANDS["SetTrackDebleed"].describe({"track_id": "a", "enabled": False}).text == (
         "Turn off bleed removal on track a"
+    )
+    assert COMMANDS["SetTrackDebleed"].describe({"track_id": "a", "enabled": True}).text == (
+        "Turn on bleed removal on track a"
     )

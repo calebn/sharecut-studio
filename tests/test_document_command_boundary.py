@@ -459,9 +459,7 @@ def test_host_http_undo_history_rerender_busy_render_saves_nothing(
     def _busy(*args, **kwargs):
         raise RenderBusyError("render.lock")
 
-    monkeypatch.setattr(
-        "podcast_mcp.services.document_sync.service.render_lock", _busy, raising=False
-    )
+    monkeypatch.setattr("podcast_mcp.services.document_sync.render_locks.render_lock", _busy)
     client = TestClient(create_app())
     r = client.post(
         f"/api/document/command?path={quote(str(minimal_project))}",
