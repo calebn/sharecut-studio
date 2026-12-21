@@ -14,6 +14,7 @@ from typing import Any, NoReturn, Protocol
 import numpy as np
 
 COPY_CHUNK = 1 << 20
+FRAME_CHUNK = 6000
 
 
 class Samples(Protocol):
@@ -50,7 +51,7 @@ def refuse_array_conversion(owner: object) -> NoReturn:
 
 @dataclass(frozen=True)
 class SampleView:
-    """``base[offset : offset + size]`` as float32, zero where that range leaves ``base``."""
+    """``base[offset : offset + size]``, zero where that range leaves ``base``."""
 
     base: Samples
     offset: int
@@ -59,15 +60,30 @@ class SampleView:
     def __getitem__(self, key: slice) -> np.ndarray:
         start, stop, _ = key.indices(self.size)
         stop = max(start, stop)
-        out = np.zeros(stop - start, dtype=np.float32)
         lo = max(start + self.offset, 0)
         hi = min(stop + self.offset, self.base.size)
-        if hi > lo:
-            out[lo - start - self.offset : hi - start - self.offset] = self.base[lo:hi]
+        if hi <= lo:
+            return np.zeros(stop - start, dtype=np.float32)
+        read = self.base[lo:hi]
+        out = np.zeros(stop - start, dtype=read.dtype)
+        out[lo - start - self.offset : hi - start - self.offset] = read
         return out
 
     def __array__(self, *_: object, **__: object) -> np.ndarray:
         refuse_array_conversion(self)
+
+
+def read_edge_padded(samples: Samples, lo: int, hi: int) -> np.ndarray:
+    """Read ``[lo, hi)`` as float64, repeating the first and last sample outside ``[0, size)``.
+
+    ``[lo, hi)`` must overlap the samples, which every centered analysis window does.
+    """
+    a = max(lo, 0)
+    b = min(hi, samples.size)
+    chunk = np.asarray(samples[a:b], dtype=np.float64)
+    if a == lo and b == hi:
+        return chunk
+    return np.pad(chunk, (a - lo, hi - b), mode="edge")
 
 
 def copy_float32(samples: Samples, allocate: Allocate) -> MutableSamples:

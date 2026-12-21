@@ -15,14 +15,21 @@ from typing import Any, overload
 import numpy as np
 
 from podcast_mcp.engines.debleed_samples import (
+    FRAME_CHUNK,
     Allocate,
     MutableSamples,
     Samples,
     copy_float32,
     in_memory,
+    iter_spans,
+    read_edge_padded,
 )
 from podcast_mcp.engines.level_profile import LevelProfile, track_profile
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, DIGITAL_SILENCE_RMS, db_to_amplitude
+from podcast_mcp.util.dsp import (
+    DIGITAL_SILENCE_DB,
+    DIGITAL_SILENCE_RMS,
+    db_to_amplitude,
+)
 
 DEBLEED_MAX_LAG_SEC = 0.50
 COMB_FILTER_MAX_LAG_MS = 30.0
@@ -74,37 +81,41 @@ def resolve_profiles(
 
 
 def normalized_frame_envelope(
-    samples: np.ndarray,
+    samples: Samples,
     sample_rate: int,
     profile: LevelProfile,
     *,
     hop_sec: float = DEFAULT_HOP_SEC,
     win_sec: float = DEFAULT_WIN_SEC,
+    chunk_frames: int = FRAME_CHUNK,
 ) -> tuple[np.ndarray, int]:
     """Compute speech-reference-normalized Hann-weighted RMS envelope per hop frame.
 
     Returns ``(envelope, hop_samples)`` where ``envelope`` is float64 normalized so
     ``profile.live_reference_db`` maps to ``1.0`` (``0 dB``), preserving exact J1
-    gain invariance across recording level differences.
+    gain invariance across recording level differences. Frames are computed
+    ``chunk_frames`` at a time, each reading only its own window of samples.
     """
-    arr = np.asarray(samples, dtype=np.float64).reshape(-1)
+    size = samples.size
     hop = max(1, round(sample_rate * hop_sec))
     win = max(hop, round(sample_rate * win_sec))
-    if arr.size == 0 or not profile.live:
-        n_frames = max(1, math.ceil(arr.size / hop)) if arr.size else 0
+    if size == 0 or not profile.live:
+        n_frames = max(1, math.ceil(size / hop)) if size else 0
         return np.zeros(n_frames, dtype=np.float64), hop
 
     scale = db_to_amplitude(-profile.live_reference_db)
-    scaled = arr * scale
-    n_frames = max(1, math.ceil(scaled.size / hop))
+    n_frames = max(1, math.ceil(size / hop))
     pad_left = win // 2
-    pad_right = max(0, (n_frames - 1) * hop + win - pad_left - scaled.size)
-    padded = np.pad(scaled, (pad_left, pad_right), mode="edge")
-    frames = np.lib.stride_tricks.sliding_window_view(padded, win)[::hop][:n_frames]
     window = np.hanning(win)
     weights = window / max(float(np.sum(window)), _NUM_GUARD)
-    power = np.einsum("ij,j->i", frames * frames, weights)
-    return np.sqrt(np.maximum(power, 0.0)), hop
+    out = np.empty(n_frames, dtype=np.float64)
+    for f_lo, f_hi in iter_spans(n_frames, chunk_frames):
+        lo = f_lo * hop - pad_left
+        scaled = read_edge_padded(samples, lo, lo + (f_hi - f_lo - 1) * hop + win) * scale
+        frames = np.lib.stride_tricks.sliding_window_view(scaled, win)[::hop][: f_hi - f_lo]
+        power = np.einsum("ij,j->i", frames * frames, weights)
+        out[f_lo:f_hi] = np.sqrt(np.maximum(power, 0.0))
+    return out, hop
 
 
 def smooth_attack_release(
