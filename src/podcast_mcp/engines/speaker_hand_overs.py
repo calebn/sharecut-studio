@@ -15,7 +15,13 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs, bridge_short_dips, frame_rms_db
+from podcast_mcp.util.dsp import (
+    DIGITAL_SILENCE_DB,
+    bool_runs,
+    bridge_short_dips,
+    frame_rms_db_stream,
+)
+from podcast_mcp.util.pcm_stream import array_chunks
 
 FRAME_SEC = 0.02
 QUIET_SHARE = 0.5
@@ -32,10 +38,14 @@ Run = tuple[int, int]
 OwnScores = Callable[[int, int], np.ndarray]
 """Cosine of frames ``[lo, hi)`` embedded on their own to each speaker's centroid."""
 
+_LEVEL_CHUNK_FRAMES = 4096
+
 
 def frame_levels(samples: np.ndarray, hop: int) -> np.ndarray:
     """dB level of each whole ``hop``-sample frame; digital silence reads ``DIGITAL_SILENCE_DB``."""
-    return frame_rms_db(samples[: samples.size // hop * hop], hop, hop, floor_db=DIGITAL_SILENCE_DB)
+    return frame_rms_db_stream(
+        array_chunks(samples, hop * _LEVEL_CHUNK_FRAMES), hop, hop, floor_db=DIGITAL_SILENCE_DB
+    )
 
 
 def voice_runs(levels: np.ndarray, labels: np.ndarray, detected: np.ndarray | None) -> list[Run]:

@@ -68,10 +68,9 @@ class SileroVAD:
         if samples.size == 0:
             return np.zeros(0, dtype=np.float32)
         pad = (-samples.size) % self.WINDOW_SAMPLES
-        if pad:
-            samples = np.pad(samples, (0, pad))
+        padded = np.pad(samples.astype(np.float32, copy=False), (0, pad))
         out = self._model(
-            samples.astype(np.float32),
+            padded,
             num_samples=self.WINDOW_SAMPLES,
             context_size_samples=self.CONTEXT_SAMPLES,
         )
