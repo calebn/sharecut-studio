@@ -21,6 +21,7 @@ import {
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import type { ProgramView } from "../types/project.generated";
 import { sendProgramCommand } from "../video/programCommands";
+import { ProgramSessionHost } from "./ProgramSessionHost";
 import { VideoProgramPanel } from "./VideoProgramPanel";
 
 vi.mock("../commands/seek", async (importOriginal) => ({
@@ -97,6 +98,7 @@ function renderPanel(video = true) {
   return render(
     <ModelsContext.Provider value={models(video)}>
       <main>
+        {video ? <ProgramSessionHost hostPath={PROJECT_PATH} /> : null}
         <VideoProgramPanel />
       </main>
     </ModelsContext.Provider>,

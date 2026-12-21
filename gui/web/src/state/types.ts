@@ -32,6 +32,7 @@ import type { WaveformScaleMode } from "../waveform/types";
 import type { AfterCutSliceState } from "./afterCutSlice";
 import type { ComposerSession } from "./composerSession";
 import type { HistoryPreviewSliceState } from "./historyPreviewSlice";
+import type { ProgramSessionSliceState } from "./programSessionSlice";
 import type { StageSliceState } from "./stageSlice";
 
 export type LinkedRevealRequest = Readonly<{
@@ -737,6 +738,7 @@ export interface DawState extends HistoryPreviewSliceState {
 export interface DawStore
   extends DawState,
     StageSliceState,
+    ProgramSessionSliceState,
     AfterCutSliceState {
   _suppressTimer: number | null;
   hydrate: (

@@ -1,3 +1,4 @@
+import type { ProgramSession } from "../state/programSessionSlice";
 import type { ProjectView } from "../types/project";
 import type {
   ProgramCameraView,
@@ -9,24 +10,16 @@ import { anglePayload, type PickRefusal } from "./programPayloads";
 import {
   applyProgramSwitchIntent,
   closeLivePinAt,
-  createProgramSwitchState,
   markShotsReviewed,
   type ProgramSend,
   type ProgramSwitchKeyIntent,
   type ProgramSwitchState,
 } from "./programSwitchState";
 
-export type ProgramUiState = {
-  readonly projectPath: string;
-  readonly selectedShotId: string | null;
-  readonly currentReviewShotId: string | null;
-  readonly switchState: ProgramSwitchState;
-  readonly notice: string | null;
-};
-
 export type ProgramStep = {
-  readonly state: ProgramUiState;
+  readonly session: ProgramSession;
   readonly send: ProgramCommand | null;
+  readonly notice: string | null;
 };
 
 const REFUSAL_NOTICE: Readonly<Record<PickRefusal, string>> = {
@@ -51,17 +44,28 @@ const cameraName = (cam: ProgramCameraView, index: number): string =>
 const syncingNotice = (cam: ProgramCameraView, index: number): string =>
   `${cameraName(cam, index)} is still syncing.`;
 
-export function createUiState(
-  projectPath: string,
-  hasVideo: boolean,
+export function switchStateOf(
+  session: ProgramSession,
   isPlaying: boolean,
-): ProgramUiState {
+): ProgramSwitchState {
   return {
-    projectPath,
-    selectedShotId: null,
-    currentReviewShotId: null,
-    switchState: createProgramSwitchState({ hasVideo, isPlaying }),
-    notice: null,
+    hasVideo: true,
+    isPlaying,
+    activeLivePin: session.livePin,
+    previewCameraIndex: session.previewIndex,
+    activeGridLayout: session.gridLayout,
+  };
+}
+
+function withSwitchState(
+  session: ProgramSession,
+  state: ProgramSwitchState,
+): ProgramSession {
+  return {
+    ...session,
+    livePin: state.activeLivePin,
+    previewIndex: state.previewCameraIndex,
+    gridLayout: state.activeGridLayout,
   };
 }
 
@@ -69,20 +73,20 @@ const toCommand = (send: ProgramSend | null): ProgramCommand | null =>
   send === null || send.kind === "refused" ? null : send;
 
 export function reduceEndLivePin(
-  prev: ProgramUiState,
+  prev: ProgramSession,
   playheadSec: number,
 ): ProgramStep {
-  const pin = prev.switchState.activeLivePin;
-  if (!pin) return { state: prev, send: null };
+  const pin = prev.livePin;
+  if (!pin) return { session: prev, send: null, notice: null };
   const endSec = Math.max(
     pin.startedAtSec,
     Number.isFinite(playheadSec) ? playheadSec : 0,
   );
-  const closed = closeLivePinAt(prev.switchState, endSec);
-  if (closed.audio_only_blocked) return { state: prev, send: null };
+  const closed = closeLivePinAt(switchStateOf(prev, true), endSec);
   return {
-    state: { ...prev, switchState: closed.state },
+    session: withSwitchState(prev, closed.state),
     send: toCommand(closed.send),
+    notice: null,
   };
 }
 
@@ -98,30 +102,29 @@ function refusal(
 }
 
 export function reduceSwitchIntent(
-  prev: ProgramUiState,
+  prev: ProgramSession,
   intent: ProgramSwitchKeyIntent,
   playheadSec: number,
   program: Pick<ProgramView, "cameras" | "shots">,
+  isPlaying: boolean,
 ): ProgramStep {
-  const base = prev;
   if (intent.kind === "preview_camera") {
     const cam = program.cameras[intent.cameraIndex];
     if (cam && !cam.synced) {
       return {
-        state: { ...base, notice: syncingNotice(cam, intent.cameraIndex) },
+        session: prev,
         send: null,
+        notice: syncingNotice(cam, intent.cameraIndex),
       };
     }
   }
   const result = applyProgramSwitchIntent({
-    state: base.switchState,
+    state: switchStateOf(prev, isPlaying),
     intent,
     playheadSec,
     program,
   });
-  if (result.audio_only_blocked) return { state: base, send: null };
-
-  let notice = base.notice;
+  let notice: string | null = null;
   if (intent.kind === "camera_out_of_range") {
     notice = `Camera ${String(intent.digit)} is not configured (${String(intent.cameraCount)} available).`;
   } else if (result.send?.kind === "refused") {
@@ -132,12 +135,11 @@ export function reduceSwitchIntent(
       ? cameraName(cam, intent.cameraIndex)
       : `Camera ${String(intent.digit)}`;
     notice = `Previewing ${name} (Esc to clear).`;
-  } else if (intent.kind === "clear_preview") {
-    notice = null;
   }
   return {
-    state: { ...base, switchState: result.state, notice },
+    session: withSwitchState(prev, result.state),
     send: toCommand(result.send),
+    notice,
   };
 }
 

@@ -1,5 +1,9 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useDawStore } from "../state/dawStore";
+import type { DawStore } from "../state/types";
+import { minimalProject } from "../test/fixtures";
 import {
   programCamera,
   programShot,
@@ -7,10 +11,10 @@ import {
 } from "../test/programFixtures";
 import type { ProgramView } from "../types/project.generated";
 import { sendProgramCommand } from "../video/programCommands";
+import { useProgramSession } from "./useProgramSession";
 import {
-  type TransportSample,
   type UseVideoProgramOptions,
-  useVideoProgram,
+  useVideoProgram as useVideoProgramHook,
 } from "./useVideoProgram";
 
 vi.mock("../video/programCommands", () => ({
@@ -29,70 +33,63 @@ const REPLY = {
 };
 const OTHER_PATH = "/episodes/ep-other/episode.sharecut";
 
-function fakeTransport(start: Partial<TransportSample> = {}) {
-  let sample: TransportSample = {
-    playheadSec: 0,
-    isPlaying: true,
-    seekRevision: 0,
-    ...start,
-  };
-  const listeners = new Set<
-    (now: TransportSample, before: TransportSample) => void
-  >();
-  const emit = (patch: Partial<TransportSample>) => {
-    const before = sample;
-    sample = { ...sample, ...patch };
-    act(() => {
-      for (const listener of listeners) listener(sample, before);
-    });
-  };
+function fakeTransport(
+  start: { playheadSec?: number; isPlaying?: boolean } = {},
+) {
+  const set = (patch: Partial<DawStore>) =>
+    act(() => useDawStore.setState(patch));
+  const revision = () => useDawStore.getState().playheadSeekRevision;
+  set({
+    playheadSec: start.playheadSec ?? 0,
+    isPlaying: start.isPlaying ?? true,
+  });
   return {
-    subscribe: (
-      listener: (now: TransportSample, before: TransportSample) => void,
-    ) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    playhead: () => sample.playheadSec,
-    tick: (sec: number) => emit({ playheadSec: sec }),
-    pause: () => emit({ isPlaying: false }),
+    playhead: () => useDawStore.getState().playheadSec,
+    tick: (sec: number) => set({ playheadSec: sec }),
+    pause: () => set({ isPlaying: false }),
     seek: (sec: number) =>
-      emit({ playheadSec: sec, seekRevision: sample.seekRevision + 1 }),
+      set({ playheadSec: sec, playheadSeekRevision: revision() + 1 }),
     stop: (to: number) =>
-      emit({
+      set({
         isPlaying: false,
         playheadSec: to,
-        seekRevision: sample.seekRevision + 1,
+        playheadSeekRevision: revision() + 1,
       }),
   };
 }
 
 type Transport = ReturnType<typeof fakeTransport>;
 
-type RenderProps = Partial<UseVideoProgramOptions> & {
-  readonly playing: boolean;
+type HarnessProps = Partial<UseVideoProgramOptions> & {
+  readonly playing?: boolean;
 };
 
+function useVideoProgram(options: UseVideoProgramOptions) {
+  useProgramSession(options.projectPath);
+  useLayoutEffect(() => {
+    useDawStore.setState((s) => ({
+      project: s.project
+        ? { ...s.project, video: options.program }
+        : minimalProject({ video: options.program }),
+    }));
+  }, [options.program]);
+  return useVideoProgramHook(options);
+}
+
 function renderProgram(
-  transport: Transport,
+  _transport: Transport,
   extra: Partial<UseVideoProgramOptions> = {},
-  playing = true,
 ) {
   return renderHook(
-    ({ playing: isPlaying, ...rest }: RenderProps) =>
+    ({ playing: _playing, ...rest }: HarnessProps) =>
       useVideoProgram({
         enabled: true,
         projectPath: PROJECT_PATH,
         program: DIRECTED,
-        isPlaying,
-        getPlayheadSec: transport.playhead,
-        subscribeTransport: transport.subscribe,
         ...extra,
         ...rest,
       }),
-    { initialProps: { playing } as RenderProps },
+    { initialProps: {} as HarnessProps },
   );
 }
 
@@ -116,6 +113,13 @@ const DIRECTED = programView({
 
 beforeEach(() => {
   localStorage.clear();
+  useDawStore.setState({
+    project: null,
+    programSession: null,
+    playheadSec: 0,
+    isPlaying: false,
+    playheadSeekRevision: 0,
+  });
   sent.mockReset();
   sent.mockResolvedValue(REPLY);
 });
@@ -513,21 +517,14 @@ describe("useVideoProgram", () => {
       ],
       shots: [],
     });
-    let playhead = 0;
-    const { result } = renderHook(() =>
-      useVideoProgram({
-        enabled: true,
-        projectPath: PROJECT_PATH,
-        program,
-        getPlayheadSec: () => playhead,
-      }),
-    );
+    const transport = fakeTransport({ isPlaying: false });
+    const { result } = renderProgram(transport, { program });
     for (const [sec, code] of [
       [0, "Digit1"],
       [4, "Digit2"],
       [12, "KeyW"],
     ] as const) {
-      playhead = sec;
+      transport.tick(sec);
       act(() => {
         result.current.handleSwitchKey({ code });
       });
@@ -575,13 +572,13 @@ describe("useVideoProgram", () => {
       ],
     });
     sent.mockResolvedValueOnce({ ...REPLY, shotId: "shot-new" });
+    fakeTransport({ playheadSec: 3.0000006, isPlaying: false });
     const { result, rerender } = renderHook(
       ({ program }: { readonly program: ProgramView }) =>
         useVideoProgram({
           enabled: true,
           projectPath: PROJECT_PATH,
           program,
-          getPlayheadSec: () => 3.0000006,
         }),
       { initialProps: { program: before } },
     );
@@ -601,13 +598,13 @@ describe("useVideoProgram", () => {
         shots: ids.map((id, i) => programShot(id, i * 5, i * 5 + 5, "cam-1")),
       });
     sent.mockResolvedValueOnce({ ...REPLY, shotId: "ghost" });
+    fakeTransport({ playheadSec: 1, isPlaying: false });
     const { result, rerender } = renderHook(
       ({ program }: { readonly program: ProgramView }) =>
         useVideoProgram({
           enabled: true,
           projectPath: PROJECT_PATH,
           program,
-          getPlayheadSec: () => 1,
         }),
       { initialProps: { program: view("a", "b") } },
     );
@@ -691,13 +688,12 @@ describe("useVideoProgram", () => {
       ],
       shots: [programShot("shot-1", 0, 5, "cam-2", { source: "pinned" })],
     });
+    fakeTransport({ playheadSec: 8, isPlaying: true });
     const { result } = renderHook(() =>
       useVideoProgram({
         enabled: true,
         projectPath: PROJECT_PATH,
         program,
-        isPlaying: true,
-        getPlayheadSec: () => 8,
       }),
     );
 

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
 import type {
   ProgramCameraView,
   ProgramShotView,
@@ -11,15 +13,16 @@ import {
   sendProgramCommand,
 } from "../video/programCommands";
 import {
-  createUiState,
-  type ProgramStep,
-  type ProgramUiState,
-  reduceEndLivePin,
-  reduceSwitchIntent,
   replyNotice,
   reviewCommand,
+  switchStateOf,
   togglePinCommand,
 } from "../video/programEpisodeState";
+import {
+  type ProgramOpResult,
+  runEndLivePin,
+  runSwitchIntent,
+} from "../video/programSessionOps";
 import {
   type DirectorReviewQueue,
   type ProgramSwitchKeyIntent,
@@ -39,6 +42,18 @@ import {
   type ShotInspectorModel,
 } from "../video/videoProgramViewModel";
 
+type LocalState = {
+  readonly path: string;
+  readonly selectedShotId: string | null;
+  readonly notice: string | null;
+};
+
+const freshLocal = (path: string): LocalState => ({
+  path,
+  selectedShotId: null,
+  notice: null,
+});
+
 const SEND_FAILED = "Couldn't update the Program. Try again.";
 const DISMISS_KEY_PREFIX = "sharecut:video-program-dismissed:";
 const EMPTY_SPEAKERS: Readonly<Record<string, string>> = {};
@@ -52,17 +67,6 @@ const NO_PROGRAM: ProgramView = {
   unreviewed_ids: [],
 };
 
-export type TransportSample = {
-  readonly playheadSec: number;
-  readonly isPlaying: boolean;
-  readonly seekRevision: number;
-};
-
-export type TransportListener = (
-  now: TransportSample,
-  before: TransportSample,
-) => void;
-
 type PendingShot = {
   readonly id: string;
   readonly path: string;
@@ -73,11 +77,8 @@ export type UseVideoProgramOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
   readonly program: ProgramView | null | undefined;
-  readonly isPlaying?: boolean;
   readonly trackSpeakerById?: Readonly<Record<string, string>>;
-  readonly getPlayheadSec?: () => number;
   readonly onSeek?: (sec: number) => void;
-  readonly subscribeTransport?: (listener: TransportListener) => () => void;
 };
 
 export type VideoProgramModel = {
@@ -155,11 +156,8 @@ export function useVideoProgram(
     enabled,
     projectPath,
     program,
-    isPlaying = false,
     trackSpeakerById = EMPTY_SPEAKERS,
-    getPlayheadSec,
     onSeek,
-    subscribeTransport,
   } = options;
 
   const cleanPath = projectPath.trim();
@@ -168,9 +166,17 @@ export function useVideoProgram(
   const view = visible && program ? program : NO_PROGRAM;
   const { cameras, shots } = view;
 
-  const [ui, setUi] = useState<ProgramUiState>(() =>
-    createUiState(cleanPath, false, isPlaying),
+  const storedSession = useDawStore((s) => s.programSession);
+  const isPlaying = useDawStore((s) => s.isPlaying);
+  const session = useMemo(
+    () => storedSession ?? emptyProgramSession(cleanPath),
+    [cleanPath, storedSession],
   );
+  const [localState, setLocalState] = useState<LocalState>(() =>
+    freshLocal(cleanPath),
+  );
+  const local =
+    localState.path === cleanPath ? localState : freshLocal(cleanPath);
   const [errorState, setErrorState] = useState<{
     readonly path: string;
     readonly message: string;
@@ -181,11 +187,12 @@ export function useVideoProgram(
   const [pendingShot, setPendingShot] = useState<PendingShot | null>(null);
 
   const mountedRef = useRef(true);
-  const uiRef = useRef(ui);
+  const localRef = useRef(local);
+  localRef.current = local;
   const pathRef = useRef(cleanPath);
   pathRef.current = cleanPath;
   const programRef = useRef(program);
-  const visibleRef = useRef(visible);
+  programRef.current = program;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -194,25 +201,16 @@ export function useVideoProgram(
     };
   }, []);
 
-  const liveUi = useCallback(
-    (from: ProgramUiState): ProgramUiState => {
-      const base =
-        from.projectPath === cleanPath
-          ? from
-          : createUiState(cleanPath, visible, isPlaying);
-      return {
-        ...base,
-        switchState: { ...base.switchState, hasVideo: visible, isPlaying },
-      };
-    },
-    [cleanPath, isPlaying, visible],
-  );
-  const current = useMemo(() => liveUi(ui), [liveUi, ui]);
-
-  const commit = useCallback((next: ProgramUiState) => {
-    uiRef.current = next;
-    setUi(next);
+  const patchLocal = useCallback((patch: Partial<Omit<LocalState, "path">>) => {
+    const next = { ...localRef.current, ...patch };
+    localRef.current = next;
+    setLocalState(next);
   }, []);
+
+  const switchState = useMemo(
+    () => ({ ...switchStateOf(session, isPlaying), hasVideo: visible }),
+    [isPlaying, session, visible],
+  );
 
   const sendOn = useCallback(
     (path: string, command: ProgramCommand) => {
@@ -222,9 +220,7 @@ export function useVideoProgram(
         (reply) => {
           if (!isCurrent()) return;
           const notice = replyNotice(command, reply);
-          if (notice !== null) {
-            commit({ ...liveUi(uiRef.current), notice });
-          }
+          if (notice !== null) patchLocal({ notice });
           if (reply.shotId !== null) {
             setPendingShot({
               id: reply.shotId,
@@ -239,7 +235,7 @@ export function useVideoProgram(
         },
       );
     },
-    [commit, liveUi],
+    [patchLocal],
   );
 
   const send = useCallback(
@@ -247,72 +243,14 @@ export function useVideoProgram(
     [cleanPath, sendOn],
   );
 
-  const run = useCallback(
-    (step: ProgramStep) => {
-      commit(step.state);
-      if (step.send) send(step.send);
+  const settle = useCallback(
+    (result: ProgramOpResult | null) => {
+      if (!result) return;
+      if (result.notice !== null) patchLocal({ notice: result.notice });
+      if (result.send) sendOn(result.path, result.send);
     },
-    [commit, send],
+    [patchLocal, sendOn],
   );
-
-  const readPlayheadSec = useCallback(() => {
-    const raw = getPlayheadSec ? getPlayheadSec() : 0;
-    return Number.isFinite(raw) && raw >= 0 ? raw : 0;
-  }, [getPlayheadSec]);
-
-  const endOpenPin = useCallback(
-    (endSec: number, sendIt: boolean) => {
-      const state = uiRef.current;
-      if (!state.switchState.activeLivePin) return;
-      if (!sendIt) {
-        commit({
-          ...state,
-          switchState: { ...state.switchState, activeLivePin: null },
-        });
-        return;
-      }
-      const step = reduceEndLivePin(state, endSec);
-      commit(step.state);
-      if (step.send) sendOn(state.projectPath, step.send);
-    },
-    [commit, sendOn],
-  );
-  const endOpenPinRef = useRef(endOpenPin);
-  const readPlayheadRef = useRef(readPlayheadSec);
-  useEffect(() => {
-    programRef.current = program;
-    visibleRef.current = visible;
-    endOpenPinRef.current = endOpenPin;
-    readPlayheadRef.current = readPlayheadSec;
-  });
-
-  useEffect(() => {
-    if (!subscribeTransport) return;
-    return subscribeTransport((now, before) => {
-      const broke =
-        (before.isPlaying && !now.isPlaying) ||
-        now.seekRevision !== before.seekRevision ||
-        now.playheadSec < before.playheadSec;
-      if (broke) endOpenPinRef.current(before.playheadSec, true);
-    });
-  }, [subscribeTransport]);
-
-  useEffect(
-    () => () => {
-      endOpenPinRef.current(readPlayheadRef.current(), visibleRef.current);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (uiRef.current.projectPath === cleanPath) return;
-    endOpenPinRef.current(readPlayheadRef.current(), true);
-    commit(createUiState(cleanPath, visibleRef.current, false));
-  }, [cleanPath, commit]);
-
-  useEffect(() => {
-    if (!visible) endOpenPinRef.current(0, false);
-  }, [visible]);
 
   useEffect(() => {
     if (pendingShot === null) return;
@@ -322,18 +260,18 @@ export function useVideoProgram(
     }
     if (shots.some((s) => s.id === pendingShot.id)) {
       setPendingShot(null);
-      commit({ ...liveUi(uiRef.current), selectedShotId: pendingShot.id });
+      patchLocal({ selectedShotId: pendingShot.id });
       return;
     }
     if (program !== pendingShot.base) setPendingShot(null);
-  }, [cleanPath, commit, liveUi, pendingShot, program, shots]);
+  }, [cleanPath, patchLocal, pendingShot, program, shots]);
 
-  const selectedId = current.selectedShotId;
+  const selectedId = local.selectedShotId;
   useEffect(() => {
     if (selectedId !== null && !shots.some((s) => s.id === selectedId)) {
-      commit({ ...liveUi(uiRef.current), selectedShotId: null });
+      patchLocal({ selectedShotId: null });
     }
-  }, [commit, liveUi, selectedId, shots]);
+  }, [patchLocal, selectedId, shots]);
 
   const cardDismissed = active
     ? (ownGet(dismissedByPath, cleanPath) ??
@@ -351,9 +289,8 @@ export function useVideoProgram(
   );
 
   const activeShot = useMemo(
-    () =>
-      shots.find((s) => s.id === current.selectedShotId) ?? shots[0] ?? null,
-    [current.selectedShotId, shots],
+    () => shots.find((s) => s.id === local.selectedShotId) ?? shots[0] ?? null,
+    [local.selectedShotId, shots],
   );
   const activeCameraId =
     activeShot?.cam ?? cameras.find((c) => c.synced)?.id ?? null;
@@ -363,12 +300,12 @@ export function useVideoProgram(
       buildAngleStripItems({
         hasVideo: visible,
         cameras,
-        switchState: current.switchState,
+        switchState,
         activeCameraId,
         activeLayout: activeShot ? layoutOf(activeShot.layout) : null,
         includeLayoutTiles: true,
       }),
-    [activeCameraId, activeShot, cameras, current.switchState, visible],
+    [activeCameraId, activeShot, cameras, switchState, visible],
   );
 
   const toolbar = useMemo(
@@ -376,10 +313,10 @@ export function useVideoProgram(
       buildProgramToolbarState({
         hasVideo: visible,
         program: view,
-        switchState: current.switchState,
-        currentReviewShotId: current.currentReviewShotId,
+        switchState,
+        currentReviewShotId: session.reviewShotId,
       }),
-    [current.currentReviewShotId, current.switchState, view, visible],
+    [session.reviewShotId, switchState, view, visible],
   );
 
   const activeSpeaker = useMemo(() => {
@@ -401,16 +338,9 @@ export function useVideoProgram(
   const applyIntent = useCallback(
     (intent: ProgramSwitchKeyIntent) => {
       if (!visible) return;
-      run(
-        reduceSwitchIntent(
-          liveUi(uiRef.current),
-          intent,
-          readPlayheadSec(),
-          view,
-        ),
-      );
+      settle(runSwitchIntent(intent));
     },
-    [liveUi, readPlayheadSec, run, view, visible],
+    [settle, visible],
   );
 
   const sendEdit = useCallback(
@@ -428,11 +358,8 @@ export function useVideoProgram(
     if (!active) return;
     setDismissedByPath((prev) => ({ ...prev, [cleanPath]: true }));
     writeLocal(dismissKey(cleanPath), "1");
-    commit({
-      ...liveUi(uiRef.current),
-      notice: "Manual camera selection active.",
-    });
-  }, [active, cleanPath, commit, liveUi]);
+    patchLocal({ notice: "Manual camera selection active." });
+  }, [active, cleanPath, patchLocal]);
 
   const setProgramMode = useCallback(
     (mode: ProgramMode) => {
@@ -464,8 +391,8 @@ export function useVideoProgram(
 
   const endLivePin = useCallback(() => {
     if (!visible) return;
-    run(reduceEndLivePin(liveUi(uiRef.current), readPlayheadSec()));
-  }, [liveUi, readPlayheadSec, run, visible]);
+    settle(runEndLivePin());
+  }, [settle, visible]);
 
   const clearPreview = useCallback(() => {
     applyIntent({ kind: "clear_preview" });
@@ -475,24 +402,20 @@ export function useVideoProgram(
     (shotId: string) => {
       const target = shots.find((s) => s.id === shotId);
       if (!visible || !target) return;
-      commit({ ...liveUi(uiRef.current), selectedShotId: shotId });
+      patchLocal({ selectedShotId: shotId });
       onSeek?.(target.start);
     },
-    [commit, liveUi, onSeek, shots, visible],
+    [onSeek, patchLocal, shots, visible],
   );
 
   const seekReviewShot = useCallback(
     (targetId: string | null) => {
       const target = shots.find((s) => s.id === targetId);
-      const base = liveUi(uiRef.current);
-      commit({
-        ...base,
-        currentReviewShotId: targetId,
-        selectedShotId: targetId ?? base.selectedShotId,
-      });
+      useDawStore.getState().patchProgramSession({ reviewShotId: targetId });
+      if (targetId !== null) patchLocal({ selectedShotId: targetId });
       if (target) onSeek?.(target.start);
     },
-    [commit, liveUi, onSeek, shots],
+    [onSeek, patchLocal, shots],
   );
 
   const stepReview = useCallback(
@@ -509,7 +432,7 @@ export function useVideoProgram(
     const queue = toolbar.reviewQueue;
     if (!queue || queue.shotIds.length === 0) return;
     let targetId: string | null;
-    if (current.currentReviewShotId !== queue.currentShotId) {
+    if (session.reviewShotId !== queue.currentShotId) {
       targetId = queue.currentShotId;
     } else if (queue.canNext) {
       targetId = stepDirectorReview(queue, "next").currentShotId;
@@ -517,7 +440,7 @@ export function useVideoProgram(
       targetId = queue.shotIds[0] ?? null;
     }
     seekReviewShot(targetId);
-  }, [current.currentReviewShotId, seekReviewShot, toolbar.reviewQueue]);
+  }, [seekReviewShot, session.reviewShotId, toolbar.reviewQueue]);
 
   const markShotReviewed = useCallback(
     (shotId: string) => {
@@ -528,8 +451,8 @@ export function useVideoProgram(
 
   const markAllReviewed = useCallback(() => {
     sendEdit(reviewCommand(shots));
-    commit({ ...liveUi(uiRef.current), currentReviewShotId: null });
-  }, [commit, liveUi, sendEdit, shots]);
+    useDawStore.getState().patchProgramSession({ reviewShotId: null });
+  }, [sendEdit, shots]);
 
   const toggleShotPin = useCallback(
     (shotId: string) => {
@@ -554,8 +477,8 @@ export function useVideoProgram(
         ...input,
         hasVideo: visible,
         cameraCount: cameras.length,
-        hasActiveLivePin: current.switchState.activeLivePin !== null,
-        hasActivePreview: current.switchState.previewCameraIndex !== null,
+        hasActiveLivePin: switchState.activeLivePin !== null,
+        hasActivePreview: switchState.previewCameraIndex !== null,
       });
       if (!resolution.handled) return false;
       if (resolution.intent.kind === "end_live_pin") {
@@ -565,13 +488,13 @@ export function useVideoProgram(
       applyIntent(resolution.intent);
       return true;
     },
-    [applyIntent, cameras.length, current.switchState, endLivePin, visible],
+    [applyIntent, cameras.length, endLivePin, switchState, visible],
   );
 
   return {
     visible,
     error: active && errorState?.path === cleanPath ? errorState.message : null,
-    notice: current.notice,
+    notice: local.notice,
     cameras,
     syncedCameraCount: cameras.filter((c) => c.synced).length,
     shots,
@@ -582,9 +505,9 @@ export function useVideoProgram(
     angleStrip,
     reviewQueue: toolbar.reviewQueue,
     inspector,
-    switchState: current.switchState,
-    hasActivePin: current.switchState.activeLivePin !== null,
-    hasActivePreview: current.switchState.previewCameraIndex !== null,
+    switchState,
+    hasActivePin: switchState.activeLivePin !== null,
+    hasActivePreview: switchState.previewCameraIndex !== null,
     directTheShow,
     dismissCard,
     setProgramMode,

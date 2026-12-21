@@ -1,0 +1,56 @@
+import { useDawStore } from "../state/dawStore";
+import type { ProgramCommand } from "./programCommands";
+import {
+  type ProgramStep,
+  reduceEndLivePin,
+  reduceSwitchIntent,
+} from "./programEpisodeState";
+import type { ProgramSwitchKeyIntent } from "./programSwitchState";
+
+export type ProgramOpResult = {
+  readonly path: string;
+  readonly send: ProgramCommand | null;
+  readonly notice: string | null;
+};
+
+function commit(step: ProgramStep, path: string): ProgramOpResult {
+  useDawStore.getState().setProgramSession(step.session);
+  return { path, send: step.send, notice: step.notice };
+}
+
+export function readPlayheadSec(): number {
+  const raw = useDawStore.getState().playheadSec;
+  return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+}
+
+export function runSwitchIntent(
+  intent: ProgramSwitchKeyIntent,
+): ProgramOpResult | null {
+  const { programSession, project, isPlaying } = useDawStore.getState();
+  const video = project?.video;
+  if (!programSession || !video) return null;
+  return commit(
+    reduceSwitchIntent(
+      programSession,
+      intent,
+      readPlayheadSec(),
+      video,
+      isPlaying,
+    ),
+    programSession.hostPath,
+  );
+}
+
+export function runEndLivePin(endSec?: number): ProgramOpResult | null {
+  const { programSession } = useDawStore.getState();
+  if (!programSession?.livePin) return null;
+  return commit(
+    reduceEndLivePin(programSession, endSec ?? readPlayheadSec()),
+    programSession.hostPath,
+  );
+}
+
+export function dropLivePin(): void {
+  const { programSession, patchProgramSession } = useDawStore.getState();
+  if (programSession?.livePin) patchProgramSession({ livePin: null });
+}
