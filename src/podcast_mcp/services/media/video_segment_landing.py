@@ -424,15 +424,20 @@ def _extract_probe_frame_count(payload: Mapping[str, Any], video_stream_index: i
     if not isinstance(streams, Sequence) or isinstance(streams, str | bytes):
         return None
     for pos, stream in enumerate(streams):
-        if not isinstance(stream, Mapping) or stream.get("index", pos) != video_stream_index:
+        if not isinstance(stream, Mapping):
+            continue
+        idx = stream.get("index")
+        if (pos if idx is None else idx) != video_stream_index:
             continue
         raw = stream.get("nb_frames")
         if isinstance(raw, bool):
             return None
         if isinstance(raw, int) and raw >= 0:
             return raw
-        if isinstance(raw, str) and raw.strip().isdigit():
-            return int(raw.strip())
+        if isinstance(raw, str):
+            stripped = raw.strip()
+            if stripped.isascii() and stripped.isdigit():
+                return int(stripped)
         return None
     return None
 
@@ -542,6 +547,7 @@ def land_video_segment(
     method: SyncMethod = "ledger" if plan.sync.method == "ledger" else "timecode"
     m = plan.media
     out_src_id, out_rel, out_qfp, out_bytes = m.media_id, rel, qfp, nbytes
+    vinfo_to_persist: VideoStreamInfo | None = None
     if dedup:
         existing_m = next(x for x in cam.media if x.id == m.media_id)
         out_src_id = existing_m.source_id
@@ -574,10 +580,12 @@ def land_video_segment(
             plan if entry.media.segment_index == landing_in.segment_index else entry
             for entry in lands
         ]
-        _persist_landed_segment(ws, cam_id=cam.id, plan=plan, rel=rel, vinfo=vinfo)
+        vinfo_to_persist = vinfo
     cont_plan = _eng.build_take_continuity_plan(
         lands, expected_segment_count=expected_segment_count
     )
+    if vinfo_to_persist is not None:
+        _persist_landed_segment(ws, cam_id=cam.id, plan=plan, rel=rel, vinfo=vinfo_to_persist)
     head = (m.media_id, out_src_id, cam.id, m.take_id, m.segment_index, m.rung_id, out_rel)
     sync_out = (method, plan.sync.confidence, plan.sync.status == "synced")
     missing, cont = reconciled.missing_segment_indices, _to_continuity_result(cont_plan)
