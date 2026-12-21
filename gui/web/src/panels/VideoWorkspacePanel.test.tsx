@@ -7,6 +7,7 @@ import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
+import { programShot, programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   overlayEntry,
@@ -384,14 +385,12 @@ describe("VideoWorkspacePanel", () => {
       ...minimalProject({
         tracks: [sampleTrack({ id: "track-1", label: "Host" })],
       }),
-      video: {
-        program: {
-          shots: [
-            { id: "shot-prog-1", s: 0, e: 4, c: "cam-a" },
-            { id: "shot-prog-2", s: 4, e: 8, c: "cam-a" },
-          ],
-        },
-      },
+      video: programView({
+        shots: [
+          programShot("shot-prog-1", 0, 4, "cam-a"),
+          programShot("shot-prog-2", 4, 8, "cam-a"),
+        ],
+      }),
     };
     useDawStore.getState().hydrate(PROJECT_PATH, projectWithShots);
     useDawStore.setState({ guestMode: null });

@@ -14,6 +14,7 @@ import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
+import { programShot, programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   videoCamera,
@@ -229,14 +230,12 @@ describe("VideoReframePanel", () => {
   it("extracts real episode Program shotIds in VideoReframePanelHost and honors initialCameraId/initialShotId", async () => {
     const projectWithShots = {
       ...minimalProject(),
-      video: {
-        program: {
-          shots: [
-            { id: "shot-prog-1", s: 0, e: 4, c: "cam-a" },
-            { id: "shot-prog-2", s: 4, e: 8, c: "cam-b" },
-          ],
-        },
-      },
+      video: programView({
+        shots: [
+          programShot("shot-prog-1", 0, 4, "cam-a"),
+          programShot("shot-prog-2", 4, 8, "cam-b"),
+        ],
+      }),
     };
     useDawStore.getState().hydrate(PROJECT_PATH, projectWithShots);
     useDawStore.setState({ guestMode: null });

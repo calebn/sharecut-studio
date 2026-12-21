@@ -6,6 +6,7 @@
  */
 
 import type { VideoCameraResponse } from "../api";
+import type { ProjectView } from "../types/project";
 import {
   applyProgramSwitchIntent,
   closeLivePinAt,
@@ -509,29 +510,13 @@ export function reduceToggleShotPin(
   };
 }
 
-/**
- * Extract unique ordered shot IDs from `project.video.program.shots` when the
- * serialized episode payload includes them, returning `[]` otherwise.
- */
-export function extractEpisodeProgramShotIds(project: unknown): string[] {
-  if (!project || typeof project !== "object") return [];
-  const video = (project as { readonly video?: unknown }).video;
-  if (!video || typeof video !== "object") return [];
-  const program = (video as { readonly program?: unknown }).program;
-  if (!program || typeof program !== "object") return [];
-  const shots = (program as { readonly shots?: unknown }).shots;
-  if (!Array.isArray(shots)) return [];
+export function extractEpisodeProgramShotIds(
+  project: Pick<ProjectView, "video"> | null | undefined,
+): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const shot of shots) {
-    if (!shot || typeof shot !== "object") continue;
-    const candidate = shot as {
-      readonly id?: unknown;
-      readonly shotId?: unknown;
-    };
-    const rawId = candidate.id ?? candidate.shotId;
-    if (typeof rawId !== "string") continue;
-    const clean = rawId.trim();
+  for (const shot of project?.video?.shots ?? []) {
+    const clean = shot.id.trim();
     if (!clean || seen.has(clean)) continue;
     seen.add(clean);
     out.push(clean);
