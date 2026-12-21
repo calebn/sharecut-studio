@@ -1,11 +1,13 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import type {
   VideoDeliverReadinessStatus,
   VideoHandoffFormat,
   VideoPresetId,
 } from "../api";
+import { episodeDurationSec as getEpisodeDurationSec } from "../audio/proxyMath";
 import { useVideoExport, type VideoExportModel } from "../hooks/useVideoExport";
 import { useModels } from "../models";
+import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -16,6 +18,11 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import type { PillTone } from "../ui/pillClassName";
+import {
+  extractSocialClipOptions,
+  formatSocialPlayheadRange,
+  type VideoExportSocialClipOption,
+} from "../video/videoExportDraft";
 
 const SECTION_LABEL = "Video export";
 
@@ -68,11 +75,20 @@ function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(mb))} MB`;
 }
 
+export type VideoExportPanelProps = {
+  readonly socialClipOptions?: readonly VideoExportSocialClipOption[];
+  readonly getPlayheadSec?: () => number;
+  readonly episodeDurationSec?: number | null;
+};
+
 export function VideoExportPanelView({
   model,
+  socialClipOptions,
+  getPlayheadSec,
+  episodeDurationSec,
 }: {
   readonly model: VideoExportModel;
-}) {
+} & VideoExportPanelProps) {
   const presetSelectId = useId();
   const socialClipIdInput = useId();
   const socialStartInput = useId();
@@ -215,6 +231,28 @@ export function VideoExportPanelView({
         }}
       >
         <h4 className="video-export-section-title">Social video clip</h4>
+        {socialClipOptions && socialClipOptions.length > 0 ? (
+          <div
+            className="video-export-clips"
+            role="group"
+            aria-label="Episode social clips"
+          >
+            {socialClipOptions.map((clip) => (
+              <Button
+                key={clip.id}
+                type="button"
+                onClick={() => {
+                  model.setSocialClipId(clip.id);
+                  model.setSocialStartText(clip.startSec.toFixed(1));
+                  model.setSocialEndText(clip.endSec.toFixed(1));
+                }}
+              >
+                <span>{`${clip.label} (${clip.startSec.toFixed(1)}–${clip.endSec.toFixed(1)}s)`}</span>
+                {clip.approved ? <Pill tone="ok">Approved</Pill> : null}
+              </Button>
+            ))}
+          </div>
+        ) : null}
         <div className="video-export-row">
           <label className="video-export-field" htmlFor={socialClipIdInput}>
             <span>Clip ID</span>
@@ -250,6 +288,22 @@ export function VideoExportPanelView({
               onChange={(event) => model.setSocialEndText(event.target.value)}
             />
           </label>
+          {getPlayheadSec ? (
+            <Button
+              type="button"
+              onClick={() => {
+                const range = formatSocialPlayheadRange(
+                  getPlayheadSec(),
+                  undefined,
+                  episodeDurationSec,
+                );
+                model.setSocialStartText(range.startText);
+                model.setSocialEndText(range.endText);
+              }}
+            >
+              Use playhead
+            </Button>
+          ) : null}
           <label className="video-export-field" htmlFor={socialPresetSelectId}>
             <span>Social aspect</span>
             <select
@@ -298,6 +352,15 @@ function VideoExportPanelHost({
 }: {
   readonly projectPath: string;
 }) {
+  const project = useDaw((s) => s.project);
+  const socialClipOptions = useMemo(
+    () => extractSocialClipOptions(project?.social_clips),
+    [project?.social_clips],
+  );
+  const epDurationSec = useMemo(
+    () => getEpisodeDurationSec(project),
+    [project],
+  );
   const model = useVideoExport({
     enabled: true,
     projectPath,
@@ -310,7 +373,14 @@ function VideoExportPanelHost({
       </section>
     );
   }
-  return <VideoExportPanelView model={model} />;
+  return (
+    <VideoExportPanelView
+      model={model}
+      socialClipOptions={socialClipOptions}
+      getPlayheadSec={() => useDawStore.getState().playheadSec}
+      episodeDurationSec={epDurationSec}
+    />
+  );
 }
 
 /**
