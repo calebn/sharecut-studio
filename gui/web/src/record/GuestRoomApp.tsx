@@ -841,6 +841,7 @@ function GuestRoomSession({
           onInputChange={setDeviceId}
           joining={producer ? producerJoined : joining && consented !== true}
           videoCapable={videoCapable}
+          take={state === "recording" || state === "paused" ? state : undefined}
           notice={
             producer && !producerJoined
               ? (recordSyncErrorCopy(error) ?? undefined)

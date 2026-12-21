@@ -1063,3 +1063,75 @@ describe("JoinSheet headphones on a phone", () => {
     );
   });
 });
+
+describe("JoinSheet while a take is running", () => {
+  const detailsText = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    return document.querySelector(".sys-join-details")?.textContent;
+  };
+
+  it("adds the late line and the live Details while a take records", async () => {
+    render(<Harness {...READY} take="recording" />);
+    expect(
+      screen.getByText(
+        "Maya is already recording. You'll be recorded from the moment you join.",
+      ),
+    ).toBeInTheDocument();
+    expect(await detailsText()).toContain(
+      "Recording starts when you join and stops when the take ends.",
+    );
+  });
+
+  it("says when a paused take will record them, and in the video wording too", async () => {
+    render(<Harness {...READY} take="paused" videoCapable />);
+    expect(
+      screen.getByText(
+        "The take is paused. You'll be recorded when it resumes.",
+      ),
+    ).toBeInTheDocument();
+    expect(await detailsText()).toContain(
+      "Recording starts when Maya resumes the take and stops when the take ends.",
+    );
+  });
+
+  it("shows neither in the lobby", async () => {
+    render(<Harness {...READY} />);
+    expect(screen.queryByText(/is already recording/)).toBeNull();
+    expect(screen.queryByText(/The take is paused/)).toBeNull();
+    expect(await detailsText()).toContain(
+      "Recording starts when Maya starts a take",
+    );
+  });
+
+  it("updates the line when a take starts with the sheet open, keeping the typed name and focus", async () => {
+    const { rerender } = render(<Harness mic={{ status: "idle" }} />);
+    const name = screen.getByRole("textbox", { name: "Your name" });
+    await userEvent.type(name, "Jon");
+    expect(name).toHaveFocus();
+    rerender(<Harness mic={{ status: "idle" }} take="recording" />);
+    expect(
+      screen.getByText(
+        "Maya is already recording. You'll be recorded from the moment you join.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveValue(
+      "Jon",
+    );
+    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveFocus();
+    rerender(<Harness mic={{ status: "idle" }} take="paused" />);
+    expect(
+      screen.getByText(
+        "The take is paused. You'll be recorded when it resumes.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveFocus();
+  });
+
+  it("announces the line politely as a status", () => {
+    render(<Harness {...READY} take="recording" />);
+    const announced = screen
+      .getAllByRole("status")
+      .filter((node) => node.textContent?.includes("is already recording"));
+    expect(announced).toHaveLength(1);
+  });
+});
