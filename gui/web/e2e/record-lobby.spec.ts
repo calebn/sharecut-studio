@@ -47,7 +47,7 @@ import {
   waitForSegmentsAcked,
   waitForTakeLanded,
 } from "./recordRoom";
-import { withShareableProject } from "./shareableProject";
+import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { settleSheet } from "./sheetSettle";
 import {
   collapsePlayer,
@@ -2938,5 +2938,80 @@ test("phone guest own clipped take waits for the actual final segment ACK", asyn
         release.resolve();
       }
     });
+  });
+});
+
+test.describe("start without a guest who has not joined", () => {
+  test("the host confirms, starts without the guest and the take records", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(browser, [{}, {}], async ([host, guest]) => {
+        await markSharecutE2e(host);
+        await openProject(host, projectPath, { query: "&e2e=1" });
+        await expect(host.getByRole("heading", { level: 1 })).toBeVisible();
+        const room = await createRecordRoom(host, projectPath);
+        const roomDlg = await openHostRecordRoom(host);
+        await markSharecutE2e(guest);
+        await openRecordLink(guest, room.guest.token);
+        await fillDisplayNameField(guest, "Ben");
+        await expect
+          .poll(async () =>
+            (await hostRecordSnapshot(host, projectPath)).participants.some(
+              (person) => person.display_name === "Ben",
+            ),
+          )
+          .toBe(true);
+
+        const record = roomDlg.getByRole("button", {
+          name: "Record",
+          exact: true,
+        });
+        await expect(record).toBeEnabled();
+        await record.click();
+        await expect(
+          roomDlg
+            .locator(".ui-inline-confirm-prompt")
+            .getByText("Ben hasn't joined and won't be recorded."),
+        ).toBeVisible();
+        await expect(
+          roomDlg.getByRole("button", { name: "Wait", exact: true }),
+        ).toBeFocused();
+        await host.screenshot({
+          path: "/mnt/project-files/trails/6511c/playwright/start-prompt-desktop.png",
+        });
+        expect((await hostRecordSnapshot(host, projectPath)).state).toBe(
+          "lobby",
+        );
+
+        await clickHostTransport(
+          host,
+          roomDlg.getByRole("button", {
+            name: "Start without Ben",
+            exact: true,
+          }),
+          projectPath,
+          "Start",
+          "recording",
+        );
+        await expect(roomDlg.getByText("Not in this take yet")).toBeVisible();
+        await host.screenshot({
+          path: "/mnt/project-files/trails/6511c/playwright/take-recording-without-ben.png",
+        });
+        const snapshot = await hostRecordSnapshot(host, projectPath);
+        const ben = snapshot.participants.find(
+          (person) => person.display_name === "Ben",
+        );
+        const take = snapshot as unknown as {
+          takes: { consented_participant_ids?: string[] }[];
+        };
+        expect(
+          take.takes.at(-1)?.consented_participant_ids ?? [],
+        ).not.toContain(ben?.participant_id);
+        await stopHostTake(host, roomDlg, projectPath);
+      });
+    }, switchE2eProject);
   });
 });
