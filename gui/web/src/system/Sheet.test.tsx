@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { keymapHandoff } from "../ui/modalGate";
 import { Sheet } from "./Sheet";
 
 const panel = () => screen.getByRole("dialog", { name: "Detents" });
@@ -170,5 +171,16 @@ describe("Sheet bottom, initial focus", () => {
     );
     while (frames.length) nextFrame();
     expect(screen.getByRole("button", { name: "Back" })).toHaveFocus();
+  });
+});
+
+describe("Sheet shortcuts", () => {
+  it("hands the named shortcuts on to the keymap while a modal sheet is open", () => {
+    const { unmount } = render(
+      sheet({ form: "centered", shortcuts: ["video.switchAngle"] }),
+    );
+    expect(keymapHandoff()).toEqual(["video.switchAngle"]);
+    unmount();
+    expect(keymapHandoff()).toBeNull();
   });
 });

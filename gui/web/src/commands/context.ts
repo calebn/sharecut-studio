@@ -55,13 +55,19 @@ import {
 } from "./historyAvailability";
 import { isTimelineItemFocused } from "./itemStops";
 import {
+  evaluateProgramWhen,
+  isProgramPredicate,
+  type ProgramContext,
+  programContext,
+} from "./programContext";
+import {
   NO_STAGE_HANDOFF_REASON,
   type StageHandoffAction,
   stageHandoffAction,
 } from "./stageHandoff";
 import type { ContextPredicateId } from "./types";
 
-export type CommandContext = {
+export type CommandContext = ProgramContext & {
   /** The open stage: timeline-changing commands run only on Edit. */
   stage: StageId;
   focusedFadeHandle: boolean;
@@ -198,6 +204,7 @@ export function buildCommandContext(
         ) ?? -1)
       : -1;
   return withoutHistoryPreviewGate(() => ({
+    ...programContext(s),
     stage: s.stage,
     focusedFadeHandle: focusedClipHandleKind() === "fade",
     focusedTrimHandle: focusedClipHandleKind() === "trim",
@@ -309,6 +316,7 @@ export function evaluateWhen(
   when: ContextPredicateId,
   ctx: CommandContext,
 ): { ok: true } | { ok: false; reason: string } {
+  if (isProgramPredicate(when)) return evaluateProgramWhen(when, ctx);
   switch (when) {
     case "focusedFadeHandle":
       return ctx.focusedFadeHandle
@@ -621,6 +629,7 @@ export function gateNeverRuns(
   when: ContextPredicateId,
   ctx: CommandContext,
 ): boolean {
+  if (isProgramPredicate(when)) return !ctx.programVideo;
   if (ctx.guestMode === null || !ctx.hasProject) return false;
   const noEditStage = !ctx.allowedStages.includes("edit");
   const noTrackInspector = noEditStage || !ctx.canIngestMedia;

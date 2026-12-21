@@ -11,7 +11,8 @@ export type CommandCategory =
   | "history"
   | "view"
   | "ui"
-  | "presence";
+  | "presence"
+  | "video";
 
 /** Typed when-clause predicates (no string DSL in Phase 1). */
 export type ContextPredicateId =
@@ -66,6 +67,9 @@ export type ContextPredicateId =
   | "stageHandoffReady"
   | "canUndo"
   | "canRedo"
+  | "programShown"
+  | "programKeysActive"
+  | "programLivePin"
   | `stageAllowed:${StageId}`;
 
 export type ExecuteResult =

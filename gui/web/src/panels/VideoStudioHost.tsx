@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useViewportClass } from "../hooks/useViewportClass";
+import { VIDEO_SHEET_SHORTCUTS } from "../keymap/registryVideo";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { useDawStore } from "../state/dawStore";
 import { Sheet } from "../system/Sheet";
 import { Button, SegmentedControl, ToggleButton } from "../ui";
@@ -39,6 +41,7 @@ function VideoStudioHostContent({ hostPath }: { readonly hostPath: string }) {
         onClose={handleClose}
         title={VIDEO_STUDIO_LABEL}
         panelClassName="video-studio-sheet"
+        shortcuts={VIDEO_SHEET_SHORTCUTS}
       >
         {open ? (
           phone ? (
@@ -86,7 +89,9 @@ function VideoStudioHostContent({ hostPath }: { readonly hostPath: string }) {
               )}
             </div>
           ) : (
-            <VideoWorkspacePanel />
+            <div className="video-studio-sheet-body" {...SPACE_PLAYS}>
+              <VideoWorkspacePanel />
+            </div>
           )
         ) : null}
       </Sheet>

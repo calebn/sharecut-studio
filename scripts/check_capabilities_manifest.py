@@ -27,11 +27,13 @@ CATALOG_SOURCES = (
     "catalogEditClips.ts",
     "catalogHistory.ts",
     "catalogTimelineKeys.ts",
+    "catalogVideo.ts",
     "roomToneCatalog.ts",
 )
 KEYMAP_SOURCES = (
     ("registry.ts", "export const KEYMAP_COMMANDS", "] as const"),
     ("registryHistory.ts", "export const HISTORY_KEYMAP_COMMANDS", "\n];"),
+    ("registryVideo.ts", "export const VIDEO_KEYMAP_COMMANDS", "\n];"),
 )
 
 
@@ -85,6 +87,7 @@ def _keymap_chords() -> dict[str, str]:
         if re.search(r"keys:\s*\[\s*\]", chunk):
             continue
         notes_m = re.search(r'notes:\s*"([^"]*)"', chunk)
+        display_m = re.search(r'displayKeys:\s*"([^"]+)"', chunk)
         req_mod = "requireMod: true" in chunk
         req_alt = "requireAlt: true" in chunk
         req_shift = "requireShift: true" in chunk
@@ -94,6 +97,10 @@ def _keymap_chords() -> dict[str, str]:
             for v in re.findall(r'"([^"]+)"', keys_m.group(1) if keys_m else "")
         ]
         primary = key_vals[0] if key_vals else ""
+        if display_m:
+            shown = _unescape_ts_string(display_m.group(1))
+            out[cid] = f"Alt+{shown}" if req_alt else shown
+            continue
         if notes_m:
             head = re.split(r"(?:\s+[—\-]|:)", _unescape_ts_string(notes_m.group(1)), maxsplit=1)[
                 0

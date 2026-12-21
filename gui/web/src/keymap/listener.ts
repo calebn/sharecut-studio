@@ -8,6 +8,7 @@ import { useDawStore } from "../state/dawStore";
 import { usesListenLayout } from "../state/stageRoutes";
 import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
 import {
+  claimEscape,
   keymapHandoff,
   overlayOpen,
   subscribeModalOpen,
@@ -62,6 +63,20 @@ function endsAfterCut(e: KeyboardEvent): void {
  * Escape follow or selection), try each match in the order
  * `SHARED_KEY_ORDER` declares and run the first whose when-clause passes.
  */
+function handedOnEscape(e: KeyboardEvent): boolean {
+  const handed = keymapHandoff();
+  if (!handed?.length || isTypingTarget(e.target)) return false;
+  const ctx = buildCommandContext(e);
+  return matchKeymapCommands(e).some((cmd) => {
+    const def = COMMANDS[cmd.id];
+    return (
+      handed.includes(cmd.id) &&
+      def !== undefined &&
+      evaluateWhen(def.when, ctx).ok
+    );
+  });
+}
+
 export function useDawKeymapListener(): void {
   useEffect(() => {
     let spaceTaken = false;
@@ -111,7 +126,7 @@ export function useDawKeymapListener(): void {
         return;
       }
       if (e.key === "Escape" && overlayOpen()) {
-        return;
+        if (!handedOnEscape(e) || !claimEscape(e)) return;
       }
       const handedOn = keymapHandoff();
       if (handedOn?.length === 0) {
@@ -185,7 +200,11 @@ export function useDawKeymapListener(): void {
           }
           if (cmd.release) {
             held ??= { code: e.code, id: cmd.id };
-            await execute(cmd.id, { on: true }, { ctx, skipWhen: true });
+            await execute(
+              cmd.id,
+              { ...argsFromKeyEvent(e, cmd.id), on: true },
+              { ctx, skipWhen: true },
+            );
             return;
           }
           if (cmd.holdMs) {

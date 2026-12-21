@@ -2,6 +2,7 @@ import { DELIVER_NAV_CATALOG, EXPORT_DELIVER_CATALOG } from "./catalogDeliver";
 import { EDIT_CLIP_COMMANDS } from "./catalogEditClips";
 import { HISTORY_COMMANDS } from "./catalogHistory";
 import { TIMELINE_KEY_COMMANDS } from "./catalogTimelineKeys";
+import { VIDEO_COMMANDS } from "./catalogVideo";
 import { ROOM_TONE_COMMANDS } from "./roomToneCatalog";
 import { SEGMENT_COMMAND_DETAILS } from "./segmentCatalog";
 import type { CommandDef } from "./types";
@@ -194,6 +195,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   },
   ...DELIVER_NAV_CATALOG,
   ...HISTORY_COMMANDS,
+  ...VIDEO_COMMANDS,
   ...TIMELINE_KEY_COMMANDS,
   "project.home": {
     id: "project.home",

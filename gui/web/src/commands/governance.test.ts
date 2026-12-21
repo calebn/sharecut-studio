@@ -623,6 +623,16 @@ describe("command governance", () => {
     }
   });
 
+  it("hides Program rows on a project without video and keeps them for one with video", () => {
+    useDawStore.getState().hydrate("/tmp/audio-only", minimalProject());
+    const ctx = buildCommandContext();
+    expect(ctx.programVideo).toBe(false);
+    expect(gateNeverRuns("programShown", ctx)).toBe(true);
+    expect(gateNeverRuns("programKeysActive", ctx)).toBe(true);
+    expect(gateNeverRuns("programLivePin", ctx)).toBe(true);
+    expect(evaluateWhen("programKeysActive", ctx).ok).toBe(false);
+  });
+
   it("gates stage navigation and history on the link's role", () => {
     const stages = ["record", "prepare", "edit", "review", "deliver"] as const;
     for (const stage of stages) {

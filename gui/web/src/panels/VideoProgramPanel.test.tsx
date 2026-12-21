@@ -1,13 +1,8 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearRegisteredCommands } from "../commands/execute";
+import { registerDawCommands } from "../commands/register";
 import { seekTransport } from "../commands/seek";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
@@ -107,6 +102,8 @@ function renderPanel(video = true) {
 }
 
 beforeEach(() => {
+  clearRegisteredCommands();
+  registerDawCommands();
   localStorage.clear();
   clearHostProject();
   vi.clearAllMocks();
@@ -132,7 +129,7 @@ describe("VideoProgramPanel", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
-  it("drives Direct the show, angle strip switching, keyboard W/G/Digit shortcuts, review queue, Shot inspector, and passes axe", async () => {
+  it("drives Direct the show, angle strip switching, the live pin, review queue, Shot inspector, and passes axe", async () => {
     setHostProject(FRESH);
     const user = userEvent.setup();
     const { container } = renderPanel(true);
@@ -208,10 +205,10 @@ describe("VideoProgramPanel", () => {
     act(() => {
       useDawStore.setState({ isPlaying: true, playheadSec: 9 });
     });
-    const deck = within(panel).getByRole("toolbar", {
-      name: "Program switching controls",
+    const deck = within(panel).getByRole("group", {
+      name: "Camera angle strip",
     });
-    fireEvent.keyDown(deck, { code: "Digit2", key: "2" });
+    await user.click(within(deck).getByRole("button", { name: /^Guest Cam/ }));
     expect(
       within(panel).getByText("Live pin active · Esc to end"),
     ).toBeInTheDocument();
@@ -219,13 +216,7 @@ describe("VideoProgramPanel", () => {
     act(() => {
       useDawStore.setState({ playheadSec: 12 });
     });
-    const stopPropagationSpy = vi.spyOn(
-      KeyboardEvent.prototype,
-      "stopPropagation",
-    );
-    fireEvent.keyDown(deck, { code: "Escape", key: "Escape" });
-    expect(stopPropagationSpy).toHaveBeenCalled();
-    stopPropagationSpy.mockRestore();
+    await user.click(within(panel).getByRole("button", { name: "End pin" }));
     await waitFor(() =>
       expect(
         within(panel).queryByText("Live pin active · Esc to end"),
@@ -257,16 +248,17 @@ describe("VideoProgramPanel", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("ends a live pin at the last second played when Stop goes through the store", () => {
+  it("ends a live pin at the last second played when Stop goes through the store", async () => {
+    const user = userEvent.setup();
     setHostProject(DIRECTED);
     renderPanel();
     act(() => {
       useDawStore.setState({ isPlaying: true, playheadSec: 9 });
     });
-    const deck = screen.getByRole("toolbar", {
-      name: "Program switching controls",
+    const deck = screen.getByRole("group", {
+      name: "Camera angle strip",
     });
-    fireEvent.keyDown(deck, { code: "Digit2", key: "2" });
+    await user.click(within(deck).getByRole("button", { name: /^Guest Cam/ }));
     act(() => {
       useDawStore.getState().setPlayheadSec(11, "playback");
     });

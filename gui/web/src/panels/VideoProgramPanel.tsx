@@ -1,4 +1,5 @@
-import { type KeyboardEvent, useCallback, useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { executePointerCommand } from "../commands/pointer";
 import { seekTransport } from "../commands/seek";
 import {
   useVideoProgram,
@@ -23,15 +24,8 @@ const GRID_LAYOUT_LABELS: Readonly<Record<string, string>> = {
   grid_4up: "4-up",
 };
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return (
-    tag === "INPUT" ||
-    tag === "TEXTAREA" ||
-    tag === "SELECT" ||
-    target.isContentEditable
-  );
+function runVideo(id: string, args: Record<string, unknown> = {}): void {
+  void executePointerCommand(id, args);
 }
 
 export type VideoProgramPanelProps = {
@@ -48,24 +42,6 @@ export function VideoProgramPanelView({
   readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
   readonly onOpenMonitor?: (cameraId: string) => void;
 }) {
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (
-      model.handleSwitchKey({
-        code: event.code,
-        key: event.key,
-        altKey: event.altKey,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        shiftKey: event.shiftKey,
-        repeat: event.repeat,
-        isTextInputFocused: isEditableElement(event.target),
-      })
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  };
-
   if (!model.visible) {
     if (model.error) {
       return (
@@ -97,18 +73,12 @@ export function VideoProgramPanelView({
     <section className="video-program-panel" aria-label={SECTION_LABEL}>
       <div
         className="video-program-deck"
-        role="toolbar"
+        role="group"
         aria-label="Program switching controls"
-        tabIndex={-1}
-        onKeyDown={handleKeyDown}
       >
         <div className="video-program-header">
           <div className="video-program-heading">
             <h3 className="video-program-title">{SECTION_LABEL}</h3>
-            <span className="video-program-shortcuts">
-              Shortcuts: 1–9 switch · Alt+1–9 preview · W wide · G grid · Esc
-              end
-            </span>
           </div>
 
           <div className="video-program-toolbar">
@@ -129,17 +99,14 @@ export function VideoProgramPanelView({
             {model.toolbar.livePinBanner ? (
               <div className="video-program-live-banner">
                 <Pill tone="warning">{model.toolbar.livePinBanner}</Pill>
-                <Button onClick={() => model.endLivePin()}>End pin</Button>
+                <Button onClick={() => runVideo("video.endLivePin")}>
+                  End pin
+                </Button>
               </div>
             ) : null}
 
             {model.toolbar.previewBanner ? (
-              <div className="video-program-live-banner">
-                <Pill tone="neutral">{model.toolbar.previewBanner}</Pill>
-                <Button onClick={() => model.clearPreview()}>
-                  Clear preview
-                </Button>
-              </div>
+              <Pill tone="neutral">{model.toolbar.previewBanner}</Pill>
             ) : null}
           </div>
         </div>
@@ -151,16 +118,13 @@ export function VideoProgramPanelView({
             aria-label="Camera angle strip"
           >
             {model.angleStrip.items.map((item) => {
-              const clickHandler =
-                item.tileKind === "wide"
-                  ? () => model.triggerWide()
-                  : item.tileKind === "grid"
-                    ? () => model.triggerGridCycle()
-                    : () => {
-                        if (item.cameraIndex !== null) {
-                          model.triggerCameraAngle(item.cameraIndex);
-                        }
-                      };
+              const clickHandler = () => {
+                if (item.tileKind === "wide") runVideo("video.wide");
+                else if (item.tileKind === "grid") runVideo("video.grid");
+                else if (item.cameraIndex !== null) {
+                  runVideo("video.switchAngle", { index: item.cameraIndex });
+                }
+              };
               return (
                 <ToggleButton
                   key={item.id}

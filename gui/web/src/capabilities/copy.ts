@@ -652,9 +652,28 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip: "Change shot lengths, cut lead and how far an edit re-cuts",
   },
   "daw.video.pinShot": {
-    label: "Pin a camera over a range",
+    label: "Switch to camera",
     tooltip:
       "Hold one camera, or a split, over a range the director leaves alone, or from a start to the next cut",
+  },
+  "daw.video.pinWide": {
+    label: "Switch to the wide",
+    tooltip:
+      "Show the wide camera from the playhead, over the selected range, or from a start to the next cut",
+  },
+  "daw.video.pinGrid": {
+    label: "Switch to a grid",
+    tooltip:
+      "Show a grid of cameras; each press moves to the next of 2-up, 3-up and 4-up",
+  },
+  "daw.video.previewAngle": {
+    label: "Preview camera while held",
+    tooltip:
+      "Show a camera in the Monitor while the key is held; writes nothing",
+  },
+  "daw.video.endLivePin": {
+    label: "End live switch",
+    tooltip: "Keep what was switched up to the playhead and stop the live pin",
   },
   "daw.video.unpinShots": {
     label: "Unpin shots",
@@ -736,6 +755,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "inspector.clip.autoReduction": "daw.edit.setClipAutoReduction",
   "inspector.clip.joinType": "daw.edit.setClipJoin",
   "prepare.applyWordList": "daw.transcript.applyWordList",
+  "videoProgram.angleStrip": "daw.video.endLivePin",
 };
 
 export function capabilityTooltip(

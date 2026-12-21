@@ -66,7 +66,7 @@ const VERTICAL_ARROWS = new Set(["ArrowUp", "ArrowDown"]);
 
 /**
  * A focused choice control keeps the bare arrow keys its choices would use:
- * all four on a radio, which moves among its group, and Up and Down on a
+ * all four on a radio, which moves among its group, Left and Right on a tab, and Up and Down on a
  * segment of a SegmentedControl, where the window keymap would otherwise run
  * Move track. Left and Right on a segment still nudge the playhead.
  */
@@ -76,6 +76,9 @@ export function isChoiceControlArrow(e: KeyboardEvent): boolean {
   }
   if (e.target.matches('[role="radio"]')) {
     return e.key.startsWith("Arrow");
+  }
+  if (e.target.matches('[role="tab"]')) {
+    return e.key === "ArrowLeft" || e.key === "ArrowRight";
   }
   return VERTICAL_ARROWS.has(e.key) && e.target.matches(".ui-segmented button");
 }

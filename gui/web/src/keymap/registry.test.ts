@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  argsFromKeyEvent,
   ariaKeyShortcutsFor,
   bareKeyConflict,
   displayShortcutFor,
@@ -180,9 +181,9 @@ describe("keymap registry", () => {
     expect(matchKeymapCommand(keyEvent({ key: " ", code: "Space" }))?.id).toBe(
       "transport.togglePlay",
     );
-    expect(
-      matchKeymapCommand(keyEvent({ key: "1", code: "Digit1" })),
-    ).toBeNull();
+    expect(matchKeymapCommand(keyEvent({ key: "1", code: "Digit1" }))?.id).toBe(
+      "video.switchAngle",
+    );
     expect(
       matchKeymapCommand(keyEvent({ key: "1", code: "Digit1", metaKey: true }))
         ?.id,
@@ -277,6 +278,7 @@ describe("keymap registry", () => {
       ),
     ).toEqual([
       "history.returnToNow",
+      "video.endLivePin",
       "edit.clearSelection",
       "presence.unfollow",
       "feedback.dismiss",
@@ -502,10 +504,10 @@ describe("Alt chords", () => {
         true,
       )?.id,
     ).toBe("view.trackHeightIncrease");
-    setKeymapOverride("view.trackHeightIncrease", ["7"]);
+    setKeymapOverride("view.trackHeightIncrease", ["["]);
     expect(
       matchKeymapCommand(
-        keyEvent({ key: "¶", code: "Digit7", altKey: true }),
+        keyEvent({ key: "”", code: "BracketLeft", altKey: true }),
         true,
       )?.id,
     ).toBe("view.trackHeightIncrease");
@@ -899,5 +901,77 @@ describe("Commands and shortcuts (/ and ?)", () => {
       "ui.toggleCommandPalette",
     );
     expect(bareKeyConflict("ui.toggleCommandPalette", "/")).toBeUndefined();
+  });
+});
+
+describe("Program keys", () => {
+  const ids = (e: ReturnType<typeof keyEvent>) =>
+    matchKeymapCommands(e).map((c) => c.id);
+
+  it("matches the digit row by position on any layout and passes the camera index", () => {
+    const azerty = keyEvent({ key: "&", code: "Digit1" });
+    expect(ids(azerty)).toEqual(["video.switchAngle"]);
+    expect(argsFromKeyEvent(azerty, "video.switchAngle")).toEqual({ index: 0 });
+    const shifted = keyEvent({ key: "1", code: "Digit1", shiftKey: true });
+    expect(ids(shifted)).toEqual(["video.switchAngle"]);
+    const second = keyEvent({ key: "é", code: "Digit2" });
+    expect(argsFromKeyEvent(second, "video.switchAngle")).toEqual({ index: 1 });
+  });
+
+  it("matches the number pad only while it types a digit", () => {
+    const pad = keyEvent({ key: "3", code: "Numpad3" });
+    expect(ids(pad)).toEqual(["video.switchAngle"]);
+    expect(argsFromKeyEvent(pad, "video.switchAngle")).toEqual({ index: 2 });
+    expect(ids(keyEvent({ key: "End", code: "Numpad1" }))).toEqual([
+      "navigation.goToEnd",
+    ]);
+  });
+
+  it("keeps Mod+digit for stages and Ctrl+Alt (AltGr) and Meta away from the cameras", () => {
+    expect(ids(keyEvent({ key: "1", code: "Digit1", metaKey: true }))).toEqual([
+      "stage.record",
+    ]);
+    expect(ids(keyEvent({ key: "2", code: "Digit2", ctrlKey: true }))).toEqual([
+      "stage.prepare",
+    ]);
+    expect(
+      ids(keyEvent({ key: "&", code: "Digit1", ctrlKey: true, altKey: true })),
+    ).toEqual([]);
+  });
+
+  it("previews with Alt on Windows AZERTY and on macOS Option", () => {
+    const windows = keyEvent({ key: "&", code: "Digit1", altKey: true });
+    expect(ids(windows)).toEqual(["video.previewAngle"]);
+    const mac = keyEvent({ key: "¡", code: "Digit1", altKey: true });
+    expect(matchKeymapCommands(mac, true).map((c) => c.id)).toEqual([
+      "video.previewAngle",
+    ]);
+    expect(argsFromKeyEvent(mac, "video.previewAngle")).toEqual({ index: 0 });
+  });
+
+  it("matches W and G by the letter typed, not the key position", () => {
+    expect(ids(keyEvent({ key: "w", code: "KeyZ" }))).toEqual(["video.wide"]);
+    expect(ids(keyEvent({ key: "z", code: "KeyW" }))).toEqual([
+      "view.zoomToSelection",
+    ]);
+    expect(ids(keyEvent({ key: "g", code: "KeyG" }))).toEqual(["video.grid"]);
+    for (const key of ["w", "g"]) {
+      expect(ids(keyEvent({ key, code: "KeyW", metaKey: true }))).toEqual([]);
+      expect(
+        ids(keyEvent({ key: key.toUpperCase(), code: "KeyW", shiftKey: true })),
+      ).toEqual([]);
+    }
+  });
+
+  it("shows the digit families as 1–9 and Alt+1–9 and refuses a remap onto a digit", () => {
+    expect(formatShortcutKeys(keymapCommandById("video.switchAngle")!)).toBe(
+      "1–9",
+    );
+    expect(formatShortcutKeys(keymapCommandById("video.previewAngle")!)).toBe(
+      "Alt+1–9",
+    );
+    expect(keymapByCategory().video.map((c) => c.id)).toContain("video.wide");
+    expect(bareKeyConflict("edit.inspect", "1")?.id).toBe("video.switchAngle");
+    expect(keymapCommandById("video.switchAngle")?.remappable).toBe(false);
   });
 });

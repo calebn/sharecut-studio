@@ -6,7 +6,13 @@ import type {
   ProgramView,
 } from "../types/project.generated";
 import type { ProgramCommand, ProgramReply } from "./programCommands";
-import { anglePayload, type PickRefusal } from "./programPayloads";
+import {
+  activeShotAt,
+  anglePayload,
+  type PickRefusal,
+  pinPayload,
+  resolvePick,
+} from "./programPayloads";
 import {
   applyProgramSwitchIntent,
   closeLivePinAt,
@@ -14,6 +20,7 @@ import {
   type ProgramSend,
   type ProgramSwitchKeyIntent,
   type ProgramSwitchState,
+  pickWant,
 } from "./programSwitchState";
 
 export type ProgramStep = {
@@ -101,6 +108,43 @@ function refusal(
   return cam ? syncingNotice(cam, index) : "";
 }
 
+export const outOfRangeNotice = (digit: number, count: number): string =>
+  `Camera ${String(digit)} isn't set up. This show has ${String(count)} ${count === 1 ? "camera" : "cameras"}.`;
+
+export function reduceRangePin(
+  prev: ProgramSession,
+  intent: ProgramSwitchKeyIntent,
+  span: { readonly start: number; readonly end: number },
+  program: Pick<ProgramView, "cameras" | "shots">,
+): ProgramStep {
+  if (intent.kind === "camera_out_of_range") {
+    return {
+      session: prev,
+      send: null,
+      notice: outOfRangeNotice(intent.digit, intent.cameraCount),
+    };
+  }
+  const { want, nextGridLayout } = pickWant(
+    intent,
+    prev.gridLayout,
+    program.cameras,
+  );
+  const lead = activeShotAt(program.shots, span.start)?.cam ?? null;
+  const pick = resolvePick(program.cameras, want, lead);
+  if (typeof pick === "string") {
+    return {
+      session: prev,
+      send: null,
+      notice: refusal(pick, intent, program.cameras),
+    };
+  }
+  return {
+    session: { ...prev, gridLayout: nextGridLayout, previewIndex: null },
+    send: { kind: "pin", payload: pinPayload(pick, span.start, span.end) },
+    notice: null,
+  };
+}
+
 export function reduceSwitchIntent(
   prev: ProgramSession,
   intent: ProgramSwitchKeyIntent,
@@ -126,15 +170,9 @@ export function reduceSwitchIntent(
   });
   let notice: string | null = null;
   if (intent.kind === "camera_out_of_range") {
-    notice = `Camera ${String(intent.digit)} is not configured (${String(intent.cameraCount)} available).`;
+    notice = outOfRangeNotice(intent.digit, intent.cameraCount);
   } else if (result.send?.kind === "refused") {
     notice = refusal(result.send.reason, intent, program.cameras);
-  } else if (intent.kind === "preview_camera") {
-    const cam = program.cameras[intent.cameraIndex];
-    const name = cam
-      ? cameraName(cam, intent.cameraIndex)
-      : `Camera ${String(intent.digit)}`;
-    notice = `Previewing ${name} (Esc to clear).`;
   }
   return {
     session: withSwitchState(prev, result.state),

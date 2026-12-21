@@ -106,6 +106,38 @@ describe("useProgramSession", () => {
     });
   });
 
+  it("ends the pin at the last second played when the playhead seeks forward", () => {
+    renderHook(() => useProgramSession(PATH));
+    act(() => {
+      useDawStore.getState().patchProgramSession({ livePin: LIVE_PIN });
+      useDawStore.setState({ playheadSec: 12 });
+    });
+    act(() => {
+      useDawStore.setState({
+        playheadSec: 30,
+        playheadSeekRevision: 1,
+      });
+    });
+    expect(useDawStore.getState().programSession?.livePin).toBeNull();
+    expect(sent).toHaveBeenCalledWith(PATH, {
+      kind: "pin",
+      payload: { cam: "cam-2", start: 8, end: 12 },
+    });
+  });
+
+  it("ends the pin when the playhead jumps backward without a seek", () => {
+    renderHook(() => useProgramSession(PATH));
+    act(() => {
+      useDawStore.getState().patchProgramSession({ livePin: LIVE_PIN });
+      useDawStore.setState({ playheadSec: 12 });
+    });
+    act(() => {
+      useDawStore.setState({ playheadSec: 2 });
+    });
+    expect(useDawStore.getState().programSession?.livePin).toBeNull();
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
   it("ends the pin for the old path when the host path changes", () => {
     const { rerender } = renderHook(({ path }) => useProgramSession(path), {
       initialProps: { path: PATH },

@@ -63,6 +63,10 @@ const WHEN_HINTS: Record<string, string> = {
   toastShown: "A message is showing",
   historyPreviewing: "Viewing an earlier point from History (host)",
   stageHandoffReady: "Prepare stage with an available hand-off (host)",
+  programShown: "A project with cameras and a Program",
+  programKeysActive:
+    "A project with cameras, in Edit or with the Video studio open (desktop or tablet)",
+  programLivePin: "A live camera switch is running",
 };
 
 const MARKER_START = "<!-- keymap-cheatsheet:generated -->";
@@ -73,6 +77,9 @@ function defaultShortcut(cmd: KeymapCommand): string {
   const primary = cmd.keys[0];
   if (!primary) {
     return "";
+  }
+  if (cmd.displayKeys) {
+    return cmd.requireAlt ? `Alt+${cmd.displayKeys}` : cmd.displayKeys;
   }
   if (primary === " " || primary === "Space") {
     return cmd.requireShift ? "Shift+Space" : "Space";

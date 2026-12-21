@@ -13,8 +13,9 @@
 
 import type { ContextPredicateId } from "../commands/types";
 import { isApplePlatform } from "../utils/platform";
-import { keyFromCode, PRINTABLE_ASCII_KEY } from "./physicalKeys";
+import { keyFromCode, PRINTABLE_ASCII_KEY, physicalKey } from "./physicalKeys";
 import { HISTORY_KEYMAP_COMMANDS } from "./registryHistory";
+import { VIDEO_KEYMAP_COMMANDS } from "./registryVideo";
 import { getKeymapOverride } from "./remaps";
 import { SHARED_KEY_ORDER } from "./sharedKeyOrder";
 import { hasCommandModifier } from "./typing";
@@ -28,6 +29,7 @@ export const KEYMAP_CATEGORY_ORDER = [
   "view",
   "ui",
   "presence",
+  "video",
 ] as const;
 
 import {
@@ -81,6 +83,9 @@ export type KeymapCommand = {
    * when it comes up, the window blurs, the tab hides or an overlay opens.
    */
   release?: boolean;
+  physical?: true;
+  displayKeys?: string;
+  remappable?: false;
   /** Keyboard when-clause: must match command catalog when for that id. */
   when: ContextPredicateId;
   notes?: string;
@@ -433,6 +438,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     notes: "Also Mod+ArrowRight (laptops without End)",
   },
   ...HISTORY_KEYMAP_COMMANDS,
+  ...VIDEO_KEYMAP_COMMANDS,
   {
     id: "edit.copy",
     category: "edit",
@@ -979,7 +985,7 @@ function shortcutParts(cmd: KeymapCommand): string[] {
   if (shiftRequired(cmd) || cmd.shiftKeys?.includes(primary)) {
     parts.push("Shift");
   }
-  parts.push(primary);
+  parts.push(cmd.displayKeys ?? primary);
   return parts;
 }
 
@@ -1133,7 +1139,11 @@ export function matchKeymapCommands(
     }
 
     const keys = effectiveKeys(cmd);
-    const pool = cmd.requireAlt ? altCandidates : candidates;
+    const pool = cmd.physical
+      ? [physicalKey(e) ?? ""]
+      : cmd.requireAlt
+        ? altCandidates
+        : candidates;
     if (cmd.shiftedGlyph && !getKeymapOverride(cmd.id)) {
       // An ISO "<>" key (IntlBackslash) also types ">" on Shift; that key is not the speed key. Any other key that types ">" is (Dvorak, German, US).
       if (e.key === cmd.shiftedGlyph && e.code !== "IntlBackslash") {
@@ -1192,9 +1202,15 @@ export function ignoresKeyRepeat(
 }
 
 export function argsFromKeyEvent(
-  e: Pick<KeyboardEvent, "shiftKey" | "key" | "repeat">,
+  e: Pick<KeyboardEvent, "shiftKey" | "key"> & {
+    readonly code?: string;
+    readonly repeat?: boolean;
+  },
   commandId: string,
 ): Record<string, unknown> {
+  if (commandId === "video.switchAngle" || commandId === "video.previewAngle") {
+    return { index: Number(physicalKey(e)) - 1 };
+  }
   if (commandId === "edit.setClipFade" || commandId === "edit.trimClipEdge") {
     return {
       phase: "nudge",

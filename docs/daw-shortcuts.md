@@ -133,6 +133,16 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 |----------|---------|------|-------|
 | `Escape` | Stop following (`presence.unfollow`) | While following another client | After the selection: Esc clears what is selected, then stops following |
 
+## video
+
+| Shortcut | Command | When | Notes |
+|----------|---------|------|-------|
+| `1–9` | Switch to camera (`video.switchAngle`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | 1–9 by key position, number pad too. Playing: from the playhead until the next key, a pause, a seek or Esc. Paused: from the playhead to the next cut. With a range selected: over the range. While reviewing or with a shot selected: that shot's angle |
+| `Alt+1–9` | Preview camera while held (`video.previewAngle`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | Alt+1–9. Chrome on Linux may keep Alt+1–8 for tab switching (desktop app unaffected) |
+| `W` | Switch to the wide (`video.wide`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | Same rules as 1–9 |
+| `G` | Switch to a grid (`video.grid`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | G again cycles 2-up, 3-up, 4-up |
+| `Escape` | End live switch (`video.endLivePin`) | A live camera switch is running | Keeps what was switched up to the playhead |
+
 ## Commands without default keys
 
 Available via toolbar / `execute`; some also appear in Commands and shortcuts (`/` or `?`). Commands that need caller-provided arguments, such as `comment.resolve`, or a timeline/transcript target are omitted from its runnable Actions. Argument-taking commands can run through `execute` with their input; contextual actions run from their owning controls, which may use gesture or API paths. The catalog's `palette` flag changes visibility, not permissions. Agents use session/document APIs — not these ids.

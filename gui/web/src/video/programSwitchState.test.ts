@@ -13,7 +13,6 @@ import {
   markShotsReviewed,
   PROGRAM_GRID_CYCLE,
   type ProgramSwitchKeyIntent,
-  resolveProgramSwitchKey,
   stepDirectorReview,
 } from "./programSwitchState";
 
@@ -81,162 +80,6 @@ describe("programSwitchState", () => {
     });
   });
 
-  describe("resolveProgramSwitchKey", () => {
-    it("enforces audio-only sovereignty and modifier/focus guards", () => {
-      for (const code of ["Digit1", "KeyW", "KeyG", "Escape"]) {
-        expect(
-          resolveProgramSwitchKey({
-            code,
-            hasVideo: false,
-            cameraCount: 4,
-            hasActiveLivePin: true,
-            hasActivePreview: true,
-          }),
-        ).toEqual({ handled: false, intent: null });
-      }
-      for (const guard of [
-        { isTextInputFocused: true },
-        { ctrlKey: true },
-        { metaKey: true },
-        { repeat: true },
-      ]) {
-        expect(
-          resolveProgramSwitchKey({
-            code: "Digit1",
-            hasVideo: true,
-            cameraCount: 4,
-            ...guard,
-          }),
-        ).toEqual({ handled: false, intent: null });
-      }
-    });
-
-    it("maps physical Digit1..Digit9 AZERTY-safely using event.code only", () => {
-      const azertyKeys = ["&", "é", '"', "'", "(", "-", "è", "_", "ç"];
-      azertyKeys.forEach((key, idx) => {
-        const digit = idx + 1;
-        const code = `Digit${String(digit)}`;
-        expect(
-          resolveProgramSwitchKey({
-            code,
-            key,
-            hasVideo: true,
-            cameraCount: 9,
-          }),
-        ).toEqual({
-          handled: true,
-          intent: { kind: "pin_camera", cameraIndex: idx, digit },
-        });
-        expect(
-          resolveProgramSwitchKey({
-            code,
-            key,
-            altKey: true,
-            hasVideo: true,
-            cameraCount: 9,
-          }),
-        ).toEqual({
-          handled: true,
-          intent: { kind: "preview_camera", cameraIndex: idx, digit },
-        });
-      });
-
-      expect(
-        resolveProgramSwitchKey({
-          code: "KeyZ",
-          key: "1",
-          hasVideo: true,
-          cameraCount: 4,
-        }),
-      ).toEqual({ handled: false, intent: null });
-    });
-
-    it("handles out-of-range cameras, W/G/Escape, modifiers, and validation", () => {
-      expect(
-        resolveProgramSwitchKey({
-          code: "Digit4",
-          hasVideo: true,
-          cameraCount: 2,
-        }),
-      ).toEqual({
-        handled: true,
-        intent: {
-          kind: "camera_out_of_range",
-          cameraIndex: 3,
-          digit: 4,
-          cameraCount: 2,
-        },
-      });
-      expect(
-        resolveProgramSwitchKey({
-          code: "KeyW",
-          hasVideo: true,
-          cameraCount: 2,
-        }),
-      ).toEqual({ handled: true, intent: { kind: "pin_wide" } });
-      expect(
-        resolveProgramSwitchKey({
-          code: "KeyG",
-          hasVideo: true,
-          cameraCount: 2,
-        }),
-      ).toEqual({ handled: true, intent: { kind: "pin_grid" } });
-      expect(
-        resolveProgramSwitchKey({
-          code: "Escape",
-          hasVideo: true,
-          cameraCount: 2,
-          hasActiveLivePin: true,
-          hasActivePreview: true,
-        }),
-      ).toEqual({ handled: true, intent: { kind: "end_live_pin" } });
-      expect(
-        resolveProgramSwitchKey({
-          code: "Escape",
-          hasVideo: true,
-          cameraCount: 2,
-          hasActiveLivePin: false,
-          hasActivePreview: true,
-        }),
-      ).toEqual({ handled: true, intent: { kind: "clear_preview" } });
-      expect(
-        resolveProgramSwitchKey({
-          code: "Escape",
-          hasVideo: true,
-          cameraCount: 2,
-        }),
-      ).toEqual({ handled: false, intent: null });
-
-      for (const extra of [
-        { code: "Digit1", shiftKey: true },
-        { code: "KeyW", altKey: true },
-        { code: "KeyG", shiftKey: true },
-        { code: "Escape", altKey: true },
-        { code: "Digit0" },
-        { code: "Space" },
-      ]) {
-        expect(
-          resolveProgramSwitchKey({
-            hasVideo: true,
-            cameraCount: 4,
-            hasActiveLivePin: true,
-            ...extra,
-          }),
-        ).toEqual({ handled: false, intent: null });
-      }
-
-      for (const badCount of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-        expect(() =>
-          resolveProgramSwitchKey({
-            code: "Digit1",
-            hasVideo: true,
-            cameraCount: badCount,
-          }),
-        ).toThrow(RangeError);
-      }
-    });
-  });
-
   describe("applyProgramSwitchIntent and closeLivePinAt", () => {
     it("blocks audio-only transitions and keeps preview/out-of-range non-destructive", () => {
       const audioOnly = createProgramSwitchState({
@@ -261,15 +104,6 @@ describe("programSwitchState", () => {
       expect(previewed.send).toBeNull();
       expect(previewed.state.previewCameraIndex).toBe(1);
       expect(previewed.state.activeLivePin).toBeNull();
-
-      const cleared = applyProgramSwitchIntent({
-        state: previewed.state,
-        intent: { kind: "clear_preview" },
-        playheadSec: 4,
-        program: THREE,
-      });
-      expect(cleared.send).toBeNull();
-      expect(cleared.state.previewCameraIndex).toBeNull();
 
       const outOfRange = applyProgramSwitchIntent({
         state: previewed.state,
@@ -603,9 +437,6 @@ describe("programSwitchState", () => {
       ).toThrow(RangeError);
       for (const badInput of [null, []]) {
         expect(() => createProgramSwitchState(badInput as never)).toThrow(
-          RangeError,
-        );
-        expect(() => resolveProgramSwitchKey(badInput as never)).toThrow(
           RangeError,
         );
         expect(() => applyProgramSwitchIntent(badInput as never)).toThrow(
