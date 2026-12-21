@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any, NoReturn, Protocol
 
 import numpy as np
@@ -73,6 +74,29 @@ class SampleView:
         refuse_array_conversion(self)
 
 
+@dataclass(frozen=True)
+class FrameRepeat:
+    """``np.repeat(frames, hop)`` as float64, cut or zero-padded to ``size`` samples, read lazily."""
+
+    frames: np.ndarray
+    hop: int
+    size: int
+
+    def __getitem__(self, key: slice) -> np.ndarray:
+        start, stop, _ = key.indices(self.size)
+        stop = max(start, stop)
+        first = start // self.hop
+        last = min(self.frames.size, -(-stop // self.hop))
+        rep = np.repeat(self.frames[first:last].astype(np.float64), self.hop)
+        out = np.zeros(stop - start, dtype=np.float64)
+        part = rep[start - first * self.hop : stop - first * self.hop]
+        out[: part.size] = part
+        return out
+
+    def __array__(self, *_: object, **__: object) -> np.ndarray:
+        refuse_array_conversion(self)
+
+
 def read_edge_padded(samples: Samples, lo: int, hi: int) -> np.ndarray:
     """Read ``[lo, hi)`` as float64, repeating the first and last sample outside ``[0, size)``.
 
@@ -98,3 +122,20 @@ def iter_spans(size: int, step: int) -> Iterator[tuple[int, int]]:
     """Yield ``(start, stop)`` pairs of at most ``step`` samples that tile ``[0, size)``."""
     for start in range(0, size, step):
         yield start, min(size, start + step)
+
+
+def merged_spans(size: int, step: int) -> list[tuple[int, int]]:
+    """Like :func:`iter_spans`, but the last span absorbs the remainder.
+
+    Every span has at least ``step`` samples unless ``size`` is smaller, so a chunked row
+    reduction never sees a runt, and a single row reduces differently from the same row among many.
+    """
+    if size <= 0:
+        return []
+    edges = [i * step for i in range(max(1, size // step))] + [size]
+    return list(pairwise(edges))
+
+
+def head(samples: Samples, n: int) -> Samples:
+    """The first ``n`` samples of ``samples``, without a copy when that is all of them."""
+    return samples if samples.size == n else SampleView(samples, 0, n)

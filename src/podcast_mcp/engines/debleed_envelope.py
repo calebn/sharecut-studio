@@ -17,11 +17,15 @@ import numpy as np
 from podcast_mcp.engines.debleed_samples import (
     FRAME_CHUNK,
     Allocate,
+    FrameRepeat,
     MutableSamples,
     Samples,
+    SampleView,
     copy_float32,
+    head,
     in_memory,
     iter_spans,
+    merged_spans,
     read_edge_padded,
 )
 from podcast_mcp.engines.level_profile import LevelProfile, track_profile
@@ -49,6 +53,7 @@ _ENV_COUPLE_NCC_MIN = 0.45
 _ENV_COUPLE_Z_MIN = 4.0
 _CANDIDATE_DOMINANCE_MARGIN_DB = 2.0
 _NUM_GUARD = 1e-12
+DECIMATE_BLOCKS = 1 << 18
 
 
 @dataclass(frozen=True)
@@ -245,19 +250,34 @@ def shift_samples(arr: np.ndarray, lag_samples: int) -> np.ndarray:
     return out
 
 
-def downsample_for_coupling(samples: np.ndarray, sample_rate: int) -> tuple[np.ndarray, int]:
-    """Fast deterministic decimation to ~8 kHz for rapid ±500 ms NCC lag discovery."""
-    arr = np.asarray(samples, dtype=np.float32).reshape(-1)
-    if sample_rate <= COUPLE_RATE or arr.size == 0:
-        return arr, sample_rate
-    factor = max(1, round(sample_rate / COUPLE_RATE))
-    if factor <= 1:
-        return arr, sample_rate
-    n_blocks = arr.size // factor
-    if n_blocks == 0:
-        return arr, sample_rate
-    decimated = arr[: n_blocks * factor].reshape(n_blocks, factor).mean(axis=1)
-    return decimated.astype(np.float32), sample_rate // factor
+@overload
+def downsample_for_coupling(samples: Samples, sample_rate: int) -> tuple[np.ndarray, int]: ...
+
+
+@overload
+def downsample_for_coupling(
+    samples: Samples, sample_rate: int, *, allocate: Allocate
+) -> tuple[MutableSamples, int]: ...
+
+
+def downsample_for_coupling(
+    samples: Samples, sample_rate: int, *, allocate: Allocate = in_memory
+) -> Any:
+    """Fast deterministic decimation to ~8 kHz for rapid ±500 ms NCC lag discovery.
+
+    Reads ``DECIMATE_BLOCKS`` output samples at a time. The last chunk takes the remainder,
+    so no chunk is a single row, whose mean can differ from the same row among many.
+    """
+    size = samples.size
+    factor = max(1, round(sample_rate / COUPLE_RATE)) if sample_rate > COUPLE_RATE else 1
+    n_blocks = size // factor
+    if factor <= 1 or n_blocks == 0:
+        return copy_float32(samples, allocate), sample_rate
+    out = allocate(n_blocks, np.float32)
+    for lo, hi in merged_spans(n_blocks, DECIMATE_BLOCKS):
+        block = np.asarray(samples[lo * factor : hi * factor], dtype=np.float32)
+        out[lo:hi] = block.reshape(hi - lo, factor).mean(axis=1)
+    return out, sample_rate // factor
 
 
 def _is_waveform_coherent(peak_ncc: float, z_score: float, background_mean: float) -> bool:
@@ -360,8 +380,8 @@ def _envelope_passes(lag_ms: float | None, ncc: float, z: float) -> bool:
 
 
 def _estimate_envelope_coupling(
-    v_ds: np.ndarray,
-    p_ds: np.ndarray,
+    v_ds: Samples,
+    p_ds: Samples,
     ds_sr: int,
     victim_profile: LevelProfile,
     peer_profile: LevelProfile,
@@ -421,26 +441,21 @@ def _estimate_envelope_coupling(
     return lin_lag, lin_peak, lin_z
 
 
-def estimate_pair_coupling(
-    victim: np.ndarray,
-    peer: np.ndarray,
-    sample_rate: int,
+def _coupling_from_decimated(
+    v_ds: Samples,
+    p_ds: Samples,
+    ds_sr: int,
     victim_profile: LevelProfile,
     peer_profile: LevelProfile,
     *,
-    victim_id: str = "victim",
-    peer_id: str = "peer",
-    max_lag_sec: float = DEBLEED_MAX_LAG_SEC,
+    victim_id: str,
+    peer_id: str,
+    max_lag_sec: float,
 ) -> PairBleedCoupling:
-    """Estimate acoustic lag and coherence from ``peer`` into ``victim`` without transcripts."""
-    if not victim_profile.live or not peer_profile.live:
-        return PairBleedCoupling(victim_id, peer_id, None, 0.0, 0.0, False)
-    v_ds, ds_sr = downsample_for_coupling(victim, sample_rate)
-    p_ds, _ = downsample_for_coupling(peer, sample_rate)
     n = min(v_ds.size, p_ds.size)
     if n < max(16, round(0.04 * ds_sr)):
         return PairBleedCoupling(victim_id, peer_id, None, 0.0, 0.0, False)
-    v_ds, p_ds = v_ds[:n], p_ds[:n]
+    v_ds, p_ds = head(v_ds, n), head(p_ds, n)
 
     v_env, hop = normalized_frame_envelope(v_ds, ds_sr, victim_profile, hop_sec=0.02, win_sec=0.02)
     p_env, _ = normalized_frame_envelope(p_ds, ds_sr, peer_profile, hop_sec=0.02, win_sec=0.02)
@@ -451,9 +466,7 @@ def estimate_pair_coupling(
         v_db, p_db, _peer_floor_offset_db(peer_profile), pad_frames, min_frames=1
     )
     cand_frames = cand if cand is not None else np.zeros(v_db.size, dtype=bool)
-    mask = np.repeat(cand_frames.astype(np.float64), hop)[:n]
-    if mask.size < n:
-        mask = np.pad(mask, (0, n - mask.size), constant_values=0.0)
+    mask = FrameRepeat(cand_frames, hop, n)
 
     from podcast_mcp.engines.bleed_echo import measure_local_bleed_echo
 
@@ -486,8 +499,36 @@ def estimate_pair_coupling(
     )
 
 
+def estimate_pair_coupling(
+    victim: Samples,
+    peer: Samples,
+    sample_rate: int,
+    victim_profile: LevelProfile,
+    peer_profile: LevelProfile,
+    *,
+    victim_id: str = "victim",
+    peer_id: str = "peer",
+    max_lag_sec: float = DEBLEED_MAX_LAG_SEC,
+) -> PairBleedCoupling:
+    """Estimate acoustic lag and coherence from ``peer`` into ``victim`` without transcripts."""
+    if not victim_profile.live or not peer_profile.live:
+        return PairBleedCoupling(victim_id, peer_id, None, 0.0, 0.0, False)
+    v_ds, ds_sr = downsample_for_coupling(victim, sample_rate)
+    p_ds, _ = downsample_for_coupling(peer, sample_rate)
+    return _coupling_from_decimated(
+        v_ds,
+        p_ds,
+        ds_sr,
+        victim_profile,
+        peer_profile,
+        victim_id=victim_id,
+        peer_id=peer_id,
+        max_lag_sec=max_lag_sec,
+    )
+
+
 def resolve_pair_couplings(
-    tracks: Mapping[str, np.ndarray],
+    tracks: Mapping[str, Samples],
     sample_rate: int,
     profiles: Mapping[str, LevelProfile],
     total_samples: int,
@@ -495,10 +536,22 @@ def resolve_pair_couplings(
     pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     max_lag_sec: float = DEBLEED_MAX_LAG_SEC,
+    allocate: Allocate = in_memory,
 ) -> dict[tuple[str, str], PairBleedCoupling]:
-    """Resolve pairwise acoustic couplings for every ordered ``(victim, peer)`` track pair."""
+    """Resolve pairwise acoustic couplings for every ordered ``(victim, peer)`` track pair.
+
+    Each track is decimated once, however many pairs it takes part in.
+    """
     track_ids = list(tracks.keys())
     resolved: dict[tuple[str, str], PairBleedCoupling] = {}
+    decimated: dict[str, tuple[Samples, int]] = {}
+
+    def _decimated(tid: str) -> tuple[Samples, int]:
+        if tid not in decimated:
+            head = SampleView(tracks[tid], 0, min(total_samples, tracks[tid].size))
+            decimated[tid] = downsample_for_coupling(head, sample_rate, allocate=allocate)
+        return decimated[tid]
+
     for victim_id in track_ids:
         for peer_id in track_ids:
             if victim_id == peer_id:
@@ -517,11 +570,15 @@ def resolve_pair_couplings(
                 )
             elif couplings is not None and pair in couplings:
                 resolved[pair] = couplings[pair]
+            elif not profiles[victim_id].live or not profiles[peer_id].live:
+                resolved[pair] = PairBleedCoupling(victim_id, peer_id, None, 0.0, 0.0, False)
             else:
-                resolved[pair] = estimate_pair_coupling(
-                    tracks[victim_id][:total_samples],
-                    tracks[peer_id][:total_samples],
-                    sample_rate,
+                v_ds, ds_sr = _decimated(victim_id)
+                p_ds, _ = _decimated(peer_id)
+                resolved[pair] = _coupling_from_decimated(
+                    v_ds,
+                    p_ds,
+                    ds_sr,
                     profiles[victim_id],
                     profiles[peer_id],
                     victim_id=victim_id,
