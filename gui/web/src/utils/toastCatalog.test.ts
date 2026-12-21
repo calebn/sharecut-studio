@@ -12,6 +12,35 @@ describe("wordList.removeBusy", () => {
   });
 });
 
+describe("wordList went back copy", () => {
+  it("names the point and the word that stays", () => {
+    expect(toastCopy("wordList.wentBackStillListed", "Intro", "Wazuh")).toBe(
+      "Went back to \"Intro\". “Wazuh” stays in the word list",
+    );
+  });
+
+  it("counts the words that stay without listing them", () => {
+    expect(toastCopy("wordList.wentBackStillListedMany", "Intro", 3)).toBe(
+      "Went back to \"Intro\". 3 words stay in the word list",
+    );
+  });
+
+  it("counts the words removed and added back", () => {
+    expect(toastCopy("wordList.removedMany", 3)).toBe(
+      "Removed 3 words from the word list",
+    );
+    expect(toastCopy("wordList.readdedMany", 3)).toBe(
+      "Added 3 words back to the word list",
+    );
+  });
+
+  it("counts the words that could not be removed", () => {
+    expect(toastCopy("wordList.notRemovedMany", 1, 3)).toBe(
+      "Couldn't remove 1 of 3 words from the word list.",
+    );
+  });
+});
+
 describe("wordList apply copy", () => {
   it("counts the places the word list was applied in", () => {
     expect(toastCopy("wordList.applied", 1)).toBe(
