@@ -108,13 +108,9 @@ def _profiles_digest(project: EpisodeProject) -> str:
 def current_inputs(project: EpisodeProject, kind: PlanKind, track_id: str | None) -> PlanInputs:
     """The inputs a plan of ``kind`` over ``track_id`` would be computed from right now."""
     scope = _scope(project, kind, track_id)
-    stems = {_key(t): _stem_key(project, t.track_id, t.source_id) for t in scope}
-    if kind == "attribute":
-        for tid in dialogue_track_ids(project):
-            stems.setdefault(f"{tid}:", _stem_key(project, tid, None))
     return PlanInputs(
         track_id=track_id,
-        stems=stems,
+        stems={_key(t): _stem_key(project, t.track_id, t.source_id) for t in scope},
         words={_key(t): _words_digest(t) for t in scope},
         profiles=_profiles_digest(project),
     )
@@ -164,8 +160,8 @@ def check_current(project: EpisodeProject, plan: SpeakerPlan) -> None:
     """Refuse a plan whose transcripts, recordings or voiceprints moved since it was computed."""
     if current_inputs(project, plan.kind, plan.inputs.track_id) != plan.inputs:
         raise CodedValueError(
-            "The words, a recording or a voiceprint changed after this plan was computed. "
-            "Compute it again.",
+            "The words, a recording or a voiceprint changed after this plan was computed; "
+            "it needs computing again",
             code=STALE,
         )
 
@@ -194,7 +190,7 @@ def read_plan(project: EpisodeProject, kind: PlanKind, digest: str) -> SpeakerPl
         data = plan_path(project, kind, digest).read_bytes()
     except FileNotFoundError as exc:
         raise CodedValueError(
-            "The plan this item names is gone. Compute it again.", code=MISSING
+            "The plan this item names is gone; it needs computing again", code=MISSING
         ) from exc
     if hashlib.sha256(data).hexdigest() != digest:
         raise CodedValueError("The stored plan does not match its digest", code=MISMATCH)
@@ -218,5 +214,9 @@ def drop_orphan_plans(project: EpisodeProject, named: Iterable[str]) -> None:
     cutoff = time.time() - PLAN_GRACE_SEC
     for path in directory.glob("*.json") if directory.is_dir() else ():
         digest = path.stem.partition("-")[2]
-        if digest not in keep and path.stat().st_mtime < cutoff:
+        try:
+            old = path.stat().st_mtime < cutoff
+        except FileNotFoundError:
+            continue
+        if digest not in keep and old:
             path.unlink(missing_ok=True)

@@ -34,7 +34,7 @@ podcast speaker split --project PATH --track room --enroll "Ana=12:20" --enroll 
 
 `compare --start/--end` scores every dialogue stem at the same source window and returns `own` / `bleed` / `uncertain` roles. Pair mode (`--track-a` / `--track-b`) compares two windows A/B.
 
-The CLI `gate-track` and `attribute` apply at once as the host. `speaker_gate_track_tool` and `speaker_attribute_tool` compute the plan on a copy of the project outside every lock, store it under `artifacts/held_plans/` named by its sha256, and submit `ApplySpeakerPlan` with that digest; see [share-tokens.md](share-tokens.md). `gate-track` slides windows over speech regions and suppresses non-home speaker spans (primary path for same-room bleed). Then run bleed-mute to gate stems acoustically.
+The CLI `gate-track`, `attribute` and `move-lane-span` apply at once as the host, even with `PODCAST_ACTOR=agent` (PR 10), so an agent uses the MCP tools. `speaker_gate_track_tool` and `speaker_attribute_tool` compute the plan on a copy of the project outside every lock, store it under `artifacts/held_plans/` named by its sha256, and submit `ApplySpeakerPlan` with that digest; see [share-tokens.md](share-tokens.md). `gate-track` slides windows over speech regions and suppresses non-home speaker spans (primary path for same-room bleed). Then run bleed-mute to gate stems acoustically.
 
 Long runs support `--json-progress` (`speaker-enroll`, `speaker-attribute`, `speaker-gate` task IDs). Parent contract: [progress.md](progress.md).
 
@@ -89,7 +89,7 @@ Bleed mute uses enrolled profiles to keep owner speech open across short inter-w
 - `speaker_compare_window_tool`
 - `speaker_compare_pair_tool`
 - `speaker_label_tool`
-- `speaker_gate_track_tool` (`track_id`, `dry_run`, `plan_token`; the dry run returns `plan_token`, and an agent's apply is held for the host by default and applies at once at agent review `off`)
+- `speaker_gate_track_tool` (`track_id`, `dry_run`, `plan_token`; the dry run returns `plan_token` when it would change a word, and an agent's apply is held for the host by default and applies at once at agent review `off`)
 - `speaker_set_count_tool` (an agent's call is held for the host by default and recorded as an agent count, which `speaker_split_tool` does not trust: pass `speaker_count` to the split)
 - `speaker_attribute_tool` (`dry_run`, `plan_token`; held and applied like `speaker_gate_track_tool`)
 - `speaker_split_tool` (`track_id`, `speaker_count`, optional `names`, `enrollment` `{name: [[start, end], …]}` source seconds for some or all speakers, `crosstalk_mode` `owner` (default)/`both`/`lane`, `room_tone_fill`, `dry_run`; the dry run returns `preview` clips; on apply returns `crosstalk_sec`, `low_confidence_sec` and `history_head_id`)

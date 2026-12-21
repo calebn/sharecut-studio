@@ -12,7 +12,7 @@ from mcp.types import Implementation
 
 from combined_contract_helpers import State, open_workspace
 from hold_support import head_seq, held_items, hold, host, journal
-from podcast_mcp.edits.speaker_plans import PLAN_DIR, PLAN_GRACE_SEC
+from podcast_mcp.edits.speaker_plans import PLAN_DIR, PLAN_GRACE_SEC, drop_orphan_plans
 from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
 from podcast_mcp.engines.speaker_id import SpeakerProfile
 from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
@@ -182,6 +182,7 @@ async def test_a_dry_run_returns_a_token_that_applies_exactly_that_plan(
     preview = await _call(svc, "speaker_gate_track_tool", track_id="host")
     assert preview["dry_run"] is True
     assert preview["words_suppressed"] == 0
+    assert [t["words_suppressed"] for t in preview["tracks"]] == [0]
     assert preview["words_would_suppress"] >= 1
     token = preview["plan_token"]
     assert [p.name for p in _plan_files(svc)] == [f"gate-{token}.json"]
@@ -309,9 +310,18 @@ def test_a_changed_recording_makes_the_plan_stale(svc: DocumentSyncService) -> N
     assert [e.id for e in held_items(svc)] == [item]
 
 
-def test_an_edit_to_the_words_makes_the_plan_stale(svc: DocumentSyncService) -> None:
+@pytest.mark.parametrize(
+    ("command", "change"),
+    [
+        ("CorrectTranscriptWord", {"text": "howdy"}),
+        ("SetTranscriptWordSuppressed", {"suppressed": True}),
+    ],
+)
+def test_an_edit_to_the_words_makes_the_plan_stale(
+    svc: DocumentSyncService, command: str, change: dict[str, Any]
+) -> None:
     item = _hold_gate(svc)
-    host(svc, "CorrectTranscriptWord", track_id="host", word_index=0, text="howdy")
+    host(svc, command, track_id="host", word_index=4, **change)
     result = _approve(svc, [item])
     assert [h["code"] for h in result["held"]] == ["speaker_plan_stale"]
 
@@ -364,8 +374,9 @@ def test_orphan_plans_are_dropped_only_when_old_and_unnamed(svc: DocumentSyncSer
     for path in (old, fresh):
         path.write_text("{}")
     long_ago = old.stat().st_mtime - PLAN_GRACE_SEC - 10
-    os.utime(old, (long_ago, long_ago))
-    plans.keep(plans.plan("gate", track_id="host"))
+    for path in (old, named):
+        os.utime(path, (long_ago, long_ago))
+    plans.keep(plans.plan("attribute"))
     assert not old.exists()
     assert fresh.exists()
     assert named.exists()
@@ -480,3 +491,129 @@ async def test_studio_reads_answer_while_a_plan_is_being_computed(
         release.set()
         worker.join()
     assert outcome and outcome[0].changes
+
+
+def _engine_then(monkeypatch: pytest.MonkeyPatch, after: Any) -> list[int]:
+    real = speaker_plans.label_track_home_speaker
+    runs: list[int] = []
+
+    def engine(*args: Any, **kwargs: Any) -> Any:
+        out = real(*args, **kwargs)
+        runs.append(1)
+        after(len(runs))
+        return out
+
+    monkeypatch.setattr(speaker_plans, "label_track_home_speaker", engine)
+    return runs
+
+
+def test_a_voiceprint_that_changes_during_the_run_is_computed_again(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    holder: dict[str, SpeakerProfile] = {}
+    _profiles(holder, [1.0, 0.0])
+    monkeypatch.setattr("podcast_mcp.engines.speaker_id.load_all_profiles", lambda _p: holder)
+    seen: list[list[float]] = []
+
+    def after(n: int) -> None:
+        seen.append(list(holder["host"].embedding))
+        if n == 1:
+            _profiles(holder, [0.9, 0.1])
+
+    _engine_then(monkeypatch, after)
+    item = _hold_gate(svc)
+    assert seen[-1] == [0.9, 0.1]
+    assert _approve(svc, [item])["approved_ids"] == [item]
+
+
+@pytest.mark.asyncio
+async def test_a_voiceprint_that_keeps_changing_during_the_run_is_refused(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    holder: dict[str, SpeakerProfile] = {}
+    _profiles(holder, [1.0, 0.0])
+    monkeypatch.setattr("podcast_mcp.engines.speaker_id.load_all_profiles", lambda _p: holder)
+    _engine_then(monkeypatch, lambda n: _profiles(holder, [1.0 - n / 10, n / 10]))
+    message = await _call_error(svc, "speaker_gate_track_tool", track_id="host", dry_run=False)
+    assert "kept changing" in message
+    assert held_items(svc) == []
+
+
+@pytest.mark.asyncio
+async def test_words_the_host_edits_during_the_run_are_refused_before_holding(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def host_edit(_n: int) -> None:
+        other = DocumentSyncService.open(svc.ws.path)
+        host(other, "CorrectTranscriptWord", track_id="host", word_index=0, text="howdy")
+
+    _engine_then(monkeypatch, host_edit)
+    message = await _call_error(svc, "speaker_gate_track_tool", track_id="host", dry_run=False)
+    assert "changed after this plan was computed" in message
+    assert held_items(svc) == []
+
+
+@pytest.mark.asyncio
+async def test_an_attribute_dry_run_reports_no_change_made(svc: DocumentSyncService) -> None:
+    preview = await _call(svc, "speaker_attribute_tool")
+    assert preview["attributions_changed"] == 0
+    assert preview["attributions_would_change"] >= 1
+
+
+def test_a_plan_stored_under_the_other_kind_is_refused_as_a_mismatch(
+    svc: DocumentSyncService,
+) -> None:
+    _hold_gate(svc)
+    (gate,) = _plan_files(svc)
+    digest = gate.stem.partition("-")[2]
+    gate.rename(gate.with_name(f"attribute-{digest}.json"))
+    counts = {"words": 3, "tracks": [{"track": "Host", "words": 3}]}
+    item = hold(svc, "ApplySpeakerPlan", plan_digest=digest, counts=counts, kind="attribute")
+    assert [h["code"] for h in _approve(svc, [item])["held"]] == ["speaker_plan_mismatch"]
+
+
+@pytest.mark.asyncio
+async def test_a_token_a_dry_run_did_not_return_is_refused(svc: DocumentSyncService) -> None:
+    message = await _call_error(
+        svc, "speaker_gate_track_tool", track_id="host", dry_run=False, plan_token="../x"
+    )
+    assert "not one a dry run returned" in message
+    assert held_items(svc) == []
+
+
+@pytest.mark.asyncio
+async def test_a_dry_run_with_a_stale_token_is_refused(svc: DocumentSyncService) -> None:
+    token = (await _call(svc, "speaker_gate_track_tool", track_id="host"))["plan_token"]
+    host(svc, "CorrectTranscriptWord", track_id="host", word_index=0, text="howdy")
+    message = await _call_error(svc, "speaker_gate_track_tool", track_id="host", plan_token=token)
+    assert "changed after this plan was computed" in message
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [({"to_lane": "host"}, "lane must differ"), ({"source_end": 0.5}, "must be non-empty")],
+)
+def test_a_generic_lane_move_that_cannot_run_is_refused(
+    svc: DocumentSyncService, change: dict[str, Any], code: str
+) -> None:
+    payload = {"from_lane": "host", "to_lane": "lane_b", "source_start": 1.0, "source_end": 2.0}
+    with pytest.raises(CodedError) as caught:
+        submit_document_command_tool(str(svc.ws.path), "MoveLaneSpan", {**payload, **change})
+    assert code in str(caught.value)
+    assert held_items(svc) == []
+
+
+def test_cleanup_skips_a_plan_an_approval_deletes_meanwhile(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hold_gate(svc)
+    (named,) = _plan_files(svc)
+    real_glob = Path.glob
+
+    def listed_then_deleted(self: Path, pattern: str) -> Any:
+        found = list(real_glob(self, pattern))
+        named.unlink()
+        return iter(found)
+
+    monkeypatch.setattr(Path, "glob", listed_then_deleted)
+    drop_orphan_plans(svc.ws.project, set())

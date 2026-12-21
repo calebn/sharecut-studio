@@ -155,6 +155,18 @@ class MoveLaneSpanPayload(BaseModel):
     source_start: float = Field(allow_inf_nan=False, description="Source seconds.")
     source_end: float = Field(allow_inf_nan=False, description="Source seconds.")
 
+    @model_validator(mode="after")
+    def _a_move_that_can_run(self) -> Self:
+        if self.from_lane == self.to_lane:
+            raise CodedValueError(
+                "source and target lane must differ", code="speaker_move_lane_span_same_lane"
+            )
+        if self.source_end <= self.source_start:
+            raise CodedValueError(
+                "source span must be non-empty", code="speaker_move_lane_span_empty"
+            )
+        return self
+
 
 class MoveLaneSpanCommand(DocumentCommandEnvelope):
     type: Literal["MoveLaneSpan"] = "MoveLaneSpan"
