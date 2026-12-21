@@ -12,7 +12,10 @@ import { useWordListApplying } from "../../commands/wordListApplying";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { onWordListChanged } from "../../transcript/wordListChanged";
 import { removeWordFromList } from "../../transcript/wordListOffer";
-import type { GlossaryListEntryResponse } from "../../types/api.generated";
+import type {
+  GlossaryEntryResponse,
+  GlossaryListEntryResponse,
+} from "../../types/api.generated";
 
 export type WordRow = GlossaryListEntryResponse;
 
@@ -94,11 +97,17 @@ export function useWordList(
     let trailing = false;
     let loaded = false;
     let startedAt = Number.NEGATIVE_INFINITY;
+    let seq = 0;
+    const mutations = new Map<
+      string,
+      { seq: number; entry?: GlossaryEntryResponse }
+    >();
 
     const fetchOnce = () => {
       const mine = new AbortController();
       controller = mine;
       startedAt = Date.now();
+      const sentAt = seq;
       listGlossaryEntries(projectPath, mine.signal)
         .then(
           (reply) => {
@@ -106,12 +115,20 @@ export function useWordList(
             loaded = true;
             const seen = new Set(reply.entries.map((row) => row.id));
             for (const id of [...gone]) if (!seen.has(id)) gone.delete(id);
+            let rows = reply.entries.filter((row) => !gone.has(row.id));
+            for (const [id, mutation] of mutations) {
+              if (mutation.seq <= sentAt) {
+                mutations.delete(id);
+                continue;
+              }
+              rows = rows.filter((row) => row.id !== id);
+              if (mutation.entry)
+                rows = [{ ...mutation.entry, active: true }, ...rows];
+            }
             setHeld({
               key,
               status: "ready",
-              rows: sortWordRows(
-                reply.entries.filter((row) => !gone.has(row.id)),
-              ),
+              rows: sortWordRows(rows),
               limit: reply.limit,
             });
           },
@@ -143,6 +160,7 @@ export function useWordList(
 
     const stop = onWordListChanged(projectPath, (change) => {
       if (change.kind === "added") {
+        mutations.set(change.entry.id, { seq: ++seq, entry: change.entry });
         gone.delete(change.entry.id);
         flushSync(() =>
           setHeld((prev) =>
@@ -158,6 +176,7 @@ export function useWordList(
           ),
         );
       } else {
+        mutations.set(change.id, { seq: ++seq });
         setHeld((prev) =>
           prev.key === key
             ? {
