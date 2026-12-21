@@ -544,7 +544,7 @@ director of its own. It sends `SetProgramMode` (the mode toggle and **Direct the
 `PinShot` (sent when a live pin ends: pause, Stop, a seek, or leaving the episode, with the
 end at the last second played; and from a paused key, from the playhead to the next cut,
 with no `end`), `SetShotAngle` (**Pin shot** only), `UnpinShots` (**Unpin shot**) and
-`MarkShotsReviewed` (one shot from **Mark reviewed**, and **Mark all reviewed** with no ids,
+`MarkShotsReviewed` (one shot from **Mark shot reviewed**, and **Mark all reviewed** with no ids,
 so the server marks every unreviewed director shot when it applies) through `video/programCommands.ts`, with payloads built by
 `video/programPayloads.ts`. Those five commands are `GUI_SENT`. `SetDirectorParams` stays
 `NO_GUI_SENDER`: the panel has no director settings. The panel shows a notice from the reply, never before it. A queued reply shows nothing. A reply
