@@ -11,6 +11,7 @@ import {
   type VideoOverlaySpeakerOption,
   type VideoOverlaysModel,
 } from "../hooks/useVideoOverlays";
+import { useViewportClass } from "../hooks/useViewportClass";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
@@ -91,6 +92,7 @@ function OverlayInlineEditForm({
   overlay,
   editDraft,
   speakerOptions,
+  isPhone,
   busy,
   editValidationError,
   onSetRef,
@@ -103,6 +105,7 @@ function OverlayInlineEditForm({
   readonly overlay: OverlayEntryResponse;
   readonly editDraft: VideoOverlayEditDraft;
   readonly speakerOptions?: readonly VideoOverlaySpeakerOption[];
+  readonly isPhone: boolean;
   readonly busy: boolean;
   readonly editValidationError: string | null;
   readonly onSetRef: (value: string) => void;
@@ -166,19 +169,26 @@ function OverlayInlineEditForm({
             onChange={(event) => onSetEndText(event.target.value)}
           />
         </label>
-        <label className="video-overlays-field" htmlFor={zId}>
-          <span>Layer z</span>
-          <input
-            id={zId}
-            className="video-overlays-input"
-            type="number"
-            min="0"
-            step="1"
-            value={editDraft.zText}
-            onChange={(event) => onSetZText(event.target.value)}
-          />
-        </label>
+        {isPhone ? null : (
+          <label className="video-overlays-field" htmlFor={zId}>
+            <span>Layer z</span>
+            <input
+              id={zId}
+              className="video-overlays-input"
+              type="number"
+              min="0"
+              step="1"
+              value={editDraft.zText}
+              onChange={(event) => onSetZText(event.target.value)}
+            />
+          </label>
+        )}
       </div>
+      {isPhone && overlay.z > 0 ? (
+        <p className="video-overlays-meta">
+          Phone uses a single overlay row; saving moves this overlay to row 0.
+        </p>
+      ) : null}
       {overlay.kind === "lower_third" &&
       speakerOptions &&
       speakerOptions.length > 0 ? (
@@ -216,6 +226,7 @@ function OverlayInlineEditForm({
 export type VideoOverlaysPanelProps = {
   readonly onPreviewInMonitor?: (seekSec: number) => void;
   readonly emptyFallback?: ReactNode;
+  readonly isPhone?: boolean;
 };
 
 export function VideoOverlaysPanelView({
@@ -259,6 +270,7 @@ export function VideoOverlaysPanelView({
         <div className="video-overlays-row">
           <h3 className="video-overlays-title">{SECTION_LABEL}</h3>
           <Pill>{`${model.overlays.length} total`}</Pill>
+          {model.isPhone ? <Pill>Single row</Pill> : null}
         </div>
         <Button
           disabledReason={
@@ -329,6 +341,7 @@ export function VideoOverlaysPanelView({
                     overlay={overlay}
                     editDraft={model.editDraft}
                     speakerOptions={speakerOptions}
+                    isPhone={model.isPhone}
                     busy={model.busy}
                     editValidationError={model.editValidationError}
                     onSetRef={model.setEditRef}
@@ -410,18 +423,20 @@ export function VideoOverlaysPanelView({
               onChange={(event) => model.setEndText(event.target.value)}
             />
           </label>
-          <label className="video-overlays-field" htmlFor={zInputId}>
-            <span>Row (z)</span>
-            <input
-              id={zInputId}
-              className="video-overlays-input"
-              type="number"
-              min="0"
-              step="1"
-              value={draft.zText}
-              onChange={(event) => model.setZText(event.target.value)}
-            />
-          </label>
+          {model.isPhone ? null : (
+            <label className="video-overlays-field" htmlFor={zInputId}>
+              <span>Row (z)</span>
+              <input
+                id={zInputId}
+                className="video-overlays-input"
+                type="number"
+                min="0"
+                step="1"
+                value={draft.zText}
+                onChange={(event) => model.setZText(event.target.value)}
+              />
+            </label>
+          )}
           {getPlayheadSec ? (
             <Button
               type="button"
@@ -600,9 +615,11 @@ function VideoOverlaysPanelHost({
   projectPath,
   onPreviewInMonitor,
   emptyFallback,
+  isPhone,
 }: VideoOverlaysPanelProps & {
   readonly projectPath: string;
 }) {
+  const viewportIsPhone = useViewportClass() === "phone";
   const project = useDaw((s) => s.project);
   const speakerOptions = useMemo(
     () => extractTrackSpeakerOptions(project?.tracks),
@@ -611,6 +628,7 @@ function VideoOverlaysPanelHost({
   const model = useVideoOverlays({
     enabled: true,
     projectPath,
+    isPhone: isPhone ?? viewportIsPhone,
   });
   if (!model.visible) {
     if (model.error) {
@@ -658,6 +676,7 @@ function VideoOverlaysPanelHost({
 export function VideoOverlaysPanel({
   onPreviewInMonitor,
   emptyFallback,
+  isPhone,
 }: VideoOverlaysPanelProps = {}) {
   const hostPath = useHostVideoProjectPath();
   return hostPath !== null ? (
@@ -665,6 +684,7 @@ export function VideoOverlaysPanel({
       projectPath={hostPath}
       onPreviewInMonitor={onPreviewInMonitor}
       emptyFallback={emptyFallback}
+      isPhone={isPhone}
     />
   ) : null;
 }

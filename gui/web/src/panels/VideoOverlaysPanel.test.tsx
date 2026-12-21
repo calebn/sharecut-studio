@@ -8,6 +8,7 @@ import {
   removeVideoOverlay,
   updateVideoOverlay,
 } from "../api";
+import { PHONE_MQ } from "../hooks/useViewportClass";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -549,5 +550,153 @@ describe("VideoOverlaysPanel", () => {
     });
     expect(screen.queryByText("Checking overlays…")).toBeNull();
     await expectNoA11yViolations(container);
+  });
+
+  it("enforces single overlay row on phone viewports with Single row pill, hidden z inputs, z>0 move hint, and axe clean", async () => {
+    setHostProject();
+    const rowZero = overlayEntry({
+      id: "ov-z0",
+      kind: "lower_third",
+      ref: "ada",
+      start_sec: 1,
+      end_sec: 5,
+      z: 0,
+    });
+    const rowTwo = overlayEntry({
+      id: "ov-z2",
+      kind: "broll",
+      ref: "desk-broll",
+      start_sec: 6,
+      end_sec: 10,
+      z: 2,
+    });
+    const flattened = overlayEntry({ ...rowTwo, z: 0 });
+    vi.mocked(fetchVideoOverlays).mockResolvedValue(
+      overlayListResponse({ overlays: [rowZero, rowTwo] }),
+    );
+    vi.mocked(addVideoOverlay).mockResolvedValue(
+      overlayMutationResponse({
+        operation: "add",
+        overlay_id: "ov-new",
+        overlay: rowZero,
+        overlays: [rowZero, rowTwo],
+      }),
+    );
+    vi.mocked(updateVideoOverlay).mockResolvedValue(
+      overlayMutationResponse({
+        operation: "update",
+        overlay_id: "ov-z2",
+        overlay: flattened,
+        overlays: [rowZero, flattened],
+      }),
+    );
+    vi.mocked(planVideoOverlayLayout).mockResolvedValue(
+      overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
+    );
+
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === PHONE_MQ,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    try {
+      const user = userEvent.setup();
+      const { container } = render(
+        <ModelsContext.Provider value={models(true)}>
+          <VideoOverlaysPanel />
+        </ModelsContext.Provider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("Single row")).toBeInTheDocument();
+      });
+      expect(screen.queryByLabelText("Row (z)")).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "Add overlay" }));
+      await waitFor(() => {
+        expect(addVideoOverlay).toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectPath: PROJECT_PATH,
+            z: 0,
+            phoneSingleRow: true,
+          }),
+        );
+      });
+
+      // Editing z === 0 overlay hides Layer z and does not show the z>0 move hint.
+      await user.click(
+        screen.getByRole("button", { name: "Edit overlay ov-z0" }),
+      );
+      const editZeroForm = screen.getByRole("form", {
+        name: "Edit overlay ov-z0",
+      });
+      expect(within(editZeroForm).queryByLabelText("Layer z")).toBeNull();
+      expect(
+        within(editZeroForm).queryByText(/saving moves this overlay to row 0/i),
+      ).toBeNull();
+
+      // Editing z > 0 overlay shows move-to-row-0 hint and saves z=0 with phoneSingleRow: true.
+      await user.click(
+        screen.getByRole("button", { name: "Edit overlay ov-z2" }),
+      );
+      const editTwoForm = screen.getByRole("form", {
+        name: "Edit overlay ov-z2",
+      });
+      expect(within(editTwoForm).queryByLabelText("Layer z")).toBeNull();
+      expect(
+        within(editTwoForm).getByText(
+          "Phone uses a single overlay row; saving moves this overlay to row 0.",
+        ),
+      ).toBeInTheDocument();
+      await expectNoA11yViolations(container);
+
+      await user.click(
+        within(editTwoForm).getByRole("button", { name: "Save" }),
+      );
+      await waitFor(() => {
+        expect(updateVideoOverlay).toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectPath: PROJECT_PATH,
+            overlayId: "ov-z2",
+            z: 0,
+            phoneSingleRow: true,
+          }),
+        );
+      });
+
+      await user.click(screen.getByRole("button", { name: "Preview layout" }));
+      await waitFor(() => {
+        expect(planVideoOverlayLayout).toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectPath: PROJECT_PATH,
+            phoneSingleRow: true,
+            dropPhoneConflicts: true,
+          }),
+        );
+      });
+
+      // Explicit isPhone={false} prop overrides phone viewport detection.
+      const { container: overrideContainer } = render(
+        <ModelsContext.Provider value={models(true)}>
+          <VideoOverlaysPanel isPhone={false} />
+        </ModelsContext.Provider>,
+      );
+      await waitFor(() => {
+        expect(
+          within(overrideContainer).getByLabelText("Row (z)"),
+        ).toBeInTheDocument();
+      });
+      expect(within(overrideContainer).queryByText("Single row")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
