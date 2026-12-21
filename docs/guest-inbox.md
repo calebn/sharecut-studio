@@ -1,0 +1,330 @@
+# Guest inbox: encrypted upload staging for a closed Studio
+
+Status: slice 1 of #5268. This page is the design and the byte contract. The pure engine and its tests ship with it. No broker, guest client, host key store or pickup job exists yet, so no audio is staged anywhere today.
+
+## Goal and non-goals
+
+A paid host's guest finishes sending a lossless take while the host's Studio is closed. The broker (a later slice) holds only ciphertext, never decides "Saved", and writes nothing to the cloud for a host without entitlement.
+
+Not in this slice: presign or bucket I/O, Cloudflare keys, billing, video, push or email, any UI, a runtime dependency. Not changed: the relay, the direct upload path and `docs/recording-session.md`.
+
+How this relates to existing docs:
+
+- The relay still stores no audio and holds no keys ([host-online-relay.md](host-online-relay.md)). The guest talks to a broker origin directly, so the relay's body caps and statements stay true.
+- The direct route stays the default whenever the host answers. The recovery token flow in [recording-session.md](recording-session.md) and [share-tokens.md](share-tokens.md) is unchanged. The inbox is the path taken only when the host cannot be reached.
+- The lossless keeper WAV (48 kHz, 16-bit, mono) is never transcoded. Parts are the same 30 s PCM parts the guest already sends.
+
+## Trust model
+
+| Party | Holds | Can do | Cannot do |
+|---|---|---|---|
+| Guest page | `link_secret`, `capability_id`, `inbox_pk`, `recovery_pk` (from the link fragment), a content key `ck` per envelope | Encrypt, stage, withdraw, compute a Saved proof | Act as another participant, open another guest's envelope |
+| Broker | Ciphertext, opaque ids, sizes, timing, `sha256(cap_token)`, the `saved_commit` in each header | Enforce caps, quota, TTL and its revocation snapshot; delay, hide or delete | Read audio, forge origin, produce a Saved proof |
+| Studio | `inbox_root`, `link_root`, `recovery_pk` | Decrypt, verify, land, mint `saved_mac` | Recover audio if both `inbox_root` and the recovery code are lost |
+| Host with the recovery code | `recovery_seed` | Open any envelope and re-derive every link secret after Studio is lost | |
+
+The broker origin is fixed by app configuration and never read from a link.
+
+## Key hierarchy
+
+`P` is `sharecut/inbox/v1/`. `HKDF` is HKDF-SHA256 with an empty salt and 32 bytes of output.
+
+- `inbox_root` (32 random bytes per workspace). `inbox_sk = HKDF(inbox_root, P"kem/x25519")`. Studio stores the root and `recovery_pk`.
+- `recovery_seed` (32 random bytes, shown once). `recovery_sk = HKDF(recovery_seed, P"recovery/x25519")`. Required before the inbox can be turned on, so a lost laptop does not lose staged audio.
+- `link_root = HKDF(recovery_seed, P"link-root" || inbox_key_id)`. Studio computes it at setup while the seed is in memory and stores it beside `inbox_root`.
+- `link_secret = HKDF(link_root, P"link" || capability_id || participant_id)`. One link, one capability, one participant. The guest holds it in the link fragment. Pickup derives it from the participant the manifest claims, so a guest who claims someone else fails the origin MAC.
+- `take_ref = HMAC-SHA256(HKDF(link_secret, P"take-ref"), u8 length || session_id || u32 take_index)[0:16]`. The guest and Studio both compute it; the broker sees an opaque value. An offline guest can compute its own.
+- Subkeys of `link_secret`: `cap_token` (`P"token"`, the broker stores only its hash), `k_eid` (`P"envelope-id"`), `k_origin` (`P"origin"`), `k_saved` (`P"saved"`). The broker never sees `link_secret`.
+- `ck` (32 random bytes per envelope). One envelope is one keeper segment (one take, one segment, one file). `ck` is never an AES key itself; see Parts and Manifest.
+- Key id: `sha256(public key)[0:8]`.
+
+The recovery code alone re-derives `link_root`, every `link_secret` and every `take_ref`, so a new Studio can verify origin and mint `saved_mac` without anything extra stored at the broker. Pairing a second Studio sends it `inbox_root` and `link_root`.
+
+Cipher suite 1 is RFC 9180 HPKE base mode, single shot: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM. Content is AES-256-GCM. Suite 2 (hybrid X25519 plus ML-KEM-768) is reserved and would derive from the same root and seed. Nothing in this slice implements it.
+
+Recovery code: the 32-byte seed as 52 Crockford base32 characters plus 4 checksum characters (first 20 bits of `sha256(seed)`), shown as 14 groups of 4. Decoding refuses non-ASCII text, ignores case, spaces and hyphens, maps `O` to `0` and `I`/`L` to `1`, and refuses a bad checksum or non-zero padding bits.
+
+## Link fragment
+
+The guest link carries `#ib=` followed by base64url (no padding, 151 characters) of 113 bytes:
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | `fragment_version` = 1 |
+| 1 | 32 | `link_secret` |
+| 33 | 16 | `capability_id` |
+| 49 | 32 | `inbox_pk` (X25519) |
+| 81 | 32 | `recovery_pk` (X25519) |
+
+Fragments never reach the relay or broker, so the public keys and the capability id are pinned over the channel the host used to send the link, and the broker cannot swap them.
+
+## Byte layouts
+
+All integers are big-endian. Parsers are strict: unknown magic, version or suite, non-zero reserved bytes, trailing bytes, or an out-of-range value is a `CodedValueError` with a stable `inbox_*` code. Binary parsers accept `bytes`, `bytearray` or `memoryview` and refuse anything else with a coded error. The two text parsers, `parse_fragment` and `decode_recovery_code`, take `str` and refuse `None` or bytes with `inbox_bad_fragment` and `inbox_bad_recovery_code`. A session id over 128 characters, `.` or `..`, a participant id that is not `p_` plus letters and digits, or a value of the wrong type is refused with a coded error; the manifest codec and the key derivations each name their own code. The engine's `apply` and gates never raise for a malformed part arrival: a non-integer sequence or length is `part_invalid`. A header with a suite other than 1 cannot be encoded (`inbox_unknown_suite`); suite 2 is reserved. A digest that is not 32 bytes is `part_invalid`, at presign and when a part arrives.
+
+### Envelope header `h.bin` (clear, 276 bytes)
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 4 | magic `SCIB` |
+| 4 | 1 | `format_version` = 1 |
+| 5 | 1 | `suite_id` = 1 |
+| 6 | 2 | reserved = 0 |
+| 8 | 16 | `envelope_id` |
+| 24 | 16 | `capability_id` |
+| 40 | 16 | `take_ref` |
+| 56 | 4 | `segment_index` |
+| 60 | 8 | `wav_byte_length`, 45 to 512 MiB |
+| 68 | 8 | `inbox_key_id` |
+| 76 | 8 | `recovery_key_id` |
+| 84 | 32 | `saved_commit` = `sha256(saved_mac)` |
+| 116 | 80 | `wrap_inbox` = HPKE to `inbox_pk` (32 B `enc`, 32 B key, 16 B tag) |
+| 196 | 80 | `wrap_recovery` = HPKE to `recovery_pk` |
+
+- `header_core` is bytes 0 to 115. HPKE `info` is `P"wrap" || sha256(header_core)`. `header_hash` is `sha256` of all 276 bytes.
+- `saved_commit` lets anyone holding the header, including the broker, check a Saved proof without being able to make one. The guest computes it, because it holds `link_secret`.
+- `part_count = ceil((wav_byte_length - 44) / 2,880,000)`. It is derived, never stored. At 512 MiB it is 187, so the 256-part cap in the ingest path is implied by the byte cap.
+- The header carries no `session_id`, `participant_id`, `take_index`, `file_sha256` or plaintext digest. The broker sees only the opaque `take_ref` and the segment index.
+- An attempt is one `header_hash`. A guest tab that lost its `ck` starts a new attempt with a new header and cannot collide with the old one.
+
+### Parts `p{seq:05d}.bin`
+
+- Plaintext is the PCM after the 44-byte WAV header, cut at 2,880,000 bytes (30 s at 48 kHz mono 16-bit), the same cut `keeperPcmParts` makes. The host rebuilds the header and recomputes `file_sha256` over header plus PCM, as it does today.
+- Key: `body_key = HKDF(ck, P"body" || header_hash || sha256(part_sha256[0] || ... || part_sha256[n-1]))`. Nonce (12 bytes): `0x00 || 6 zero bytes || u32 seq || u8 last`, with `last = 1` only on the final part. AAD is `header_hash`.
+- `seal_part` refuses plaintext whose SHA-256 is not the manifest digest for that part, and `open_part` checks the same after decrypting. A rebuilt header, a changed part or a changed manifest therefore gets a new key, so no key and nonce pair ever protects two different plaintexts. An exact retry is byte-identical.
+- Ciphertext length is plaintext plus 16.
+
+### Manifest `m.bin` (salt, then the sealed manifest)
+
+`m.bin = salt || AES-256-GCM(manifest_key, nonce, header_hash, manifest_bytes)` with `salt = HMAC(HKDF(ck, P"manifest-salt"), header_hash || manifest_bytes)` (32 bytes), `manifest_key = HKDF(ck, P"manifest" || header_hash || salt)` and nonce `0x01 || 6 zero bytes || u32 0 || u8 1`. `open_manifest` recomputes the salt and refuses a mismatch. Two different manifests under one `ck` and header never share a keystream.
+
+| Field | Encoding |
+|---|---|
+| `manifest_version` | u8 = 1 |
+| `kind` | u8: 0 `keeper`, 1 `room_tone` |
+| `take_index` | u32. `room_tone` holds exactly when it is 2,147,483,647 |
+| `file_sha256` | 32 B, whole WAV including its header |
+| `flags` | u8: bit 0 join offset, bit 1 clipping, bit 2 clipping truncated |
+| `join_offset_ms` | u32, 0 unless bit 0, at most 86,400,000 |
+| `session_id` | u8 length + ASCII `[A-Za-z0-9._-]`, 1 to 128; `.` and `..` are refused |
+| `participant_id` | u8 length + ASCII `p_[A-Za-z0-9]+`, at most 64 |
+| `input_device` | u8 length + ASCII `[A-Za-z0-9_-]`, 0 to 64 |
+| `clipping` | u16 length + `a-b,c-d`, only when bit 1; ascending, disjoint, at most 100 spans, 4096 characters |
+| `part_sha256` | `part_count` x 32 B, digests of the plaintext parts |
+| `origin_mac` | 32 B, `HMAC-SHA256(k_origin, header_hash || manifest bytes before the MAC)` |
+
+A room tone take carries no join offset or clipping and lands only in segment 0, because the ingest path moves room tone to its own slot. These are the same fields the final `ingest_part` call and `mark_file` take today (join offset, clipping, device, kind), so pickup can land the audio at the right offset with its clipping marks.
+
+### Ids, proofs and object keys
+
+- `envelope_id = HMAC-SHA256(k_eid, take_ref || u32 segment_index || file_sha256)[0:16]`. Deterministic, so a reload or second tab names the same envelope. Keyed, so the broker cannot confirm a guessed file. Bound to `file_sha256`, so different bytes get a new envelope.
+- `saved_mac = HMAC-SHA256(k_saved, "saved" || envelope_id || file_sha256)`. Studio mints it after durable landing; the broker only relays it. A mac is accepted only when `sha256(mac)` equals the header's `saved_commit`.
+- Object keys: `inbox/{workspace_ref}/{capability_id_hex}/{envelope_id_hex}/{header_hash_hex}/{h.bin | m.bin | p{seq:05d}.bin}`. `workspace_ref` must match `[A-Za-z0-9_-]{1,64}`.
+
+## Capability
+
+An opaque capability that Studio registers with the broker while online: `capability_id`, `sha256(cap_token)`, `workspace_ref`, the `take_ref` set, a per-take segment cap, `max_bytes` and the two key ids. Its expiry lives in the broker's state and is at most 168 hours after the moment of registration or renewal (`register` and `renew` take the current time, so a requested expiry later than that maximum cannot extend it). Registering a capability the broker already knows keeps its revocations, closed attempts and reservations and only renews the expiry, so a re-register cannot reopen a closed header. Renewing an expired link stays allowed, because a host back from a long trip needs it. Studio extends the expiry in place while it is online and the session still owes audio, and the host can press Renew. There is no renewal while Studio is closed.
+
+Revocations are a union of facts. A revocation is identified by its whole value, so two different facts that share a sequence number are both kept, and replaying one adds nothing. Nothing removes one.
+
+Reservations are per attempt (`header_hash`). `capacity_bytes` is the free bytes after every live reservation is counted as used. An intent reserves the envelope once: replaying the same header re-checks entitlement and scope but does not charge or check capacity again. Presigning requires the attempt's reservation, and the broker releases it after remote deletion is confirmed.
+
+## State machine
+
+One state per attempt. `apply(state, event, now_ns)` is pure. `Saved` absorbs every event. `Closed` absorbs every event except a `HostLanded` with a valid proof, which gives `Saved`: the proof shows the host has the file. The engine starts an attempt after the broker has written `h.bin` from the intent body. Time is checked on every event, not only on a tick: a `HostLanded` with a valid proof wins, and otherwise, for a live state, expiry or abandonment is evaluated first and returned before the event is handled.
+
+States: `Uploading`, `Staged`, `PickedUp`, `NeedsReview`, `Saved` (terminal), `Closed(cause)` (terminal).
+
+| From | Event | To |
+|---|---|---|
+| Uploading | new valid part | Uploading (progress counted once) |
+| Uploading | same part, same digest | unchanged |
+| Uploading | same part, different digest | `Closed(part_conflict)` |
+| Uploading | wrong length, bad digest length, or sequence out of range | `Rejected(part_invalid)` |
+| Uploading | manifest object staged | Uploading; a second, different digest is `Rejected(manifest_conflict)` |
+| Uploading | `Completed` with manifest and every part | `Staged` (expires 14 days after completion) |
+| Uploading | `Completed` with a gap | `Rejected(incomplete)` |
+| Uploading | 3 days with no new part (counted from the last new part, or from the start; resent parts and the manifest do not reset it) | `Closed(abandoned)` |
+| Staged | `HostFetched` | `PickedUp` (same expiry; fetching never extends retention) |
+| Staged, PickedUp, NeedsReview | `HostNeedsReview(reason)`, the latest reason wins | `NeedsReview` (the reasons are `NeedsReviewReason` in `guest_inbox.py`; `refetch` and `unknown_refusal` tell the host side to fetch again or to look, never to delete) |
+| any state | `HostLanded(saved_mac)` with `sha256(mac) == saved_commit` | `Saved` (also from `Uploading`, which is how a direct landing proves itself) |
+| any live | `Revoked` with a kind the engine does not know | `Rejected(unknown_revocation)`, state unchanged |
+| any live | `HostLanded` with any other mac | `Rejected(bad_proof)`, state unchanged |
+| Staged, PickedUp, NeedsReview | `HostRefused(kind)` | the kinds for a damaged transfer give `Closed(damaged)`; `guest_withdrew` gives `Closed(withdrawn)`; `key_retired` gives `Closed(key_retired)`; the other known kinds give `Closed(refused)`; a kind the engine does not know gives `NeedsReview(unknown_refusal)` and the remote copy is kept |
+| Staged, PickedUp, NeedsReview | expiry reached | `Closed(expired)` |
+| any live | revocation in scope | `Closed(refused)` for `link`, `removed`, `consent`, `tombstone`; `Closed(withdrawn)` for `guest_withdrew`; `Closed(key_retired)` for `key_retired`. A link revocation after `completed_ns` leaves the envelope eligible |
+| any live | guest withdrew | `Closed(withdrawn)` |
+| any live | matching key retired | `Closed(key_retired)` |
+
+Rules that matter:
+
+- Link revoke stops new parts; audio already staged stays eligible. Removal, consent withdrawal and take discard refuse everything in scope at any time.
+- `may_release_local_copy` is true only for `Saved` with a `saved_mac` that verifies for this envelope and file digest. A bucket receipt never releases the guest's copy. The existing direct route keeps its own gate (`canReclaimKeeperSegment`).
+- `may_delete_remote` is true only at `Saved` or `Closed`. `PickedUp` keeps the remote copy until the host's durable landing, so a crash between fetch and landing resumes from the broker. Retention never passes 14 days after completion, because the guest was promised 14 days.
+
+### What the guest sees
+
+Every receipt comes from one function, `receipt_for(cause, local_copy, next_attempt)` in `guest_inbox_receipt.py`. `next_attempt` is what `decide_intent` returns for a fresh header; for `retrying` and `paused`, `refusal_receipt` passes the refusal in that place. The guest client builds the receipt. The broker returns its state after applying `Tick`, and the `next_attempt` answer.
+
+| Cause | Guest sees | Save a local copy | Send again | Hint |
+|---|---|---|---|---|
+| `uploading` | Uploading or This upload is not finished | never | never | `no_copy` |
+| `retrying` | Uploading or This upload is not finished | when a copy is present | never | `will_retry`, `no_copy` |
+| `paused` | Upload paused or This upload is not finished | when a copy is present | never | `stuck`, `renew`, `plan`, `not_covered`, `ask_keep`, `link_full`, `no_copy`, `stuck_ask`, `renew_ask`, `host_full`, `not_covered_ask`, `host_unavailable`, `link_full_ask` |
+| `waiting_pickup` | Waiting for host to pick up | when a copy is present | never | none |
+| `saved` | Saved to project | never | never | none |
+| `not_accepted` | Not accepted by the host | when a copy is present | never | `no_copy`, `ask_host` |
+| `not_agreed` | Not saved, because the recording was not agreed to | when a copy is present | never | `no_copy`, `ask_host` |
+| `withdrawn` | Withdrawn | when a copy is present | never | `no_copy`, `ask_host` |
+| `key_retired` | Waiting for host to come online or This upload did not reach the host | when a copy is present | never | `new_link`, `no_copy`, `ask_host` |
+| `damaged` | This upload did not arrive intact | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
+| `expired` | Expired, your recording is still on this device or Expired | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
+| `abandoned` | Waiting for host to come online or This upload did not reach the host | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
+| `part_conflict` | Waiting for host to come online or This upload did not reach the host | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
+| `waiting_host` | Waiting for host to come online or This upload did not reach the host | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
+
+Hints:
+
+- `new_link`: "Ask the host for a new link once they are back."
+- `plan`: "The host's plan or storage cannot take it now. Keep this copy."
+- `keep`: "Keep this copy."
+- `no_copy`: "No copy was found on this device. Ask the host what they have."
+- `ask_host`: "Ask the host what they have."
+- `ask_keep`: "The host cannot take uploads this way right now. Keep this copy and ask the host."
+- `try_later`: "A temporary problem. Keep this copy and try again later."
+- `will_retry`: "A temporary problem. This upload will be retried."
+- `renew`: "The link has expired. Keep this copy and ask the host to renew it."
+- `renew_ask`: "The link has expired. Ask the host to renew it."
+- `host_unavailable`: "The host cannot take uploads this way right now. Ask the host."
+- `host_full`: "The host's plan or storage cannot take it now. Ask the host."
+- `link_full`: "This link has no room left for it. Keep this copy and ask the host."
+- `link_full_ask`: "This link has no room left for it. Ask the host."
+- `not_covered`: "This link does not cover this recording. Keep this copy and ask the host."
+- `not_covered_ask`: "This link does not cover this recording. Ask the host."
+- `stuck`: "This upload cannot continue right now. Keep this copy and ask the host."
+- `stuck_ask`: "This upload cannot continue right now. Ask the host."
+
+If the next attempt would be refused for a revocation or a retired key, the receipt of `damaged`, `expired`, `abandoned`, `part_conflict` or `waiting_host` uses that cause instead.
+
+A refused presign or intent on a live attempt (`Uploading`, reservation held) keeps the byte progress, and the guest client must retry the same header. `presign_unavailable` and `entitlement_unavailable` give `retrying`. A revocation, a retired key, `attempt_closed`, `not_uploading`, `not_reserved` and `part_conflict` end the live attempt. The other refusals give `paused`.
+
+Causes:
+
+- `not_accepted`: a refusal or revocation for scope, a removed participant, a discarded take or a revoked link.
+- `not_agreed`: the same for consent, which is the guest's own answer.
+- `withdrawn`, `key_retired`, `damaged`, `expired`, `abandoned`, `part_conflict`: the fact of that name. `key_mismatch` also reads as `key_retired`.
+- `waiting_host`: a refused intent or presign with no more specific cause, when there is no envelope state past `Uploading` to show, except on a live attempt, which reads as `retrying` or `paused`.
+- `waiting_pickup`: `Staged`, `PickedUp`, `NeedsReview`, and a `Saved` whose proof does not verify.
+
+Once an envelope is past `Uploading`, its own receipt wins over any refused intent or presign: the client passes it to `refusal_receipt` as `own`. A valid proof reads Saved to project from any state.
+
+The broker must call `close_attempt` when an envelope turns terminal, must never start one header twice, and on a guest withdrawal must record a `guest_withdrew` revocation. The engine scopes a revocation to the take references it names and nothing removes one, so a withdrawal also refuses the other segments and attempts of that take.
+
+No state says "deleted from this device".
+
+Disclosure, shown before the first byte: "Your recording is sent encrypted to temporary storage, and only {host}'s Studio, or the recovery code {host} keeps, can open it. It stays there up to 14 days after it finishes sending, or until {host} saves it, then it is deleted. An upload that does not finish is kept for up to 3 days after its last new part. We will not delete your copy on this device until {host} has saved it. Do not clear this browser's data before then."
+
+## Entitlement and the no-cloud-write rule
+
+The decision is made at intent, before any presign, by `decide_intent`. The whole envelope is reserved against `capacity_bytes` (`wav_byte_length - 44`, plus 16 per part, plus the header, plus the largest possible sealed manifest), so a transfer is refused at open, not halfway. Every presign runs the gate again; it does not compare free capacity again, because those bytes are already counted. Losing entitlement mid-upload stops new presigns and never deletes staged envelopes.
+
+An entitlement grants only when its reason is `ok`; every other reason, including one the engine does not know, refuses. A `capacity_bytes` that is negative or not an integer refuses as `capacity`. A port that cannot answer raises `EntitlementUnavailable`, which becomes `entitlement_unavailable`; other exceptions propagate.
+
+`HostInboxEntitlement` is a port. The slice-1 default is `DenyAllEntitlement`, which fails closed. A refused intent leaves the guest on the free path: the local recording is kept and local export stays available. A lasting refusal in the middle of an upload pauses it and still offers Save a local copy when the copy is present. An upload's own reservation must not cause the port to answer `over_quota` for it. The real answer comes from ACC-03 (#6126), the presigner from ACC-06 (#6129).
+
+The authoritative list of refusal reasons is `RefusalReason` in `guest_inbox_capability.py`. A presign for a part or the manifest whose digest differs from the one already staged is `part_conflict`, and a manifest object is bounded at the largest sealed manifest.
+
+## Pickup (Studio, later slice)
+
+`pickup_verdict` decides from plain data and takes the first match:
+
+1. No `link_root` held for the header's `inbox_key_id`: review (`no_key`).
+2. Origin MAC, `envelope_id`, `take_ref` or `saved_commit` wrong: refuse (`bad_origin`).
+3. A part or file digest wrong after decrypt: refuse (`bad_digest`).
+4. Capability id, `take_ref` set, segment cap or key ids wrong, or a room tone outside segment 0 or longer than the room tone ingest limit: refuse (`scope_mismatch`).
+5. Participant removed, take discarded, or any revocation in scope except a link revocation: refuse; a revocation kind the engine does not know: review (`unknown_refusal`).
+6. No capability row: review (`recovered`).
+7. Session unknown: review (`unknown_session`).
+8. Not on the consent roster: refuse (`consent_withdrawn`).
+9. The same file digest already landed: `AlreadyLanded` with the `saved_mac`.
+10. Link revoked at or before completion: refuse (`link_revoked`).
+11. Another digest landed under the same key: review (`landed_different`).
+12. Otherwise accept.
+
+With no capability row (Studio was rebuilt from the recovery code), steps 2 and 3 return review (`recovered_unverified`) instead of refusing, and step 4 is skipped, so a missing capability row never refuses an envelope by itself. The recovery code proves who sent an envelope and for which take; it does not restore consent, removals or revocations, so a recovered envelope goes to the host for review unless the host's own removal or discard facts already apply, in which case it is refused. Step 9 comes before step 10 because the audio is already in the project, so the Saved proof is true. A room tone longer than the room tone ingest limit is refused at step 4 as `scope_mismatch`.
+
+`cipher_failure_verdict` covers parts that do not decrypt. `tried_key_ids` holds the inbox and recovery key ids whose wraps Studio tried without getting a readable envelope. It refuses (`undecryptable`) only when both of the header's keys were tried and two fetches failed. With one key untried the verdict is review, so the remote copy survives: `no_key`, or `recovered_unverified` when there is no capability row. The digest check at step 3 also waits for two failed fetches (`refetch`). The engine trusts `mismatched_fetches`, so the pickup slice must prove that a second fetch really happened and compare it with the digest the broker stored. A damaged header or manifest (step 2) is not covered by this rule.
+
+## Time limits
+
+| Limit | Value |
+|---|---|
+| Staged envelope | 14 days after completion (`STAGING_DAYS`); fetching does not extend it |
+| Incomplete envelope | abandoned 3 days after the last new part, or after the start when none arrived |
+| Capability | at most 168 hours after registration or the latest renewal |
+| Presigned part URL | 900 seconds |
+
+The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOADS_EXPIRE_DAYS`) and the multipart abort rule.
+
+## Decisions taken in this slice
+
+- Staging window fixed at 14 days. A host-selectable 7, 14 or 30 day choice ties to pricing and is deferred.
+- Two recipients per envelope (inbox key and recovery key) rather than a broker-held recovery blob, so nothing secret sits at the broker.
+- Broker-registered opaque capability rather than a signed token, because the broker keeps per-capability state anyway and the guest has no trust root for a signing key.
+- Link secrets derive from the recovery seed per participant, rather than being random per link, so a guest cannot sign as someone else and a rebuilt Studio can still verify origin.
+
+## Requirements for later slices
+
+- Broker: every presigned PUT is create-only. After an envelope closes, the broker deletes its objects and deletes again once the last issued URL has expired (900 seconds).
+- Broker: store `saved_commit` with a closed envelope; without it a later Saved proof is ignored.
+- Broker: only the host's authenticated channel may send host events. The broker writes `h.bin` itself from the intent body.
+- Studio pickup: try every usable wrap, and test that a second mismatch comes from a real second fetch compared with the digest the broker stored.
+- Guest client: `ck` and the encoded header are stored together before the first byte is sent and reused together. The header is reused until the attempt closes. A client that has lost either starts a new attempt.
+- Guest client: keep the page open while a receipt says the upload will be retried, and refresh the envelope state from the broker before building a refusal receipt.
+- Guest client: the suite must open every test envelope with both the inbox and the recovery key.
+
+## Residual risks
+
+1. Offline revocation gap. A host change made in Studio and then closed before the revocation outbox flushed lets the guest stage bytes. They cost storage and pickup normally refuses them. After a link revocation a file that already landed still gets its Saved proof; after a removal, discard or consent withdrawal it does not. A host cannot revoke from a phone while Studio is closed until ACC-03 gives an account-side broker control.
+2. Leaked link. Whoever holds the link is that guest for that one participant. They can stage junk, use up the byte budget, withdraw the guest's envelopes, and send audio that lands in the project as that participant if the real take has not landed. They can compute a Saved proof. They cannot act as another participant or read staged audio.
+3. Leaked link and a dishonest broker together. They can show the real guest a valid Saved proof for audio the host never landed, and the guest's app may then release the only copy.
+4. What the broker can do. It can delay, hide or delete envelopes, and it can report a false refusal, withdrawal or expiry, because none of those carries a proof. It cannot read audio, forge a guest's audio or forge Saved. The guest's local copy is therefore released only on a valid Saved proof.
+5. The page's origin. While Studio is offline the relay serves the page's script. A compromised relay could serve script that reads the link secret and the recording. Encryption does not protect against that.
+6. Broker clock. `completed_ns` comes from the broker. A dishonest or skewed clock can make a late upload look as if it finished before a link was revoked. To refuse audio already sent, the host removes the participant or discards the take, which does not depend on that time.
+7. Recovery copy of the key. Studio cannot tell from the header whether both wraps hold the same content key. A faulty guest client would be noticed only during recovery, so the client suite must open every test envelope with both keys.
+8. After recovery. The recovery code proves who sent an envelope and for which take. It does not restore consent, removals or revocations, so a recovered envelope goes to the host for review unless the host's own removal or discard facts already apply.
+9. Presigned URLs. A URL issued just before a revocation works for up to 900 seconds. The bytes cost storage and are normally refused at pickup.
+10. Late landing. If an envelope expires after the host fetched it but before it landed, the guest sees Expired until a Saved proof arrives.
+11. Stolen Studio key. It opens every envelope staged under that root, and the key store also holds `link_root`, so a thief can forge origin and Saved for links under that key. Staged data has no forward secrecy. Bounded by delete-on-Saved and the 14 day TTL. The key store (OS keychain, with a 0600 file and optional passphrase fallback where no keychain exists) belongs to a later slice. Rotating needs the recovery code entered once; the code does not change.
+12. Lost Studio and lost recovery code. Staged ciphertext is unrecoverable. A staged envelope closes as `key_retired`, or as `expired` when no retire event ever arrives, and an unfinished one closes as `abandoned`. The broker cannot tell the guest about an event it never receives.
+13. Broker metadata. The broker sees opaque ids, sizes (so duration), segment counts and timing.
+14. Harvest now, decrypt later. Suite 1 is classical. Suite 2 is reserved.
+15. JavaScript X25519 timing. The planned guest library is not constant-time at the CPU level; the guest key is ephemeral and single use, so exposure is one wrap.
+16. Guest memory. The guest hashes the whole WAV in memory today; streaming `file_sha256` is guest-client work and is not measured.
+17. Not run on devices. Browser support for X25519 through a JavaScript library plus WebCrypto AES-GCM is read from compatibility data, not a device run. The guest-client slice must run the golden vector on iOS 15.2, Safari 17 and current Chrome and Firefox.
+18. Not audited. The composition is standard (HPKE, per-part AES-GCM with a counter and last-part flag, HKDF and HMAC key separation), but the framing and key derivation are ours and need an audit-lane review before any real key ships.
+
+## What is verified here
+
+- The engine is pure: no I/O, no network, no cipher implementation. The cipher is a port; tests supply one built from `cryptography` HPKE and AES-GCM, and a binding test double for layout checks.
+- `tests/data/guest_inbox_suite1_vector.json` freezes one three-part envelope. The test unwraps it with both the inbox and recovery keys, re-seals every part and the manifest and compares digests, decrypts, rebuilds the 44-byte header and checks `file_sha256`. It skips with a stated reason when `cryptography` lacks HPKE. The wraps in the vector come from one run, because HPKE uses a fresh ephemeral key each time; everything else is reproduced from fixed inputs. The guest TypeScript suite must pass the same file later.
+- The state machine, gates, receipts, seal and open helpers and pickup verdicts are covered by `tests/test_guest_inbox.py`, `tests/test_guest_inbox_capability.py`, `tests/test_guest_inbox_receipt.py` (which also checks that the receipt table above is the engine's output), `tests/test_guest_inbox_invariants.py`, `tests/test_guest_inbox_wire.py`, `tests/test_guest_inbox_seal.py` and `tests/test_guest_inbox_pickup.py`.
+- Not verified: acceptance on two real devices (one guest, one host), any broker behavior, any browser, any real presign, any Studio key storage, create-only PUT support at the object store.
+
+## Later slices
+
+1. Broker endpoints (ACC-06): intent, envelope create, presign, complete, status, withdraw; host register, extend, revoke, list, fetch, landed, refused, retire key, delete. A Durable Object per capability runs the engine's rules, mirrored by the golden vector and the test list. Turnstile on intent.
+2. Host keys and capability mint in Studio: key store, recovery code setup and confirmation, mint at recovery link creation, a revocation outbox written in the same transaction as the host action, renewal on open. `cryptography` becomes an explicit core dependency here.
+3. Guest client: fragment parse, disclosure, one envelope per finalized keeper segment, per-part seal and PUT from OPFS, receipt polling, the `saved_mac` check beside `canReclaimKeeperSegment`, device matrix for the golden vector.
+4. Studio pickup: list, fetch, decrypt, `pickup_verdict`, feed `ingest_part` per part with the manifest's final-part fields, then `mark_file` and landing; delete only after durable landing.
+5. Host inbox UI: durable activity rows, an `inbox` field on recovery rows (no new recovery status value), a "what will be deleted and when" list, Needs attention for a missing key.
+
+## Code map
+
+- `src/podcast_mcp/engines/guest_inbox_wire.py`: ids, constants, header and manifest codecs, fragment and recovery code, nonces, key derivations, MACs, object keys.
+- `src/podcast_mcp/engines/guest_inbox_ports.py`: `HostInboxEntitlement`, `DenyAllEntitlement`, `InboxPresigner`, `InboxCipher`.
+- `src/podcast_mcp/engines/guest_inbox_capability.py`: capability, revocation union, reservations, registration and renewal, `decide_intent`.
+- `src/podcast_mcp/engines/guest_inbox.py`: state machine, the presign gate and the `request_*` entry points.
+- `src/podcast_mcp/engines/guest_inbox_receipt.py`: the one receipt function, the words and the disclosure.
+- `src/podcast_mcp/engines/guest_inbox_seal.py`: header, part and manifest seal and open through the cipher port.
+- `src/podcast_mcp/engines/guest_inbox_pickup.py`: Studio pickup verdicts.

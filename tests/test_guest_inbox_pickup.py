@@ -1,0 +1,386 @@
+"""Pickup verdicts of the guest inbox engine (#5268)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+
+from tests.guest_inbox_fixtures import (
+    CAPABILITY_ID,
+    INBOX_KEY_ID,
+    LINK_ROOT,
+    LINK_SECRET,
+    NOW,
+    OTHER_PARTICIPANT,
+    OTHER_TAKE_REF,
+    PARTICIPANT,
+    RECOVERY_SEED,
+    SESSION,
+    TAKE_INDEX,
+    TAKE_REF,
+    PickupCase,
+    make_capability,
+    make_manifest,
+    make_pickup_case,
+    plain_header,
+    run,
+    secret_for,
+    staged_state,
+    wav_sha,
+)
+
+from podcast_mcp.engines.guest_inbox import (
+    HostLanded,
+    HostNeedsReview,
+    may_delete_remote,
+    may_release_local_copy,
+)
+from podcast_mcp.engines.guest_inbox_capability import Revocation
+from podcast_mcp.engines.guest_inbox_pickup import (
+    Accept,
+    AlreadyLanded,
+    HostFacts,
+    ObservedPlaintext,
+    PickupVerdict,
+    Refuse,
+    Review,
+    cipher_failure_verdict,
+    pickup_verdict,
+)
+from podcast_mcp.engines.guest_inbox_wire import (
+    ROOM_TONE_MAX_PCM_BYTES,
+    ROOM_TONE_TAKE_INDEX,
+    InboxEnvelope,
+    KeyId,
+    link_root_for,
+    link_secret_for,
+    saved_mac_for,
+    sha256,
+    sign_manifest,
+    take_ref_for,
+)
+
+
+def _verdict(
+    case: PickupCase,
+    *,
+    envelope: InboxEnvelope | None = None,
+    facts: HostFacts | None = None,
+    observed: ObservedPlaintext | None = None,
+    roots: dict[KeyId, bytes] | None = None,
+    completed_ns: int | None = None,
+) -> PickupVerdict:
+    return pickup_verdict(
+        envelope or case.envelope,
+        facts or case.facts,
+        observed or case.observed,
+        case.link_roots if roots is None else roots,
+        case.completed_ns if completed_ns is None else completed_ns,
+    )
+
+
+def _landed_key(case: PickupCase) -> tuple[str, int, str, int]:
+    return (SESSION, TAKE_INDEX, PARTICIPANT, case.envelope.header.segment_index)
+
+
+def test_a_clean_envelope_is_accepted() -> None:
+    assert _verdict(make_pickup_case()) == Accept()
+
+
+def test_guest_cannot_sign_as_another_participant() -> None:
+    case = make_pickup_case()
+    header = case.envelope.header
+    take = (SESSION, TAKE_INDEX)
+    victim_consented = replace(
+        case.facts,
+        consented=frozenset({(*take, PARTICIPANT), (*take, OTHER_PARTICIPANT), (*take, "p_host")}),
+    )
+    for claimed in (OTHER_PARTICIPANT, "p_host"):
+        forged = make_manifest(header, participant=claimed, secret=LINK_SECRET)
+        envelope = InboxEnvelope(header, forged)
+        assert _verdict(case, envelope=envelope, facts=victim_consented) == Refuse("bad_origin")
+    removed = replace(victim_consented, removed_participants=frozenset({PARTICIPANT}))
+    swapped = InboxEnvelope(
+        header, make_manifest(header, participant=OTHER_PARTICIPANT, secret=LINK_SECRET)
+    )
+    assert _verdict(case, envelope=swapped, facts=removed) == Refuse("bad_origin")
+    honest = InboxEnvelope(header, make_manifest(header, participant=OTHER_PARTICIPANT))
+    assert _verdict(case, envelope=honest, facts=victim_consented) == Refuse("bad_origin")
+
+
+def test_recovery_seed_alone_verifies_origin() -> None:
+    case = make_pickup_case(with_capability=False)
+    roots = {INBOX_KEY_ID: link_root_for(RECOVERY_SEED, INBOX_KEY_ID)}
+    assert roots[INBOX_KEY_ID] == LINK_ROOT
+    verdict = _verdict(case, roots=roots)
+    assert verdict == Review("recovered")
+    header, manifest = case.envelope.header, case.envelope.manifest
+    unverified = ObservedPlaintext((sha256(b"x"), *manifest.part_sha256[1:]), manifest.file_sha256)
+    assert _verdict(case, roots=roots, observed=unverified) == Review("recovered_unverified")
+    forged = InboxEnvelope(header, replace(manifest, take_index=9))
+    assert _verdict(case, roots=roots, envelope=forged) == Review("recovered_unverified")
+    staged = staged_state(header)
+    held = run(staged, [HostNeedsReview("recovered")])
+    assert not may_delete_remote(held)
+    secret = link_secret_for(roots[INBOX_KEY_ID], CAPABILITY_ID, manifest.participant_id)
+    minted = saved_mac_for(secret, header.envelope_id, manifest.file_sha256)
+    saved = run(held, [HostLanded(minted)])
+    assert may_release_local_copy(saved, header.envelope_id, manifest.file_sha256, LINK_SECRET)
+
+
+def test_pickup_refuses_corrupt_or_foreign_envelopes() -> None:
+    case = make_pickup_case()
+    header, manifest, observed = case.envelope.header, case.envelope.manifest, case.observed
+    forged = replace(manifest, take_index=99)
+    assert _verdict(case, envelope=InboxEnvelope(header, forged)) == Refuse("bad_origin")
+    wrong_commit = replace(header, saved_commit=sha256(b"nope"))
+    resigned = sign_manifest(LINK_SECRET, wrong_commit, manifest)
+    assert _verdict(case, envelope=InboxEnvelope(wrong_commit, resigned)) == Refuse("bad_origin")
+    wrong_take = replace(header, take_ref=OTHER_TAKE_REF)
+    resigned = sign_manifest(LINK_SECRET, wrong_take, manifest)
+    assert _verdict(case, envelope=InboxEnvelope(wrong_take, resigned)) == Refuse("bad_origin")
+    bad_part = ObservedPlaintext(
+        (sha256(b"nope"), *observed.part_sha256[1:]), observed.file_sha256, mismatched_fetches=2
+    )
+    assert _verdict(case, observed=bad_part) == Refuse("bad_digest")
+    bad_file = ObservedPlaintext(observed.part_sha256, sha256(b"nope"), mismatched_fetches=2)
+    assert _verdict(case, observed=bad_file) == Refuse("bad_digest")
+    other_cap = replace(case.capability, take_refs=frozenset({OTHER_TAKE_REF}))
+    assert _verdict(case, facts=replace(case.facts, capability=other_cap)) == Refuse(
+        "scope_mismatch"
+    )
+
+
+def test_pickup_applies_host_policy() -> None:
+    case = make_pickup_case()
+    take = (SESSION, TAKE_INDEX)
+    base = case.facts
+    assert _verdict(
+        case, facts=replace(base, removed_participants=frozenset({PARTICIPANT}))
+    ) == Refuse("participant_removed")
+    assert _verdict(case, facts=replace(base, tombstoned_takes=frozenset({take}))) == Refuse(
+        "take_discarded"
+    )
+    assert _verdict(case, facts=replace(base, consented=frozenset())) == Refuse("consent_withdrawn")
+    before = Revocation("link", NOW - 1, 1)
+    after = Revocation("link", NOW + 1, 2)
+    assert _verdict(case, facts=replace(base, revocations=(before,))) == Refuse("link_revoked")
+    assert _verdict(case, facts=replace(base, revocations=(after,))) == Accept()
+    elsewhere = Revocation("removed", NOW, 3, frozenset({OTHER_TAKE_REF}))
+    assert _verdict(case, facts=replace(base, revocations=(elsewhere,))) == Accept()
+    scoped = Revocation("consent", NOW, 4, frozenset({TAKE_REF}))
+    assert _verdict(case, facts=replace(base, revocations=(scoped,))) == Refuse("consent_withdrawn")
+
+
+def test_pickup_verdict_precedence() -> None:
+    case = make_pickup_case()
+    header, manifest, observed = case.envelope.header, case.envelope.manifest, case.observed
+    base = case.facts
+    forged = InboxEnvelope(header, replace(manifest, take_index=99))
+    bad_digest = ObservedPlaintext(observed.part_sha256, sha256(b"nope"), mismatched_fetches=2)
+    foreign = replace(
+        base, capability=replace(case.capability, take_refs=frozenset({OTHER_TAKE_REF}))
+    )
+    removed = frozenset({PARTICIPANT})
+    landed_same = {_landed_key(case): manifest.file_sha256}
+    landed_other = {_landed_key(case): sha256(b"other file")}
+    link_before = (Revocation("link", NOW - 1, 1),)
+    rows: list[tuple[str, PickupVerdict, PickupVerdict]] = [
+        ("no key beats bad origin", _verdict(case, envelope=forged, roots={}), Review("no_key")),
+        (
+            "bad origin beats bad digest",
+            _verdict(case, envelope=forged, observed=bad_digest),
+            Refuse("bad_origin"),
+        ),
+        (
+            "bad digest beats scope",
+            _verdict(case, observed=bad_digest, facts=foreign),
+            Refuse("bad_digest"),
+        ),
+        (
+            "scope beats policy",
+            _verdict(
+                case, facts=replace(foreign, removed_participants=removed, landed=landed_same)
+            ),
+            Refuse("scope_mismatch"),
+        ),
+        (
+            "policy beats recovery",
+            _verdict(case, facts=replace(base, capability=None, removed_participants=removed)),
+            Refuse("participant_removed"),
+        ),
+        (
+            "recovery beats unknown session",
+            _verdict(case, facts=replace(base, capability=None, known_sessions=frozenset())),
+            Review("recovered"),
+        ),
+        (
+            "unknown session beats consent",
+            _verdict(case, facts=replace(base, known_sessions=frozenset(), consented=frozenset())),
+            Review("unknown_session"),
+        ),
+        (
+            "consent beats already landed",
+            _verdict(case, facts=replace(base, consented=frozenset(), landed=landed_same)),
+            Refuse("consent_withdrawn"),
+        ),
+        (
+            "removal beats already landed",
+            _verdict(case, facts=replace(base, removed_participants=removed, landed=landed_same)),
+            Refuse("participant_removed"),
+        ),
+        (
+            "already landed beats link revoked",
+            _verdict(case, facts=replace(base, revocations=link_before, landed=landed_same)),
+            AlreadyLanded(saved_mac_for(LINK_SECRET, header.envelope_id, manifest.file_sha256)),
+        ),
+        (
+            "link revoked beats landed different",
+            _verdict(case, facts=replace(base, revocations=link_before, landed=landed_other)),
+            Refuse("link_revoked"),
+        ),
+        (
+            "landed different beats accept",
+            _verdict(case, facts=replace(base, landed=landed_other)),
+            Review("landed_different"),
+        ),
+    ]
+    for label, got, want in rows:
+        assert got == want, label
+
+
+def test_pickup_rechecks_segment_cap_and_key_ids() -> None:
+    case = make_pickup_case()
+    cap = case.capability
+    header = plain_header(segment_index=cap.max_segments_per_take + 5)
+    manifest = make_manifest(header)
+    far = InboxEnvelope(header, manifest)
+    assert _verdict(case, envelope=far) == Refuse("scope_mismatch")
+    other_keys = replace(cap, recovery_key_id=KeyId(b"\x00" * 8))
+    assert _verdict(case, facts=replace(case.facts, capability=other_keys)) == Refuse(
+        "scope_mismatch"
+    )
+    other_inbox = replace(cap, inbox_key_id=KeyId(b"\x01" * 8))
+    assert _verdict(case, facts=replace(case.facts, capability=other_inbox)) == Refuse(
+        "scope_mismatch"
+    )
+    other_id = replace(cap, capability_id=type(cap.capability_id)(b"\x02" * 16))
+    assert _verdict(case, facts=replace(case.facts, capability=other_id)) == Refuse(
+        "scope_mismatch"
+    )
+
+
+def test_cipher_failure_has_a_verdict() -> None:
+    header = plain_header()
+    facts = make_pickup_case().facts
+    both = frozenset({header.inbox_key_id, header.recovery_key_id})
+    assert cipher_failure_verdict(header, facts, frozenset(), 2) == Review("no_key")
+    assert cipher_failure_verdict(header, facts, both, 1) == Review("refetch")
+    assert cipher_failure_verdict(header, facts, both, 2) == Refuse("undecryptable")
+
+
+def test_recovered_envelope_that_cannot_decrypt_waits_for_review() -> None:
+    header = plain_header()
+    facts = replace(make_pickup_case().facts, capability=None)
+    tried = frozenset({header.inbox_key_id})
+    assert cipher_failure_verdict(header, facts, tried, 2) == Review("recovered_unverified")
+    assert cipher_failure_verdict(header, facts, frozenset(), 2) == Review("no_key")
+
+
+def test_room_tone_over_the_ingest_limit_is_refused() -> None:
+    take_ref = take_ref_for(LINK_SECRET, SESSION, ROOM_TONE_TAKE_INDEX)
+    cap = make_capability(take_refs=frozenset({take_ref}))
+    take = (SESSION, ROOM_TONE_TAKE_INDEX)
+    case = make_pickup_case()
+    facts = replace(case.facts, capability=cap, consented=frozenset({(*take, PARTICIPANT)}))
+    for pcm, expected in ((ROOM_TONE_MAX_PCM_BYTES, Accept()), (ROOM_TONE_MAX_PCM_BYTES + 2, None)):
+        header = plain_header(take_ref=take_ref, wav_len=44 + pcm)
+        manifest = make_manifest(header, take_index=ROOM_TONE_TAKE_INDEX, kind="room_tone")
+        observed = ObservedPlaintext(manifest.part_sha256, manifest.file_sha256)
+        verdict = _verdict(
+            case, envelope=InboxEnvelope(header, manifest), facts=facts, observed=observed
+        )
+        assert verdict == (expected or Refuse("scope_mismatch"))
+
+
+def test_room_tone_only_lands_in_segment_zero() -> None:
+    take_ref = take_ref_for(LINK_SECRET, SESSION, ROOM_TONE_TAKE_INDEX)
+    cap = make_capability(take_refs=frozenset({take_ref}))
+    take = (SESSION, ROOM_TONE_TAKE_INDEX)
+    case = make_pickup_case()
+    facts = replace(case.facts, capability=cap, consented=frozenset({(*take, PARTICIPANT)}))
+    for segment, expected in ((0, Accept()), (1, Refuse("scope_mismatch"))):
+        header = plain_header(segment_index=segment, take_ref=take_ref)
+        manifest = make_manifest(header, take_index=ROOM_TONE_TAKE_INDEX, kind="room_tone")
+        observed = ObservedPlaintext(manifest.part_sha256, manifest.file_sha256)
+        verdict = _verdict(
+            case, envelope=InboxEnvelope(header, manifest), facts=facts, observed=observed
+        )
+        assert verdict == expected
+    assert wav_sha(header.wav_byte_length) == manifest.file_sha256
+
+
+def test_route_switch_returns_the_saved_proof_or_review() -> None:
+    case = make_pickup_case()
+    manifest = case.envelope.manifest
+    key = _landed_key(case)
+    same = replace(case.facts, landed={key: manifest.file_sha256})
+    proof = saved_mac_for(LINK_SECRET, case.envelope.header.envelope_id, manifest.file_sha256)
+    assert _verdict(case, facts=same) == AlreadyLanded(proof)
+    differ = replace(case.facts, landed={key: sha256(b"another file")})
+    assert _verdict(case, facts=differ) == Review("landed_different")
+
+
+def test_unknown_session_goes_to_review_not_refuse() -> None:
+    case = make_pickup_case()
+    facts = replace(case.facts, known_sessions=frozenset())
+    assert _verdict(case, facts=facts) == Review("unknown_session")
+    held = run(staged_state(case.envelope.header), [HostNeedsReview("unknown_session")])
+    assert not may_delete_remote(held)
+
+
+def test_link_secret_is_per_participant_so_a_swap_is_caught() -> None:
+    assert secret_for(PARTICIPANT) == LINK_SECRET
+    assert secret_for(OTHER_PARTICIPANT) != LINK_SECRET
+
+
+def test_a_key_that_was_not_tried_keeps_the_remote_copy() -> None:
+    header = plain_header()
+    facts = make_pickup_case().facts
+    stranger = KeyId(b"\x00" * 8)
+    for key in (header.inbox_key_id, header.recovery_key_id):
+        for tried in (frozenset({key}), frozenset({key, stranger})):
+            for fetches in (1, 2, 9):
+                assert cipher_failure_verdict(header, facts, tried, fetches) == Review("no_key")
+
+
+def test_a_single_failed_download_is_refetched_before_the_copy_is_deletable() -> None:
+    case = make_pickup_case()
+    header, manifest = case.envelope.header, case.envelope.manifest
+    attempt = frozenset({header.inbox_key_id, header.recovery_key_id})
+    assert cipher_failure_verdict(header, case.facts, attempt, 1) == Review("refetch")
+    assert cipher_failure_verdict(header, case.facts, attempt, 2) == Refuse("undecryptable")
+    bad = ObservedPlaintext(manifest.part_sha256, sha256(b"nope"))
+    assert _verdict(case, observed=bad) == Review("refetch")
+    twice = ObservedPlaintext(manifest.part_sha256, sha256(b"nope"), mismatched_fetches=2)
+    assert _verdict(case, observed=twice) == Refuse("bad_digest")
+    unverified = make_pickup_case(with_capability=False)
+    assert _verdict(unverified, observed=twice) == Review("recovered_unverified")
+
+
+def test_an_unknown_revocation_kind_goes_to_review_at_pickup() -> None:
+    case = make_pickup_case()
+    kinds: tuple[Any, ...] = ("new_kind", None, ["removed"])
+    for kind in kinds:
+        facts = replace(case.facts, revocations=(Revocation(kind, NOW - 1, 1),))
+        assert _verdict(case, facts=facts) == Review("unknown_refusal")
+
+
+def test_an_unknown_revocation_never_hides_a_known_refusing_one() -> None:
+    case = make_pickup_case()
+    unknown: Any = "new_kind"
+    early = Revocation(unknown, NOW - 2, 1)
+    removed = Revocation("removed", NOW - 1, 2)
+    for order in ((early, removed), (removed, early)):
+        facts = replace(case.facts, revocations=order)
+        assert _verdict(case, facts=facts) == Refuse("participant_removed")
