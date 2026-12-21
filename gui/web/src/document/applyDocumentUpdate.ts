@@ -466,7 +466,6 @@ export function mergeGuestActionDone(
     { force: true },
   );
 }
-export { applyDocumentSnapshot as applyDocumentUpdate };
 export function applyDocumentResult(
   result: Record<string, unknown>,
   scope?: DocumentScope,
