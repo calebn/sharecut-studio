@@ -77,13 +77,13 @@ on:
         type: string
         required: false
         default: ""
-      extension_object_key:
-        description: Object-store key of the private extension wheel (empty = download the extension_artifact_name artifact instead). Lets a public caller keep the wheel out of run artifacts.
-        type: string
+      extension_from_store:
+        description: Fetch the private extension wheel from the object store (key in the EXTENSION_STORE_OBJECT_KEY environment secret) instead of downloading the extension_artifact_name artifact. Lets a public caller keep the wheel out of run artifacts.
+        type: boolean
         required: false
-        default: ""
+        default: false
       extension_environment:
-        description: Environment with required reviewers that holds the EXTENSION_STORE_* secrets. Only attached when extension_object_key is set.
+        description: Environment with required reviewers that holds the EXTENSION_STORE_* secrets. Only attached when extension_from_store is true and the source is trusted.
         type: string
         required: false
         default: ""
@@ -102,6 +102,9 @@ on:
         required: false
       EXTENSION_STORE_BUCKET:
         description: Bucket that holds the private extension wheel
+        required: false
+      EXTENSION_STORE_OBJECT_KEY:
+        description: Object key of the private extension wheel (secret so the wheel name stays out of public logs)
         required: false
       SOURCE_REPOSITORY_SSH_KEY:
         description: Optional read-only deploy key for the checked-out source repository
@@ -340,7 +343,7 @@ jobs:
     timeout-minutes: 90
     needs: verify-source
     permissions: {}
-    environment: ${{ inputs.extension_object_key != '' && inputs.extension_environment || '' }}
+    environment: ${{ needs.verify-source.outputs.trusted == 'true' && inputs.extension_from_store && inputs.extension_environment || '' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.verify-source.outputs.prepare_matrix) }}
@@ -381,20 +384,20 @@ jobs:
           output: gui/desktop/binaries/sharecut-runtime/ffmpeg
 
       - name: Download private extension wheel
-        if: inputs.extension_object_key == ''
+        if: ${{ !inputs.extension_from_store }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.extension_artifact_name }}
           path: ${{ runner.temp }}/extension-wheels
 
       - name: Install object-store client
-        if: inputs.extension_object_key != ''
+        if: inputs.extension_from_store
         run: python3 -m pip install --disable-pip-version-check --quiet boto3==1.45.3
 
       - name: Fetch private extension wheel from the object store
-        if: inputs.extension_object_key != ''
+        if: inputs.extension_from_store
         env:
-          EXTENSION_OBJECT_KEY: ${{ inputs.extension_object_key }}
+          EXTENSION_OBJECT_KEY: ${{ secrets.EXTENSION_STORE_OBJECT_KEY }}
           EXTENSION_WHEELS_DIR: ${{ runner.temp }}/extension-wheels
           AWS_ACCESS_KEY_ID: ${{ secrets.EXTENSION_STORE_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.EXTENSION_STORE_SECRET_ACCESS_KEY }}
@@ -404,25 +407,38 @@ jobs:
         run: |
           set +x
           set -euo pipefail
-          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION EXTENSION_STORE_ENDPOINT_URL EXTENSION_STORE_BUCKET; do
+          # Mask the key and the wheel name before anything else can print them.
+          python3 -I - <<'PY'
+          import os
+          import posixpath
+
+          key = os.environ["EXTENSION_OBJECT_KEY"]
+          for value in (key, posixpath.basename(key)):
+              if value and "\n" not in value and "\r" not in value:
+                  print("::add-mask::" + value)
+          PY
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION EXTENSION_STORE_ENDPOINT_URL EXTENSION_STORE_BUCKET EXTENSION_OBJECT_KEY; do
             if [[ -z "${!name}" ]]; then
               printf '::error::extension store credentials are missing\n' >&2
               exit 1
             fi
           done
           mkdir -p "$EXTENSION_WHEELS_DIR"
-          python3 - <<'PY'
+          python3 -I - <<'PY'
           import os
           import posixpath
 
-          import boto3
-
           key = os.environ["EXTENSION_OBJECT_KEY"]
           if not key.endswith(".whl") or key.startswith("/") or ".." in key.split("/"):
-              raise SystemExit("extension_object_key must be a relative .whl key")
-          client = boto3.client("s3", endpoint_url=os.environ["EXTENSION_STORE_ENDPOINT_URL"])
-          target = os.path.join(os.environ["EXTENSION_WHEELS_DIR"], posixpath.basename(key))
-          client.download_file(os.environ["EXTENSION_STORE_BUCKET"], key, target)
+              raise SystemExit("extension object key must be a relative .whl key")
+          try:
+              import boto3
+
+              client = boto3.client("s3", endpoint_url=os.environ["EXTENSION_STORE_ENDPOINT_URL"])
+              target = os.path.join(os.environ["EXTENSION_WHEELS_DIR"], posixpath.basename(key))
+              client.download_file(os.environ["EXTENSION_STORE_BUCKET"], key, target)
+          except Exception:
+              raise SystemExit("object-store fetch failed") from None
           PY
 
       - name: Verify private extension wheel integrity

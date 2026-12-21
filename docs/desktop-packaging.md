@@ -1224,7 +1224,7 @@ when Environment `desktop-signing` is populated.
 | `source_repository` / `source_ref` | string | Optional checkout of another `owner/name` + ref so a private funnel can build this tree. When `source_repository` is set, `source_ref` is required (prefer a full commit SHA). |
 | `distribution_profile_json` | string | Public, validated distribution profile supplied by a private release caller. Empty uses the checked-in development profile. Secret-shaped fields are rejected. |
 | `extension_artifact_name` / `extension_wheel_sha256` | string | Optional private extension wheel artifact and its exact SHA-256. A nonempty artifact name requires the SHA. The wheel is installed and frozen only in an unsigned, no-permissions Linux/Windows/macOS preparation matrix; signing jobs download its prepared runtime and do not install or import the wheel. |
-| `extension_object_key` / `extension_environment` | string | Optional object-store path for the wheel. With a nonempty key, the preparation job attaches the named environment (reviewer-gated, holds the `EXTENSION_STORE_*` secrets) and fetches the wheel from the private object store instead of downloading the artifact, so it is never a run artifact. The key must be a relative `.whl` path. `extension_artifact_name` must still be nonempty to enable the extension runtime. |
+| `extension_from_store` / `extension_environment` | boolean / string | Optional (default `false`). When true and the source SHA is reachable from `main`, the preparation job attaches the named environment (reviewer-gated, holds the `EXTENSION_STORE_*` secrets) and fetches the wheel from the private object store instead of downloading the artifact, so the wheel file is never a run artifact. The object key is the `EXTENSION_STORE_OBJECT_KEY` environment secret, not an input, so the key and wheel name never appear in the public run page; the fetch step masks them before anything else. The key must be a relative `.whl` path. `extension_artifact_name` must still be nonempty to enable the extension runtime. |
 
 Secrets (names only; all optional). Store them on GitHub Environment
 **`desktop-signing`** — not in git. The reusable job uses that environment only
@@ -1235,7 +1235,7 @@ on protection rules.
 
 | Secret | Used for |
 |--------|----------|
-| `EXTENSION_STORE_ACCESS_KEY_ID` / `EXTENSION_STORE_SECRET_ACCESS_KEY` / `EXTENSION_STORE_REGION` / `EXTENSION_STORE_ENDPOINT_URL` / `EXTENSION_STORE_BUCKET` | Read-only object-store access to the private wheel bucket, stored on the environment named by `extension_environment` (not `desktop-signing`). Read only by the one fetch step of the preparation job, and only when `extension_object_key` is set. |
+| `EXTENSION_STORE_ACCESS_KEY_ID` / `EXTENSION_STORE_SECRET_ACCESS_KEY` / `EXTENSION_STORE_REGION` / `EXTENSION_STORE_ENDPOINT_URL` / `EXTENSION_STORE_BUCKET` / `EXTENSION_STORE_OBJECT_KEY` | Read-only object-store access to the private wheel bucket and the wheel's object key, stored on the environment named by `extension_environment` (not `desktop-signing`). Read only by the one fetch step of the preparation job, and only when `extension_from_store` is true. |
 | `SOURCE_REPOSITORY_SSH_KEY` | Optional read-only deploy key for checking out `source_repository` when the caller token cannot read it. Checkout removes it with `persist-credentials: false` before extension-wheel installation or signing. |
 | `APPLE_SIGNING_IDENTITY` | Developer ID Application identity string (same as local `make desktop-build`) |
 | `APPLE_CERTIFICATE` | Base64 PKCS#12 of that Developer ID cert (imported into a temp keychain) |
@@ -1814,8 +1814,15 @@ builds the installers on free public-repo runners with
   secrets. `desktop-extension` holds a read-only object-store key for the private
   provider wheel. Both need a required reviewer.
 - **Provider wheel:** fetched from the private object store inside the preparation
-  job and checked against `extension_wheel_sha256`. It is never uploaded as a run
-  artifact, because artifacts of public runs can be downloaded by any signed-in
-  GitHub user.
+  job, using the object key in the `desktop-extension` secret
+  `EXTENSION_STORE_OBJECT_KEY`, and checked against the `extension_wheel_sha256`
+  dispatch input (the hash is not secret). The wheel file is never uploaded as a run
+  artifact, and the extension credentials stay in the one fetch step. The frozen
+  provider runtime does appear in the one-day `prepared-extension-sidecar-*` run
+  artifact and in the installers, which are published anyway; artifacts of public
+  runs can be downloaded by any signed-in GitHub user, so treat the provider code as
+  shipped. The environment is attached only for a source SHA reachable from `main`.
+  Each prepare leg needs its own reviewer approval, in addition to `desktop-signing`
+  approvals for signed legs.
 - **Public logs:** run logs are public. Keep `set +x` on any step that touches a
-  secret, and never print a value derived from one or the wheel's key, URL or name.
+  secret, and never print a value derived from one or the wheel's key, URL or name. The fetch step masks the key and wheel name first and reports download failures with a generic message.

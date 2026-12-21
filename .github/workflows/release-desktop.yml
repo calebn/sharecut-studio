@@ -1,5 +1,8 @@
 # Public run artifacts are downloadable by any signed-in GitHub user, so the private
-# provider wheel is fetched inside the prepare job and never uploaded.
+# provider wheel FILE is fetched inside the prepare job and never uploaded as a run
+# artifact; the extension credentials and object key stay in one step. The frozen
+# provider runtime does appear in the one-day prepared-sidecar artifact and in the
+# installers, which are published anyway.
 name: release-desktop
 
 on:
@@ -20,10 +23,6 @@ on:
         required: false
         type: string
         default: linux,windows
-      extension_object_key:
-        description: Object-store key of the private provider wheel
-        required: true
-        type: string
       extension_wheel_sha256:
         description: SHA-256 of that wheel
         required: true
@@ -82,7 +81,7 @@ jobs:
       distribution_profile_json: ${{ needs.guard.outputs.profile }}
       extension_artifact_name: podcast-online-extension
       extension_wheel_sha256: ${{ inputs.extension_wheel_sha256 }}
-      extension_object_key: ${{ inputs.extension_object_key }}
+      extension_from_store: true
       extension_environment: desktop-extension
     secrets:
       EXTENSION_STORE_ACCESS_KEY_ID: ${{ secrets.EXTENSION_STORE_ACCESS_KEY_ID }}
@@ -90,6 +89,7 @@ jobs:
       EXTENSION_STORE_REGION: ${{ secrets.EXTENSION_STORE_REGION }}
       EXTENSION_STORE_ENDPOINT_URL: ${{ secrets.EXTENSION_STORE_ENDPOINT_URL }}
       EXTENSION_STORE_BUCKET: ${{ secrets.EXTENSION_STORE_BUCKET }}
+      EXTENSION_STORE_OBJECT_KEY: ${{ secrets.EXTENSION_STORE_OBJECT_KEY }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
