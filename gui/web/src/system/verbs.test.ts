@@ -253,6 +253,11 @@ describe("verb table", () => {
   });
 });
 
+const MODE_OWNERS: Readonly<Record<string, string>> = {
+  "video.markReviewed":
+    "Enter only while reviewing switches (programReviewing)",
+};
+
 /** The keys of a verb as the keymap sees them: ids of every live command. */
 function liveOwners(verb: VerbDef): string[] {
   const ids = new Set<string>();
@@ -268,7 +273,9 @@ function liveOwners(verb: VerbDef): string[] {
       },
       false,
     );
-    for (const command of matched) ids.add(command.id);
+    for (const command of matched) {
+      if (!Object.hasOwn(MODE_OWNERS, command.id)) ids.add(command.id);
+    }
   }
   return [...ids];
 }
@@ -321,13 +328,15 @@ describe("verb table against the live keymap", () => {
   it("never gives a bare key to a verb marked new if a command owns it", () => {
     const wrong = rows
       .filter((verb) => verb.status === "new")
-      .filter(
-        (verb) =>
-          liveOwners(verb).filter((id) => !verb.alsoBound?.includes(id))
-            .length > 0,
-      )
+      .filter((verb) => liveOwners(verb).length > 0)
       .map((verb) => verb.id);
     expect(wrong).toEqual([]);
+  });
+
+  it("exempts only owners that act in one mode, and names that mode's gate", () => {
+    for (const id of Object.keys(MODE_OWNERS)) {
+      expect(keymapCommandById(id)?.when).toBe("programReviewing");
+    }
   });
 
   it("does not hand Mod+X to Cut", () => {
