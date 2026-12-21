@@ -172,6 +172,7 @@ if TYPE_CHECKING:
         sync_project,
     )
     from podcast_mcp.services.media.streamed_download import (
+        DownloadBusy,
         DownloadCancelled,
         DownloadHashMismatch,
         DownloadObjectChanged,
@@ -369,6 +370,7 @@ __all__ = [
     "CameraVideoSource",
     "CaptionsConfigResult",
     "CompleteMultipartPartResult",
+    "DownloadBusy",
     "DownloadCancelled",
     "DownloadHashMismatch",
     "DownloadObjectChanged",

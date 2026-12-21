@@ -128,6 +128,10 @@ if TYPE_CHECKING:
         video_segment_object_key,
         video_session_prefix,
     )
+    from podcast_mcp.services.record.upload_stream import (
+        StreamedPartSpec,
+        ingest_part_from_file,
+    )
     from podcast_mcp.services.record.video_upload_caps import (
         VIDEO_MAX_PARTS,
         VIDEO_PART_BYTES,
@@ -189,6 +193,7 @@ __all__ = [
     "SessionBedTarget",
     "SessionLandResult",
     "SessionSuggestionClosedError",
+    "StreamedPartSpec",
     "Unsaved",
     "UploadPartExtras",
     "VideoMultipartPlan",
@@ -206,6 +211,7 @@ __all__ = [
     "forget_workspace_runtime",
     "guest_upload_consented",
     "hold_staged_beds",
+    "ingest_part_from_file",
     "invalidate_record_session_cache",
     "keep_session_bed",
     "land_first_would_work",
@@ -333,6 +339,8 @@ _MODULE_BY_NAME = {
     "measure_keeper_drifts": "landing",
     "record_source_id": "landing",
     "sha256_hex": "upload",
+    "StreamedPartSpec": "upload_stream",
+    "ingest_part_from_file": "upload_stream",
     "take_recording_duration_ms": "state",
     "RoomToneAsk": "landing_results",
     "SessionBedReplace": "room_tone_replace",

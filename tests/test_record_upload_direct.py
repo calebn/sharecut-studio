@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 import types
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,9 @@ from podcast_mcp.services.record.service import (
 )
 from podcast_mcp.util.body_limits import record_upload_max_part_bytes
 from podcast_mcp.util.object_store import (
+    ObjectChangedError,
+    ObjectHead,
+    ObjectRange,
     ObjectStoreClient,
     ObjectStoreConfig,
     ObjectTooLargeError,
@@ -54,7 +58,7 @@ def _pcm_part(n: int = 200, *, offset: int = 0) -> tuple[bytes, str]:
     return pcm, sha256_hex(pcm)
 
 
-def _consented_take(ws: ProjectWorkspace, room: dict[str, Any]) -> tuple[str, str]:
+def _consented_take(ws: ProjectWorkspace, room: Mapping[str, Any]) -> tuple[str, str]:
     svc = RecordSessionService(ws.project, session_id=room["session_id"])
     svc.join(role="host", display_name="Host", client_id="host", connection_id="h1")
     echo, _snap = svc.join(
@@ -117,7 +121,7 @@ class _FakeBody:
         self._chunks = chunks
         self.closed = False
 
-    def iter_chunks(self, chunk_size: int = 65536):
+    def iter_chunks(self, chunk_size: int = 65536) -> Iterator[bytes]:
         yield from self._chunks
 
     def close(self) -> None:
@@ -127,8 +131,10 @@ class _FakeBody:
 class _FakeMemoryStore:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+        self.etags: dict[str, str] = {}
         self.deleted: list[str] = []
         self.head_calls: list[str] = []
+        self.range_calls: list[tuple[str, int, int]] = []
         self.download_calls: list[str] = []
         self.presign_calls: list[dict[str, Any]] = []
         self.fail_presign = False
@@ -167,6 +173,32 @@ class _FakeMemoryStore:
         if self.lie_head_size is not None:
             return self.lie_head_size
         return len(self.objects[object_key])
+
+    def head_object(self, object_key: str) -> ObjectHead | None:
+        size = self.head_object_size(object_key)
+        if size is None:
+            return None
+        return ObjectHead(
+            size=size,
+            etag=self.etags.get(object_key, '"etag-1"'),
+            metadata={},
+        )
+
+    def get_range(
+        self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
+    ) -> ObjectRange:
+        self.range_calls.append((object_key, start, end))
+        if object_key not in self.objects:
+            raise FileNotFoundError(object_key)
+        current_etag = self.etags.get(object_key, '"etag-1"')
+        if if_match and if_match.strip('"') != current_etag.strip('"'):
+            raise ObjectChangedError(object_key)
+        data = self.objects[object_key]
+        chunk = data[start : end + 1]
+        if len(chunk) > len(into):
+            raise ObjectTooLargeError(f"range exceeds {len(into)} bytes")
+        into[: len(chunk)] = chunk
+        return ObjectRange(length=len(chunk), etag=current_etag, total=len(data))
 
     def download_bytes(self, object_key: str, *, max_bytes: int) -> bytes:
         self.download_calls.append(object_key)
@@ -660,7 +692,11 @@ def test_direct_upload_end_to_end_multipart_wav_and_cleanup(
     ("sent", "stored"), [("a1b2c3d4e5f60718", "a1b2c3d4e5f60718"), ("x" * 65, None)]
 )
 def test_direct_commit_of_a_room_tone_carries_the_input_device(
-    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch, sent, stored
+    minimal_project: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sent: str,
+    stored: str | None,
 ) -> None:
     reset_record_runtime_for_tests()
     ws = _seed_premix(minimal_project, sample_wav)
@@ -811,7 +847,7 @@ def test_direct_upload_commit_security_limits_and_cleanup_error(
     assert store.download_calls == []
     assert valid_key not in store.objects
 
-    # 5. Oversized via streaming ObjectTooLargeError (lying head) -> 413 + deletes object
+    # 5. Lying head size caught on streamed range (Content-Range total != HEAD size) -> 409
     store.lie_head_size = 10
     store.objects[valid_key] = b"0" * (limit + 1)
     big_stream = client.post(
@@ -827,8 +863,9 @@ def test_direct_upload_commit_security_limits_and_cleanup_error(
         },
         headers=headers,
     )
-    assert big_stream.status_code == 413
-    assert valid_key not in store.objects
+    assert big_stream.status_code == 409
+    assert big_stream.headers["x-sharecut-error-code"] == "record_upload_object_changed"
+    assert store.download_calls == []
     store.lie_head_size = None
 
     # 6. sha256 mismatch -> 400 + deletes object
@@ -871,6 +908,8 @@ def test_direct_upload_commit_security_limits_and_cleanup_error(
     )
     assert ok_res.status_code == 200
     assert ok_res.json()["landed"] is True
+    assert store.download_calls == []
+    assert store.range_calls
     assert "secret-sig-value" not in caplog.text
     assert "RuntimeError" in caplog.text
 

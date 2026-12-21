@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Header, Request, Response
@@ -21,7 +25,7 @@ from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.gui.routes.record_upload_http import (
     RecordUploadPartMeta,
     authorize_guest_record_upload,
-    complete_record_upload_part,
+    finalize_record_upload_part_ack,
     record_upload_body_limit,
 )
 from podcast_mcp.gui.routes.share_common import (
@@ -29,14 +33,27 @@ from podcast_mcp.gui.routes.share_common import (
     is_direct_loopback,
     rate_limit_share,
 )
+from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.services.collaboration import SHARE_KIND_RECORD, share_public_origin
-from podcast_mcp.services.media import cached_guest_put_cors
+from podcast_mcp.services.media import (
+    DownloadBusy,
+    DownloadHashMismatch,
+    DownloadObjectChanged,
+    DownloadObjectRejected,
+    DownloadPaused,
+    DownloadRangeFailed,
+    DownloadResult,
+    cached_guest_put_cors,
+    download_object_to_file,
+)
 from podcast_mcp.services.record import (
     DIRECT_UPLOAD_PRESIGN_TTL_S,
     RECORD_UPLOAD_MAX_PARTS,
     RecordUploadError,
     RecordUploadService,
+    StreamedPartSpec,
     direct_upload_object_key,
+    ingest_part_from_file,
     parse_input_device,
     parse_upload_kind,
     verify_direct_upload_key,
@@ -135,6 +152,131 @@ async def post_record_upload_presign(
         )
 
 
+def _delete_staged_quiet(client: ObjectStoreClient, object_key: str) -> None:
+    try:
+        client.delete_object(object_key)
+    except Exception as exc:
+        log.warning("direct upload cleanup delete failed (%s)", type(exc).__name__)
+
+
+def _cleanup_staging_files(staged_dest: Path) -> None:
+    for candidate in (
+        staged_dest,
+        staged_dest.with_name(staged_dest.name + ".partial"),
+        staged_dest.with_name(staged_dest.name + ".partial.lock"),
+    ):
+        with contextlib.suppress(OSError):
+            candidate.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        staged_dest.parent.rmdir()
+
+
+def _commit_streamed_part(
+    *,
+    client: ObjectStoreClient,
+    staged_path: str,
+    dest: Path,
+    head_size: int,
+    limit: int,
+    uploader: RecordUploadService,
+    spec: StreamedPartSpec,
+    before_ingest: Callable[[], None],
+) -> dict[str, Any]:
+    acks: list[dict[str, Any]] = []
+
+    def ack(result: DownloadResult) -> None:
+        before_ingest()
+        part_ack = ingest_part_from_file(
+            uploader,
+            spec,
+            part_path=result.path,
+            byte_length=result.size,
+            consume_staged=True,
+            digest_verified=True,
+        )
+        acks.append(dict(part_ack))
+
+    download_object_to_file(
+        client,
+        staged_path,
+        dest,
+        expected_size=head_size,
+        expected_sha256=spec.digest,
+        max_bytes=limit,
+        ack=ack,
+    )
+    return acks[0]
+
+
+def _missing_object_error(exc: BaseException | None = None) -> Exception:
+    err = coded_http_error(
+        404,
+        guest_message_for_code("record_upload_object_missing"),
+        code="record_upload_object_missing",
+    )
+    if exc is not None:
+        err.__cause__ = exc
+    return err
+
+
+async def _stream_and_commit(
+    *,
+    client: ObjectStoreClient,
+    staged_path: str,
+    dest: Path,
+    head_size: int,
+    limit: int,
+    uploader: RecordUploadService,
+    spec: StreamedPartSpec,
+    before_ingest: Callable[[], None],
+) -> dict[str, Any] | JSONResponse:
+    try:
+        return await asyncio.to_thread(
+            _commit_streamed_part,
+            client=client,
+            staged_path=staged_path,
+            dest=dest,
+            head_size=head_size,
+            limit=limit,
+            uploader=uploader,
+            spec=spec,
+            before_ingest=before_ingest,
+        )
+    except DownloadPaused as exc:
+        raise coded_http_error(507, guest_message_for_code("disk_full"), code="disk_full") from exc
+    except DownloadHashMismatch as exc:
+        raise RecordUploadError("sha256 mismatch") from exc
+    except ObjectTooLargeError:
+        await asyncio.to_thread(_delete_staged_quiet, client, staged_path)
+        return payload_too_large_response(limit)
+    except DownloadObjectRejected as exc:
+        text = str(exc)
+        if "no longer" in text:
+            raise _missing_object_error(exc) from exc
+        if "larger than" in text:
+            await asyncio.to_thread(_delete_staged_quiet, client, staged_path)
+            return payload_too_large_response(limit)
+        raise coded_http_error(
+            409,
+            guest_message_for_code("record_upload_object_changed"),
+            code="record_upload_object_changed",
+        ) from exc
+    except FileNotFoundError as exc:
+        raise _missing_object_error(exc) from exc
+    except DownloadObjectChanged as exc:
+        raise coded_http_error(
+            409,
+            guest_message_for_code("record_upload_object_changed"),
+            code="record_upload_object_changed",
+        ) from exc
+    except DownloadBusy as exc:
+        raise coded_http_error(409, guest_message_for_code(exc.code), code=exc.code) from exc
+    except DownloadRangeFailed as exc:
+        raise coded_http_error(502, guest_message_for_code(exc.code), code=exc.code) from exc
+    finally:
+        _cleanup_staging_files(dest)
+
+
 @router.post(
     "/api/rec/{token}/upload/commit",
     response_model=RecordUploadPartResponse,
@@ -177,58 +319,70 @@ async def post_record_upload_commit(
             )
         staged_path = body.object_key
         limit = record_upload_body_limit(parsed_kind)
-        size = await asyncio.to_thread(client.head_object_size, staged_path)
-        if size is None:
-            raise coded_http_error(
-                404,
-                guest_message_for_code("record_upload_object_missing"),
-                code="record_upload_object_missing",
-            )
-        try:
-            if size > limit:
-                return payload_too_large_response(limit)
-            try:
-                data = await asyncio.to_thread(
-                    client.download_bytes,
-                    staged_path,
-                    max_bytes=limit,
-                )
-            except ObjectTooLargeError:
-                return payload_too_large_response(limit)
-            except FileNotFoundError as exc:
-                raise coded_http_error(
-                    404,
-                    guest_message_for_code("record_upload_object_missing"),
-                    code="record_upload_object_missing",
-                ) from exc
-            before_ingest()
-            return await complete_record_upload_part(
-                RecordUploadService(ws.project),
-                meta=RecordUploadPartMeta(
-                    session_id=session_id,
-                    participant_id=pid,
-                    take_index=body.take_index,
-                    segment_index=body.segment_index,
-                    part_seq=body.part_seq,
-                    sha256=body.sha256,
-                    file_sha256=body.file_sha256,
-                    final=body.final,
-                    expected_parts=body.expected_parts,
-                    join_offset_ms=body.join_offset_ms,
-                    workspace=ws,
-                    clip_scope=pid,
-                    kind=parsed_kind,
-                    clipping=body.clipping,
-                    clipping_truncated=body.clipping_truncated,
-                    input_device=parse_input_device(body.input_device),
-                ),
-                data=data,
-            )
-        finally:
-            try:
-                await asyncio.to_thread(client.delete_object, staged_path)
-            except Exception as exc:
-                log.warning(
-                    "direct upload cleanup delete failed (%s)",
-                    type(exc).__name__,
-                )
+        head = await asyncio.to_thread(client.head_object, staged_path)
+        if head is None:
+            raise _missing_object_error()
+        if head.size > limit:
+            await asyncio.to_thread(_delete_staged_quiet, client, staged_path)
+            return payload_too_large_response(limit)
+        if not head.size and not body.final:
+            raise RecordUploadError("empty part")
+
+        input_device = parse_input_device(body.input_device)
+        uploader = RecordUploadService(ws.project)
+        dest = (
+            record_artifacts_dir(ws.project.workspace_dir)
+            / "direct_staging"
+            / f"{uuid.uuid4().hex}.stage"
+        )
+        spec = StreamedPartSpec(
+            session_id=session_id,
+            take_index=body.take_index,
+            participant_id=pid,
+            segment_index=body.segment_index,
+            part_seq=body.part_seq,
+            digest=body.sha256,
+            file_sha256=body.file_sha256,
+            final=body.final,
+            expected_parts=body.expected_parts,
+            join_offset_ms=body.join_offset_ms,
+            kind=parsed_kind,
+            clipping=body.clipping,
+            clipping_truncated=body.clipping_truncated,
+            input_device=input_device,
+        )
+        outcome = await _stream_and_commit(
+            client=client,
+            staged_path=staged_path,
+            dest=dest,
+            head_size=head.size,
+            limit=limit,
+            uploader=uploader,
+            spec=spec,
+            before_ingest=before_ingest,
+        )
+        if isinstance(outcome, JSONResponse):
+            return outcome
+
+        return await finalize_record_upload_part_ack(
+            uploader,
+            meta=RecordUploadPartMeta(
+                session_id=session_id,
+                participant_id=pid,
+                take_index=body.take_index,
+                segment_index=body.segment_index,
+                part_seq=body.part_seq,
+                sha256=body.sha256,
+                file_sha256=body.file_sha256,
+                final=body.final,
+                expected_parts=body.expected_parts,
+                join_offset_ms=body.join_offset_ms,
+                workspace=ws,
+                clip_scope=pid,
+                kind=parsed_kind,
+                clipping=body.clipping,
+                clipping_truncated=body.clipping_truncated,
+                input_device=input_device,
+            ),
+            ack=outcome,
+        )
