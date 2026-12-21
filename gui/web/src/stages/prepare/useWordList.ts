@@ -25,6 +25,8 @@ export type WordListState = {
 export const WORD_LIST_REFETCH_MS = 5000;
 const DEFAULT_LIMIT = 200;
 
+let shownIds: ReadonlySet<string> = new Set();
+
 type Scoped = WordListState & { key: string };
 
 export function sortWordRows(entries: readonly WordRow[]): WordRow[] {
@@ -74,10 +76,9 @@ export function useWordList(
   const applying = useWordListApplying();
   const wasApplying = useRef(false);
   const scope = useRef({ projectPath, projectEpoch });
-  const shown = useRef(held.rows);
 
   useLayoutEffect(() => {
-    shown.current = held.rows;
+    shownIds = new Set(held.rows.map((one) => one.id));
   });
 
   useEffect(() => {
@@ -201,11 +202,7 @@ export function useWordList(
       rows: prev.rows.filter((one) => one.id !== row.id),
     }));
     void removeWordFromList(scope.current, row, {
-      returnFocus: () =>
-        restoredFocus(
-          row.id,
-          shown.current.some((one) => one.id === row.id),
-        ),
+      returnFocus: () => restoredFocus(row.id, shownIds.has(row.id)),
     }).then((outcome) => {
       if (outcome !== "failed") return;
       removing.current.delete(row.id);

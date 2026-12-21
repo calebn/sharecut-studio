@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { GlossaryListEntryResponse } from "../../types/api.generated";
 import {
   filterWordRows,
@@ -6,6 +6,15 @@ import {
   keyWordRows,
   orderWordRows,
 } from "./wordListView";
+
+vi.hoisted(() => {
+  const Native = Intl.Collator;
+  Intl.Collator = class extends Native {
+    constructor(_locales?: string | string[], options?: Intl.CollatorOptions) {
+      super("en", options);
+    }
+  } as typeof Intl.Collator;
+});
 
 const word = (
   id: string,
