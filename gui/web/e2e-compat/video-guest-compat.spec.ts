@@ -8,6 +8,7 @@ import {
 } from "../e2e/recordRoom";
 import { withShareableProject } from "../e2e/shareableProject";
 import { createReviewShare, openGuestShare } from "../e2e/shareNavigation";
+import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
 import { withBrowserPages } from "../e2e/twoBrowserPages";
 
 /** Subpixel rounding can place a right edge a fraction past the viewport. */
@@ -50,12 +51,16 @@ const TINY_MP4 = Buffer.from(
 
 type GumCall = { audio: boolean; video: boolean };
 
-function makeReviewPicturePayload(token: string) {
+function makeReviewPicturePayload(
+  token: string,
+  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:5",
+) {
   const base = `/api/review/${encodeURIComponent(token)}/picture/camcompatfp01`;
   return {
     enabled: true,
     deliver_listen: false,
     cameraId: "cam-compat",
+    ...(aspectRatio ? { aspectRatio } : {}),
     manifest: {
       manifestVersion: "rev-compat-1",
       entries: [
@@ -86,6 +91,64 @@ function makeReviewPicturePayload(token: string) {
       ],
     },
   };
+}
+
+async function routeReviewPictureMedia(
+  guest: Page,
+  token: string,
+): Promise<{
+  readonly picturePrefix: string;
+  readonly pictureRequests: string[];
+}> {
+  const picturePrefix = `/api/review/${encodeURIComponent(token)}/picture/`;
+  const pictureRequests: string[] = [];
+  await guest.route(
+    (url) =>
+      url.pathname.startsWith(picturePrefix) &&
+      (url.pathname.endsWith(".mp4") || url.pathname.endsWith(".jpg")),
+    async (route) => {
+      pictureRequests.push(new URL(route.request().url()).pathname);
+      if (route.request().url().endsWith(".mp4")) {
+        const range = route.request().headers()["range"];
+        if (range) {
+          const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+          const start = match ? Number(match[1]) : 0;
+          const end =
+            match && match[2]
+              ? Math.min(TINY_MP4.length - 1, Number(match[2]))
+              : TINY_MP4.length - 1;
+          const slice = TINY_MP4.subarray(start, end + 1);
+          await route.fulfill({
+            status: 206,
+            headers: {
+              "Accept-Ranges": "bytes",
+              "Content-Range": `bytes ${start}-${end}/${TINY_MP4.length}`,
+              "Content-Length": String(slice.length),
+              "Content-Type": "video/mp4",
+            },
+            body: slice,
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          headers: {
+            "Accept-Ranges": "bytes",
+            "Content-Length": String(TINY_MP4.length),
+            "Content-Type": "video/mp4",
+          },
+          body: TINY_MP4,
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: TINY_PNG,
+      });
+    },
+  );
+  return { picturePrefix, pictureRequests };
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -218,54 +281,8 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
             },
           );
 
-          const picturePrefix = `/api/review/${encodeURIComponent(token)}/picture/`;
-          const pictureRequests: string[] = [];
-          await guest.route(
-            (url) =>
-              url.pathname.startsWith(picturePrefix) &&
-              (url.pathname.endsWith(".mp4") || url.pathname.endsWith(".jpg")),
-            async (route) => {
-              pictureRequests.push(new URL(route.request().url()).pathname);
-              if (route.request().url().endsWith(".mp4")) {
-                const range = route.request().headers()["range"];
-                if (range) {
-                  const match = /^bytes=(\d+)-(\d*)$/.exec(range);
-                  const start = match ? Number(match[1]) : 0;
-                  const end =
-                    match && match[2]
-                      ? Math.min(TINY_MP4.length - 1, Number(match[2]))
-                      : TINY_MP4.length - 1;
-                  const slice = TINY_MP4.subarray(start, end + 1);
-                  await route.fulfill({
-                    status: 206,
-                    headers: {
-                      "Accept-Ranges": "bytes",
-                      "Content-Range": `bytes ${start}-${end}/${TINY_MP4.length}`,
-                      "Content-Length": String(slice.length),
-                      "Content-Type": "video/mp4",
-                    },
-                    body: slice,
-                  });
-                  return;
-                }
-                await route.fulfill({
-                  status: 200,
-                  headers: {
-                    "Accept-Ranges": "bytes",
-                    "Content-Length": String(TINY_MP4.length),
-                    "Content-Type": "video/mp4",
-                  },
-                  body: TINY_MP4,
-                });
-                return;
-              }
-              await route.fulfill({
-                status: 200,
-                contentType: "image/png",
-                body: TINY_PNG,
-              });
-            },
-          );
+          const { picturePrefix, pictureRequests } =
+            await routeReviewPictureMedia(guest, token);
 
           await openGuestShare(guest, token);
 
@@ -318,6 +335,65 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
 
           await expectNoHorizontalOverflow(guest);
           await expectPageAxeClean(guest);
+          expect(pageErrors).toEqual([]);
+        },
+      );
+    });
+  });
+
+  test("renders Guest Review picture with 9:16 portrait aspect geometry, passes axe, and avoids overflow on Chromium and WebKit", async ({
+    browser,
+    page,
+    browserName,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const token = await createReviewShare(page, projectPath, "commenter");
+      await withBrowserPages(
+        browser,
+        [{ viewport: { width: 1280, height: 800 } }],
+        async ([guest]) => {
+          if (!guest) throw new Error("guest page missing");
+          const pageErrors: string[] = [];
+          guest.on("pageerror", (error) => pageErrors.push(error.message));
+
+          const reviewPicture = makeReviewPicturePayload(token, "9:16");
+          const reviewProjectPath = `/api/review/${encodeURIComponent(token)}/project`;
+          await guest.route(
+            (url) => url.pathname === reviewProjectPath,
+            async (route) => {
+              const response = await route.fetch();
+              const raw = (await response.json()) as Record<string, unknown>;
+              await route.fulfill({
+                status: response.status(),
+                contentType: "application/json",
+                body: JSON.stringify({
+                  ...raw,
+                  video_enabled: true,
+                  review_picture: reviewPicture,
+                }),
+              });
+            },
+          );
+          await routeReviewPictureMedia(guest, token);
+
+          await openGuestShare(guest, token);
+
+          const picturePanel = guest.getByRole("region", {
+            name: "Review picture",
+          });
+          await expect(picturePanel).toBeVisible({ timeout: 20_000 });
+          const portraitStage = picturePanel.locator(
+            ".review-picture-stage--9-16",
+          );
+          await expect(portraitStage).toBeVisible();
+          const box = await portraitStage.boundingBox();
+          expect(box).not.toBeNull();
+          expect(box!.height).toBeGreaterThan(box!.width);
+
+          await expectNoHorizontalOverflow(guest);
+          if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+            await expectPageAxeClean(guest);
+          }
           expect(pageErrors).toEqual([]);
         },
       );
