@@ -381,4 +381,100 @@ describe("VideoMonitorSlotMedia", () => {
       "",
     );
   });
+
+  it("clears failedSurface, remounts media on the same URL, and re-attaches video clock sync when reloadEpoch advances", () => {
+    const stillSurface = {
+      kind: "still" as const,
+      url: "/api/video/assets/fp-cam-a/stills/fp-cam-a/1000.jpg",
+      assetKey: "stills/fp-cam-a/1000.jpg",
+      ptsMs: 1000,
+    };
+    const { container, rerender } = render(
+      <VideoMonitorSlotMedia
+        surface={stillSurface}
+        fit="contain"
+        lipOffsetMs={0}
+        reloadEpoch={0}
+      />,
+    );
+    const img0 = container.querySelector("img") as HTMLImageElement;
+    fireEvent.error(img0);
+    expect(container).toBeEmptyDOMElement();
+
+    // Advancing reloadEpoch recovers the exact same still URL with a fresh DOM node.
+    rerender(
+      <VideoMonitorSlotMedia
+        surface={stillSurface}
+        fit="contain"
+        lipOffsetMs={0}
+        reloadEpoch={1}
+      />,
+    );
+    const img1 = container.querySelector("img") as HTMLImageElement;
+    expect(img1).not.toBeNull();
+    expect(img1).not.toBe(img0);
+    expect(img1).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/stills/fp-cam-a/1000.jpg",
+    );
+
+    const playStub = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockResolvedValue();
+    const pauseStub = vi
+      .spyOn(HTMLMediaElement.prototype, "pause")
+      .mockImplementation(() => undefined);
+
+    const videoSurface = {
+      kind: "video" as const,
+      tier: "proxy_540p" as const,
+      url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0000.mp4",
+      assetKey: "proxies/fp-cam-a/540p/0000.mp4",
+      segmentStartSec: 0,
+      segmentEndSec: 60,
+    };
+    useDawStore.setState({ isPlaying: false, playheadSec: 4 });
+    rerender(
+      <VideoMonitorSlotMedia
+        surface={videoSurface}
+        fit="contain"
+        lipOffsetMs={0}
+        reloadEpoch={1}
+      />,
+    );
+    const video1 = container.querySelector("video") as HTMLVideoElement;
+    expect(video1).not.toBeNull();
+    fireEvent.error(video1);
+    expect(container).toBeEmptyDOMElement();
+
+    // Advancing reloadEpoch remounts <video> on the same URL and re-attaches clock sync.
+    rerender(
+      <VideoMonitorSlotMedia
+        surface={videoSurface}
+        fit="contain"
+        lipOffsetMs={0}
+        reloadEpoch={2}
+      />,
+    );
+    const video2 = container.querySelector("video") as HTMLVideoElement;
+    expect(video2).not.toBeNull();
+    expect(video2).not.toBe(video1);
+    expect(video2).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0000.mp4",
+    );
+
+    const mediaStub = stubMediaElement(video2, {
+      currentTime: 0,
+      paused: true,
+    });
+    act(() => {
+      useDawStore.setState({ isPlaying: true, playheadSec: 12 });
+    });
+    expect(mediaStub.readTime()).toBeCloseTo(12, 2);
+    expect(mediaStub.playSpy).toHaveBeenCalled();
+
+    pauseStub.mockRestore();
+    playStub.mockRestore();
+  });
 });

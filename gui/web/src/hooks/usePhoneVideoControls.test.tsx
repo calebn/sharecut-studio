@@ -631,4 +631,33 @@ describe("usePhoneVideoControls", () => {
       isDirty: true,
     });
   });
+
+  it("initializes reloadEpoch at 0 and increments it on each refresh()", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          media: [videoCameraMedia({ synced: true })],
+        }),
+      ],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.reloadEpoch).toBe(0);
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.reloadEpoch).toBe(1);
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.reloadEpoch).toBe(2);
+  });
 });

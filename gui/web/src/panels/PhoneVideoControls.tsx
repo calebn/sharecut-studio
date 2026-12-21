@@ -231,6 +231,7 @@ export function PhoneVideoControlsView({
                 entry={previewEntry}
                 fit="contain"
                 lipOffsetMs={0}
+                reloadEpoch={model.reloadEpoch}
               />
               <div
                 className="phone-video-crop-box"
@@ -386,7 +387,9 @@ function PhoneVideoControlsHost({
     if (model.loading && emptyFallback) {
       return (
         <section className="phone-video-panel" aria-label={SECTION_LABEL}>
-          <p className="phone-video-meta">Checking cameras…</p>
+          <p className="phone-video-meta" role="status">
+            Checking cameras…
+          </p>
         </section>
       );
     }
