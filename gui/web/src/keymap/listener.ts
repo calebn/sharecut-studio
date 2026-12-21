@@ -27,7 +27,6 @@ import {
   isTypingTarget,
 } from "./typing";
 
-/** How long a "nothing to undo" status stays up: it names no failure. */
 const QUIET_REFUSAL_MS = 2000;
 
 const KEEPS_AFTER_CUT = new Set([
