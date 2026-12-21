@@ -1,6 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type ModelsApi, ModelsContext } from "../../../models/useModels";
 import {
   CREATE_HELD_LIVE,
   CREATE_HELD_PRESENT,
@@ -8,12 +9,18 @@ import {
 import { useRecordHostStore } from "../../../record/hostStore";
 import { shareOptionsFixture } from "../../../stages/deliver/shareFixture";
 import { ONLINE_SHARING_GUIDE_URL } from "../../../stages/deliver/tunnelStatusCopy";
+import { expectNoA11yViolations } from "../../../test/a11y";
 import { partial, rule } from "../../../test/cssRules";
 import {
   hostShareRow,
   recordParticipant,
   recordSnapshot,
 } from "../../../test/fixtures";
+import {
+  modelStatus,
+  modelsApi,
+  registryRows,
+} from "../../../test/renderWithModels";
 import type { TunnelStatus } from "../../../types/tunnel";
 import { InviteBody } from "./InviteBody";
 
@@ -365,5 +372,108 @@ describe("Create record links with a current room", () => {
     });
     expect(screen.getByRole("status")).toBe(region);
     expect(region).toHaveTextContent(CREATE_HELD_LIVE);
+  });
+});
+
+describe("Record video opt-in and Video room badge", () => {
+  afterEach(() =>
+    useRecordHostStore.setState({ snapshot: null, endedSessionId: null }),
+  );
+
+  const withModels = (
+    video: boolean,
+    over: Parameters<typeof shareOptionsFixture>[0] = {},
+  ) => {
+    const models: ModelsApi = {
+      ...modelsApi({ status: modelStatus(registryRows()) }),
+      video,
+    };
+    return render(
+      <ModelsContext.Provider value={models}>
+        <InviteBody options={shareOptionsFixture(over)} />
+      </ModelsContext.Provider>,
+    );
+  };
+
+  it("hides Record video toggle and Video badge when host video capability is off and calls onCreateRecord with no options", async () => {
+    const onCreateRecord = vi.fn();
+    const videoRows = rows(PUBLIC, "room-v").map((row) => ({
+      ...row,
+      capabilities: ["record", "video"],
+    }));
+    withModels(false, { onCreateRecord, rows: videoRows });
+
+    expect(screen.queryByRole("checkbox", { name: "Record video" })).toBeNull();
+    expect(screen.queryByText("Video")).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create record links" }),
+    );
+    expect(onCreateRecord).toHaveBeenCalledOnce();
+    expect(onCreateRecord).toHaveBeenCalledWith();
+  });
+
+  it("defaults Record video unchecked, sends withVideo only when checked, disables when held/busy, marks video rooms with Video pill, and passes axe", async () => {
+    const onCreateRecord = vi.fn();
+    const audioRoom = rows(PUBLIC, "room-audio").map((row) => ({
+      ...row,
+      capabilities: ["record", "comment"],
+    }));
+    const videoRoom = rows(PUBLIC, "room-video").map((row, idx) =>
+      idx === 1
+        ? { ...row, capabilities: ["record", "video"] }
+        : { ...row, capabilities: ["record"] },
+    );
+
+    const { container, rerender } = withModels(true, {
+      onCreateRecord,
+      rows: [...audioRoom, ...videoRoom],
+    });
+
+    const toggle = screen.getByRole("checkbox", { name: "Record video" });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeEnabled();
+
+    const recordList = screen.getByRole("list", { name: "Record links" });
+    const roomItems = within(recordList).getAllByRole("listitem");
+    expect(roomItems).toHaveLength(2);
+    expect(within(roomItems[0] as HTMLElement).queryByText("Video")).toBeNull();
+    expect(
+      within(roomItems[1] as HTMLElement).getByText("Video"),
+    ).toBeVisible();
+
+    const createBtn = screen.getByRole("button", {
+      name: "Create record links",
+    });
+    await userEvent.click(createBtn);
+    expect(onCreateRecord).toHaveBeenLastCalledWith();
+
+    await userEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    await userEvent.click(createBtn);
+    expect(onCreateRecord).toHaveBeenLastCalledWith({ withVideo: true });
+
+    await userEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(createBtn);
+    expect(onCreateRecord).toHaveBeenLastCalledWith();
+
+    await expectNoA11yViolations(container);
+
+    // Disabled when busy or held by live room.
+    const models: ModelsApi = {
+      ...modelsApi({ status: modelStatus(registryRows()) }),
+      video: true,
+    };
+    rerender(
+      <ModelsContext.Provider value={models}>
+        <InviteBody
+          options={shareOptionsFixture({ onCreateRecord, busy: true })}
+        />
+      </ModelsContext.Provider>,
+    );
+    expect(
+      screen.getByRole("checkbox", { name: "Record video" }),
+    ).toBeDisabled();
   });
 });

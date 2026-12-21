@@ -10,11 +10,11 @@ import {
   copyWhenMade,
   RECORD_LINES,
   type Scope,
-  type visitReporter,
+  visitReporter,
 } from "./shareVisit";
 
 type HostRoomReader = ReturnType<ReturnType<typeof useHostRoomReader>>;
-type VisitReporter = ReturnType<typeof visitReporter>;
+type AnnounceAfterVisit = Parameters<typeof visitReporter>[0];
 
 export async function performCreateRecord({
   scope,
@@ -23,10 +23,11 @@ export async function performCreateRecord({
   isCurrent,
   isStillOwned,
   readHostRoom,
-  report,
+  announceAfterVisit,
   callbacks,
   load,
   setError,
+  withVideo,
 }: {
   scope: Scope;
   turn: number;
@@ -34,15 +35,25 @@ export async function performCreateRecord({
   isCurrent: () => boolean;
   isStillOwned: () => boolean;
   readHostRoom: () => HostRoomReader | null;
-  report: VisitReporter;
+  announceAfterVisit: AnnounceAfterVisit;
   callbacks: LinkDeliveryCallbacks;
   load: (scope: Scope) => Promise<void>;
   setError: React.Dispatch<React.SetStateAction<string | null>>;
+  withVideo?: boolean;
 }): Promise<void> {
+  const report = visitReporter(
+    announceAfterVisit,
+    scope,
+    turn,
+    false,
+    RECORD_LINES,
+  );
   const made = (async () => {
     await holdCreate(scope.projectPath);
     if (!isCurrent() || !isStillOwned()) throw ABANDONED;
-    return createHostRecordRoom(scope.projectPath);
+    return withVideo === true
+      ? createHostRecordRoom(scope.projectPath, undefined, { withVideo: true })
+      : createHostRecordRoom(scope.projectPath);
   })();
   const copying = copyWhenMade(made, isCurrent, (room) => room.guest.url);
   try {

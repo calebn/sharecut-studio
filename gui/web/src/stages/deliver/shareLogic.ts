@@ -296,6 +296,9 @@ export type ShareCreateOptions = {
 };
 
 /** What the Invite sheet and the Deliver listen link show and do, from the host's flow. */
+export type RecordRoomCreateOptions = { readonly withVideo?: boolean };
+export type RecordOpts = RecordRoomCreateOptions;
+
 export type ShareOptions = {
   /** Every host share row; the sheet shows the usable ones. */
   rows: readonly HostShareRow[];
@@ -356,7 +359,7 @@ export type ShareOptions = {
     token: string,
     options?: { openBench?: boolean; focusReturn?: () => HTMLElement | null },
   ) => boolean | void;
-  onCreateRecord: () => void;
+  onCreateRecord: (options?: RecordRoomCreateOptions) => void;
   onReplaceInvite: (sourceToken: string) => void;
   onEndRoom: (
     sessionId: string,

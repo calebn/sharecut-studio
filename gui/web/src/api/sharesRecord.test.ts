@@ -311,6 +311,43 @@ describe("createHostRecordRoom", () => {
       createHostRecordRoom("/tmp/episode.sharecut"),
     ).rejects.toMatchObject({ code: "record_stale_links" });
   });
+
+  it("omits with_video by default or when false, and sends with_video: true only when requested", async () => {
+    hostFetch.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ room }), { status: 200 })),
+    );
+
+    await createHostRecordRoom("/tmp/episode.sharecut");
+    await createHostRecordRoom("/tmp/episode.sharecut", null, {
+      withVideo: false,
+    });
+    await createHostRecordRoom(
+      "/tmp/episode.sharecut",
+      "2026-12-31T00:00:00Z",
+      {
+        withVideo: true,
+      },
+    );
+
+    const bodies = hostFetch.mock.calls.map((call) =>
+      JSON.parse((at(call, 1) as { body: string }).body),
+    );
+    expect(bodies[0]).toEqual({
+      path: "/tmp/episode.sharecut",
+      expires_at: null,
+    });
+    expect("with_video" in (bodies[0] as object)).toBe(false);
+    expect(bodies[1]).toEqual({
+      path: "/tmp/episode.sharecut",
+      expires_at: null,
+    });
+    expect("with_video" in (bodies[1] as object)).toBe(false);
+    expect(bodies[2]).toEqual({
+      path: "/tmp/episode.sharecut",
+      expires_at: "2026-12-31T00:00:00Z",
+      with_video: true,
+    });
+  });
 });
 
 describe("host revoke and restore", () => {

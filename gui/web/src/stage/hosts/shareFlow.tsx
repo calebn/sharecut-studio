@@ -92,7 +92,6 @@ import {
   NOTHING_TO_UNDO,
   OTHER_ROOM_ONLY,
   type Owner,
-  RECORD_LINES,
   type Scope,
   sharesShown,
   useAnnounceAfterVisit,
@@ -660,51 +659,48 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     holdCreateFor(projectPath, readHostRoom),
   );
 
-  const createRecord = useCallback(() => {
-    if (shareUndoOpen()) {
-      ignoreEnd();
-      return;
-    }
-    const scope = scopeNow();
-    if (useRecordHostStore.getState().endingRoom) {
-      if (isCurrent(scope)) setError(RECORD_END_RUNNING);
-      return;
-    }
-    const owner = begin(scope);
-    if (!owner) return;
-    const turn = beginCopy();
-    const report = visitReporter(
+  const createRecord = useCallback(
+    (o?: { readonly withVideo?: boolean }) => {
+      if (shareUndoOpen()) {
+        ignoreEnd();
+        return;
+      }
+      const scope = scopeNow();
+      if (useRecordHostStore.getState().endingRoom) {
+        if (isCurrent(scope)) setError(RECORD_END_RUNNING);
+        return;
+      }
+      const owner = begin(scope);
+      if (!owner) return;
+      const turn = beginCopy();
+      void performCreateRecord({
+        scope,
+        turn,
+        holdCreate,
+        isCurrent: () => isCurrent(scope),
+        isStillOwned: () => busyOwner.current === owner,
+        readHostRoom,
+        announceAfterVisit,
+        callbacks: deliveryCallbacks(),
+        load,
+        setError,
+        withVideo: o?.withVideo,
+      }).finally(() => finish(owner));
+    },
+    [
       announceAfterVisit,
-      scope,
-      turn,
-      false,
-      RECORD_LINES,
-    );
-    void performCreateRecord({
-      scope,
-      turn,
+      begin,
+      beginCopy,
+      deliveryCallbacks,
+      finish,
       holdCreate,
-      isCurrent: () => isCurrent(scope),
-      isStillOwned: () => busyOwner.current === owner,
-      readHostRoom,
-      report,
-      callbacks: deliveryCallbacks(),
+      ignoreEnd,
+      isCurrent,
       load,
-      setError,
-    }).finally(() => finish(owner));
-  }, [
-    announceAfterVisit,
-    begin,
-    beginCopy,
-    deliveryCallbacks,
-    finish,
-    holdCreate,
-    ignoreEnd,
-    isCurrent,
-    load,
-    readHostRoom,
-    scopeNow,
-  ]);
+      readHostRoom,
+      scopeNow,
+    ],
+  );
 
   const replaceInvite = useCallback(
     (sourceToken: string) => {

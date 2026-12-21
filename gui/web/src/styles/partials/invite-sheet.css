@@ -68,6 +68,13 @@
   gap: var(--space-3);
 }
 
+.inv-room-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .inv-room-title {
   font-weight: 600;
 }
@@ -82,7 +89,29 @@
 .inv-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3);
+}
+
+.inv-video-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-block-size: var(--touch-min);
+  font-size: var(--font-size-ui);
+  cursor: pointer;
+}
+
+.inv-video-toggle:has(input:disabled) {
+  cursor: not-allowed;
+  color: var(--color-text-secondary);
+}
+
+.inv-video-toggle > input:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .inv-actions > .inv-danger {
