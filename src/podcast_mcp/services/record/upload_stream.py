@@ -78,6 +78,8 @@ def _normalize_part(spec: StreamedPartSpec, size: int) -> _NormalizedPart:
     pid = parse_participant_id(spec.participant_id)
     upload_kind = parse_upload_kind(spec.kind)
     seq = parse_upload_index(spec.part_seq, name="part_seq")
+    take = parse_upload_index(spec.take_index, name="take_index")
+    segment = parse_upload_index(spec.segment_index, name="segment_index")
     if upload_kind == UPLOAD_KIND_ROOM_TONE:
         take = ROOM_TONE_TAKE_INDEX
         segment = ROOM_TONE_SEGMENT_INDEX
@@ -87,8 +89,6 @@ def _normalize_part(spec: StreamedPartSpec, size: int) -> _NormalizedPart:
             raise RecordUploadError("clipping not allowed for room tone")
         declared_parts: int | None = None
     else:
-        take = parse_upload_index(spec.take_index, name="take_index")
-        segment = parse_upload_index(spec.segment_index, name="segment_index")
         declared_parts = (
             parse_upload_index(spec.expected_parts, name="expected_parts")
             if spec.expected_parts is not None

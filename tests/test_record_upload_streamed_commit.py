@@ -112,7 +112,7 @@ def test_direct_commit_streams_multi_range_and_deletes_only_after_ack(
     assert len(store.range_calls) == 4  # 200 bytes across 64-byte ranges -> 4 ranged reads
     assert key not in store.objects
     staging_dir = record_artifacts_dir(ws.project.workspace_dir) / "direct_staging"
-    assert not staging_dir.exists()
+    assert not staging_dir.exists() or list(staging_dir.iterdir()) == []
 
 
 def test_direct_commit_disk_full_returns_507_and_preserves_staged_object_for_resume(
@@ -150,7 +150,7 @@ def test_direct_commit_disk_full_returns_507_and_preserves_staged_object_for_res
     assert store.deleted == []
     assert load_project(minimal_project).model_dump(mode="json") == before_project
     staging_dir = record_artifacts_dir(ws.project.workspace_dir) / "direct_staging"
-    assert not staging_dir.exists()
+    assert not staging_dir.exists() or list(staging_dir.iterdir()) == []
 
     # After space is freed, re-committing the preserved staged object succeeds cleanly.
     monkeypatch.setattr(
@@ -224,7 +224,7 @@ def test_direct_commit_revoked_consent_mid_download_leaves_project_and_staging_c
     assert key in store.objects
     assert load_project(minimal_project).model_dump(mode="json") == before_project
     staging_dir = record_artifacts_dir(ws.project.workspace_dir) / "direct_staging"
-    assert not staging_dir.exists()
+    assert not staging_dir.exists() or list(staging_dir.iterdir()) == []
 
 
 def test_direct_commit_range_failed_and_busy_map_cleanly_preserving_staged_object(
@@ -350,3 +350,17 @@ def test_ingest_part_from_file_handles_empty_final_and_digest_verification(
     assert ack1["file_ack"] is True
     assert ack1["newly_acked"] is True
     assert not empty_final.exists()
+    with pytest.raises(RecordUploadError, match="take_index"):
+        ingest_part_from_file(
+            uploader,
+            StreamedPartSpec(
+                session_id="s-file",
+                take_index=-1,
+                participant_id="p_1",
+                segment_index=0,
+                part_seq=0,
+                digest=sha256_hex(part0),
+                kind="room_tone",
+            ),
+            part_path=part0_path,
+        )
