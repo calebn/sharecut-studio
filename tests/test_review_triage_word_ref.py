@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import wave
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from podcast_mcp.edits.review_triage import word_fingerprint
 from podcast_mcp.mcp.server import resolve_triage_item_tool, triage_review_queue_tool
 from podcast_mcp.models import (
     Clip,
@@ -191,3 +193,15 @@ def test_audio_item_ids_accepts_item_ref(tmp_path: Path) -> None:
     )
     assert len(clips) == 1
     assert bundle["audio_clips"][0]["item_id"] == "word:host:1"
+
+
+@pytest.mark.parametrize("start", [float("nan"), float("inf"), float("-inf")])
+def test_word_fingerprint_survives_a_non_finite_start(start: float) -> None:
+    word = TranscriptWord(text="grate", start=start, end=1.5)
+    assert len(word_fingerprint(word)) == 10
+    assert word_fingerprint(word) == word_fingerprint(word)
+
+
+def test_word_fingerprint_of_a_finite_start_is_unchanged() -> None:
+    expected = hashlib.sha1(b"1000|grate", usedforsecurity=False).hexdigest()[:10]
+    assert word_fingerprint(TranscriptWord(text="grate", start=1.0, end=1.5)) == expected

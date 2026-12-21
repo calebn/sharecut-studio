@@ -366,6 +366,29 @@ def test_brief_reads_precorrect_report_and_low_conf(minimal_project):
 
 
 @pytest.mark.refine_gate
+def test_brief_suspect_sample_rows_carry_text_source(minimal_project):
+    from podcast_mcp.edits.transcript_refine_status import build_refine_brief
+    from podcast_mcp.models import TranscriptWord
+
+    proj = _with_words(minimal_project)
+    proj.transcripts[0].words = [
+        TranscriptWord(text="a", start=0.0, end=1.0, suspect_hallucination=True),
+        TranscriptWord(
+            text="b",
+            start=1.0,
+            end=2.0,
+            suspect_hallucination=True,
+            text_source="person",
+        ),
+    ]
+    brief = build_refine_brief(proj, defaults=load_defaults())
+    assert [row["text_source"] for row in brief["suspect_hallucination_sample"]] == [
+        "asr",
+        "person",
+    ]
+
+
+@pytest.mark.refine_gate
 def test_brief_limits_suspect_record_materialization(minimal_project, monkeypatch):
     from podcast_mcp.edits import transcript_correct
     from podcast_mcp.edits.transcript_refine_status import build_refine_brief
