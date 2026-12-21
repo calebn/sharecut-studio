@@ -716,6 +716,28 @@ describe("usePrepareRun start errors", () => {
   });
 });
 
+describe("usePrepareRun setup refusal", () => {
+  it("says it in plain words and clears the toast when the stage changes", async () => {
+    start.mockRejectedValue(
+      new ApiError("Waiting for setup", "pipeline_setup_waiting", 409),
+    );
+    useDawStore.setState({ stage: "prepare" });
+    const { rerender } = setup();
+    rerender({ ingestBusy: true, mediaKey: "" });
+    rerender({ ingestBusy: false, mediaKey: "a:/a.wav" });
+    await waitFor(() =>
+      expect(useDawStore.getState().feedbackToast?.message).toMatch(
+        /still getting ready/,
+      ),
+    );
+    expect(useDawStore.getState().feedbackToast?.message).not.toMatch(
+      /Could not start/,
+    );
+    act(() => useDawStore.setState({ stage: "edit" }));
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+  });
+});
+
 describe("usePrepareRun failed start", () => {
   it("keeps the failure for the row until a job holds the slot or a start works", async () => {
     useDawStore.setState({

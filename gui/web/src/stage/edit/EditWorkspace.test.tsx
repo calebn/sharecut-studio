@@ -578,6 +578,26 @@ describe("EditWorkspace Transcribe", () => {
     );
   });
 
+  it("explains a setup refusal in plain words with a Get ready action, and clears it on leaving Edit", async () => {
+    open();
+    start.mockRejectedValueOnce(
+      new ApiError("Waiting for setup", "pipeline_setup_waiting", 409, null),
+    );
+    registerCommand("stage.prepare", () => {
+      useDawStore.setState({ stage: "prepare" });
+      return { status: "ok" };
+    });
+    await userEvent.setup().click(transcribeButton()!);
+    const toast = useDawStore.getState().feedbackToast;
+    expect(toast?.message).toBe(
+      "ShareCut is still getting ready. Get the transcription model, then this episode transcribes by itself.",
+    );
+    expect(toast?.message).not.toContain("Could not start");
+    expect(toast?.action?.label).toBe("Get ready");
+    act(() => useDawStore.setState({ stage: "review" }));
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+  });
+
   it("says another job is running when the server refuses the slot", async () => {
     open();
     start.mockRejectedValueOnce(

@@ -10,12 +10,12 @@ import {
 import { useTimelineFocusRegion } from "../../hooks/useTimelineFocusRegion";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { canEditMix, canIngestMedia, isGuestSession } from "../../shareMode";
+import { announceStartFailure } from "../../stages/prepare/announceStartFailure";
 import { useDawStore } from "../../state/dawStore";
 import { mediaKeyOf } from "../../state/jobMedia";
 import { Skeleton } from "../../system/Skeleton";
 import { RangeFields } from "../../timeline/RangeFields";
 import { TimelineView } from "../../timeline/TimelineView";
-import { ApiError, errorMessage } from "../../utils/apiError";
 import { requestAutoRun, takeAutoRun } from "../../utils/openIntent";
 import { isPipelineSlotBusy } from "../../utils/pipeline";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -246,13 +246,10 @@ function EditWorkspaceAdapter({
         await openPrepareRun();
       }
     } catch (error) {
-      const busy = error instanceof ApiError && error.code === "pipeline_busy";
-      announceStatus(
-        busy
-          ? toastCopy("prepare.jobBusyOther")
-          : toastCopy("prepare.startRunFailed", errorMessage(error)),
-        { tone: "error" },
-      );
+      announceStartFailure(error, {
+        label: "Get ready",
+        run: openPrepareRun,
+      });
     } finally {
       transcribeStarting.current = false;
     }

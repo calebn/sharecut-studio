@@ -242,6 +242,8 @@ export const TOAST_COPY = {
     `Could not save the name: ${detail}`,
   "prepare.soundScanStartUnconfirmed":
     "Could not confirm this browser's choice for sound actions. Check Advanced before processing. Episode switches reset when ShareCut restarts.",
+  "prepare.waitingForSetup":
+    "ShareCut is still getting ready. Get the transcription model, then this episode transcribes by itself.",
   "prepare.startRunFailed": (detail: string) => `Could not start: ${detail}`,
   "presence.gone": "They are not here any more",
   "presence.following": (name: string) => `Following ${name}`,
