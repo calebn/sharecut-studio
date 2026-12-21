@@ -19,12 +19,13 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
     compute_composite_tile_rects,
     compute_tile_cover_crop,
 )
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSec
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Shot
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_export_pieces import camera_lead_track_id
 from podcast_mcp.services.media.video_export import (
     _master_audio_file,
     _resolve_contained_path,
@@ -551,6 +552,38 @@ def _build_resolved_slices(
     return _coalesce_slices(slices)
 
 
+def _spec_overlaps_entry(
+    project: EpisodeProject,
+    timeline: SessionTimeline,
+    spec: _vo.ExportChunkSpec,
+    entry: _vo.IncrementalChunkEntry,
+) -> bool:
+    for sp in spec.shot_spans:
+        if sp.crop_key.endswith("|gap"):
+            tl_a = spec.start_sec + sp.source_start_sec
+            tl_b = spec.start_sec + sp.source_end_sec
+            if tl_b > entry.start_sec + _WINDOW_EPS and tl_a < entry.end_sec - _WINDOW_EPS:
+                return True
+            continue
+        track_id = camera_lead_track_id(project, sp.camera_id)
+        if track_id and timeline.lane_clip_spans(track_id):
+            mapped = timeline.map_source_spans(
+                track_id, [(SourceSec(sp.source_start_sec), SourceSec(sp.source_end_sec))]
+            )
+            for tl_a, tl_b in mapped[0]:
+                if (
+                    float(tl_b) > entry.start_sec + _WINDOW_EPS
+                    and float(tl_a) < entry.end_sec - _WINDOW_EPS
+                ):
+                    return True
+        elif (
+            sp.source_end_sec > entry.start_sec + _WINDOW_EPS
+            and sp.source_start_sec < entry.end_sec - _WINDOW_EPS
+        ):
+            return True
+    return False
+
+
 def resolve_chunk_shot_slices(
     project: EpisodeProject,
     sources: Mapping[str, Path],
@@ -563,13 +596,13 @@ def resolve_chunk_shot_slices(
     """Fill gaps, expand intra-shot ``camera_spans``, quantize to CFR, and resolve slices."""
     cams = project.timeline.cameras
     fb_cam = (cams[0].id, None) if cams else (spec.shot_spans[0].camera_id, None)
-    ordered = sorted(
-        (
-            (sp.camera_id, None if cams else sp.source_id, sp.source_start_sec, sp.source_end_sec)
-            for sp in spec.shot_spans
-        ),
-        key=lambda item: (item[2], item[3], item[0]),
-    )
+    if project.timeline.program.shots and _spec_overlaps_entry(project, timeline, spec, entry):
+        ordered = [
+            (sh.cam, None if cams else spec.shot_spans[0].source_id, sh.start, sh.end)
+            for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id))
+        ]
+    else:
+        ordered = []
     windows = _fill_shot_gaps(ordered, entry.start_sec, entry.end_sec, fb_cam)
     preset = _vp.VIDEO_EXPORT_PRESETS.get(spec.preset_id)
     eff_canvas = canvas or (
@@ -620,21 +653,28 @@ def resolve_social_shot_slices(
     )
 
 
+def _slice_rel_span_token(sl: ResolvedSlice, piece_start: float) -> str:
+    rel_s = round(sl.chunk.start_sec - piece_start, 6)
+    rel_e = round(sl.chunk.end_sec - piece_start, 6)
+    return f"{rel_s:.6f}-{rel_e:.6f}"
+
+
 def chunk_sync_cache_key(base_hash: str, slices: Sequence[ResolvedSlice]) -> str:
-    """Fold resolved camera source ids and sync PTS offsets into the chunk cache key."""
+    """Fold resolved camera source ids, sync PTS offsets, and piece-relative durations."""
+    piece_start = min((sl.chunk.start_sec for sl in slices), default=0.0)
     if not any(sl.tiles for sl in slices):
         parts = "|".join(
             f"{sl.source_mode}:{sl.source_id}:"
             f"{'' if sl.source_start_sec is None else f'{round(sl.source_start_sec, 6):.6f}'}"
             f"{'' if sl.crop is None else f'#{sl.crop.ffmpeg_filter()}'}"
-            f"@{sl.chunk.start_sec:.6f}-{sl.chunk.end_sec:.6f}"
+            f"@{_slice_rel_span_token(sl, piece_start)}"
             for sl in slices
         )
         return hashlib.sha256(f"{base_hash}\0{parts}".encode()).hexdigest()
 
     tokens: list[str] = [base_hash]
     for sl in slices:
-        tokens.append(f"{sl.chunk.start_sec:.6f}-{sl.chunk.end_sec:.6f}")
+        tokens.append(_slice_rel_span_token(sl, piece_start))
         if not sl.tiles:
             pts_tok = "" if sl.source_start_sec is None else f"{round(sl.source_start_sec, 6):.6f}"
             tokens.extend(("single", sl.source_mode, sl.source_id, pts_tok))

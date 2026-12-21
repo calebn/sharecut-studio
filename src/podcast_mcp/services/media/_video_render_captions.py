@@ -303,8 +303,10 @@ def chunk_lower_third_cache_key(
     base_key: str,
     active_lower_thirds: Sequence[ResolvedLowerThird],
     brand_template: _vol.BrandTemplate | None = None,
+    *,
+    piece_start_sec: float = 0.0,
 ) -> str:
-    """Fold active lower thirds and ``BrandTemplate`` styling into the chunk cache key."""
+    """Fold active lower thirds (piece-relative) and ``BrandTemplate`` styling into cache key."""
     if not active_lower_thirds:
         return base_key
     tpl = brand_template if brand_template is not None else _vol.BrandTemplate()
@@ -319,14 +321,16 @@ def chunk_lower_third_cache_key(
         str(tpl.corner_radius_px),
     ]
     for lt in active_lower_thirds:
+        rel_s = round(lt.start_sec - piece_start_sec, 6)
+        rel_e = round(lt.end_sec - piece_start_sec, 6)
         tokens.extend(
             (
                 lt.overlay_id,
                 lt.speaker_ref,
                 lt.display_text,
                 str(lt.row),
-                f"{lt.start_sec:.6f}",
-                f"{lt.end_sec:.6f}",
+                f"{rel_s:.6f}",
+                f"{rel_e:.6f}",
                 f"{lt.rect.x},{lt.rect.y},{lt.rect.width},{lt.rect.height}",
                 f"{lt.alignment_num},{lt.margin_l},{lt.margin_r},{lt.margin_v}",
                 "" if lt.pos_x is None else f"{lt.pos_x},{lt.pos_y}",
