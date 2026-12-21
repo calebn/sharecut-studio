@@ -167,8 +167,6 @@ def _cleanup_staging_files(staged_dest: Path) -> None:
     ):
         with contextlib.suppress(OSError):
             candidate.unlink(missing_ok=True)
-    with contextlib.suppress(OSError):
-        staged_dest.parent.rmdir()
 
 
 def _commit_streamed_part(
@@ -196,16 +194,19 @@ def _commit_streamed_part(
         )
         acks.append(dict(part_ack))
 
-    download_object_to_file(
-        client,
-        staged_path,
-        dest,
-        expected_size=head_size,
-        expected_sha256=spec.digest,
-        max_bytes=limit,
-        ack=ack,
-    )
-    return acks[0]
+    try:
+        download_object_to_file(
+            client,
+            staged_path,
+            dest,
+            expected_size=head_size,
+            expected_sha256=spec.digest,
+            max_bytes=limit,
+            ack=ack,
+        )
+        return acks[0]
+    finally:
+        _cleanup_staging_files(dest)
 
 
 def _missing_object_error(exc: BaseException | None = None) -> Exception:
@@ -273,8 +274,6 @@ async def _stream_and_commit(
         raise coded_http_error(409, guest_message_for_code(exc.code), code=exc.code) from exc
     except DownloadRangeFailed as exc:
         raise coded_http_error(502, guest_message_for_code(exc.code), code=exc.code) from exc
-    finally:
-        _cleanup_staging_files(dest)
 
 
 @router.post(
