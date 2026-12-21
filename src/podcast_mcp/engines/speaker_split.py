@@ -106,7 +106,7 @@ def voiced_frames(samples: np.ndarray) -> np.ndarray | None:
         return None
     if count == 0:
         return np.zeros(0, dtype=bool)
-    probs = vad.speech_probs(samples.astype(np.float32))
+    probs = vad.speech_probs(samples.astype(np.float32, copy=False))
     step = vad.WINDOW_SAMPLES / RATE
     index = np.minimum((np.arange(count) * FRAME_SEC / step).astype(int), probs.size - 1)
     return probs[index] >= SPEECH_THRESHOLD
