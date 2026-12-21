@@ -34,6 +34,7 @@ from podcast_mcp.engines.debleed_audio_io import (
     extract_attenuated_spans as extract_attenuated_spans,
 )
 from podcast_mcp.engines.debleed_audio_io import (
+    max_abs_change,
     write_pcm16_mono_wav,
 )
 from podcast_mcp.engines.debleed_audio_io import (
@@ -46,6 +47,7 @@ from podcast_mcp.engines.debleed_roomtone import (
     WordTiming,
     apply_off_speaker_room_tone_replacement,
 )
+from podcast_mcp.engines.debleed_samples import Samples, SampleView
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
 from podcast_mcp.engines.room_tone import BedUnavailable, RecordedBedSample, room_tone_bed
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -489,8 +491,8 @@ def debleed_wav_path(project: EpisodeProject, tid: str, cfg_hash: str) -> Path:
 def _write_debleed_outputs(
     project: EpisodeProject,
     live_tracks: Sequence[tuple[Track, Path]],
-    raw_arrays: Mapping[str, np.ndarray],
-    final_aligned: Mapping[str, np.ndarray],
+    raw_arrays: Mapping[str, Samples],
+    final_aligned: Mapping[str, Samples],
     starts_samples: Mapping[str, int],
     shas: Mapping[str, str],
     cfg_hash: str,
@@ -505,9 +507,8 @@ def _write_debleed_outputs(
         tid = track.id
         s0 = starts_samples[tid]
         raw_arr = raw_arrays[tid]
-        proc_arr = final_aligned[tid][s0 : s0 + raw_arr.size]
-        max_change = float(np.max(np.abs(proc_arr.astype(np.float64) - raw_arr.astype(np.float64))))
-        if max_change <= 1e-6:
+        proc_arr = SampleView(final_aligned[tid], s0, raw_arr.size)
+        if max_abs_change(raw_arr, proc_arr) <= 1e-6:
             written[tid] = None
             continue
         out_path = debleed_wav_path(project, tid, cfg_hash)
@@ -549,25 +550,22 @@ def run_debleed_dsp(
         tid: (starts_samples[tid], starts_samples[tid] + raw_arrays[tid].size) for tid in raw_arrays
     }
     total_samples = max(end for _, end in active_ranges.values())
-    aligned_bufs: dict[str, np.ndarray] = {}
-    for tid, arr in raw_arrays.items():
-        buf = np.zeros(total_samples, dtype=np.float32)
-        s0 = starts_samples[tid]
-        buf[s0 : s0 + arr.size] = arr
-        aligned_bufs[tid] = buf
+    aligned = {
+        tid: SampleView(raw_arrays[tid], -starts_samples[tid], total_samples) for tid in raw_arrays
+    }
 
     step("Removing bleed")
-    result = apply_hybrid_debleed(aligned_bufs, sr, profiles=raw_profiles, config=cfg)
+    result = apply_hybrid_debleed(aligned, sr, profiles=raw_profiles, config=cfg)
     final_aligned = result.tracks
     if reconciled_trs is not None:
         step("Replacing room tone")
         beds = _load_track_room_tone_beds(project, live_tracks, sr)
         words_by_track = _aligned_words_by_track(reconciled_trs, starts_samples, sr)
         v2_res = apply_off_speaker_room_tone_replacement(
-            final_aligned,
+            {tid: arr[: arr.size] for tid, arr in final_aligned.items()},
             words_by_track,
             sr,
-            raw_tracks=aligned_bufs,
+            raw_tracks={tid: view[:total_samples] for tid, view in aligned.items()},
             profiles=raw_profiles,
             room_tone_beds=beds or None,
             couplings=result.couplings,

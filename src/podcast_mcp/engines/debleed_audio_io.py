@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_samples import Samples, iter_spans
 from podcast_mcp.engines.ffmpeg.decode import PCM_STREAM_CHUNK_FRAMES
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.ungated_audio import mono_chunks
@@ -27,11 +28,22 @@ _SPAN_MERGE_GAP_SEC = 0.16
 _SPAN_MIN_DURATION_SEC = 0.10
 _RESTORE_FADE_SEC = 0.02
 _NUM_GUARD = 1e-12
+_CHUNK_SAMPLES = 1 << 20
+
+
+def max_abs_change(raw: Samples, processed: Samples) -> float:
+    """Largest ``|processed - raw|`` over the common length; NaN anywhere makes it NaN."""
+    n = min(raw.size, processed.size)
+    peak = 0.0
+    for lo, hi in iter_spans(n, _CHUNK_SAMPLES):
+        diff = np.abs(processed[lo:hi].astype(np.float64) - raw[lo:hi].astype(np.float64))
+        peak = float(np.maximum(peak, np.max(diff)))
+    return peak
 
 
 def extract_attenuated_spans(
-    raw: np.ndarray,
-    processed: np.ndarray,
+    raw: Samples,
+    processed: Samples,
     sample_rate: int,
     *,
     min_depth_db: float = _SPAN_MIN_DEPTH_DB,
@@ -44,10 +56,12 @@ def extract_attenuated_spans(
     if n < hop or sample_rate <= 0:
         return [], 0.0
     n_frames = n // hop
-    raw_f = raw[: n_frames * hop].astype(np.float64).reshape(n_frames, hop)
-    proc_f = processed[: n_frames * hop].astype(np.float64).reshape(n_frames, hop)
-    raw_rms = np.sqrt(np.mean(raw_f * raw_f, axis=1))
-    proc_rms = np.sqrt(np.mean(proc_f * proc_f, axis=1))
+    raw_rms = np.empty(n_frames, dtype=np.float64)
+    proc_rms = np.empty(n_frames, dtype=np.float64)
+    for f_lo, f_hi in iter_spans(n_frames, max(1, _CHUNK_SAMPLES // hop)):
+        for src, rms in ((raw, raw_rms), (processed, proc_rms)):
+            frames = src[f_lo * hop : f_hi * hop].astype(np.float64).reshape(f_hi - f_lo, hop)
+            rms[f_lo:f_hi] = np.sqrt(np.mean(frames * frames, axis=1))
     peak_rms = float(np.percentile(raw_rms, 95.0)) if raw_rms.size else 0.0
     if peak_rms <= _NUM_GUARD:
         return [], 0.0
@@ -105,14 +119,14 @@ def _pcm16_bytes(samples: np.ndarray) -> bytes:
     return np.round(clipped * 32767.0).astype("<i2").tobytes()
 
 
-def write_pcm16_mono_wav(path: Path, samples: np.ndarray, sample_rate: int) -> None:
-    """Write mono floating/int audio as PCM16 WAV atomically."""
-    pcm = _pcm16_bytes(np.asarray(samples, dtype=np.float64).reshape(-1))
-    header = pcm_wav_header(len(pcm), sample_rate=sample_rate, channels=1)
+def write_pcm16_mono_wav(path: Path, samples: Samples, sample_rate: int) -> None:
+    """Write mono floating audio as PCM16 WAV atomically, one chunk at a time."""
+    header = pcm_wav_header(samples.size * 2, sample_rate=sample_rate, channels=1)
 
     def _write(handle: Any) -> None:
         handle.write(header)
-        handle.write(pcm)
+        for lo, hi in iter_spans(samples.size, _CHUNK_SAMPLES):
+            handle.write(_pcm16_bytes(samples[lo:hi]))
 
     atomic_write(path, _write)
 

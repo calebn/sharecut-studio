@@ -29,6 +29,13 @@ from podcast_mcp.engines.debleed_expander import (
     LagExpanderConfig,
     apply_lag_compensated_expander,
 )
+from podcast_mcp.engines.debleed_samples import (
+    Allocate,
+    MutableSamples,
+    Samples,
+    copy_float32,
+    in_memory,
+)
 from podcast_mcp.engines.debleed_similarity import (
     PairDirectionAssessment,
     resolve_pair_directions,
@@ -101,7 +108,7 @@ class HybridDebleedConfig:
 class HybridDebleedResult:
     """Output tracks, selected Stage 2 regime, pairwise couplings, and spectral reports."""
 
-    tracks: dict[str, np.ndarray]
+    tracks: Mapping[str, MutableSamples]
     stage2_regime: HybridRegime
     couplings: dict[tuple[str, str], PairBleedCoupling]
     spectral_reports: tuple[SpectralPairReport, ...]
@@ -191,25 +198,27 @@ def _apply_hybrid_block(
 
 
 def apply_hybrid_debleed(
-    tracks: Mapping[str, np.ndarray],
+    tracks: Mapping[str, Samples],
     sample_rate: int,
     *,
     profiles: Mapping[str, LevelProfile] | None = None,
     pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
     config: HybridDebleedConfig | None = None,
+    allocate: Allocate = in_memory,
 ) -> HybridDebleedResult:
     """Apply Stage 1 coherent spectral de-bleed followed by RAW-sidechain Stage 2 cleanup."""
     cfg = config or HybridDebleedConfig()
     track_ids = list(tracks.keys())
     if len(track_ids) < 2 or sample_rate <= 0:
         return HybridDebleedResult(
-            tracks={tid: np.asarray(arr, dtype=np.float32).copy() for tid, arr in tracks.items()},
+            tracks={tid: copy_float32(arr, allocate) for tid, arr in tracks.items()},
             stage2_regime="spectral_only",
             couplings={},
             spectral_reports=(),
         )
-    total_samples = min(np.asarray(tracks[tid]).size for tid in track_ids)
-    prof_map = resolve_profiles(tracks, sample_rate, profiles)
+    total_samples = min(tracks[tid].size for tid in track_ids)
+    full = {tid: np.asarray(tracks[tid][:total_samples], dtype=np.float32) for tid in track_ids}
+    prof_map = resolve_profiles(full, sample_rate, profiles)
     global_dirs: dict[tuple[str, str], PairDirectionAssessment] | None = None
     if (
         cfg.spectral.use_similarity_mask
@@ -217,7 +226,7 @@ def apply_hybrid_debleed(
         or cfg.residual_expander.use_similarity_own_protect
     ):
         global_cpls = resolve_pair_couplings(
-            tracks,
+            full,
             sample_rate,
             prof_map,
             total_samples,
@@ -225,7 +234,7 @@ def apply_hybrid_debleed(
             max_lag_sec=cfg.spectral.max_lag_sec,
         )
         global_dirs = resolve_pair_directions(
-            tracks,
+            full,
             sample_rate,
             prof_map,
             global_cpls,
@@ -233,7 +242,7 @@ def apply_hybrid_debleed(
     block_len = round(cfg.block_sec * sample_rate)
     if cfg.block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
         return _apply_hybrid_block(
-            tracks,
+            full,
             sample_rate,
             prof_map,
             cfg,
@@ -241,6 +250,7 @@ def apply_hybrid_debleed(
             pair_directions=global_dirs,
         )
 
+    del full
     best_couplings: dict[tuple[str, str], PairBleedCoupling] = {}
     all_reports: list[SpectralPairReport] = []
     chosen_regime: HybridRegime = "spectral_only"
@@ -262,9 +272,11 @@ def apply_hybrid_debleed(
             if prev is None or cpl.peak_ncc > prev.peak_ncc:
                 best_couplings[pair] = cpl
         all_reports.extend(res.spectral_reports)
-        return res.tracks
+        return {tid: np.asarray(arr) for tid, arr in res.tracks.items()}
 
-    blended = apply_windowed_blocks(tracks, sample_rate, _run_block, block_sec=cfg.block_sec)
+    blended = apply_windowed_blocks(
+        tracks, sample_rate, _run_block, block_sec=cfg.block_sec, allocate=allocate
+    )
     return HybridDebleedResult(
         tracks=blended,
         stage2_regime=chosen_regime,
