@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from podcast_mcp.services.record.commands import RecordCommand
@@ -16,6 +17,7 @@ from podcast_mcp.services.record.state import (
     PreRollRound,
     RecordSnapshot,
     RoomToneRound,
+    StartBlocker,
     TakeState,
     describe_start_blockers,
     find_participant,
@@ -26,6 +28,7 @@ from podcast_mcp.services.record.state import (
     room_tone_countdown_left_ms,
     start_blockers,
     take_consented_participant_ids,
+    unmet_start_blockers,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
@@ -43,6 +46,19 @@ class RoomFullError(RecordStateError):
     """Recorded or producer cap would be exceeded."""
 
     code = "room_full"
+
+
+class RecordStartWaitingError(RecordStateError):
+    code = "record_start_waiting"
+
+    def __init__(
+        self,
+        blockers: list[StartBlocker],
+        *,
+        skip_with: Callable[[list[str]], str] | None = None,
+    ) -> None:
+        super().__init__(describe_start_blockers(blockers, skip_with=skip_with))
+        self.blockers = blockers
 
 
 def _iso(now_wall_ms: int) -> str:
@@ -107,6 +123,24 @@ def _new_take(snap: RecordSnapshot, take_index: int, now_wall_ms: int) -> TakeSt
         consented_participant_ids=roster,
         consent_windows={pid: [ConsentWindow(start_wall_ms=now_wall_ms)] for pid in roster},
     )
+
+
+def _refuse_unmet(
+    snap: RecordSnapshot,
+    without: list[str],
+    *,
+    now_wall_ms: int,
+    relax_for_count: bool = True,
+) -> None:
+    unmet = unmet_start_blockers(
+        snap, without=without, now_wall_ms=now_wall_ms, relax_for_count=relax_for_count
+    )
+    if any(row["code"] == "no_recorder" for row in unmet):
+        raise RecordStateError(describe_start_blockers(unmet))
+    if unmet:
+        raise RecordStartWaitingError(unmet)
+    if not take_consented_participant_ids(snap):
+        raise RecordStateError("cannot start: nobody has accepted recording")
 
 
 def _host_live(snap: RecordSnapshot) -> bool:
@@ -297,16 +331,13 @@ def apply_record_command(
         )
         return out
     if ctype == "Start":
+        without = cmd.payload.get("without") or []
         expected = cmd.payload.get("expected_take_index")
         if expected is not None and expected != out.take_index:
             raise RecordStateError(START_SUPERSEDED_MSG)
         if out.state not in ("lobby", "stopped"):
             raise RecordStateError(f"cannot start from {out.state}")
-        blockers = start_blockers(out)
-        if blockers:
-            raise RecordStateError(describe_start_blockers(blockers))
-        if not take_consented_participant_ids(out):
-            raise RecordStateError("cannot start: nobody has accepted recording")
+        _refuse_unmet(out, without, now_wall_ms=now_wall_ms)
         take_index = out.take_index + 1
         out.take_index = take_index
         out.takes.append(_new_take(out, take_index, now_wall_ms))
@@ -317,15 +348,12 @@ def apply_record_command(
         _clear_live_pause_reason(out)
         return out
     if ctype == "PreRoll":
+        without = cmd.payload.get("without") or []
         if out.state != "lobby" or out.takes:
             raise RecordStateError(PRE_ROLL_FIRST_TAKE_MSG)
         if not out.pre_roll_enabled:
             raise RecordStateError("Quiet please is off for this room")
-        blockers = start_blockers(out)
-        if blockers:
-            raise RecordStateError(describe_start_blockers(blockers))
-        if not take_consented_participant_ids(out):
-            raise RecordStateError("cannot start: nobody has accepted recording")
+        _refuse_unmet(out, without, now_wall_ms=now_wall_ms, relax_for_count=False)
         if room_tone_countdown_left_ms(out, now_wall_ms=now_wall_ms) > 0:
             raise RecordStateError("Room tone is still recording")
         if pre_roll_left_ms(out, now_wall_ms=now_wall_ms) > 0:
@@ -333,6 +361,7 @@ def apply_record_command(
         out.pre_roll = PreRollRound(
             round=(out.pre_roll.round if out.pre_roll else 0) + 1,
             requested_wall_ms=now_wall_ms,
+            participant_ids=take_consented_participant_ids(out),
         )
         return out
     if ctype == "SetPreRoll":

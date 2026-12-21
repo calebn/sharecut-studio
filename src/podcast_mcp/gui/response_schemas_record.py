@@ -81,6 +81,7 @@ class RecordPreRollRoundResponse(BaseModel):
     round: int
     requested_wall_ms: int
     duration_ms: int
+    participant_ids: list[str]
 
 
 class RecordEndTargetResponse(BaseModel):

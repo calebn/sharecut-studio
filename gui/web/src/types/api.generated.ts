@@ -3000,6 +3000,7 @@ export interface RecordPreRollRoundResponse {
   round: number;
   requested_wall_ms: number;
   duration_ms: number;
+  participant_ids: Array<string>;
 }
 
 /** Take metadata exposed to recovery guests on bootstrap. */

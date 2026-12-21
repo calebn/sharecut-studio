@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import time
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -15,10 +16,19 @@ from podcast_mcp.services.record.control_results import RecordTracks
 from podcast_mcp.services.record.landing import RecordLandingService, RecordTakeOpenError
 from podcast_mcp.services.record.live_comments import LIVE_COMMENT_ID_PREFIX
 from podcast_mcp.services.record.preflight import with_unsaved_takes
-from podcast_mcp.services.record.reducer import START_SUPERSEDED_MSG, RecordStateError
+from podcast_mcp.services.record.reducer import (
+    START_SUPERSEDED_MSG,
+    RecordStartWaitingError,
+    RecordStateError,
+)
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID, parse_session_target
 from podcast_mcp.services.record.track_choice import RecordTrackService
+
+_SKIP_WORDING: dict[str, Callable[[list[str]], str]] = {
+    "cli": lambda ids: " ".join(f"--without {pid}" for pid in ids),
+    "mcp": lambda ids: f"without={json.dumps(ids)}",
+}
 
 
 class PreRollSetting(BaseModel):
@@ -49,21 +59,44 @@ class RecordControlService:
     def roster(self) -> list[dict[str, Any]]:
         return list(self._svc.snapshot().get("participants") or [])
 
-    def start(self, *, quiet_please: bool = False) -> Mapping[str, Any]:
+    def start(
+        self,
+        *,
+        quiet_please: bool = False,
+        without: Sequence[str] = (),
+        surface: Literal["cli", "mcp"] = "cli",
+    ) -> Mapping[str, Any]:
         """Start the take; with ``quiet_please`` the first take waits out the announced pre-roll.
 
         Any other case (not the first take, setting off, a live room-tone round) starts at once.
         When a countdown is already open (a GUI host started it) this joins it: it waits out the
         rest, then starts. A Start another surface got in first is not an error.
         """
-        snap: Mapping[str, Any] = self._svc.snapshot() if quiet_please else {}
+        ids = list(without)
+        snap: Mapping[str, Any] = self._svc.snapshot() if quiet_please or ids else {}
+        skip = (
+            {"without": ids, "expected_take_index": int(snap.get("take_index", -1))} if ids else {}
+        )
+        try:
+            return self._start(snap, quiet_please=quiet_please, ids=ids, skip=skip)
+        except RecordStartWaitingError as exc:
+            raise RecordStartWaitingError(exc.blockers, skip_with=_SKIP_WORDING[surface]) from exc
+
+    def _start(
+        self,
+        snap: Mapping[str, Any],
+        *,
+        quiet_please: bool,
+        ids: list[str],
+        skip: dict[str, Any],
+    ) -> Mapping[str, Any]:
         if quiet_please and self._pre_roll_applies(snap):
-            snap = self._host("PreRoll")
+            snap = self._host("PreRoll", {"without": ids})
         elif not (quiet_please and self._pre_roll_open(snap)):
-            return self._host("Start")
+            return self._host("Start", skip)
         time.sleep(max(0, int(snap.get("pre_roll_left_ms") or 0)) / 1000)
         try:
-            return self._host("Start", {"expected_take_index": -1})
+            return self._host("Start", {"expected_take_index": -1, "without": ids})
         except RecordStateError as exc:
             if START_SUPERSEDED_MSG not in str(exc):
                 raise
