@@ -6,6 +6,7 @@ import { registerDawCommands } from "../../commands/register";
 import { seekTransport } from "../../commands/seek";
 import { useDawStore } from "../../state/dawStore";
 import { emptyProgramSession } from "../../state/programSessionSlice";
+import { inspectorOpenFor } from "../../state/selection";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { minimalProject } from "../../test/fixtures";
 import {
@@ -16,6 +17,7 @@ import {
 import { parseHistoryEntryId } from "../../types/project";
 import type { ProgramView } from "../../types/project.generated";
 import { sendProgramCommand } from "../../video/programCommands";
+import { InspectorHost } from "./InspectorHost";
 import { ProgramBar } from "./ProgramBar";
 
 vi.mock("../../video/programCommands", () => ({
@@ -53,9 +55,29 @@ function open(video: ProgramView | null, withPlay = false) {
     playheadSec: 7,
     isPlaying: false,
     selection: null,
+    inspectorKey: null,
     programSession: emptyProgramSession(PATH),
   });
   return render(<ProgramBar withPlay={withPlay} />);
+}
+
+function InspectorProbe() {
+  const shown = useDawStore((s) =>
+    inspectorOpenFor(s.selection, s.inspectorKey),
+  );
+  return (
+    <InspectorHost
+      shell="desktop"
+      root={document.body}
+      regionRef={() => undefined}
+      sheet={{
+        open: shown,
+        rangeActionsInSheet: false,
+        close: vi.fn(),
+        dismiss: vi.fn(),
+      }}
+    />
+  );
 }
 
 const session = () => useDawStore.getState().programSession;
@@ -335,6 +357,44 @@ describe("ProgramBar", () => {
     expect(useDawStore.getState().statusAnnouncement).toBe(
       "All 3 switches reviewed",
     );
+  });
+
+  it("opens the Shot inspector from Inspect and keeps it open on the next switch", async () => {
+    open(DIRECTED);
+    render(<InspectorProbe />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review switches" }),
+    );
+    expect(screen.queryByText("Why this angle")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^Inspect/ }));
+    expect(screen.getByText("Why this angle")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Next switch/ }));
+    expect(session()?.reviewShotId).toBe("c");
+    expect(useDawStore.getState().inspectorKey).toBe("shot:c");
+    expect(screen.getByText("Why this angle")).toBeInTheDocument();
+  });
+
+  it("leaves the Inspector shut on the next switch when it was not open", async () => {
+    open(DIRECTED);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review switches" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Next switch/ }));
+    expect(useDawStore.getState().inspectorKey).toBeNull();
+  });
+
+  it("sends Inspect in the Video studio to the Program tab on the shot under review", async () => {
+    const { container } = open(DIRECTED, true);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review switches" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Inspect" }));
+    expect(session()?.studioIntent).toEqual({
+      tab: "program",
+      shotId: "b",
+      cameraId: null,
+    });
+    await expectNoA11yViolations(container);
   });
 
   it("leads with Play and Pause in the Video studio and not in Edit", () => {

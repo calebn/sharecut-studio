@@ -10,7 +10,7 @@ type LivePin = NonNullable<ProgramSwitchState["activeLivePin"]>;
 export const NO_SHOT_IN_FLIGHT = "none";
 
 export type StudioIntent = Readonly<{
-  tab: "reframe" | "overlays";
+  tab: "reframe" | "overlays" | "program";
   shotId: string;
   cameraId: string | null;
 }>;
