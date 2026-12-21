@@ -618,3 +618,109 @@ describe("useHostRosterAnnouncer", () => {
     expect(result.current).toEqual({ text: "Sam left", seq: 3 });
   });
 });
+
+describe("roster text clears after it has been spoken", () => {
+  const hostAt = (participants = [host, me]) =>
+    recordSnapshot({ participants, session_id: "room1" });
+
+  it("clears the guest's line 5 s after it was announced, without a new announcement", () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = setup(room());
+      rerender({ snapshot: room([host, me, sam]), meId: "p_g" });
+      expect(result.current.text).toBe("Sam joined");
+      act(() => {
+        vi.advanceTimersByTime(4999);
+      });
+      expect(result.current.text).toBe("Sam joined");
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(result.current.text).toBe("");
+      rerender({ snapshot: room([host, me, sam]), meId: "p_g" });
+      expect(result.current.text).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restarts the guest's clock when a new change lands inside the window", () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = setup(room());
+      rerender({ snapshot: room([host, me, sam]), meId: "p_g" });
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      rerender({ snapshot: room([host, me]), meId: "p_g" });
+      expect(result.current.text).toBe("Sam left");
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(result.current.text).toBe("Sam left");
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(result.current.text).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("announces again after clearing when the words repeat", () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = setup(room([host, me, sam]));
+      rerender({ snapshot: room(), meId: "p_g" });
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(result.current.text).toBe("");
+      rerender({ snapshot: room([host, me, sam]), meId: "p_g" });
+      rerender({ snapshot: room(), meId: "p_g" });
+      expect(result.current.text).toBe("Sam left");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the host's line after 5 s and restarts on a new change", () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(
+        ({ snapshot }) => useHostRosterAnnouncer(snapshot),
+        { initialProps: { snapshot: hostAt() } },
+      );
+      rerender({ snapshot: hostAt([host, me, sam]) });
+      expect(result.current.text).toBe("Sam joined");
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      rerender({ snapshot: hostAt([host, me]) });
+      expect(result.current).toEqual({ text: "Sam left", seq: 2 });
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(result.current.text).toBe("Sam left");
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(result.current).toEqual({ text: "", seq: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops the timer when the page unmounts", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender, unmount } = setup(room());
+      rerender({ snapshot: room([host, me, sam]), meId: "p_g" });
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
