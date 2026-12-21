@@ -376,4 +376,37 @@ describe("GuestReviewPicture", () => {
     });
     expect(container.querySelector("section")).toBeNull();
   });
+
+  it("forwards payload.aspectRatio to ReviewPictureView unless explicit aspectRatio prop overrides it", async () => {
+    const portraitPayload: GuestReviewPicturePayload = {
+      ...PAYLOAD,
+      aspectRatio: "9:16",
+    };
+    hydrateGuest(
+      "comment",
+      ["play", "view", "comment"],
+      "share:tok-aspect",
+      portraitPayload,
+    );
+
+    const { container, rerender } = render(
+      <main>
+        <GuestReviewPicture videoEnabled={true} />
+      </main>,
+    );
+    expect(
+      container.querySelector(".review-picture-stage--9-16"),
+    ).not.toBeNull();
+    await expectNoA11yViolations(container);
+
+    rerender(
+      <main>
+        <GuestReviewPicture videoEnabled={true} aspectRatio="1:1" />
+      </main>,
+    );
+    expect(container.querySelector(".review-picture-stage--9-16")).toBeNull();
+    expect(
+      container.querySelector(".review-picture-stage--1-1"),
+    ).not.toBeNull();
+  });
 });

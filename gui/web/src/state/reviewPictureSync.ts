@@ -13,6 +13,8 @@ import type {
   GuestReviewPictureSegment,
 } from "../types/project";
 
+const VALID_ASPECT_RATIOS = new Set<string>(["16:9", "9:16", "1:1", "4:5"]);
+
 const guestBootstrapSeeds = new Map<string, GuestReviewPicturePayload | null>();
 const listeners = new Set<() => void>();
 
@@ -99,6 +101,16 @@ function normalizePinnedVersion(
   };
 }
 
+function normalizeAspectRatio(
+  raw: GuestReviewPictureResponse | GuestReviewPicturePayload,
+): GuestReviewPicturePayload["aspectRatio"] {
+  const candidate: unknown = "aspectRatio" in raw ? raw.aspectRatio : undefined;
+  if (typeof candidate === "string" && VALID_ASPECT_RATIOS.has(candidate)) {
+    return candidate as GuestReviewPicturePayload["aspectRatio"];
+  }
+  return undefined;
+}
+
 function normalizeEgressBudget(
   raw:
     | GuestReviewPictureEgressBudgetResponse
@@ -135,6 +147,7 @@ export function normalizeGuestReviewPicture(
     raw.versionedManifests?.liveManifest,
   );
   const pinnedVersion = normalizePinnedVersion(raw.pinnedVersion);
+  const aspectRatio = normalizeAspectRatio(raw);
   const egressBudget = normalizeEgressBudget(raw.egressBudget);
   const versionedManifests =
     frozenManifest !== undefined || liveManifest !== undefined
@@ -156,6 +169,7 @@ export function normalizeGuestReviewPicture(
     ...(pinnedVersion !== undefined ? { pinnedVersion } : {}),
     ...(versionedManifests !== undefined ? { versionedManifests } : {}),
     ...(raw.cameraId != null ? { cameraId: raw.cameraId } : {}),
+    ...(aspectRatio !== undefined ? { aspectRatio } : {}),
     ...(egressBudget !== undefined ? { egressBudget } : {}),
     ...(raw.egressExhausted != null
       ? { egressExhausted: raw.egressExhausted }

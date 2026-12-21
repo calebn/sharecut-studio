@@ -402,4 +402,79 @@ describe("ReviewPictureView", () => {
     expect(container.querySelector("video")).toBeNull();
     expect(subscribeSpy).not.toHaveBeenCalled();
   });
+
+  it("shows fallback notice and Retry picture on <img> still and <video> proxy errors and remounts media cleanly", async () => {
+    const user = userEvent.setup();
+    const stillManifest: RawGuestVideoManifest = {
+      manifestVersion: "rev-still-retry",
+      entries: [
+        {
+          tier: "full_res_still",
+          uri: "/api/review/tok-1/stills/still-retry.jpg",
+          segmentIndex: 0,
+          segmentHash: "hash-still",
+          startSec: 0,
+          endSec: 10,
+        },
+      ],
+    };
+
+    const { container, rerender } = render(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        interactionMode="paused"
+        rawManifest={stillManifest}
+      />,
+    );
+
+    const firstImg = container.querySelector("img");
+    expect(firstImg).not.toBeNull();
+    fireEvent.error(firstImg as HTMLImageElement);
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(
+      screen.getByText("/api/review/tok-1/stills/still-retry.jpg"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Picture couldn't load; audio review stays active.",
+    );
+    await expectNoA11yViolations(container);
+
+    await user.click(screen.getByRole("button", { name: "Retry picture" }));
+    const retriedImg = container.querySelector("img");
+    expect(retriedImg).not.toBeNull();
+    expect(retriedImg).not.toBe(firstImg);
+    expect(
+      screen.queryByRole("button", { name: "Retry picture" }),
+    ).not.toBeInTheDocument();
+    fireEvent.load(retriedImg as HTMLImageElement);
+    expect(container.querySelector("img")).toBe(retriedImg);
+
+    // Retry flow on <video> proxy tier remounts video element on retry and recovers on loadedData.
+    rerender(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        bandwidthMbps={5.0}
+        rawManifest={GUEST_MANIFEST}
+        storageKeyScope="tok-video-retry"
+      />,
+    );
+    const firstVideo = container.querySelector("video");
+    expect(firstVideo).not.toBeNull();
+    fireEvent.error(firstVideo as HTMLVideoElement);
+    expect(container.querySelector("video")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Picture couldn't load; audio review stays active.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Retry picture" }));
+    const retriedVideo = container.querySelector("video");
+    expect(retriedVideo).not.toBeNull();
+    expect(retriedVideo).not.toBe(firstVideo);
+    fireEvent.loadedData(retriedVideo as HTMLVideoElement);
+    expect(container.querySelector("video")).toBe(retriedVideo);
+    await expectNoA11yViolations(container);
+  });
 });

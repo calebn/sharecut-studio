@@ -144,4 +144,23 @@ describe("reviewPictureSync", () => {
     expect(readGuestReviewPictureSeed("share:tok-b")).toBeNull();
     expect(hookB.current).toBeNull();
   });
+
+  it("normalizes valid aspectRatio literals fail-closed and omits unknown values", () => {
+    for (const valid of ["16:9", "9:16", "1:1", "4:5"] as const) {
+      const normalized = normalizeGuestReviewPicture({
+        ...SAMPLE_PAYLOAD,
+        aspectRatio: valid,
+      });
+      expect(normalized?.aspectRatio).toBe(valid);
+    }
+
+    for (const invalid of ["21:9", "", " 9:16 ", 123, null, undefined]) {
+      const normalized = normalizeGuestReviewPicture({
+        ...SAMPLE_PAYLOAD,
+        aspectRatio: invalid as GuestReviewPicturePayload["aspectRatio"],
+      });
+      expect(normalized).not.toBeNull();
+      expect("aspectRatio" in (normalized ?? {})).toBe(false);
+    }
+  });
 });
