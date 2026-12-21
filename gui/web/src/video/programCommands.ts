@@ -1,5 +1,4 @@
 import { submitDocumentCommand } from "../api";
-import { commandResult, isSuggestionRecord } from "../api/documentEditOutcomes";
 import {
   DocumentCommand,
   type DocumentCommandType,
@@ -36,11 +35,20 @@ const TYPE_OF = {
   mode: DocumentCommand.SetProgramMode,
 } as const satisfies Record<ProgramCommand["kind"], DocumentCommandType>;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function resultOf(reply: Readonly<Record<string, unknown>>) {
+  const payload = isRecord(reply.command) ? reply.command.payload : null;
+  const result = isRecord(payload) ? payload.result : null;
+  return isRecord(result) ? result : {};
+}
+
 export function parseProgramReply(
   reply: Readonly<Record<string, unknown>>,
 ): ProgramReply {
-  const found = commandResult({ ...reply });
-  const raw = isSuggestionRecord(found) ? found : {};
+  const raw = resultOf(reply);
   const locked = raw.still_locked;
   return {
     changed: raw.changed === true,
