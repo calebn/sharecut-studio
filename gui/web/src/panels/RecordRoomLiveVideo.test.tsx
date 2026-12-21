@@ -970,7 +970,8 @@ describe("RecordRoomLiveVideo", () => {
     await user.click(
       await screen.findByRole("button", { name: "Enable camera" }),
     );
-    expect(await screen.findByText("Camera ready")).toBeTruthy();
+    expect(await screen.findByText("Camera paused")).toBeTruthy();
+    expect(screen.queryByLabelText("Local camera preview")).toBeNull();
     expect(screen.getByRole("radio", { name: "Audio only" })).toHaveAttribute(
       "aria-checked",
       "true",

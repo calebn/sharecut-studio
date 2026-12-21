@@ -494,4 +494,159 @@ describe("RecordLiveVideoPanel", () => {
     );
     expect(modes.at(-1)).toBe("audio_only");
   });
+
+  it("disables Enable camera when host enforces audio-priority mode and marks preflight capacity status", async () => {
+    const user = userEvent.setup();
+    const onRequestCamera = vi.fn();
+
+    const { container, rerender } = render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        audioPriorityOnlyOverride={true}
+        localCamera={{
+          status: "idle",
+          copy: null,
+          stream: null,
+          devices: [],
+          selectedDeviceId: "",
+          onRequestCamera,
+          onStopCamera: vi.fn(),
+        }}
+        browserKeeper={{
+          preflight: null,
+          preflighting: true,
+          tier: null,
+          badge: null,
+          status: null,
+          pacerSnapshot: null,
+          audioUploadActive: false,
+          error: null,
+        }}
+      />,
+    );
+
+    const enableBtn = screen.getByRole("button", { name: "Enable camera" });
+    expect(enableBtn).toBeDisabled();
+    expect(enableBtn.getAttribute("title")).toBe(
+      "Host enforced audio-priority mode.",
+    );
+    await user.click(enableBtn);
+    expect(onRequestCamera).not.toHaveBeenCalled();
+
+    const preflightStatus = screen.getByText("Checking device video capacity…");
+    expect(preflightStatus.getAttribute("role")).toBe("status");
+    await expectNoA11yViolations(container);
+
+    // Prompting status keeps priority over audio-only lock reason.
+    rerender(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        audioPriorityOnlyOverride={true}
+        localCamera={{
+          status: "prompting",
+          copy: "Waiting for camera permission.",
+          stream: null,
+          devices: [],
+          selectedDeviceId: "",
+          onRequestCamera,
+          onStopCamera: vi.fn(),
+        }}
+      />,
+    );
+    const promptingBtn = screen.getByRole("button", {
+      name: "Requesting camera…",
+    });
+    expect(promptingBtn).toBeDisabled();
+    expect(promptingBtn.getAttribute("title")).toBe(
+      "Waiting for browser camera permission.",
+    );
+  });
+
+  it("hides camera preview and shows Camera paused in Audio-only mode, then resumes cleanly on Camera on", async () => {
+    const user = userEvent.setup();
+    const fakeStream = { getTracks: () => [] } as unknown as MediaStream;
+    const onStopCamera = vi.fn();
+
+    const { container, rerender } = render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        storageKeyScope="panel-preview-toggle"
+        localCamera={{
+          status: "granted",
+          copy: null,
+          stream: fakeStream,
+          devices: [],
+          selectedDeviceId: "",
+          onRequestCamera: vi.fn(),
+          onStopCamera,
+        }}
+      />,
+    );
+
+    const initialVideo = screen.getByLabelText(
+      "Local camera preview",
+    ) as HTMLVideoElement;
+    expect(initialVideo.srcObject).toBe(fakeStream);
+    expect(screen.getByText("Camera ready")).toBeTruthy();
+
+    await user.click(screen.getByRole("radio", { name: "Audio only" }));
+
+    expect(screen.queryByLabelText("Local camera preview")).toBeNull();
+    expect(screen.queryByText("Camera ready")).toBeNull();
+    expect(screen.getByText("Camera paused")).toBeTruthy();
+    const pausedNotice = screen.getByText(
+      "Audio-only mode — camera preview paused.",
+    );
+    expect(pausedNotice.getAttribute("role")).toBe("status");
+    const turnOffBtn = screen.getByRole("button", { name: "Turn off camera" });
+    expect(turnOffBtn).toBeEnabled();
+    await expectNoA11yViolations(container);
+
+    // Switch back to Camera on -> video preview remounts and re-binds srcObject.
+    await user.click(screen.getByRole("radio", { name: "Camera on" }));
+    const resumedVideo = screen.getByLabelText(
+      "Local camera preview",
+    ) as HTMLVideoElement;
+    expect(resumedVideo.srcObject).toBe(fakeStream);
+    expect(screen.getByText("Camera ready")).toBeTruthy();
+    expect(
+      screen.queryByText("Audio-only mode — camera preview paused."),
+    ).toBeNull();
+    await expectNoA11yViolations(container);
+
+    // Host audio-priority lock also hides preview while keeping Turn off camera active.
+    rerender(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        audioPriorityOnlyOverride={true}
+        storageKeyScope="panel-preview-toggle"
+        localCamera={{
+          status: "granted",
+          copy: null,
+          stream: fakeStream,
+          devices: [],
+          selectedDeviceId: "",
+          onRequestCamera: vi.fn(),
+          onStopCamera,
+        }}
+      />,
+    );
+    expect(screen.queryByLabelText("Local camera preview")).toBeNull();
+    expect(screen.getByText("Camera paused")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Turn off camera" }));
+    expect(onStopCamera).toHaveBeenCalledTimes(1);
+    await expectNoA11yViolations(container);
+  });
 });
