@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { VIDEO_SHEET_SHORTCUTS } from "../keymap/registryVideo";
 import { SPACE_PLAYS } from "../keymap/typing";
+import { ProgramBar } from "../stage/edit/ProgramBar";
 import { useDawStore } from "../state/dawStore";
 import { Sheet } from "../system/Sheet";
 import { Button, SegmentedControl, ToggleButton } from "../ui";
@@ -46,6 +47,7 @@ function VideoStudioHostContent({ hostPath }: { readonly hostPath: string }) {
         {open ? (
           phone ? (
             <div className="video-studio-sheet-body">
+              <ProgramBar withPlay />
               <SegmentedControl label="Video view" role="radiogroup">
                 <ToggleButton
                   quiet
@@ -90,6 +92,7 @@ function VideoStudioHostContent({ hostPath }: { readonly hostPath: string }) {
             </div>
           ) : (
             <div className="video-studio-sheet-body" {...SPACE_PLAYS}>
+              <ProgramBar withPlay />
               <VideoWorkspacePanel />
             </div>
           )

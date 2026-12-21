@@ -42,8 +42,11 @@ async function switchTo(
   const { programSession, project, selection } = s;
   const video = project?.video;
   if (!programSession || !project || !video) return { status: "ok" };
-  if (selection?.kind === "shot") {
-    const shot = video.shots.find((x) => x.id === selection.id);
+  const targetId =
+    programSession.reviewShotId ??
+    (selection?.kind === "shot" ? selection.id : null);
+  if (targetId !== null) {
+    const shot = video.shots.find((x) => x.id === targetId);
     if (shot) {
       const step = reduceRangePin(
         programSession,

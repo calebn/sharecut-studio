@@ -26,7 +26,9 @@ describe("stage.handoff", () => {
     expect(ids({ key: "Enter", metaKey: true, ctrlKey: false })).toEqual([
       "stage.handoff",
     ]);
-    expect(ids({ key: "Enter", metaKey: false, ctrlKey: false })).toEqual([]);
+    expect(ids({ key: "Enter", metaKey: false, ctrlKey: false })).toEqual([
+      "video.markReviewed",
+    ]);
   });
 
   it("runs the open stage's hand-off", async () => {

@@ -69,7 +69,6 @@ export function VideoProgramPanelView({
     );
   }
 
-  const queue = model.reviewQueue;
   const activeShot = model.activeShot;
   const singleOrUnsyncedNotice =
     model.cameras.length === 1
@@ -170,75 +169,10 @@ export function VideoProgramPanelView({
         ) : null}
       </div>
 
-      {model.directShowCard.visible ? (
-        <div
-          className="video-program-onboarding"
-          role="region"
-          aria-label={model.directShowCard.title}
-        >
-          <div className="video-program-onboarding-copy">
-            <h4 className="video-program-card-title">
-              {model.directShowCard.title}
-            </h4>
-            <p className="video-program-card-summary">
-              {model.directShowCard.summary}
-            </p>
-          </div>
-          <div className="video-program-onboarding-actions">
-            <Button onClick={() => model.directTheShow()}>
-              {model.directShowCard.ctaLabel}
-            </Button>
-            <Button onClick={() => model.dismissCard()}>
-              {model.directShowCard.secondaryLabel}
-            </Button>
-          </div>
-        </div>
-      ) : singleOrUnsyncedNotice ? (
+      {singleOrUnsyncedNotice ? (
         <p className="video-program-status" role="status">
           {singleOrUnsyncedNotice}
         </p>
-      ) : null}
-
-      {queue ? (
-        <div
-          className="video-program-review-bar"
-          role="region"
-          aria-label="Director review queue"
-        >
-          <span className="video-program-review-label">
-            {queue.bannerLabel}
-          </span>
-          <div className="video-program-review-actions">
-            <Button
-              disabledReason={
-                !queue.canPrev ? "At the first unreviewed switch." : undefined
-              }
-              onClick={() => model.stepReview("prev")}
-            >
-              Prev switch
-            </Button>
-            <Button
-              disabledReason={
-                queue.unreviewedCount === 0
-                  ? "No unreviewed switches left."
-                  : undefined
-              }
-              onClick={() => model.jumpNextUnreviewed()}
-            >
-              Next unreviewed
-            </Button>
-            <Button
-              disabledReason={
-                queue.unreviewedCount === 0
-                  ? "All director switches are already reviewed."
-                  : undefined
-              }
-              onClick={() => model.markAllReviewed()}
-            >
-              Mark all reviewed
-            </Button>
-          </div>
-        </div>
       ) : null}
 
       {model.shots.length > 0 ? (

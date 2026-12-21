@@ -248,7 +248,7 @@ export interface FeedbackToast {
   } | null;
 }
 
-export type ToastKind = "cut" | "delete" | "split";
+export type ToastKind = "cut" | "delete" | "split" | "review";
 
 export interface MergedEdits {
   /** Newest first; `entries[0]` is the toast's `undo`. */

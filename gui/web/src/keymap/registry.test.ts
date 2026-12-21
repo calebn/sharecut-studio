@@ -279,6 +279,7 @@ describe("keymap registry", () => {
     ).toEqual([
       "history.returnToNow",
       "video.endLivePin",
+      "video.endReview",
       "edit.clearSelection",
       "presence.unfollow",
       "feedback.dismiss",

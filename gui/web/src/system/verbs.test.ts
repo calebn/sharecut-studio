@@ -321,7 +321,11 @@ describe("verb table against the live keymap", () => {
   it("never gives a bare key to a verb marked new if a command owns it", () => {
     const wrong = rows
       .filter((verb) => verb.status === "new")
-      .filter((verb) => liveOwners(verb).length > 0)
+      .filter(
+        (verb) =>
+          liveOwners(verb).filter((id) => !verb.alsoBound?.includes(id))
+            .length > 0,
+      )
       .map((verb) => verb.id);
     expect(wrong).toEqual([]);
   });

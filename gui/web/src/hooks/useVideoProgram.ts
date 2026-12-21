@@ -6,21 +6,11 @@ import type {
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
-import { readLocal, writeLocal } from "../utils/storage";
 import type { ProgramCommand } from "../video/programCommands";
-import {
-  replyNotice,
-  reviewCommand,
-  switchStateOf,
-  togglePinCommand,
-} from "../video/programEpisodeState";
+import { replyNotice, switchStateOf } from "../video/programEpisodeState";
 import { activeShotAt } from "../video/programPayloads";
 import { sendProgram } from "../video/programSend";
-import {
-  type DirectorReviewQueue,
-  type ProgramSwitchState,
-  stepDirectorReview,
-} from "../video/programSwitchState";
+import type { ProgramSwitchState } from "../video/programSwitchState";
 import {
   type AngleStripItem,
   buildAngleStripItems,
@@ -43,7 +33,6 @@ const freshLocal = (path: string): LocalState => ({
   notice: null,
 });
 
-const DISMISS_KEY_PREFIX = "sharecut:video-program-dismissed:";
 const EMPTY_SPEAKERS: Readonly<Record<string, string>> = {};
 const NO_PROGRAM: ProgramView = {
   mode: "manual",
@@ -53,12 +42,6 @@ const NO_PROGRAM: ProgramView = {
   cameras: [],
   shots: [],
   unreviewed_ids: [],
-};
-
-type PendingShot = {
-  readonly id: string;
-  readonly path: string;
-  readonly base: ProgramView | null | undefined;
 };
 
 export type UseVideoProgramOptions = {
@@ -87,20 +70,12 @@ export type VideoProgramModel = {
     readonly syncedCount: number;
     readonly unsyncedCount: number;
   };
-  readonly reviewQueue: DirectorReviewQueue | null;
   readonly inspector: ShotInspectorModel;
   readonly switchState: ProgramSwitchState;
   readonly hasActivePin: boolean;
   readonly hasActivePreview: boolean;
-  readonly directTheShow: () => void;
-  readonly dismissCard: () => void;
   readonly setProgramMode: (mode: ProgramMode) => void;
   readonly selectShot: (shotId: string) => void;
-  readonly stepReview: (direction: "prev" | "next") => void;
-  readonly jumpNextUnreviewed: () => void;
-  readonly markShotReviewed: (shotId: string) => void;
-  readonly markAllReviewed: () => void;
-  readonly toggleShotPin: (shotId: string) => void;
 };
 
 function selectShotNow(id: string): void {
@@ -114,10 +89,6 @@ function isActiveHostPath(enabled: boolean, projectPath: string): boolean {
     !projectPath.startsWith("share:") &&
     !projectPath.startsWith("record:")
   );
-}
-
-function dismissKey(cleanPath: string): string {
-  return `${DISMISS_KEY_PREFIX}${encodeURIComponent(cleanPath)}`;
 }
 
 function ownGet<V>(record: Readonly<Record<string, V>>, key: string): V | null {
@@ -156,18 +127,12 @@ export function useVideoProgram(
     readonly path: string;
     readonly message: string;
   } | null>(null);
-  const [dismissedByPath, setDismissedByPath] = useState<
-    Readonly<Record<string, boolean>>
-  >({});
-  const [pendingShot, setPendingShot] = useState<PendingShot | null>(null);
 
   const mountedRef = useRef(true);
   const localRef = useRef(local);
   localRef.current = local;
   const pathRef = useRef(cleanPath);
   pathRef.current = cleanPath;
-  const programRef = useRef(program);
-  programRef.current = program;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -200,9 +165,6 @@ export function useVideoProgram(
         const { reply } = outcome;
         const notice = replyNotice(command, reply);
         if (notice !== null) patchLocal({ notice });
-        if (reply.shotId !== null) {
-          setPendingShot({ id: reply.shotId, path, base: programRef.current });
-        }
       });
     },
     [patchLocal],
@@ -212,20 +174,6 @@ export function useVideoProgram(
     (command: ProgramCommand) => sendOn(cleanPath, command),
     [cleanPath, sendOn],
   );
-
-  useEffect(() => {
-    if (pendingShot === null) return;
-    if (pendingShot.path !== cleanPath) {
-      setPendingShot(null);
-      return;
-    }
-    if (shots.some((s) => s.id === pendingShot.id)) {
-      setPendingShot(null);
-      selectShotNow(pendingShot.id);
-      return;
-    }
-    if (program !== pendingShot.base) setPendingShot(null);
-  }, [cleanPath, patchLocal, pendingShot, program, shots]);
 
   const selectedId = useDawStore((s) =>
     s.selection?.kind === "shot" ? s.selection.id : null,
@@ -240,19 +188,14 @@ export function useVideoProgram(
     }
   }, [selectedId, shots, visible]);
 
-  const cardDismissed = active
-    ? (ownGet(dismissedByPath, cleanPath) ??
-      readLocal(dismissKey(cleanPath)) === "1")
-    : false;
-
   const directShowCard = useMemo(
     () =>
       buildDirectTheShowCard({
         hasVideo: visible,
         program: view,
-        cardDismissed,
+        cardDismissed: false,
       }),
-    [cardDismissed, view, visible],
+    [view, visible],
   );
 
   const playheadShotId = useDawStore(
@@ -313,17 +256,6 @@ export function useVideoProgram(
     [send, visible],
   );
 
-  const directTheShow = useCallback(() => {
-    sendEdit({ kind: "mode", payload: { mode: "auto" } });
-  }, [sendEdit]);
-
-  const dismissCard = useCallback(() => {
-    if (!active) return;
-    setDismissedByPath((prev) => ({ ...prev, [cleanPath]: true }));
-    writeLocal(dismissKey(cleanPath), "1");
-    patchLocal({ notice: "Manual camera selection active." });
-  }, [active, cleanPath, patchLocal]);
-
   const setProgramMode = useCallback(
     (mode: ProgramMode) => {
       if (mode !== view.mode) sendEdit({ kind: "mode", payload: { mode } });
@@ -341,60 +273,6 @@ export function useVideoProgram(
     [onSeek, shots, visible],
   );
 
-  const seekReviewShot = useCallback(
-    (targetId: string | null) => {
-      const target = shots.find((s) => s.id === targetId);
-      useDawStore.getState().patchProgramSession({ reviewShotId: targetId });
-      if (targetId !== null) selectShotNow(targetId);
-      if (target) onSeek?.(target.start);
-    },
-    [onSeek, shots],
-  );
-
-  const stepReview = useCallback(
-    (direction: "prev" | "next") => {
-      if (!toolbar.reviewQueue) return;
-      seekReviewShot(
-        stepDirectorReview(toolbar.reviewQueue, direction).currentShotId,
-      );
-    },
-    [seekReviewShot, toolbar.reviewQueue],
-  );
-
-  const jumpNextUnreviewed = useCallback(() => {
-    const queue = toolbar.reviewQueue;
-    if (!queue || queue.shotIds.length === 0) return;
-    let targetId: string | null;
-    if (session.reviewShotId !== queue.currentShotId) {
-      targetId = queue.currentShotId;
-    } else if (queue.canNext) {
-      targetId = stepDirectorReview(queue, "next").currentShotId;
-    } else {
-      targetId = queue.shotIds[0] ?? null;
-    }
-    seekReviewShot(targetId);
-  }, [seekReviewShot, session.reviewShotId, toolbar.reviewQueue]);
-
-  const markShotReviewed = useCallback(
-    (shotId: string) => {
-      sendEdit(reviewCommand(shots, [shotId]));
-    },
-    [sendEdit, shots],
-  );
-
-  const markAllReviewed = useCallback(() => {
-    sendEdit(reviewCommand(shots));
-    useDawStore.getState().patchProgramSession({ reviewShotId: null });
-  }, [sendEdit, shots]);
-
-  const toggleShotPin = useCallback(
-    (shotId: string) => {
-      const target = shots.find((s) => s.id === shotId);
-      if (target) sendEdit(togglePinCommand(target));
-    },
-    [sendEdit, shots],
-  );
-
   return {
     visible,
     error: active && errorState?.path === cleanPath ? errorState.message : null,
@@ -408,19 +286,11 @@ export function useVideoProgram(
     toolbar,
     modeOptions: toolbar.modeOptions,
     angleStrip,
-    reviewQueue: toolbar.reviewQueue,
     inspector,
     switchState,
     hasActivePin: switchState.activeLivePin !== null,
     hasActivePreview: switchState.previewCameraIndex !== null,
-    directTheShow,
-    dismissCard,
     setProgramMode,
     selectShot,
-    stepReview,
-    jumpNextUnreviewed,
-    markShotReviewed,
-    markAllReviewed,
-    toggleShotPin,
   };
 }

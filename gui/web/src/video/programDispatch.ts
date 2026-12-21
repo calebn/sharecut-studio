@@ -22,11 +22,15 @@ function cameraLabel(
 function announceReply(
   command: ProgramCommand,
   reply: ProgramReply,
-  done?: string,
+  done?: ProgramOpResult["done"],
+  kind?: ProgramOpResult["kind"],
 ): void {
   const live = useDawStore.getState();
   if (done !== undefined && reply.changed && reply.stillLocked.length === 0) {
-    live.announceStatus(done, { undo: reply.historyHead });
+    live.announceStatus(typeof done === "function" ? done(reply) : done, {
+      undo: reply.historyHead,
+      ...(kind ? { kind } : {}),
+    });
     return;
   }
   if (reply.changed && reply.stillLocked.length === 0) {
@@ -79,6 +83,6 @@ export async function dispatchProgram(
     return { status: "disabled", reason: outcome.message, told: true };
   }
   if (outcome.status === "sent")
-    announceReply(result.send, outcome.reply, result.done);
+    announceReply(result.send, outcome.reply, result.done, result.kind);
   return { status: "ok" };
 }

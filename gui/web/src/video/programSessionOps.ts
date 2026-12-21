@@ -1,5 +1,6 @@
 import { useDawStore } from "../state/dawStore";
-import type { ProgramCommand } from "./programCommands";
+import type { ToastKind } from "../state/types";
+import type { ProgramCommand, ProgramReply } from "./programCommands";
 import {
   type ProgramStep,
   reduceEndLivePin,
@@ -11,7 +12,8 @@ export type ProgramOpResult = {
   readonly path: string;
   readonly send: ProgramCommand | null;
   readonly notice: string | null;
-  readonly done?: string;
+  readonly done?: string | ((reply: ProgramReply) => string);
+  readonly kind?: ToastKind;
 };
 
 function commit(step: ProgramStep, path: string): ProgramOpResult {

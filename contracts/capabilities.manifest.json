@@ -313,7 +313,8 @@
       "surfaces": {
         "command": "transport.togglePlay",
         "gui": [
-          "transport.play"
+          "transport.play",
+          "programBar"
         ],
         "keyboard": "Space",
         "mcp": [
@@ -5340,7 +5341,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel reads the same Program from the project view"
+        "keyboard_reason": "A view: the Program bar and the Shot section show it; nothing to press"
       },
       "tooltip": "See the director's mode, switch count and every shot with its reason",
       "presence": {
@@ -5350,23 +5351,27 @@
     },
     {
       "id": "daw.video.programMode",
-      "label": "Set the director mode",
+      "label": "Direct the show",
       "effect": "project",
       "service": "video_program.apply_program_mode (via the document command bus)",
       "industry_standard_key": false,
       "gates": [
-        "hostProjectLoaded"
+        "programCanDirect"
       ],
       "surfaces": {
+        "command": "video.directTheShow",
+        "gui": [
+          "programBar"
+        ],
         "cli": "podcast video program mode",
         "mcp": [
           "video_program_tool"
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons"
+        "keyboard_reason": "A one-time choice on the Program bar's card; Commands and shortcuts runs it any time"
       },
-      "tooltip": "Let the director cut the show, or keep the shots as they are",
+      "tooltip": "Let the director cut between your cameras; Undo takes it back",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -5446,7 +5451,7 @@
         ]
       },
       "omit": {},
-      "tooltip": "Show the wide camera from the playhead, over the selected range, or from a start to the next cut",
+      "tooltip": "Show the wide camera from the playhead or over a range",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -5474,7 +5479,7 @@
         ]
       },
       "omit": {},
-      "tooltip": "Show a grid of cameras; each press moves to the next of 2-up, 3-up and 4-up",
+      "tooltip": "Show a grid; each press moves on to 2-up, 3-up, 4-up",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -5494,7 +5499,7 @@
         "keyboard": "Alt+1\u20139"
       },
       "omit": {},
-      "tooltip": "Show a camera in the Monitor while the key is held; writes nothing",
+      "tooltip": "Show a camera in the Monitor while held; writes nothing",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -5512,7 +5517,7 @@
       "surfaces": {
         "command": "video.endLivePin",
         "gui": [
-          "videoProgram.angleStrip"
+          "programBar"
         ],
         "keyboard": "Escape",
         "cli": "podcast video program pin",
@@ -5549,7 +5554,7 @@
       "omit": {
         "keyboard_reason": "A button in the Shot section; CLI and MCP"
       },
-      "tooltip": "Hold the selected shot on its camera so the director leaves it alone, or give a pinned shot back",
+      "tooltip": "Pin the selected shot to its camera, or give it back",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -5567,7 +5572,8 @@
       "surfaces": {
         "command": "video.setShotAngle",
         "gui": [
-          "shotInspector"
+          "shotInspector",
+          "programBar"
         ],
         "cli": "podcast video program angle",
         "mcp": [
@@ -5577,7 +5583,7 @@
       "omit": {
         "keyboard_reason": "The angle chips in the Shot section; while a shot is selected, 1-9, W and G do it through Switch to camera; CLI and MCP"
       },
-      "tooltip": "Show another camera, the wide or a grid in the selected shot and pin it",
+      "tooltip": "Show another camera, the wide or a grid in this shot",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -5585,23 +5591,147 @@
     },
     {
       "id": "daw.video.reviewShots",
-      "label": "Mark shots reviewed",
+      "label": "Mark reviewed",
       "effect": "project",
       "service": "video_program.apply_mark_shots_reviewed (via the document command bus)",
       "industry_standard_key": false,
       "gates": [
-        "hostProjectLoaded"
+        "programReviewing"
       ],
       "surfaces": {
+        "command": "video.markReviewed",
+        "gui": [
+          "programBar"
+        ],
+        "keyboard": "Enter",
+        "cli": "podcast video program review",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {},
+      "tooltip": "Keep this switch so edits do not re-cut it, then go to the next",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.reviewSwitches",
+      "label": "Review switches",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "programHasUnreviewed"
+      ],
+      "surfaces": {
+        "command": "video.review",
+        "gui": [
+          "programBar"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "The Program bar's Review button"
+      },
+      "tooltip": "Step through the switches you have not reviewed",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.reviewPrev",
+      "label": "Previous switch",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "programReviewing"
+      ],
+      "surfaces": {
+        "command": "video.reviewPrev",
+        "gui": [
+          "programBar"
+        ],
+        "keyboard": "ArrowLeft"
+      },
+      "omit": {},
+      "tooltip": "Go back one unreviewed switch and play it",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.reviewNext",
+      "label": "Next switch",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "programReviewing"
+      ],
+      "surfaces": {
+        "command": "video.reviewNext",
+        "gui": [
+          "programBar"
+        ],
+        "keyboard": "ArrowRight"
+      },
+      "omit": {},
+      "tooltip": "Go on to the next unreviewed switch without marking this one",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.endReview",
+      "label": "Done reviewing",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "programReviewing"
+      ],
+      "surfaces": {
+        "command": "video.endReview",
+        "gui": [
+          "programBar"
+        ],
+        "keyboard": "Escape"
+      },
+      "omit": {},
+      "tooltip": "Stop stepping through the director's switches",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.reviewAll",
+      "label": "Mark all reviewed",
+      "effect": "project",
+      "service": "video_program.apply_mark_shots_reviewed (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "programHasUnreviewed"
+      ],
+      "surfaces": {
+        "command": "video.markAllReviewed",
+        "gui": [
+          "programBar"
+        ],
         "cli": "podcast video program review",
         "mcp": [
           "video_program_tool"
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons"
+        "keyboard_reason": "A button on the Program bar; one press marks every switch"
       },
-      "tooltip": "Keep the shots you watched from being re-cut",
+      "tooltip": "Keep every director switch so edits do not re-cut them",
       "presence": {
         "cursor": "none",
         "follow": "none"

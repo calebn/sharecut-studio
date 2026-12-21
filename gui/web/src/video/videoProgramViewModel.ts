@@ -191,6 +191,19 @@ export const syncedCameraCount = (
   view: Pick<ProgramView, "cameras"> | null | undefined,
 ): number => view?.cameras.filter((c) => c.synced).length ?? 0;
 
+export const hasUnreviewed = (
+  view: Pick<ProgramView, "shots"> | null | undefined,
+): boolean =>
+  view?.shots.some((s) => s.source === "auto" && !s.reviewed) ?? false;
+
+export const canDirect = (
+  view: Pick<ProgramView, "cameras" | "shots" | "mode"> | null | undefined,
+): boolean =>
+  view != null &&
+  view.mode === "manual" &&
+  view.shots.length === 0 &&
+  syncedCameraCount(view) >= 2;
+
 export const programShown = (
   view: Pick<ProgramView, "cameras" | "shots"> | null | undefined,
 ): view is Pick<ProgramView, "cameras" | "shots"> =>

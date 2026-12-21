@@ -31,6 +31,7 @@ import { EmptySession } from "./EmptySession";
 import { InspectorHost } from "./InspectorHost";
 import { PhoneEditSurfaceView } from "./PhoneEditSurfaceView";
 import { PlusMenu } from "./PlusMenu";
+import { ProgramBar } from "./ProgramBar";
 import { ScriptDivider } from "./ScriptDivider";
 import { ScriptHost } from "./script/ScriptHost";
 import { startTranscription } from "./script/startTranscription";
@@ -268,7 +269,10 @@ function EditWorkspaceAdapter({
     ) : state === "ingest" ? (
       <EmptySession drop={drop} phone={phone} />
     ) : (
-      <TimelineView fixedPlayhead={phone} headerSlot={headers} />
+      <>
+        <ProgramBar />
+        <TimelineView fixedPlayhead={phone} headerSlot={headers} />
+      </>
     );
 
   // The pane is the Script region once it shows; before that the shell names it.

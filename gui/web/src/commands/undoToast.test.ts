@@ -180,6 +180,21 @@ const COVERED: Record<string, Proof> = {
     test: "takes the camera keys as its angle and pins it",
     shows: /undo: HEAD/,
   },
+  "video.markReviewed": {
+    file: "stage/edit/ProgramBar.test.tsx",
+    test: "steps with Next without marking and marks with Mark reviewed, then goes on",
+    shows: /undo: HEAD/,
+  },
+  "video.markAllReviewed": {
+    file: "stage/edit/ProgramBar.test.tsx",
+    test: "marks every switch reviewed in one send and then reads all reviewed",
+    shows: /kind: "review", payload: \{\}/,
+  },
+  "video.directTheShow": {
+    file: "stage/edit/ProgramBar.test.tsx",
+    test: "offers the card, directs the show in one send and says what it did with Undo",
+    shows: /undo: HEAD/,
+  },
   "video.endLivePin": {
     file: "commands/videoHost.test.tsx",
     test: "keeps the pin up to the playhead and offers Undo",

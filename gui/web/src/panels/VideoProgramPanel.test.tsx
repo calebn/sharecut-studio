@@ -129,7 +129,7 @@ describe("VideoProgramPanel", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
-  it("drives Direct the show, angle strip switching, the live pin, review queue, Shot inspector, and passes axe", async () => {
+  it("drives the mode, angle strip switching, the live pin and the Shot inspector, and passes axe", async () => {
     setHostProject(FRESH);
     const user = userEvent.setup();
     const { container } = renderPanel(true);
@@ -137,11 +137,8 @@ describe("VideoProgramPanel", () => {
     const panel = await screen.findByRole("region", {
       name: "Program director",
     });
-    const onboarding = await within(panel).findByRole("region", {
-      name: "Direct the show",
-    });
     await user.click(
-      within(onboarding).getByRole("button", { name: "Direct the show" }),
+      within(panel).getByRole("button", { name: "Auto director" }),
     );
     expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
       kind: "mode",
@@ -149,16 +146,8 @@ describe("VideoProgramPanel", () => {
     });
     serverProgram(DIRECTED);
 
-    const reviewQueue = within(panel).getByRole("region", {
-      name: "Director review queue",
-    });
-    expect(
-      within(reviewQueue).getByText(/Director made 2 switches/),
-    ).toBeInTheDocument();
-
-    await user.click(
-      within(reviewQueue).getByRole("button", { name: "Next unreviewed" }),
-    );
+    const list = within(panel).getByRole("group", { name: "Program shots" });
+    await user.click(within(list).getAllByRole("button")[0]!);
     expect(seekTransport).toHaveBeenCalledWith(0, null);
 
     const inspector = within(panel).getByRole("region", {
@@ -233,24 +222,6 @@ describe("VideoProgramPanel", () => {
       payload: { cam: "cam-2", start: 9, end: 12 },
     });
 
-    await user.click(
-      within(reviewQueue).getByRole("button", { name: "Mark all reviewed" }),
-    );
-    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
-      kind: "review",
-      payload: {},
-    });
-    serverProgram(
-      programView({
-        mode: "manual",
-        cameras: CAMERAS,
-        shots: DIRECTED.shots.map((s) => ({ ...s, reviewed: true })),
-      }),
-    );
-    expect(
-      within(reviewQueue).getByText("All director switches reviewed"),
-    ).toBeInTheDocument();
-
     await expectNoA11yViolations(container);
   });
 
@@ -280,7 +251,7 @@ describe("VideoProgramPanel", () => {
     });
   });
 
-  it("shows an honest empty state for audio-only episodes and dismisses Direct the show via Keep manual", async () => {
+  it("shows an honest empty state for audio-only episodes", async () => {
     setHostProject(null);
     const { unmount } = renderPanel(true);
     expect(
@@ -289,29 +260,6 @@ describe("VideoProgramPanel", () => {
       ),
     ).toBeInTheDocument();
     unmount();
-
-    setHostProject(FRESH);
-    const user = userEvent.setup();
-    const second = renderPanel(true);
-    const keepManual = await screen.findByRole("button", {
-      name: "Keep manual",
-    });
-    await user.click(keepManual);
-    expect(
-      screen.queryByRole("region", { name: "Direct the show" }),
-    ).toBeNull();
-    expect(sent).not.toHaveBeenCalled();
-    expect(localStorage.length).toBe(1);
-    second.rerender(
-      <ModelsContext.Provider value={models(true)}>
-        <main>
-          <VideoProgramPanel />
-        </main>
-      </ModelsContext.Provider>,
-    );
-    expect(
-      screen.queryByRole("region", { name: "Direct the show" }),
-    ).toBeNull();
   });
 
   it("shows the server's refusal when a command fails", async () => {
@@ -322,9 +270,7 @@ describe("VideoProgramPanel", () => {
     const panel = await screen.findByRole("region", {
       name: "Program director",
     });
-    await user.click(
-      within(panel).getByRole("button", { name: "Mark all reviewed" }),
-    );
+    await user.click(within(panel).getByRole("button", { name: "Manual" }));
     expect(
       await within(panel).findByText("Camera cam-2 has no media here."),
     ).toBeInTheDocument();
