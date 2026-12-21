@@ -270,14 +270,14 @@ def _checked_key(key: VideoSegmentKey) -> VideoSegmentKey:
 
 
 def _checked_sha(sha256: str) -> str:
-    digest = sha256.strip().lower() if isinstance(sha256, str) else ""
+    digest = sha256.strip().lower()
     if not _SHA256.fullmatch(digest):
         raise RecordUploadError("invalid sha256")
     return digest
 
 
 def _checked_rung(rung_id: str) -> str:
-    rung = rung_id.strip() if isinstance(rung_id, str) else ""
+    rung = rung_id.strip()
     if not rung or len(rung) > VIDEO_RUNG_ID_MAX_CHARS or not _RUNG.fullmatch(rung):
         raise RecordUploadError("invalid rung_id")
     return rung

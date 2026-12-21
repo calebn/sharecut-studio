@@ -88,8 +88,8 @@ def _verify_target_and_key(
 ) -> tuple[str, str, int, int, str, int]:
     sid = parse_session_id(target.session_id)
     pid = parse_participant_id(target.participant_id)
-    take_idx = _parse_non_bool_index(target.take_index, name="take_index")
-    seg_idx = _parse_non_bool_index(target.segment_index, name="segment_index")
+    take_idx = parse_video_index(target.take_index, name="take_index")
+    seg_idx = parse_video_index(target.segment_index, name="segment_index")
     declared = check_video_declared(target.declared_bytes)
     digest = target.sha256.strip().lower() if isinstance(target.sha256, str) else ""
     if not verify_video_segment_key(
@@ -102,12 +102,6 @@ def _verify_target_and_key(
     ):
         raise RecordUploadError("invalid video segment object key")
     return sid, pid, take_idx, seg_idx, digest, declared
-
-
-def _parse_non_bool_index(value: int, *, name: str) -> int:
-    if isinstance(value, bool):
-        raise RecordUploadError(f"invalid {name}")
-    return parse_video_index(value, name=name)
 
 
 def _clean_upload_id(upload_id: str) -> str:
@@ -342,14 +336,9 @@ def complete_video_multipart(
 
     try:
         parts = client.list_parts(object_key, clean_upload_id)
-    except MultipartUploadGoneError as exc:
-        if object_is_whole():
-            return
-        raise VideoPartsMissingError("the upload is gone and no whole object is stored") from exc
-    ordered = sorted(parts, key=lambda part: part.part_number)
-    if [part.part_number for part in ordered] != list(range(1, total_parts + 1)):
-        raise VideoPartsMissingError("not every part of the segment is stored yet")
-    try:
+        ordered = sorted(parts, key=lambda part: part.part_number)
+        if [part.part_number for part in ordered] != list(range(1, total_parts + 1)):
+            raise VideoPartsMissingError("not every part of the segment is stored yet")
         client.complete(object_key, clean_upload_id, ordered, expected_size=declared)
     except MultipartIncompleteError as exc:
         raise VideoPartsMissingError("not every part of the segment is stored yet") from exc

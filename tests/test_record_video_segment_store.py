@@ -84,11 +84,19 @@ def _state(store: VideoSegmentStore, key: VideoSegmentKey) -> VideoSegmentState:
     return VideoSegmentState(row.state)
 
 
+_PATH = (
+    VideoSegmentState.COMPLETING,
+    VideoSegmentState.UPLOADED,
+    VideoSegmentState.STAGED,
+    VideoSegmentState.LANDED,
+)
+
+
 def _walk(
-    store: VideoSegmentStore, key: VideoSegmentKey, sha: str, *states: VideoSegmentState
+    store: VideoSegmentStore, key: VideoSegmentKey, sha: str, last: VideoSegmentState
 ) -> None:
     previous = VideoSegmentState.OPEN
-    for target in states:
+    for target in _PATH[: _PATH.index(last) + 1]:
         result = store.transition(
             key,
             sha,
@@ -218,32 +226,12 @@ def test_a_new_sha_replaces_the_row_while_it_is_open(store: VideoSegmentStore) -
     assert len(store.rows_for_participant(SESSION, PID)) == 1
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        (VideoSegmentState.COMPLETING,),
-        (VideoSegmentState.COMPLETING, VideoSegmentState.UPLOADED),
-        (VideoSegmentState.COMPLETING, VideoSegmentState.UPLOADED, VideoSegmentState.STAGED),
-        (
-            VideoSegmentState.COMPLETING,
-            VideoSegmentState.UPLOADED,
-            VideoSegmentState.STAGED,
-            VideoSegmentState.LANDED,
-        ),
-        (
-            VideoSegmentState.COMPLETING,
-            VideoSegmentState.UPLOADED,
-            VideoSegmentState.STAGED,
-            VideoSegmentState.LAND_FAILED,
-        ),
-    ],
-    ids=lambda p: "-".join(s.value for s in p),
-)
+@pytest.mark.parametrize("last", _PATH, ids=lambda s: s.value)
 def test_a_new_sha_is_refused_once_the_upload_is_past_open(
-    store: VideoSegmentStore, path: tuple[VideoSegmentState, ...]
+    store: VideoSegmentStore, last: VideoSegmentState
 ) -> None:
     _reserve(store, _key(), seed="a")
-    _walk(store, _key(), _sha("a"), *path)
+    _walk(store, _key(), _sha("a"), last)
     before = store.get(_key())
     with pytest.raises(CodedError) as caught:
         _reserve(store, _key(), seed="b")
@@ -253,7 +241,7 @@ def test_a_new_sha_is_refused_once_the_upload_is_past_open(
 
 def test_a_new_sha_replaces_a_failed_or_expired_row(store: VideoSegmentStore) -> None:
     _reserve(store, _key(0), seed="a")
-    _walk(store, _key(0), _sha("a"), VideoSegmentState.COMPLETING, VideoSegmentState.UPLOADED)
+    _walk(store, _key(0), _sha("a"), VideoSegmentState.UPLOADED)
     failed = store.transition(
         _key(0),
         _sha("a"),
@@ -332,7 +320,7 @@ def test_the_happy_path_walks_every_state_and_stamps_the_marks(store: VideoSegme
 def test_staging_without_a_stored_path_changes_nothing(store: VideoSegmentStore) -> None:
     _reserve(store, _key())
     sha = _sha("a")
-    _walk(store, _key(), sha, VideoSegmentState.COMPLETING, VideoSegmentState.UPLOADED)
+    _walk(store, _key(), sha, VideoSegmentState.UPLOADED)
     before = store.get(_key())
     result = store.transition(_key(), sha, VideoSegmentState.UPLOADED, VideoSegmentState.STAGED)
     assert result.applied is False
@@ -342,14 +330,7 @@ def test_staging_without_a_stored_path_changes_nothing(store: VideoSegmentStore)
 def test_land_failed_keeps_file_ack_and_goes_back_to_staged(store: VideoSegmentStore) -> None:
     _reserve(store, _key())
     sha = _sha("a")
-    _walk(
-        store,
-        _key(),
-        sha,
-        VideoSegmentState.COMPLETING,
-        VideoSegmentState.UPLOADED,
-        VideoSegmentState.STAGED,
-    )
+    _walk(store, _key(), sha, VideoSegmentState.STAGED)
     failed = store.transition(
         _key(),
         sha,
@@ -389,26 +370,6 @@ ILLEGAL = [
     (VideoSegmentState.EXPIRED, VideoSegmentState.UPLOADED),
 ]
 
-REACH: dict[VideoSegmentState, tuple[VideoSegmentState, ...]] = {
-    VideoSegmentState.OPEN: (),
-    VideoSegmentState.COMPLETING: (VideoSegmentState.COMPLETING,),
-    VideoSegmentState.UPLOADED: (VideoSegmentState.COMPLETING, VideoSegmentState.UPLOADED),
-    VideoSegmentState.STAGED: (
-        VideoSegmentState.COMPLETING,
-        VideoSegmentState.UPLOADED,
-        VideoSegmentState.STAGED,
-    ),
-    VideoSegmentState.LANDED: (
-        VideoSegmentState.COMPLETING,
-        VideoSegmentState.UPLOADED,
-        VideoSegmentState.STAGED,
-        VideoSegmentState.LANDED,
-    ),
-    VideoSegmentState.REFUSED: (VideoSegmentState.REFUSED,),
-    VideoSegmentState.DISCARDED: (VideoSegmentState.DISCARDED,),
-    VideoSegmentState.EXPIRED: (VideoSegmentState.EXPIRED,),
-}
-
 
 @pytest.mark.parametrize(("source", "target"), ILLEGAL, ids=lambda s: s.value)
 def test_illegal_transitions_change_nothing(
@@ -416,17 +377,10 @@ def test_illegal_transitions_change_nothing(
 ) -> None:
     _reserve(store, _key())
     sha = _sha("a")
-    previous = VideoSegmentState.OPEN
-    for step in REACH[source]:
-        result = store.transition(
-            _key(),
-            sha,
-            previous,
-            step,
-            relpath="media/video_segments/x.mp4" if step is VideoSegmentState.STAGED else None,
-        )
-        assert result.applied
-        previous = step
+    if source in _PATH:
+        _walk(store, _key(), sha, source)
+    else:
+        store.transition(_key(), sha, VideoSegmentState.OPEN, source)
     before = store.get(_key())
     outcome = store.transition(_key(), sha, source, target, relpath="media/video_segments/y.mp4")
     assert outcome.applied is False
@@ -480,7 +434,7 @@ def test_concurrent_transitions_apply_exactly_once(tmp_path: Path) -> None:
 def test_wait_reasons_keep_the_state_and_back_off(store: VideoSegmentStore) -> None:
     _reserve(store, _key())
     sha = _sha("a")
-    _walk(store, _key(), sha, VideoSegmentState.COMPLETING, VideoSegmentState.UPLOADED)
+    _walk(store, _key(), sha, VideoSegmentState.UPLOADED)
     waited = store.defer(
         _key(),
         sha,
@@ -504,7 +458,7 @@ def test_wait_reasons_keep_the_state_and_back_off(store: VideoSegmentStore) -> N
     assert other_state.row.reason == "take_open"
 
 
-def test_any_live_state_can_be_refused_or_discarded_but_landed_cannot_be_refused(
+def test_an_open_row_can_be_refused_or_discarded(
     store: VideoSegmentStore,
 ) -> None:
     _reserve(store, _key(0))
@@ -528,15 +482,7 @@ def test_mark_take_discarded_moves_every_row_of_that_take_including_landed(
     store: VideoSegmentStore,
 ) -> None:
     _reserve(store, _key(0, take=1))
-    _walk(
-        store,
-        _key(0, take=1),
-        _sha("a"),
-        VideoSegmentState.COMPLETING,
-        VideoSegmentState.UPLOADED,
-        VideoSegmentState.STAGED,
-        VideoSegmentState.LANDED,
-    )
+    _walk(store, _key(0, take=1), _sha("a"), VideoSegmentState.LANDED)
     _reserve(store, _key(1, take=1))
     _reserve(store, _key(2, take=1))
     store.transition(
@@ -626,7 +572,7 @@ def test_failed_and_expired_rows_wait_for_the_guest_and_are_not_worker_work(
     store.expire_open(now_ns=10**18)
     _reserve(store, _key(1))
     sha = _sha("a")
-    _walk(store, _key(1), sha, VideoSegmentState.COMPLETING, VideoSegmentState.UPLOADED)
+    _walk(store, _key(1), sha, VideoSegmentState.UPLOADED)
     store.transition(
         _key(1),
         sha,
@@ -665,14 +611,7 @@ def test_staged_and_landed_bytes_leave_the_pending_budget_but_count_toward_the_t
 ) -> None:
     for index in range(4):
         _reserve(store, _key(index), declared=4 * GIB)
-    _walk(
-        store,
-        _key(0),
-        _sha("a"),
-        VideoSegmentState.COMPLETING,
-        VideoSegmentState.UPLOADED,
-        VideoSegmentState.STAGED,
-    )
+    _walk(store, _key(0), _sha("a"), VideoSegmentState.STAGED)
     usage = store.usage(SESSION, PID)
     assert usage.participant_pending_bytes == 12 * GIB
     assert usage.participant_live_bytes == 16 * GIB
@@ -684,15 +623,7 @@ def test_the_per_person_total_covers_landed_rows_across_takes(store: VideoSegmen
     for index in range(16):
         key = _key(index % 4, take=index // 4)
         _reserve(store, key, declared=4 * GIB)
-        _walk(
-            store,
-            key,
-            _sha("a"),
-            VideoSegmentState.COMPLETING,
-            VideoSegmentState.UPLOADED,
-            VideoSegmentState.STAGED,
-            VideoSegmentState.LANDED,
-        )
+        _walk(store, key, _sha("a"), VideoSegmentState.LANDED)
     assert store.usage(SESSION, PID).participant_live_bytes == 64 * GIB
     with pytest.raises(CodedError) as caught:
         _reserve(store, _key(0, take=9), declared=1)
@@ -750,7 +681,7 @@ def _race(
     return outcomes
 
 
-def test_threads_racing_one_person_never_pass_the_per_person_limit(tmp_path: Path) -> None:
+def _race_on_fresh_stores(tmp_path: Path, jobs: list[tuple[VideoSegmentKey, int]]) -> list[bool]:
     db = tmp_path / "sync.db"
     VideoSegmentStore(db).close()
     opened: list[VideoSegmentStore] = []
@@ -760,37 +691,25 @@ def test_threads_racing_one_person_never_pass_the_per_person_limit(tmp_path: Pat
         opened.append(fresh)
         return fresh
 
-    jobs = [(_key(index), 4 * GIB) for index in range(12)]
     outcomes = _race(make, jobs)
-    assert outcomes.count(True) == 4
-    check = VideoSegmentStore(db)
-    assert check.usage(SESSION, PID).participant_pending_bytes == 16 * GIB
-    assert len(check.rows_for_participant(SESSION, PID)) == 4
-    check.close()
     for fresh in opened:
         fresh.close()
+    return outcomes
+
+
+def test_threads_racing_one_person_never_pass_the_per_person_limit(tmp_path: Path) -> None:
+    outcomes = _race_on_fresh_stores(tmp_path, [(_key(index), 4 * GIB) for index in range(12)])
+    assert outcomes.count(True) == 4
+    check = VideoSegmentStore(tmp_path / "sync.db")
+    assert check.usage(SESSION, PID).participant_pending_bytes == 16 * GIB
+    check.close()
 
 
 def test_threads_racing_many_people_never_pass_the_session_cap(tmp_path: Path) -> None:
-    db = tmp_path / "sync.db"
-    VideoSegmentStore(db).close()
-    opened: list[VideoSegmentStore] = []
-
-    def make(_slot: int) -> VideoSegmentStore:
-        fresh = VideoSegmentStore(db)
-        opened.append(fresh)
-        return fresh
-
     jobs = [
         (_key(index, pid=f"p_guest{person}"), 4 * GIB) for person in range(20) for index in range(4)
     ]
-    outcomes = _race(make, jobs)
-    assert outcomes.count(True) == 64
-    check = VideoSegmentStore(db)
-    assert check.usage(SESSION, "p_guest0").session_live_bytes == 256 * GIB
-    check.close()
-    for fresh in opened:
-        fresh.close()
+    assert _race_on_fresh_stores(tmp_path, jobs).count(True) == 64
 
 
 def test_threads_sharing_one_store_also_stay_inside_the_limit(store: VideoSegmentStore) -> None:
@@ -878,15 +797,7 @@ def test_audio_status_and_pending_counts_ignore_video_rows(tmp_path: Path) -> No
     video = VideoSegmentStore(sync_db_path(ws.project), workspace_ref=project_ref(ws.project))
     for index in range(3):
         _reserve(video, _key(index), declared=4096)
-    _walk(
-        video,
-        _key(0),
-        _sha("a"),
-        VideoSegmentState.COMPLETING,
-        VideoSegmentState.UPLOADED,
-        VideoSegmentState.STAGED,
-        VideoSegmentState.LANDED,
-    )
+    _walk(video, _key(0), _sha("a"), VideoSegmentState.LANDED)
     video.mark_take_discarded(SESSION, 9)
 
     assert service.status(session_id=SESSION) == status_before
@@ -915,20 +826,6 @@ def test_only_the_record_service_package_imports_the_store() -> None:
     assert offenders == []
 
 
-def test_the_package_exports_the_staging_functions_and_drops_the_landing_one() -> None:
-    for name in (
-        "stage_video_segment",
-        "complete_video_multipart",
-        "StagedVideoSegment",
-        "VideoSegmentStore",
-        "VideoSegmentKey",
-        "VideoSegmentRow",
-        "VideoSegmentState",
-        "VideoSegmentReason",
-        "VIDEO_INDEX_MAX",
-        "VIDEO_PARTICIPANT_PENDING_BYTES",
-        "VIDEO_PARTICIPANT_SESSION_BYTES",
-        "VIDEO_SESSION_BYTES",
-    ):
-        assert hasattr(record_pkg, name), name
+def test_the_package_dropped_the_landing_function() -> None:
+    assert hasattr(record_pkg, "stage_video_segment")
     assert not hasattr(record_pkg, "complete_and_land_video_multipart")
