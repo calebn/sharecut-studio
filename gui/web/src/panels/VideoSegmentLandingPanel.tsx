@@ -439,6 +439,7 @@ function VideoSegmentLandingPanelHost({
         <section
           className="video-segment-landing-panel"
           aria-label={SECTION_LABEL}
+          aria-busy={model.loading || undefined}
         >
           <InlineError message={model.error} origin="action" />
           <div className="video-segment-landing-row">
@@ -459,8 +460,11 @@ function VideoSegmentLandingPanelHost({
         <section
           className="video-segment-landing-panel"
           aria-label={SECTION_LABEL}
+          aria-busy="true"
         >
-          <p className="video-segment-landing-meta">Checking cameras…</p>
+          <p className="video-segment-landing-meta" role="status">
+            Checking cameras…
+          </p>
         </section>
       );
     }
