@@ -683,19 +683,83 @@ export const HostWaitingTwoGuests: Story = {
   },
 };
 
+const PROMPT_ONE = {
+  text: "Jon hasn't joined and won't be recorded.",
+  actionLabel: "Start without Jon",
+  onWait: fn(),
+  onStartWithout: fn(),
+};
+
 export const HostWaitingConsentPending: Story = {
   args: {
     seat: "host",
     people: [MAYA_YOU, JON_JOINING, ANNEKE_GUEST],
     phase: { kind: "waiting" },
     selfId: "p_host",
+    startPrompt: { ...PROMPT_ONE, open: false },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Joining…")).toBeInTheDocument();
     const record = canvas.getByRole("button", { name: "Record" });
-    await expect(record).toBeDisabled();
-    await expect(record).toHaveAttribute("title", "Waiting for Jon to join");
+    await expect(record).toBeEnabled();
+    await expect(record).toHaveAccessibleDescription(PROMPT_ONE.text);
+  },
+};
+
+export const HostStartPromptOneName: Story = {
+  args: {
+    ...HostWaitingConsentPending.args,
+    startPrompt: { ...PROMPT_ONE, open: true },
+  },
+  play: async ({ canvasElement }) => {
+    const group = within(canvasElement).getByRole("group", {
+      name: PROMPT_ONE.text,
+    });
+    await expect(
+      within(group).getByRole("button", { name: "Wait" }),
+    ).toHaveFocus();
+    await expect(
+      within(group).getByRole("button", { name: "Start without Jon" }),
+    ).toBeEnabled();
+  },
+};
+
+export const HostStartPromptTwoNames: Story = {
+  args: {
+    ...HostWaitingConsentPending.args,
+    people: [MAYA_YOU, JON_JOINING, { ...JON_JOINING, person: ANNEKE }],
+    startPrompt: {
+      open: true,
+      text: "Jon and Anneke de Vries haven't joined and won't be recorded.",
+      actionLabel: "Start without Jon and Anneke de Vries",
+      onWait: fn(),
+      onStartWithout: fn(),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: "Start without Jon and Anneke de Vries",
+      }),
+    ).toBeEnabled();
+  },
+};
+
+export const HostStartPromptPhone: Story = {
+  args: { ...HostStartPromptOneName.args, ...phone },
+};
+
+export const HostLiveGuestNotInTake: Story = {
+  args: {
+    seat: "host",
+    people: [MAYA_YOU, { ...JON_JOINING, presence: "notInTake" }, ANNEKE_GUEST],
+    selfId: "p_host",
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText("Not in this take yet"),
+    ).toBeInTheDocument();
   },
 };
 

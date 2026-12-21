@@ -12,6 +12,7 @@ type SoloRoomStartInput = {
   readonly project: ProjectView | null;
   readonly state: string | undefined;
   readonly hasSnapshot: boolean;
+  readonly startPromptOpen?: boolean;
 };
 
 export function useSoloRoomStart({
@@ -19,6 +20,7 @@ export function useSoloRoomStart({
   project,
   state,
   hasSnapshot,
+  startPromptOpen = false,
 }: SoloRoomStartInput) {
   const lobbyShown = hasSnapshot && state === "lobby";
   const settled = !room.transportBusy;
@@ -66,7 +68,7 @@ export function useSoloRoomStart({
     }
   }, [focusStart, state]);
   useEffect(() => {
-    if (!focusStart || !lobbyShown || !settled) return;
+    if (!focusStart || !lobbyShown || !settled || startPromptOpen) return;
     const start = document.querySelector<HTMLButtonElement>(".sys-record-btn");
     if (start && document.activeElement === start) return;
     if (startReady && start && !start.disabled) {
