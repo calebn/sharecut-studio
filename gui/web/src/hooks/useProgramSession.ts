@@ -1,22 +1,12 @@
 import { useEffect } from "react";
 import { useDawStore } from "../state/dawStore";
 import { emptyProgramSession } from "../state/programSessionSlice";
-import { sendProgram } from "../video/programSend";
-import {
-  dropLivePin,
-  type ProgramOpResult,
-  runEndLivePin,
-} from "../video/programSessionOps";
+import { dispatchProgram } from "../video/programDispatch";
+import { dropLivePin, runEndLivePin } from "../video/programSessionOps";
 import { programShown } from "../video/videoProgramViewModel";
 
 export function endOpenPin(endSec?: number): void {
-  const result: ProgramOpResult | null = runEndLivePin(endSec);
-  if (!result?.send) return;
-  sendProgram(result.path, result.send).then((outcome) => {
-    if (outcome.status === "refused" && !outcome.told) {
-      useDawStore.getState().announceStatus(outcome.message, { tone: "error" });
-    }
-  });
+  void dispatchProgram(runEndLivePin(endSec));
 }
 
 export function useProgramSession(hostPath: string): void {

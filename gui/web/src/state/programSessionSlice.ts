@@ -15,7 +15,7 @@ export type ProgramSession = Readonly<{
   previewIndex: number | null;
   gridLayout: ProgramGridLayout | null;
   reviewShotId: string | null;
-  inFlightShotId: string | null | typeof NO_SHOT_IN_FLIGHT;
+  inFlightShotId: string | null;
   studioOpen: boolean;
 }>;
 

@@ -39,12 +39,13 @@ export function keyFromCode(code: string | undefined): string | null {
   return PUNCTUATION_CODE_KEYS[code] ?? null;
 }
 
-export function physicalKey(
-  e: Pick<KeyboardEvent, "key" | "code">,
-): string | null {
-  const digit = /^Digit([0-9])$/.exec(e.code);
+export function physicalKey(e: {
+  readonly key: string;
+  readonly code?: string;
+}): string | null {
+  const digit = /^Digit([0-9])$/.exec(e.code ?? "");
   if (digit) return digit[1] ?? null;
-  const pad = /^Numpad([0-9])$/.exec(e.code);
+  const pad = /^Numpad([0-9])$/.exec(e.code ?? "");
   if (pad && e.key === pad[1]) return pad[1] ?? null;
   return null;
 }

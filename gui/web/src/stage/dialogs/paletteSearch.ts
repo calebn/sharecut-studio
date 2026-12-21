@@ -55,6 +55,7 @@ export const PALETTE_CATEGORY_LABELS: Readonly<
   view: "View",
   ui: "App",
   presence: "Following",
+  video: "Video",
 };
 
 /** Consecutive rows of one category, in the order given. */

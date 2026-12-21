@@ -27,6 +27,7 @@ import { registerApplyWordListCommand } from "./transcriptApplyWordList";
 import { registerTranscriptIgnoreCommands } from "./transcriptIgnore";
 import { registerTranscriptRangeCommands } from "./transcriptRange";
 import { registerTranscriptWordCommands } from "./transcriptWord";
+import { registerVideoCommands } from "./videoHost";
 import {
   registerPaletteCommands,
   registerTranscriptViewCommands,
@@ -67,4 +68,5 @@ export function registerDawCommands(): void {
   registerEnvelopeCommands();
   registerFeedbackCommands();
   registerCommentCommands();
+  registerVideoCommands();
 }

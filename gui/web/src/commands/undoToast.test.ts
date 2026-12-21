@@ -155,6 +155,26 @@ type Proof = { file: string; test: string; shows?: RegExp };
 
 /** The toast comes from a gesture or panel; the named test must assert its Undo. */
 const COVERED: Record<string, Proof> = {
+  "video.switchAngle": {
+    file: "commands/videoHost.test.tsx",
+    test: "starts a live pin while playing and sends one PinShot when the next key ends it",
+    shows: /undo: HEAD/,
+  },
+  "video.wide": {
+    file: "commands/videoHost.test.tsx",
+    test: "keeps the pin up to the playhead and offers Undo",
+    shows: /undo: HEAD/,
+  },
+  "video.grid": {
+    file: "commands/videoHost.test.tsx",
+    test: "pins a grid over a selected range and cycles the layout",
+    shows: /Switched to a 2-up grid/,
+  },
+  "video.endLivePin": {
+    file: "commands/videoHost.test.tsx",
+    test: "keeps the pin up to the playhead and offers Undo",
+    shows: /undo: HEAD/,
+  },
   "edit.restoreClipBleed": {
     file: "commands/clipBleed.test.ts",
     test: "sends the selected opaque target unchanged and offers exact acknowledged Undo",

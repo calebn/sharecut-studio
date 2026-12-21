@@ -50,6 +50,13 @@ export function runEndLivePin(endSec?: number): ProgramOpResult | null {
   );
 }
 
+export function dropPreview(): void {
+  const { programSession, patchProgramSession } = useDawStore.getState();
+  if (programSession?.previewIndex != null) {
+    patchProgramSession({ previewIndex: null });
+  }
+}
+
 export function dropLivePin(): void {
   const { programSession, patchProgramSession } = useDawStore.getState();
   if (programSession?.livePin) patchProgramSession({ livePin: null });

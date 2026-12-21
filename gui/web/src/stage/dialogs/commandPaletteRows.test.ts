@@ -54,6 +54,7 @@ describe("paletteCommands", () => {
     const expected = listCatalogIds().filter(
       (id) =>
         COMMANDS[id]?.paletteRunnable !== false &&
+        !id.startsWith("video.") &&
         id !== "ui.toggleCommandPalette",
     );
     expect(

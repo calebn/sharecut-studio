@@ -19,11 +19,12 @@ export const SHARED_KEY_ORDER: readonly SharedKeyOrder[] = [
     key: "Escape",
     order: [
       "history.returnToNow",
+      "video.endLivePin",
       "edit.clearSelection",
       "presence.unfollow",
       "feedback.dismiss",
     ],
-    why: "the innermost thing ends first (design-system element 14): viewing an earlier point returns to now, then the Inspector, then the selection, then Follow, then the newest message; each row's when-clause fails when its thing is not there, so Esc moves on to the next",
+    why: "the innermost thing ends first (design-system element 14): viewing an earlier point returns to now, then a live camera switch ends, then the Inspector, then the selection, then Follow, then the newest message; each row's when-clause fails when its thing is not there, so Esc moves on to the next",
   },
   {
     key: "ArrowLeft",

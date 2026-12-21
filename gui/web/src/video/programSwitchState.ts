@@ -52,12 +52,7 @@ export type ProgramSwitchKeyIntent =
       readonly cameraCount: number;
     } & CamDigit)
   | { readonly kind: "pin_wide" }
-  | { readonly kind: "pin_grid" }
-  | { readonly kind: "end_live_pin" }
-  | { readonly kind: "clear_preview" };
-export type ProgramSwitchKeyResolution =
-  | { readonly handled: false; readonly intent: null }
-  | { readonly handled: true; readonly intent: ProgramSwitchKeyIntent };
+  | { readonly kind: "pin_grid" };
 export type ProgramSend =
   | { readonly kind: "pin"; readonly payload: PinShotPayload }
   | { readonly kind: "refused"; readonly reason: PickRefusal };
@@ -94,12 +89,8 @@ export type ShotAngleExplanation = {
   readonly detail: string;
 };
 
-const UNHANDLED: ProgramSwitchKeyResolution = { handled: false, intent: null };
-const DIGIT_RE = /^Digit([1-9])$/;
 const INTENT_SET = new Set(
-  "pin_camera,preview_camera,camera_out_of_range,pin_wide,pin_grid,end_live_pin,clear_preview".split(
-    ",",
-  ),
+  "pin_camera,preview_camera,camera_out_of_range,pin_wide,pin_grid".split(","),
 );
 const tr = (
   state: ProgramSwitchState,
@@ -174,66 +165,6 @@ export function createProgramSwitchState(input: {
   };
 }
 
-export function resolveProgramSwitchKey(input: {
-  readonly code: string;
-  readonly key?: string;
-  readonly altKey?: boolean;
-  readonly ctrlKey?: boolean;
-  readonly metaKey?: boolean;
-  readonly shiftKey?: boolean;
-  readonly repeat?: boolean;
-  readonly hasVideo: boolean;
-  readonly isTextInputFocused?: boolean;
-  readonly cameraCount: number;
-  readonly hasActiveLivePin?: boolean;
-  readonly hasActivePreview?: boolean;
-}): ProgramSwitchKeyResolution {
-  reqObj(input, "input");
-  const hasVideo = reqBool(input.hasVideo, "hasVideo");
-  const cameraCount = reqNonNeg(input.cameraCount, "cameraCount", true);
-  if (typeof input.code !== "string") fail("code must be string");
-  if (
-    !hasVideo ||
-    input.isTextInputFocused ||
-    input.ctrlKey ||
-    input.metaKey ||
-    input.repeat
-  )
-    return UNHANDLED;
-  const alt = Boolean(input.altKey);
-  const shift = Boolean(input.shiftKey);
-  const m = DIGIT_RE.exec(input.code);
-  if (m && !shift) {
-    const digit = Number(m[1]);
-    const cameraIndex = digit - 1;
-    return {
-      handled: true,
-      intent:
-        cameraIndex >= cameraCount
-          ? { kind: "camera_out_of_range", cameraIndex, digit, cameraCount }
-          : { kind: alt ? "preview_camera" : "pin_camera", cameraIndex, digit },
-    };
-  }
-  if (!alt && !shift) {
-    if (input.code === "KeyW")
-      return { handled: true, intent: { kind: "pin_wide" } };
-    if (input.code === "KeyG")
-      return { handled: true, intent: { kind: "pin_grid" } };
-    if (
-      input.code === "Escape" &&
-      (input.hasActiveLivePin || input.hasActivePreview)
-    ) {
-      return {
-        handled: true,
-        intent: {
-          kind: input.hasActiveLivePin ? "end_live_pin" : "clear_preview",
-        },
-      };
-    }
-  }
-  return UNHANDLED;
-}
-
 export function nextGridLayout(
   cameras: readonly ProgramCameraView[],
   current: ProgramGridLayout | null,
@@ -244,7 +175,7 @@ export function nextGridLayout(
   return fits[(at + 1) % fits.length] ?? null;
 }
 
-function pickWant(
+export function pickWant(
   intent: ProgramSwitchKeyIntent,
   layout: ProgramGridLayout | null,
   cameras: readonly ProgramCameraView[],
@@ -330,12 +261,9 @@ export function applyProgramSwitchIntent(input: {
     checkCamDigit(raw, false);
 
   if (!state.hasVideo) return tr(state, null, true);
-  if (intent.kind === "camera_out_of_range" || intent.kind === "end_live_pin")
-    return tr(state);
+  if (intent.kind === "camera_out_of_range") return tr(state);
   if (intent.kind === "preview_camera")
     return tr({ ...state, previewCameraIndex: intent.cameraIndex });
-  if (intent.kind === "clear_preview")
-    return tr({ ...state, previewCameraIndex: null });
 
   const { want, nextGridLayout: nextGrid } = pickWant(
     intent,

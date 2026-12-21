@@ -66,6 +66,16 @@ def test_keymap_chords_keep_shift_on_shifted_bare_keys() -> None:
     assert chords["view.waveformZoomOut"] == "Shift+ArrowDown"
 
 
+def test_keymap_chords_read_the_video_rows_by_their_displayed_keys() -> None:
+    mod = load_script("check_capabilities_manifest")
+    chords = mod._keymap_chords()
+    assert chords["video.switchAngle"] == "1\u20139"
+    assert chords["video.previewAngle"] == "Alt+1\u20139"
+    assert chords["video.wide"] == "W"
+    assert chords["video.grid"] == "G"
+    assert chords["video.endLivePin"] == "Escape"
+
+
 def test_gui_capability_without_presence_is_an_error() -> None:
     mod = load_script("check_capabilities_manifest")
     errors = mod.presence_errors(

@@ -17,15 +17,8 @@ import {
 import { activeShotAt } from "../video/programPayloads";
 import { sendProgram } from "../video/programSend";
 import {
-  type ProgramOpResult,
-  runEndLivePin,
-  runSwitchIntent,
-} from "../video/programSessionOps";
-import {
   type DirectorReviewQueue,
-  type ProgramSwitchKeyIntent,
   type ProgramSwitchState,
-  resolveProgramSwitchKey,
   stepDirectorReview,
 } from "../video/programSwitchState";
 import {
@@ -104,30 +97,12 @@ export type VideoProgramModel = {
   readonly directTheShow: () => void;
   readonly dismissCard: () => void;
   readonly setProgramMode: (mode: ProgramMode) => void;
-  readonly triggerCameraAngle: (
-    cameraIndex: number,
-    previewOnly?: boolean,
-  ) => void;
-  readonly triggerWide: () => void;
-  readonly triggerGridCycle: () => void;
-  readonly endLivePin: () => void;
-  readonly clearPreview: () => void;
   readonly selectShot: (shotId: string) => void;
   readonly stepReview: (direction: "prev" | "next") => void;
   readonly jumpNextUnreviewed: () => void;
   readonly markShotReviewed: (shotId: string) => void;
   readonly markAllReviewed: () => void;
   readonly toggleShotPin: (shotId: string) => void;
-  readonly handleSwitchKey: (input: {
-    readonly code: string;
-    readonly key?: string;
-    readonly altKey?: boolean;
-    readonly ctrlKey?: boolean;
-    readonly metaKey?: boolean;
-    readonly shiftKey?: boolean;
-    readonly repeat?: boolean;
-    readonly isTextInputFocused?: boolean;
-  }) => boolean;
 };
 
 function isActiveHostPath(enabled: boolean, projectPath: string): boolean {
@@ -214,7 +189,7 @@ export function useVideoProgram(
     (path: string, command: ProgramCommand) => {
       const isCurrent = () => mountedRef.current && pathRef.current === path;
       if (isCurrent()) setErrorState(null);
-      sendProgram(path, command).then((outcome) => {
+      void sendProgram(path, command).then((outcome) => {
         if (!isCurrent() || outcome.status === "queued") return;
         if (outcome.status === "refused") {
           if (outcome.code === "shot_not_found") {
@@ -237,15 +212,6 @@ export function useVideoProgram(
   const send = useCallback(
     (command: ProgramCommand) => sendOn(cleanPath, command),
     [cleanPath, sendOn],
-  );
-
-  const settle = useCallback(
-    (result: ProgramOpResult | null) => {
-      if (!result) return;
-      if (result.notice !== null) patchLocal({ notice: result.notice });
-      if (result.send) sendOn(result.path, result.send);
-    },
-    [patchLocal, sendOn],
   );
 
   useEffect(() => {
@@ -337,14 +303,6 @@ export function useVideoProgram(
     [activeShot, activeSpeaker, cameras, visible],
   );
 
-  const applyIntent = useCallback(
-    (intent: ProgramSwitchKeyIntent) => {
-      if (!visible) return;
-      settle(runSwitchIntent(intent));
-    },
-    [settle, visible],
-  );
-
   const sendEdit = useCallback(
     (command: ProgramCommand | null) => {
       if (visible && command) send(command);
@@ -369,36 +327,6 @@ export function useVideoProgram(
     },
     [sendEdit, view.mode],
   );
-
-  const triggerCameraAngle = useCallback(
-    (cameraIndex: number, previewOnly = false) => {
-      if (!Number.isInteger(cameraIndex) || cameraIndex < 0) return;
-      if (!cameras[cameraIndex]?.synced) return;
-      applyIntent({
-        kind: previewOnly ? "preview_camera" : "pin_camera",
-        cameraIndex,
-        digit: cameraIndex + 1,
-      });
-    },
-    [applyIntent, cameras],
-  );
-
-  const triggerWide = useCallback(() => {
-    applyIntent({ kind: "pin_wide" });
-  }, [applyIntent]);
-
-  const triggerGridCycle = useCallback(() => {
-    applyIntent({ kind: "pin_grid" });
-  }, [applyIntent]);
-
-  const endLivePin = useCallback(() => {
-    if (!visible) return;
-    settle(runEndLivePin());
-  }, [settle, visible]);
-
-  const clearPreview = useCallback(() => {
-    applyIntent({ kind: "clear_preview" });
-  }, [applyIntent]);
 
   const selectShot = useCallback(
     (shotId: string) => {
@@ -464,35 +392,6 @@ export function useVideoProgram(
     [sendEdit, shots],
   );
 
-  const handleSwitchKey = useCallback(
-    (input: {
-      readonly code: string;
-      readonly key?: string;
-      readonly altKey?: boolean;
-      readonly ctrlKey?: boolean;
-      readonly metaKey?: boolean;
-      readonly shiftKey?: boolean;
-      readonly repeat?: boolean;
-      readonly isTextInputFocused?: boolean;
-    }): boolean => {
-      const resolution = resolveProgramSwitchKey({
-        ...input,
-        hasVideo: visible,
-        cameraCount: cameras.length,
-        hasActiveLivePin: switchState.activeLivePin !== null,
-        hasActivePreview: switchState.previewCameraIndex !== null,
-      });
-      if (!resolution.handled) return false;
-      if (resolution.intent.kind === "end_live_pin") {
-        endLivePin();
-        return true;
-      }
-      applyIntent(resolution.intent);
-      return true;
-    },
-    [applyIntent, cameras.length, endLivePin, switchState, visible],
-  );
-
   return {
     visible,
     error: active && errorState?.path === cleanPath ? errorState.message : null,
@@ -514,17 +413,11 @@ export function useVideoProgram(
     directTheShow,
     dismissCard,
     setProgramMode,
-    triggerCameraAngle,
-    triggerWide,
-    triggerGridCycle,
-    endLivePin,
-    clearPreview,
     selectShot,
     stepReview,
     jumpNextUnreviewed,
     markShotReviewed,
     markAllReviewed,
     toggleShotPin,
-    handleSwitchKey,
   };
 }

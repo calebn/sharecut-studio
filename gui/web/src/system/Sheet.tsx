@@ -52,6 +52,7 @@ export type SheetProps = {
   onDetentChange?: (detent: DrawerDetent) => void;
   /** Extra class on the Dialog or BottomSheet panel, for a sheet with its own width. */
   panelClassName?: string;
+  shortcuts?: readonly string[];
   /** Centered, end and bottom forms: the control that takes focus on open, instead of Close. Wins over `focusTitleOnOpen`. */
   initialFocusRef?: RefObject<HTMLElement | null>;
   focusTitleOnOpen?: boolean;
@@ -122,6 +123,7 @@ export function Sheet({
   initialFocusRef,
   focusTitleOnOpen,
   animateDetent = false,
+  shortcuts,
 }: SheetProps) {
   const heading = step ? step.title : title;
   const initial: DrawerDetent = detent === "fit" ? "half" : detent;
@@ -196,6 +198,7 @@ export function Sheet({
         edge={form === "end" ? "end" : undefined}
         panelClassName={panelClassName ? `${frame} ${panelClassName}` : frame}
         footer={footer}
+        shortcuts={shortcuts}
       >
         {body}
       </Dialog>

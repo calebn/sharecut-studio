@@ -213,6 +213,7 @@ export const TOAST_COPY = {
   "models.removeFailed": (name: string, detail: string) =>
     `Couldn't remove ${name}. ${detail}`,
   "models.removed": (name: string) => `${name} removed.`,
+  "palette.notRemappable": "1–9 follow the camera order and can't be changed",
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,
   "pending.appliedFallback": "Applied the suggestion",
@@ -248,6 +249,10 @@ export const TOAST_COPY = {
   "presence.leaderLeft": (name: string) => `${name} left`,
   "presence.stoppedFollowing": "Stopped following",
   "program.queued": "Camera change queued. Reconnect to send it.",
+  "program.switched": (camera: string, from: string, to: string | null) =>
+    to === null
+      ? `Switched to ${camera} from ${from}`
+      : `Switched to ${camera} from ${from} to ${to}`,
   "project.alreadyOpen": "Episode already open",
   "project.closing": "Closing project…",
   "project.openFailed": (reason: string) => `Open failed: ${reason}`,

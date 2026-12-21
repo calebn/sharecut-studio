@@ -5254,7 +5254,7 @@
       "id": "daw.feed.groundedCopy",
       "label": "Grounded show notes",
       "effect": "project",
-      "service": "GroundedCopyService (Deliver › Show notes and feed GroundedCopyTray via /api/feed/grounded-copy*, CLI, MCP); pending proposals live in artifacts/deliver/grounded_copy.json and feed notes_html / clip export sidecars once accepted without overwriting pinned text",
+      "service": "GroundedCopyService (Deliver \u203a Show notes and feed GroundedCopyTray via /api/feed/grounded-copy*, CLI, MCP); pending proposals live in artifacts/deliver/grounded_copy.json and feed notes_html / clip export sidecars once accepted without overwriting pinned text",
       "industry_standard_key": false,
       "gates": [
         "hostProjectLoaded"
@@ -5269,7 +5269,7 @@
         "skill": "podcast-show-notes"
       },
       "omit": {
-        "keyboard_reason": "Reviewed from Deliver › Show notes and feed, CLI, MCP, and skill; no global keyboard shortcut"
+        "keyboard_reason": "Reviewed from Deliver \u203a Show notes and feed, CLI, MCP, and skill; no global keyboard shortcut"
       },
       "presence": {
         "cursor": "none",
@@ -5340,7 +5340,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel reads the same Program from the project view, and its keys and buttons are not global shortcuts"
+        "keyboard_reason": "CLI and MCP; the Video studio Program panel reads the same Program from the project view"
       },
       "tooltip": "See the director's mode, switch count and every shot with its reason",
       "presence": {
@@ -5364,7 +5364,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons and keys, not from a global shortcut"
+        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons"
       },
       "tooltip": "Let the director cut the show, or keep the shots as they are",
       "presence": {
@@ -5398,23 +5398,127 @@
     },
     {
       "id": "daw.video.pinShot",
-      "label": "Pin a camera over a range",
+      "label": "Switch to camera",
       "effect": "project",
       "service": "video_program.apply_pin_shot (via the document command bus)",
       "industry_standard_key": false,
       "gates": [
-        "hostProjectLoaded"
+        "programKeysActive"
       ],
       "surfaces": {
+        "command": "video.switchAngle",
+        "gui": [
+          "videoProgram.angleStrip"
+        ],
+        "keyboard": "1\u20139",
         "cli": "podcast video program pin",
         "mcp": [
           "video_program_tool"
         ]
       },
-      "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons and keys, not from a global shortcut"
-      },
+      "omit": {},
       "tooltip": "Hold one camera, or a split, over a range the director leaves alone, or from a start to the next cut",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.pinWide",
+      "label": "Switch to the wide",
+      "effect": "project",
+      "service": "video_program.apply_pin_shot (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "programKeysActive"
+      ],
+      "surfaces": {
+        "command": "video.wide",
+        "gui": [
+          "videoProgram.angleStrip"
+        ],
+        "keyboard": "W",
+        "cli": "podcast video program pin",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {},
+      "tooltip": "Show the wide camera from the playhead, over the selected range, or from a start to the next cut",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.pinGrid",
+      "label": "Switch to a grid",
+      "effect": "project",
+      "service": "video_program.apply_pin_shot (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "programKeysActive"
+      ],
+      "surfaces": {
+        "command": "video.grid",
+        "gui": [
+          "videoProgram.angleStrip"
+        ],
+        "keyboard": "G",
+        "cli": "podcast video program pin",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {},
+      "tooltip": "Show a grid of cameras; each press moves to the next of 2-up, 3-up and 4-up",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.previewAngle",
+      "label": "Preview camera while held",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "programKeysActive"
+      ],
+      "surfaces": {
+        "command": "video.previewAngle",
+        "keyboard": "Alt+1\u20139"
+      },
+      "omit": {},
+      "tooltip": "Show a camera in the Monitor while the key is held; writes nothing",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.endLivePin",
+      "label": "End live switch",
+      "effect": "project",
+      "service": "video_program.apply_pin_shot (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "programLivePin"
+      ],
+      "surfaces": {
+        "command": "video.endLivePin",
+        "gui": [
+          "videoProgram.angleStrip"
+        ],
+        "keyboard": "Escape",
+        "cli": "podcast video program pin",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {},
+      "tooltip": "Keep what was switched up to the playhead and stop the live pin",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -5436,7 +5540,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons and keys, not from a global shortcut"
+        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons"
       },
       "tooltip": "Give pinned shots back to the director",
       "presence": {
@@ -5460,7 +5564,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons and keys, not from a global shortcut"
+        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons"
       },
       "tooltip": "Show another camera in one shot and pin it",
       "presence": {
@@ -5484,7 +5588,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons and keys, not from a global shortcut"
+        "keyboard_reason": "CLI and MCP; the Video studio Program panel sends it from its own buttons"
       },
       "tooltip": "Keep the shots you watched from being re-cut",
       "presence": {

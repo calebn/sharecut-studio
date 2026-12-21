@@ -9,6 +9,7 @@ import type { ProgramReply } from "./programCommands";
 import {
   extractEpisodeProgramShotIds,
   reduceEndLivePin,
+  reduceRangePin,
   reduceSwitchIntent,
   replyNotice,
   reviewCommand,
@@ -113,10 +114,12 @@ describe("reduceSwitchIntent", () => {
       PROGRAM,
       false,
     );
-    expect(missing.notice).toBe("Camera 5 is not configured (3 available).");
+    expect(missing.notice).toBe(
+      "Camera 5 isn't set up. This show has 3 cameras.",
+    );
   });
 
-  it("previews a synced camera and clears the preview", () => {
+  it("previews a synced camera without a notice or a send", () => {
     const shown = reduceSwitchIntent(
       session(),
       { kind: "preview_camera", cameraIndex: 1, digit: 2 },
@@ -125,16 +128,52 @@ describe("reduceSwitchIntent", () => {
       false,
     );
     expect(shown.session.previewIndex).toBe(1);
-    expect(shown.notice).toBe("Previewing Guest (Esc to clear).");
-    const cleared = reduceSwitchIntent(
-      shown.session,
-      { kind: "clear_preview" },
-      2,
+    expect(shown.notice).toBeNull();
+    expect(shown.send).toBeNull();
+  });
+});
+
+describe("reduceRangePin", () => {
+  it("pins the picked camera over the span and names a refusal", () => {
+    const pinned = reduceRangePin(
+      session(),
+      digit(1),
+      { start: 3, end: 8 },
       PROGRAM,
-      true,
     );
-    expect(cleared.session.previewIndex).toBeNull();
-    expect(cleared.notice).toBeNull();
+    expect(pinned.send).toEqual({
+      kind: "pin",
+      payload: { cam: "camB", start: 3, end: 8 },
+    });
+    const grid = reduceRangePin(
+      session(),
+      { kind: "pin_grid" },
+      { start: 3, end: 8 },
+      PROGRAM,
+    );
+    expect(grid.send).toEqual({
+      kind: "pin",
+      payload: { cam: "camA", start: 3, end: 8, also: ["camB"] },
+    });
+    expect(grid.session.gridLayout).toBe("split_2up");
+    const unsynced = reduceRangePin(
+      session(),
+      digit(2),
+      { start: 3, end: 8 },
+      PROGRAM,
+    );
+    expect(unsynced.send).toBeNull();
+    expect(unsynced.notice).toBe("Third is still syncing.");
+    const missing = reduceRangePin(
+      session(),
+      { kind: "camera_out_of_range", cameraIndex: 4, digit: 5, cameraCount: 3 },
+      { start: 3, end: 8 },
+      PROGRAM,
+    );
+    expect(missing.send).toBeNull();
+    expect(missing.notice).toBe(
+      "Camera 5 isn't set up. This show has 3 cameras.",
+    );
   });
 });
 
