@@ -10,7 +10,7 @@ import {
 
 const SEND_FAILED = "Couldn't update the Program. Try again.";
 
-export type ProgramOutcome =
+type ProgramOutcome =
   | { readonly status: "sent"; readonly reply: ProgramReply }
   | { readonly status: "queued" }
   | {
@@ -20,7 +20,7 @@ export type ProgramOutcome =
       readonly told: boolean;
     };
 
-export function shotIdOf(command: ProgramCommand): string | null {
+function shotIdOf(command: ProgramCommand): string | null {
   switch (command.kind) {
     case "angle":
       return command.payload.shot_id;

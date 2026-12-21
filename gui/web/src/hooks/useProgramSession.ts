@@ -5,7 +5,7 @@ import { dispatchProgram } from "../video/programDispatch";
 import { dropLivePin, runEndLivePin } from "../video/programSessionOps";
 import { programShown } from "../video/videoProgramViewModel";
 
-export function endOpenPin(endSec?: number): void {
+function endOpenPin(endSec?: number): void {
   void dispatchProgram(runEndLivePin(endSec));
 }
 
