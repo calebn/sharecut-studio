@@ -5,6 +5,7 @@ import {
   autoReframeCamera,
   configureVideoCaptions,
   fetchVideoCameras,
+  fetchVideoManifest,
   renderVideoCaptions,
   setCameraReframe,
   setShotReframe,
@@ -14,7 +15,11 @@ import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
-import { videoCamera } from "../test/videoMonitorFixtures";
+import {
+  videoCamera,
+  videoCameraMedia,
+  videoManifest,
+} from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
   captionsConfig,
@@ -26,6 +31,7 @@ import { VideoReframePanel } from "./VideoReframePanel";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoCameras: vi.fn(),
+  fetchVideoManifest: vi.fn(),
   setCameraReframe: vi.fn(),
   setShotReframe: vi.fn(),
   autoReframeCamera: vi.fn(),
@@ -275,5 +281,93 @@ describe("VideoReframePanel", () => {
         }),
       ),
     );
+  });
+
+  it("renders live still and proxy video frames behind crop box and switches manifests on camera switch", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Host Cam" }),
+        videoCamera({
+          camera_id: "cam-b",
+          label: "Guest Cam",
+          media: [videoCameraMedia({ quick_fp: "fp-cam-b" })],
+        }),
+      ],
+    });
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_path, fp) => {
+      if (fp === "fp-cam-a") {
+        return videoManifest({
+          quick_fp: "fp-cam-a",
+          tiers: {},
+          sprites: [],
+          stills: [
+            {
+              pts_ms: 0,
+              sha256: "still0",
+              byte_size: 40_000,
+              asset_key: "stills/fp-cam-a/0.jpg",
+            },
+          ],
+        });
+      }
+      return videoManifest({
+        quick_fp: "fp-cam-b",
+        stills: [],
+        tiers: {
+          "540p": [
+            {
+              index: 0,
+              start_sec: 0,
+              end_sec: 60,
+              sha256: "abc123",
+              byte_size: 512_000,
+              asset_key: "proxies/fp-cam-b/540p/0000.mp4",
+            },
+          ],
+        },
+      });
+    });
+
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+
+    const preview = await screen.findByRole("region", {
+      name: "Reframe crop preview",
+    });
+    await waitFor(() =>
+      expect(preview).toHaveAttribute("data-has-media", "true"),
+    );
+    const img = preview.querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/stills/fp-cam-a/0.jpg",
+    );
+    expect(preview.querySelector(".video-reframe-crop-box")).not.toBeNull();
+
+    // Switch to Guest Cam -> renders proxy video behind crop box
+    await user.click(screen.getByRole("button", { name: "Guest Cam" }));
+    await waitFor(() => expect(preview.querySelector("video")).not.toBeNull());
+    const video = preview.querySelector("video");
+    expect(video).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-b/proxies/fp-cam-b/540p/0000.mp4",
+    );
+    await expectNoA11yViolations(container);
+  });
+
+  it("falls back cleanly without preview manifest fetches on audio-only episodes", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+
+    const { container } = renderPanel(true);
+    await waitFor(() => expect(fetchVideoCameras).toHaveBeenCalledTimes(1));
+    expect(fetchVideoManifest).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
   });
 });

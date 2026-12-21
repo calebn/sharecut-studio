@@ -1,5 +1,9 @@
 import { type CSSProperties, useId, useMemo } from "react";
-import type { CaptionFormat, CropReframeAspect } from "../api";
+import type {
+  CaptionFormat,
+  CropReframeAspect,
+  VideoManifestResponse,
+} from "../api";
 import {
   MAX_CAPTION_LINES,
   MAX_ZOOM,
@@ -9,6 +13,7 @@ import {
   useVideoReframe,
   type VideoReframeModel,
 } from "../hooks/useVideoReframe";
+import { useVideoReframePreview } from "../hooks/useVideoReframePreview";
 import { useModels } from "../models";
 import { useDaw } from "../state/useDaw";
 import {
@@ -19,7 +24,11 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { selectFrameSourceTier } from "../video/frameSourceTiers";
+import { availableTiersFor, primaryQuickFp } from "../video/monitorHelpers";
+import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
 import { extractEpisodeProgramShotIds } from "../video/programEpisodeState";
+import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const SECTION_LABEL = "Video reframe and captions";
 const ASPECT_OPTIONS: readonly CropReframeAspect[] = [
@@ -57,10 +66,45 @@ function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
 
 export function VideoReframePanelView({
   model,
+  previewManifest = null,
 }: {
   readonly model: VideoReframeModel;
+  readonly previewManifest?: VideoManifestResponse | null;
 }) {
   const shotInputId = useId();
+
+  const selectedCam = model.cameras.find(
+    (cam) => cam.camera_id === model.selectedCameraId,
+  );
+  const selectedQuickFp = selectedCam ? primaryQuickFp(selectedCam) : null;
+  const previewEntry = useMemo<MonitorSlotMediaInput | undefined>(() => {
+    if (!previewManifest) return undefined;
+    const fp = selectedQuickFp ?? previewManifest.quick_fp;
+    if (!fp) return undefined;
+    const availableTiers = availableTiersFor(previewManifest, false);
+    const tierDecision = selectFrameSourceTier({
+      mode: "reframing",
+      deviceClass: "desktop",
+      isTunnelOrShare: false,
+      hasCameraMedia: true,
+      online: true,
+      hostLocal1080pOptIn: false,
+      availableTiers,
+    });
+    return {
+      quickFp: fp,
+      manifest: previewManifest,
+      still: null,
+      tierDecision,
+    };
+  }, [previewManifest, selectedQuickFp]);
+
+  const hasPreviewMedia =
+    previewEntry !== undefined &&
+    (previewEntry.tierDecision.tier === "full_res_still" ||
+      previewEntry.tierDecision.tier === "proxy_540p" ||
+      previewEntry.tierDecision.tier === "proxy_360p" ||
+      previewEntry.tierDecision.tier === "proxy_1080p_local");
 
   if (!model.visible) {
     return model.error ? (
@@ -128,7 +172,15 @@ export function VideoReframePanelView({
         className="video-reframe-preview"
         role="region"
         aria-label="Reframe crop preview"
+        data-has-media={hasPreviewMedia ? "true" : undefined}
       >
+        {hasPreviewMedia ? (
+          <VideoMonitorSlotMedia
+            entry={previewEntry}
+            fit="contain"
+            lipOffsetMs={0}
+          />
+        ) : null}
         <div
           className="video-reframe-crop-box"
           style={cropBoxStyle(model.cropBox)}
@@ -405,7 +457,18 @@ function VideoReframePanelHost({
     onSelectCamera,
     onSelectShot,
   });
-  return <VideoReframePanelView model={model} />;
+  const selectedCam = model.cameras.find(
+    (cam) => cam.camera_id === model.selectedCameraId,
+  );
+  const selectedQuickFp = selectedCam ? primaryQuickFp(selectedCam) : null;
+  const previewManifest = useVideoReframePreview({
+    enabled: model.visible,
+    projectPath,
+    quickFp: selectedQuickFp,
+  });
+  return (
+    <VideoReframePanelView model={model} previewManifest={previewManifest} />
+  );
 }
 
 /**

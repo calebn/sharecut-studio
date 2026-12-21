@@ -46,6 +46,7 @@
 
 .video-reframe-crop-box {
   position: absolute;
+  z-index: 1;
   inset-inline-start: var(--crop-left, 0%);
   inset-block-start: var(--crop-top, 0%);
   inline-size: var(--crop-width, 100%);
@@ -54,6 +55,14 @@
   border: 1px solid var(--color-accent);
   background: var(--color-bg-elevated);
   opacity: 0.7;
+  pointer-events: none;
+}
+
+.video-reframe-preview[data-has-media="true"] .video-reframe-crop-box {
+  border: var(--focus-ring-width) solid var(--color-accent);
+  outline: var(--focus-ring-width) solid var(--color-bg-canvas);
+  background: transparent;
+  opacity: 1;
 }
 
 .video-reframe-row {
