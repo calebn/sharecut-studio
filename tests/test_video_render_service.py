@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import subprocess
@@ -4128,7 +4129,11 @@ def test_render_project_video_mid_render_cancellation_preserves_cache_and_cleans
 def test_render_project_social_clip_progress_and_pre_mux_cancellation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _SW_PROBE)
+    def _fail_probe(*_a: object) -> VideoEncoderProbe:
+        raise AssertionError("probe_video_encoder_tier must not be called when probe is passed")
+
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", _fail_probe)
+    monkeypatch.setattr(svc, "probe_video_encoder_tier", _fail_probe)
     ws_dir = tmp_path / "ep_social_prog"
     ws = _setup_video_ws(ws_dir, duration_sec=6.0)
     calls: list[list[str]] = []
@@ -4152,6 +4157,33 @@ def test_render_project_social_clip_progress_and_pre_mux_cancellation(
     assert [ev.current for ev in updates] == [1, 2]
     assert rec.events[-1].kind == "end"
     _assert_no_host_paths(rec, ws_dir)
+
+    # Forwarding HEVC preference and custom master_audio_path reaches both plan and mux.
+    alt_wav = ws_dir / "export" / "alt_master.wav"
+    alt_bytes = b"RIFF-alt-social-master"
+    alt_wav.write_bytes(alt_bytes)
+    alt_calls: list[list[str]] = []
+    res_alt = svc.VideoRenderService(
+        probe=_HW_PROBE,
+        runner=_fake_runner(alt_calls),
+        ffmpeg_bin="/usr/bin/ffmpeg",
+    ).render_project_social_clip(
+        ws,
+        clip_id="clip_alt",
+        start_sec=0.5,
+        end_sec=2.5,
+        options=svc.SocialClipRenderOptions(
+            allow_hevc_hardware=True,
+            master_audio_path="export/alt_master.wav",
+            write_sidecar=True,
+        ),
+    )
+    assert res_alt.encoder_used == "h264_videotoolbox"
+    assert res_alt.sidecar_relpath == "export/clips/clip_alt.json"
+    alt_sidecar = json.loads((ws_dir / res_alt.sidecar_relpath).read_text(encoding="utf-8"))
+    assert alt_sidecar["encoder"]["encoder_name"] == res_alt.encoder_used
+    assert alt_sidecar["master_audio_sha256"] == hashlib.sha256(alt_bytes).hexdigest()
+    assert str(alt_wav) in alt_calls[1]
 
     # Cancel right after video render, before mux
     clips_dir = ws_dir / "export" / "clips"
@@ -4193,3 +4225,156 @@ def test_render_project_social_clip_progress_and_pre_mux_cancellation(
     assert rec_cancel.events[-1].kind == "cancel"
     assert rec_cancel.events[-1].task_id == "video_social_clip_render"
     _assert_no_host_paths(rec_cancel, ws_dir)
+
+
+def test_real_ffmpeg_social_clip_with_overlays_and_custom_master_audio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+
+    def _fail_probe(*_a: object) -> VideoEncoderProbe:
+        raise AssertionError("probe_video_encoder_tier must not be called when probe is injected")
+
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", _fail_probe)
+    monkeypatch.setattr(svc, "probe_video_encoder_tier", _fail_probe)
+
+    ws_dir = tmp_path / "ep_social_e2e"
+    ws = _setup_video_ws(ws_dir, duration_sec=2.0, with_video_file=False, with_master_audio=False)
+    assert ws.project.sources[1].video is not None
+    ws.project.sources[1].video.width = 320
+    ws.project.sources[1].video.height = 240
+
+    raw_cam = ws_dir / "raw" / "cam_a.mp4"
+    badge_png = ws_dir / "raw" / "badge.png"
+    custom_wav = ws_dir / "export" / "custom_master.wav"
+    custom_wav.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=navy:s=320x240:r=30:d=2.0",
+            "-c:v",
+            live_probe.encoder or "libopenh264",
+            "-pix_fmt",
+            "yuv420p",
+            str(raw_cam),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=gold:s=64x64:d=0.1",
+            "-frames:v",
+            "1",
+            str(badge_png),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=523:sample_rate=48000:duration=2.0",
+            "-c:a",
+            "pcm_s16le",
+            str(custom_wav),
+        ],
+        check=True,
+    )
+
+    ws.project.sources.append(
+        SourceRecording(id="src_still", label="Badge PNG", path="raw/badge.png", duration_sec=0.0)
+    )
+    filters_out = subprocess.check_output(
+        [eng.ffmpeg, "-filters"], text=True, stderr=subprocess.STDOUT, timeout=15
+    )
+    overlays: list[Overlay] = [
+        Overlay(
+            id="ov_still",
+            kind="still",
+            start=0.2,
+            end=1.4,
+            ref="src_still",
+            z=2,
+            framing={"9:16": FrameBox(aspect="9:16", cx=0.75, cy=0.25, zoom=1.2)},
+        ),
+    ]
+    if " ass " in filters_out:
+        overlays.append(Overlay(id="ov_lt", kind="lower_third", start=0.2, end=1.5, ref="t1", z=5))
+    ws.project.timeline.program.overlays = overlays
+    save_project(ws.project, ws.path)
+
+    rec = RecordingProgress()
+    res = svc.VideoRenderService(probe=live_probe).render_project_social_clip(
+        ws,
+        clip_id="clip_overlay_e2e",
+        start_sec=0.2,
+        end_sec=1.7,
+        options=svc.SocialClipRenderOptions(
+            preset_id="social_vertical",
+            burn_captions=False,
+            write_sidecar=True,
+            master_audio_path="export/custom_master.wav",
+        ),
+        progress=rec,
+    )
+
+    out_mp4 = ws_dir / res.video_relpath
+    assert out_mp4.is_file()
+    assert res.master_audio_muxed is True
+    assert res.sidecar_relpath == "export/clips/clip_overlay_e2e.json"
+
+    probed = subprocess.run(
+        [
+            eng.ffprobe,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration:stream=codec_type,width,height",
+            "-of",
+            "json",
+            str(out_mp4),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    parsed = json.loads(probed.stdout)
+    streams = parsed["streams"]
+    assert {"video", "audio"} <= {s["codec_type"] for s in streams}
+    vstream = next(s for s in streams if s["codec_type"] == "video")
+    assert (vstream["width"], vstream["height"]) == (1080, 1920)
+    assert 1.2 <= float(parsed["format"]["duration"]) <= 1.8
+
+    sidecar = json.loads((ws_dir / res.sidecar_relpath).read_text(encoding="utf-8"))
+    assert sidecar["master_audio_sha256"] == hashlib.sha256(custom_wav.read_bytes()).hexdigest()
+    assert sidecar["encoder"]["encoder_name"] == res.encoder_used
+    assert rec.events[0].kind == "start"
+    assert rec.events[-1].kind == "end"
+    _assert_no_host_paths(rec, ws_dir)

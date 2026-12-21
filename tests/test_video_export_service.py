@@ -863,6 +863,74 @@ class TestPlanProjectSocialClip:
             plan_project_social_clip(ws, clip_id="ok1", start_sec=0.0, end_sec=10.0)
         assert exc_none.value.code == "no_encoder"
 
+    def test_probe_allow_hevc_and_custom_master_audio_parity(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def _fail_probe(*_a: object) -> VideoEncoderProbe:
+            raise AssertionError("probe_video_encoder_tier must not be called when probe is passed")
+
+        monkeypatch.setattr(ve, "probe_video_encoder_tier", _fail_probe)
+        ws = _make_workspace(tmp_path / "ep_parity")
+        custom_audio = ws.path.parent / "export" / "custom_clip_master.wav"
+        custom_bytes = b"RIFF-custom-clip-master-wav"
+        custom_audio.write_bytes(custom_bytes)
+
+        h264_plan = plan_project_social_clip(
+            ws,
+            clip_id="clip_h264",
+            start_sec=0.0,
+            end_sec=15.0,
+            probe=HW_PROBE,
+            allow_hevc_hardware=False,
+            master_audio_path="export/custom_clip_master.wav",
+            write_sidecar=True,
+        )
+        assert h264_plan.plan.sidecar["encoder"]["encoder_name"] == "h264_videotoolbox"
+        assert (
+            h264_plan.plan.sidecar["master_audio_sha256"]
+            == hashlib.sha256(custom_bytes).hexdigest()
+        )
+
+        hevc_plan = plan_project_social_clip(
+            ws,
+            clip_id="clip_hevc",
+            start_sec=0.0,
+            end_sec=15.0,
+            probe=HW_PROBE,
+            allow_hevc_hardware=True,
+            master_audio_path=custom_audio,
+            write_sidecar=True,
+        )
+        assert hevc_plan.plan.sidecar["encoder"]["encoder_name"] == "hevc_videotoolbox"
+        assert (
+            hevc_plan.plan.sidecar["master_audio_sha256"]
+            == hashlib.sha256(custom_bytes).hexdigest()
+        )
+
+        with pytest.raises(CodedValueError):
+            plan_project_social_clip(
+                ws, clip_id="bad_probe", start_sec=0.0, end_sec=10.0, probe=cast(Any, "bad")
+            )
+        with pytest.raises(CodedValueError):
+            plan_project_social_clip(
+                ws,
+                clip_id="bad_hevc",
+                start_sec=0.0,
+                end_sec=10.0,
+                probe=HW_PROBE,
+                allow_hevc_hardware=cast(Any, "yes"),
+            )
+        with pytest.raises(CodedValueError) as bad_audio:
+            plan_project_social_clip(
+                ws,
+                clip_id="bad_audio",
+                start_sec=0.0,
+                end_sec=10.0,
+                probe=HW_PROBE,
+                master_audio_path="../outside.wav",
+            )
+        assert bad_audio.value.code == "invalid_path"
+
 
 def test_plan_subplan_hash_tracks_shot_also_normalization_and_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
