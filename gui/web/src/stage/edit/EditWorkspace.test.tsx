@@ -501,7 +501,12 @@ describe("EditWorkspace focus regions", () => {
 describe("EditWorkspace Transcribe", () => {
   const open = (tracks = [sampleTrack()]) => {
     useDawStore.getState().hydrate(PROJECT_PATH, minimalProject({ tracks }));
-    useDawStore.setState({ stage: "edit", pipelineJob: null });
+    useDawStore.setState({
+      stage: "edit",
+      pipelineJob: null,
+      setupWaitingProject: null,
+      statusAnnouncement: "",
+    });
     sessionStorage.clear();
     start.mockReset().mockResolvedValue(transcribeRun());
     render(<EditWorkspace />);
@@ -555,6 +560,21 @@ describe("EditWorkspace Transcribe", () => {
     expect(takeAutoRun(PROJECT_PATH)).toBe(false);
     expect(useDawStore.getState().statusAnnouncement).toBe(
       "Could not start: disk full",
+    );
+  });
+
+  it("sends the person to Prepare, where Get lives, while setup is still waiting", async () => {
+    open();
+    useDawStore.setState({ setupWaitingProject: PROJECT_PATH });
+    registerCommand("stage.prepare", () => {
+      useDawStore.setState({ stage: "prepare" });
+      return { status: "ok" };
+    });
+    await userEvent.setup().click(transcribeButton()!);
+    expect(start).not.toHaveBeenCalled();
+    expect(useDawStore.getState().stage).toBe("prepare");
+    expect(useDawStore.getState().statusAnnouncement).not.toMatch(
+      /Could not start/,
     );
   });
 

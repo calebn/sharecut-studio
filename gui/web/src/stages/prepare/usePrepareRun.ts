@@ -12,6 +12,7 @@ import {
   rowInstalled,
   useModelResume,
   useModels,
+  WHISPER,
   WORD_ALIGNER,
 } from "../../models";
 import { useDawStore } from "../../state/dawStore";
@@ -530,11 +531,25 @@ export function usePrepareRun(input: PrepareRunInput) {
     };
   }, [input.projectPath, projectEpoch, clear, clearRetime]);
 
+  // The setup run starts by itself once this model is in, so Prepare only has
+  // to show Get while it waits (a refused start never ran, so `need` is empty).
+  const whisperRow = models?.find((m) => m.id === WHISPER);
+  const setupModel: NeedTarget | null =
+    whisperRow && whisperRow.state.kind !== "installed"
+      ? {
+          id: whisperRow.id,
+          variant: whisperRow.variant,
+          label: whisperRow.label,
+          size: whisperRow.size,
+        }
+      : null;
+
   return {
     starting,
     waiting,
     startError,
     model: need,
+    setupModel,
     keepFixes,
     /** Word timing is missing; null when the model is in or unknown. */
     approximateTiming: approximate,

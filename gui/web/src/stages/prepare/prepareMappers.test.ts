@@ -850,6 +850,18 @@ describe("readyRows", () => {
     ).toEqual({ phase: "waiting-for-setup" });
   });
 
+  it("shows the model need, not a bare wait, when setup waits on a missing model", () => {
+    const rows = readyRows({
+      ...base,
+      waitingForSetup: true,
+      model: WHISPER_NEED,
+    });
+    expect(rows.find((row) => row.id === "transcribe")).toMatchObject({
+      state: "needs-you",
+      model: WHISPER_NEED,
+    });
+  });
+
   it("does not call new audio done because an earlier run finished", () => {
     const finished = pipelineJobSnapshot({
       status: "ok",

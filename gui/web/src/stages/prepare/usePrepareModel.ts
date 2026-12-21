@@ -312,7 +312,7 @@ export function usePrepareModel(): PrepareModel {
       startError: run.startError,
       job,
       pendingSuggestions: project?.edit_impact.pending_review_count ?? 0,
-      model: run.model,
+      model: run.model ?? (waitingForSetup ? run.setupModel : null),
       approximateTiming: run.approximateTiming,
       wordTimingUnsupported: run.wordTimingUnsupported,
       keepFixes: run.keepFixes,
