@@ -136,7 +136,7 @@ def test_transcript_mirrors_match_project(track: str) -> None:
     project = load_project(FIXTURE / "episode.sharecut")
     transcript = next(t for t in project.transcript_data.per_track if t.track_id == track)
     mirror_path = FIXTURE / "transcripts" / f"{track}.json"
-    from podcast_mcp.models.episode import Transcript
+    from podcast_mcp.models.transcript import Transcript
 
     mirrored = Transcript.model_validate_json(mirror_path.read_text())
     assert mirrored.track_id == transcript.track_id

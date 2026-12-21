@@ -11,7 +11,7 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
 from podcast_mcp.models import load_project, save_project
-from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import MediaStorage, RemoteCopy
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.util.coded_error import CodedFileNotFoundError

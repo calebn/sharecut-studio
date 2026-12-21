@@ -14,7 +14,7 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import Track, TrackRole, load_project, save_project
 from podcast_mcp.models.actor import acting_as
-from podcast_mcp.models.episode import SavedDocumentCommand
+from podcast_mcp.models.document_sync import SavedDocumentCommand
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService

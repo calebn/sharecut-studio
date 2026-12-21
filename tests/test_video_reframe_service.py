@@ -28,7 +28,7 @@ from podcast_mcp.models import (
     VideoStreamInfo,
     save_project,
 )
-from podcast_mcp.models.episode import MediaAsset
+from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace

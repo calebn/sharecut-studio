@@ -10,7 +10,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.source_proxy_audio import SourceProxyInputs
 from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
-from podcast_mcp.models.episode import ClipBleedRestore, SourceRecording, SourceSpan
+from podcast_mcp.models.timeline import ClipBleedRestore, SourceRecording, SourceSpan
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media as pm

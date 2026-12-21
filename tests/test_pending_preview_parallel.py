@@ -12,7 +12,7 @@ from tests.test_play_stems_batch import _batch_workspace, _play
 
 from podcast_mcp.engines import window_render
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
+from podcast_mcp.models.timeline import ProcessingChain, ProcessingEffect
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.document import play_pending
 from podcast_mcp.util import parallel

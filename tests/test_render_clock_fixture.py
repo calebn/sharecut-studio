@@ -33,7 +33,7 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
-from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.models.timeline import SourceRecording
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "render_clock" / "cases.json"
 

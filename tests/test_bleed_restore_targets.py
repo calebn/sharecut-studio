@@ -13,7 +13,7 @@ from podcast_mcp.edits.bleed_restore_targets import (
     state_digest,
 )
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 
 
 def _clip() -> Clip:

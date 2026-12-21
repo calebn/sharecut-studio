@@ -42,7 +42,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     Transcript,
 )
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.timebase import SourceSec
 

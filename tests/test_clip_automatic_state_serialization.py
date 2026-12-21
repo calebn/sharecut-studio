@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, load_project, save_project
-from podcast_mcp.models.episode import ClipBleedRestore, SourceSpan
 from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
+from podcast_mcp.models.timeline import ClipBleedRestore, SourceSpan
 from podcast_mcp.services.app import ProjectWorkspace
 
 

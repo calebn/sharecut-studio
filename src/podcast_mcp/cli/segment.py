@@ -8,7 +8,7 @@ from typing import Any
 
 import typer
 
-from podcast_mcp.models.episode import TrackRole
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.segments.bundle import export_segments, import_bundle
 from podcast_mcp.segments.model import SegmentFile, segment_kind
 from podcast_mcp.segments.store import AddResult, SegmentStore

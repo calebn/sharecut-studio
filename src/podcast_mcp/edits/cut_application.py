@@ -125,10 +125,7 @@ from podcast_mcp.models import (
     UnmuteSource,
     UnmuteSpan,
 )
-from podcast_mcp.models.episode import (
-    ExactRangeTarget,
-    RangeInterval,
-)
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.project import merge as project_merge
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
 from podcast_mcp.util.coded_error import CodedValueError

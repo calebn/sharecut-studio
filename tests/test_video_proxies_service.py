@@ -19,7 +19,8 @@ from podcast_mcp.engines.video_cache import DiskUsage, touch_entry
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_proxy_plan import RELAY_MAX_SEGMENT_BYTES, ManifestAudience
 from podcast_mcp.engines.video_reframe import PixelCrop
-from podcast_mcp.models.episode import EpisodeProject, SourceRecording, Track
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.timeline import SourceRecording, Track
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
 from podcast_mcp.services.media import video_proxies
 from podcast_mcp.services.media.video_proxies import (

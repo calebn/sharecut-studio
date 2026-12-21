@@ -17,7 +17,7 @@ from podcast_mcp.edits.cut_application import TimelineCut, apply_timeline_cut
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.timeline_ops import insert_gap
 from podcast_mcp.models import CutIntent, EditMode, EpisodeProject, Program, save_project
-from podcast_mcp.models.episode import Clip
+from podcast_mcp.models.timeline import Clip
 from podcast_mcp.project.store import HISTORY_ENTRY_LIMIT, WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 

@@ -36,7 +36,8 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval, SegmentRef
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.pipeline import steps
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace

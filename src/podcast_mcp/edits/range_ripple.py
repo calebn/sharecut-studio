@@ -10,7 +10,7 @@ from podcast_mcp.edits.range_target import remap_pending_ranges, resolve_range
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, ripple_track_ids
 from podcast_mcp.edits.timeline_ops import RippledSpan
 from podcast_mcp.models import CutSpeech, EditDecision, EpisodeProject
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.util.coded_error import CodedValueError
 
 

@@ -34,8 +34,8 @@ from podcast_mcp.feed.resolve import (
 from podcast_mcp.feed.show_store import ShowFile, ShowStore, default_directory, show_id_for
 from podcast_mcp.feed.writer import FeedWrite, write_feed
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.episode import ChapterMarker
 from podcast_mcp.models.feed import FieldValue, Pin, PinAuthor
+from podcast_mcp.models.timeline import ChapterMarker
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed_results import FeedFieldPinResult, FeedShowLinkResult
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError

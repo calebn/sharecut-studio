@@ -45,7 +45,8 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.episode import SourceSpan, save_project
+from podcast_mcp.models.episode import save_project
+from podcast_mcp.models.timeline import SourceSpan
 from podcast_mcp.services.document.audio_clip import (
     DEFAULT_AUDIO_CLIP_SR,
     MAX_AUDIO_CLIP_BYTES,

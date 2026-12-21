@@ -35,7 +35,7 @@ from podcast_mcp.engines.word_align import (
     WordAligner,
     apply_word_spans,
 )
-from podcast_mcp.models.episode import TranscriptWord
+from podcast_mcp.models.transcript import TranscriptWord
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 
@@ -569,7 +569,7 @@ def test_override_snapshot_changes_cache_identity_and_key(
 ) -> None:
     from podcast_mcp.engines.transcribe import TranscriptionEngine
     from podcast_mcp.models import load_project
-    from podcast_mcp.models.episode import TranscriptWord as _TranscriptWord
+    from podcast_mcp.models.transcript import TranscriptWord as _TranscriptWord
 
     fake, _sessions = _fake_onnxruntime()
     monkeypatch.setitem(sys.modules, "onnxruntime", fake)

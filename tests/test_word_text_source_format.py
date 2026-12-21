@@ -11,17 +11,11 @@ import jsonschema
 import pytest
 
 from podcast_mcp.models import EpisodeProject, TranscriptWord, load_project, save_project
-from podcast_mcp.models.episode import (
-    EPISODE_PROJECT_FILENAME,
-    ArchivedTranscriptWord,
-    Clip,
-    MediaAsset,
-    Track,
-    TrackRole,
-    Transcript,
-)
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.models.project_format import STEPS
 from podcast_mcp.models.project_steps import add_word_text_source, migrate_snapshot_dict
+from podcast_mcp.models.timeline import Clip, MediaAsset, Track, TrackRole
+from podcast_mcp.models.transcript import ArchivedTranscriptWord, Transcript
 from podcast_mcp.project.merge import merged_project, project_merge_data
 from podcast_mcp.project.store import (
     HistoryMatch,

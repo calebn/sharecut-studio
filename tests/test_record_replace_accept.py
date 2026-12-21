@@ -39,7 +39,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.project import store as project_store
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
@@ -996,7 +996,7 @@ def test_cli_and_mcp_choose_a_take_and_confirm_a_hold(ws, minimal_project) -> No
 
 def _speech(*tracks):
     from podcast_mcp.models import CutSpeech, CutSpeechTrack, CutSpeechWord
-    from podcast_mcp.models.episode import RangeInterval
+    from podcast_mcp.models.editorial import RangeInterval
 
     return CutSpeech(
         spans=[RangeInterval(start=0.0, end=9.0)],

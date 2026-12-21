@@ -29,7 +29,7 @@ from podcast_mcp.engines.camera_frame import (
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
 from podcast_mcp.models.clip_timing import ClipTiming
-from podcast_mcp.models.episode import ClipMuteRegion
+from podcast_mcp.models.timeline import ClipMuteRegion
 
 
 def frame_at(project: EpisodeProject, t: float, camera: str = CAMERA_ID) -> CameraFrame | Hole:

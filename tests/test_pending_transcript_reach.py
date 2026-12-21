@@ -25,7 +25,7 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 
 DEFAULTS = load_defaults()
 NOISE = {"id", "at", "applied_at", "created_at", "timestamp", "ts", "time"}

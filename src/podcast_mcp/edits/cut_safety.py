@@ -98,7 +98,7 @@ from podcast_mcp.models import (
     EditDecision,
     EpisodeProject,
 )
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.project import transcript_context
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
 from podcast_mcp.util.media_identity import same_recording

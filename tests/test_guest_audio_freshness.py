@@ -45,16 +45,15 @@ from podcast_mcp.models import (
     TranscriptWord,
     save_project,
 )
-from podcast_mcp.models.episode import (
+from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.models.proxy_basis import ProxyClipBasis
+from podcast_mcp.models.session_records import (
     InsertAnchor,
-    RangeInterval,
     RecordSessionRecord,
     SessionSuggestion,
-    SourceRecording,
     StagedTake,
-    TrackRole,
 )
-from podcast_mcp.models.proxy_basis import ProxyClipBasis
+from podcast_mcp.models.timeline import SourceRecording, TrackRole
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import SpeakerIdConfig, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
 from podcast_mcp.models import Clip, EpisodeProject
-from podcast_mcp.models.episode import ClipBleedRestore, SourceSpan
+from podcast_mcp.models.timeline import ClipBleedRestore, SourceSpan
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.intervals import intersect_intervals, subtract_intervals
 

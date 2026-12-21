@@ -46,7 +46,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.parallel import map_in_order, run_parallel

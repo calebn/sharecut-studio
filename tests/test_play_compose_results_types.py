@@ -22,16 +22,10 @@ from podcast_mcp.edits.prosody_profile import OVERLAY_SCHEMA
 from podcast_mcp.engines import bleed_echo
 from podcast_mcp.engines import prosody as prosody_engine
 from podcast_mcp.engines.stem_activity import MeasuredSpeechActivity, UnavailableSpeechActivity
-from podcast_mcp.models.episode import (
-    AppliedEditRecord,
-    CommentActionItem,
-    EditDecision,
-    ProcessingEffect,
-    TimelineComment,
-    Track,
-    TrackRole,
-    Transcript,
-)
+from podcast_mcp.models.comment_parts import CommentActionItem
+from podcast_mcp.models.editorial import AppliedEditRecord, EditDecision, TimelineComment
+from podcast_mcp.models.timeline import ProcessingEffect, Track, TrackRole
+from podcast_mcp.models.transcript import Transcript
 from podcast_mcp.services.document import play_compose_results as results
 from podcast_mcp.services.document.analysis_report_results import HumAnalyzed, HumSkipped
 from podcast_mcp.services.document.edit_wire_results import TrackRenderStatus

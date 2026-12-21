@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import Clip, EpisodeProject, Track, load_project, save_project
-from podcast_mcp.models.episode import ChapterMarker, MediaAsset
+from podcast_mcp.models.timeline import ChapterMarker, MediaAsset
 from podcast_mcp.segments.store import SegmentStore
 from segment_helpers import make_segment_dir
 from test_segments_insert import _save as _save_flac

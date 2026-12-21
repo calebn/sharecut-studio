@@ -34,7 +34,8 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import EditMode, RoomToneFill
+from podcast_mcp.models.editorial import EditMode
+from podcast_mcp.models.timeline import RoomToneFill
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
@@ -696,7 +697,7 @@ def test_occurrence_proxy_identity_ignores_clip_gain(tmp_path: Path) -> None:
 
     from podcast_mcp.engines import source_proxy_audio as proxy
     from podcast_mcp.models import ClipBleedRestore
-    from podcast_mcp.models.episode import SourceSpan
+    from podcast_mcp.models.timeline import SourceSpan
     from podcast_mcp.util.hashing import sha256_file
 
     root = tmp_path
@@ -751,7 +752,7 @@ def test_gate_row_gain_does_not_move_the_occurrence_proxy_identity(
 
     from podcast_mcp.engines import source_proxy_audio as proxy
     from podcast_mcp.models import ClipBleedRestore, DebleedSpan, TrackDebleed
-    from podcast_mcp.models.episode import SourceSpan
+    from podcast_mcp.models.timeline import SourceSpan
     from podcast_mcp.util.hashing import sha256_file
 
     for name in ("primary.wav", "peer.wav"):

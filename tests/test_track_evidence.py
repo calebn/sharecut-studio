@@ -35,7 +35,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     TrackDebleed,
 )
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 from podcast_mcp.util import batch_scope as scope_module
 from podcast_mcp.util import process
 from podcast_mcp.util.batch_scope import batch_scope

@@ -22,7 +22,8 @@ from podcast_mcp.edits.edit_reasons import guest_edit_reason
 from podcast_mcp.edits.pending_preview import DEFAULT_PAD_SEC, PendingPreviewSpan
 from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
-from podcast_mcp.models.episode import EpisodeProject, ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
+from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.history import HISTORY_ROOT_ID, StepOwners
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, adopt_retired_entry_file, open_project
 from podcast_mcp.services.app import ProjectWorkspace

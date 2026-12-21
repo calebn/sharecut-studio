@@ -11,7 +11,7 @@ import numpy as np
 
 from podcast_mcp.edits.room_model import SMOOTH_SEC
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
-from podcast_mcp.models.episode import Transcript
+from podcast_mcp.models.transcript import Transcript
 
 SOUND_EDGE_TOL_SEC = 0.0011
 PROPOSAL_COLLAR_MARGIN_DB = 0.025

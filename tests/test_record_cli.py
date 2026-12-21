@@ -22,7 +22,7 @@ from podcast_mcp.mcp.tools.record import (
     record_target_tool,
 )
 from podcast_mcp.models import load_project, save_project
-from podcast_mcp.models.episode import Track, TrackRole
+from podcast_mcp.models.timeline import Track, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record.control import RecordControlService

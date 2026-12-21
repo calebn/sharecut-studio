@@ -1753,7 +1753,7 @@ def test_proxy_manifest_binds_second_recording_for_review_link(
     import numpy as np
 
     from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
-    from podcast_mcp.models.episode import SourceRecording
+    from podcast_mcp.models.timeline import SourceRecording
     from podcast_mcp.services.media import proxy_media as pm
 
     monkeypatch.setattr(

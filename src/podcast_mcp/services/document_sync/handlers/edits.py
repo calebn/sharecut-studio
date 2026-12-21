@@ -689,7 +689,7 @@ def ripple_delete_text(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, 
 
 
 def edit_selected_range(ws: ProjectWorkspace, p: dict[str, Any]) -> RangeEditResult:
-    from podcast_mcp.models.episode import ExactRangeTarget
+    from podcast_mcp.models.editorial import ExactRangeTarget
 
     return EditService(ws).edit_selected_range(
         [ExactRangeTarget.model_validate(t) for t in p["targets"]],

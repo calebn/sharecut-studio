@@ -388,7 +388,7 @@ def test_a_fader_change_previews_both_sides_at_the_premix_trim_without_mixing_on
 
 def _staged_premix(minimal_project, monkeypatch):
     """A fresh premix of a host with staging gain and a compressor, and a spy on window renders."""
-    from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
+    from podcast_mcp.models.timeline import ProcessingChain, ProcessingEffect
     from podcast_mcp.services.pipeline.preview import rerender_preview
 
     ws = _rendered_project(minimal_project, _session_cut("cut", 2.0, 2.6))
@@ -1014,7 +1014,7 @@ def test_a_suggested_window_on_an_adaptive_track_renders_a_lead_in(
 ) -> None:
     """loudnorm depends on the audio before it: a cold window differs from the same window in the stem
     (about -16 dB residual against -50 dB with a 12 s lead-in, measured on a 4 min loudnorm track)."""
-    from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
+    from podcast_mcp.models.timeline import ProcessingChain, ProcessingEffect
     from podcast_mcp.services.document import PlayService
 
     ws = _rendered_project(minimal_project, _session_cut("cut", 2.0, 2.4))
@@ -1050,7 +1050,7 @@ def test_noise_reduction_gets_the_long_history_and_a_fresh_stem_is_cut_not_rende
 ) -> None:
     """arnndn never settles within seconds, so its track renders from far back, and on the Current
     side a fresh whole-episode stem is cut instead of rendering anything (exactly the premix)."""
-    from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
+    from podcast_mcp.models.timeline import ProcessingChain, ProcessingEffect
     from podcast_mcp.services.document import PlayService, play_pending
 
     ws = _rendered_project(minimal_project, _session_cut("cut", 2.0, 2.4))

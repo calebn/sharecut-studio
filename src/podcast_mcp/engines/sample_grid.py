@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from podcast_mcp.models.episode import Clip
+    from podcast_mcp.models.timeline import Clip
 
 _CLOCK_EPS_SEC = 1e-6
 _SNAP_SAMPLES = 2

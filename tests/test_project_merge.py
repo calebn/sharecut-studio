@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.models import EpisodeProject, MediaAsset, Track, TrackRole
-from podcast_mcp.models.episode import PipelineRun
+from podcast_mcp.models.render import PipelineRun
 from podcast_mcp.project.merge import (
     RERUN_ADVICE,
     ConflictAdvice,

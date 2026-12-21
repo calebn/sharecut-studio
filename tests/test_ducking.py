@@ -46,7 +46,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_command_result
@@ -1162,7 +1162,7 @@ def test_a_ripple_cut_does_not_retime_saved_dips_so_a_dry_run_reports_them_stale
     (the plan follows it) but leaves the saved dips where they were, so only a dry run
     can tell the saved dips from the plan."""
     from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
-    from podcast_mcp.models.episode import CutIntent, EditMode
+    from podcast_mcp.models.editorial import CutIntent, EditMode
     from podcast_mcp.services.document import EditService
 
     monkeypatch.setattr(type(REFINE_GATE), "assert_clear", lambda *a, **k: None)

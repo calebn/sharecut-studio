@@ -8,10 +8,8 @@ import pytest
 from pydantic import TypeAdapter
 
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
-from podcast_mcp.models.episode import (
-    CutSpeech,
-    CutSpeechTrack,
-    CutSpeechWord,
+from podcast_mcp.models.editorial import CutSpeech, CutSpeechTrack, CutSpeechWord
+from podcast_mcp.models.session_records import (
     InsertAnchor,
     SessionSuggestion,
     StagedComment,

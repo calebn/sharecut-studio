@@ -23,7 +23,7 @@ from podcast_mcp.models import (
     ProcessingEffect,
     Track,
 )
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media, proxy_variants

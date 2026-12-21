@@ -19,15 +19,9 @@ sys.path.insert(0, str(_REPO / "src"))
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.transcribe import TranscriptionEngine
-from podcast_mcp.models.episode import (
-    Clip,
-    EpisodeProject,
-    MediaAsset,
-    Track,
-    TrackRole,
-    Transcript,
-    TranscriptWord,
-)
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.timeline import Clip, MediaAsset, Track, TrackRole
+from podcast_mcp.models.transcript import Transcript, TranscriptWord
 from podcast_mcp.project.store import ProjectStore
 
 DEFAULT_DURATION_SEC = 60.0

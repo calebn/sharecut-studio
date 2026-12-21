@@ -15,7 +15,8 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import segments as tools
 from podcast_mcp.models import Clip, EpisodeProject, Track, save_project
-from podcast_mcp.models.episode import MediaAsset, ProjectUnreadableError, SegmentRef
+from podcast_mcp.models.episode import ProjectUnreadableError
+from podcast_mcp.models.timeline import MediaAsset, SegmentRef
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.segments.model import SEGMENT_JSON, SegmentFile
 from podcast_mcp.segments.store import SegmentStore

@@ -4197,7 +4197,7 @@ def test_track_view_reports_source_presence_without_duration(minimal_project) ->
         load_project,
         save_project,
     )
-    from podcast_mcp.models.episode import SegmentRef
+    from podcast_mcp.models.timeline import SegmentRef
 
     project = load_project(minimal_project)
     project.timeline.tracks = [

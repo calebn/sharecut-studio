@@ -25,7 +25,8 @@ from podcast_mcp.engines.play_audit import RenderDependencies, stem_is_fresh
 from podcast_mcp.engines.session_timeline import shift_at
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackDebleed
-from podcast_mcp.models.episode import RangeInterval, SourceSpan
+from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.models.timeline import SourceSpan
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.project_state import FileRevision, file_revision

@@ -24,7 +24,7 @@ from podcast_mcp.engines.play_audit import (
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import timeline
-from podcast_mcp.models.episode import BalanceBasis
+from podcast_mcp.models.edit_inverses import BalanceBasis
 from podcast_mcp.project.store import save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService

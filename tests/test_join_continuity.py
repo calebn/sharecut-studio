@@ -30,7 +30,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import linear_rms
 

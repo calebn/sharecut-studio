@@ -115,7 +115,7 @@ def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     from podcast_mcp.gui.assembler import dump_project_projection
     from podcast_mcp.models import ClipBleedRestore, ClipMuteRegion
     from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
-    from podcast_mcp.models.episode import SourceSpan
+    from podcast_mcp.models.timeline import SourceSpan
     from podcast_mcp.services.document_sync import ViewProjection
     from podcast_mcp.util.hashing import sha256_file
 

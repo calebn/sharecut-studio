@@ -277,7 +277,7 @@ def test_play_compare_dry_run(minimal_project, sample_wav) -> None:
 def test_play_compare_includes_dialogue_segment_lane(minimal_project, sample_wav) -> None:
     from podcast_mcp.engines.timemap import TimelineMapError
     from podcast_mcp.models import MediaAsset, SourceRecording
-    from podcast_mcp.models.episode import SegmentRef
+    from podcast_mcp.models.timeline import SegmentRef
 
     ws = ProjectWorkspace.open(minimal_project)
     proj = ws.project
@@ -1733,7 +1733,7 @@ def test_loudness_reports_artifact_freshness_without_rendering(minimal_project, 
 def test_loudness_report_includes_dialogue_balance_freshness(minimal_project, sample_wav) -> None:
     from podcast_mcp.engines.balance import balance_basis_digest
     from podcast_mcp.models import ProcessingChain, ProcessingEffect
-    from podcast_mcp.models.episode import BalanceBasis
+    from podcast_mcp.models.edit_inverses import BalanceBasis
 
     ws = _dialogue_workspace(minimal_project, sample_wav)
     project = ws.project

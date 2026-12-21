@@ -17,8 +17,8 @@ from podcast_mcp.feed.model import (
     ShowSummary,
 )
 from podcast_mcp.models import ChapterMarker, EpisodeProject, SocialClipCandidate, Track, TrackRole
-from podcast_mcp.models.episode import Transcript
 from podcast_mcp.models.feed import Pin
+from podcast_mcp.models.transcript import Transcript
 
 EXPORTED_AT = datetime(2026, 10, 23, 9, 0, tzinfo=UTC)
 TEMPLATE = "https://cdn.example.test/long-river/{file}"

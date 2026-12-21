@@ -33,18 +33,16 @@ from podcast_mcp.edits.strip_silence import (
     DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
 )
 from podcast_mcp.edits.timeline_ops import DEFAULT_SHORTEN_GAP_SEC
-from podcast_mcp.models.episode import (
+from podcast_mcp.models.editorial import EditMode, ExactRangeTarget, RangeInterval
+from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX, EnvelopePoint
+from podcast_mcp.models.timeline import (
     CLIP_GAIN_MAX_DB,
     CLIP_GAIN_MIN_DB,
     FADER_MAX_DB,
     FADER_MIN_DB,
     ClipJoinMode,
-    EditMode,
-    ExactRangeTarget,
     FadeCurve,
-    RangeInterval,
 )
-from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX, EnvelopePoint
 from podcast_mcp.segments.position import parse_placement, parse_position
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import (

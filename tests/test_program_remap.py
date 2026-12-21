@@ -28,7 +28,7 @@ from podcast_mcp.engines.camera_frame import CameraFrame, Hole
 from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EditMode, EpisodeProject, Overlay, Program, Shot
-from podcast_mcp.models.episode import ClipMuteRegion
+from podcast_mcp.models.timeline import ClipMuteRegion
 from ripple_helpers import ripple_cut, ripple_cut_spans, trim
 
 

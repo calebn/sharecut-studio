@@ -18,7 +18,7 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
-from podcast_mcp.models.episode import ClipBleedRestore, SourceRecording, SourceSpan
+from podcast_mcp.models.timeline import ClipBleedRestore, SourceRecording, SourceSpan
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewService, ShareService

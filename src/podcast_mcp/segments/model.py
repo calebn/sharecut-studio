@@ -11,7 +11,7 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from podcast_mcp.models.episode import ClipJoinMode, TrackRole
+from podcast_mcp.models.timeline import ClipJoinMode, TrackRole
 from podcast_mcp.util.coded_error import CodedValueError
 
 SegmentKind = Literal["intro", "outro", "sponsor", "sting", "other"]

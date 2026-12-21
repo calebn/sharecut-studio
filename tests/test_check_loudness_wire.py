@@ -31,7 +31,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import BalanceBasis
+from podcast_mcp.models.edit_inverses import BalanceBasis
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService
 

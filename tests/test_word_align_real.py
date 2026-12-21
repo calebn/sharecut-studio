@@ -19,7 +19,7 @@ import pytest
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.engines.models.word_aligner import word_aligner_is_cached
 from podcast_mcp.engines.word_align import WordAligner
-from podcast_mcp.models.episode import TranscriptWord
+from podcast_mcp.models.transcript import TranscriptWord
 from script_loader import load_script
 
 pytestmark = pytest.mark.e2e_real

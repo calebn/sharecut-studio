@@ -7,7 +7,7 @@ from typing import Any
 
 from podcast_mcp.models import Clip, ClipJoinMode, FadeCurve
 from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
-from podcast_mcp.models.episode import (
+from podcast_mcp.models.timeline import (
     ClipBleedRestore,
     ClipMuteRegion,
     RoomToneFill,

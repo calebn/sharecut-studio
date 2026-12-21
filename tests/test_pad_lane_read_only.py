@@ -36,7 +36,7 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
-from podcast_mcp.models.episode import SourceSpan
+from podcast_mcp.models.timeline import SourceSpan
 
 DEFAULTS = load_defaults()
 SECONDS = 60

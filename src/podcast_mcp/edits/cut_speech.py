@@ -34,7 +34,7 @@ from podcast_mcp.models import (
     CutSpeechWord,
     EpisodeProject,
 )
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
 from podcast_mcp.util.timebase import SourceSec, clock_label
 

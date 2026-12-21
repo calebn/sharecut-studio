@@ -32,7 +32,8 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import ChapterMarker, EditDecision
+from podcast_mcp.models.editorial import EditDecision
+from podcast_mcp.models.timeline import ChapterMarker
 from podcast_mcp.pipeline.steps import write_export_qc
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.segments.model import (
@@ -953,7 +954,7 @@ def test_the_insert_results_are_typed_and_refuse_unknown_keys(tmp_path: Path, pr
 
 def test_a_moved_comment_prints_the_same_bytes_as_before(tmp_path: Path, project: str) -> None:
     from podcast_mcp.mcp.tools import segments as tools
-    from podcast_mcp.models.episode import TimelineComment
+    from podcast_mcp.models.editorial import TimelineComment
 
     proj = load_project(Path(project))
     proj.review.comments = [
@@ -1534,7 +1535,7 @@ def test_the_cli_ripple_help_mentions_the_chapter_rule() -> None:
 def test_the_cli_dry_run_formats_singular_and_plural_move_counts(
     tmp_path: Path, project: str
 ) -> None:
-    from podcast_mcp.models.episode import TimelineComment
+    from podcast_mcp.models.editorial import TimelineComment
 
     segment = _save(tmp_path, "Counted Intro")
     proj = load_project(Path(project))
@@ -2162,7 +2163,7 @@ def test_the_revision_is_checked_again_under_the_lock(tmp_path: Path, project: s
 
 
 def test_the_revision_follows_positions_not_text_or_level(project: str) -> None:
-    from podcast_mcp.models.episode import TimelineComment
+    from podcast_mcp.models.editorial import TimelineComment
 
     proj = load_project(Path(project))
     proj.review.comments = [

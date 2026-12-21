@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 from podcast_mcp.engines.session_timeline import SessionTimeline, map_timeline_spans_over_clips
 from podcast_mcp.models import CommentSourceAnchor, EpisodeProject, TrackRole
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.timebase import SourceSec
 
 _EPS = 1e-6

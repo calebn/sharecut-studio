@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.models.episode import Transcript, TranscriptWord
+from podcast_mcp.models.transcript import Transcript, TranscriptWord
 from podcast_mcp.util.wer import (
     WerResult,
     accuracy_for_track,

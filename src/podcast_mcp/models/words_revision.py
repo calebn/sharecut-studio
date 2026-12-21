@@ -2,7 +2,7 @@
 
 Words are edited in place (``w.suspect_hallucination = True``, ``tr.words[i] = ...``),
 so object identity cannot key a memo. ``TranscriptWord.__setattr__`` and every mutator
-of ``TranscriptWords`` (``models.episode``) call :func:`bump_words_revision` after the
+of ``TranscriptWords`` (``models.transcript``) call :func:`bump_words_revision` after the
 change; a memo stamped with :func:`words_revision` read *before* computing is valid only
 while the revision is unchanged. In-memory only: never persisted, restarts per process.
 
@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from podcast_mcp.models.episode import Transcript, TranscriptWord
+    from podcast_mcp.models.transcript import Transcript, TranscriptWord
 
 _counter = itertools.count(1)
 _revision = 0

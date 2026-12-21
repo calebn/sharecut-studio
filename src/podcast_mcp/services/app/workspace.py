@@ -9,12 +9,8 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.models.episode import (
-    EPISODE_PROJECT_FILENAME,
-    EpisodeProject,
-    SavedDocumentCommand,
-    project_not_found,
-)
+from podcast_mcp.models.document_sync import SavedDocumentCommand
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
 from podcast_mcp.project.history import HistoryManager, HistoryStatus, run_mutation
 from podcast_mcp.project.history.author import (
     SYSTEM_AUTHOR,

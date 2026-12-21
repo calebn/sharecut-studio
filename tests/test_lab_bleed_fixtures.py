@@ -14,7 +14,7 @@ from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import render_track_segment
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, SourceRecording, Track
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 

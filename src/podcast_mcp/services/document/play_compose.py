@@ -10,7 +10,7 @@ from typing import Any, cast
 
 from podcast_mcp.config.defaults import mix_peak_ceiling_db
 from podcast_mcp.engines.ffmpeg import MIX_SEMANTICS_REV, FFmpegEngine
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.hashing import short_digest

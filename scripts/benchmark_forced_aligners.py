@@ -48,7 +48,7 @@ from podcast_mcp.engines.word_boundary_metrics import (
     measure_word_boundaries,
     word_duration_profile,
 )
-from podcast_mcp.models.episode import TranscriptWord
+from podcast_mcp.models.transcript import TranscriptWord
 from podcast_mcp.util.atomic_json import write_bytes_atomic, write_json_atomic
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.hashing import sha256_file

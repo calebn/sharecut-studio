@@ -8,13 +8,10 @@ from pydantic import BaseModel
 
 from podcast_mcp.engines.clips_ops import shell_copy_clip
 from podcast_mcp.models import EpisodeProject, SourceRecording
-from podcast_mcp.models.episode import (
-    EditorialSection,
-    ProjectMeta,
-    ReviewSection,
-    TimelineSection,
-    TranscriptsSection,
-)
+from podcast_mcp.models.editorial import EditorialSection, ReviewSection
+from podcast_mcp.models.episode import ProjectMeta
+from podcast_mcp.models.timeline import TimelineSection
+from podcast_mcp.models.transcript import TranscriptsSection
 
 _M = TypeVar("_M", bound=BaseModel)
 

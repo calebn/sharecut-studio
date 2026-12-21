@@ -16,7 +16,7 @@ from podcast_mcp.engines import audio_audit, pcm_cache, track_evidence
 from podcast_mcp.engines.audio import Audio
 from podcast_mcp.engines.track_evidence import Declined, Evidence
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
+from podcast_mcp.models.timeline import ProcessingChain, ProcessingEffect
 from podcast_mcp.util import batch_scope as scope_module
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.hardware import cpu_only_profile, use_hardware_profile

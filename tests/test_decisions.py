@@ -42,7 +42,7 @@ from podcast_mcp.models import (
     TranscriptWord,
     save_project,
 )
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.project.history.manager import snapshot_from_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService, HistoryService

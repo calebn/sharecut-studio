@@ -28,7 +28,7 @@ from podcast_mcp.engines.whisper_cpp import (
     resolve_whisper_cli,
     transcribe_file_whisper_cpp,
 )
-from podcast_mcp.models.episode import Transcript
+from podcast_mcp.models.transcript import Transcript
 from podcast_mcp.util.wer import (
     accuracy_for_track,
     clip_words_to_duration,

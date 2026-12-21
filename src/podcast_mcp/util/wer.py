@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from podcast_mcp.models.episode import Transcript, TranscriptWord
+from podcast_mcp.models.transcript import Transcript, TranscriptWord
 
 
 def normalize_token(text: str) -> str:

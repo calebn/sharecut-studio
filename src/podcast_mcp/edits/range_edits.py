@@ -18,7 +18,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     ProposalOrigin,
 )
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.util.coded_error import CodedValueError
 
 RangeAction = Literal["cut", "mute"]

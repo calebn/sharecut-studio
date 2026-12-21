@@ -6,17 +6,10 @@ import itertools
 import math
 
 from podcast_mcp.models.comment_anchors import CommentSourceAnchor
-from podcast_mcp.models.episode import (
-    ChapterMarker,
-    Clip,
-    EditDecision,
-    EditDecisionType,
-    EpisodeProject,
-    SocialClipCandidate,
-    SourceRecording,
-    TimelineComment,
-    Track,
-)
+from podcast_mcp.models.editorial import EditDecision, EditDecisionType, TimelineComment
+from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.social import SocialClipCandidate
+from podcast_mcp.models.timeline import ChapterMarker, Clip, SourceRecording, Track
 from podcast_mcp.models.video import Camera, Program
 from podcast_mcp.util.coded_error import CodedValueError
 

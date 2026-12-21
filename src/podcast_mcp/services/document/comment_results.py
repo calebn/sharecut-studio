@@ -3,7 +3,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from podcast_mcp.models.comment_anchors import CommentTimeMention, omit_reply_time_mentions
-from podcast_mcp.models.episode import CommentActionItem, CommentReply
+from podcast_mcp.models.comment_parts import CommentActionItem, CommentReply
 
 
 class _CommentResult(BaseModel):

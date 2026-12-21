@@ -9,7 +9,7 @@ import pytest
 
 from podcast_mcp.config.defaults import bundled_defaults
 from podcast_mcp.engines.ffmpeg.probe import AudioProbe
-from podcast_mcp.models.episode import Transcript, TranscriptWord
+from podcast_mcp.models.transcript import Transcript, TranscriptWord
 from podcast_mcp.util.atomic_json import write_json_atomic
 from script_loader import load_script
 

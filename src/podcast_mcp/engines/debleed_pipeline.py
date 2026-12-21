@@ -59,10 +59,10 @@ from podcast_mcp.models import (
     TrackRole,
     Transcript,
 )
-from podcast_mcp.models.episode import same_recording
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 

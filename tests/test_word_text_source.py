@@ -32,7 +32,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.actor import HostAgent, HostPerson, System, acting_as
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.models.word_text_source import (
     TextSource,
     TextSourceProtectedError,
@@ -55,7 +55,7 @@ from podcast_mcp.util.coded_error import CodedError
 SRC = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp"
 
 TEXT_WRITERS_ALLOWED: dict[str, str] = {
-    "models/episode.py": "TranscriptWord.rewritten is the one text-writing primitive",
+    "models/transcript.py": "TranscriptWord.rewritten is the one text-writing primitive",
     "models/word_text_source.py": "the source rule itself",
     "engines/asr_segments.py": "builds new ASR words, which default to asr",
     "engines/whisper_cpp.py": "builds ASR words from engine drafts and joins subword pieces",

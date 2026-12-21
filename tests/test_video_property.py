@@ -62,8 +62,8 @@ from podcast_mcp.models import (
     TimelineComment,
     save_project,
 )
-from podcast_mcp.models.episode import ClipMuteRegion
 from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
+from podcast_mcp.models.timeline import ClipMuteRegion
 from podcast_mcp.models.video import ProgramOutput
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant

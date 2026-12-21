@@ -34,7 +34,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import TrackRole
+from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.models.video import Program, Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import frozen_document_snapshot

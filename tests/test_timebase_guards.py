@@ -12,7 +12,7 @@ SRC_ROOT = REPO_ROOT / "src" / "podcast_mcp"
 _MAPPING_ALLOWLIST = frozenset(
     {
         "engines/session_timeline.py",
-        "models/episode.py",  # Clip.timeline_end property only
+        "models/timeline.py",  # Clip.timeline_end property only
     }
 )
 

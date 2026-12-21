@@ -1,0 +1,282 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from typing import Any, SupportsIndex, TypeVar, cast
+
+from pydantic import BaseModel, Field, field_validator, model_serializer
+
+from podcast_mcp.models.project_format import serialize_transcript_word
+from podcast_mcp.models.word_text_source import (
+    DELIBERATE_TEXT_SOURCES,
+    TextSource,
+    WrittenSource,
+    next_text_source,
+)
+from podcast_mcp.models.words_revision import (
+    bump_words_revision,
+    bumps_words_revision,
+    words_revision,
+)
+
+_T = TypeVar("_T")
+
+
+class TranscriptWord(BaseModel):
+    text: str
+    start: float
+    end: float
+    confidence: float | None = None
+    segment_avg_logprob: float | None = None
+    segment_no_speech_prob: float | None = None
+    segment_compression_ratio: float | None = None
+    suppressed: bool = False
+    audibility_status: str | None = None
+    dominant_track: str | None = None
+    speaker_match_track: str | None = None
+    speaker_match_score: float | None = None
+    # Own-track audio under this word is digital silence (Whisper hallucination, #521).
+    suspect_hallucination: bool = False
+    # Mean CTC posterior (0..1) of forced-aligner frames; None = Whisper times (#195).
+    alignment_score: float | None = None
+    # ASR/aligner span before word-span plausibility trim shortened it (#979).
+    trimmed_from: tuple[float, float] | None = None
+    # Start before align_tracks snapped it onto own-mic onset (#1059).
+    snapped_from: float | None = None
+    # Person-set timing; align_tracks leaves it alone until re-timed.
+    timing_edited: bool = False
+    # Over its class cap with more voice than cap; times kept, queued for refine.
+    overlong: bool = False
+    # Text-and-audio hide without a cut or EditDecision (#633); distinct from bleed `suppressed`.
+    ignored: bool = False
+    # Explicit `suppressed` decision; reconcile leaves it alone (#768).
+    audibility_locked: bool = False
+    text_source: TextSource = "asr"
+
+    _serialize_segment_metrics = model_serializer(mode="wrap")(
+        lambda self, handler: serialize_transcript_word(self, handler)
+    )
+
+    @property
+    def text_is_deliberate(self) -> bool:
+        return self.text_source in DELIBERATE_TEXT_SOURCES
+
+    def rewritten(
+        self,
+        text: str,
+        *,
+        source: WrittenSource,
+        keep_evidence: bool,
+        override_deliberate: bool = False,
+    ) -> TranscriptWord:
+        changed = text != self.text
+        update: dict[str, object] = {
+            "text": text,
+            "confidence": 1.0,
+            "text_source": next_text_source(
+                [self.text_source],
+                source=source,
+                same_text=not changed,
+                override_deliberate=override_deliberate,
+            ),
+        }
+        if changed and not keep_evidence:
+            update.update(alignment_score=None, suspect_hallucination=False)
+        return self.model_copy(update=update)
+
+    def retime(self, start: float, end: float, *, by_person: bool = False) -> None:
+        """Set this word's source span, the one place a word's timing changes in place.
+
+        The new start is the word's own: ``snapped_from`` (the start before an
+        ``align_tracks`` move, #1059) no longer applies, so a later run cannot put the old
+        start back. A person's timing also keeps ``align_tracks`` from judging the word.
+        """
+        self.start, self.end = start, end
+        self.snapped_from = None
+        self.timing_edited = by_person
+
+    def resolve_auto_suppression(self, would_suppress: bool) -> bool:
+        """Value an automatic suppression writer should use for `suppressed`.
+
+        Speaker attribution (`engines/speaker_id.py`) and the low-audibility
+        heuristic scan (`suppress_low_audibility_words`) route their `suppressed`
+        decision through this instead of writing the field directly, so
+        `audibility_locked` (a person or agent's explicit decision, #768/#781)
+        can never be silently overwritten by a new writer. Reconcile
+        (`engines/transcript_reconcile.py`) does not call this: it has its own
+        equivalent guard, skipping a locked word (`w.ignored or w.audibility_locked`
+        in `_reconcile_word`) before it ever computes a new verdict.
+        """
+        return self.suppressed if self.audibility_locked else would_suppress
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # In-place edits (refresh_silence_flags, word_align) must invalidate words memos (#729);
+        # re-setting an equal value (the per-pass suspect_hallucination = False resets) does not.
+        unchanged = name in type(self).model_fields and getattr(self, name) == value
+        super().__setattr__(name, value)
+        if not unchanged:
+            bump_words_revision()
+
+
+class ArchivedTranscriptWord(BaseModel):
+    """A cut word retained with its source-clock position and original order."""
+
+    ordinal: int = Field(ge=0)
+    word: TranscriptWord
+
+
+# One transcript per (track_id, source_id) within a project.
+TranscriptKey = tuple[str, str | None]
+
+
+class TranscriptWords(list[TranscriptWord]):
+    """``Transcript.words``: a list whose every mutation bumps the words revision (#729).
+
+    Carries a memo of values derived from these words (:meth:`memoized`); copies start
+    with an empty memo and do not bump the revision. The memo lives on the list rather
+    than in a module-level ``lru_cache`` keyed on ``(workspace path, track_id,
+    words_revision())`` (the ``engines/asr_silence`` idiom): loading or deep-copying a
+    project builds new words without moving the revision, so a path-keyed entry could
+    answer for words it never saw, while a memo on the list dies with its words. Any
+    value derived from one transcript's words can use it via
+    :meth:`Transcript.memoize_words`.
+    """
+
+    __slots__ = ("_memo",)
+
+    def __init__(self, words: Iterable[TranscriptWord] = ()) -> None:
+        super().__init__(words)
+        self._memo: dict[str, tuple[int, object]] = {}
+
+    def __reduce_ex__(self, _protocol: SupportsIndex) -> tuple[Any, ...]:
+        # deepcopy/pickle rebuild via __init__: no per-item append, so no revision bump.
+        return (type(self), (list(self),))
+
+    def memoized(self, key: str, compute: Callable[[], _T]) -> _T:
+        """``compute()``, reused until any transcript words change in this process.
+
+        The value is stored and returned by reference, so memoize only immutable values
+        (``str``, ``int``, tuples); mutating a returned list or dict would corrupt the
+        entry for every later reader.
+
+        Not a lock: call it the way every project read runs, from one thread or while
+        holding ``util.project_state.project_state_lock(project)`` when another thread
+        may edit these words in place. Without that, ``compute()`` may see a torn list,
+        but the revision is stamped before computing and the writer bumps after its
+        change to a never-seen revision, so a wrong value is served only until that
+        bump lands and is never revalidated after it.
+        """
+        revision = words_revision()  # stamp before computing: a concurrent edit then misses
+        hit = self._memo.get(key)
+        if hit is not None and hit[0] == revision:
+            return cast(_T, hit[1])
+        value = compute()
+        self._memo[key] = (revision, value)
+        return value
+
+    __setitem__ = bumps_words_revision(list.__setitem__)
+    __delitem__ = bumps_words_revision(list.__delitem__)
+    __iadd__ = bumps_words_revision(list.__iadd__)
+    __imul__ = bumps_words_revision(list.__imul__)
+    append = bumps_words_revision(list.append)
+    extend = bumps_words_revision(list.extend)
+    insert = bumps_words_revision(list.insert)
+    pop = bumps_words_revision(list.pop)
+    remove = bumps_words_revision(list.remove)
+    clear = bumps_words_revision(list.clear)
+    sort = bumps_words_revision(list.sort)
+    reverse = bumps_words_revision(list.reverse)
+
+
+class Transcript(BaseModel):
+    track_id: str
+    language: str = "en"
+    # Normalized code ASR decoded in: the explicit language, or the detected one on an auto run.
+    # None = never recorded (legacy, or an auto run that reported none).
+    asr_language: str | None = None
+    words: list[TranscriptWord] = Field(default_factory=TranscriptWords)
+    archived_words: list[ArchivedTranscriptWord] = Field(default_factory=list)
+    # When set, words are source-media seconds for that sources[] row (multi-file
+    # speaker track). None = whole-track / primary media transcript.
+    source_id: str | None = None
+    # transcript_context.yaml vocabulary_revision whose Whisper prompt produced these words.
+    vocabulary_revision: str | None = None
+    # Full SHA-256 of the media these words were transcribed from (None = legacy/seeded).
+    audio_sha256: str | None = None
+    # Size and mtime (ns) of that media when audio_sha256 was taken; both matching skips re-hashing.
+    audio_size: int | None = None
+    audio_mtime_ns: int | None = None
+    # Fingerprint of media, silence filter settings and word spans last used to set flags.
+    silence_filter_fingerprint: str | None = None
+    # Forced aligner (engines.models.word_aligner catalog id) that re-timed these words; None =
+    # Whisper's own times (transcribe.forced_alignment off, failed, or never run on them).
+    word_aligner: str | None = None
+    # ctc_forced_align.ALIGNMENT_SCORE_METHOD that produced words[].alignment_score; None = no
+    # scores (Whisper's times, or re-timed before #195). A mismatch counts as not re-timed.
+    alignment_score_method: str | None = None
+    # True once a user/agent correction, suppression or verify changed the words.
+    user_edited: bool = False
+
+    def active_words_with_ordinals(self) -> list[tuple[int, TranscriptWord]]:
+        """Place active words around archive slots without changing their list order."""
+        archived = {entry.ordinal for entry in self.archived_words}
+        ordinal = 0
+        result: list[tuple[int, TranscriptWord]] = []
+        for word in self.words:
+            while ordinal in archived:
+                ordinal += 1
+            result.append((ordinal, word))
+            ordinal += 1
+        return result
+
+    @field_validator("words", mode="after")
+    @classmethod
+    def _tracked_words(cls, words: list[TranscriptWord]) -> list[TranscriptWord]:
+        return words if isinstance(words, TranscriptWords) else TranscriptWords(words)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name != "words":
+            super().__setattr__(name, value)
+            return
+        if isinstance(value, TranscriptWords) and value is self.__dict__.get("words"):
+            # `tr.words += [...]` / `*=`: the list mutator already bumped. Keep this list (and
+            # its memo) but still go through pydantic so `words` joins model_fields_set.
+            super().__setattr__(name, value)
+            return
+        # Always a fresh list: two transcripts never share one list or memo.
+        super().__setattr__(name, TranscriptWords(value))
+        bump_words_revision()
+
+    def memoize_words(self, key: str, compute: Callable[[], _T]) -> _T:
+        """``compute()`` cached on ``self.words`` until any transcript words change (#729).
+
+        ``key`` names the derived value (e.g. ``"prosody.words_fingerprint"``); the value is
+        returned by reference, so it must be immutable. Words that skipped validation
+        (``model_copy(update=...)``) are a plain list: computed every call.
+        """
+        words = self.words
+        if isinstance(words, TranscriptWords):
+            return words.memoized(key, compute)
+        return compute()
+
+    @property
+    def key(self) -> TranscriptKey:
+        """Identity within a project: ``(track_id, source_id)``."""
+        return (self.track_id, self.source_id)
+
+
+class CombinedUtterance(BaseModel):
+    track_id: str
+    source_id: str | None = None
+    speaker: str
+    start: float
+    end: float
+    text: str
+
+
+class CombinedTranscript(BaseModel):
+    utterances: list[CombinedUtterance] = Field(default_factory=list)
+
+
+class TranscriptsSection(BaseModel):
+    per_track: list[Transcript] = Field(default_factory=list)
+    combined: CombinedTranscript | None = None

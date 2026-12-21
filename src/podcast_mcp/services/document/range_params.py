@@ -11,7 +11,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.speech_energy_guard import guard_min_overlap_sec, speech_words_in
 from podcast_mcp.models import CutIntent, EditMode, EpisodeProject
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.services.app import ProjectWorkspace
 
 log = logging.getLogger(__name__)

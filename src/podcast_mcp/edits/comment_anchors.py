@@ -15,7 +15,7 @@ from podcast_mcp.edits.comment_time_mentions import (
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, TimelineComment
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.timebase import SourceSec
 

@@ -27,7 +27,7 @@ from podcast_mcp.models import (
     TranscriptWord,
     load_project,
 )
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import (
     guest_selects_transcript_words,

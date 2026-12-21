@@ -16,7 +16,7 @@ from podcast_mcp.models import (
     UnmuteSource,
     UnmuteSpan,
 )
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 
 RangePlan = tuple[EditDecision, ExactRangeTarget]
 

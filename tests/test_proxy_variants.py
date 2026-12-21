@@ -25,7 +25,7 @@ from podcast_mcp.models import (
     TrackRole,
     save_project,
 )
-from podcast_mcp.models.episode import SegmentRef, SourceRecording, SourceSpan
+from podcast_mcp.models.timeline import SegmentRef, SourceRecording, SourceSpan
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media as pm
 from podcast_mcp.services.media import proxy_variants as pv

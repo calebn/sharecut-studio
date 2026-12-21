@@ -49,7 +49,7 @@ from podcast_mcp.engines.models.word_aligner import (
     word_aligner_override_dir,
 )
 from podcast_mcp.engines.onnx_session import OnnxModel
-from podcast_mcp.models.episode import TranscriptWord
+from podcast_mcp.models.transcript import TranscriptWord
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, clamp
 from podcast_mcp.util.fingerprint import file_stamp

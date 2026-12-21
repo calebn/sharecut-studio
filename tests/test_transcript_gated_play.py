@@ -17,7 +17,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.models.timeline import SegmentRef
 
 
 def _project_with_words(tmp_path: Path) -> EpisodeProject:

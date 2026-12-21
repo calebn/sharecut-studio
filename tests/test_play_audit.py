@@ -590,7 +590,7 @@ def test_hashless_premix_is_stale_for_unmuted_segment_lane_at_zero_db(
     import os
 
     from podcast_mcp.engines.play_audit import premix_path, premix_stale_vs_mix
-    from podcast_mcp.models.episode import SegmentRef
+    from podcast_mcp.models.timeline import SegmentRef
 
     ws = tmp_path / "ws_hashless"
     (ws / "artifacts" / "tracks").mkdir(parents=True)

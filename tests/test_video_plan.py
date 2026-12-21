@@ -30,7 +30,7 @@ from podcast_mcp.engines.video_plan import (
     sample_at,
 )
 from podcast_mcp.models import Camera, Clip, EpisodeProject, MediaStorage, Shot, SourceRecording
-from podcast_mcp.models.episode import TimelineComment
+from podcast_mcp.models.editorial import TimelineComment
 from podcast_mcp.models.video import FrameBox, Overlay, ProgramOutput
 from podcast_mcp.util.coded_error import CodedError
 from ripple_helpers import ripple_cut

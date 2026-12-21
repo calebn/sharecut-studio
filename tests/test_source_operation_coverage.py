@@ -9,7 +9,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.pending_preview import apply_for_suggested, resolve_pending_preview
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole, load_project, save_project
-from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from source_review_helpers import _cut, _project
