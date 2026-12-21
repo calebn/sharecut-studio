@@ -330,7 +330,9 @@ if TYPE_CHECKING:
         VideoSegmentSpec,
         audit_camera_segment_continuity,
         evaluate_segment_reclaim,
+        find_landed_segment,
         land_video_segment,
+        segment_media_take_id,
         select_segment_landing_transport,
     )
     from podcast_mcp.services.media.waveform import (
@@ -543,6 +545,7 @@ __all__ = [
     "export_daw_archive",
     "export_reaper_session",
     "export_video_handoff",
+    "find_landed_segment",
     "guest_check",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
@@ -596,6 +599,7 @@ __all__ = [
     "ripple_project_overlays",
     "schedule_stem_waveforms",
     "schedule_track_waveforms",
+    "segment_media_take_id",
     "select_segment_landing_transport",
     "set_camera_reframe",
     "set_mode",

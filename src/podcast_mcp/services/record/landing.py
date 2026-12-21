@@ -102,6 +102,11 @@ from podcast_mcp.services.record.landing_start import (
     open_start_gap,
     own_extent_s,
 )
+from podcast_mcp.services.record.landing_video import (
+    drop_take_video,
+    mark_video_discarded,
+    record_landed_video,
+)
 from podcast_mcp.services.record.live_comments import (
     LIVE_COMMENT_ID_PREFIX,
     RecordLiveCommentStore,
@@ -1546,6 +1551,7 @@ class RecordLandingService:
 
         was_closed = [False]
         recorded = self._contest_inputs(extra_tombstoned={take})
+        record_landed_video(self.workspace, self.session_id, take)
 
         def mutate(project: EpisodeProject) -> None:
             placed = session_suggestion_for(project, self.session_id)
@@ -1574,6 +1580,9 @@ class RecordLandingService:
             drop_tracks = {clip.track_id for clip in project.clips if clip.source_id in drop_ids}
             project.sources = [src for src in project.sources if src.id not in drop_ids]
             project.clips = [clip for clip in project.clips if clip.source_id not in drop_ids]
+            camera_tracks = drop_take_video(
+                project, session_id=self.session_id, take=take, dropped_sources=drop_ids
+            )
             drop_staged_takes(project, self.session_id, take)
             restore_followed_tracks(
                 project,
@@ -1582,6 +1591,10 @@ class RecordLandingService:
                 only=discarded_tracks,
             )
             kept = {clip.track_id for clip in project.clips}
+            for track in project.tracks:
+                if track.id in drop_tracks and track.id in camera_tracks and track.id not in kept:
+                    track.timeline_empty = True
+            kept |= camera_tracks
             project.tracks = [
                 track for track in project.tracks if track.id not in drop_tracks or track.id in kept
             ]
@@ -1599,6 +1612,7 @@ class RecordLandingService:
             params={"take_index": take},
         )
         self._upload.tombstone_take(self.session_id, take)
+        mark_video_discarded(self.workspace.project, self.session_id, take)
         self._comments.delete_take(self.session_id, take)
         # Tell the room now: a host that holds a frame from before the tombstone would
         # read ``discarded: false`` for this take until the next frame.

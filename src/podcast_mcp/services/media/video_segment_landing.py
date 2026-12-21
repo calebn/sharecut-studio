@@ -651,6 +651,36 @@ def _disk_sha_verified(
     return hmac.compare_digest(sha256_file(res).lower(), src.storage.sha256.lower())
 
 
+def segment_media_take_id(media: CameraMedia) -> str | None:
+    if media.kind != "segment":
+        return None
+    try:
+        return _decode_segment_meta(media.label, media.id).take_id
+    except CodedValueError:
+        return None
+
+
+def find_landed_segment(
+    project: EpisodeProject, *, take_id: str, segment_index: int, sha256: str
+) -> str | None:
+    digest = sha256.strip().lower() if isinstance(sha256, str) else ""
+    for cam in project.timeline.cameras:
+        for item in cam.media:
+            if item.kind != "segment":
+                continue
+            try:
+                meta = _decode_segment_meta(item.label, item.id)
+            except CodedValueError:
+                continue
+            if meta.take_id != take_id or meta.segment_index != segment_index:
+                continue
+            src = project.source_by_id(item.source_id)
+            stored = src.storage.sha256 if src is not None and src.storage is not None else None
+            if stored is not None and hmac.compare_digest(stored.lower(), digest):
+                return item.id
+    return None
+
+
 def _find_reclaim_media(cam: Camera, take_id: str, segment_index: int) -> CameraMedia | None:
     for item in cam.media:
         if item.kind != "segment":
