@@ -187,6 +187,15 @@ export function buildDirectTheShowCard(input: {
   };
 }
 
+export const syncedCameraCount = (
+  view: Pick<ProgramView, "cameras"> | null | undefined,
+): number => view?.cameras.filter((c) => c.synced).length ?? 0;
+
+export const programShown = (
+  view: Pick<ProgramView, "cameras" | "shots"> | null | undefined,
+): view is Pick<ProgramView, "cameras" | "shots"> =>
+  view != null && (syncedCameraCount(view) >= 2 || view.shots.length > 0);
+
 const camName = (cam: ProgramCameraView, idx: number) =>
   cam.label.trim() || `Camera ${String(idx + 1)}`;
 

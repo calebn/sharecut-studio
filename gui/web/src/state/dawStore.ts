@@ -4,6 +4,7 @@ import { createAfterCutSlice } from "./afterCutSlice";
 import { createHistoryPreviewSlice } from "./historyPreviewSlice";
 import { createMixRefreshSlice } from "./mixRefreshSlice";
 import { createPresenceSlice } from "./presenceSlice";
+import { createProgramSessionSlice } from "./programSessionSlice";
 import { createProjectSlice } from "./projectSlice";
 import { createSelectionSlice } from "./selectionSlice";
 import { createStageSlice } from "./stageSlice";
@@ -40,6 +41,7 @@ export const useDawStore = create<DawStore>()(
     ...createAfterCutSlice(...args),
     ...createMixRefreshSlice(...args),
     ...createHistoryPreviewSlice(...args),
+    ...createProgramSessionSlice(...args),
   })),
 );
 

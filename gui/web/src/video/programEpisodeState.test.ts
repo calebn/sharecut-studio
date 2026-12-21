@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { emptyProgramSession } from "../state/programSessionSlice";
 import {
   programCamera,
   programShot,
@@ -6,7 +7,6 @@ import {
 } from "../test/programFixtures";
 import type { ProgramReply } from "./programCommands";
 import {
-  createUiState,
   extractEpisodeProgramShotIds,
   reduceEndLivePin,
   reduceSwitchIntent,
@@ -27,8 +27,7 @@ const PROGRAM = programView({
   ],
 });
 
-const state = (isPlaying: boolean) =>
-  createUiState("/ep/episode.sharecut", true, isPlaying);
+const session = () => emptyProgramSession("/ep/episode.sharecut");
 const digit = (i: number) =>
   ({ kind: "pin_camera", cameraIndex: i, digit: i + 1 }) as const;
 const reply = (over: Partial<ProgramReply> = {}): ProgramReply => ({
@@ -43,32 +42,33 @@ const reply = (over: Partial<ProgramReply> = {}): ProgramReply => ({
 
 describe("reduceSwitchIntent", () => {
   it("paused digit pins that camera from the playhead with no end and selects nothing", () => {
-    const step = reduceSwitchIntent(state(false), digit(1), 2, PROGRAM);
+    const step = reduceSwitchIntent(session(), digit(1), 2, PROGRAM, false);
     expect(step.send).toEqual({
       kind: "pin",
       payload: { cam: "camB", start: 2 },
     });
-    expect(step.state.selectedShotId).toBeNull();
+    expect(step.session.reviewShotId).toBeNull();
   });
 
   it("paused digit in a gap pins from the playhead too", () => {
-    const step = reduceSwitchIntent(state(false), digit(0), 40, PROGRAM);
+    const step = reduceSwitchIntent(session(), digit(0), 40, PROGRAM, false);
     expect(step.send).toEqual({
       kind: "pin",
       payload: { cam: "camA", start: 40 },
     });
-    expect(step.state.notice).toBeNull();
+    expect(step.notice).toBeNull();
   });
 
   it("playing digit starts a live pin and the next key sends the closed span", () => {
-    const started = reduceSwitchIntent(state(true), digit(1), 2, PROGRAM);
+    const started = reduceSwitchIntent(session(), digit(1), 2, PROGRAM, true);
     expect(started.send).toBeNull();
-    expect(started.state.switchState.activeLivePin?.pick.cam).toBe("camB");
+    expect(started.session.livePin?.pick.cam).toBe("camB");
     const closed = reduceSwitchIntent(
-      started.state,
+      started.session,
       { kind: "pin_wide" },
       4,
       programView({ cameras: [programCamera("camA", { wide: true })] }),
+      true,
     );
     expect(closed.send).toEqual({
       kind: "pin",
@@ -77,79 +77,83 @@ describe("reduceSwitchIntent", () => {
   });
 
   it("tells the host why a press was refused and sends nothing", () => {
-    const unsynced = reduceSwitchIntent(state(false), digit(2), 2, PROGRAM);
+    const unsynced = reduceSwitchIntent(session(), digit(2), 2, PROGRAM, false);
     expect(unsynced.send).toBeNull();
-    expect(unsynced.state.notice).toBe("Third is still syncing.");
+    expect(unsynced.notice).toBe("Third is still syncing.");
     const preview = reduceSwitchIntent(
-      state(false),
+      session(),
       { kind: "preview_camera", cameraIndex: 2, digit: 3 },
       2,
       PROGRAM,
+      false,
     );
-    expect(preview.state.notice).toBe("Third is still syncing.");
-    expect(preview.state.switchState.previewCameraIndex).toBeNull();
+    expect(preview.notice).toBe("Third is still syncing.");
+    expect(preview.session.previewIndex).toBeNull();
     const wide = reduceSwitchIntent(
-      state(false),
+      session(),
       { kind: "pin_wide" },
       2,
       PROGRAM,
+      false,
     );
-    expect(wide.state.notice).toBe("No synced wide camera is set.");
+    expect(wide.notice).toBe("No synced wide camera is set.");
     const grid = reduceSwitchIntent(
-      state(false),
+      session(),
       { kind: "pin_grid" },
       2,
       programView({ cameras: [programCamera("camA")] }),
+      false,
     );
-    expect(grid.state.notice).toBe("A grid needs at least 2 synced cameras.");
+    expect(grid.notice).toBe("A grid needs at least 2 synced cameras.");
     const missing = reduceSwitchIntent(
-      state(false),
+      session(),
       { kind: "camera_out_of_range", cameraIndex: 4, digit: 5, cameraCount: 3 },
       2,
       PROGRAM,
+      false,
     );
-    expect(missing.state.notice).toBe(
-      "Camera 5 is not configured (3 available).",
-    );
+    expect(missing.notice).toBe("Camera 5 is not configured (3 available).");
   });
 
   it("previews a synced camera and clears the preview", () => {
     const shown = reduceSwitchIntent(
-      state(false),
+      session(),
       { kind: "preview_camera", cameraIndex: 1, digit: 2 },
       2,
       PROGRAM,
+      false,
     );
-    expect(shown.state.switchState.previewCameraIndex).toBe(1);
-    expect(shown.state.notice).toBe("Previewing Guest (Esc to clear).");
+    expect(shown.session.previewIndex).toBe(1);
+    expect(shown.notice).toBe("Previewing Guest (Esc to clear).");
     const cleared = reduceSwitchIntent(
-      shown.state,
+      shown.session,
       { kind: "clear_preview" },
       2,
       PROGRAM,
+      true,
     );
-    expect(cleared.state.switchState.previewCameraIndex).toBeNull();
-    expect(cleared.state.notice).toBeNull();
+    expect(cleared.session.previewIndex).toBeNull();
+    expect(cleared.notice).toBeNull();
   });
 });
 
 describe("reduceEndLivePin", () => {
   it("sends the pinned span and sets no notice before the reply", () => {
-    const started = reduceSwitchIntent(state(true), digit(0), 1, PROGRAM);
-    const ended = reduceEndLivePin(started.state, 4);
+    const started = reduceSwitchIntent(session(), digit(0), 1, PROGRAM, true);
+    const ended = reduceEndLivePin(started.session, 4);
     expect(ended.send).toEqual({
       kind: "pin",
       payload: { cam: "camA", start: 1, end: 4 },
     });
-    expect(ended.state.notice).toBeNull();
-    expect(reduceEndLivePin(ended.state, 9).send).toBeNull();
+    expect(ended.notice).toBeNull();
+    expect(reduceEndLivePin(ended.session, 9).send).toBeNull();
   });
 
   it("sends nothing for a pin ended where it began", () => {
-    const started = reduceSwitchIntent(state(true), digit(0), 1, PROGRAM);
-    const ended = reduceEndLivePin(started.state, 1);
+    const started = reduceSwitchIntent(session(), digit(0), 1, PROGRAM, true);
+    const ended = reduceEndLivePin(started.session, 1);
     expect(ended.send).toBeNull();
-    expect(ended.state.switchState.activeLivePin).toBeNull();
+    expect(ended.session.livePin).toBeNull();
   });
 });
 

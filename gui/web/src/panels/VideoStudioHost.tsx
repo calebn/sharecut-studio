@@ -1,16 +1,20 @@
 import { useState } from "react";
 import { useViewportClass } from "../hooks/useViewportClass";
+import { useDawStore } from "../state/dawStore";
 import { Sheet } from "../system/Sheet";
 import { Button, SegmentedControl, ToggleButton } from "../ui";
 import { PhoneVideoControls } from "./PhoneVideoControls";
+import { ProgramSessionHost } from "./ProgramSessionHost";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoWorkspacePanel } from "./VideoWorkspacePanel";
 
 const VIDEO_STUDIO_LABEL = "Video studio";
 
-function VideoStudioHostContent() {
+function VideoStudioHostContent({ hostPath }: { readonly hostPath: string }) {
   const phone = useViewportClass() === "phone";
-  const [open, setOpen] = useState(false);
+  const open = useDawStore((s) => s.programSession?.studioOpen ?? false);
+  const setOpen = (studioOpen: boolean) =>
+    useDawStore.getState().patchProgramSession({ studioOpen });
   const [compactView, setCompactView] = useState<"phone" | "workspace">(
     "phone",
   );
@@ -21,6 +25,7 @@ function VideoStudioHostContent() {
 
   return (
     <aside className="video-studio-host" aria-label={VIDEO_STUDIO_LABEL}>
+      <ProgramSessionHost hostPath={hostPath} />
       <Button
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -96,5 +101,7 @@ function VideoStudioHostContent() {
  */
 export function VideoStudioHost() {
   const hostPath = useHostVideoProjectPath();
-  return hostPath !== null ? <VideoStudioHostContent /> : null;
+  return hostPath !== null ? (
+    <VideoStudioHostContent hostPath={hostPath} />
+  ) : null;
 }

@@ -1,12 +1,9 @@
 import { type KeyboardEvent, useCallback, useMemo } from "react";
 import { seekTransport } from "../commands/seek";
 import {
-  type TransportListener,
-  type TransportSample,
   useVideoProgram,
   type VideoProgramModel,
 } from "../hooks/useVideoProgram";
-import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -24,22 +21,6 @@ const GRID_LAYOUT_LABELS: Readonly<Record<string, string>> = {
   grid_3up: "3-up",
   grid_4up: "4-up",
 };
-
-const transportSample = (s: {
-  readonly playheadSec: number;
-  readonly isPlaying: boolean;
-  readonly playheadSeekRevision: number;
-}): TransportSample => ({
-  playheadSec: s.playheadSec,
-  isPlaying: s.isPlaying,
-  seekRevision: s.playheadSeekRevision,
-});
-
-function subscribeStoreTransport(listener: TransportListener): () => void {
-  return useDawStore.subscribe((s, p) =>
-    listener(transportSample(s), transportSample(p)),
-  );
-}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -403,13 +384,8 @@ function VideoProgramPanelHost({
   readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
   readonly onOpenMonitor?: (cameraId: string) => void;
 }) {
-  const isPlaying = useDaw((s) => s.isPlaying);
   const projectTracks = useDaw((s) => s.project?.tracks);
   const program = useDaw((s) => s.project?.video);
-  const readPlayheadSec = useCallback(
-    () => useDawStore.getState().playheadSec,
-    [],
-  );
   const handleSeek = useCallback((sec: number) => {
     void seekTransport(sec, null);
   }, []);
@@ -431,11 +407,8 @@ function VideoProgramPanelHost({
     enabled: true,
     projectPath,
     program,
-    isPlaying,
     trackSpeakerById,
-    getPlayheadSec: readPlayheadSec,
     onSeek: handleSeek,
-    subscribeTransport: subscribeStoreTransport,
   });
 
   return (
