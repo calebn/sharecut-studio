@@ -96,14 +96,12 @@ from podcast_mcp.services.document_sync.payloads_deliver import (
 from podcast_mcp.services.document_sync.payloads_deliver import (
     SetFeedShowPayload as SetFeedShowPayload,
 )
+from podcast_mcp.services.document_sync.payloads_held_tools import HeldToolCommand
 from podcast_mcp.services.document_sync.payloads_history import (
     HistoryCommandBody as HistoryCommandBody,
 )
 from podcast_mcp.services.document_sync.payloads_media import (
     ImportMediaBatchCommand as ImportMediaBatchCommand,
-)
-from podcast_mcp.services.document_sync.payloads_media import (
-    ImportMediaBatchItem as ImportMediaBatchItem,
 )
 from podcast_mcp.services.document_sync.payloads_media import (
     ImportMediaBatchPayload as ImportMediaBatchPayload,
@@ -1722,6 +1720,7 @@ DocumentCommandBody = Annotated[
     | ReplaceRoomToneBedCommand
     | KeepRoomToneBedCommand
     | VideoCommand
+    | HeldToolCommand
     | SetAgentReviewCommand
     | ProposeCommandCommand
     | ApplyAutoEditsCommand

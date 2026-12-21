@@ -27,6 +27,7 @@ from tests.video_fixtures import talk_project
 from actors import HOST_PERSON
 from pending_baseline import pending_baseline
 from podcast_mcp.edits.range_target import build_range_target
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.engines import source_proxy_audio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -961,6 +962,13 @@ CASES: dict[str, Case] = {
     "PrecorrectTranscript": _once(lambda r, t: {}, _precorrect_bleed, seams=_precorrect_seams),
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
     "SetAgentReview": _once(lambda r, t: {"mode": "off"}),
+    "StampReviewGate": _once(
+        lambda r, t: {
+            "gate": "refine",
+            "status": "done",
+            "expected_fingerprint": REFINE_GATE.fingerprint(r.ws.project),
+        }
+    ),
     "SetJoinMode": Case(lambda r, t: {"clip_id": t.right, "join_in_mode": "cut"}),
     "SetRecordSessionName": _once(
         lambda r, t: {"session_id": "s" * 12, "name": "Cold open"}, _session
@@ -1121,6 +1129,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
             "SetFeedField",
             "SetFeedShow",
             "SetRecordSessionName",
+            "StampReviewGate",
             "UpdateChapter",
             "UpdateComment",
             "UpdateSocialClip",

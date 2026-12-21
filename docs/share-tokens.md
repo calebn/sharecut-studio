@@ -1221,6 +1221,8 @@ own plain pending item or head step, and rename or delete only its own snapshots
 lock so a write by another process is never judged under a stale value. The command journal keeps the
 submitted payload as an audit record and never reads `by` or `author` from it as credit.
 
+A command that writes only a sidecar file (a review gate stamp; later the transcript vocabulary, the glossary and the speaker count) takes no History step at either setting. When the host approves it, or at `off`, its credit is the command journal and audit row (`actor_author`) and the approval record in the edit log, and a review gate also records `source: mcp`. Undo does not reverse it. The host uses the inverse (reopen the gate, set the value again, remove the entry). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step ...`).
+
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
 `join_label_tool`, `storage_set_mode_tool` and `storage_release_tool` with `apply=true` (a dry run stays open) and the
@@ -1242,13 +1244,15 @@ in `transcripts/<track>.json`;
 The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_session_*` change
 only live session state. `precorrect_transcript_tool` is held for an agent by default (not at `agent_review: off`) and only with `dry_run=false`: it submits the
 `PrecorrectTranscript` command. The default dry run writes
-`artifacts/transcript_precorrect_report.json` at once (derived). The tools below are not
+`artifacts/transcript_precorrect_report.json` at once (derived). `transcript_refine_done_tool`,
+`transcript_refine_waive_tool`, `align_done_tool` and `align_waive_tool` submit
+`StampReviewGate`, held for an agent by default, with the reviewed fingerprint (and for align the
+accepted plan digest) pinned in the payload. The tools below are not
 yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
 `speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,
 `add_glossary_entry_tool`, `remove_glossary_entry_tool`,
-`transcript_refine_done_tool`, `transcript_refine_waive_tool`, `align_done_tool`,
-`align_waive_tool`, `speaker_set_count_tool`, `speaker_enroll_tool`
+`speaker_set_count_tool`, `speaker_enroll_tool`
 and `propose_grounded_copy_tool`. PR 9 decides jobs, publication, shares, the record
 room and storage sync: `pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
 `bounce_audio_tool`, `export_transcript`, `cancel_export_tool`,
@@ -1309,7 +1313,7 @@ own callers.
 
 `off` frees what the second column of the policy table says (see
 [Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
-held and proposed commands apply as the agent's own credited, undoable history step, and an
+held and proposed commands apply as the agent's own credited, undoable history step (or, for a sidecar-only command, as a credited journal row), and an
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
 free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host

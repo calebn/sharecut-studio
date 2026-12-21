@@ -1,0 +1,46 @@
+"""Document-plane review gate stamps."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE, current_plan_digest
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+from podcast_mcp.project.history.session import run_pending_epilogue
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.services.media import TranscriptChangedSinceReviewError
+
+GATES = {"refine": REFINE_GATE, "align": ALIGN_GATE}
+_CHANGED_REFINE = (
+    "The transcript changed after you reviewed it. Review it again, then mark it checked."
+)
+
+
+def _changed(gate: str) -> DocumentConflictError:
+    if gate == "refine":
+        return DocumentConflictError.wrapping(
+            TranscriptChangedSinceReviewError(_CHANGED_REFINE), code="transcript_changed"
+        )
+    return DocumentConflictError(
+        "The alignment changed after it was reviewed.", code="alignment_changed"
+    )
+
+
+def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    gate = GATES[p["gate"]]
+    with ws.transaction() as project:
+        if gate.fingerprint(project) != p["expected_fingerprint"]:
+            raise _changed(p["gate"])
+        if p["gate"] == "align" and current_plan_digest(project) != p["expected_plan_digest"]:
+            raise DocumentConflictError(
+                "The alignment plan changed after it was reviewed.", code="align_plan_changed"
+            )
+        if p["status"] == "done":
+            record = gate.mark_done(project, source="mcp", notes=p.get("text"))
+        else:
+            record = gate.mark_waived(project, reason=p.get("text") or "", source="mcp")
+        run_pending_epilogue(project)
+        ws.save()
+    return record
