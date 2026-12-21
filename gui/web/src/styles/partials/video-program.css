@@ -208,6 +208,7 @@
   color: var(--color-text-secondary);
 }
 
+.video-program-reangle,
 .video-program-inspector-actions {
   display: flex;
   flex-wrap: wrap;

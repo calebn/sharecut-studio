@@ -1,12 +1,14 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchVideoCameras } from "../api";
+import { fetchVideoCameras, submitDocumentCommand } from "../api";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import { DocumentCommand } from "../types/documentCommands.generated";
 import { useVideoProgram } from "./useVideoProgram";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoCameras: vi.fn(),
+  submitDocumentCommand: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 const PROJECT_PATH = "/episodes/ep-program/episode.sharecut";
@@ -37,6 +39,7 @@ function makeSyncedTwoCams() {
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+  vi.mocked(submitDocumentCommand).mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
@@ -361,5 +364,209 @@ describe("useVideoProgram", () => {
       endSec: 16,
       layout: "wide",
     });
+  });
+
+  it("persists SetProgramMode, PinShot, UnpinShots, SetShotAngle, and MarkShotsReviewed document commands", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: makeSyncedTwoCams(),
+    });
+
+    let livePlayhead = 2;
+    const { result, rerender } = renderHook(
+      ({ isPlaying }: { readonly isPlaying: boolean }) =>
+        useVideoProgram({
+          enabled: true,
+          projectPath: PROJECT_PATH,
+          isPlaying,
+          durationSec: 20,
+          trackSpeakerById: { "t-host": "Host", "t-guest": "Guest" },
+          getPlayheadSec: () => livePlayhead,
+        }),
+      { initialProps: { isPlaying: false } },
+    );
+
+    await waitFor(() => expect(result.current.visible).toBe(true));
+
+    act(() => {
+      result.current.directTheShow();
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.SetProgramMode,
+      { mode: "auto" },
+    );
+
+    act(() => {
+      result.current.setProgramMode("manual");
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.SetProgramMode,
+      { mode: "manual" },
+    );
+
+    act(() => {
+      result.current.setProgramMode("assisted");
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.SetProgramMode,
+      { mode: "auto" },
+    );
+
+    const firstShot = result.current.shots[0]!;
+    act(() => {
+      result.current.reangleShot(firstShot.shotId, "cam-2");
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.SetShotAngle,
+      { shot_id: firstShot.shotId, cam: "cam-2", also: [] },
+    );
+    expect(result.current.shots[0]?.cameraId).toBe("cam-2");
+    expect(result.current.shots[0]?.origin).toBe("pinned");
+
+    act(() => {
+      result.current.toggleShotPin(firstShot.shotId);
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.UnpinShots,
+      { shot_ids: [firstShot.shotId] },
+    );
+
+    act(() => {
+      result.current.toggleShotPin(firstShot.shotId);
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.PinShot,
+      {
+        cam: "cam-2",
+        start: firstShot.startSec,
+        end: firstShot.endSec,
+        also: [],
+      },
+    );
+
+    const secondShot = result.current.shots[1]!;
+    act(() => {
+      result.current.markShotReviewed(secondShot.shotId);
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.MarkShotsReviewed,
+      { shot_ids: [secondShot.shotId] },
+    );
+
+    act(() => {
+      result.current.markAllReviewed();
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.MarkShotsReviewed,
+      {},
+    );
+
+    rerender({ isPlaying: true });
+    livePlayhead = 7;
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit1", key: "1" });
+    });
+    livePlayhead = 10.5;
+    act(() => {
+      result.current.endLivePin();
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.PinShot,
+      { cam: "cam-1", start: 7, end: 10.5, also: [] },
+    );
+  });
+
+  it("rolls back optimistic edits on rejection, surfaces error, and guards against superseded or cross-project commands", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: makeSyncedTwoCams(),
+    });
+
+    const { result, rerender } = renderHook(
+      ({ path }: { readonly path: string }) =>
+        useVideoProgram({
+          enabled: true,
+          projectPath: path,
+          durationSec: 20,
+          initialShots: [
+            {
+              shotId: "shot-1",
+              startSec: 0,
+              endSec: 5,
+              origin: "auto",
+              kind: "camera",
+              cameraId: "cam-1",
+              layout: "single",
+              reason: "active_speaker",
+              pinned: false,
+              reviewed: false,
+            },
+          ],
+        }),
+      { initialProps: { path: PROJECT_PATH } },
+    );
+
+    await waitFor(() => expect(result.current.visible).toBe(true));
+
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("Shot locked by comment"),
+    );
+    act(() => {
+      result.current.reangleShot("shot-1", "cam-2");
+    });
+    await waitFor(() =>
+      expect(result.current.error).toBe("Shot locked by comment"),
+    );
+    expect(result.current.shots[0]?.cameraId).toBe("cam-1");
+    expect(result.current.shots[0]?.origin).toBe("auto");
+
+    // Superseded command failure does not clobber newer optimistic state
+    let rejectFirst!: (err: Error) => void;
+    vi.mocked(submitDocumentCommand).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+    );
+    act(() => {
+      result.current.setProgramMode("manual");
+    });
+    vi.mocked(submitDocumentCommand).mockResolvedValueOnce({ ok: true });
+    act(() => {
+      result.current.setProgramMode("auto_director");
+    });
+    await act(async () => {
+      rejectFirst(new Error("Stale command failed"));
+      await Promise.resolve();
+    });
+    expect(result.current.toolbar.programMode).toBe("auto_director");
+
+    // Cross-project switch ignores late rejection from previous project
+    let rejectEpA!: (err: Error) => void;
+    vi.mocked(submitDocumentCommand).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectEpA = reject;
+        }),
+    );
+    act(() => {
+      result.current.setProgramMode("manual");
+    });
+    rerender({ path: "/episodes/ep-other/episode.sharecut" });
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    await act(async () => {
+      rejectEpA(new Error("Late ep-a failure"));
+      await Promise.resolve();
+    });
+    expect(result.current.error).toBeNull();
   });
 });

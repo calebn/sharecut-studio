@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchVideoCameras } from "../api";
+import { fetchVideoCameras, submitDocumentCommand } from "../api";
 import { seekTransport } from "../commands/seek";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
@@ -16,11 +16,13 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import { DocumentCommand } from "../types/documentCommands.generated";
 import { VideoProgramPanel } from "./VideoProgramPanel";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoCameras: vi.fn(),
+  submitDocumentCommand: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 vi.mock("../commands/seek", async (importOriginal) => ({
@@ -74,6 +76,7 @@ beforeEach(() => {
   localStorage.clear();
   clearHostProject();
   vi.clearAllMocks();
+  vi.mocked(submitDocumentCommand).mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
@@ -346,5 +349,68 @@ describe("VideoProgramPanel", () => {
       within(panel).getByRole("button", { name: "Open Monitor" }),
     );
     expect(onOpenMonitor).toHaveBeenCalledWith("cam-2");
+  });
+
+  it("lets users re-angle a shot in the inspector, surfaces command errors inline, and passes axe", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-1",
+          label: "Host Cam",
+          follows_track_id: "t-host",
+          media: [videoCameraMedia({ synced: true })],
+        }),
+        videoCamera({
+          camera_id: "cam-2",
+          label: "Guest Cam",
+          follows_track_id: "t-guest",
+          media: [videoCameraMedia({ media_id: "m-2", synced: true })],
+        }),
+      ],
+    });
+
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+    const panel = await screen.findByRole("region", {
+      name: "Program director",
+    });
+    await user.click(
+      await within(panel).findByRole("button", { name: "Direct the show" }),
+    );
+
+    const inspector = within(panel).getByRole("region", {
+      name: "Shot inspector",
+    });
+    const reangleGroup = within(inspector).getByRole("group", {
+      name: "Re-angle shot",
+    });
+    await user.click(
+      within(reangleGroup).getByRole("button", { name: "Guest Cam" }),
+    );
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      DocumentCommand.SetShotAngle,
+      { shot_id: "shot-auto-1", cam: "cam-2", also: [] },
+    );
+    expect(
+      within(reangleGroup).getByRole("button", { name: "Guest Cam" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expectNoA11yViolations(container);
+
+    // Rejection surfaces InlineError in visible panel and rolls back selection
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("Camera has no media here"),
+    );
+    await user.click(
+      within(reangleGroup).getByRole("button", { name: "Host Cam" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "Camera has no media here",
+    );
+    expect(
+      within(reangleGroup).getByRole("button", { name: "Guest Cam" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 });

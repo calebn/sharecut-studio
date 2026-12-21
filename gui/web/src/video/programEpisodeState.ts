@@ -38,8 +38,124 @@ export type ProgramEpisodeState = {
   readonly notice: string | null;
 };
 
+export type WireProgramMode = "auto" | "manual";
+
+export type SetProgramModeCommandPayload = {
+  readonly mode: WireProgramMode;
+};
+
+export type PinShotCommandPayload = {
+  readonly cam: string;
+  readonly start: number;
+  readonly end: number;
+  readonly also: readonly string[];
+};
+
+export type UnpinShotsCommandPayload = {
+  readonly shot_ids: readonly string[];
+};
+
+export type SetShotAngleCommandPayload = {
+  readonly shot_id: string;
+  readonly cam: string;
+  readonly also: readonly string[];
+};
+
+export type MarkShotsReviewedCommandPayload = {
+  readonly shot_ids?: readonly string[];
+};
+
 function ownGet<V>(record: Readonly<Record<string, V>>, key: string): V | null {
   return Object.hasOwn(record, key) ? (record[key] ?? null) : null;
+}
+
+function uniqueNonEmptyStrings(
+  items: readonly string[],
+  exclude?: string,
+): string[] {
+  const seen = new Set<string>(exclude ? [exclude] : []);
+  const out: string[] = [];
+  for (const raw of items) {
+    const clean = raw.trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+function normalizeAlsoCameras(
+  primaryCameraId: string,
+  also?: readonly string[],
+): string[] {
+  if (!also || also.length === 0) return [];
+  return uniqueNonEmptyStrings(also, primaryCameraId.trim());
+}
+
+function layoutForAlsoCount(count: number): ProgramLayout {
+  if (count === 1) return "split_2up";
+  if (count === 2) return "grid_3up";
+  if (count >= 3) return "grid_4up";
+  return "single";
+}
+
+export function buildSetProgramModePayload(
+  mode: ProgramMode,
+): SetProgramModeCommandPayload {
+  return { mode: mode === "manual" ? "manual" : "auto" };
+}
+
+export function buildPinShotPayload(
+  shot: Pick<ShotInspectorInputData, "cameraId" | "startSec" | "endSec"> & {
+    readonly alsoCameraIds?: readonly string[];
+  },
+): PinShotCommandPayload | null {
+  const cam = shot.cameraId?.trim() ?? "";
+  if (!cam) return null;
+  if (
+    !Number.isFinite(shot.startSec) ||
+    !Number.isFinite(shot.endSec) ||
+    shot.startSec < 0 ||
+    shot.endSec <= shot.startSec
+  ) {
+    return null;
+  }
+  return {
+    cam,
+    start: shot.startSec,
+    end: shot.endSec,
+    also: normalizeAlsoCameras(cam, shot.alsoCameraIds),
+  };
+}
+
+export function buildUnpinShotsPayload(
+  shotIds: readonly string[],
+): UnpinShotsCommandPayload | null {
+  const cleanIds = uniqueNonEmptyStrings(shotIds);
+  return cleanIds.length > 0 ? { shot_ids: cleanIds } : null;
+}
+
+export function buildSetShotAnglePayload(
+  shotId: string,
+  cameraId: string,
+  also?: readonly string[],
+): SetShotAngleCommandPayload | null {
+  const cleanShotId = shotId.trim();
+  const cleanCam = cameraId.trim();
+  if (!cleanShotId || !cleanCam) return null;
+  return {
+    shot_id: cleanShotId,
+    cam: cleanCam,
+    also: normalizeAlsoCameras(cleanCam, also),
+  };
+}
+
+export function buildMarkShotsReviewedPayload(
+  shotIds?: readonly string[],
+): MarkShotsReviewedCommandPayload | null {
+  if (shotIds === undefined) return {};
+  const cleanIds = uniqueNonEmptyStrings(shotIds);
+  return cleanIds.length > 0 ? { shot_ids: cleanIds } : null;
 }
 
 function isGridLayout(
@@ -415,21 +531,25 @@ export function reduceSwitchIntent(
   };
 }
 
-export function reduceEndLivePin(
+export function resolveEndLivePinTransition(
   prev: ProgramEpisodeState,
   playheadSec: number,
   cameras: readonly ProgramCameraDescriptor[],
-): ProgramEpisodeState {
+): {
+  readonly state: ProgramEpisodeState;
+  readonly pinPayload: PinShotCommandPayload | null;
+} {
   const pin = prev.switchState.activeLivePin;
-  if (!pin) return prev;
+  if (!pin) return { state: prev, pinPayload: null };
   const endSec = Math.max(
     pin.startedAtSec,
     Number.isFinite(playheadSec) && playheadSec >= 0 ? playheadSec : 0,
   );
   const closed = closeLivePinAt(prev.switchState, endSec);
-  if (closed.audio_only_blocked) return prev;
+  if (closed.audio_only_blocked) return { state: prev, pinPayload: null };
   let nextShots = prev.shots;
   let nextSelected = prev.selectedShotId;
+  let pinPayload: PinShotCommandPayload | null = null;
   if (closed.command?.type === "PinShot") {
     const appended = appendLivePinShot(
       prev.shots,
@@ -440,13 +560,63 @@ export function reduceEndLivePin(
     );
     nextShots = appended.shots;
     nextSelected = appended.newId;
+    const newShot = appended.shots[appended.shots.length - 1];
+    pinPayload = newShot ? buildPinShotPayload(newShot) : null;
   }
   return {
+    state: {
+      ...prev,
+      shots: nextShots,
+      selectedShotId: nextSelected,
+      switchState: closed.state,
+      notice: "Ended live pin.",
+    },
+    pinPayload,
+  };
+}
+
+export function reduceEndLivePin(
+  prev: ProgramEpisodeState,
+  playheadSec: number,
+  cameras: readonly ProgramCameraDescriptor[],
+): ProgramEpisodeState {
+  return resolveEndLivePinTransition(prev, playheadSec, cameras).state;
+}
+
+export function reduceReangleShot(
+  prev: ProgramEpisodeState,
+  shotId: string,
+  cameraId: string,
+  also?: readonly string[],
+  cameras?: readonly ProgramCameraDescriptor[],
+): ProgramEpisodeState {
+  const cleanShotId = shotId.trim();
+  const cleanCam = cameraId.trim();
+  if (!cleanShotId || !cleanCam) return prev;
+  if (!prev.shots.some((s) => s.shotId === cleanShotId)) return prev;
+  const cleanAlso = normalizeAlsoCameras(cleanCam, also);
+  const layout = layoutForAlsoCount(cleanAlso.length);
+  const reason = cleanAlso.length > 0 ? "layout_override" : "manual_pin";
+  const matchedCam = cameras?.find((c) => c.cameraId === cleanCam);
+  return {
     ...prev,
-    shots: nextShots,
-    selectedShotId: nextSelected,
-    switchState: closed.state,
-    notice: "Ended live pin.",
+    shots: prev.shots.map((shot) =>
+      shot.shotId === cleanShotId
+        ? {
+            ...shot,
+            origin: "pinned",
+            kind: "camera",
+            cameraId: cleanCam,
+            layout,
+            reason,
+            speakerName: matchedCam?.speakerName ?? shot.speakerName ?? null,
+            pinned: true,
+            lockedBy: "pin",
+          }
+        : shot,
+    ),
+    selectedShotId: cleanShotId,
+    notice: "Updated shot angle.",
   };
 }
 
@@ -474,6 +644,47 @@ export function reduceMarkReviewed(
       ? "Marked shot reviewed."
       : "All director switches reviewed.",
   };
+}
+
+export function reduceDirectTheShow(
+  prev: ProgramEpisodeState,
+  cameras: readonly ProgramCameraDescriptor[],
+  durationSec: number,
+): ProgramEpisodeState {
+  const generated =
+    prev.shots.length > 0
+      ? prev.shots
+      : buildInitialAutoShots(cameras, durationSec);
+  const nextSelected = generated[0]?.shotId ?? prev.selectedShotId;
+  return {
+    ...prev,
+    programMode:
+      prev.programMode === "manual" ? "auto_director" : prev.programMode,
+    directorHasRun: true,
+    shots: generated,
+    selectedShotId: nextSelected,
+    notice:
+      generated.length > 0
+        ? `Directed ${String(generated.length)} shots across ${String(cameras.filter((c) => c.synced).length)} cameras.`
+        : "Director armed.",
+  };
+}
+
+export function planToggleShotPinCommand(
+  shots: readonly ShotInspectorInputData[],
+  shotId: string,
+):
+  | { readonly type: "UnpinShots"; readonly payload: UnpinShotsCommandPayload }
+  | { readonly type: "PinShot"; readonly payload: PinShotCommandPayload }
+  | null {
+  const target = shots.find((s) => s.shotId === shotId);
+  if (!target) return null;
+  if (target.pinned) {
+    const payload = buildUnpinShotsPayload([shotId]);
+    return payload ? { type: "UnpinShots", payload } : null;
+  }
+  const payload = buildPinShotPayload(target);
+  return payload ? { type: "PinShot", payload } : null;
 }
 
 export function reduceToggleShotPin(

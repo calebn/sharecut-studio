@@ -347,46 +347,70 @@ export function VideoProgramPanelView({
           ) : null}
 
           {model.inspector.hasShot && activeShot ? (
-            <div className="video-program-inspector-actions">
-              <Button onClick={() => model.toggleShotPin(activeShot.shotId)}>
-                {model.inspector.canUnpin ? "Unpin shot" : "Pin shot"}
-              </Button>
-              {model.inspector.canMarkReviewed ? (
-                <Button
-                  onClick={() => model.markShotReviewed(activeShot.shotId)}
-                >
-                  Mark shot reviewed
-                </Button>
+            <>
+              {model.cameras.length > 1 ? (
+                <div className="video-program-reangle">
+                  <span className="video-program-why-label">Re-angle shot</span>
+                  <SegmentedControl label="Re-angle shot">
+                    {model.cameras.map((cam) => (
+                      <ToggleButton
+                        key={cam.cameraId}
+                        quiet
+                        pressed={activeShot.cameraId === cam.cameraId}
+                        disabledReason={
+                          !cam.synced ? "Waiting for camera sync." : undefined
+                        }
+                        onClick={() =>
+                          model.reangleShot(activeShot.shotId, cam.cameraId)
+                        }
+                      >
+                        {cam.label}
+                      </ToggleButton>
+                    ))}
+                  </SegmentedControl>
+                </div>
               ) : null}
-              {onOpenMonitor ? (
-                <Button
-                  disabledReason={
-                    !activeShot.cameraId
-                      ? "This shot has no camera assigned."
-                      : undefined
-                  }
-                  onClick={() => {
-                    if (activeShot.cameraId) {
-                      onOpenMonitor(activeShot.cameraId);
+              <div className="video-program-inspector-actions">
+                <Button onClick={() => model.toggleShotPin(activeShot.shotId)}>
+                  {model.inspector.canUnpin ? "Unpin shot" : "Pin shot"}
+                </Button>
+                {model.inspector.canMarkReviewed ? (
+                  <Button
+                    onClick={() => model.markShotReviewed(activeShot.shotId)}
+                  >
+                    Mark shot reviewed
+                  </Button>
+                ) : null}
+                {onOpenMonitor ? (
+                  <Button
+                    disabledReason={
+                      !activeShot.cameraId
+                        ? "This shot has no camera assigned."
+                        : undefined
                     }
-                  }}
-                >
-                  Open Monitor
-                </Button>
-              ) : null}
-              {onOpenReframe ? (
-                <Button
-                  onClick={() =>
-                    onOpenReframe(
-                      activeShot.shotId,
-                      activeShot.cameraId ?? undefined,
-                    )
-                  }
-                >
-                  Reframe shot
-                </Button>
-              ) : null}
-            </div>
+                    onClick={() => {
+                      if (activeShot.cameraId) {
+                        onOpenMonitor(activeShot.cameraId);
+                      }
+                    }}
+                  >
+                    Open Monitor
+                  </Button>
+                ) : null}
+                {onOpenReframe ? (
+                  <Button
+                    onClick={() =>
+                      onOpenReframe(
+                        activeShot.shotId,
+                        activeShot.cameraId ?? undefined,
+                      )
+                    }
+                  >
+                    Reframe shot
+                  </Button>
+                ) : null}
+              </div>
+            </>
           ) : null}
         </div>
       ) : null}

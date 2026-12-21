@@ -1,17 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchVideoCameras, type VideoCameraResponse } from "../api";
+import {
+  fetchVideoCameras,
+  submitDocumentCommand,
+  type VideoCameraResponse,
+} from "../api";
+import {
+  DocumentCommand,
+  type DocumentCommandType,
+} from "../types/documentCommands.generated";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { readLocal, writeLocal } from "../utils/storage";
 import {
-  buildInitialAutoShots,
+  buildMarkShotsReviewedPayload,
+  buildSetProgramModePayload,
+  buildSetShotAnglePayload,
   createEpisodeState,
   DEFAULT_PROGRAM_DURATION_SEC,
   mapCameraDescriptors,
   type ProgramEpisodeState,
-  reduceEndLivePin,
+  planToggleShotPinCommand,
+  reduceDirectTheShow,
   reduceMarkReviewed,
+  reduceReangleShot,
   reduceSwitchIntent,
   reduceToggleShotPin,
+  resolveEndLivePinTransition,
   toReviewInputs,
 } from "../video/programEpisodeState";
 import {
@@ -36,6 +49,7 @@ import {
 } from "../video/videoProgramViewModel";
 
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
+const COMMAND_FAILED = "Couldn't save program change. Try again.";
 const DISMISS_KEY_PREFIX = "sharecut:video-program-dismissed:";
 const EMPTY_SHOTS: readonly ShotInspectorInputData[] = [];
 const EMPTY_SPEAKERS: Readonly<Record<string, string>> = {};
@@ -99,6 +113,11 @@ export type VideoProgramModel = {
   readonly markShotReviewed: (shotId: string) => void;
   readonly markAllReviewed: () => void;
   readonly toggleShotPin: (shotId: string) => void;
+  readonly reangleShot: (
+    shotId: string,
+    cameraId: string,
+    also?: readonly string[],
+  ) => void;
   readonly handleSwitchKey: (input: {
     readonly code: string;
     readonly key?: string;
@@ -184,12 +203,19 @@ export function useVideoProgram(
   const loadControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(cleanPath);
   const fetchSeqRef = useRef(0);
+  const episodeRef = useRef<ProgramEpisodeState>(episodeState);
+  const mutationSeqRef = useRef(0);
+
+  useEffect(() => {
+    episodeRef.current = episodeState;
+  }, [episodeState]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       fetchSeqRef.current += 1;
+      mutationSeqRef.current += 1;
       loadControllerRef.current?.abort();
       loadControllerRef.current = null;
     };
@@ -254,6 +280,7 @@ export function useVideoProgram(
 
   useEffect(() => {
     projectPathRef.current = cleanPath;
+    mutationSeqRef.current += 1;
     if (!active) {
       fetchSeqRef.current += 1;
       loadControllerRef.current?.abort();
@@ -390,55 +417,115 @@ export function useVideoProgram(
     return Number.isFinite(raw) && raw >= 0 ? raw : 0;
   }, [getPlayheadSec]);
 
-  const updateEpisode = useCallback(
-    (updater: (prev: ProgramEpisodeState) => ProgramEpisodeState) => {
-      if (!active) return;
-      setEpisodeState((prev) => {
-        const base =
-          prev.projectPath === cleanPath
-            ? prev
-            : createEpisodeState(
-                cleanPath,
-                visible,
-                isPlaying,
-                initialMode,
-                initialShots,
-              );
-        return updater({
-          ...base,
-          switchState: {
-            ...base.switchState,
-            hasVideo: visible,
-            isPlaying,
-          },
-        });
-      });
+  const commitEpisode = useCallback(
+    (
+      updater: (prev: ProgramEpisodeState) => ProgramEpisodeState,
+    ): {
+      readonly prev: ProgramEpisodeState;
+      readonly next: ProgramEpisodeState;
+      readonly seq: number;
+    } | null => {
+      if (!active) return null;
+      const current = episodeRef.current;
+      const base =
+        current.projectPath === cleanPath
+          ? current
+          : createEpisodeState(
+              cleanPath,
+              visible,
+              isPlaying,
+              initialMode,
+              initialShots,
+            );
+      const prepared: ProgramEpisodeState = {
+        ...base,
+        switchState: {
+          ...base.switchState,
+          hasVideo: visible,
+          isPlaying,
+        },
+      };
+      const next = updater(prepared);
+      if (next === prepared) return null;
+      const seq = mutationSeqRef.current + 1;
+      mutationSeqRef.current = seq;
+      episodeRef.current = next;
+      setEpisodeState(next);
+      return { prev: prepared, next, seq };
     },
     [active, cleanPath, initialMode, initialShots, isPlaying, visible],
   );
 
+  const commitAndDispatch = useCallback(
+    (
+      updater: (prev: ProgramEpisodeState) => ProgramEpisodeState,
+      commandFor: (prev: ProgramEpisodeState) => {
+        readonly type: DocumentCommandType;
+        readonly payload: Record<string, unknown>;
+      } | null,
+    ) => {
+      const committed = commitEpisode(updater);
+      if (!committed) return;
+      const command = commandFor(committed.prev);
+      if (!command) return;
+      const targetPath = cleanPath;
+      const { prev: prevSnapshot, seq } = committed;
+      void submitDocumentCommand(
+        targetPath,
+        command.type,
+        command.payload,
+      ).then(
+        () => {
+          if (!mountedRef.current || projectPathRef.current !== targetPath) {
+            return;
+          }
+          if (mutationSeqRef.current === seq) {
+            setErrorState((e) =>
+              e.path === targetPath && e.message !== null
+                ? { path: targetPath, message: null }
+                : e,
+            );
+          }
+        },
+        (err: unknown) => {
+          if (
+            isAbortError(err) ||
+            !mountedRef.current ||
+            projectPathRef.current !== targetPath
+          ) {
+            return;
+          }
+          setErrorState({
+            path: targetPath,
+            message: errorMessage(err, COMMAND_FAILED),
+          });
+          if (mutationSeqRef.current === seq) {
+            episodeRef.current = prevSnapshot;
+            setEpisodeState(prevSnapshot);
+          }
+        },
+      );
+    },
+    [cleanPath, commitEpisode],
+  );
+
+  const updateEpisode = useCallback(
+    (updater: (prev: ProgramEpisodeState) => ProgramEpisodeState) => {
+      commitEpisode(updater);
+    },
+    [commitEpisode],
+  );
+
   const directTheShow = useCallback(() => {
     if (!active || !visible) return;
-    updateEpisode((prev) => {
-      const generated =
-        prev.shots.length > 0
-          ? prev.shots
-          : buildInitialAutoShots(cameras, durationSec);
-      const nextSelected = generated[0]?.shotId ?? prev.selectedShotId;
-      return {
-        ...prev,
-        programMode:
-          prev.programMode === "manual" ? "auto_director" : prev.programMode,
-        directorHasRun: true,
-        shots: generated,
-        selectedShotId: nextSelected,
-        notice:
-          generated.length > 0
-            ? `Directed ${String(generated.length)} shots across ${String(cameras.filter((c) => c.synced).length)} cameras.`
-            : "Director armed.",
-      };
-    });
-  }, [active, cameras, durationSec, updateEpisode, visible]);
+    commitAndDispatch(
+      (prev) => reduceDirectTheShow(prev, cameras, durationSec),
+      () => ({
+        type: DocumentCommand.SetProgramMode,
+        payload: buildSetProgramModePayload("auto_director"),
+      }),
+    );
+  }, [active, cameras, commitAndDispatch, durationSec, visible]);
 
   const dismissCard = useCallback(() => {
     if (!active) return;
@@ -454,9 +541,15 @@ export function useVideoProgram(
   const setProgramMode = useCallback(
     (mode: ProgramMode) => {
       if (!active) return;
-      updateEpisode((prev) => ({ ...prev, programMode: mode, notice: null }));
+      commitAndDispatch(
+        (prev) => ({ ...prev, programMode: mode, notice: null }),
+        () => ({
+          type: DocumentCommand.SetProgramMode,
+          payload: buildSetProgramModePayload(mode),
+        }),
+      );
     },
-    [active, updateEpisode],
+    [active, commitAndDispatch],
   );
 
   const applyIntent = useCallback(
@@ -495,13 +588,25 @@ export function useVideoProgram(
   const endLivePin = useCallback(() => {
     if (!active || !visible || !activeEpisode.switchState.activeLivePin) return;
     const playheadSec = readSafePlayheadSec();
-    updateEpisode((prev) => reduceEndLivePin(prev, playheadSec, cameras));
+    commitAndDispatch(
+      (prev) => resolveEndLivePinTransition(prev, playheadSec, cameras).state,
+      (prev) => {
+        const pinPayload = resolveEndLivePinTransition(
+          prev,
+          playheadSec,
+          cameras,
+        ).pinPayload;
+        return pinPayload
+          ? { type: DocumentCommand.PinShot, payload: pinPayload }
+          : null;
+      },
+    );
   }, [
     active,
     activeEpisode.switchState,
     cameras,
+    commitAndDispatch,
     readSafePlayheadSec,
-    updateEpisode,
     visible,
   ]);
 
@@ -569,22 +674,48 @@ export function useVideoProgram(
   const markShotReviewed = useCallback(
     (shotId: string) => {
       if (!active) return;
-      updateEpisode((prev) => reduceMarkReviewed(prev, [shotId]));
+      const payload = buildMarkShotsReviewedPayload([shotId]);
+      if (!payload) return;
+      commitAndDispatch(
+        (prev) => reduceMarkReviewed(prev, [shotId]),
+        () => ({ type: DocumentCommand.MarkShotsReviewed, payload }),
+      );
     },
-    [active, updateEpisode],
+    [active, commitAndDispatch],
   );
 
   const markAllReviewed = useCallback(() => {
     if (!active) return;
-    updateEpisode((prev) => reduceMarkReviewed(prev));
-  }, [active, updateEpisode]);
+    const payload = buildMarkShotsReviewedPayload();
+    if (!payload) return;
+    commitAndDispatch(
+      (prev) => reduceMarkReviewed(prev),
+      () => ({ type: DocumentCommand.MarkShotsReviewed, payload }),
+    );
+  }, [active, commitAndDispatch]);
 
   const toggleShotPin = useCallback(
     (shotId: string) => {
       if (!active) return;
-      updateEpisode((prev) => reduceToggleShotPin(prev, shotId));
+      commitAndDispatch(
+        (prev) => reduceToggleShotPin(prev, shotId),
+        (prev) => planToggleShotPinCommand(prev.shots, shotId),
+      );
     },
-    [active, updateEpisode],
+    [active, commitAndDispatch],
+  );
+
+  const reangleShot = useCallback(
+    (shotId: string, cameraId: string, also?: readonly string[]) => {
+      if (!active || !visible) return;
+      const payload = buildSetShotAnglePayload(shotId, cameraId, also);
+      if (!payload) return;
+      commitAndDispatch(
+        (prev) => reduceReangleShot(prev, shotId, cameraId, also, cameras),
+        () => ({ type: DocumentCommand.SetShotAngle, payload }),
+      );
+    },
+    [active, cameras, commitAndDispatch, visible],
   );
 
   const handleSwitchKey = useCallback(
@@ -656,6 +787,7 @@ export function useVideoProgram(
     markShotReviewed,
     markAllReviewed,
     toggleShotPin,
+    reangleShot,
     handleSwitchKey,
     refresh,
   };

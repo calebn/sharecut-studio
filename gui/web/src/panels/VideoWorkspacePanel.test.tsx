@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { submitDocumentCommand } from "../api/documentEdits";
 import { seekTransport } from "../commands/seek";
 import type { VideoWorkspaceTabId } from "../hooks/useVideoWorkspace";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -13,6 +14,11 @@ import {
   overlayListResponse,
 } from "../test/videoOverlaysFixtures";
 import { VideoWorkspacePanel } from "./VideoWorkspacePanel";
+
+vi.mock("../api/documentEdits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/documentEdits")>()),
+  submitDocumentCommand: vi.fn().mockResolvedValue({ ok: true }),
+}));
 
 vi.mock("../commands/seek", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../commands/seek")>()),
@@ -64,6 +70,7 @@ function renderWorkspace(
 beforeEach(() => {
   localStorage.clear();
   clearHostProject();
+  vi.mocked(submitDocumentCommand).mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
