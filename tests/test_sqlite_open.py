@@ -225,3 +225,60 @@ def test_sqlite_connect_target_handles_positional_keyword_and_uri_forms(tmp_path
     assert sqlite_connect_target(("file:plain.db",), {}) is None
     assert sqlite_connect_target((db,), {"uri": True}) is None
     assert sqlite_connect_target((), {}) is None
+
+
+def test_open_sqlite_retries_transient_connect_errors_on_existing_db(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util.host_platform import WINDOWS, using
+
+    db = tmp_path / "existing.db"
+    sqlite3.connect(db).close()
+    uri = f"{db.resolve().as_uri()}?mode=rw"
+    real_connect = sqlite3.connect
+    attempts = 0
+
+    def flaky_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            err = PermissionError(13, "sharing violation")
+            err.winerror = 32  # type: ignore[attr-defined]
+            raise err
+        if attempts == 2:
+            exc = sqlite3.OperationalError("unable to open database file")
+            exc.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN  # type: ignore[attr-defined]
+            raise exc
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", flaky_connect)
+    with (
+        using(WINDOWS, real_syscalls=False),
+        closing(open_sqlite(uri, uri=True, wal_timeout_sec=1.0, wal_retry_sec=0.0)) as conn,
+    ):
+        assert attempts == 3
+        assert _pragma(conn, "journal_mode") == "wal"
+
+
+def test_open_sqlite_does_not_retry_cantopen_when_uri_target_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "missing.db"
+    uri = f"{missing.resolve().as_uri()}?mode=rw"
+    sleeps: list[float] = []
+    monkeypatch.setattr("podcast_mcp.util.sqlite_open.time.sleep", sleeps.append)
+    with pytest.raises(sqlite3.OperationalError):
+        open_sqlite(uri, uri=True, wal_timeout_sec=1.0, wal_retry_sec=0.05)
+    assert sleeps == []
+
+
+def test_open_sqlite_does_not_read_monotonic_before_first_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = tmp_path / "clock.db"
+    ticks = iter([0.0, 11.0])
+    monkeypatch.setattr("podcast_mcp.util.sqlite_open.time.monotonic", lambda: next(ticks))
+    with closing(open_sqlite(db)):
+        pass
+    # Only retry_transient's initial started = monotonic() read is consumed on a clean open.
+    assert list(ticks) == [11.0]

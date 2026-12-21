@@ -23,6 +23,7 @@ from podcast_mcp.models import (
     workspace_artifacts_dir,
 )
 from podcast_mcp.util.file_locks import (
+    acquire_file_lock,
     file_lock_holder_pid,
     hold_shared_file_lock,
     shared_file_lock,
@@ -306,7 +307,7 @@ def project_commit_lock(project: EpisodeProject, *, timeout: float | None = None
         lock = shared_file_lock(lock_path)
         started = time.monotonic()
         try:
-            lock.acquire(timeout=admitted_timeout)
+            acquire_file_lock(lock, timeout=admitted_timeout)
         except Timeout as exc:
             waited = time.monotonic() - started
             raise ProjectBusyError(
@@ -402,7 +403,7 @@ def _render_file_lock(
     started = time.monotonic()
     deadline = started + timeout
     try:
-        lock.acquire(timeout=0)
+        acquire_file_lock(lock, timeout=0)
     except Timeout:
         log.info("waiting for another render of %s", project.workspace_path())
         while True:
@@ -417,7 +418,7 @@ def _render_file_lock(
                     contention=LockContention(waited, file_lock_holder_pid(lock_path)),
                 ) from None
             try:
-                lock.acquire(timeout=min(RENDER_LOCK_POLL_SEC, remaining))
+                acquire_file_lock(lock, timeout=min(RENDER_LOCK_POLL_SEC, remaining))
                 break
             except Timeout:
                 continue

@@ -373,3 +373,84 @@ def test_publish_no_clobber_reports_a_filesystem_without_hard_links(tmp_path: Pa
         atomic_file.publish_no_clobber(staged, tmp_path / "a.wav")
 
     assert [p.name for p in tmp_path.iterdir()] == []
+
+
+def test_publish_completed_file_retries_transient_windows_sharing_on_replace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util.host_platform import WINDOWS, using
+
+    dest = tmp_path / "episode.sharecut"
+    dest.write_bytes(b"old")
+    temp = tmp_path / ".episode.sharecut.tmp"
+    temp.write_bytes(b"new")
+    real_replace = os.replace
+    attempts = 0
+    monkeypatch.setattr("podcast_mcp.util.atomic_file.time.sleep", lambda _s: None)
+
+    def flaky_replace(src: Path, target: Path) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            err = PermissionError(13, "sharing violation")
+            err.winerror = 32 if attempts == 1 else 5  # type: ignore[attr-defined]
+            raise err
+        real_replace(src, target)
+
+    with (
+        using(WINDOWS, real_syscalls=False),
+        patch.object(atomic_file.os, "replace", side_effect=flaky_replace),
+    ):
+        atomic_file.publish_completed_file(temp, dest)
+    assert attempts == 3
+    assert dest.read_bytes() == b"new"
+
+
+def test_publish_completed_file_fails_fast_on_non_transient_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util.host_platform import WINDOWS, using
+
+    dest = tmp_path / "episode.sharecut"
+    temp = tmp_path / ".episode.sharecut.tmp"
+    temp.write_bytes(b"new")
+    sleeps: list[float] = []
+    monkeypatch.setattr("podcast_mcp.util.atomic_file.time.sleep", sleeps.append)
+    with (
+        using(WINDOWS, real_syscalls=False),
+        patch.object(atomic_file.os, "replace", side_effect=PermissionError(13, "denied")),
+        pytest.raises(PermissionError, match="denied"),
+    ):
+        atomic_file.publish_completed_file(temp, dest)
+    assert sleeps == []
+
+
+def test_atomic_file_imports_without_third_party_filelock(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    env = {
+        key: val
+        for key, val in os.environ.items()
+        if key in ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC")
+    }
+    env["PYTHONPATH"] = str(repo_root / "src")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-c",
+            (
+                "import sys; sys.modules['filelock'] = None; "
+                "from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file; "
+                "from pathlib import Path; "
+                "p = Path(sys.argv[1]) / 'ok.txt'; "
+                "atomic_write(p, lambda h: h.write(b'ok')); "
+                "assert p.read_bytes() == b'ok'"
+            ),
+            str(tmp_path),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

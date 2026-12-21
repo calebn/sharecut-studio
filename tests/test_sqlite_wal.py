@@ -443,3 +443,61 @@ def test_other_errors_are_not_retried_as_access_denied(error: OSError) -> None:
     assert calls == 1
     assert clock.slept == []
     assert not hasattr(error, "__notes__")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        getattr(sqlite3, "SQLITE_READONLY_CANTLOCK", 520),
+        getattr(sqlite3, "SQLITE_READONLY_ROLLBACK", 776),
+        getattr(sqlite3, "SQLITE_READONLY_CANTINIT", 1288),
+        sqlite3.SQLITE_CANTOPEN,
+        getattr(sqlite3, "SQLITE_IOERR_SHMLOCK", 5130),
+    ],
+)
+def test_extended_readonly_and_sidecar_codes_reopen_and_retry(tmp_path: Path, code: int) -> None:
+    clock = _Clock()
+    opened: list[sqlite3.Connection] = []
+    calls = 0
+
+    def step() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise _error("sidecar contention", code)
+
+    def reopen() -> sqlite3.Connection:
+        opened.append(sqlite3.connect(tmp_path / "fresh.db"))
+        return opened[-1]
+
+    first = sqlite3.connect(tmp_path / "fresh.db")
+    try:
+        retry_transient(first, step, monotonic=clock.monotonic, sleep=clock.sleep, reopen=reopen)
+    finally:
+        first.close()
+        for connection in opened:
+            connection.close()
+    assert calls == 2
+    assert len(opened) == 1
+    assert len(clock.slept) == 1
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        getattr(sqlite3, "SQLITE_READONLY_DIRECTORY", 1544),
+        getattr(sqlite3, "SQLITE_CANTOPEN_ISDIR", 526),
+    ],
+)
+def test_permanent_extended_readonly_or_cantopen_is_not_retried(tmp_path: Path, code: int) -> None:
+    clock = _Clock()
+    with closing(sqlite3.connect(tmp_path / "fresh.db")) as real:
+        with pytest.raises(sqlite3.OperationalError) as caught:
+            retry_transient(
+                real,
+                lambda: (_ for _ in ()).throw(_error("permanent", code)),
+                monotonic=clock.monotonic,
+                sleep=clock.sleep,
+            )
+    assert "terminal_reason=not_transient" in caught.value.__notes__[-1]
+    assert clock.slept == []

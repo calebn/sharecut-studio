@@ -5,13 +5,22 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 import time
+import urllib.parse
+import urllib.request
 import weakref
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Literal
 
-from podcast_mcp.util.sqlite_tx import DEFAULT_BUSY_TIMEOUT_MS
+from podcast_mcp.util.sqlite_tx import (
+    DEFAULT_BUSY_TIMEOUT_MS,
+    is_sqlite_busy,
+    is_transient_readonly_code,
+    is_transient_sidecar_code,
+    transient_windows_sharing,
+    writable_db_file,
+)
 from podcast_mcp.util.sqlite_wal import retry_transient, switch_to_wal
 
 IsolationLevel = Literal["DEFERRED", "EXCLUSIVE", "IMMEDIATE"] | None
@@ -74,6 +83,55 @@ def open_lock_sqlite(target: Path, *, timeout: float) -> sqlite3.Connection:
     return connection
 
 
+def _target_file_path(target: str | Path, *, uri: bool) -> Path | None:
+    text = str(target)
+    if not text or text == ":memory:":
+        return None
+    if not uri:
+        return Path(text)
+    parts = urllib.parse.urlsplit(text)
+    if parts.scheme != "file":
+        return None
+    if "memory" in urllib.parse.parse_qs(parts.query).get("mode", ()):
+        return None
+    raw = f"//{parts.netloc}{parts.path}" if parts.netloc else parts.path
+    return Path(urllib.request.url2pathname(raw))
+
+
+def _transient_connect_error(exc: BaseException, target_path: Path | None) -> bool:
+    if transient_windows_sharing(exc):
+        return True
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    if target_path is not None and writable_db_file(target_path):
+        return (
+            is_sqlite_busy(exc) or is_transient_readonly_code(exc) or is_transient_sidecar_code(exc)
+        )
+    return is_sqlite_busy(exc)
+
+
+def _connect_with_retry(
+    connect: Callable[[], sqlite3.Connection],
+    *,
+    target_path: Path | None,
+    timeout_sec: float,
+    retry_sec: float,
+    deadline: float | None = None,
+) -> tuple[sqlite3.Connection, float | None]:
+    while True:
+        try:
+            return connect(), deadline
+        except (sqlite3.OperationalError, PermissionError) as exc:
+            if not _transient_connect_error(exc, target_path):
+                raise
+            now = time.monotonic()
+            if deadline is None:
+                deadline = now + timeout_sec
+            if now >= deadline:
+                raise
+            time.sleep(retry_sec)
+
+
 def open_sqlite(
     target: str | Path,
     *,
@@ -99,6 +157,9 @@ def open_sqlite(
     raises, including ``KeyboardInterrupt``.
     """
 
+    target_path = _target_file_path(target, uri=uri)
+    connect_deadline: float | None = None
+
     def connect() -> sqlite3.Connection:
         opened = sqlite3.connect(
             str(target),
@@ -111,15 +172,27 @@ def open_sqlite(
             opened.row_factory = row_factory
         return opened
 
-    connection = connect()
+    connection, connect_deadline = _connect_with_retry(
+        connect,
+        target_path=target_path,
+        timeout_sec=wal_timeout_sec,
+        retry_sec=wal_retry_sec,
+        deadline=connect_deadline,
+    )
     try:
         if verify is not None:
             verify()
 
         def reopen() -> sqlite3.Connection:
-            nonlocal connection
+            nonlocal connection, connect_deadline
             connection.close()
-            connection = connect()
+            connection, connect_deadline = _connect_with_retry(
+                connect,
+                target_path=target_path,
+                timeout_sec=wal_timeout_sec,
+                retry_sec=wal_retry_sec,
+                deadline=connect_deadline,
+            )
             return connection
 
         def wal_and_setup() -> None:

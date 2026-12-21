@@ -4,6 +4,7 @@ import contextlib
 import errno
 import os
 import secrets
+import time
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
@@ -11,6 +12,20 @@ from typing import IO
 from zipfile import ZIP_STORED, ZipFile
 
 from podcast_mcp.util import host_platform
+
+# Keep atomic_file self-contained for scripts/ffmpeg_payload.py (no sqlite_tx or filelock imports).
+_WINDOWS_SHARING_ERRORS = frozenset({5, 32, 33})
+_REPLACE_RETRY_TIMEOUT_SEC = 2.0
+_REPLACE_RETRY_STEP_SEC = 0.02
+
+
+def _transient_windows_sharing(exc: BaseException) -> bool:
+    return (
+        host_platform.current().is_nt
+        and isinstance(exc, PermissionError)
+        and getattr(exc, "winerror", None) in _WINDOWS_SHARING_ERRORS
+    )
+
 
 _MAX_TEMP_NAME_UTF8_BYTES = 180
 _MAX_TEMP_NAME_NFD_BYTES = 255
@@ -110,6 +125,18 @@ def write_zip_atomic(
     return atomic_write(dest, write, creation_mode=creation_mode)
 
 
+def _replace_with_windows_retry(temp: Path, dest: Path) -> None:
+    deadline = time.monotonic() + _REPLACE_RETRY_TIMEOUT_SEC
+    while True:
+        try:
+            os.replace(temp, dest)
+            return
+        except PermissionError as exc:
+            if not _transient_windows_sharing(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(_REPLACE_RETRY_STEP_SEC)
+
+
 def publish_completed_file(
     temp: Path,
     dest: Path,
@@ -125,7 +152,7 @@ def publish_completed_file(
             os.fsync(handle.fileno())
         if before_replace is not None:
             before_replace()
-        os.replace(temp, dest)
+        _replace_with_windows_retry(temp, dest)
         _fsync_directory(dest.parent)
         return dest
     finally:

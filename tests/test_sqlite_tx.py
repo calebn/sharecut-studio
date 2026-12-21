@@ -94,3 +94,29 @@ def test_is_sqlite_busy_detects_a_held_write_lock(tmp_path):
 )
 def test_is_sqlite_busy_without_an_error_code(exc, busy):
     assert is_sqlite_busy(exc) is busy
+
+
+def test_immediate_transaction_retries_transient_begin_immediate(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("podcast_mcp.util.sqlite_tx.time.sleep", lambda _s: None)
+    cantlock = sqlite3.OperationalError("attempt to write a readonly database")
+    cantlock.sqlite_errorcode = getattr(sqlite3, "SQLITE_READONLY_CANTLOCK", 520)  # type: ignore[attr-defined]
+    attempts = 0
+
+    class _CantLockOnce:
+        def __init__(self, inner: sqlite3.Connection) -> None:
+            self._inner = inner
+
+        def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
+            nonlocal attempts
+            if sql == "BEGIN IMMEDIATE":
+                attempts += 1
+                if attempts == 1:
+                    raise cantlock
+            return self._inner.execute(sql, *args)
+
+    with immediate_transaction(_CantLockOnce(conn)):  # type: ignore[arg-type]
+        conn.execute("INSERT INTO t VALUES (42)")
+    assert attempts == 2
+    assert _count(tmp_path / "t.db") == 1
