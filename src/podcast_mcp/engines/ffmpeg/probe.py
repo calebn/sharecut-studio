@@ -5,7 +5,7 @@ import json
 import math
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,6 +40,20 @@ LATE_MPEG_AUDIO_MESSAGE = "audio starts late in an MPEG transport stream; re-enc
 class LateMpegAudioError(CodedValueError):
     def __init__(self) -> None:
         super().__init__(LATE_MPEG_AUDIO_MESSAGE, code="invalid_audio")
+
+
+class ProbeIncomplete(CodedValueError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, code="probe_failed")
+
+
+class ProbeInvalidData(CodedValueError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, code="probe_failed")
+
+
+_INVALID_DATA_TEXT = "Invalid data found when processing input"
+_VIDEO_SCAN_BYTES_PER_EXTRA_SEC = 10 * 1024**2
 
 
 @dataclass
@@ -257,10 +271,7 @@ class ProbeMixin:
                 timeout=_PACKET_SCAN_TIMEOUT_SEC,
             )
         except (TimeoutExpired, CalledProcessError, OSError) as exc:
-            raise CodedValueError(
-                f"ffprobe failed to execute for {target.name}: {exc}",
-                code="probe_failed",
-            ) from exc
+            raise ProbeIncomplete(f"ffprobe failed to execute for {target.name}: {exc}") from exc
         if done.returncode != 0:
             raw_err = (
                 done.stderr.decode("utf-8", "replace")
@@ -269,10 +280,12 @@ class ProbeMixin:
             )
             lines = raw_err.strip().splitlines()
             suffix = f": {lines[-1][:160]}" if lines else ""
-            raise CodedValueError(
-                f"ffprobe exited with code {done.returncode} for {target.name}{suffix}",
-                code="probe_failed",
-            )
+            message = f"ffprobe exited with code {done.returncode} for {target.name}{suffix}"
+            if done.returncode < 0:
+                raise ProbeIncomplete(message)
+            if _INVALID_DATA_TEXT in raw_err:
+                raise ProbeInvalidData(message)
+            raise CodedValueError(message, code="probe_failed")
         raw_out = (
             done.stdout.decode("utf-8", "replace")
             if isinstance(done.stdout, bytes)
@@ -291,6 +304,75 @@ class ProbeMixin:
                 code="probe_failed",
             )
         return payload
+
+    def video_packet_extent(
+        self: FFmpegSelf, path: Path, *, cancel: Callable[[], bool] | None = None
+    ) -> tuple[float, float]:
+        target = _validated_video_probe_path(path)
+        timeout = _PACKET_SCAN_TIMEOUT_SEC + target.stat().st_size / _VIDEO_SCAN_BYTES_PER_EXTRA_SEC
+        cmd = [
+            self.ffprobe,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=pts_time,duration_time",
+            "-of",
+            "csv=p=0",
+            "--",
+            str(target),
+        ]
+        proc = runtime.popen(cmd, stdout=PIPE, stderr=DEVNULL)
+        lock = threading.Lock()
+        expired = False
+        finished = False
+
+        def expire() -> None:
+            nonlocal expired
+            with lock:
+                if not finished:
+                    expired = True
+                    with suppress(OSError):
+                        proc.kill()
+
+        timer = threading.Timer(timeout, expire)
+        timer.daemon = True
+        first: float | None = None
+        end: float | None = None
+        try:
+            timer.start()
+            assert proc.stdout is not None
+            while line := proc.stdout.readline(_PACKET_RECORD_BYTES):
+                if cancel is not None and cancel():
+                    raise ProbeIncomplete("the packet scan was cancelled")
+                if len(line) == _PACKET_RECORD_BYTES and not line.endswith(b"\n"):
+                    raise ProbeIncomplete("a packet record was too long")
+                fields = line.split(b",")
+                pts = _seconds(fields[0])
+                if pts is None:
+                    continue
+                duration = _seconds(fields[1]) if len(fields) > 1 else None
+                packet_end = pts + max(duration or 0.0, 0.0)
+                first = pts if first is None else min(first, pts)
+                end = packet_end if end is None else max(end, packet_end)
+            rc = proc.wait()
+            with lock:
+                finished = True
+                if expired or rc:
+                    raise ProbeIncomplete("the packet scan did not finish")
+        finally:
+            with lock:
+                finished = True
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+            if proc.stdout is not None:
+                proc.stdout.close()
+            proc.wait()
+        if first is None or end is None:
+            raise ProbeInvalidData("the video stream has no packets")
+        return first, end
 
     def probe(self: FFmpegSelf, path: Path, *, untrusted: bool = False) -> AudioProbe:
         cmd = [
