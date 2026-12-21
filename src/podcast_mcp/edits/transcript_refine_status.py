@@ -73,7 +73,9 @@ def build_refine_brief(project: EpisodeProject, defaults: EffectiveConfig) -> di
             if w.suspect_hallucination:
                 suspect_count += 1
                 if len(suspect_sample) < 10:
-                    suspect_sample.append(transcript_word_record(tr, index))
+                    suspect_sample.append(
+                        {**transcript_word_record(tr, index), "text_source": w.text_source}
+                    )
             if is_unsure_word(w, unsure_line):
                 low_conf += 1
 

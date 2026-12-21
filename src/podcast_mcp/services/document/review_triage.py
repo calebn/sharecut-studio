@@ -488,7 +488,7 @@ class ReviewTriageService:
                         "audibility_status": "audible",
                     }
                 )
-                tr.user_edited = True
+            tr.user_edited = True
             set_word(tr, word_index, updated)
             return {
                 "operation": "resolve_triage_item",

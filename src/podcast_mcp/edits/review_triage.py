@@ -484,7 +484,9 @@ def _load_deferred_queue(project: EpisodeProject) -> list[dict[str, Any]]:
 
 
 def word_fingerprint(word: TranscriptWord) -> str:
-    key = f"{round(float(word.start) * 1000)}|{collapse_whitespace(word.text)}"
+    start = float(word.start)
+    millis = round(start * 1000) if math.isfinite(start) else "nonfinite"
+    key = f"{millis}|{collapse_whitespace(word.text)}"
     return hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
 
 
