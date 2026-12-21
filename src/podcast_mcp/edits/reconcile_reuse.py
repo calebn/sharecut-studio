@@ -20,22 +20,23 @@ import dataclasses
 import hashlib
 import json
 import logging
-import math
-import stat
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeGuard
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.reuse_common import (
+    UnserializableConfigError,
+    decoder_id,
+    json_safe_mapping,
+    resolve_regular_file,
+    sidecar_parent_has_symlink,
+)
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.reconciliation_state import audio_state_fingerprint
-from podcast_mcp.engines.ungated_audio import ffmpeg_build_id
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
-from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.tracks import dialogue_track_ids
-from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
 
@@ -50,136 +51,15 @@ def reuse_sidecar_path(project: EpisodeProject) -> Path:
     return project.artifacts_dir() / "reconcile" / "reuse.json"
 
 
-def _sidecar_parent_has_symlink(project: EpisodeProject, sidecar: Path) -> bool:
-    ws_resolved = project.workspace_path().expanduser()
-    try:
-        rel = sidecar.parent.relative_to(ws_resolved)
-    except ValueError:
-        return True
-    cur = ws_resolved
-    for part in rel.parts:
-        if part in ("", "."):
-            continue
-        cur = cur / part
-        if cur.is_symlink():
-            return True
-    return False
-
-
 def forget_reconcile_reuse(project: EpisodeProject) -> None:
     """Best-effort removal of ``artifacts/reconcile/reuse.json``."""
     sidecar = reuse_sidecar_path(project)
-    if _sidecar_parent_has_symlink(project, sidecar):
+    if sidecar_parent_has_symlink(project, sidecar):
         return
     try:
         sidecar.unlink(missing_ok=True)
     except OSError as exc:
         log.warning("could not remove reconcile reuse sidecar: %s", exc)
-
-
-def _has_workspace_symlink(project: EpisodeProject, raw_path: str | Path) -> bool:
-    """True when *raw_path* traverses or ends at a symlink, or lies outside the workspace."""
-    raw = Path(raw_path).expanduser()
-    ws_raw = Path(project.workspace_dir).expanduser()
-    ws_resolved = project.workspace_path().expanduser()
-
-    if raw.is_absolute():
-        if raw.is_symlink():
-            return True
-        rel: Path | None = None
-        for base in (ws_raw, ws_resolved):
-            try:
-                rel = raw.relative_to(base)
-                break
-            except ValueError:
-                continue
-        if rel is None:
-            return True
-        cur = ws_resolved
-        for part in rel.parts:
-            if part in ("", "."):
-                continue
-            cur = cur / part
-            if part == ".." or cur.is_symlink():
-                return True
-        return False
-
-    cur = ws_resolved
-    for part in raw.parts:
-        if part in ("", "."):
-            continue
-        cur = cur / part
-        if part != ".." and cur.is_symlink():
-            return True
-    return False
-
-
-def _resolve_regular_file(project: EpisodeProject, raw_path: str | Path) -> Path | None:
-    """Resolve *raw_path* under workspace; fail closed on symlinks, escapes, or non-regular files."""
-    raw_str = str(raw_path)
-    if not raw_str:
-        return None
-    try:
-        if _has_workspace_symlink(project, raw_path):
-            return None
-        resolved = resolve_under_workspace(project, raw_str)
-        if resolved.is_symlink() or not resolved.is_file():
-            return None
-        st = resolved.lstat()
-        if not stat.S_ISREG(st.st_mode):
-            return None
-        return resolved
-    except (OSError, ValueError, RuntimeError):
-        return None
-
-
-class _UnserializableConfigError(Exception):
-    """Internal sentinel for config values that cannot be safely JSON-snapshotted."""
-
-
-def _json_safe_value(value: Any) -> Any:
-    if value is None or isinstance(value, (bool, str, int)):
-        return value
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise _UnserializableConfigError("non-finite float in config snapshot")
-        return value
-    if isinstance(value, Mapping):
-        return _json_safe_mapping(value)
-    if isinstance(value, (list, tuple)):
-        return [_json_safe_value(item) for item in value]
-    raise _UnserializableConfigError(f"unsupported config value type: {type(value).__name__}")
-
-
-def _json_safe_mapping(raw: Any) -> dict[str, Any]:
-    if raw is None:
-        return {}
-    if not isinstance(raw, Mapping):
-        raise _UnserializableConfigError(
-            f"expected mapping for config snapshot, got {type(raw).__name__}"
-        )
-    out: dict[str, Any] = {}
-    for key, val in raw.items():
-        if not isinstance(key, str):
-            raise _UnserializableConfigError(
-                f"expected string key in config snapshot, got {type(key).__name__}"
-            )
-        if key.startswith("_"):
-            continue
-        out[key] = _json_safe_value(val)
-    return out
-
-
-def _decoder_id() -> list[Any] | None:
-    """The FFmpeg build used to decode audio, or None when unavailable (fail closed)."""
-    try:
-        build_id = ffmpeg_build_id()
-    except (FFmpegPairResolutionError, OSError):
-        return None
-    try:
-        return [_json_safe_value(item) for item in build_id]
-    except _UnserializableConfigError:
-        return None
 
 
 def _audio_stamps(
@@ -204,7 +84,7 @@ def _audio_stamps(
 
     media_stamps: list[Any] = []
     for rel in sorted(rels):
-        resolved = _resolve_regular_file(project, rel)
+        resolved = resolve_regular_file(project, rel)
         if resolved is None:
             return None
         try:
@@ -220,7 +100,7 @@ def _audio_stamps(
         if stem is None:
             stem_stamps.append([tid, None])
             continue
-        resolved_stem = _resolve_regular_file(project, stem)
+        resolved_stem = resolve_regular_file(project, stem)
         if resolved_stem is None:
             return None
         try:
@@ -243,16 +123,16 @@ def reconcile_input_key(
     """Return ``(digest, audio_fp, stamps)`` covering every input to reconciliation, or None."""
     if policy.transcript_mode not in _SUPPORTED_MODES:
         return None
-    decoder = _decoder_id()
+    decoder = decoder_id()
     if decoder is None:
         return None
     stamps = _audio_stamps(project, defaults)
     if stamps is None:
         return None
     try:
-        render_cfg = _json_safe_mapping(defaults.get("render"))
-        gate_fill_cfg = _json_safe_mapping(defaults.get("gate_fill"))
-    except _UnserializableConfigError:
+        render_cfg = json_safe_mapping(defaults.get("render"))
+        gate_fill_cfg = json_safe_mapping(defaults.get("gate_fill"))
+    except UnserializableConfigError:
         return None
 
     fp = audio_state_fingerprint(project, defaults=defaults) if audio_fp is None else audio_fp
@@ -319,7 +199,7 @@ def _load_reusable_counts(
     project: EpisodeProject, *, expected_key: str, mode: str
 ) -> dict[str, int] | None:
     """Load and strictly validate cached counts from ``reuse.json``, or return None."""
-    sidecar = _resolve_regular_file(project, reuse_sidecar_path(project))
+    sidecar = resolve_regular_file(project, reuse_sidecar_path(project))
     if sidecar is None:
         return None
     try:
@@ -422,7 +302,7 @@ def reconcile_with_reuse(
                 unsuppress_count = int(result.get("unsuppress_count", 0))
                 reattribute_count = int(result.get("reattribute_count", 0))
             sidecar = reuse_sidecar_path(project)
-            if _sidecar_parent_has_symlink(project, sidecar):
+            if sidecar_parent_has_symlink(project, sidecar):
                 log.warning("refusing to write reconcile reuse sidecar under symlinked directory")
             else:
                 try:
