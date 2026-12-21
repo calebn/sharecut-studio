@@ -52,6 +52,23 @@ const NO_PROGRAM: ProgramView = {
   unreviewed_ids: [],
 };
 
+export type TransportSample = {
+  readonly playheadSec: number;
+  readonly isPlaying: boolean;
+  readonly seekRevision: number;
+};
+
+export type TransportListener = (
+  now: TransportSample,
+  before: TransportSample,
+) => void;
+
+type PendingShot = {
+  readonly id: string;
+  readonly path: string;
+  readonly base: ProgramView | null | undefined;
+};
+
 export type UseVideoProgramOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
@@ -60,6 +77,7 @@ export type UseVideoProgramOptions = {
   readonly trackSpeakerById?: Readonly<Record<string, string>>;
   readonly getPlayheadSec?: () => number;
   readonly onSeek?: (sec: number) => void;
+  readonly subscribeTransport?: (listener: TransportListener) => () => void;
 };
 
 export type VideoProgramModel = {
@@ -141,6 +159,7 @@ export function useVideoProgram(
     trackSpeakerById = EMPTY_SPEAKERS,
     getPlayheadSec,
     onSeek,
+    subscribeTransport,
   } = options;
 
   const cleanPath = projectPath.trim();
@@ -159,12 +178,14 @@ export function useVideoProgram(
   const [dismissedByPath, setDismissedByPath] = useState<
     Readonly<Record<string, boolean>>
   >({});
-  const [pendingPinSec, setPendingPinSec] = useState<number | null>(null);
+  const [pendingShot, setPendingShot] = useState<PendingShot | null>(null);
 
   const mountedRef = useRef(true);
   const uiRef = useRef(ui);
   const pathRef = useRef(cleanPath);
   pathRef.current = cleanPath;
+  const programRef = useRef(program);
+  const visibleRef = useRef(visible);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -193,11 +214,10 @@ export function useVideoProgram(
     setUi(next);
   }, []);
 
-  const send = useCallback(
-    (command: ProgramCommand) => {
-      const path = cleanPath;
+  const sendOn = useCallback(
+    (path: string, command: ProgramCommand) => {
       const isCurrent = () => mountedRef.current && pathRef.current === path;
-      setErrorState(null);
+      if (isCurrent()) setErrorState(null);
       sendProgramCommand(path, command).then(
         (reply) => {
           if (!isCurrent()) return;
@@ -205,8 +225,12 @@ export function useVideoProgram(
           if (notice !== null) {
             commit({ ...liveUi(uiRef.current), notice });
           }
-          if (command.kind === "pin" && reply.changed) {
-            setPendingPinSec(command.payload.start);
+          if (reply.shotId !== null) {
+            setPendingShot({
+              id: reply.shotId,
+              path,
+              base: programRef.current,
+            });
           }
         },
         (err: unknown) => {
@@ -215,7 +239,12 @@ export function useVideoProgram(
         },
       );
     },
-    [cleanPath, commit, liveUi],
+    [commit, liveUi],
+  );
+
+  const send = useCallback(
+    (command: ProgramCommand) => sendOn(cleanPath, command),
+    [cleanPath, sendOn],
   );
 
   const run = useCallback(
@@ -231,28 +260,80 @@ export function useVideoProgram(
     return Number.isFinite(raw) && raw >= 0 ? raw : 0;
   }, [getPlayheadSec]);
 
-  const hasLivePin = current.switchState.activeLivePin !== null;
+  const endOpenPin = useCallback(
+    (endSec: number, sendIt: boolean) => {
+      const state = uiRef.current;
+      if (!state.switchState.activeLivePin) return;
+      if (!sendIt) {
+        commit({
+          ...state,
+          switchState: { ...state.switchState, activeLivePin: null },
+        });
+        return;
+      }
+      const step = reduceEndLivePin(state, endSec);
+      commit(step.state);
+      if (step.send) sendOn(state.projectPath, step.send);
+    },
+    [commit, sendOn],
+  );
+  const endOpenPinRef = useRef(endOpenPin);
+  const readPlayheadRef = useRef(readPlayheadSec);
   useEffect(() => {
-    if (!visible || isPlaying || !hasLivePin) return;
-    run(reduceEndLivePin(liveUi(uiRef.current), readPlayheadSec()));
-  }, [hasLivePin, isPlaying, liveUi, readPlayheadSec, run, visible]);
+    programRef.current = program;
+    visibleRef.current = visible;
+    endOpenPinRef.current = endOpenPin;
+    readPlayheadRef.current = readPlayheadSec;
+  });
 
   useEffect(() => {
-    if (pendingPinSec === null) return;
-    const pinned = shots.find(
-      (s) =>
-        s.source === "pinned" &&
-        s.start <= pendingPinSec &&
-        pendingPinSec < s.end,
-    );
-    if (!pinned) return;
-    setPendingPinSec(null);
-    commit({ ...liveUi(uiRef.current), selectedShotId: pinned.id });
-  }, [commit, liveUi, pendingPinSec, shots]);
+    if (!subscribeTransport) return;
+    return subscribeTransport((now, before) => {
+      const broke =
+        (before.isPlaying && !now.isPlaying) ||
+        now.seekRevision !== before.seekRevision ||
+        now.playheadSec < before.playheadSec;
+      if (broke) endOpenPinRef.current(before.playheadSec, true);
+    });
+  }, [subscribeTransport]);
+
+  useEffect(
+    () => () => {
+      endOpenPinRef.current(readPlayheadRef.current(), visibleRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
-    if (cleanPath !== "") setPendingPinSec(null);
-  }, [cleanPath]);
+    if (uiRef.current.projectPath === cleanPath) return;
+    endOpenPinRef.current(readPlayheadRef.current(), true);
+    commit(createUiState(cleanPath, visibleRef.current, false));
+  }, [cleanPath, commit]);
+
+  useEffect(() => {
+    if (!visible) endOpenPinRef.current(0, false);
+  }, [visible]);
+
+  useEffect(() => {
+    if (pendingShot === null) return;
+    if (pendingShot.path !== cleanPath) {
+      setPendingShot(null);
+      return;
+    }
+    if (shots.some((s) => s.id === pendingShot.id)) {
+      setPendingShot(null);
+      commit({ ...liveUi(uiRef.current), selectedShotId: pendingShot.id });
+      return;
+    }
+    if (program !== pendingShot.base) setPendingShot(null);
+  }, [cleanPath, commit, liveUi, pendingShot, program, shots]);
+
+  const selectedId = current.selectedShotId;
+  useEffect(() => {
+    if (selectedId !== null && !shots.some((s) => s.id === selectedId)) {
+      commit({ ...liveUi(uiRef.current), selectedShotId: null });
+    }
+  }, [commit, liveUi, selectedId, shots]);
 
   const cardDismissed = active
     ? (ownGet(dismissedByPath, cleanPath) ??

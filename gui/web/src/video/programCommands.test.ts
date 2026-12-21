@@ -29,6 +29,11 @@ describe("sendProgramCommand", () => {
       kind: "review",
       payload: { shot_ids: ["s2", "s3"] },
     });
+    await sendProgramCommand(PATH, { kind: "review", payload: {} });
+    await sendProgramCommand(PATH, {
+      kind: "pin",
+      payload: { cam: "camA", start: 2 },
+    });
     await sendProgramCommand(PATH, { kind: "mode", payload: { mode: "auto" } });
 
     expect(vi.mocked(submitDocumentCommand).mock.calls).toEqual([
@@ -36,6 +41,8 @@ describe("sendProgramCommand", () => {
       [PATH, "SetShotAngle", { shot_id: "s1", cam: "camB", also: ["camA"] }],
       [PATH, "UnpinShots", { shot_ids: ["s1"] }],
       [PATH, "MarkShotsReviewed", { shot_ids: ["s2", "s3"] }],
+      [PATH, "MarkShotsReviewed", {}],
+      [PATH, "PinShot", { cam: "camA", start: 2 }],
       [PATH, "SetProgramMode", { mode: "auto" }],
     ]);
   });
@@ -46,6 +53,7 @@ describe("sendProgramCommand", () => {
       switch_count: 3,
       summary: "Director made 3 switches",
       still_locked: ["s4"],
+      shot_id: "s9",
     });
     await expect(
       sendProgramCommand(PATH, { kind: "mode", payload: { mode: "auto" } }),
@@ -54,6 +62,8 @@ describe("sendProgramCommand", () => {
       switchCount: 3,
       summary: "Director made 3 switches",
       stillLocked: ["s4"],
+      queued: false,
+      shotId: "s9",
     });
 
     vi.mocked(submitDocumentCommand).mockRejectedValueOnce(new Error("nope"));
@@ -70,6 +80,8 @@ describe("parseProgramReply", () => {
       switchCount: 0,
       summary: "",
       stillLocked: [],
+      queued: true,
+      shotId: null,
     });
     expect(
       parseProgramReply({ changed: "yes", still_locked: [1, "a"] }),
@@ -78,6 +90,9 @@ describe("parseProgramReply", () => {
       switchCount: 0,
       summary: "",
       stillLocked: ["a"],
+      queued: false,
+      shotId: null,
     });
+    expect(parseProgramReply({ shot_id: 4 }).shotId).toBeNull();
   });
 });

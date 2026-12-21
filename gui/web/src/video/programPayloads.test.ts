@@ -101,7 +101,10 @@ function produced(): Record<string, unknown[]> {
   ];
   return {
     PinShot: sends.flatMap((s) => (s.kind === "pin" ? [s.payload] : [])),
-    SetShotAngle: sends.flatMap((s) => (s.kind === "angle" ? [s.payload] : [])),
+    SetShotAngle: [
+      anglePayload("s1", { cam: "camB", also: [] }),
+      anglePayload("s2", { cam: "camA", also: ["camB", "camD"] }),
+    ],
     MarkShotsReviewed: [markShotsReviewed(shots)],
     UnpinShots: [{ shot_ids: ["s1"] }],
     SetProgramMode: PROGRAM_MODES.map((mode) => ({ mode })),
@@ -137,7 +140,7 @@ describe("program payloads", () => {
       expect(validator(command)(payload), command).toBe(false);
   });
 
-  it("review ids are explicit and an empty selection sends nothing", () => {
+  it("review ids are explicit, no ids means every unreviewed shot, and an empty selection sends nothing", () => {
     expect(nonEmpty([])).toBeNull();
     expect(nonEmpty(["a", "b"])).toEqual(["a", "b"]);
     expect(markShotsReviewed([programShot("s1", 0, 1, "camA")], [])).toBeNull();
@@ -153,6 +156,10 @@ describe("program payloads", () => {
     expect(resolvePick(PROGRAM.cameras, { kind: "grid", size: 4 }, null)).toBe(
       "too_few_cameras",
     );
+    expect(pinPayload({ cam: "camA", also: [] }, 3)).toEqual({
+      cam: "camA",
+      start: 3,
+    });
     expect(pinPayload({ cam: "camA", also: [] }, 0, 1)).toEqual({
       cam: "camA",
       start: 0,

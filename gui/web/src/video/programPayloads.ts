@@ -20,7 +20,7 @@ export type {
 
 export type NonEmpty<T> = readonly [T, ...T[]];
 export type ProgramMode = SetProgramModePayload["mode"];
-export type ReviewShots = { readonly shot_ids: NonEmpty<string> };
+export type ReviewShots = { readonly shot_ids?: NonEmpty<string> };
 export type UnpinShots =
   | { readonly shot_ids: NonEmpty<string> }
   | { readonly start: number; readonly end: number };
@@ -36,8 +36,7 @@ export type PickWant =
 export type PickRefusal =
   | "camera_unsynced"
   | "no_wide_camera"
-  | "too_few_cameras"
-  | "no_shot_here";
+  | "too_few_cameras";
 
 export function nonEmpty<T>(items: readonly T[]): NonEmpty<T> | null {
   const [head, ...rest] = items;
@@ -79,12 +78,12 @@ export function resolvePick(
 export function pinPayload(
   pick: ProgramPick,
   start: number,
-  end: number,
+  end?: number,
 ): PinShotPayload {
   return {
     cam: pick.cam,
     start,
-    end,
+    ...(end === undefined ? {} : { end }),
     ...(pick.also.length > 0 ? { also: [...pick.also] } : {}),
   };
 }

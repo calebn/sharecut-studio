@@ -23,6 +23,8 @@ export type ProgramReply = {
   readonly switchCount: number;
   readonly summary: string;
   readonly stillLocked: readonly string[];
+  readonly queued: boolean;
+  readonly shotId: string | null;
 };
 
 const TYPE_OF = {
@@ -44,6 +46,8 @@ export function parseProgramReply(
     stillLocked: Array.isArray(locked)
       ? locked.filter((id): id is string => typeof id === "string")
       : [],
+    queued: raw.queued === true,
+    shotId: typeof raw.shot_id === "string" ? raw.shot_id : null,
   };
 }
 

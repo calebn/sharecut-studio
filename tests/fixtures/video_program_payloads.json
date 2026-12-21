@@ -3,13 +3,16 @@
     "SetProgramMode": [{ "mode": "auto" }, { "mode": "manual" }],
     "PinShot": [
       { "cam": "camB", "start": 10, "end": 14.5 },
-      { "cam": "camA", "start": 14.5, "end": 22, "also": ["camB", "camD"] }
+      { "cam": "camA", "start": 14.5, "end": 22, "also": ["camB", "camD"] },
+      { "cam": "camB", "start": 5 },
+      { "cam": "camA", "start": 15, "also": ["camB"] },
+      { "cam": "camA", "start": 15, "also": ["camB", "camD"] }
     ],
     "SetShotAngle": [
       { "shot_id": "s1", "cam": "camB" },
       { "shot_id": "s2", "cam": "camA", "also": ["camB", "camD"] }
     ],
-    "MarkShotsReviewed": [{ "shot_ids": ["s3", "s4"] }],
+    "MarkShotsReviewed": [{ "shot_ids": ["s3", "s4"] }, {}],
     "UnpinShots": [{ "shot_ids": ["s1"] }, { "start": 2, "end": 9 }]
   },
   "rejects": {
@@ -19,7 +22,8 @@
       { "cam": "camA", "start": 2, "end": 2 },
       { "cam": "camA", "start": 0, "end": 3, "also": ["camA"] },
       { "cam": "camA", "start": 0, "end": 3, "also": ["camB", "camB"] },
-      { "cam": "", "start": 0, "end": 3 }
+      { "cam": "", "start": 0, "end": 3 },
+      { "cam": "camA", "start": 3, "end": 0 }
     ],
     "SetShotAngle": [
       { "shot_id": "s1", "cam": "camA", "also": ["camA"] },
