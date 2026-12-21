@@ -546,21 +546,54 @@ The pure switch and view-model modules read the generated server types, and the
 
 The Video studio Program panel (`panels/VideoProgramPanel.tsx`, driven by
 `hooks/useVideoProgram.ts`) reads this Program from `ProjectView.video` and runs no
-director of its own. It sends `SetProgramMode` (the mode toggle and **Direct the show**),
+director of its own. The panel, the Program bar and the keys all send through
+`video/programSend.ts`: `SetProgramMode` (the mode toggle and **Direct the show**),
 `PinShot` (sent when a live pin ends: pause, Stop, a seek, or leaving the episode, with the
 end at the last second played; and from a paused key, from the playhead to the next cut,
-with no `end`), `SetShotAngle` (**Pin shot** only), `UnpinShots` (**Unpin shot**) and
-`MarkShotsReviewed` (one shot from **Mark shot reviewed**, and **Mark all reviewed** with no ids,
+with no `end`), `SetShotAngle` (a shot's angle chips and **Pin shot**), `UnpinShots` (**Unpin shot**) and
+`MarkShotsReviewed` (one shot from **Mark reviewed**, and **Mark all reviewed** with no ids,
 so the server marks every unreviewed director shot when it applies) through `video/programCommands.ts`, with payloads built by
 `video/programPayloads.ts`. Those five commands are `GUI_SENT`. `SetDirectorParams` stays
-`NO_GUI_SENDER`: the panel has no director settings. The panel shows a notice from the reply, never before it. A queued reply shows nothing. A reply
+`NO_GUI_SENDER`: the panel has no director settings. A send that names a shot holds that
+shot's buttons at "Saving…" until the reply. A reply that reports `queued` raises the toast
+"Camera change queued. Reconnect to send it." with no Undo. A reply
 that reports `still_locked` shows the server's `summary`, which names the comment holding
 the shot, whatever `changed` says. Any other reply with `changed: false` shows a no-op line
 ("That switch is already pinned.", "That shot already shows this angle.", "Nothing to
-unpin.", "Already reviewed."), and a mode change shows nothing. The panel selects the shot
-the reply names in `shot_id` once the Program view holds it. A refusal such as `camera_has_no_media_here` shows the
-server's message. The panel's keys 1 to 9, Alt+1 to 9, W, G and Esc work only inside the
-focused panel and are not global shortcuts, so no keymap row exists.
+unpin.", "Already reviewed."). A pin, an angle change, a pin or unpin of a shot, **Mark
+reviewed** and **Direct the show** each raise a toast with Undo; consecutive marks merge into
+"3 switches marked reviewed". A `shot_not_found` refusal says "That shot changed after an
+edit. Pick it again." and clears the shot selection. Any other refusal, such as
+`camera_has_no_media_here`, shows the server's message.
+
+The live switch, the preview camera, the grid cycle, the review cursor and the in-flight send
+live in the `programSession` slice of the DAW store, which exists only while the host gate
+holds (a host project with video). The Program keys are global keymap rows in the `video`
+category (`keymap/registryVideo.ts`, `commands/catalogVideo.ts`), not panel keys. They run only
+on a project that shows a Program (two synced cameras or any shot), in Edit or with the Video
+studio open, not on the phone layout and not while typing. On an audio-only project they stay
+unbound and the video rows stay out of Commands and shortcuts.
+
+| Key | What it does |
+| --- | --- |
+| 1 to 9 | Switch to that camera, by key position (the number pad and AZERTY too). While playing it starts or moves a live switch; paused it pins from the playhead to the next cut; with a range selected it pins over the range; while reviewing or with a shot selected it sets that shot's angle. The family cannot be remapped. |
+| Alt+1 to 9 | Show that camera in the Monitor while held. Writes nothing. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
+| W, G | The wide, and a grid (G again cycles 2-up, 3-up and 4-up), with the same targets as the digits. They remap like any single-key row. |
+| Esc | Ends the live switch, then review, then the selection. Inside the Video studio sheet the same keys work, and Esc ends the live switch, then review, before it closes the sheet. |
+| Left, Right, Enter | While reviewing: previous switch, next switch (neither marks), and mark reviewed. |
+
+The Program bar (`stage/edit/ProgramBar.tsx`) is one row above the Edit timeline and at the
+top of the Video studio sheet, where a Play and Pause button leads it because the Player bar
+is inert behind the sheet. It shows the card, the live switch with **End**, the review row,
+the summary "Director made 212 switches" with **Review switches** and **Mark all reviewed**,
+"All 212 switches reviewed", or "Director off". **Review switches** opens on the first
+unreviewed switch at or after the playhead, selects it, seeks 1.5 s before it and plays. Right
+never marks; **Mark reviewed** sends one `MarkShotsReviewed` and moves on.
+
+Selecting a shot (`{kind: "shot"}`, local to the client and never sent over the wire) opens
+the Inspector's **Shot** section (angle chips, why this angle, **Pin shot** or **Unpin shot**,
+**Mark reviewed**, **Reframe…**) and a placeholder **Overlay** section that points to the
+Overlays tab. The Program panel renders the same sections.
 
 | Switch rule | Value |
 | --- | --- |
@@ -569,9 +602,12 @@ focused panel and are not global shortcuts, so no keymap row exists.
 | Interjection that does not switch | under 0.8 s |
 | Cut position | 120 ms before the first word |
 
-When a second camera appears, a one-time **Direct the show** card offers the
-director, on by default. It applies all shots as one undo step, and the Program
-lane shows a summary such as "Director made 212 switches · Review".
+When a second camera appears, a one-time **Direct the show** card on the Program bar offers the
+director. **Direct the show** sends one `SetProgramMode` of `auto`, which directs the whole show
+in one History step, so the toast "Directed the show: 212 switches" has one Undo that takes the
+mode and the shots back together. **Not now** keeps the card away on this device and says the
+command stays in Commands and shortcuts. The bar then shows a summary such as "Director made
+212 switches" with **Review switches**.
 
 ## Local recording
 
