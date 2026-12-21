@@ -2,6 +2,7 @@ import type {
   VideoCameraImportResponse,
   VideoCameraRelinkResponse,
   VideoCameraSyncResponse,
+  VideoFolderDiscoveryResponse,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
 
@@ -10,8 +11,17 @@ export type {
   VideoCameraRelinkResponse,
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
+  VideoChapterGroupResponse,
+  VideoFolderDiscoveryResponse,
+  VideoFolderPersonResponse,
   VideoImportedMediaResponse,
 } from "../types/api.generated";
+
+export type DiscoverVideoCameraFolderOptions = {
+  readonly projectPath: string;
+  readonly folderPath: string;
+  readonly signal?: AbortSignal;
+};
 
 export type VideoStorageMode = "auto" | "reference" | "clone" | "copy";
 
@@ -43,11 +53,20 @@ export type SyncVideoCamerasOptions = {
   readonly signal?: AbortSignal;
 };
 
+const DISCOVER_FOLDER_PATH = "/api/video/cameras/discover-folder";
 const IMPORT_PATH = "/api/video/cameras/import";
 const CAMERAS_BASE = "/api/video/cameras";
 const SYNC_PATH = "/api/video/cameras/sync";
 
 const STORAGE_MODES = new Set<string>(["auto", "reference", "clone", "copy"]);
+const VENDOR_KINDS = new Set<string>([
+  "riverside",
+  "zoom",
+  "squadcast",
+  "zencastr",
+  "unknown",
+]);
+const CAMERA_FAMILIES = new Set<string>(["gopro", "chapter_suffix", "single"]);
 
 function requireProjectPath(projectPath: string): string {
   const clean = projectPath.trim();
@@ -147,6 +166,53 @@ function isValidSyncItem(item: unknown): boolean {
     isFiniteNum(item.offset_sec) &&
     typeof item.synced === "boolean" &&
     typeof item.detail === "string"
+  );
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === "string")
+  );
+}
+
+function isValidChapterGroup(item: unknown): boolean {
+  return (
+    isRecord(item) &&
+    typeof item.group_key === "string" &&
+    typeof item.camera_family === "string" &&
+    CAMERA_FAMILIES.has(item.camera_family) &&
+    isStringArray(item.file_relpaths)
+  );
+}
+
+function isValidFolderPerson(item: unknown): boolean {
+  return (
+    isRecord(item) &&
+    typeof item.speaker_label === "string" &&
+    isStringArray(item.audio_relpaths) &&
+    isStringArray(item.video_relpaths) &&
+    Array.isArray(item.chapter_groups) &&
+    item.chapter_groups.every(isValidChapterGroup) &&
+    (item.suggested_track_id === undefined ||
+      item.suggested_track_id === null ||
+      typeof item.suggested_track_id === "string")
+  );
+}
+
+function isValidDiscoveryResponse(
+  body: unknown,
+): body is VideoFolderDiscoveryResponse {
+  return (
+    isRecord(body) &&
+    typeof body.vendor === "string" &&
+    VENDOR_KINDS.has(body.vendor) &&
+    typeof body.folder_relpath === "string" &&
+    Array.isArray(body.people) &&
+    body.people.every(isValidFolderPerson) &&
+    isStringArray(body.unmatched_relpaths) &&
+    isFiniteNum(body.scanned_files) &&
+    body.scanned_files >= 0 &&
+    (body.truncated === undefined || typeof body.truncated === "boolean")
   );
 }
 
@@ -288,6 +354,28 @@ export async function syncVideoCameras(
   const body: unknown = await res.json();
   if (!isValidSyncResponse(body)) {
     throw new Error("The camera sync response was unreadable.");
+  }
+  return body;
+}
+
+/** Discover speaker cameras and chapter groups inside a workspace folder (`POST /api/video/cameras/discover-folder`). */
+export async function discoverVideoCameraFolder(
+  options: DiscoverVideoCameraFolderOptions,
+): Promise<VideoFolderDiscoveryResponse> {
+  const folderPath = requireNonEmpty(options.folderPath, "folder path");
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(DISCOVER_FOLDER_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder_path: folderPath }),
+      signal: options.signal,
+    },
+  );
+  const body: unknown = await res.json();
+  if (!isValidDiscoveryResponse(body)) {
+    throw new Error("The camera folder discovery response was unreadable.");
   }
   return body;
 }

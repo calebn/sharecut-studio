@@ -3,8 +3,10 @@ import {
   videoCameraImportResult,
   videoCameraRelinkResult,
   videoCameraSyncResult,
+  videoFolderDiscoveryResult,
 } from "../test/videoIngestFixtures";
 import {
+  discoverVideoCameraFolder,
   importVideoCameras,
   relinkVideoCamera,
   syncVideoCameras,
@@ -54,6 +56,12 @@ describe("videoIngest API adapter", () => {
     ).rejects.toThrow(/shared view/i);
     await expect(
       syncVideoCameras({ projectPath: "share:guest-token" }),
+    ).rejects.toThrow(/shared view/i);
+    await expect(
+      discoverVideoCameraFolder({
+        projectPath: "share:guest-token",
+        folderPath: "imports/riverside",
+      }),
     ).rejects.toThrow(/shared view/i);
     expect(spy).not.toHaveBeenCalled();
   });
@@ -176,6 +184,43 @@ describe("videoIngest API adapter", () => {
     reply({ results: "bad" });
     await expect(
       syncVideoCameras({ projectPath: PROJECT_PATH }),
+    ).rejects.toThrow(/unreadable/);
+  });
+
+  it("discovers vendor camera folders and rejects blank folderPath or malformed payloads", async () => {
+    const expected = videoFolderDiscoveryResult();
+    const spy = reply(expected);
+
+    await expect(
+      discoverVideoCameraFolder({
+        projectPath: PROJECT_PATH,
+        folderPath: "   ",
+      }),
+    ).rejects.toThrow(/folder path/);
+    expect(spy).not.toHaveBeenCalled();
+
+    await expect(
+      discoverVideoCameraFolder({
+        projectPath: PROJECT_PATH,
+        folderPath: "  imports/riverside ",
+      }),
+    ).resolves.toEqual(expected);
+
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe(
+      `/api/video/cameras/discover-folder?${PATH_QUERY}`,
+    );
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      folder_path: "imports/riverside",
+    });
+
+    reply({ vendor: "unknown_vendor", folder_relpath: "imports" });
+    await expect(
+      discoverVideoCameraFolder({
+        projectPath: PROJECT_PATH,
+        folderPath: "imports/riverside",
+      }),
     ).rejects.toThrow(/unreadable/);
   });
 });
