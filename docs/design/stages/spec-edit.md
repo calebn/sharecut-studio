@@ -57,7 +57,7 @@ Making precise changes to the episode: cutting words and ranges, trimming, fadin
 - Selecting words selects the same time range on the timeline, and the reverse. The other surface scrolls to reveal it without changing zoom.
 - Shift+T collapses the timeline to its overview strip so the Script fills the stage (writer focus). T toggles the Script pane. These two keys replace the four layout presets.
 
-**Object selection model.** Anything you can click is an object: word run, range, clip, seam, suggestion, marker (chapter, social clip, comment), envelope point, track. Selecting an object shows the action bar next to it (desktop and tablet) or docks it above the player (phone). When the object scrolls out of the timeline the floating bar stays on screen at the nearest edge with its verbs and one extra control, Show edit for a pending edit and Show selection for any other object, which scrolls the object back into view (the phone dock carries it when the object is drawn and Clear or Close holds the slot, and there it seeks the playhead to the object; no key). The verbs are the same everywhere, drawn with the same icons, in the same order.
+**Object selection model.** Anything you can click is an object: word run, range, clip, seam, suggestion, marker (chapter, social clip, comment), envelope point, track, shot (on a project with video). Selecting an object shows the action bar next to it (desktop and tablet) or docks it above the player (phone). When the object scrolls out of the timeline the floating bar stays on screen at the nearest edge with its verbs and one extra control, Show edit for a pending edit and Show selection for any other object, which scrolls the object back into view (the phone dock carries it when the object is drawn and Clear or Close holds the slot, and there it seeks the playhead to the object; no key). The verbs are the same everywhere, drawn with the same icons, in the same order.
 
 | Verb | Icon | Key | Words | Range | Clip | Seam | Suggestion | Marker | Nothing selected (playhead) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -72,6 +72,8 @@ Making precise changes to the episode: cutting words and ranges, trimming, fadin
 | Inspect | sliders | I | timing | In/Out/Length | properties | offset, join | why, bounds | time, title | n/a |
 
 Rules. Cut always removes audio and is drawn as struck text plus a hatched waveform. Remove deletes a non-audio object and is never called Cut. Keep undoes a cut or rejects a proposal. Verbs that do not apply are absent, never disabled. When nothing is selected the verbs act at the playhead.
+
+On a project with video a shot is an object too. **Angle** (camera glyph; keys 1–9, W, G) shows another camera, the wide or a grid: on a shot it changes that shot's angle and pins it; on words or a range it pins that camera over them; with nothing selected it switches from the playhead (live while playing, to the next cut when paused). Shot verbs: Angle, Mark reviewed (check-circle, Enter while reviewing), Inspect. Until the Program lane draws shots, the Program bar's review row is the shot's action bar.
 
 **How you enter and leave Edit.** Click the Edit stage (Mod+3) from anywhere; tap Edit in the phone tab bar (or the header's Stage menu on a short frame); press E ("Adjust in Edit") on a suggestion in Review, which opens Edit with that suggestion selected and zoomed to it; tap a comment's time in Review, which opens Edit at that time. Leave by any stage tab. Nothing in Edit blocks leaving; an in-progress drag is cancelled, an open Fix text field is committed.
 
@@ -712,13 +714,35 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Fate:** keep content, restyle into an Inspector sheet section opened from the clip's Auto reduction row; region verbs Hear A/B and Keep.
 - **Story to build:** `Edit/InspectorSheet` story `AutoReduction` (reuse the existing state set: Loading, Empty, FailedLoad, Saving, Guest).
 
+### Video Program
+
+### CMP-PROGRAM-BAR · Program bar
+
+- **Today:** a "Director made N switches · Review" label inside the Video studio's Program tab; no row in Edit.
+- **Fate:** NEW.
+- **Spec:** a 32 px row at the top of the Edit timeline, above the ruler, that does not scroll sideways: the header of the Program lane. The same row sits at the top of the Video studio, where it leads with Play/Pause because the player bar is behind the sheet. It shows only on a host project whose Program has two or more synced cameras or any shot; on an audio-only project there is no row and no reserved space. States, first that applies: the Direct the show card (CMP-DIRECT-SHOW); Live ("Live · Cam 2 since 12:04" and End, Esc); Reviewing; "Director made 212 switches · Review" (More: Mark all reviewed); "All 212 switches reviewed"; "Director off · 14 pinned shots" (More: Direct the show). Reviewing reads "Switch 3 of 212 · 12:04 · Cam 2 (Sam) · Active speaker" with Previous switch (←), Next switch (→), the angle chips with key caps, Mark reviewed (Enter, primary, takes focus), Inspect (I) and Done (Esc). Review starts at the first unreviewed switch at or after the playhead. Each step selects the shot, seeks 1.5 s before the switch and plays. Mark reviewed keeps the switch and moves to the next; → alone never marks. While a change is saving, Mark reviewed and the chips read "Saving…".
+- **Phone:** the same row at the top of the Edit lanes; buttons 44 px; no key caps.
+- **Story to build:** `Edit/ProgramBar` stories `Summary`, `AllReviewed`, `Manual`, `Live`, `Reviewing`, `ReviewingSaving`, `InVideoStudio`, `Phone`.
+
+### CMP-DIRECT-SHOW · Direct the show
+
+- **Fate:** NEW.
+- **Spec:** once per project on this device, when a second camera finishes syncing and the director is off with no shots, the Program bar opens as a card (not modal; it takes no focus): title "Direct the show", body "ShareCut can cut between your 2 cameras as people talk. Every switch stays editable, and Undo takes it all back." Primary **Direct the show** (the default, first in tab order), quiet **Not now**. Direct the show turns the director on as one undo step; the toast reads "Directed the show: 212 switches" with Undo, and the card becomes the summary row. Not now hides it for this project and says "Direct the show is in Commands and shortcuts any time."
+- **Story to build:** `Edit/ProgramBar` stories `DirectTheShow`, `DirectTheShowPhone`.
+
+### INS-SHOT · Shot
+
+- **Fate:** NEW.
+- **Spec:** header: camera glyph, "Shot · 12:04 to 12:11", length (mono). **Angle**: chips for each camera with its key cap, Wide, Grid; an unsynced camera's chip is disabled, "Still syncing". **Why this angle**: the director's reason in one sentence, then what holds the shot: "Pinned by you", "Reviewed", or "Held by a comment" with its first words (opens it); an auto shot nothing holds reads "The director may re-cut this after an edit nearby". Buttons: Pin shot / Unpin shot, Mark reviewed (absent once reviewed), Reframe…. Buttons act on the shot shown and read "Saving…" until the reply; if an edit removed the shot meanwhile: "That shot changed after an edit. Pick it again." **Overlay** (collapsible): "Lower thirds and logos over this shot are edited in Overlays." and **Open Overlays**. In the Video studio's Program tab the same sections follow the shot under the playhead when no shot is selected.
+- **Story to build:** `Edit/InspectorSheet` stories `Shot`, `ShotPinned`, `ShotHeldByComment`, `ShotSaving`, `ShotPhone`.
+
 ### Commands and shortcuts, gestures, feedback
 
 ### DLG-PALETTE · Commands and shortcuts
 
 - **Today:** DLG-PALETTE--desktop-light.png, --phone-light.png. Hierarchy: a help sentence and a "Show remaps" checkbox above the results. Language: "K alone stops playback; Mod+K is Blade cut".
 - **Fate:** keep, restyle.
-- **Spec:** opened by the header magnifier, /, ? or Mod+Shift+P. 560 px centered card at 20 % from the top (phone: full-height sheet, search field at the top; opened after a touch (the last pointer), Search is not focused, so the keyboard stays down while Recent, the groups and Gestures stay visible until the field is tapped; opened after a mouse or pen, Search is focused). Search field first; below it "Recent" (5) when empty, else ranked results. Rows 36 px: verb icon, name, context ("in Edit"), key caps right. Enter runs; Tab shows the row's key so it can be remapped. Results include stages, projects, people, speakers and chapters ("Go to Chapter: Intro"). Gestures are a result group ("Gestures") on touch devices.
+- **Spec:** opened by the header magnifier, /, ? or Mod+Shift+P. 560 px centered card at 20 % from the top (phone: full-height sheet, search field at the top; opened after a touch (the last pointer), Search is not focused, so the keyboard stays down while Recent, the groups and Gestures stay visible until the field is tapped; opened after a mouse or pen, Search is focused). Search field first; below it "Recent" (5) when empty, else ranked results. Rows 36 px: verb icon, name, context ("in Edit"), key caps right. Enter runs; Tab shows the row's key so it can be remapped. Results include stages, projects, people, speakers and chapters ("Go to Chapter: Intro"). Gestures are a result group ("Gestures") on touch devices. A Video group appears only on a project with video. The 1–9 rows show "follow the camera order and can't be changed" instead of a remap field.
 - **Story to build:** `Shell/Palette` stories `Empty`, `Search`, `NoMatch`, `Remap`, `Phone`.
 
 ### DLG-GESTURES · Gestures cheatsheet
@@ -993,9 +1017,10 @@ Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Ob
 
 **NEW verb: Remove (trash).** Deletes a non-audio object (marker, comment, track, envelope point). Keeps "Cut" reserved for removing audio. Proposed addition to the shared verb list.
 
-**Icon language proposals (coordinate with all specs):** Cut = scissors; Split = blade (vertical blade glyph), so the Blade tool and Split verb share it; Keep = restore arrow; Hear = speaker-wave; Comment = speech bubble; Fix text = text cursor; Remove = trash; Mute = speaker-slash; Solo = headphones; Inspect = sliders; Hear original = A/B.
+**Icon language proposals (coordinate with all specs):** Cut = scissors; Split = blade (vertical blade glyph), so the Blade tool and Split verb share it; Keep = restore arrow; Hear = speaker-wave; Comment = speech bubble; Fix text = text cursor; Remove = trash; Mute = speaker-slash; Solo = headphones; Inspect = sliders; Hear original = A/B; Angle = camera; Mark reviewed = check-circle; Live switch = filled dot.
 
 **Keyboard map changes** (from ux/pages/shortcuts.md): Mod+1..5 now switch stages (were layouts). Blade tool moves from C to B (hold for spring-loaded). C becomes Comment. / opens Commands and shortcuts (? kept). Shift+Space hears the selection. X is Keep. Enter applies a selected suggestion. Tab after a cut selects the next occurrence. I opens Inspect. T toggles the Script pane; Shift+T Script focus. Z zooms to selection. J/L shuttle. O holds hear-original. Shift+M adds a chapter at the playhead. Mod+K stays Split at playhead; K stays pause.
+Video projects only (Edit or the Video studio, with a Program shown; never on phone or while typing): 1–9 switch to that camera, matched by key position so AZERTY and the number pad work; W the wide; G a grid (again cycles 2-up, 3-up, 4-up); Alt+1–9 held previews a camera without switching. Esc ends a live switch, then ends review, before it clears the selection or closes the Video studio. While reviewing: ← / → step switches, Enter marks reviewed. 1–9 follow the camera order and cannot be remapped. On audio-only projects these keys do nothing.
 
 ---
 
