@@ -620,6 +620,17 @@ it("Mod+Z with nothing to undo does not send the command (#2168)", async () => {
   expect(undoHistory).toHaveBeenCalledTimes(1);
 });
 
+it("Mod+Z with nothing to undo is a quiet status that clears in 2 s, not an error", async () => {
+  render(<KeymapHost />);
+  showHistory({ can_undo: false, can_redo: false });
+  useDawStore.setState({ feedbackToast: null });
+  await pressModZ(false);
+  const toast = useDawStore.getState().feedbackToast;
+  expect(toast?.message).toBe("Nothing to undo");
+  expect(toast?.tone).not.toBe("error");
+  expect(toast?.dwellMs).toBe(2000);
+});
+
 it("Mod+Z with no project open stays silent", async () => {
   render(<KeymapHost />);
   vi.mocked(undoHistory).mockClear();

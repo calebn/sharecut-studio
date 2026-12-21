@@ -27,6 +27,9 @@ import {
   isTypingTarget,
 } from "./typing";
 
+/** How long a "nothing to undo" status stays up: it names no failure. */
+const QUIET_REFUSAL_MS = 2000;
+
 const KEEPS_AFTER_CUT = new Set([
   "Tab",
   "Backspace",
@@ -197,7 +200,10 @@ export function useDawKeymapListener(): void {
               e.preventDefault();
               useDawStore
                 .getState()
-                .announceStatus(gate.reason, { tone: "error" });
+                .announceStatus(
+                  gate.reason,
+                  gate.quiet ? { dwellMs: QUIET_REFUSAL_MS } : { tone: "error" },
+                );
               return;
             }
             continue;
