@@ -422,4 +422,64 @@ describe("useVideoOverlays", () => {
     expect(result.current.editingOverlayId).toBeNull();
     expect(result.current.editDraft).toBeNull();
   });
+
+  it("uses moveToSec and omits unchanged ref on duration-preserving b-roll shifts", async () => {
+    const broll = overlayEntry({
+      id: "ov-broll",
+      kind: "broll",
+      ref: "desk-broll",
+      start_sec: 10,
+      end_sec: 14,
+      z: 1,
+    });
+    const shifted = overlayEntry({
+      ...broll,
+      start_sec: 5,
+      end_sec: 9,
+      z: 0,
+    });
+    vi.mocked(fetchVideoOverlays).mockResolvedValue(
+      overlayListResponse({ overlays: [broll] }),
+    );
+    vi.mocked(updateVideoOverlay).mockResolvedValue(
+      overlayMutationResponse({
+        operation: "update",
+        overlay_id: "ov-broll",
+        overlay: shifted,
+        overlays: [shifted],
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => {
+      expect(result.current.overlays).toHaveLength(1);
+    });
+
+    act(() => {
+      result.current.startEditingOverlay("ov-broll");
+    });
+    act(() => {
+      result.current.setEditStartText("5");
+      result.current.setEditEndText("9");
+      result.current.setEditZText("0");
+    });
+    await act(async () => {
+      await result.current.saveOverlayEdit();
+    });
+
+    const callArg = vi.mocked(updateVideoOverlay).mock.calls[0]?.[0];
+    expect(callArg).toEqual(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        overlayId: "ov-broll",
+        moveToSec: 5,
+        z: 0,
+      }),
+    );
+    expect(callArg?.startSec).toBeUndefined();
+    expect(callArg?.endSec).toBeUndefined();
+    expect(callArg?.ref).toBeUndefined();
+  });
 });
