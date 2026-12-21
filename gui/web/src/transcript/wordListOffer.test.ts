@@ -1005,7 +1005,7 @@ describe("going back past fixes whose word was added", () => {
     await addWord(FIX_A);
     wentBack(FIX_A);
     expect(toast()?.message).toBe(
-      "Went back to \"Intro\". “Wazzu” stays in the word list",
+      'Went back to "Intro". “Wazzu” stays in the word list',
     );
     expect(toast()?.undo).toBe(NEW_HEAD);
     expect(toast()?.action?.label).toBe(REMOVE_LABEL);
@@ -1017,7 +1017,7 @@ describe("going back past fixes whose word was added", () => {
     await addWord(FIX_B, SECOND);
     wentBack(FIX_B);
     expect(toast()?.message).toBe(
-      "Went back to \"Intro\". 2 words stay in the word list",
+      'Went back to "Intro". 2 words stay in the word list',
     );
     expect(toast()?.action?.label).toBe(REMOVE_ALL_LABEL);
     await toast()?.action?.run();

@@ -52,3 +52,18 @@ export function entryUndone(
 ): boolean {
   return entryPlace(history, entryId) === "undone";
 }
+
+export function entriesBetween(
+  history: History | null | undefined,
+  afterId: HistoryEntryId,
+  upToId: HistoryEntryId,
+): Set<string> {
+  const found = new Set<string>();
+  if (!history) return found;
+  const at = positions(history);
+  const from = afterId === HISTORY_ROOT_ID ? -1 : at.get(afterId);
+  const to = upToId === HISTORY_ROOT_ID ? -1 : at.get(upToId);
+  if (from === undefined || to === undefined) return found;
+  for (const [id, index] of at) if (index > from && index <= to) found.add(id);
+  return found;
+}

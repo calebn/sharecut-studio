@@ -5,7 +5,11 @@ import {
   removeGlossaryEntry,
   suggestGlossaryEntry,
 } from "../api";
-import { registerHistoryUndone } from "../commands/historyUndoneHost";
+import {
+  type HistoryWentBack,
+  registerHistoryUndone,
+  registerHistoryWentBack,
+} from "../commands/historyUndoneHost";
 import { shortWords } from "../stage/edit/script/cutToast";
 import { useDawStore } from "../state/dawStore";
 import type { AnnounceOptions, ToastAction } from "../state/types";
@@ -16,7 +20,7 @@ import type {
 } from "../types/api.generated";
 import type { HistoryEntryId } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
-import { entryPlace } from "../utils/entryUndone";
+import { entriesBetween, entryPlace } from "../utils/entryUndone";
 import { toastCopy } from "../utils/toastCatalog";
 import {
   notifyWordListChanged,
@@ -26,6 +30,7 @@ import {
 export const OFFER_WAIT_MS = 300;
 export const ADD_LABEL = "Add to word list";
 export const REMOVE_LABEL = "Remove from word list";
+export const REMOVE_ALL_LABEL = "Remove all from word list";
 export const UNDO_ADD_NAME = "Undo add to word list";
 export const UNDO_REMOVE_NAME = "Undo remove from word list";
 export const RETRY_LABEL = "Try again";
@@ -188,6 +193,44 @@ function removeFailure(error: unknown, word: string, retry: ToastAction) {
   return code === NETWORK_ERROR_CODE ? { text, action: retry } : { text };
 }
 
+async function addBack(
+  scope: Scope,
+  re: { heard: string; corrected: string },
+  word: string,
+): Promise<boolean | string> {
+  if (!isCurrent(scope)) return false;
+  try {
+    const reply = await addGlossaryEntry(
+      scope.projectPath,
+      re.heard,
+      re.corrected,
+    );
+    if (!reply.added && !reply.entry.added_at) return overridden(word);
+    notifyWordListChanged(scope.projectPath, {
+      kind: "added",
+      entry: reply.entry,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "glossary_conflict")
+      return overridden(word);
+    return addFailure(error, word, NO_RETRY).text;
+  }
+}
+
+async function deleteListed(
+  scope: Scope,
+  entry: Pick<GlossaryEntryResponse, "id">,
+  settleIt: boolean,
+): Promise<void> {
+  await removeGlossaryEntry(scope.projectPath, entry.id);
+  if (!isCurrent(scope)) return;
+  unlink(scope.projectPath, entry.id);
+  if (settleIt) settle(scope.projectPath, [entry.id]);
+  else unsettle(scope.projectPath, entry.id);
+  notifyWordListChanged(scope.projectPath, { kind: "removed", id: entry.id });
+}
+
 async function removeAndAnnounce(
   scope: Scope,
   entry: Pick<GlossaryEntryResponse, "id" | "replace">,
@@ -200,7 +243,7 @@ async function removeAndAnnounce(
     return "stale";
   }
   try {
-    await removeGlossaryEntry(scope.projectPath, entry.id);
+    await deleteListed(scope, entry, options.settle);
   } catch (error) {
     if (!isCurrent(scope)) return "stale";
     const failure = removeFailure(
@@ -214,38 +257,61 @@ async function removeAndAnnounce(
     return "failed";
   }
   if (!isCurrent(scope)) return "stale";
-  unlink(scope.projectPath, entry.id);
-  if (options.settle) settle(scope.projectPath, [entry.id]);
-  else unsettle(scope.projectPath, entry.id);
-  notifyWordListChanged(scope.projectPath, { kind: "removed", id: entry.id });
   announce(toastCopy("wordList.removed", word), {
     returnFocus: options.returnFocus,
     reverse: {
-      run: async () => {
-        if (!isCurrent(scope)) return false;
-        try {
-          const reply = await addGlossaryEntry(
-            scope.projectPath,
-            re.heard,
-            re.corrected,
-          );
-          if (!reply.added && !reply.entry.added_at) return overridden(word);
-          notifyWordListChanged(scope.projectPath, {
-            kind: "added",
-            entry: reply.entry,
-          });
-          return true;
-        } catch (error) {
-          if (error instanceof ApiError && error.code === "glossary_conflict")
-            return overridden(word);
-          return addFailure(error, word, NO_RETRY).text;
-        }
-      },
+      run: () => addBack(scope, re, word),
       done: toastCopy("wordList.readded", word),
       undoAriaLabel: UNDO_REMOVE_NAME,
     },
   });
   return "removed";
+}
+
+async function removeMany(scope: Scope, found: readonly Link[]): Promise<void> {
+  if (found.length === 1) {
+    const [only] = found;
+    await removeAndAnnounce(scope, only!.entry, only!, { settle: true });
+    return;
+  }
+  if (!isCurrent(scope)) return announceError(toastCopy("wordList.reopen"));
+  const removed: Link[] = [];
+  const kept: Link[] = [];
+  for (const one of found) {
+    try {
+      await deleteListed(scope, one.entry, true);
+      removed.push(one);
+    } catch {
+      kept.push(one);
+    }
+    if (!isCurrent(scope)) return;
+  }
+  if (kept.length > 0) {
+    announceError(
+      toastCopy("wordList.notRemovedMany", kept.length, found.length),
+      {
+        action: once(RETRY_LABEL, () => removeMany(scope, kept)),
+      },
+    );
+    return;
+  }
+  announce(toastCopy("wordList.removedMany", removed.length), {
+    reverse: {
+      run: async () => {
+        const failed: boolean[] = [];
+        for (const one of removed)
+          failed.push(
+            (await addBack(scope, one, shortWords(one.entry.replace))) !== true,
+          );
+        const count = failed.filter(Boolean).length;
+        return count === 0
+          ? true
+          : toastCopy("wordList.notAddedMany", count, removed.length);
+      },
+      done: toastCopy("wordList.readdedMany", removed.length),
+      undoAriaLabel: UNDO_REMOVE_NAME,
+    },
+  });
 }
 
 export function removeWordFromList(
@@ -360,6 +426,47 @@ function offerRemove(scope: Scope, head: HistoryEntryId, found: Link): void {
       end();
       state.dismissFeedbackToast(id);
     }
+  });
+  unwatch = end;
+}
+
+function offerRemoveWentBack(
+  scope: Scope,
+  went: HistoryWentBack,
+  found: readonly Link[],
+): void {
+  const action = once(
+    found.length === 1 ? REMOVE_LABEL : REMOVE_ALL_LABEL,
+    () => removeMany(scope, found),
+  );
+  const [only] = found;
+  announce(
+    found.length === 1
+      ? toastCopy(
+          "wordList.wentBackStillListed",
+          went.label,
+          shortWords(only!.entry.replace),
+        )
+      : toastCopy("wordList.wentBackStillListedMany", went.label, found.length),
+    { undo: went.newHead, action },
+  );
+  unwatch?.();
+  const shown = useDawStore.getState().feedbackToast;
+  if (shown?.action !== action) return;
+  const id = shown.id;
+  let seenHead = useDawStore.getState().project?.history?.head_id ?? null;
+  const end = () => {
+    stop();
+    if (unwatch === end) unwatch = null;
+  };
+  const stop = useDawStore.subscribe((state) => {
+    if (!isCurrent(scope) || state.feedbackToast?.id !== id) return end();
+    const now = state.project?.history?.head_id ?? null;
+    if (now === seenHead) return;
+    seenHead = now;
+    if (now === went.newHead) return;
+    end();
+    state.dismissFeedbackToast(id);
   });
   unwatch = end;
 }
@@ -532,8 +639,30 @@ function onHistoryUndone(projectPath: string, head: HistoryEntryId): void {
   offerRemove(scope, head, found);
 }
 
+function onHistoryWentBack(projectPath: string, went: HistoryWentBack): void {
+  const byHead = links.get(projectPath);
+  if (!byHead || byHead.size === 0) return;
+  const inRange = entriesBetween(
+    went.history,
+    went.targetEntryId,
+    went.fromHead,
+  );
+  const found: Link[] = [];
+  for (const [head, value] of byHead) {
+    if (
+      inRange.has(head) &&
+      isCurrent({ projectPath, projectEpoch: value.epoch })
+    )
+      found.push(value);
+  }
+  const [first] = found;
+  if (!first) return;
+  offerRemoveWentBack({ projectPath, projectEpoch: first.epoch }, went, found);
+}
+
 export function registerWordListUndoWatch(): void {
   registerHistoryUndone(onHistoryUndone);
+  registerHistoryWentBack(onHistoryWentBack);
 }
 
 export function forgetWordListOffersForTests(): void {

@@ -15,13 +15,13 @@ describe("wordList.removeBusy", () => {
 describe("wordList went back copy", () => {
   it("names the point and the word that stays", () => {
     expect(toastCopy("wordList.wentBackStillListed", "Intro", "Wazuh")).toBe(
-      "Went back to \"Intro\". “Wazuh” stays in the word list",
+      'Went back to "Intro". “Wazuh” stays in the word list',
     );
   });
 
   it("counts the words that stay without listing them", () => {
     expect(toastCopy("wordList.wentBackStillListedMany", "Intro", 3)).toBe(
-      "Went back to \"Intro\". 3 words stay in the word list",
+      'Went back to "Intro". 3 words stay in the word list',
     );
   });
 
