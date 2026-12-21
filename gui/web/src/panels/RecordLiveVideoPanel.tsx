@@ -129,6 +129,12 @@ function isCameraFailureStatus(status: CameraPermissionStatus): boolean {
   );
 }
 
+function resolveEffectiveLocalMode(
+  model: RecordLiveVideoModel,
+): LocalLiveVideoMode {
+  return model.audioOnlyLocked ? "audio_only" : model.localMode;
+}
+
 export function RecordLiveVideoBody({
   model,
   headingLevel = 3,
@@ -143,7 +149,9 @@ export function RecordLiveVideoBody({
   const { roomPlan, tilePlan, preflight, preflightWarnings, backlog } = model;
   const cameraSelectId = useId();
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const effectiveMode = resolveEffectiveLocalMode(model);
   const cameraStream = localCamera?.stream ?? null;
+  const showPreview = Boolean(cameraStream) && effectiveMode !== "audio_only";
 
   useEffect(() => {
     const el = previewVideoRef.current;
@@ -152,7 +160,7 @@ export function RecordLiveVideoBody({
     return () => {
       el.srcObject = null;
     };
-  }, [cameraStream]);
+  }, [cameraStream, showPreview]);
 
   const reservedKbps = roomPlan
     ? Math.round(roomPlan.reservedAudioAndKeeperBps / 1000)
@@ -270,7 +278,7 @@ export function RecordLiveVideoBody({
                 disabledReason={
                   localCamera.status === "prompting"
                     ? "Waiting for browser camera permission."
-                    : undefined
+                    : lockedReason
                 }
                 onClick={localCamera.onRequestCamera}
               >
@@ -280,7 +288,11 @@ export function RecordLiveVideoBody({
               </Button>
             )}
             {localCamera.status === "granted" ? (
-              <Pill tone="ok">Camera ready</Pill>
+              effectiveMode === "audio_only" ? (
+                <Pill tone="neutral">Camera paused</Pill>
+              ) : (
+                <Pill tone="ok">Camera ready</Pill>
+              )
             ) : null}
             {selectableCameraDevices.length > 1 ? (
               <div className="record-live-video-row">
@@ -308,7 +320,7 @@ export function RecordLiveVideoBody({
             ) : null}
           </div>
 
-          {localCamera.stream ? (
+          {showPreview ? (
             <video
               ref={previewVideoRef}
               className="record-live-video-preview"
@@ -317,6 +329,10 @@ export function RecordLiveVideoBody({
               muted
               aria-label="Local camera preview"
             />
+          ) : effectiveMode === "audio_only" && localCamera.stream ? (
+            <p className="record-live-video-meta" role="status">
+              Audio-only mode — camera preview paused.
+            </p>
           ) : null}
 
           <InlineError
@@ -421,7 +437,7 @@ export function RecordLiveVideoBody({
                 : `${formatByteCount(browserKeeper.preflight.storage.estimatedBytesNeeded)} estimated · ${formatByteCount(browserKeeper.preflight.storage.availableVideoBytes)} video headroom`}
             </p>
           ) : browserKeeper.preflighting ? (
-            <p className="record-live-video-meta">
+            <p className="record-live-video-meta" role="status">
               Checking device video capacity…
             </p>
           ) : null}
@@ -551,9 +567,7 @@ export function RecordLiveVideoPanel({
   ...options
 }: RecordLiveVideoPanelProps) {
   const model = useRecordLiveVideo(options);
-  const effectiveMode: LocalLiveVideoMode = model.audioOnlyLocked
-    ? "audio_only"
-    : model.localMode;
+  const effectiveMode = resolveEffectiveLocalMode(model);
   useEffect(() => {
     if (model.visible) {
       onEffectiveModeChange?.(effectiveMode);
