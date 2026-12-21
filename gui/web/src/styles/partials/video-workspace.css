@@ -75,6 +75,52 @@
   align-items: center;
 }
 
+.video-studio-host > .ui-control {
+  background: var(--color-bg-elevated);
+}
+
+html[data-shell="phone"] .video-studio-host > .ui-control {
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+}
+
+/* On phone Edit, keep the floating Video trigger clear of the Action bar dock
+   and the floating timeline corner above it (stage-edit.css). */
+html[data-shell="phone"]:not([data-frame-short]):has(.edit-dock:not(:empty))
+  .video-studio-host {
+  inset-block-end: calc(
+    var(--frame-bottom-chrome, 0rem) +
+    var(--action-dock-height) +
+    var(--space-3)
+  );
+}
+
+html[data-shell="phone"]:not([data-frame-short]):has(
+    .edit-dock:not(:empty)
+  ):has(.phone-edit-lanes > .edit-corner)
+  .video-studio-host {
+  inset-block-end: calc(
+    var(--frame-bottom-chrome, 0rem) +
+    var(--action-dock-height) +
+    var(--space-3) +
+    var(--touch-min) -
+    var(--space-4) +
+    var(--phone-edit-corner-height) +
+    var(--space-3)
+  );
+}
+
+html[data-shell="phone"]:not([data-frame-short]):has(
+    .phone-edit-lanes > .edit-corner
+  ):not(:has(.edit-dock:not(:empty)))
+  .video-studio-host {
+  inset-block-end: calc(
+    var(--frame-bottom-chrome, 0rem) +
+    var(--phone-edit-corner-height) +
+    var(--space-4)
+  );
+}
+
 html:not([data-shell="phone"])
   .ui-dialog-root--end:not(.ui-dialog-root--anchored)
   > .command-palette-panel.sys-sheet-end.video-studio-sheet {

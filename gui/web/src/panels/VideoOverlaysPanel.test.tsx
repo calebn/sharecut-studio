@@ -266,6 +266,14 @@ describe("VideoOverlaysPanel", () => {
       end_sec: 6.0,
       z: 0,
     });
+    const ov2Short = overlayEntry({
+      id: "ov-short",
+      kind: "lower_third",
+      ref: "grace",
+      start_sec: 10.0,
+      end_sec: 10.4,
+      z: 1,
+    });
     const ov1Updated = overlayEntry({
       id: "ov-1",
       kind: "lower_third",
@@ -276,14 +284,14 @@ describe("VideoOverlaysPanel", () => {
     });
 
     vi.mocked(fetchVideoOverlays).mockResolvedValue(
-      overlayListResponse({ overlays: [ov1] }),
+      overlayListResponse({ overlays: [ov1, ov2Short] }),
     );
     vi.mocked(updateVideoOverlay).mockResolvedValue(
       overlayMutationResponse({
         operation: "update",
         overlay_id: "ov-1",
         overlay: ov1Updated,
-        overlays: [ov1Updated],
+        overlays: [ov1Updated, ov2Short],
       }),
     );
 
@@ -332,11 +340,18 @@ describe("VideoOverlaysPanel", () => {
     expect(screen.getByLabelText("Start (s)")).toHaveValue(12.3);
     expect(screen.getByLabelText("End (s)")).toHaveValue(16.3);
 
-    // Preview button calls onPreviewInMonitor with overlay start_sec
+    // Preview button calls onPreviewInMonitor past fade-in (or midpoint for short overlays)
     await user.click(
       screen.getByRole("button", { name: "Preview overlay ov-1 in Monitor" }),
     );
-    expect(onPreviewInMonitor).toHaveBeenCalledWith(2.0);
+    expect(onPreviewInMonitor).toHaveBeenCalledWith(2.3);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Preview overlay ov-short in Monitor",
+      }),
+    );
+    expect(onPreviewInMonitor).toHaveBeenCalledWith(10.2);
 
     // Open inline edit form, check axe with form open, validate bad bounds, then Save via PATCH
     await user.click(screen.getByRole("button", { name: "Edit overlay ov-1" }));
