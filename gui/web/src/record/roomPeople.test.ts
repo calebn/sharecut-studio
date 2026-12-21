@@ -137,6 +137,7 @@ describe("roomPeople for a device that can't record", () => {
     });
     const people = roomPeople(
       recordSnapshot({
+        state: "lobby",
         participants: [host, blocked, pending, blockedProducer],
       }),
       { youId: "p_host" },

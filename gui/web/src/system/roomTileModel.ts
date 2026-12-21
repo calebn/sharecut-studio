@@ -12,7 +12,7 @@ export type RoomSaving =
   | "saving";
 
 type Away = {
-  presence: "joining" | "declined" | "left" | "cantRecord";
+  presence: "joining" | "notInTake" | "declined" | "left" | "cantRecord";
   person: PersonData;
   /** The room's host: a Record glyph on the tile and "host" in its name. */
   host?: boolean;
@@ -113,6 +113,8 @@ export function roomTileStatus(props: RoomTileProps): string | null {
       return null;
     case "joining":
       return ROOM_TILE_TEXT.joining;
+    case "notInTake":
+      return ROOM_TILE_TEXT.notInTake;
     case "left":
       return ROOM_TILE_TEXT.left;
     case "declined":

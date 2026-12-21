@@ -62,3 +62,21 @@ describe("a tile for a device that can't record", () => {
     expect(roomTileLabel(props)).toBe("Ava, Can't record on this device");
   });
 });
+
+describe("a guest who has not joined", () => {
+  const away = (presence: "joining" | "notInTake") =>
+    ({
+      presence,
+      person: { name: "Ben", colorIndex: 2 },
+    }) as RoomTileProps;
+
+  it("reads Joining… before and between takes", () => {
+    expect(roomTileStatus(away("joining"))).toBe("Joining…");
+    expect(roomTileLabel(away("joining"))).toBe("Ben, Joining…");
+  });
+
+  it("reads Not in this take yet while a take runs without them, to the eye and the ear", () => {
+    expect(roomTileStatus(away("notInTake"))).toBe("Not in this take yet");
+    expect(roomTileLabel(away("notInTake"))).toBe("Ben, Not in this take yet");
+  });
+});

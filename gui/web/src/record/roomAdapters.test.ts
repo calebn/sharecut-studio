@@ -78,6 +78,7 @@ describe("roomPeople", () => {
   it("reads presence from consent and connection and skips removed people", () => {
     const people = roomPeople(
       recordSnapshot({
+        state: "lobby",
         participants: [
           host,
           recordParticipant({
@@ -111,6 +112,66 @@ describe("roomPeople", () => {
       "left",
     ]);
     expect(people[0]?.connection).toBe("lost");
+  });
+
+  it("reads a guest who has not joined as not in the take once a take runs without them", () => {
+    const pending = recordParticipant({
+      participant_id: "a",
+      display_name: "A",
+      consented: null,
+    });
+    const presence = (state: "lobby" | "recording" | "paused" | "stopped") =>
+      roomPeople(recordSnapshot({ state, participants: [host, pending] }), {
+        youId: "p_host",
+      })[1]?.presence;
+    expect(presence("lobby")).toBe("joining");
+    expect(presence("stopped")).toBe("joining");
+    expect(presence("recording")).toBe("notInTake");
+    expect(presence("paused")).toBe("notInTake");
+  });
+
+  it("marks who took part from a roster or a consent window, as the server does", () => {
+    const take = (extra: Record<string, unknown>) => ({
+      take_index: 0,
+      session_start_wall_ms: 0,
+      session_start_iso: "",
+      pauses: [],
+      consented_participant_ids: [] as string[],
+      ...extra,
+    });
+    const gone = (id: string) =>
+      recordParticipant({
+        participant_id: id,
+        display_name: id,
+        connected: false,
+      });
+    const people = roomPeople(
+      recordSnapshot({
+        state: "stopped",
+        takes: [
+          take({ consented_participant_ids: ["on_roster"] }),
+          take({
+            take_index: 1,
+            consent_windows: {
+              declined_mid_take: [{ start_wall_ms: 1, end_wall_ms: 2 }],
+            },
+          }),
+        ] as never,
+        participants: [
+          host,
+          gone("on_roster"),
+          gone("declined_mid_take"),
+          gone("never"),
+        ],
+      }),
+      { youId: "p_host" },
+    );
+    expect(people.map((p) => [p.id, p.tookPart])).toEqual([
+      ["p_host", false],
+      ["on_roster", true],
+      ["declined_mid_take", true],
+      ["never", false],
+    ]);
   });
 
   it("does not wait on a producer's consent", () => {

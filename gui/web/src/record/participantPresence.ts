@@ -7,11 +7,13 @@ export type ParticipantPresence =
   | "declined"
   | "left"
   | "joining"
+  | "notInTake"
   | "live";
 
 export function presenceOf(
   person: RecordParticipant,
   you: boolean,
+  takeOpen = false,
 ): ParticipantPresence {
   if (you) {
     return "live";
@@ -31,7 +33,7 @@ export function presenceOf(
     return "left";
   }
   if (person.consented === null && person.role !== "producer") {
-    return "joining";
+    return takeOpen ? "notInTake" : "joining";
   }
   return "live";
 }
