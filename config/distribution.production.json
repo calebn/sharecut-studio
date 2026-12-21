@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "product_name": "Sharecut Studio",
+  "bundle_identifier": "studio.sharecut.app",
+  "deep_link_schemes": [
+    "sharecut"
+  ],
+  "allowed_https_share_origins": [
+    "https://sharecut.studio"
+  ],
+  "support_url": "https://github.com/calebn/sharecut-studio/issues",
+  "privacy_url": "https://sudo.science/privacy.html",
+  "repository_url": "https://github.com/calebn/sharecut-studio",
+  "release_manifest_url": "https://sharecut.studio/download/latest.json",
+  "bootstrap_cdn_base": "https://cdn.sharecut.studio/assets",
+  "updater_endpoint": "https://cdn.sharecut.studio/sharecut/updates/latest.json",
+  "updater_public_key": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZDQjk0RUUxM0M3RTc1N0QKUldSOWRYNDg0VTY1Yk9qaFlxWk1zVHNNUnNJRTU0TVRGUis0YUFxamxldlBSVnJTSUhoSHpHRlkK",
+  "project_file_association": true
+}

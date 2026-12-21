@@ -977,7 +977,8 @@ The public check workflow is deliberately limited:
 | Workflow | When it runs | What it does |
 |----------|----------------|--------------|
 | [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) | PR job selection; full nightly and manual | Portable scaffold (`make test-desktop` / clippy `--lib`) plus a Windows `cargo check` for the WebView2 desktop binary, `tests/test_pinned_media.py` on Windows at the Python floor and sidecar version, and `tests/test_project_commit_lock.py` / `tests/test_history.py` / `tests/test_review_versions.py` on Windows (`project-commit-lock-windows`; staging tests skip via `tests/review_platform.py`). An explicit manual option also runs the [unsigned packaged CLI smoke](#packaged-cli). |
-| [`.github/workflows/release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | Reusable `workflow_call` | Builds installer artifacts for a caller. A private operations repository owns production dispatch, signing, publishing, and manifests. |
+| [`.github/workflows/release-desktop-build.yml`](../.github/workflows/release-desktop-build.yml) | Reusable `workflow_call` | Builds installer artifacts for a caller. A private operations repository owns production publishing and manifests. |
+| [`.github/workflows/release-desktop.yml`](../.github/workflows/release-desktop.yml) | Manual dispatch from `main` only | Public release entry point. Calls the reusable build with the production profile and builds only; it uploads and publishes nothing. See [§ Release builds in the public repo](#release-builds-in-the-public-repo). |
 
 Do not put certs, `.p8` files, or `APPLE_*` / Authenticode **values** in this FOSS tree. Both macOS legs (Intel on `macos-15-intel`, Apple Silicon on `macos-15`) stay unsigned unless the funnel secrets are present. An operator can still build and notarize an Apple Silicon DMG locally (see [§ Local codesign and notarization](#local-codesign-and-notarization)).
 
@@ -1223,6 +1224,7 @@ when Environment `desktop-signing` is populated.
 | `source_repository` / `source_ref` | string | Optional checkout of another `owner/name` + ref so a private funnel can build this tree. When `source_repository` is set, `source_ref` is required (prefer a full commit SHA). |
 | `distribution_profile_json` | string | Public, validated distribution profile supplied by a private release caller. Empty uses the checked-in development profile. Secret-shaped fields are rejected. |
 | `extension_artifact_name` / `extension_wheel_sha256` | string | Optional private extension wheel artifact and its exact SHA-256. A nonempty artifact name requires the SHA. The wheel is installed and frozen only in an unsigned, no-permissions Linux/Windows/macOS preparation matrix; signing jobs download its prepared runtime and do not install or import the wheel. |
+| `extension_object_key` / `extension_environment` | string | Optional object-store path for the wheel. With a nonempty key, the preparation job attaches the named environment (reviewer-gated, holds the `EXTENSION_STORE_*` secrets) and fetches the wheel from the private object store instead of downloading the artifact, so it is never a run artifact. The key must be a relative `.whl` path. `extension_artifact_name` must still be nonempty to enable the extension runtime. |
 
 Secrets (names only; all optional). Store them on GitHub Environment
 **`desktop-signing`** — not in git. The reusable job uses that environment only
@@ -1233,6 +1235,7 @@ on protection rules.
 
 | Secret | Used for |
 |--------|----------|
+| `EXTENSION_STORE_ACCESS_KEY_ID` / `EXTENSION_STORE_SECRET_ACCESS_KEY` / `EXTENSION_STORE_REGION` / `EXTENSION_STORE_ENDPOINT_URL` / `EXTENSION_STORE_BUCKET` | Read-only object-store access to the private wheel bucket, stored on the environment named by `extension_environment` (not `desktop-signing`). Read only by the one fetch step of the preparation job, and only when `extension_object_key` is set. |
 | `SOURCE_REPOSITORY_SSH_KEY` | Optional read-only deploy key for checking out `source_repository` when the caller token cannot read it. Checkout removes it with `persist-credentials: false` before extension-wheel installation or signing. |
 | `APPLE_SIGNING_IDENTITY` | Developer ID Application identity string (same as local `make desktop-build`) |
 | `APPLE_CERTIFICATE` | Base64 PKCS#12 of that Developer ID cert (imported into a temp keychain) |
@@ -1800,3 +1803,19 @@ The launcher supplies `PODCAST_MCP_FFMPEG_BUNDLE` for GUI, packaged `podcast`,
 and packaged `podcast-mcp`. It preserves explicit user executable overrides.
 The resolver selects the complete exact 9.0.2 bundle ahead of ambient tools and
 fails clearly if a declared bundle is damaged. See [setup](setup.md#ffmpeg-version-and-pair-policy).
+
+## Release builds in the public repo
+
+`.github/workflows/release-desktop.yml` is dispatched manually from `main` only and
+builds the installers on free public-repo runners with
+`config/distribution.production.json`. It uploads and publishes nothing.
+
+- **Environments:** `desktop-signing` holds the Apple, Windows and updater signing
+  secrets. `desktop-extension` holds a read-only object-store key for the private
+  provider wheel. Both need a required reviewer.
+- **Provider wheel:** fetched from the private object store inside the preparation
+  job and checked against `extension_wheel_sha256`. It is never uploaded as a run
+  artifact, because artifacts of public runs can be downloaded by any signed-in
+  GitHub user.
+- **Public logs:** run logs are public. Keep `set +x` on any step that touches a
+  secret, and never print a value derived from one or the wheel's key, URL or name.
