@@ -142,11 +142,13 @@ def _file_patterns(rows: list[Row]) -> list[str]:
     return [PurePosixPath(path).name for row in rows for path in row["paths"]]
 
 
-def _name_is_listed(name: str, patterns: list[str]) -> bool:
+def _name_is_listed(name: str, patterns: list[str], literals: set[str]) -> bool:
+    if name in literals:
+        return True
     for pattern in patterns:
         if name == pattern:
             return True
-        if "{}" not in name and pattern.split(".")[0] in ("*", ""):
+        if "{}" not in name and not pattern.split(".")[0].strip("*"):
             continue
         if fnmatchcase(name, pattern):
             return True
@@ -169,10 +171,11 @@ def catalog_problems(root: Path, contract: dict[str, Any]) -> list[str]:
     rows: list[Row] = contract["stores"]
     ignored = {entry["literal"] for entry in contract["not_stores"]}
     patterns = _file_patterns(rows)
+    literals = {literal for row in rows for literal in row["literals"]}
     files, segments = store_names(root)
     problems: list[str] = []
     for name, sites in sorted(files.items()):
-        if name not in ignored and not _name_is_listed(name, patterns):
+        if name not in ignored and not _name_is_listed(name, patterns, literals):
             problems.append(
                 f"{sorted(sites)[0]}: sidecar file name {name!r} is not cataloged; {HINT}"
             )
