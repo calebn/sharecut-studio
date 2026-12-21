@@ -29,8 +29,8 @@ from podcast_mcp.services.document import (
     TimelineService,
     TranscriptService,
     deliver_outputs_empty,
+    program_view,
 )
-from podcast_mcp.services.document.video_probe import program_view
 from podcast_mcp.services.document_sync import (
     ViewProjection,
     agent_review_changed,
@@ -90,6 +90,10 @@ def program_patch(ws: ProjectWorkspace) -> dict[str, Any]:
     if not ws.project.timeline.cameras:
         return {"video": None}
     return {"video": program_view(ws.project).model_dump()}
+
+
+def comments_patch(ws: ProjectWorkspace) -> dict[str, Any]:
+    return {"patch": program_patch(ws)} if ws.project.timeline.cameras else {}
 
 
 def _hydration(*, transcript_words: bool, history_groups: bool) -> dict[str, bool]:

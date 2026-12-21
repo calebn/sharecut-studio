@@ -36,11 +36,11 @@ from podcast_mcp.services.document import (
     CommentReplyResult,
     ExportedFileKind,
     HistoryPreviewResult,
+    ProgramView,
     TranscriptReplacementPreview,
     WaveformSnapWindow,
     WordTimingContext,
 )
-from podcast_mcp.services.document.video_probe import ProgramView
 from podcast_mcp.services.jobs import GuestJob, GuestJobsStatus
 from podcast_mcp.services.media import WaveformStatusResult
 

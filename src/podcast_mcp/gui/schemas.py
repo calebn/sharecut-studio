@@ -17,7 +17,7 @@ from podcast_mcp.models.episode import DeliverSkipOutput, ExactRangeTarget, Trac
 from podcast_mcp.models.feed import PinAuthor
 from podcast_mcp.project.transcript_context import GLOSSARY_TEXT_MAX_CHARS, VOCABULARY_MAX_ENTRIES
 from podcast_mcp.services.collaboration import DEFAULT_TRANSCRIPT_EXPORT_FORMATS, ReviewRole
-from podcast_mcp.services.document.video_probe import ProgramView
+from podcast_mcp.services.document import ProgramView
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,
     DocumentCommandBody,

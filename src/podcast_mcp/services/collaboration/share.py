@@ -1557,9 +1557,7 @@ def sanitize_guest_project_view(
     from podcast_mcp.gui.mapper import guest_transcript
 
     words = GuestWords.of(words)
-    out = dict(view)
-    out.pop("session_suggestions", None)
-    out.pop("video", None)
+    out = {key: value for key, value in view.items() if key not in ("session_suggestions", "video")}
     if isinstance(out.get("editorial"), dict):
         out["editorial"] = {
             key: value for key, value in out["editorial"].items() if key != "session_suggestions"
@@ -1679,9 +1677,8 @@ def sanitize_guest_document_event(
             snap = {"server_seq": snap.get("server_seq", 0), "resync": True}
         for key in ("project", "patch"):
             if isinstance(snap.get(key), dict):
-                had_video = key == "patch" and "video" in snap[key]
                 snap[key] = sanitize_guest_project_view(snap[key], words=words)
-                if had_video and not snap[key]:
+                if key == "patch" and not snap[key]:
                     del snap[key]
         if "history" in snap:
             snap["history"] = _guest_history(snap["history"])
