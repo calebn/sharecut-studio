@@ -32,6 +32,7 @@ import {
   commentItemId,
   editIdOf,
   hasTakeSwitcher,
+  hasTranscriptToCheck,
   pickupConfirmation,
   type ReviewEntry,
   reviewEntriesOf,
@@ -320,7 +321,10 @@ export function useReviewQueue(guestShare = false) {
             },
           };
     });
-    const check = status && checkEntryOf(status, activeWordCount);
+    const check =
+      status &&
+      hasTranscriptToCheck(utterances) &&
+      checkEntryOf(status, activeWordCount);
     const pickups = sessionEntriesOf(
       sessions ?? [],
       tracks ?? [],
@@ -360,6 +364,7 @@ export function useReviewQueue(guestShare = false) {
     pending,
     held,
     status,
+    utterances,
     activeWordCount,
     words,
     comments.entries,

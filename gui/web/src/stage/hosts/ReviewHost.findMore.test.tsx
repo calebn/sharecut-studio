@@ -70,12 +70,25 @@ const hit = pendingEditView({
   kind: "filler",
   review_required: false,
 });
+const heardUtterance = {
+  track_id: "host",
+  speaker: "Jon",
+  start: 0,
+  end: 10,
+  text: "",
+  mappable: true,
+  words: [],
+};
 const button = () => screen.findByRole("button", { name: "Find more" });
 
 function mount(pending = [hit], guestMode: string | null = null) {
-  useDawStore
-    .getState()
-    .hydrate(PATH, minimalProject({ pending_edits: pending }));
+  useDawStore.getState().hydrate(
+    PATH,
+    minimalProject({
+      pending_edits: pending,
+      transcript: { utterances: [heardUtterance] },
+    }),
+  );
   useDawStore.setState({
     stage: "review",
     reviewSection: "queue",

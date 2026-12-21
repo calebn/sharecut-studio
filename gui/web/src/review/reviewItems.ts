@@ -536,9 +536,18 @@ export function checkEntryOf(
   };
 }
 
+/** An episode never transcribed has no words to check, so no check task and no Review badge. */
+export const hasTranscriptToCheck = (
+  utterances: readonly unknown[] | null | undefined,
+): boolean => (utterances?.length ?? 0) > 0;
+
 export const isTranscriptCheckOpen = (
   status: TranscriptCheckStatus | null | undefined,
-): boolean => status != null && checkEntryOf(status, null) !== null;
+  utterances: readonly unknown[] | null | undefined,
+): boolean =>
+  hasTranscriptToCheck(utterances) &&
+  status != null &&
+  checkEntryOf(status, null) !== null;
 
 export const needsReview = (e: PendingEditView) =>
   !e.applied && e.review_required;

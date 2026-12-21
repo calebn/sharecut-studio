@@ -202,7 +202,9 @@ export function useDawKeymapListener(): void {
                 .getState()
                 .announceStatus(
                   gate.reason,
-                  gate.quiet ? { dwellMs: QUIET_REFUSAL_MS } : { tone: "error" },
+                  gate.quiet
+                    ? { dwellMs: QUIET_REFUSAL_MS }
+                    : { tone: "error" },
                 );
               return;
             }
