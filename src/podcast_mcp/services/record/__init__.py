@@ -134,6 +134,7 @@ if TYPE_CHECKING:
         StreamedPartSpec,
         ingest_part_from_file,
     )
+    from podcast_mcp.services.record.video_landing_worker import VideoLandingWorker
     from podcast_mcp.services.record.video_segment_store import (
         ReserveResult,
         TransitionResult,
@@ -253,6 +254,7 @@ __all__ = [
     "Unsaved",
     "UploadPartExtras",
     "VideoAttemptsExceededError",
+    "VideoLandingWorker",
     "VideoMultipartPlan",
     "VideoMultipartSegmentTarget",
     "VideoObjectRejectedError",
@@ -484,6 +486,7 @@ _MODULE_BY_NAME = {
     "VideoUsage": "video_segment_store",
     "cached_video_segment_store": "video_segment_store",
     "StagedVideoSegment": "video_upload_multipart",
+    "VideoLandingWorker": "video_landing_worker",
     "complete_video_multipart": "video_upload_multipart",
     "stage_video_segment": "video_upload_multipart",
 }

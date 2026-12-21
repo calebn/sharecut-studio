@@ -33,7 +33,13 @@ def make_mp4(
         cmd += ["-c:a", "aac"]
     if ts_offset:
         cmd += ["-output_ts_offset", str(ts_offset)]
-    flags = "frag_keyframe+empty_moov+default_base_moof" if fragmented else "+faststart" if faststart else "+use_metadata_tags"
+    flags = (
+        "frag_keyframe+empty_moov+default_base_moof"
+        if fragmented
+        else "+faststart"
+        if faststart
+        else "+use_metadata_tags"
+    )
     cmd += ["-movflags", flags, str(path)]
     subprocess.run(cmd, check=True, capture_output=True)
     return path
@@ -70,7 +76,7 @@ def shift_fragment_clock(path: Path, seconds: float) -> None:
             timescale.append(struct.unpack_from(">I", buf, offset)[0])
 
     _walk(data, 0, len(data), read_scale)
-    ticks = int(round(seconds * timescale[0]))
+    ticks = round(seconds * timescale[0])
 
     def shift(kind: bytes, buf: bytearray, body: int, end: int) -> None:
         if kind != b"tfdt":
