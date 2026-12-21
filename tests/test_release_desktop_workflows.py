@@ -406,7 +406,9 @@ def test_extension_wheel_freeze_isolated_from_signing_jobs() -> None:
     )
     assert fetch["if"] == "inputs.extension_object_key != ''"
     assert all(
-        "secrets.EXTENSION_STORE_" in value for value in fetch["env"].values() if "secrets." in value
+        "secrets.EXTENSION_STORE_" in value
+        for value in fetch["env"].values()
+        if "secrets." in value
     )
     assert "set +x" in fetch["run"]
     assert "secrets." not in str([step for step in prepare["steps"][1:] if step is not fetch])
