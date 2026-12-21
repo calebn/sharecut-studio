@@ -18,7 +18,7 @@ import type {
   GlossaryListEntryResponse,
   GlossarySuggestionResponse,
 } from "../types/api.generated";
-import type { HistoryEntryId } from "../types/project";
+import type { HistoryEntryId, ProjectView } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { entriesBetween, entryPlace } from "../utils/entryUndone";
 import { toastCopy } from "../utils/toastCatalog";
@@ -270,8 +270,9 @@ async function removeAndAnnounce(
 
 async function removeMany(scope: Scope, found: readonly Link[]): Promise<void> {
   if (found.length === 1) {
-    const [only] = found;
-    await removeAndAnnounce(scope, only!.entry, only!, { settle: true });
+    await removeAndAnnounce(scope, found[0]!.entry, found[0]!, {
+      settle: true,
+    });
     return;
   }
   if (!isCurrent(scope)) return announceError(toastCopy("wordList.reopen"));
@@ -400,13 +401,11 @@ async function addNow(offered: Offered): Promise<void> {
   }
 }
 
-function offerRemove(scope: Scope, head: HistoryEntryId, found: Link): void {
-  const action = once(REMOVE_LABEL, async () => {
-    await removeAndAnnounce(scope, found.entry, found, { settle: true });
-  });
-  announce(toastCopy("wordList.stillListed", shortWords(found.entry.replace)), {
-    action,
-  });
+function dismissWhen(
+  scope: Scope,
+  action: ToastAction,
+  gone: (history: ProjectView["history"] | undefined) => boolean,
+): void {
   unwatch?.();
   const shown = useDawStore.getState().feedbackToast;
   if (shown?.action !== action) return;
@@ -422,12 +421,26 @@ function offerRemove(scope: Scope, head: HistoryEntryId, found: Link): void {
     const now = history?.head_id ?? null;
     if (now === seenHead) return;
     seenHead = now;
-    if (entryPlace(history, head) === "present") {
+    if (gone(history)) {
       end();
       state.dismissFeedbackToast(id);
     }
   });
   unwatch = end;
+}
+
+function offerRemove(scope: Scope, head: HistoryEntryId, found: Link): void {
+  const action = once(REMOVE_LABEL, async () => {
+    await removeAndAnnounce(scope, found.entry, found, { settle: true });
+  });
+  announce(toastCopy("wordList.stillListed", shortWords(found.entry.replace)), {
+    action,
+  });
+  dismissWhen(
+    scope,
+    action,
+    (history) => entryPlace(history, head) === "present",
+  );
 }
 
 function offerRemoveWentBack(
@@ -450,25 +463,7 @@ function offerRemoveWentBack(
       : toastCopy("wordList.wentBackStillListedMany", went.label, found.length),
     { undo: went.newHead, action },
   );
-  unwatch?.();
-  const shown = useDawStore.getState().feedbackToast;
-  if (shown?.action !== action) return;
-  const id = shown.id;
-  let seenHead = useDawStore.getState().project?.history?.head_id ?? null;
-  const end = () => {
-    stop();
-    if (unwatch === end) unwatch = null;
-  };
-  const stop = useDawStore.subscribe((state) => {
-    if (!isCurrent(scope) || state.feedbackToast?.id !== id) return end();
-    const now = state.project?.history?.head_id ?? null;
-    if (now === seenHead) return;
-    seenHead = now;
-    if (now === went.newHead) return;
-    end();
-    state.dismissFeedbackToast(id);
-  });
-  unwatch = end;
+  dismissWhen(scope, action, (history) => history?.head_id !== went.newHead);
 }
 
 function watchOffer(
