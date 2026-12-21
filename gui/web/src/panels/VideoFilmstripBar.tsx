@@ -2,11 +2,14 @@ import {
   type ChangeEvent,
   type CSSProperties,
   type PointerEvent,
+  useCallback,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { VideoManifestResponse } from "../api";
+import { useDawStore } from "../state/dawStore";
 import { Pill } from "../ui";
 import { formatTimecodeCompact, formatTimeShort } from "../utils/time";
 import {
@@ -20,6 +23,7 @@ export type VideoFilmstripBarProps = {
   readonly cameraId: string | null;
   readonly cameraLabel: string;
   readonly manifest: VideoManifestResponse | null;
+  readonly playheadSec?: number;
   readonly initialSec?: number;
   readonly getInitialSec?: () => number;
   readonly onSeek: (sec: number) => void;
@@ -32,6 +36,8 @@ export type VideoFilmstripBarProps = {
 type ScrubState = {
   readonly readyKey: string;
   readonly sec: number | null;
+  readonly dragging: boolean;
+  readonly externalSec: number | null;
 };
 
 function clampSec(sec: number, durationSec: number): number {
@@ -100,6 +106,7 @@ export function VideoFilmstripBar({
   cameraId,
   cameraLabel,
   manifest,
+  playheadSec,
   initialSec = 0,
   getInitialSec,
   onSeek,
@@ -118,19 +125,31 @@ export function VideoFilmstripBar({
   const [scrubState, setScrubState] = useState<ScrubState>(() => ({
     readyKey,
     sec: null,
+    dragging: false,
+    externalSec: null,
   }));
   const [hoverSec, setHoverSec] = useState<number | null>(null);
   const pointerScrubbingRef = useRef(false);
 
+  const liveExternalSec =
+    playheadSec !== undefined ? clampSec(playheadSec, track.durationSec) : null;
+  const staleLiveScrub =
+    liveExternalSec !== null &&
+    !scrubState.dragging &&
+    scrubState.sec !== null &&
+    scrubState.externalSec !== null &&
+    Math.abs(liveExternalSec - scrubState.externalSec) > 1e-6;
   const activeScrubSec =
-    scrubState.readyKey === readyKey ? scrubState.sec : null;
+    scrubState.readyKey === readyKey && !staleLiveScrub ? scrubState.sec : null;
   const baselineSec =
     activeScrubSec !== null
       ? clampSec(activeScrubSec, track.durationSec)
-      : clampSec(
-          getInitialSec ? getInitialSec() : initialSec,
-          track.durationSec,
-        );
+      : liveExternalSec !== null
+        ? liveExternalSec
+        : clampSec(
+            getInitialSec ? getInitialSec() : initialSec,
+            track.durationSec,
+          );
 
   if (track.durationSec <= 0) {
     return (
@@ -155,9 +174,14 @@ export function VideoFilmstripBar({
   );
   const frameBadge = frameBadgeText(activeTile);
 
-  const commitSeek = (nextSec: number) => {
+  const commitSeek = (nextSec: number, dragging: boolean) => {
     const clamped = clampSec(nextSec, track.durationSec);
-    setScrubState({ readyKey, sec: clamped });
+    setScrubState({
+      readyKey,
+      sec: clamped,
+      dragging,
+      externalSec: liveExternalSec,
+    });
     onSeek(clamped);
   };
 
@@ -166,7 +190,7 @@ export function VideoFilmstripBar({
     const parsed = Number(event.currentTarget.value);
     if (!Number.isFinite(parsed)) return;
     setHoverSec(null);
-    commitSeek(parsed);
+    commitSeek(parsed, false);
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLInputElement>) => {
@@ -175,7 +199,7 @@ export function VideoFilmstripBar({
     const sec = pointerSecFromEvent(event, track.durationSec);
     if (sec === null) return;
     setHoverSec(sec);
-    commitSeek(sec);
+    commitSeek(sec, true);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLInputElement>) => {
@@ -183,16 +207,23 @@ export function VideoFilmstripBar({
     if (sec === null) return;
     setHoverSec(sec);
     if (pointerScrubbingRef.current || (event.buttons & 1) === 1) {
-      commitSeek(sec);
+      pointerScrubbingRef.current = true;
+      commitSeek(sec, true);
     }
   };
 
   const endPointerScrub = () => {
+    if (!pointerScrubbingRef.current) return;
     pointerScrubbingRef.current = false;
+    setScrubState((prev) =>
+      prev.readyKey === readyKey && prev.dragging
+        ? { ...prev, dragging: false, externalSec: liveExternalSec }
+        : prev,
+    );
   };
 
   const clearHover = () => {
-    pointerScrubbingRef.current = false;
+    endPointerScrub();
     setHoverSec(null);
   };
 
@@ -263,4 +294,46 @@ export function VideoFilmstripBar({
       </div>
     </div>
   );
+}
+
+function noopSubscribe(): () => void {
+  return () => undefined;
+}
+
+function quantizedPlayheadTenth(sec: number): number {
+  return Number.isFinite(sec) && sec > 0 ? Math.round(sec * 10) : 0;
+}
+
+function LivePlayheadFilmstripBar(
+  props: Omit<VideoFilmstripBarProps, "playheadSec">,
+) {
+  const hasDuration = (props.manifest?.duration_sec ?? 0) > 0;
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      hasDuration ? useDawStore.subscribe(onStoreChange) : noopSubscribe(),
+    [hasDuration],
+  );
+  const getSnapshot = useCallback(
+    () => quantizedPlayheadTenth(useDawStore.getState().playheadSec),
+    [],
+  );
+  useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const playheadSec = useDawStore.getState().playheadSec;
+  return <VideoFilmstripBar {...props} playheadSec={playheadSec} />;
+}
+
+/**
+ * Leaf wrapper that isolates `playheadSec` store subscriptions inside the
+ * filmstrip bar so playhead ticks never re-render VideoMonitor video slots.
+ */
+export function ConnectedVideoFilmstripBar({
+  explicitPlayheadSec,
+  ...rest
+}: Omit<VideoFilmstripBarProps, "playheadSec"> & {
+  readonly explicitPlayheadSec?: number;
+}) {
+  if (explicitPlayheadSec !== undefined) {
+    return <VideoFilmstripBar {...rest} playheadSec={explicitPlayheadSec} />;
+  }
+  return <LivePlayheadFilmstripBar {...rest} />;
 }

@@ -1,8 +1,12 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { videoManifest } from "../test/videoMonitorFixtures";
-import { VideoFilmstripBar } from "./VideoFilmstripBar";
+import {
+  ConnectedVideoFilmstripBar,
+  VideoFilmstripBar,
+} from "./VideoFilmstripBar";
 
 describe("VideoFilmstripBar", () => {
   it("renders sprite tiles with percentage CSS coordinates, handles pointer hover + scrub, keyboard nav, and passes axe", async () => {
@@ -195,4 +199,156 @@ describe("VideoFilmstripBar", () => {
     expect(onSeek).toHaveBeenLastCalledWith(42.25);
     rectSpy.mockRestore();
   });
+
+  it("tracks live external playheadSec updates without pointer-drag jitter", () => {
+    const onSeek = vi.fn();
+    const manifest = videoManifest({ duration_sec: 100 });
+    const { container, rerender } = render(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        playheadSec={10}
+        onSeek={onSeek}
+      />,
+    );
+
+    const region = screen.getByRole("region", {
+      name: "Host camera filmstrip",
+    });
+    const slider = within(region).getByRole("slider", {
+      name: "Scrub Host camera filmstrip",
+    });
+    const trackEl = region.querySelector(
+      ".video-filmstrip-track",
+    ) as HTMLElement | null;
+    expect(slider).toHaveValue("10");
+    expect(trackEl?.style.getPropertyValue("--filmstrip-playhead-left")).toBe(
+      "10.0000%",
+    );
+
+    // Scrub via change, then advance external playhead -> bar follows external playhead.
+    fireEvent.change(slider, { target: { value: "25" } });
+    expect(slider).toHaveValue("25");
+    rerender(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        playheadSec={35}
+        onSeek={onSeek}
+      />,
+    );
+    expect(slider).toHaveValue("35");
+    expect(trackEl?.style.getPropertyValue("--filmstrip-playhead-left")).toBe(
+      "35.0000%",
+    );
+    expect(slider).toHaveAttribute("aria-valuetext", "00:35.000 of 01:40.000");
+
+    // During an active pointer drag, external ticks do not clobber dragged position.
+    const rectSpy = vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 200,
+      bottom: 40,
+      width: 200,
+      height: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    fireEvent.pointerDown(slider, { clientX: 120, button: 0 });
+    expect(slider).toHaveValue("60");
+
+    rerender(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        playheadSec={36}
+        onSeek={onSeek}
+      />,
+    );
+    expect(slider).toHaveValue("60");
+
+    fireEvent.pointerUp(slider);
+    fireEvent.pointerLeave(slider);
+    rerender(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        playheadSec={42}
+        onSeek={onSeek}
+      />,
+    );
+    expect(slider).toHaveValue("42");
+    expect(trackEl?.style.getPropertyValue("--filmstrip-playhead-left")).toBe(
+      "42.0000%",
+    );
+    rectSpy.mockRestore();
+    expect(container.querySelector(".video-filmstrip")).toBeInTheDocument();
+  });
+
+  it("ConnectedVideoFilmstripBar follows useDawStore.playheadSec and respects explicitPlayheadSec", async () => {
+    useDawStore.setState({ playheadSec: 5 });
+    const onSeek = vi.fn();
+    const manifest = videoManifest({ duration_sec: 100 });
+
+    const { container, rerender } = render(
+      <ConnectedVideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        onSeek={onSeek}
+      />,
+    );
+
+    const region = screen.getByRole("region", {
+      name: "Host camera filmstrip",
+    });
+    const slider = within(region).getByRole("slider", {
+      name: "Scrub Host camera filmstrip",
+    });
+    const trackEl = region.querySelector(
+      ".video-filmstrip-track",
+    ) as HTMLElement | null;
+    expect(slider).toHaveValue("5");
+
+    fireEvent.change(slider, { target: { value: "20" } });
+    expect(slider).toHaveValue("20");
+
+    act(() => {
+      useDawStore.setState({ playheadSec: 45.2 });
+    });
+    expect(slider).toHaveValue("45.2");
+    expect(trackEl?.style.getPropertyValue("--filmstrip-playhead-left")).toBe(
+      "45.2000%",
+    );
+    expect(within(region).getByText(/00:45\.200/)).toBeInTheDocument();
+
+    // explicitPlayheadSec overrides store ticks cleanly.
+    rerender(
+      <ConnectedVideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={manifest}
+        explicitPlayheadSec={12}
+        onSeek={onSeek}
+      />,
+    );
+    act(() => {
+      useDawStore.setState({ playheadSec: 80 });
+    });
+    expect(
+      within(
+        screen.getByRole("region", { name: "Host camera filmstrip" }),
+      ).getByRole("slider", { name: "Scrub Host camera filmstrip" }),
+    ).toHaveValue("12");
+    await expectNoA11yViolations(container);
+  });
+});
+
+afterEach(() => {
+  useDawStore.setState({ playheadSec: 0 });
 });
