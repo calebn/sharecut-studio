@@ -42,6 +42,7 @@ const REPLY = {
   stillLocked: [],
   queued: false,
   shotId: null,
+  historyHead: null,
 };
 const CAMERAS = [
   programCamera("cam-1", { label: "Host Cam", follows_track_id: "t-host" }),

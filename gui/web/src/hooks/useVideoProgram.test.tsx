@@ -10,6 +10,7 @@ import {
   programView,
 } from "../test/programFixtures";
 import type { ProgramView } from "../types/project.generated";
+import { ApiError } from "../utils/apiError";
 import { sendProgramCommand } from "../video/programCommands";
 import { useProgramSession } from "./useProgramSession";
 import {
@@ -30,6 +31,7 @@ const REPLY = {
   stillLocked: [],
   queued: false,
   shotId: null,
+  historyHead: null,
 };
 const OTHER_PATH = "/episodes/ep-other/episode.sharecut";
 
@@ -770,5 +772,100 @@ describe("useVideoProgram", () => {
       result.current.toggleShotPin("shot-1");
     });
     expect(result.current.error).toBeNull();
+  });
+
+  it("marks the shot a send names as saving until the reply and clears it after", async () => {
+    let resolve: (value: typeof REPLY) => void = () => undefined;
+    sent.mockReturnValueOnce(
+      new Promise<typeof REPLY>((r) => {
+        resolve = r;
+      }),
+    );
+    const { result } = renderHook(() =>
+      useVideoProgram({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        program: DIRECTED,
+      }),
+    );
+    expect(result.current.inFlightShotId).toBeNull();
+    act(() => {
+      result.current.toggleShotPin("shot-1");
+    });
+    expect(result.current.inFlightShotId).toBe("shot-1");
+    await act(async () => {
+      resolve(REPLY);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.inFlightShotId).toBeNull());
+  });
+
+  it("tells the host a shot changed after an edit, in the toast, and drops the selection", async () => {
+    const announce = vi.fn();
+    useDawStore.setState({ announceStatus: announce });
+    sent.mockRejectedValueOnce(
+      new ApiError("No shot shot-2.", "shot_not_found", 400),
+    );
+    const { result } = renderHook(() =>
+      useVideoProgram({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        program: DIRECTED,
+      }),
+    );
+    act(() => {
+      result.current.selectShot("shot-2");
+    });
+    act(() => {
+      result.current.toggleShotPin("shot-2");
+    });
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith(
+        "That shot changed after an edit. Pick it again.",
+        { tone: "error" },
+      ),
+    );
+    expect(result.current.error).toBe(
+      "That shot changed after an edit. Pick it again.",
+    );
+    expect(result.current.activeShot?.id).toBe("shot-1");
+  });
+
+  it("says a queued camera change waits for the connection and leaves no notice", async () => {
+    const announce = vi.fn();
+    useDawStore.setState({ announceStatus: announce });
+    sent.mockResolvedValueOnce({ ...REPLY, changed: false, queued: true });
+    const { result } = renderHook(() =>
+      useVideoProgram({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        program: DIRECTED,
+      }),
+    );
+    act(() => {
+      result.current.toggleShotPin("shot-1");
+    });
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith(
+        "Camera change queued. Reconnect to send it.",
+      ),
+    );
+    expect(result.current.notice).toBeNull();
+    expect(result.current.error).toBeNull();
+  });
+
+  it("follows the shot under the playhead when nothing is selected and has none in a gap", () => {
+    const transport = fakeTransport({ playheadSec: 2, isPlaying: false });
+    const { result } = renderProgram(transport);
+    expect(result.current.activeShot?.id).toBe("shot-1");
+    transport.tick(7);
+    expect(result.current.activeShot?.id).toBe("shot-2");
+    transport.tick(60);
+    expect(result.current.activeShot).toBeNull();
+    expect(result.current.inspector.title).toBe("No shot at the playhead");
+    act(() => {
+      result.current.selectShot("shot-1");
+    });
+    expect(result.current.activeShot?.id).toBe("shot-1");
   });
 });

@@ -6,18 +6,16 @@ import type {
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
-import { errorMessage } from "../utils/apiError";
 import { readLocal, writeLocal } from "../utils/storage";
-import {
-  type ProgramCommand,
-  sendProgramCommand,
-} from "../video/programCommands";
+import type { ProgramCommand } from "../video/programCommands";
 import {
   replyNotice,
   reviewCommand,
   switchStateOf,
   togglePinCommand,
 } from "../video/programEpisodeState";
+import { activeShotAt } from "../video/programPayloads";
+import { sendProgram } from "../video/programSend";
 import {
   type ProgramOpResult,
   runEndLivePin,
@@ -54,7 +52,6 @@ const freshLocal = (path: string): LocalState => ({
   notice: null,
 });
 
-const SEND_FAILED = "Couldn't update the Program. Try again.";
 const DISMISS_KEY_PREFIX = "sharecut:video-program-dismissed:";
 const EMPTY_SPEAKERS: Readonly<Record<string, string>> = {};
 const NO_PROGRAM: ProgramView = {
@@ -89,6 +86,7 @@ export type VideoProgramModel = {
   readonly syncedCameraCount: number;
   readonly shots: readonly ProgramShotView[];
   readonly activeShot: ProgramShotView | null;
+  readonly inFlightShotId: string | null;
   readonly directShowCard: ReturnType<typeof buildDirectTheShowCard>;
   readonly toolbar: ReturnType<typeof buildProgramToolbarState>;
   readonly modeOptions: readonly ProgramModeOption[];
@@ -216,24 +214,22 @@ export function useVideoProgram(
     (path: string, command: ProgramCommand) => {
       const isCurrent = () => mountedRef.current && pathRef.current === path;
       if (isCurrent()) setErrorState(null);
-      sendProgramCommand(path, command).then(
-        (reply) => {
-          if (!isCurrent()) return;
-          const notice = replyNotice(command, reply);
-          if (notice !== null) patchLocal({ notice });
-          if (reply.shotId !== null) {
-            setPendingShot({
-              id: reply.shotId,
-              path,
-              base: programRef.current,
-            });
+      sendProgram(path, command).then((outcome) => {
+        if (!isCurrent() || outcome.status === "queued") return;
+        if (outcome.status === "refused") {
+          if (outcome.code === "shot_not_found") {
+            patchLocal({ selectedShotId: null });
           }
-        },
-        (err: unknown) => {
-          if (!isCurrent()) return;
-          setErrorState({ path, message: errorMessage(err, SEND_FAILED) });
-        },
-      );
+          setErrorState({ path, message: outcome.message });
+          return;
+        }
+        const { reply } = outcome;
+        const notice = replyNotice(command, reply);
+        if (notice !== null) patchLocal({ notice });
+        if (reply.shotId !== null) {
+          setPendingShot({ id: reply.shotId, path, base: programRef.current });
+        }
+      });
     },
     [patchLocal],
   );
@@ -288,9 +284,15 @@ export function useVideoProgram(
     [cardDismissed, view, visible],
   );
 
+  const playheadShotId = useDawStore(
+    (s) =>
+      activeShotAt(s.project?.video?.shots ?? [], s.playheadSec)?.id ?? null,
+  );
   const activeShot = useMemo(
-    () => shots.find((s) => s.id === local.selectedShotId) ?? shots[0] ?? null,
-    [local.selectedShotId, shots],
+    () =>
+      shots.find((s) => s.id === (local.selectedShotId ?? playheadShotId)) ??
+      null,
+    [local.selectedShotId, playheadShotId, shots],
   );
   const activeCameraId =
     activeShot?.cam ?? cameras.find((c) => c.synced)?.id ?? null;
@@ -499,6 +501,7 @@ export function useVideoProgram(
     syncedCameraCount: cameras.filter((c) => c.synced).length,
     shots,
     activeShot,
+    inFlightShotId: session.inFlightShotId,
     directShowCard,
     toolbar,
     modeOptions: toolbar.modeOptions,

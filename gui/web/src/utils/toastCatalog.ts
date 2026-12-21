@@ -247,6 +247,7 @@ export const TOAST_COPY = {
   "presence.following": (name: string) => `Following ${name}`,
   "presence.leaderLeft": (name: string) => `${name} left`,
   "presence.stoppedFollowing": "Stopped following",
+  "program.queued": "Camera change queued. Reconnect to send it.",
   "project.alreadyOpen": "Episode already open",
   "project.closing": "Closing project…",
   "project.openFailed": (reason: string) => `Open failed: ${reason}`,
@@ -453,6 +454,10 @@ export const TOAST_COPY = {
   "wordList.wentBackStillListedMany": (label: string, count: number) =>
     `Went back to "${label}". ${count} words stay in the word list`,
 } as const satisfies Record<string, ToastEntry>;
+
+export const PROGRAM_REFUSAL_COPY: Readonly<Record<string, string>> = {
+  shot_not_found: "That shot changed after an edit. Pick it again.",
+};
 
 export type ToastKey = keyof typeof TOAST_COPY;
 

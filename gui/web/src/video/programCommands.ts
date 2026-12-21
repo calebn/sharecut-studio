@@ -3,6 +3,7 @@ import {
   DocumentCommand,
   type DocumentCommandType,
 } from "../types/documentCommands.generated";
+import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
 import type {
   PinShotPayload,
   ReviewShots,
@@ -25,6 +26,7 @@ export type ProgramReply = {
   readonly stillLocked: readonly string[];
   readonly queued: boolean;
   readonly shotId: string | null;
+  readonly historyHead: HistoryEntryId | null;
 };
 
 const TYPE_OF = {
@@ -59,6 +61,7 @@ export function parseProgramReply(
       : [],
     queued: reply.queued === true,
     shotId: typeof raw.shot_id === "string" ? raw.shot_id : null,
+    historyHead: parseHistoryEntryId(reply.history_head_id),
   };
 }
 

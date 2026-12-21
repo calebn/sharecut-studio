@@ -37,6 +37,7 @@ const reply = (over: Partial<ProgramReply> = {}): ProgramReply => ({
   stillLocked: [],
   queued: false,
   shotId: null,
+  historyHead: null,
   ...over,
 });
 
