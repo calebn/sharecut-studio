@@ -1,12 +1,18 @@
-.sys-join-row:focus {
+.sys-join-row:focus,
+.sys-join-dialog .command-palette-body .sys-join-row:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 .sys-join-row .ui-control:focus-visible,
 .sys-join-footer .ui-control:focus-visible,
-.sys-join-input:focus-visible {
+.sys-join-input:focus-visible,
+.sys-join-dialog
+  .command-palette-body
+  :is(.ui-control, button, a, input):focus-visible {
   outline: var(--focus-ring-width) solid var(--color-text-primary);
-  outline-offset: var(--focus-ring-offset);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+  box-shadow: none;
 }
 
 .sys-join-input:focus-visible {
