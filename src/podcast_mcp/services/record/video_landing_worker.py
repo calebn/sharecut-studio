@@ -14,7 +14,7 @@ from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle, WorkerMemory
 from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts, probe_staged_video
-from podcast_mcp.services.session_sync.service import sync_db_path_for_workspace
+from podcast_mcp.services.session_sync import session_dir_for_workspace
 from podcast_mcp.util.object_store import ObjectStoreClient, resolve_object_store_client
 from podcast_mcp.util.video_gate import video_enabled
 
@@ -70,7 +70,7 @@ class VideoLandingWorker:
             return False
         entry = resolve_project_path(project)
         workspace = entry.parent
-        if not sync_db_path_for_workspace(workspace).is_file():
+        if not (session_dir_for_workspace(workspace) / "sync.db").is_file():
             return False
         lock_dir = record_artifacts_dir(workspace)
         lock_dir.mkdir(parents=True, exist_ok=True)
