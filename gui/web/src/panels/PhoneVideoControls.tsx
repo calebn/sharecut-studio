@@ -1,4 +1,5 @@
-import { type ReactNode, useMemo } from "react";
+import { type CSSProperties, type ReactNode, useMemo } from "react";
+import type { AutoReframeResponse } from "../api";
 import {
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
@@ -23,6 +24,11 @@ import type {
   CompactReframeButton,
   PanDirection,
 } from "../video/phoneEditControls";
+import {
+  deriveSourceAspect,
+  framingToNormalizedBox,
+  type NormalizedFrameBox,
+} from "../video/videoReframeMath";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
@@ -82,6 +88,22 @@ function buttonDisabledReason(
   return undefined;
 }
 
+function phoneCropBoxStyle(box: NormalizedFrameBox): CSSProperties {
+  return {
+    "--phone-crop-left": `${(box.x * 100).toFixed(2)}%`,
+    "--phone-crop-top": `${(box.y * 100).toFixed(2)}%`,
+    "--phone-crop-width": `${(box.w * 100).toFixed(2)}%`,
+    "--phone-crop-height": `${(box.h * 100).toFixed(2)}%`,
+  } as CSSProperties;
+}
+
+function autoReframeSummary(result: AutoReframeResponse): string {
+  if (result.source === "fallback") {
+    return "Auto-framed (center fallback)";
+  }
+  return `Auto-framed (face detection · ${String(result.face_frames)}/${String(result.sampled_frames)} frames)`;
+}
+
 export function PhoneVideoControlsView({
   model,
 }: {
@@ -94,6 +116,28 @@ export function PhoneVideoControlsView({
     model.activeCamera !== null &&
     model.activeCamera.media.some((media) => media.synced);
   const effectiveMonitorSize = model.angleSheet.sheet.monitor.effectiveSize;
+  const sourceAspect = deriveSourceAspect(model.activeCamera);
+  const cropBox = useMemo(
+    () =>
+      framingToNormalizedBox(
+        {
+          cx: model.reframeState.focalX,
+          cy: model.reframeState.focalY,
+          zoom: model.reframeState.zoom,
+        },
+        {
+          targetAspect: model.reframeState.aspectRatio,
+          sourceAspect,
+        },
+      ),
+    [
+      model.reframeState.aspectRatio,
+      model.reframeState.focalX,
+      model.reframeState.focalY,
+      model.reframeState.zoom,
+      sourceAspect,
+    ],
+  );
   const previewEntry = useMemo<MonitorSlotMediaInput | undefined>(() => {
     if (effectiveMonitorSize === "off" || !model.activeCamera) {
       return undefined;
@@ -179,6 +223,14 @@ export function PhoneVideoControlsView({
               entry={previewEntry}
               fit="contain"
               lipOffsetMs={0}
+            />
+            <div
+              className="phone-video-crop-box"
+              data-auto-framed={
+                model.reframeState.autoFramed ? "true" : undefined
+              }
+              aria-hidden="true"
+              style={phoneCropBoxStyle(cropBox)}
             />
             <div className="phone-video-preview-overlay">
               <Pill tone="neutral">{activeCameraLabel}</Pill>
@@ -278,9 +330,14 @@ export function PhoneVideoControlsView({
             );
           })}
         </div>
-        <p className="phone-video-meta" role="status">
-          {`Camera: ${activeCameraLabel} · Layout: ${model.activeLayout} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastReframe ? ` · Saved (${model.lastReframe.target_id})` : ""}`}
-        </p>
+        <div className="phone-video-row">
+          <p className="phone-video-meta" role="status">
+            {`Camera: ${activeCameraLabel} · Layout: ${model.activeLayout} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastAutoReframe ? ` · ${autoReframeSummary(model.lastAutoReframe)}` : model.lastReframe ? ` · Saved (${model.lastReframe.target_id})` : ""}`}
+          </p>
+          {model.lastAutoReframe?.split_recommended ? (
+            <Pill tone="warning">Split recommended</Pill>
+          ) : null}
+        </div>
       </div>
 
       <InlineError message={model.error} />

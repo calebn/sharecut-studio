@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type AutoReframeResponse,
+  autoReframeCamera,
   fetchVideoCameras,
   fetchVideoManifest,
   type ReframeUpdateResponse,
@@ -17,6 +19,7 @@ import type {
   FrameSourceTierDecision,
   MonitorInteractionMode,
 } from "../video/frameSourceTiers";
+import { omitRecordKey } from "../video/monitorHelpers";
 import { manifestTierSegments } from "../video/monitorSlotMedia";
 import {
   type AngleSheetLayoutKind,
@@ -31,6 +34,7 @@ import {
   planPhoneAngleSheet,
   resolvePhoneEditorVideoTier,
 } from "../video/phoneEditControls";
+import { clampFramingDraft } from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
 
 const LOAD_FAILED = "Couldn't read project cameras. Try again.";
@@ -72,6 +76,7 @@ export type PhoneVideoControlsModel = {
   readonly reframeRow: CompactReframeRowPlan;
   readonly reframeButtons: readonly CompactReframeButton[];
   readonly lastReframe: ReframeUpdateResponse | null;
+  readonly lastAutoReframe: AutoReframeResponse | null;
   readonly setMonitorSize: (size: PhoneMonitorSize) => void;
   readonly setSheetDetent: (detent: PhoneSheetDetent) => void;
   readonly selectCamera: (cameraId: string) => void;
@@ -202,6 +207,9 @@ export function usePhoneVideoControls(
   const [lastReframeByKey, setLastReframeByKey] = useState<
     Readonly<Record<string, ReframeUpdateResponse>>
   >({});
+  const [lastAutoReframeByKey, setLastAutoReframeByKey] = useState<
+    Readonly<Record<string, AutoReframeResponse>>
+  >({});
   const [manifestByKey, setManifestByKey] = useState<
     Readonly<Record<string, VideoManifestResponse>>
   >({});
@@ -328,6 +336,8 @@ export function usePhoneVideoControls(
       });
       setManifestByKey((prev) => dropProjectKeys(prev, targetPath));
       setManifestFailedKeys((prev) => dropProjectKeys(prev, targetPath));
+      setLastReframeByKey((prev) => dropProjectKeys(prev, targetPath));
+      setLastAutoReframeByKey((prev) => dropProjectKeys(prev, targetPath));
       setSettledKey(targetPath);
       setErrorOwner(null);
       setError(null);
@@ -384,6 +394,10 @@ export function usePhoneVideoControls(
   const lastReframe: ReframeUpdateResponse | null =
     visible && scopedKey !== null
       ? (ownGet(lastReframeByKey, scopedKey) ?? null)
+      : null;
+  const lastAutoReframe: AutoReframeResponse | null =
+    visible && scopedKey !== null
+      ? (ownGet(lastAutoReframeByKey, scopedKey) ?? null)
       : null;
 
   const angleSheet = useMemo(
@@ -603,16 +617,54 @@ export function usePhoneVideoControls(
       const targetPath = projectPath;
       const targetCameraId = activeCamera.camera_id;
       const targetKey = cameraScopedKey(targetPath, targetCameraId);
-      const nextState = applyCompactReframeAction(reframeState, action);
-      const wireAspect = asWireAspect(nextState.aspectRatio);
 
       const controller = new AbortController();
       mutationControllerRef.current = controller;
       setBusyPath(targetPath);
+      const isCurrentTarget = () =>
+        mountedRef.current &&
+        !controller.signal.aborted &&
+        projectPathRef.current === targetPath;
       try {
         let settledNormally = true;
         const outcome = await runMutation(async () => {
           try {
+            if (action.type === "auto_frame_face") {
+              const resp = await autoReframeCamera({
+                projectPath: targetPath,
+                cameraId: targetCameraId,
+                aspect: asWireAspect(reframeState.aspectRatio),
+                applyToCamera: true,
+                signal: controller.signal,
+              });
+              if (isCurrentTarget()) {
+                const clamped = clampFramingDraft({
+                  cx: resp.cx,
+                  cy: resp.cy,
+                  zoom: resp.zoom,
+                });
+                const nextAuto = applyCompactReframeAction(
+                  applyCompactReframeAction(reframeState, {
+                    type: "set_aspect",
+                    aspectRatio: asWireAspect(resp.aspect),
+                  }),
+                  {
+                    type: "auto_frame_face",
+                    focalX: clamped.cx,
+                    focalY: clamped.cy,
+                    zoom: clamped.zoom,
+                  },
+                );
+                setReframeByKey((prev) => ({ ...prev, [targetKey]: nextAuto }));
+                setLastAutoReframeByKey((prev) => ({
+                  ...prev,
+                  [targetKey]: resp,
+                }));
+                setLastReframeByKey((prev) => omitRecordKey(prev, targetKey));
+              }
+              return resp;
+            }
+            const nextState = applyCompactReframeAction(reframeState, action);
             const resp = await setCameraReframe({
               projectPath: targetPath,
               cameraId: targetCameraId,
@@ -620,20 +672,17 @@ export function usePhoneVideoControls(
                 action.type === "reset"
                   ? null
                   : {
-                      aspect: wireAspect,
+                      aspect: asWireAspect(nextState.aspectRatio),
                       cx: nextState.focalX,
                       cy: nextState.focalY,
                       zoom: nextState.zoom,
                     },
               signal: controller.signal,
             });
-            if (
-              mountedRef.current &&
-              !controller.signal.aborted &&
-              projectPathRef.current === targetPath
-            ) {
+            if (isCurrentTarget()) {
               setReframeByKey((prev) => ({ ...prev, [targetKey]: nextState }));
               setLastReframeByKey((prev) => ({ ...prev, [targetKey]: resp }));
+              setLastAutoReframeByKey((prev) => omitRecordKey(prev, targetKey));
             }
             return resp;
           } catch (failure: unknown) {
@@ -693,6 +742,7 @@ export function usePhoneVideoControls(
     reframeRow,
     reframeButtons,
     lastReframe,
+    lastAutoReframe,
     setMonitorSize,
     setSheetDetent,
     selectCamera,

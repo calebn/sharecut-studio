@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  autoReframeCamera,
   fetchVideoCameras,
   fetchVideoManifest,
   setCameraReframe,
@@ -14,6 +15,7 @@ import { usePhoneVideoControls } from "./usePhoneVideoControls";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
+  autoReframeCamera: vi.fn(),
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
   setCameraReframe: vi.fn(),
@@ -405,5 +407,118 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.activeManifest).toBeNull();
     expect(result.current.tierDecision.tier).toBe("no_camera_slate");
     expect(result.current.error).toBeNull();
+  });
+
+  it("wires auto_frame_face to autoReframeCamera, clamps response floats, and keeps lastAutoReframe/lastReframe mutually exclusive", async () => {
+    vi.mocked(autoReframeCamera).mockResolvedValueOnce({
+      camera_id: "cam-a",
+      aspect: "9:16",
+      cx: 0.36,
+      cy: 0.42,
+      zoom: 1.5,
+      source: "yunet",
+      pixel_crop: { x: 100, y: 20, width: 608, height: 1080 },
+      sampled_frames: 5,
+      face_frames: 4,
+      face_count_median: 1,
+      split_recommended: true,
+      outlier_count: 0,
+      confidence: 0.91,
+      applied: true,
+    });
+
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+
+    await act(async () => {
+      await result.current.stepReframe({
+        type: "set_aspect",
+        aspectRatio: "9:16",
+      });
+    });
+    expect(result.current.lastReframe).not.toBeNull();
+    expect(result.current.lastAutoReframe).toBeNull();
+
+    vi.mocked(setCameraReframe).mockClear();
+    await act(async () => {
+      await result.current.stepReframe({ type: "auto_frame_face" });
+    });
+    expect(setCameraReframe).not.toHaveBeenCalled();
+    expect(autoReframeCamera).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        cameraId: "cam-a",
+        aspect: "9:16",
+        applyToCamera: true,
+      }),
+    );
+    expect(result.current.reframeState).toEqual({
+      aspectRatio: "9:16",
+      focalX: 0.36,
+      focalY: 0.42,
+      zoom: 1.5,
+      autoFramed: true,
+      isDirty: true,
+    });
+    expect(result.current.lastAutoReframe?.source).toBe("yunet");
+    expect(result.current.lastReframe).toBeNull();
+
+    // Failed auto-reframe does not clobber existing state; manual pan clears lastAutoReframe.
+    vi.mocked(autoReframeCamera).mockRejectedValueOnce(
+      new Error("Detector offline"),
+    );
+    await act(async () => {
+      await result.current.stepReframe({ type: "auto_frame_face" });
+    });
+    expect(result.current.error).toBe("Detector offline");
+    expect(result.current.lastAutoReframe?.source).toBe("yunet");
+    expect(result.current.reframeState.focalX).toBe(0.36);
+
+    await act(async () => {
+      await result.current.stepReframe({
+        type: "nudge_pan",
+        direction: "right",
+      });
+    });
+    expect(result.current.lastAutoReframe).toBeNull();
+    expect(result.current.lastReframe).not.toBeNull();
+    expect(result.current.reframeState.autoFramed).toBe(false);
+
+    // Out-of-bounds server floats clamp cleanly into valid [0, 1] / [1, 4] bounds.
+    vi.mocked(autoReframeCamera).mockResolvedValueOnce({
+      camera_id: "cam-a",
+      aspect: "4:5",
+      cx: 1.7,
+      cy: -0.2,
+      zoom: 6,
+      source: "fallback",
+      pixel_crop: { x: 0, y: 0, width: 1080, height: 1080 },
+      sampled_frames: 3,
+      face_frames: 0,
+      face_count_median: 0,
+      split_recommended: false,
+      outlier_count: 0,
+      confidence: 0,
+      applied: true,
+    });
+    await act(async () => {
+      await result.current.stepReframe({ type: "auto_frame_face" });
+    });
+    expect(result.current.reframeState).toEqual({
+      aspectRatio: "16:9",
+      focalX: 1,
+      focalY: 0,
+      zoom: 4,
+      autoFramed: true,
+      isDirty: true,
+    });
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.lastAutoReframe).toBeNull();
+    expect(result.current.lastReframe).toBeNull();
   });
 });

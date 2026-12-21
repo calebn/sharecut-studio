@@ -116,9 +116,23 @@
   block-size: 14rem;
 }
 
+.phone-video-crop-box {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: var(--phone-crop-left, 0%);
+  inset-block-start: var(--phone-crop-top, 0%);
+  inline-size: var(--phone-crop-width, 100%);
+  block-size: var(--phone-crop-height, 100%);
+  box-sizing: border-box;
+  border: var(--focus-ring-width) solid var(--color-accent);
+  outline: var(--focus-ring-width) solid var(--color-bg-canvas);
+  background: transparent;
+  pointer-events: none;
+}
+
 .phone-video-preview-overlay {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
