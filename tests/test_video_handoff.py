@@ -14,6 +14,7 @@ from podcast_mcp.engines.video_handoff import (
     HandoffMarker,
     HandoffMediaAsset,
     HandoffTimelineSpec,
+    HandoffVideoTrack,
     build_otio_dict,
     handoff_digest,
     render_fcpxml,
@@ -531,5 +532,169 @@ def test_mixed_rate_otio_zero_drift_quantized_overrun_and_formats() -> None:
                 duration_sec=12.0,
                 assets=(short_wav,),
                 audio_clips=(HandoffClip("s1", "S1", "short-wav", 0.0, 12.0, media_kind="audio"),),
+            )
+        )
+
+
+def test_extra_video_tracks_sharecut_metadata_and_timed_lower_third_markers() -> None:
+    cam_a = HandoffMediaAsset("cam-a", "Cam A", "/media/cam_a.mov", duration_sec=20.0)
+    cam_b = HandoffMediaAsset("cam-b", "Cam B", "/media/cam_b.mov", duration_sec=20.0)
+    still = HandoffMediaAsset(
+        "badge",
+        "Badge PNG",
+        "/media/badge.png",
+        duration_sec=20.0,
+        has_video=True,
+        has_audio=False,
+    )
+    master = HandoffMediaAsset(
+        "master",
+        "Master WAV",
+        "/media/master.wav",
+        duration_sec=20.0,
+        frame_rate=Fraction(48000, 1),
+        width=0,
+        height=0,
+        has_video=False,
+        has_audio=True,
+    )
+    spec = HandoffTimelineSpec(
+        title="Multi-Cam Overlays",
+        frame_rate=Fraction(30, 1),
+        duration_sec=10.0,
+        assets=(cam_a, cam_b, still, master),
+        video_clips=(
+            HandoffClip(
+                "s1",
+                "Host Cam",
+                "cam-a",
+                timeline_start_sec=0.0,
+                duration_sec=10.0,
+                camera_id="cam-a",
+                layout="split_2up",
+                speaker="Alice",
+                metadata={"framing_aspect": "16:9", "framing_zoom": 1.25},
+            ),
+        ),
+        audio_clips=(HandoffClip("a1", "Master", "master", 0.0, 10.0, media_kind="audio"),),
+        markers=(
+            HandoffMarker(
+                name="Lower Third: Alice",
+                timeline_start_sec=1.5,
+                duration_sec=2.0,
+                color="CYAN",
+                comment="Alice (t1)",
+                metadata={"overlay_kind": "lower_third", "overlay_z": 5, "speaker": "Alice"},
+            ),
+        ),
+        extra_video_tracks=(
+            HandoffVideoTrack(
+                name="V2",
+                lane=1,
+                clips=(
+                    HandoffClip(
+                        "s1__also_cam-b",
+                        "Cam B",
+                        "cam-b",
+                        timeline_start_sec=0.0,
+                        duration_sec=10.0,
+                        camera_id="cam-b",
+                        layout="split_2up",
+                    ),
+                ),
+            ),
+            HandoffVideoTrack(
+                name="Overlay 1",
+                lane=2,
+                clips=(
+                    HandoffClip(
+                        "ov_badge",
+                        "Badge",
+                        "badge",
+                        timeline_start_sec=2.0,
+                        duration_sec=3.0,
+                        metadata={"overlay_kind": "still", "overlay_z": 2},
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    otio = build_otio_dict(spec)
+    children = otio["tracks"]["children"]
+    assert [(t["name"], t["kind"]) for t in children] == [
+        ("V1", "Video"),
+        ("V2", "Video"),
+        ("Overlay 1", "Video"),
+        ("A1", "Audio"),
+    ]
+    v1_clip = children[0]["children"][0]
+    assert v1_clip["metadata"]["sharecut"] == {
+        "camera_id": "cam-a",
+        "layout": "split_2up",
+        "framing_aspect": "16:9",
+        "framing_zoom": 1.25,
+    }
+    ov_track = children[2]["children"]
+    assert [c["OTIO_SCHEMA"] for c in ov_track] == ["Gap.1", "Clip.2", "Gap.1"]
+    assert ov_track[1]["metadata"]["sharecut"] == {"overlay_kind": "still", "overlay_z": 2}
+    marker = children[0]["markers"][0]
+    assert marker["marked_range"]["duration"]["value"] == 60.0
+    assert marker["metadata"]["sharecut"]["overlay_kind"] == "lower_third"
+
+    xml_str = render_fcpxml(spec)
+    root = ET.fromstring(xml_str.split("<!DOCTYPE fcpxml>\n", 1)[1])
+    res_ids = {el.attrib["id"] for el in root.findall("./resources/asset")}
+    all_clips = root.findall(".//asset-clip")
+    assert all_clips and all(el.attrib["ref"] in res_ids for el in all_clips)
+    assert root.find(".//asset-clip[@lane='1']") is not None
+    ov_el = root.find(".//asset-clip[@lane='2']")
+    assert ov_el is not None and ov_el.attrib["offset"] == "2s" and ov_el.attrib["duration"] == "3s"
+    assert root.find(".//md[@key='sharecut.framing_zoom'][@value='1.25']") is not None
+    assert root.find(".//md[@key='sharecut.overlay_kind'][@value='still']") is not None
+    fcp_marker = root.find(".//marker[@value='Lower Third: Alice']")
+    assert fcp_marker is not None
+    assert fcp_marker.attrib["duration"] == "2s"
+    assert fcp_marker.attrib["note"] == "Alice (t1)"
+
+    with pytest.raises(CodedValueError):
+        HandoffVideoTrack(name="BadLane", lane=0)
+    with pytest.raises(CodedValueError, match="reserved"):
+        build_otio_dict(
+            HandoffTimelineSpec(
+                title="Reserved",
+                duration_sec=5.0,
+                assets=(cam_a,),
+                extra_video_tracks=(HandoffVideoTrack(name="V1", lane=1),),
+            )
+        )
+    with pytest.raises(CodedValueError, match="Duplicate connected video lane"):
+        build_otio_dict(
+            HandoffTimelineSpec(
+                title="DupLane",
+                duration_sec=5.0,
+                assets=(cam_a,),
+                extra_video_tracks=(
+                    HandoffVideoTrack(name="V2", lane=1),
+                    HandoffVideoTrack(name="V3", lane=1),
+                ),
+            )
+        )
+    with pytest.raises(CodedValueError, match="Overlapping clip"):
+        build_otio_dict(
+            HandoffTimelineSpec(
+                title="OverlapExtra",
+                duration_sec=10.0,
+                assets=(cam_b,),
+                extra_video_tracks=(
+                    HandoffVideoTrack(
+                        name="V2",
+                        lane=1,
+                        clips=(
+                            HandoffClip("e1", "E1", "cam-b", 0.0, 4.0),
+                            HandoffClip("e2", "E2", "cam-b", 3.0, 4.0),
+                        ),
+                    ),
+                ),
             )
         )

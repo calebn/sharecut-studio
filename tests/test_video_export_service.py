@@ -654,6 +654,152 @@ class TestExportVideoHandoff:
             export_video_handoff(ws_abs_aud)
         assert exc_stale_art.value.code == "missing_media"
 
+    def test_handoff_preserves_multicam_overlays_framing_and_containment(
+        self, tmp_path: Path
+    ) -> None:
+        ws = _make_workspace(tmp_path / "ep_full", duration_sec=30.0, with_shots=False)
+        ws_root = ws.path.parent
+        cam3_file = ws_root / "raw" / "video" / "cam3.mp4"
+        cam3_file.write_bytes(b"cam3-video-bytes")
+        broll_file = ws_root / "raw" / "video" / "broll.mp4"
+        broll_file.write_bytes(b"broll-video-bytes")
+        still_file = ws_root / "raw" / "badge.png"
+        still_file.write_bytes(b"fake-png-bytes")
+
+        ws.project.sources.extend(
+            [
+                SourceRecording(
+                    id="src_cam3",
+                    path="raw/video/cam3.mp4",
+                    label="Wide Cam 3",
+                    duration_sec=30.0,
+                    video=VideoStreamInfo(
+                        codec="h264",
+                        width=1920,
+                        height=1080,
+                        fps_num=30,
+                        fps_den=1,
+                        duration_sec=30.0,
+                    ),
+                ),
+                SourceRecording(
+                    id="src_broll",
+                    path="raw/video/broll.mp4",
+                    label="B-Roll Clip",
+                    duration_sec=12.0,
+                    video=VideoStreamInfo(
+                        codec="h264",
+                        width=1920,
+                        height=1080,
+                        fps_num=30,
+                        fps_den=1,
+                        duration_sec=12.0,
+                    ),
+                ),
+                SourceRecording(
+                    id="src_still",
+                    path="raw/badge.png",
+                    label="Badge Still",
+                    duration_sec=0.0,
+                ),
+                SourceRecording(
+                    id="src_missing_ov",
+                    path="raw/missing_overlay.mp4",
+                    label="Missing Overlay",
+                    duration_sec=5.0,
+                ),
+            ]
+        )
+        ws.project.timeline.cameras[1].framing_default = FrameBox(
+            aspect="16:9", cx=0.7, cy=0.5, zoom=1.3
+        )
+        ws.project.timeline.cameras.append(
+            Camera(
+                id="cam3",
+                label="Wide",
+                follows_track_id="t_host",
+                media=[CameraMedia(id="cam3_m1", source_id="src_cam3")],
+            )
+        )
+        ws.project.timeline.program.shots = [
+            Shot(
+                id="s1",
+                start=0.0,
+                end=20.0,
+                cam="cam1",
+                also=["cam_ghost", "cam2", "cam3"],
+                framing={"16:9": FrameBox(aspect="16:9", cx=0.35, cy=0.5, zoom=1.4)},
+            ),
+            Shot(id="s2", start=20.0, end=30.0, cam="cam2"),
+        ]
+        ws.project.timeline.program.overlays = [
+            Overlay(
+                id="ov_broll",
+                kind="broll",
+                start=2.0,
+                end=8.0,
+                ref="src_broll",
+                z=1,
+                framing={"16:9": FrameBox(aspect="16:9", cx=0.5, cy=0.4, zoom=1.1)},
+            ),
+            Overlay(id="ov_still", kind="still", start=4.0, end=7.0, ref="src_still", z=2),
+            Overlay(id="ov_missing", kind="broll", start=1.0, end=3.0, ref="src_missing_ov", z=0),
+            Overlay(id="ov_lt", kind="lower_third", start=5.0, end=10.0, ref="t_host", z=5),
+        ]
+
+        otio_res = export_video_handoff(ws, fmt="otio", output_path="multicam.otio")
+        otio = json.loads(Path(otio_res.output_path).read_text(encoding="utf-8"))
+        tracks = otio["tracks"]["children"]
+        assert [(t["name"], t["kind"]) for t in tracks] == [
+            ("V1", "Video"),
+            ("V2", "Video"),
+            ("V3", "Video"),
+            ("Overlay 1", "Video"),
+            ("Overlay 2", "Video"),
+            ("A1", "Audio"),
+        ]
+        v1_s1 = tracks[0]["children"][0]
+        assert v1_s1["metadata"]["sharecut"]["layout"] == "grid_3up"
+        assert v1_s1["metadata"]["sharecut"]["framing_zoom"] == 1.4
+        v2_cam2 = tracks[1]["children"][0]
+        assert v2_cam2["metadata"]["sharecut"]["camera_id"] == "cam2"
+        assert v2_cam2["metadata"]["sharecut"]["framing_cx"] == 0.7
+        ov1_clips = [c for c in tracks[3]["children"] if c["OTIO_SCHEMA"] == "Clip.2"]
+        ov2_clips = [c for c in tracks[4]["children"] if c["OTIO_SCHEMA"] == "Clip.2"]
+        assert (
+            len(ov1_clips) == 1 and ov1_clips[0]["metadata"]["sharecut"]["overlay_kind"] == "broll"
+        )
+        assert (
+            len(ov2_clips) == 1 and ov2_clips[0]["metadata"]["sharecut"]["overlay_kind"] == "still"
+        )
+        lt_markers = [m for m in tracks[0]["markers"] if m["name"].startswith("Lower Third:")]
+        assert len(lt_markers) == 1
+        assert lt_markers[0]["name"] == "Lower Third: Host"
+        assert lt_markers[0]["marked_range"]["duration"]["value"] == 150.0
+        assert lt_markers[0]["metadata"]["sharecut"]["speaker"] == "Host"
+
+        fcp_res = export_video_handoff(ws, fmt="fcpxml", output_path="multicam.fcpxml")
+        xml_str = Path(fcp_res.output_path).read_text(encoding="utf-8")
+        root = ET.fromstring(xml_str.split("<!DOCTYPE fcpxml>\n", 1)[1])
+        asset_ids = {el.attrib["id"] for el in root.findall("./resources/asset")}
+        all_clips = root.findall(".//asset-clip")
+        assert all_clips and all(el.attrib["ref"] in asset_ids for el in all_clips)
+        for lane in ("-1", "1", "2", "3", "4"):
+            assert root.find(f".//asset-clip[@lane='{lane}']") is not None
+        assert root.find(".//md[@key='sharecut.framing_zoom'][@value='1.4']") is not None
+        assert root.find(".//md[@key='sharecut.overlay_kind'][@value='still']") is not None
+        lt_xml = root.find(".//marker[@value='Lower Third: Host']")
+        assert lt_xml is not None and lt_xml.attrib["duration"] == "5s"
+
+        # Path-traversal overlay source is rejected instead of skipped silently.
+        ws.project.sources.append(SourceRecording(id="src_evil", path="../secret.png"))
+        ws.project.timeline.program.overlays.append(
+            Overlay(id="ov_evil", kind="still", start=0.0, end=2.0, ref="src_evil", z=9)
+        )
+        with pytest.raises(CodedValueError) as bad_ov:
+            export_video_handoff(ws, fmt="otio", output_path="evil.otio")
+        assert bad_ov.value.code == "invalid_path"
+
 
 class TestPlanProjectVideoExport:
     def test_60s_chunks_incremental_cache_overlays_captions_and_hevc(self, tmp_path: Path) -> None:
