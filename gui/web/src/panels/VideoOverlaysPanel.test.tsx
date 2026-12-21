@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -6,6 +6,7 @@ import {
   fetchVideoOverlays,
   planVideoOverlayLayout,
   removeVideoOverlay,
+  updateVideoOverlay,
 } from "../api";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
@@ -26,6 +27,7 @@ vi.mock("../api", async (importOriginal) => ({
   addVideoOverlay: vi.fn(),
   removeVideoOverlay: vi.fn(),
   planVideoOverlayLayout: vi.fn(),
+  updateVideoOverlay: vi.fn(),
 }));
 
 const PROJECT_PATH = "/episodes/ep-18/episode.sharecut";
@@ -41,7 +43,11 @@ function setHostProject() {
   useDawStore.getState().hydrate(
     PROJECT_PATH,
     minimalProject({
-      tracks: [sampleTrack({ id: "track-1", label: "Host" })],
+      tracks: [
+        sampleTrack({ id: "track-1", label: "Host", speaker: "ada" }),
+        sampleTrack({ id: "track-2", label: "Guest", speaker: "grace" }),
+        sampleTrack({ id: "track-music", label: "Theme", role: "music" }),
+      ],
     }),
   );
   useDawStore.setState({ guestMode: null });
@@ -245,5 +251,137 @@ describe("VideoOverlaysPanel", () => {
         screen.getByText(/Brand template: Studio Brand/),
       ).toBeInTheDocument();
     });
+  });
+
+  it("fills start/end from playhead, quick-picks speakers only on lower third, edits inline via PATCH, and calls onPreviewInMonitor", async () => {
+    setHostProject();
+    useDawStore.getState().setPlayheadSec(12.34);
+
+    const ov1 = overlayEntry({
+      id: "ov-1",
+      kind: "lower_third",
+      ref: "ada",
+      start_sec: 2.0,
+      end_sec: 6.0,
+      z: 0,
+    });
+    const ov1Updated = overlayEntry({
+      id: "ov-1",
+      kind: "lower_third",
+      ref: "grace",
+      start_sec: 4.5,
+      end_sec: 9.5,
+      z: 1,
+    });
+
+    vi.mocked(fetchVideoOverlays).mockResolvedValue(
+      overlayListResponse({ overlays: [ov1] }),
+    );
+    vi.mocked(updateVideoOverlay).mockResolvedValue(
+      overlayMutationResponse({
+        operation: "update",
+        overlay_id: "ov-1",
+        overlay: ov1Updated,
+        overlays: [ov1Updated],
+      }),
+    );
+
+    const onPreviewInMonitor = vi.fn();
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoOverlaysPanel onPreviewInMonitor={onPreviewInMonitor} />
+      </ModelsContext.Provider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Edit overlay ov-1" }),
+      ).toBeInTheDocument();
+    });
+
+    // Speaker quick-pick populates Speaker ID + Display name and hides for broll/still
+    const speakerGroup = screen.getByRole("group", {
+      name: "Speaker quick-pick",
+    });
+    expect(
+      within(speakerGroup).queryByRole("button", { name: "Theme" }),
+    ).toBeNull();
+    await user.click(
+      within(speakerGroup).getByRole("button", { name: "Guest" }),
+    );
+    expect(screen.getByLabelText("Speaker ID")).toHaveValue("grace");
+    expect(screen.getByLabelText("Display name")).toHaveValue("Guest");
+
+    await user.click(screen.getByRole("radio", { name: "B-Roll" }));
+    expect(
+      screen.queryByRole("group", { name: "Speaker quick-pick" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Still" }));
+    expect(
+      screen.queryByRole("group", { name: "Speaker quick-pick" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Lower third" }));
+
+    // Use playhead fills Start & End from store playhead + brandTemplate lower_third_duration_sec (4.0s)
+    await user.click(screen.getByRole("button", { name: "Use playhead" }));
+    expect(screen.getByLabelText("Start (s)")).toHaveValue(12.3);
+    expect(screen.getByLabelText("End (s)")).toHaveValue(16.3);
+
+    // Preview button calls onPreviewInMonitor with overlay start_sec
+    await user.click(
+      screen.getByRole("button", { name: "Preview overlay ov-1 in Monitor" }),
+    );
+    expect(onPreviewInMonitor).toHaveBeenCalledWith(2.0);
+
+    // Open inline edit form, check axe with form open, validate bad bounds, then Save via PATCH
+    await user.click(screen.getByRole("button", { name: "Edit overlay ov-1" }));
+    const editForm = screen.getByRole("form", { name: "Edit overlay ov-1" });
+    await expectNoA11yViolations(container);
+
+    const editEnd = within(editForm).getByLabelText("End (s)");
+    await user.clear(editEnd);
+    await user.type(editEnd, "1");
+    expect(
+      within(editForm).getByRole("button", { name: "Save" }),
+    ).toBeDisabled();
+
+    await user.click(within(editForm).getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.queryByRole("form", { name: "Edit overlay ov-1" }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Edit overlay ov-1" }));
+    const reopened = screen.getByRole("form", { name: "Edit overlay ov-1" });
+    const editRef = within(reopened).getByLabelText("Speaker ID");
+    const editStart = within(reopened).getByLabelText("Start (s)");
+    const editEnd2 = within(reopened).getByLabelText("End (s)");
+    const editZ = within(reopened).getByLabelText("Layer z");
+    await user.clear(editRef);
+    await user.type(editRef, "grace");
+    await user.clear(editStart);
+    await user.type(editStart, "4.5");
+    await user.clear(editEnd2);
+    await user.type(editEnd2, "9.5");
+    await user.clear(editZ);
+    await user.type(editZ, "1");
+    await user.click(within(reopened).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(updateVideoOverlay).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectPath: PROJECT_PATH,
+          overlayId: "ov-1",
+          ref: "grace",
+          startSec: 4.5,
+          endSec: 9.5,
+          z: 1,
+        }),
+      );
+    });
+    expect(
+      screen.queryByRole("form", { name: "Edit overlay ov-1" }),
+    ).toBeNull();
+    expect(screen.getByText(/grace · 4\.5s–9\.5s · z:1/)).toBeInTheDocument();
   });
 });

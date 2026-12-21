@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import type {
   LowerThirdAlignWire,
   OverlayCanvasAspect,
@@ -7,9 +7,12 @@ import type {
 } from "../api";
 import {
   useVideoOverlays,
+  type VideoOverlayEditDraft,
+  type VideoOverlaySpeakerOption,
   type VideoOverlaysModel,
 } from "../hooks/useVideoOverlays";
 import { useModels } from "../models";
+import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -20,6 +23,10 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import type { PillTone } from "../ui/pillClassName";
+import {
+  extractTrackSpeakerOptions,
+  formatPlayheadRange,
+} from "../video/videoOverlaysDraft";
 
 const SECTION_LABEL = "Video overlays";
 
@@ -75,10 +82,122 @@ function overlaySummary(overlay: OverlayEntryResponse): string {
   return parts.join(" · ");
 }
 
+function OverlayInlineEditForm({
+  overlay,
+  editDraft,
+  busy,
+  editValidationError,
+  onSetRef,
+  onSetStartText,
+  onSetEndText,
+  onSetZText,
+  onSave,
+  onCancel,
+}: {
+  readonly overlay: OverlayEntryResponse;
+  readonly editDraft: VideoOverlayEditDraft;
+  readonly busy: boolean;
+  readonly editValidationError: string | null;
+  readonly onSetRef: (value: string) => void;
+  readonly onSetStartText: (value: string) => void;
+  readonly onSetEndText: (value: string) => void;
+  readonly onSetZText: (value: string) => void;
+  readonly onSave: () => void;
+  readonly onCancel: () => void;
+}) {
+  const refId = useId();
+  const startId = useId();
+  const endId = useId();
+  const zId = useId();
+  const saveDisabledReason = busy
+    ? BUSY_REASON
+    : (editValidationError ?? undefined);
+
+  return (
+    <form
+      className="video-overlays-edit-form"
+      aria-label={`Edit overlay ${overlay.id}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave();
+      }}
+    >
+      <div className="video-overlays-row">
+        <label className="video-overlays-field" htmlFor={refId}>
+          <span>
+            {overlay.kind === "lower_third" ? "Speaker ID" : "Media ID"}
+          </span>
+          <input
+            id={refId}
+            className="video-overlays-input"
+            type="text"
+            value={editDraft.ref}
+            onChange={(event) => onSetRef(event.target.value)}
+          />
+        </label>
+        <label className="video-overlays-field" htmlFor={startId}>
+          <span>Start (s)</span>
+          <input
+            id={startId}
+            className="video-overlays-input"
+            type="number"
+            min="0"
+            step="0.1"
+            value={editDraft.startText}
+            onChange={(event) => onSetStartText(event.target.value)}
+          />
+        </label>
+        <label className="video-overlays-field" htmlFor={endId}>
+          <span>End (s)</span>
+          <input
+            id={endId}
+            className="video-overlays-input"
+            type="number"
+            min="0"
+            step="0.1"
+            value={editDraft.endText}
+            onChange={(event) => onSetEndText(event.target.value)}
+          />
+        </label>
+        <label className="video-overlays-field" htmlFor={zId}>
+          <span>Layer z</span>
+          <input
+            id={zId}
+            className="video-overlays-input"
+            type="number"
+            min="0"
+            step="1"
+            value={editDraft.zText}
+            onChange={(event) => onSetZText(event.target.value)}
+          />
+        </label>
+      </div>
+      <div className="video-overlays-actions">
+        <Button type="submit" disabledReason={saveDisabledReason}>
+          Save
+        </Button>
+        <Button type="button" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export type VideoOverlaysPanelProps = {
+  readonly onPreviewInMonitor?: (startSec: number) => void;
+};
+
 export function VideoOverlaysPanelView({
   model,
+  onPreviewInMonitor,
+  speakerOptions,
+  getPlayheadSec,
 }: {
   readonly model: VideoOverlaysModel;
+  readonly onPreviewInMonitor?: (startSec: number) => void;
+  readonly speakerOptions?: readonly VideoOverlaySpeakerOption[];
+  readonly getPlayheadSec?: () => number;
 }) {
   const refInputId = useId();
   const startInputId = useId();
@@ -129,25 +248,62 @@ export function VideoOverlaysPanelView({
 
       {model.overlays.length > 0 ? (
         <ul className="video-overlays-list" aria-label="Overlay timeline items">
-          {model.overlays.map((overlay) => (
-            <li key={overlay.id} className="video-overlays-card">
-              <div className="video-overlays-row">
-                <Pill tone={kindTone(overlay.kind)}>
-                  {kindLabel(overlay.kind)}
-                </Pill>
-                <span className="video-overlays-meta">
-                  {overlaySummary(overlay)}
-                </span>
-              </div>
-              <Button
-                aria-label={`Remove overlay ${overlay.id}`}
-                disabledReason={model.busy ? BUSY_REASON : undefined}
-                onClick={() => void model.removeOverlay(overlay.id)}
-              >
-                Remove
-              </Button>
-            </li>
-          ))}
+          {model.overlays.map((overlay) => {
+            const isEditing =
+              model.editingOverlayId === overlay.id && model.editDraft !== null;
+            return (
+              <li key={overlay.id} className="video-overlays-card">
+                <div className="video-overlays-card-header">
+                  <div className="video-overlays-row">
+                    <Pill tone={kindTone(overlay.kind)}>
+                      {kindLabel(overlay.kind)}
+                    </Pill>
+                    <span className="video-overlays-meta">
+                      {overlaySummary(overlay)}
+                    </span>
+                  </div>
+                  <div className="video-overlays-actions">
+                    {onPreviewInMonitor ? (
+                      <Button
+                        aria-label={`Preview overlay ${overlay.id} in Monitor`}
+                        onClick={() => onPreviewInMonitor(overlay.start_sec)}
+                      >
+                        Preview
+                      </Button>
+                    ) : null}
+                    <Button
+                      aria-label={`Edit overlay ${overlay.id}`}
+                      disabledReason={model.busy ? BUSY_REASON : undefined}
+                      onClick={() => model.startEditingOverlay(overlay.id)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      aria-label={`Remove overlay ${overlay.id}`}
+                      disabledReason={model.busy ? BUSY_REASON : undefined}
+                      onClick={() => void model.removeOverlay(overlay.id)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+                {isEditing && model.editDraft ? (
+                  <OverlayInlineEditForm
+                    overlay={overlay}
+                    editDraft={model.editDraft}
+                    busy={model.busy}
+                    editValidationError={model.editValidationError}
+                    onSetRef={model.setEditRef}
+                    onSetStartText={model.setEditStartText}
+                    onSetEndText={model.setEditEndText}
+                    onSetZText={model.setEditZText}
+                    onSave={() => void model.saveOverlayEdit()}
+                    onCancel={() => model.cancelEditingOverlay()}
+                  />
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="video-overlays-empty">
@@ -228,7 +384,43 @@ export function VideoOverlaysPanelView({
               onChange={(event) => model.setZText(event.target.value)}
             />
           </label>
+          {getPlayheadSec ? (
+            <Button
+              type="button"
+              onClick={() => {
+                const range = formatPlayheadRange(
+                  getPlayheadSec(),
+                  brandTemplate?.lower_third_duration_sec,
+                );
+                model.setStartText(range.startText);
+                model.setEndText(range.endText);
+              }}
+            >
+              Use playhead
+            </Button>
+          ) : null}
         </div>
+
+        {isLowerThird && speakerOptions && speakerOptions.length > 0 ? (
+          <div
+            className="video-overlays-row"
+            role="group"
+            aria-label="Speaker quick-pick"
+          >
+            {speakerOptions.map((sp) => (
+              <Button
+                key={sp.id}
+                type="button"
+                onClick={() => {
+                  model.setRef(sp.id);
+                  model.setDisplayName(sp.label);
+                }}
+              >
+                {sp.label}
+              </Button>
+            ))}
+          </div>
+        ) : null}
 
         {isLowerThird ? (
           <div className="video-overlays-row">
@@ -368,9 +560,15 @@ export function VideoOverlaysPanelView({
 
 function VideoOverlaysPanelHost({
   projectPath,
-}: {
+  onPreviewInMonitor,
+}: VideoOverlaysPanelProps & {
   readonly projectPath: string;
 }) {
+  const project = useDaw((s) => s.project);
+  const speakerOptions = useMemo(
+    () => extractTrackSpeakerOptions(project?.tracks),
+    [project?.tracks],
+  );
   const model = useVideoOverlays({
     enabled: true,
     projectPath,
@@ -391,14 +589,23 @@ function VideoOverlaysPanelHost({
       </section>
     );
   }
-  return <VideoOverlaysPanelView model={model} />;
+  return (
+    <VideoOverlaysPanelView
+      model={model}
+      onPreviewInMonitor={onPreviewInMonitor}
+      speakerOptions={speakerOptions}
+      getPlayheadSec={() => useDawStore.getState().playheadSec}
+    />
+  );
 }
 
 /**
  * Host-only Video Overlays & Lower Thirds panel: renders nothing when video
  * is disabled, for guests, on Home, or when visible === false.
  */
-export function VideoOverlaysPanel() {
+export function VideoOverlaysPanel({
+  onPreviewInMonitor,
+}: VideoOverlaysPanelProps = {}) {
   const video = useModels().video;
   const guestMode = useDaw((s) => s.guestMode);
   const project = useDaw((s) => s.project);
@@ -407,6 +614,9 @@ export function VideoOverlaysPanel() {
     guestMode === null &&
     project !== null &&
     projectPath !== "" ? (
-    <VideoOverlaysPanelHost projectPath={projectPath} />
+    <VideoOverlaysPanelHost
+      projectPath={projectPath}
+      onPreviewInMonitor={onPreviewInMonitor}
+    />
   ) : null;
 }

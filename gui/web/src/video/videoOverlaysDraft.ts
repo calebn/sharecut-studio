@@ -1,0 +1,150 @@
+import type { OverlayKindWire } from "../api";
+import type { TrackView } from "../types/project";
+
+export type VideoOverlayEditDraft = {
+  readonly startText: string;
+  readonly endText: string;
+  readonly zText: string;
+  readonly ref: string;
+};
+
+export type VideoOverlaySpeakerOption = {
+  readonly id: string;
+  readonly label: string;
+};
+
+export type OverlayTimeAndZInput = {
+  readonly kind: OverlayKindWire;
+  readonly ref: string;
+  readonly startText: string;
+  readonly endText: string;
+  readonly zText: string;
+};
+
+export type OverlayTimeAndZValidation =
+  | {
+      readonly ok: true;
+      readonly ref: string;
+      readonly startSec: number;
+      readonly endSec: number;
+      readonly z: number;
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/** Returns true if `value` contains any ASCII control character (`0x00–0x1f` or `0x7f`). */
+export function hasControlChars(value: string): boolean {
+  for (const ch of value) {
+    const code = ch.codePointAt(0);
+    if (code !== undefined && (code <= 0x1f || code === 0x7f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Shared validator for overlay ref, start/end bounds, and row (`z`) across add and inline edit. */
+export function validateOverlayTimeAndZ(
+  input: OverlayTimeAndZInput,
+): OverlayTimeAndZValidation {
+  const trimmed = input.ref.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      reason:
+        input.kind === "lower_third"
+          ? "Enter a speaker ID."
+          : "Enter a media ID.",
+    };
+  }
+  if (hasControlChars(trimmed)) {
+    return {
+      ok: false,
+      reason: "Target ID cannot contain control characters.",
+    };
+  }
+  const startRaw = input.startText.trim();
+  const endRaw = input.endText.trim();
+  if (!startRaw || !endRaw) {
+    return { ok: false, reason: "Enter start and end times in seconds." };
+  }
+  const startSec = Number(startRaw);
+  const endSec = Number(endRaw);
+  if (!Number.isFinite(startSec) || startSec < 0) {
+    return {
+      ok: false,
+      reason: "Overlay start time must be zero or greater.",
+    };
+  }
+  if (!Number.isFinite(endSec) || endSec <= startSec) {
+    return {
+      ok: false,
+      reason: "Overlay end time must be after start time.",
+    };
+  }
+  const zRaw = input.zText.trim();
+  const z = zRaw === "" ? 0 : Number(zRaw);
+  if (!Number.isSafeInteger(z) || z < 0) {
+    return { ok: false, reason: "Overlay row must be zero or greater." };
+  }
+  return { ok: true, ref: trimmed, startSec, endSec, z };
+}
+
+/** Validate the "Add overlay" form inputs. */
+export function validateAddInputs(
+  draft: OverlayTimeAndZInput,
+): OverlayTimeAndZValidation {
+  return validateOverlayTimeAndZ(draft);
+}
+
+/** Validate an inline overlay edit draft against the target overlay kind. */
+export function validateEditInputs(
+  kind: OverlayKindWire,
+  draft: VideoOverlayEditDraft,
+): OverlayTimeAndZValidation {
+  return validateOverlayTimeAndZ({
+    kind,
+    ref: draft.ref,
+    startText: draft.startText,
+    endText: draft.endText,
+    zText: draft.zText,
+  });
+}
+
+/** Derive deduplicated dialogue speaker quick-pick options from project tracks. */
+export function extractTrackSpeakerOptions(
+  tracks: readonly TrackView[] | null | undefined,
+): readonly VideoOverlaySpeakerOption[] {
+  if (!tracks || tracks.length === 0) return [];
+  const seen = new Set<string>();
+  const options: VideoOverlaySpeakerOption[] = [];
+  for (const track of tracks) {
+    if (track.role === "music" || track.role === "sfx") continue;
+    const id = track.speaker?.trim() || track.id.trim();
+    if (!id || hasControlChars(id) || seen.has(id)) continue;
+    seen.add(id);
+    const label = track.label.trim() || id;
+    options.push({ id, label });
+  }
+  return options;
+}
+
+/** Format `[startText, endText]` at `playheadSec` using `lowerThirdDurationSec` (default 4.0s). */
+export function formatPlayheadRange(
+  playheadSec: number,
+  lowerThirdDurationSec?: number | null,
+): { readonly startText: string; readonly endText: string } {
+  const safePlayhead =
+    Number.isFinite(playheadSec) && playheadSec >= 0 ? playheadSec : 0;
+  const start = Math.round(safePlayhead * 10) / 10;
+  const dur =
+    typeof lowerThirdDurationSec === "number" &&
+    Number.isFinite(lowerThirdDurationSec) &&
+    lowerThirdDurationSec > 0
+      ? lowerThirdDurationSec
+      : 4.0;
+  const end = Math.max(start + 0.1, Math.round((start + dur) * 10) / 10);
+  return {
+    startText: start.toFixed(1),
+    endText: end.toFixed(1),
+  };
+}

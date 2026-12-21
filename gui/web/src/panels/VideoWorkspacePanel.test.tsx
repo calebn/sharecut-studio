@@ -1,13 +1,23 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seekTransport } from "../commands/seek";
 import type { VideoWorkspaceTabId } from "../hooks/useVideoWorkspace";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import {
+  overlayEntry,
+  overlayListResponse,
+} from "../test/videoOverlaysFixtures";
 import { VideoWorkspacePanel } from "./VideoWorkspacePanel";
+
+vi.mock("../commands/seek", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../commands/seek")>()),
+  seekTransport: vi.fn().mockResolvedValue({ status: "ok" }),
+}));
 
 const PROJECT_PATH = "/episodes/ep-18/episode.sharecut";
 
@@ -531,5 +541,52 @@ describe("VideoWorkspacePanel", () => {
         updatedAngleGroup.querySelector('button[aria-pressed="true"]'),
       ).toHaveTextContent("Host Camera");
     });
+  });
+
+  it("jumps from Overlays Preview button to Monitor tab and seeks transport to overlay start", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : input.href;
+      if (url.includes("/api/video/overlays")) {
+        return new Response(
+          JSON.stringify(
+            overlayListResponse({
+              overlays: [
+                overlayEntry({
+                  id: "ov-jump",
+                  start_sec: 14.5,
+                  end_sec: 18.5,
+                }),
+              ],
+            }),
+          ),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ visible: false, cameras: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    setHostProject();
+    const user = userEvent.setup();
+    renderWorkspace(true, { initialTab: "overlays" });
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Preview overlay ov-jump in Monitor",
+      }),
+    );
+
+    expect(seekTransport).toHaveBeenCalledWith(14.5, null);
+    expect(screen.getByRole("tab", { name: "Monitor" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 });
