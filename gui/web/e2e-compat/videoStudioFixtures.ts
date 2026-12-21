@@ -140,6 +140,7 @@ export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
       reviewed: false,
       reason: "active_speaker",
       locked_by: null,
+      held_by_comment: null,
     },
   ],
   unreviewed_ids: ["shot-1"],
