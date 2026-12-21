@@ -58,6 +58,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | Compute automated framing (`FrameBox`) from face detection (`video_face_yunet`) |
 | `PUT` | `/api/video/cameras/{camera_id}/reframe` | `host_gate` | Set per-camera `framing_default` |
 | `PUT` | `/api/video/shots/{shot_id}/reframe` | `host_gate` | Override framing on a specific `Shot` |
+| `GET` | `/api/video/captions/config` | `host_gate` | Read `CaptionSettings` on the episode Program |
 | `PUT` | `/api/video/captions/config` | `host_gate` | Update `CaptionSettings` on the episode Program |
 | `POST` | `/api/video/captions/render` | `host_gate` | Render burned/ASS caption output for video |
 
