@@ -5,12 +5,7 @@ import type {
   ProgramView,
 } from "../types/project.generated";
 import type { ProgramCommand, ProgramReply } from "./programCommands";
-import {
-  anglePayload,
-  type NonEmpty,
-  type PickRefusal,
-  unpinPayload,
-} from "./programPayloads";
+import { anglePayload, type PickRefusal } from "./programPayloads";
 import {
   applyProgramSwitchIntent,
   closeLivePinAt,
@@ -167,8 +162,7 @@ export function reviewCommand(
 
 export function togglePinCommand(shot: ProgramShotView): ProgramCommand {
   if (shot.source === "pinned") {
-    const ids: NonEmpty<string> = [shot.id];
-    return { kind: "unpin", payload: unpinPayload(ids) };
+    return { kind: "unpin", payload: { shot_ids: [shot.id] } };
   }
   return {
     kind: "angle",

@@ -99,7 +99,3 @@ export function anglePayload(
     ...(pick.also.length > 0 ? { also: [...pick.also] } : {}),
   };
 }
-
-export function unpinPayload(ids: NonEmpty<string>): UnpinShots {
-  return { shot_ids: ids };
-}
