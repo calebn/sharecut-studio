@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
+import { deferred } from "../test/deferred";
 import { videoCamera } from "../test/videoMonitorFixtures";
 import { ApiError } from "../utils/apiError";
 import { useVideoSegmentLanding } from "./useVideoSegmentLanding";
@@ -287,5 +288,54 @@ describe("useVideoSegmentLanding", () => {
     await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-b"));
     expect(result.current.continuity).toBeNull();
     expect(result.current.error).toMatch(/multiple takes/i);
+  });
+
+  it("cancels an in-flight camera switch when selecting back to the previous settled camera", async () => {
+    const camA = videoCamera({ camera_id: "cam-a", label: "Cam A" });
+    const camB = videoCamera({ camera_id: "cam-b", label: "Cam B" });
+    vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
+      visible: true,
+      cameras: [camA, camB],
+    });
+    const camBPending =
+      deferred<Awaited<ReturnType<typeof api.fetchCameraSegmentContinuity>>>();
+    let camBSignal: AbortSignal | undefined;
+    const contSpy = vi
+      .spyOn(api, "fetchCameraSegmentContinuity")
+      .mockImplementation(({ cameraId, signal }) => {
+        if (cameraId === "cam-b") {
+          camBSignal = signal;
+          return camBPending.promise;
+        }
+        return Promise.resolve(makeContinuity(cameraId));
+      });
+
+    const { result } = renderHook(() =>
+      useVideoSegmentLanding({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-a"));
+
+    // Start switching to cam-b (still pending), then immediately click back to cam-a
+    act(() => {
+      result.current.selectCamera("cam-b");
+    });
+    await waitFor(() => expect(camBSignal).toBeDefined());
+    expect(camBSignal?.aborted).toBe(false);
+
+    act(() => {
+      result.current.selectCamera("cam-a");
+    });
+    await waitFor(() => expect(camBSignal?.aborted).toBe(true));
+
+    await act(async () => {
+      camBPending.resolve(makeContinuity("cam-b"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.selectedCameraId).toBe("cam-a");
+    expect(result.current.continuity?.camera_id).toBe("cam-a");
+    expect(contSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cameraId: "cam-a" }),
+    );
   });
 });

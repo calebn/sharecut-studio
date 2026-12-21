@@ -1,7 +1,10 @@
 import { useId, useMemo } from "react";
-import type { VideoCameraMediaResponse, VideoStorageMode } from "../api";
+import type {
+  VideoCameraMediaResponse,
+  VideoCameraResponse,
+  VideoStorageMode,
+} from "../api";
 import { useVideoIngest, type VideoIngestModel } from "../hooks/useVideoIngest";
-import { useModels } from "../models";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -16,6 +19,7 @@ import {
   resolveTrackDisplayName,
   type VideoIngestTrackOption,
 } from "../video/videoIngestTracks";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Video cameras";
 const STORAGE_OPTIONS: readonly {
@@ -67,6 +71,27 @@ function syncSummaryLabel(media: VideoCameraMediaResponse): string {
       ? "Synced"
       : "Needs sync";
   return `${state} (${latest.method}, ${pct}%)`;
+}
+
+function framingBadgeLabel(cam: VideoCameraResponse): string | null {
+  const framing = cam.framing_default;
+  if (!framing) return null;
+  const aspect = framing.aspect.trim();
+  if (!aspect) return null;
+  return Number.isFinite(framing.zoom) && framing.zoom > 1.005
+    ? `${aspect} · ${framing.zoom.toFixed(2)}x`
+    : aspect;
+}
+
+function rotationBadgeLabel(media: VideoCameraMediaResponse): string | null {
+  if (
+    media.rotation === 90 ||
+    media.rotation === 180 ||
+    media.rotation === 270
+  ) {
+    return `Rotated ${String(media.rotation)}°`;
+  }
+  return null;
 }
 
 export type VideoIngestPanelProps = {
@@ -143,6 +168,7 @@ export function VideoIngestPanelView({
           <ul className="video-ingest-list">
             {model.cameras.map((cam) => {
               const title = cam.label.trim() || cam.camera_id;
+              const framingBadge = framingBadgeLabel(cam);
               return (
                 <li key={cam.camera_id} className="video-ingest-card">
                   <div className="video-ingest-row">
@@ -150,6 +176,9 @@ export function VideoIngestPanelView({
                     <span className="video-ingest-meta">
                       {`Follows ${resolveTrackDisplayName(cam.follows_track_id, trackOptions)}`}
                     </span>
+                    {framingBadge ? (
+                      <Pill tone="neutral">{framingBadge}</Pill>
+                    ) : null}
                     <Button
                       disabledReason={model.busy ? BUSY_REASON : undefined}
                       onClick={() => void model.syncCameras(cam.camera_id)}
@@ -173,30 +202,39 @@ export function VideoIngestPanelView({
                       </Button>
                     ) : null}
                   </div>
-                  {cam.media.map((media) => (
-                    <div key={media.media_id} className="video-ingest-row">
-                      <span className="video-ingest-meta">
-                        {mediaSummary(media)}
-                      </span>
-                      <Pill tone={media.synced ? "ok" : "warning"}>
-                        {syncSummaryLabel(media)}
-                      </Pill>
-                      <Button
-                        disabledReason={
-                          model.busy
-                            ? BUSY_REASON
-                            : !hasSearchRoots
-                              ? "Enter search folders to relink."
-                              : undefined
-                        }
-                        onClick={() =>
-                          void model.relinkMedia(cam.camera_id, media.media_id)
-                        }
-                      >
-                        {`Relink ${media.media_id}`}
-                      </Button>
-                    </div>
-                  ))}
+                  {cam.media.map((media) => {
+                    const rotationBadge = rotationBadgeLabel(media);
+                    return (
+                      <div key={media.media_id} className="video-ingest-row">
+                        <span className="video-ingest-meta">
+                          {mediaSummary(media)}
+                        </span>
+                        <Pill tone={media.synced ? "ok" : "warning"}>
+                          {syncSummaryLabel(media)}
+                        </Pill>
+                        {rotationBadge ? (
+                          <Pill tone="neutral">{rotationBadge}</Pill>
+                        ) : null}
+                        <Button
+                          disabledReason={
+                            model.busy
+                              ? BUSY_REASON
+                              : !hasSearchRoots
+                                ? "Enter search folders to relink."
+                                : undefined
+                          }
+                          onClick={() =>
+                            void model.relinkMedia(
+                              cam.camera_id,
+                              media.media_id,
+                            )
+                          }
+                        >
+                          {`Relink ${media.media_id}`}
+                        </Button>
+                      </div>
+                    );
+                  })}
                 </li>
               );
             })}
@@ -370,16 +408,10 @@ export function VideoIngestPanel({
   onOpenReframe,
   onOpenMonitor,
 }: VideoIngestPanelProps = {}) {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
-  const projectPath = useDaw((s) => s.projectPath);
-  return video &&
-    guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
     <VideoIngestPanelHost
-      projectPath={projectPath}
+      projectPath={hostPath}
       onOpenReframe={onOpenReframe}
       onOpenMonitor={onOpenMonitor}
     />

@@ -72,7 +72,7 @@ describe("VideoStorageSection", () => {
     expect(fetchVideoStorage).not.toHaveBeenCalled();
   });
 
-  it("renders nothing and issues zero requests for a review guest", async () => {
+  it("renders nothing and issues zero requests for a review guest or record/share-scoped path", async () => {
     setHostProject();
     useDawStore.setState({
       projectPath: "share:ep-token",
@@ -81,6 +81,14 @@ describe("VideoStorageSection", () => {
     const { container } = renderSection(true);
     await Promise.resolve();
     expect(container).toBeEmptyDOMElement();
+
+    useDawStore.setState({
+      projectPath: "record:rec-token",
+      guestMode: null,
+    });
+    const recordRender = renderSection(true);
+    await Promise.resolve();
+    expect(recordRender.container).toBeEmptyDOMElement();
     expect(fetchVideoStorage).not.toHaveBeenCalled();
   });
 
