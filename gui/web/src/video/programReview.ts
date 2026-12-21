@@ -33,7 +33,7 @@ export function stepReviewId(
   return found?.id ?? null;
 }
 
-export interface ReviewAfterMark {
+interface ReviewAfterMark {
   readonly id: string | null;
   readonly wrapped: boolean;
 }
