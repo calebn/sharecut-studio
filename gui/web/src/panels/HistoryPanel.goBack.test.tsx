@@ -226,7 +226,7 @@ describe("History go back", () => {
       targetEntryId: "after-0",
       fromHead: HEAD,
       newHead: "after-3",
-      label: "after edit 0",
+      label: "Edit 0",
     });
     expect(went.history.head_id).toBe(HEAD);
   });

@@ -427,19 +427,31 @@ export const TOAST_COPY = {
     `Couldn't add “${word}”: the word list changed. Nothing was added.`,
   "wordList.full":
     "Couldn't add it: the word list is full (200 words). Nothing was added.",
+  "wordList.notAddedMany": (failed: number, total: number) =>
+    `Couldn't add ${failed} of ${total} words back to the word list.`,
   "wordList.notAdded": (word: string, detail: string) =>
     `Couldn't add “${word}” to the word list. ${detail}`,
   "wordList.notRemoved": (word: string, detail: string) =>
     `Couldn't remove “${word}” from the word list. ${detail}`,
+  "wordList.notRemovedMany": (failed: number, total: number) =>
+    `Couldn't remove ${failed} of ${total} words from the word list.`,
   "wordList.overridden": (word: string) =>
     `Couldn't add “${word}” back: another spelling for these words takes priority.`,
   "wordList.readded": (word: string) => `Added “${word}” back to the word list`,
+  "wordList.readdedMany": (count: number) =>
+    `Added ${count} words back to the word list`,
   "wordList.removed": (word: string) => `Removed “${word}” from the word list`,
+  "wordList.removedMany": (count: number) =>
+    `Removed ${count} words from the word list`,
   "wordList.removeBusy": (word: string) =>
     `Couldn't remove “${word}” yet: the episode is busy.`,
   "wordList.reopen": "Open the episode again to change its word list.",
   "wordList.stillListed": (word: string) =>
     `Undid the fix. “${word}” stays in the word list`,
+  "wordList.wentBackStillListed": (label: string, word: string) =>
+    `Went back to "${label}". “${word}” stays in the word list`,
+  "wordList.wentBackStillListedMany": (label: string, count: number) =>
+    `Went back to "${label}". ${count} words stay in the word list`,
 } as const satisfies Record<string, ToastEntry>;
 
 export type ToastKey = keyof typeof TOAST_COPY;
