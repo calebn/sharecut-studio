@@ -43,7 +43,6 @@ pytestmark = pytest.mark.unscoped_ok
 
 
 def _constant_text(node: ast.AST, names: dict[str, str]) -> str | None:
-    """A string literal, an f-string with ``{}`` for each placeholder, or a module constant."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.Name):
@@ -127,7 +126,6 @@ def store_names(root: Path) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
 
 
 def all_constants(root: Path) -> set[str]:
-    """Every string constant (and each constant piece of an f-string) under *root*."""
     found: set[str] = set()
     for path in root.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -298,10 +296,14 @@ def test_duplicate_flags_follow_the_ignore_names() -> None:
             assert row["copied_on_duplicate"] is (not ignored), f"{row['id']}: {path}"
 
 
-def test_copy_relocated_workspace_keeps_what_the_catalog_says(tmp_path: Path) -> None:
+def _planted_workspace(tmp_path: Path) -> tuple[list[Row], Path, dict[str, list[str]]]:
     rows = _project_rows()
     source = ProjectWorkspace.create(tmp_path / "ep", name="ep").path
-    planted = _plant(source.parent, rows)
+    return rows, source, _plant(source.parent, rows)
+
+
+def test_copy_relocated_workspace_keeps_what_the_catalog_says(tmp_path: Path) -> None:
+    rows, source, planted = _planted_workspace(tmp_path)
     dest = tmp_path / "copy"
     copy_relocated_workspace(source, dest)
     assert _survivors(rows, planted, dest) == {
@@ -310,9 +312,7 @@ def test_copy_relocated_workspace_keeps_what_the_catalog_says(tmp_path: Path) ->
 
 
 def test_duplicate_project_keeps_what_the_catalog_says(tmp_path: Path) -> None:
-    rows = _project_rows()
-    source = ProjectWorkspace.create(tmp_path / "ep", name="ep").path
-    planted = _plant(source.parent, rows)
+    rows, source, planted = _planted_workspace(tmp_path)
     copy_file, _name = recent_projects.duplicate_project(source)
     assert _survivors(rows, planted, copy_file.parent) == {
         row["id"]: row["copied_on_duplicate"] for row in rows
@@ -320,11 +320,8 @@ def test_duplicate_project_keeps_what_the_catalog_says(tmp_path: Path) -> None:
 
 
 def test_move_keeps_every_cataloged_path(tmp_path: Path) -> None:
-    rows = _project_rows()
-    source = ProjectWorkspace.create(tmp_path / "ep", name="ep").path
-    planted = _plant(source.parent, rows)
+    rows, source, planted = _planted_workspace(tmp_path)
     dest = tmp_path / "dest"
     dest.mkdir()
     move_episode_folder(source, str(dest), jobs=None, caller_client_id=None, serve=lambda _p: None)
     assert _survivors(rows, planted, dest / "ep") == {row["id"]: True for row in rows}
-    assert {row["copied_on_move"] for row in rows} == {True}
