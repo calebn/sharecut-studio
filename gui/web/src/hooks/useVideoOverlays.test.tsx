@@ -482,4 +482,104 @@ describe("useVideoOverlays", () => {
     expect(callArg?.endSec).toBeUndefined();
     expect(callArg?.ref).toBeUndefined();
   });
+
+  it("enforces phoneSingleRow z=0 on add/edit, passes dropPhoneConflicts on preview, and handles desktop↔phone flips", async () => {
+    const highRow = overlayEntry({
+      id: "ov-high",
+      kind: "lower_third",
+      ref: "speaker-1",
+      start_sec: 2,
+      end_sec: 6,
+      z: 2,
+    });
+    const flattened = overlayEntry({ ...highRow, z: 0 });
+    vi.mocked(fetchVideoOverlays).mockResolvedValue(
+      overlayListResponse({ overlays: [highRow] }),
+    );
+    vi.mocked(addVideoOverlay).mockResolvedValue(
+      overlayMutationResponse({
+        operation: "add",
+        overlay_id: "ov-added",
+        overlay: flattened,
+        overlays: [flattened, highRow],
+      }),
+    );
+    vi.mocked(updateVideoOverlay).mockResolvedValue(
+      overlayMutationResponse({
+        operation: "update",
+        overlay_id: "ov-high",
+        overlay: flattened,
+        overlays: [flattened],
+      }),
+    );
+    vi.mocked(planVideoOverlayLayout).mockResolvedValue(
+      overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ isPhone }: { readonly isPhone: boolean }) =>
+        useVideoOverlays({ enabled: true, projectPath: PROJECT_A, isPhone }),
+      { initialProps: { isPhone: false } },
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.isPhone).toBe(false);
+
+    // Desktop invalid z=-1 blocks add, then flipping to phone clears block & forces z=0.
+    act(() => {
+      result.current.setZText("-1");
+    });
+    expect(result.current.addValidationError).toBe(
+      "Overlay row must be zero or greater.",
+    );
+
+    rerender({ isPhone: true });
+    expect(result.current.isPhone).toBe(true);
+    expect(result.current.addValidationError).toBeNull();
+
+    await act(async () => {
+      await result.current.addOverlay();
+    });
+    expect(addVideoOverlay).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        z: 0,
+        phoneSingleRow: true,
+      }),
+    );
+
+    // Editing a z>0 overlay on phone allows immediate save to z=0 with phoneSingleRow: true.
+    act(() => {
+      result.current.startEditingOverlay("ov-high");
+    });
+    expect(result.current.editValidationError).toBeNull();
+    await act(async () => {
+      await result.current.saveOverlayEdit();
+    });
+    expect(updateVideoOverlay).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        overlayId: "ov-high",
+        z: 0,
+        phoneSingleRow: true,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.previewLayout();
+    });
+    expect(planVideoOverlayLayout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        phoneSingleRow: true,
+        dropPhoneConflicts: true,
+      }),
+    );
+
+    // Flipping back to desktop restores desktop zText validation.
+    rerender({ isPhone: false });
+    expect(result.current.isPhone).toBe(false);
+    expect(result.current.addValidationError).toBe(
+      "Overlay row must be zero or greater.",
+    );
+  });
 });

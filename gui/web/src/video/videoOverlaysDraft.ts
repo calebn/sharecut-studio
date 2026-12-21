@@ -50,6 +50,7 @@ export function hasControlChars(value: string): boolean {
 /** Shared validator for overlay ref, start/end bounds, and row (`z`) across add and inline edit. */
 export function validateOverlayTimeAndZ(
   input: OverlayTimeAndZInput,
+  options?: { readonly phoneSingleRow?: boolean },
 ): OverlayTimeAndZValidation {
   const trimmed = input.ref.trim();
   if (!trimmed) {
@@ -86,6 +87,9 @@ export function validateOverlayTimeAndZ(
       reason: "Overlay end time must be after start time.",
     };
   }
+  if (options?.phoneSingleRow) {
+    return { ok: true, ref: trimmed, startSec, endSec, z: 0 };
+  }
   const zRaw = input.zText.trim();
   const z = zRaw === "" ? 0 : Number(zRaw);
   if (!Number.isSafeInteger(z) || z < 0) {
@@ -97,22 +101,27 @@ export function validateOverlayTimeAndZ(
 /** Validate the "Add overlay" form inputs. */
 export function validateAddInputs(
   draft: OverlayTimeAndZInput,
+  options?: { readonly phoneSingleRow?: boolean },
 ): OverlayTimeAndZValidation {
-  return validateOverlayTimeAndZ(draft);
+  return validateOverlayTimeAndZ(draft, options);
 }
 
 /** Validate an inline overlay edit draft against the target overlay kind. */
 export function validateEditInputs(
   kind: OverlayKindWire,
   draft: VideoOverlayEditDraft,
+  options?: { readonly phoneSingleRow?: boolean },
 ): OverlayTimeAndZValidation {
-  return validateOverlayTimeAndZ({
-    kind,
-    ref: draft.ref,
-    startText: draft.startText,
-    endText: draft.endText,
-    zText: draft.zText,
-  });
+  return validateOverlayTimeAndZ(
+    {
+      kind,
+      ref: draft.ref,
+      startText: draft.startText,
+      endText: draft.endText,
+      zText: draft.zText,
+    },
+    options,
+  );
 }
 
 /** Derive deduplicated dialogue speaker quick-pick options from project tracks. */
@@ -221,10 +230,21 @@ export function buildOverlayPatchOptions(params: {
   readonly endSec: number;
   readonly z: number;
   readonly aspect: OverlayCanvasAspect;
+  readonly phoneSingleRow?: boolean;
   readonly signal?: AbortSignal;
 }): UpdateVideoOverlayOptions {
-  const { projectPath, overlay, ref, startSec, endSec, z, aspect, signal } =
-    params;
+  const {
+    projectPath,
+    overlay,
+    ref,
+    startSec,
+    endSec,
+    z,
+    aspect,
+    phoneSingleRow = false,
+    signal,
+  } = params;
+  const effectiveZ = phoneSingleRow ? 0 : z;
   const origStart = overlay.start_sec;
   const origEnd = overlay.end_sec;
   const origDur = origEnd - origStart;
@@ -241,8 +261,9 @@ export function buildOverlayPatchOptions(params: {
       : sameDuration
         ? { moveToSec: startSec }
         : { startSec, endSec }),
-    z,
+    z: effectiveZ,
     ...(ref !== overlay.ref ? { ref } : {}),
+    ...(phoneSingleRow ? { phoneSingleRow: true } : {}),
     aspect,
     signal,
   };

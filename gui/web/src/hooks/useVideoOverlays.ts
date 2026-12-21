@@ -55,9 +55,11 @@ export type UseVideoOverlaysOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
   readonly defaultSpeakerId?: string;
+  readonly isPhone?: boolean;
 };
 
 export type VideoOverlaysModel = {
+  readonly isPhone: boolean;
   readonly visible: boolean;
   readonly loading: boolean;
   readonly busy: boolean;
@@ -141,6 +143,23 @@ function sortOverlays(
   });
 }
 
+function applyMutationSnapshot(
+  prev: OverlaysSnapshot | null,
+  targetPath: string,
+  mutResp: OverlayMutationResponse,
+): OverlaysSnapshot {
+  const same = prev?.projectPath === targetPath;
+  return {
+    projectPath: targetPath,
+    visible: same && prev ? prev.visible : true,
+    overlays: sortOverlays(mutResp.overlays),
+    brandTemplate: same && prev ? prev.brandTemplate : null,
+    overlaysDigest: mutResp.overlays_digest,
+    lastLayout: same && prev ? prev.lastLayout : null,
+    lastMutation: mutResp,
+  };
+}
+
 function validateLayoutInput(
   draft: VideoOverlayDraft,
 ):
@@ -168,7 +187,12 @@ function validateLayoutInput(
 export function useVideoOverlays(
   options: UseVideoOverlaysOptions,
 ): VideoOverlaysModel {
-  const { enabled, projectPath, defaultSpeakerId = "speaker-1" } = options;
+  const {
+    enabled,
+    projectPath,
+    defaultSpeakerId = "speaker-1",
+    isPhone = false,
+  } = options;
 
   const [snapshot, setSnapshot] = useState<OverlaysSnapshot | null>(null);
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -544,14 +568,19 @@ export function useVideoOverlays(
     [updateEditDraft],
   );
 
-  const addValidation = useMemo(() => validateAddInputs(draft), [draft]);
+  const addValidation = useMemo(
+    () => validateAddInputs(draft, { phoneSingleRow: isPhone }),
+    [draft, isPhone],
+  );
   const layoutValidation = useMemo(() => validateLayoutInput(draft), [draft]);
   const editValidation = useMemo(
     () =>
       activeEditingOverlay && editDraft
-        ? validateEditInputs(activeEditingOverlay.kind, editDraft)
+        ? validateEditInputs(activeEditingOverlay.kind, editDraft, {
+            phoneSingleRow: isPhone,
+          })
         : null,
-    [activeEditingOverlay, editDraft],
+    [activeEditingOverlay, editDraft, isPhone],
   );
 
   const addOverlay = useCallback(async (): Promise<void> => {
@@ -570,7 +599,8 @@ export function useVideoOverlays(
           ref,
           startSec,
           endSec,
-          z,
+          z: isPhone ? 0 : z,
+          phoneSingleRow: isPhone,
           mediaPath:
             draft.kind === "lower_third"
               ? undefined
@@ -585,16 +615,7 @@ export function useVideoOverlays(
           signal,
         }),
       (targetPath, mutResp) => {
-        setSnapshot((prev) => ({
-          projectPath: targetPath,
-          visible: prev?.projectPath === targetPath ? prev.visible : true,
-          overlays: sortOverlays(mutResp.overlays),
-          brandTemplate:
-            prev?.projectPath === targetPath ? prev.brandTemplate : null,
-          overlaysDigest: mutResp.overlays_digest,
-          lastLayout: prev?.projectPath === targetPath ? prev.lastLayout : null,
-          lastMutation: mutResp,
-        }));
+        setSnapshot((prev) => applyMutationSnapshot(prev, targetPath, mutResp));
       },
     );
   }, [
@@ -606,6 +627,7 @@ export function useVideoOverlays(
     draft.layoutAspect,
     draft.mediaPath,
     draft.subtitle,
+    isPhone,
     projectPath,
     runAction,
     setError,
@@ -631,22 +653,14 @@ export function useVideoOverlays(
             ref,
             startSec,
             endSec,
-            z,
+            z: isPhone ? 0 : z,
             aspect: draft.layoutAspect,
+            phoneSingleRow: isPhone,
             signal,
           }),
         ),
       (targetPath, mutResp) => {
-        setSnapshot((prev) => ({
-          projectPath: targetPath,
-          visible: prev?.projectPath === targetPath ? prev.visible : true,
-          overlays: sortOverlays(mutResp.overlays),
-          brandTemplate:
-            prev?.projectPath === targetPath ? prev.brandTemplate : null,
-          overlaysDigest: mutResp.overlays_digest,
-          lastLayout: prev?.projectPath === targetPath ? prev.lastLayout : null,
-          lastMutation: mutResp,
-        }));
+        setSnapshot((prev) => applyMutationSnapshot(prev, targetPath, mutResp));
         clearEditingForPath(targetPath);
       },
     );
@@ -657,6 +671,7 @@ export function useVideoOverlays(
     draft.layoutAspect,
     editDraft,
     editValidation,
+    isPhone,
     projectPath,
     runAction,
     setError,
@@ -672,17 +687,9 @@ export function useVideoOverlays(
             signal,
           }),
         (targetPath, mutResp) => {
-          setSnapshot((prev) => ({
-            projectPath: targetPath,
-            visible: prev?.projectPath === targetPath ? prev.visible : true,
-            overlays: sortOverlays(mutResp.overlays),
-            brandTemplate:
-              prev?.projectPath === targetPath ? prev.brandTemplate : null,
-            overlaysDigest: mutResp.overlays_digest,
-            lastLayout:
-              prev?.projectPath === targetPath ? prev.lastLayout : null,
-            lastMutation: mutResp,
-          }));
+          setSnapshot((prev) =>
+            applyMutationSnapshot(prev, targetPath, mutResp),
+          );
           if (ownValue(editingIdByPathRef.current, targetPath) === overlayId) {
             clearEditingForPath(targetPath);
           }
@@ -706,6 +713,8 @@ export function useVideoOverlays(
           projectPath: targetPath,
           tSec,
           aspect: draft.layoutAspect,
+          phoneSingleRow: isPhone,
+          dropPhoneConflicts: isPhone,
           alignment: draft.alignment,
           signal,
         }),
@@ -727,6 +736,7 @@ export function useVideoOverlays(
     active,
     draft.alignment,
     draft.layoutAspect,
+    isPhone,
     layoutValidation,
     projectPath,
     runAction,
@@ -739,6 +749,7 @@ export function useVideoOverlays(
   const visibleError = active && errorOwner === projectPath ? error : null;
 
   return {
+    isPhone,
     visible,
     loading,
     busy,

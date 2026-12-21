@@ -304,4 +304,74 @@ describe("videoOverlaysDraft", () => {
       resolveOverlayRefLabel({ kind: "still", ref: "ada" }, speakers),
     ).toBe("ada");
   });
+
+  it("forces z=0 and forwards phoneSingleRow in validation and PATCH builder on phone", () => {
+    expect(
+      validateAddInputs(
+        {
+          kind: "lower_third",
+          ref: "ada",
+          startText: "1",
+          endText: "5",
+          zText: "2",
+        },
+        { phoneSingleRow: true },
+      ),
+    ).toEqual({ ok: true, ref: "ada", startSec: 1, endSec: 5, z: 0 });
+
+    expect(
+      validateEditInputs(
+        "broll",
+        {
+          ref: "clip-1",
+          startText: "2",
+          endText: "6",
+          zText: "-1",
+        },
+        { phoneSingleRow: true },
+      ),
+    ).toEqual({ ok: true, ref: "clip-1", startSec: 2, endSec: 6, z: 0 });
+
+    // Even invalid bounds still fail on phone
+    expect(
+      validateAddInputs(
+        {
+          kind: "lower_third",
+          ref: " ",
+          startText: "1",
+          endText: "5",
+          zText: "2",
+        },
+        { phoneSingleRow: true },
+      ),
+    ).toEqual({ ok: false, reason: "Enter a speaker ID." });
+
+    const higherRow = overlayEntry({
+      id: "ov-high",
+      kind: "broll",
+      ref: "desk-broll",
+      start_sec: 10,
+      end_sec: 14,
+      z: 2,
+    });
+    expect(
+      buildOverlayPatchOptions({
+        projectPath: "/ep.sharecut",
+        overlay: higherRow,
+        ref: "desk-broll",
+        startSec: 10,
+        endSec: 14,
+        z: 2,
+        aspect: "9:16",
+        phoneSingleRow: true,
+      }),
+    ).toEqual({
+      projectPath: "/ep.sharecut",
+      overlayId: "ov-high",
+      z: 0,
+      phoneSingleRow: true,
+      aspect: "9:16",
+      signal: undefined,
+    });
+  });
 });
