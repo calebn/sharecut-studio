@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
-import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -20,7 +18,6 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_render_captions import (
     chunk_lower_third_cache_key,
     lower_thirds_for_slices,
-    render_clip_ass_text,
     resolve_project_lower_thirds,
     sync_social_sidecar,
 )
@@ -28,13 +25,19 @@ from podcast_mcp.services.media._video_render_chunks import (
     RenderTarget,
     Runner,
     _default_runner,
-    _published_size,
     mux_chunks_to_dest,
-    render_slices_to_dest,
     validate_brand_template,
 )
 from podcast_mcp.services.media._video_render_chunks import (
     _run_ffmpeg_to_path as _run_ffmpeg_to_path,
+)
+from podcast_mcp.services.media._video_render_fallback import (
+    ChunkRenderContext,
+    SocialClipAttemptContext,
+    build_render_ladder,
+    compute_clip_ass_text,
+    render_chunks_with_fallback,
+    render_social_clip_with_fallback,
 )
 from podcast_mcp.services.media._video_render_overlays import (
     chunk_overlay_cache_key,
@@ -53,7 +56,6 @@ from podcast_mcp.services.media._video_render_sources import (
 from podcast_mcp.services.media.video_export import (
     _DEFAULT_CACHE_DIR_REL,
     EncoderProbeInput,
-    ProjectChunkExportPlanResult,
     _program_fps,
     _require_video,
     _resolve_contained_path,
@@ -67,7 +69,6 @@ from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import (
     ProgressReporter,
-    ProgressTask,
     raise_if_cancel_requested,
     resolve_progress_task,
 )
@@ -249,80 +250,6 @@ class VideoRenderService:
             key, lower_thirds_for_slices(target.lower_thirds, slices), target.brand_template
         )
 
-    def _cached_chunk_map(
-        self,
-        ws: ProjectWorkspace,
-        sources: Mapping[str, Path],
-        opts: VideoRenderOptions,
-        target: RenderTarget,
-    ) -> Mapping[str, str]:
-        ws_root = ws.path.parent.expanduser().resolve()
-        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
-        initial = plan_project_video_export(
-            ws,
-            preset_id=opts.preset_id,
-            probe=target.probe,
-            allow_hevc_hardware=opts.allow_hevc_hardware,
-        )
-        timeline = SessionTimeline(ws.project)
-        found: dict[str, str] = {}
-        for entry in initial.render_plan.entries:
-            _, key = self._entry_slices_and_key(
-                ws, sources, timeline, initial.chunks[entry.index], entry, target
-            )
-            rel = f"{cache_rel}/{key}.mp4"
-            if _published_size(_resolve_contained_path(ws_root, rel, label="chunk_path")) > 0:
-                found[entry.chunk_hash] = rel
-        return found
-
-    def _render_missing_chunks(
-        self,
-        ws: ProjectWorkspace,
-        plan: ProjectChunkExportPlanResult,
-        sources: Mapping[str, Path],
-        opts: VideoRenderOptions,
-        target: RenderTarget,
-        *,
-        prog: ProgressTask,
-        cancel_check: Callable[[], bool] | None = None,
-    ) -> tuple[list[Path], int, int]:
-        ws_root = ws.path.parent.expanduser().resolve()
-        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
-        ass_cb = target.chunk_ass_cb((ws_root / cache_rel).resolve())
-        timeline = SessionTimeline(ws.project)
-        bin_cmd = self._bin()
-        chunk_paths: list[Path] = []
-        cache_hits = 0
-        chunks_rendered = 0
-        total_chunks = len(plan.render_plan.entries)
-        for pos, entry in enumerate(plan.render_plan.entries, start=1):
-            raise_if_cancel_requested(cancel_check, "Video render cancelled")
-            slices, key = self._entry_slices_and_key(
-                ws, sources, timeline, plan.chunks[entry.index], entry, target
-            )
-            cpath = _resolve_contained_path(ws_root, f"{cache_rel}/{key}.mp4", label="chunk_path")
-            if _published_size(cpath) > 0:
-                cache_hits += 1
-                chunk_paths.append(cpath)
-                detail = f"Reused cached chunk {pos} of {total_chunks}"
-                prog.set_phase("render_chunks", detail)
-                prog.advance(1, message=detail)
-                continue
-            prog.set_phase("render_chunks", f"Rendering chunk {pos} of {total_chunks}")
-            render_slices_to_dest(
-                self._runner,
-                bin_cmd,
-                slices,
-                target,
-                cpath,
-                ass_cb=ass_cb,
-                cancel_check=cancel_check,
-            )
-            chunks_rendered += 1
-            chunk_paths.append(cpath)
-            prog.advance(1, message=f"Rendered chunk {pos} of {total_chunks}")
-        return chunk_paths, cache_hits, chunks_rendered
-
     def render_project_video(
         self,
         ws: ProjectWorkspace,
@@ -355,114 +282,119 @@ class VideoRenderService:
         sources = resolve_camera_sources(ws, ws_root)
         fps = _program_fps(ws.project, preset)
         avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
+        ladder = build_render_ladder(
+            probe, preset, avail, allow_hevc_hardware=opts.allow_hevc_hardware
+        )
         overlays = resolve_project_render_overlays(ws, ws_root, preset=preset, availability=avail)
         lower_thirds = resolve_project_lower_thirds(ws, preset=preset, availability=avail)
         target = RenderTarget(
             preset, avail, fps, probe, opts.allow_hevc_hardware, overlays, lower_thirds, tpl
         )
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
-        cached_map = self._cached_chunk_map(ws, sources, opts, target)
         plan = plan_project_video_export(
             ws,
             preset_id=preset.id,
             probe=probe,
-            cached_chunk_hashes=cached_map,
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
         cache_dir = (ws_root / cache_rel).resolve()
+        timeline = SessionTimeline(ws.project)
         with resolve_progress_task(
             "video_render",
             "Rendering project video",
-            total=len(plan.render_plan.entries) + 1,
+            total=len(plan.chunks) + 1,
             progress=progress,
         ) as prog:
-            chunk_paths, cache_hits, chunks_rendered = self._render_missing_chunks(
-                ws, plan, sources, opts, target, prog=prog, cancel_check=cancel_cb
+            ctx = ChunkRenderContext(
+                ws_root,
+                cache_rel,
+                timeline,
+                self._bin(),
+                self._runner,
+                target,
+                lambda tl, sp, en, tg: self._entry_slices_and_key(ws, sources, tl, sp, en, tg),
+                self._availability,
+                prog,
+                cancel_cb,
             )
+            run = render_chunks_with_fallback(plan.chunks, ladder, ctx)
             prog.set_phase("mux", "Concatenating and muxing audio")
             raise_if_cancel_requested(cancel_cb, "Video render cancelled")
             size, mux_digest, muxed = mux_chunks_to_dest(
-                self._runner, self._bin(), chunk_paths, master_audio, out_dest, cache_dir
+                self._runner, self._bin(), run.chunk_paths, master_audio, out_dest, cache_dir
             )
+            _veo.mark_mux_complete(run.job)
             prog.advance(1, message="Video render ready")
-        combined = hashlib.sha256(
-            f"{mux_digest}:{'|'.join(e.chunk_hash for e in plan.render_plan.entries)}".encode()
-        ).hexdigest()
+        chunk_hashes = "|".join(
+            _veo.compute_chunk_subplan_hash(c, run.candidate) for c in plan.chunks
+        )
+        combined = hashlib.sha256(f"{mux_digest}:{chunk_hashes}".encode()).hexdigest()
         rel_out = out_dest.relative_to(ws_root).as_posix()
         return VideoRenderResult(
             preset_id=preset.id,
             output_relpath=rel_out,
-            total_chunks=len(plan.render_plan.entries),
-            cache_hits=cache_hits,
-            chunks_rendered=chunks_rendered,
-            encoder_tier=avail.encoder_tier,
-            encoder_used=avail.encoder_name or "",
+            total_chunks=len(plan.chunks),
+            cache_hits=len(run.job.cached_chunk_indices),
+            chunks_rendered=len(run.job.rendered_chunk_indices),
+            encoder_tier=run.target.avail.encoder_tier,
+            encoder_used=run.target.avail.encoder_name or "",
             plan_digest=combined,
             bytes_written=size,
             duration_sec=plan.duration_sec,
             master_audio_muxed=muxed,
         )
 
-    def _render_clip_with_optional_captions(
+    def _social_clip_setup(
         self,
         ws: ProjectWorkspace,
-        slices: Sequence[ResolvedSlice],
-        target: RenderTarget,
-        out_media: tuple[Path, Path | None, tuple[float, float]],
+        clip_plan: Any,
         opts: SocialClipRenderOptions,
-        *,
-        prog: ProgressTask,
-        cancel_check: Callable[[], bool] | None = None,
-    ) -> tuple[int, str, bool]:
-        out_dest, master_audio, audio_window = out_media
-        out_dest.parent.mkdir(parents=True, exist_ok=True)
-        base_ass: str | None = (
-            render_clip_ass_text(
-                ws,
-                target.preset,
-                target.avail,
-                highlight_active_word=opts.highlight_active_word,
-            )
-            if opts.burn_captions
-            else None
+        tpl: _vo.BrandTemplate | None,
+    ) -> tuple[
+        RenderTarget,
+        tuple[ResolvedSlice, ...],
+        Path | None,
+        tuple[_veo.EncoderCandidate, ...],
+    ]:
+        ws_root = ws.path.parent.expanduser().resolve()
+        preset = _resolve_preset(clip_plan.preset_id)
+        fps = _program_fps(ws.project, preset)
+        probe = self._probe()
+        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
+        sources = resolve_camera_sources(ws, ws_root)
+        win = (clip_plan.start_sec, clip_plan.end_sec)
+        overlays = resolve_project_render_overlays(
+            ws, ws_root, preset=preset, availability=avail, window=win
         )
-        ass_cb = target.chunk_ass_cb(out_dest.parent, base_ass)
-        with tempfile.NamedTemporaryFile(
-            prefix=".clipchunk-", suffix=".mp4", dir=out_dest.parent, delete=False
-        ) as cf:
-            chunk_temp = Path(cf.name)
-        bin_cmd = self._bin()
-        try:
-            prog.set_phase("render", "Rendering social clip video")
-            raise_if_cancel_requested(cancel_check, "Social clip render cancelled")
-            _, clip_digest = render_slices_to_dest(
-                self._runner,
-                bin_cmd,
-                slices,
-                target,
-                chunk_temp,
-                ass_cb=ass_cb,
-                cancel_check=cancel_check,
-            )
-            prog.advance(1, message="Rendered social clip video")
-            prog.set_phase("mux", "Muxing social clip audio")
-            raise_if_cancel_requested(cancel_check, "Social clip render cancelled")
-            size, mux_digest, muxed = mux_chunks_to_dest(
-                self._runner,
-                bin_cmd,
-                (chunk_temp,),
-                master_audio,
-                out_dest,
-                out_dest.parent,
-                audio_window=audio_window,
-            )
-            prog.advance(1, message="Social clip ready")
-        finally:
-            with contextlib.suppress(OSError):
-                chunk_temp.unlink(missing_ok=True)
-        digest = hashlib.sha256(f"{clip_digest}:{mux_digest}".encode()).hexdigest()
-        return size, digest, muxed
+        lower_thirds = resolve_project_lower_thirds(
+            ws, preset=preset, availability=avail, window=win
+        )
+        slices = resolve_social_shot_slices(
+            ws.project,
+            sources,
+            SessionTimeline(ws.project),
+            clip_plan,
+            fps,
+            canvas=(avail.effective_width, avail.effective_height, preset.aspect),
+        )
+        master_audio = resolve_master_audio(
+            ws, ws_root, opts.master_audio_path, require_master_audio=opts.require_master_audio
+        )
+        target = RenderTarget(
+            preset,
+            avail,
+            fps,
+            probe,
+            opts.allow_hevc_hardware,
+            overlays,
+            lower_thirds,
+            tpl,
+        )
+        ladder = build_render_ladder(
+            probe, preset, avail, allow_hevc_hardware=opts.allow_hevc_hardware
+        )
+        return target, slices, master_audio, ladder
 
     def render_project_social_clip(
         self,
@@ -508,65 +440,38 @@ class VideoRenderService:
                 label="sidecar",
             )
         out_dest = _resolve_contained_path(ws_root, clip_plan.video_relpath, label="output_path")
-        preset = _resolve_preset(clip_plan.preset_id)
-        fps = _program_fps(ws.project, preset)
-        probe = self._probe()
-        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
-        sources = resolve_camera_sources(ws, ws_root)
-        overlays = resolve_project_render_overlays(
-            ws,
-            ws_root,
-            preset=preset,
-            availability=avail,
-            window=(clip_plan.start_sec, clip_plan.end_sec),
-        )
-        lower_thirds = resolve_project_lower_thirds(
-            ws,
-            preset=preset,
-            availability=avail,
-            window=(clip_plan.start_sec, clip_plan.end_sec),
-        )
-        timeline = SessionTimeline(ws.project)
-        slices = resolve_social_shot_slices(
-            ws.project,
-            sources,
-            timeline,
-            clip_plan,
-            fps,
-            canvas=(avail.effective_width, avail.effective_height, preset.aspect),
-        )
-        master_audio = resolve_master_audio(
-            ws, ws_root, opts.master_audio_path, require_master_audio=opts.require_master_audio
-        )
-        target = RenderTarget(
-            preset,
-            avail,
-            fps,
-            probe,
-            opts.allow_hevc_hardware,
-            overlays,
-            lower_thirds,
-            tpl,
-        )
+        target, slices, master_audio, ladder = self._social_clip_setup(ws, clip_plan, opts, tpl)
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        base_ass = compute_clip_ass_text(
+            ws,
+            target,
+            burn_captions=opts.burn_captions,
+            highlight_active_word=opts.highlight_active_word,
+        )
         with resolve_progress_task(
             "video_social_clip_render",
             "Rendering social clip",
             total=2,
             progress=progress,
         ) as prog:
-            size, final_digest, muxed = self._render_clip_with_optional_captions(
-                ws,
+            ctx = SocialClipAttemptContext(
+                self._bin(),
+                self._runner,
                 slices,
                 target,
-                (out_dest, master_audio, (clip_plan.start_sec, clip_plan.duration_sec)),
-                opts,
-                prog=prog,
-                cancel_check=cancel_cb,
+                base_ass,
+                out_dest,
+                master_audio,
+                (clip_plan.start_sec, clip_plan.duration_sec),
+                self._availability,
+                prog,
+                cancel_cb,
             )
+            size, final_digest, muxed, win_target = render_social_clip_with_fallback(ladder, ctx)
+        win_avail = win_target.avail
         if sc_dest is not None:
             synced = sync_social_sidecar(
-                clip_plan.plan.sidecar, avail, burn_captions=opts.burn_captions
+                clip_plan.plan.sidecar, win_avail, burn_captions=opts.burn_captions
             )
             write_json_atomic(sc_dest, dict(synced))
         return SocialClipRenderResult(
@@ -575,7 +480,7 @@ class VideoRenderService:
             video_relpath=clip_plan.video_relpath,
             sidecar_relpath=clip_plan.sidecar_relpath if opts.write_sidecar else None,
             captions_burned_in=opts.burn_captions,
-            encoder_used=avail.encoder_name or "",
+            encoder_used=win_avail.encoder_name or "",
             plan_digest=final_digest,
             bytes_written=size,
             duration_sec=clip_plan.duration_sec,
