@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import precorrect_reuse, transcript_precorrect
+from podcast_mcp.edits import precorrect_reuse, reuse_common, transcript_precorrect
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -680,13 +680,13 @@ def test_fail_closed_symlinks_traversal_and_outside_workspace(
     # 3. Symlinked media / ..-traversal through symlink / outside-workspace fail closed.
     linked_dir = tmp_path / "raw" / "link_dir"
     linked_dir.symlink_to(tmp_path / "raw")
-    assert precorrect_reuse._resolve_regular_file(project, "raw/link_dir/../raw/host.wav") is None
-    assert precorrect_reuse._resolve_regular_file(project, f"../{outside.name}") is None
-    assert precorrect_reuse._resolve_regular_file(project, outside) is None
+    assert precorrect_reuse.resolve_regular_file(project, "raw/link_dir/../raw/host.wav") is None
+    assert precorrect_reuse.resolve_regular_file(project, f"../{outside.name}") is None
+    assert precorrect_reuse.resolve_regular_file(project, outside) is None
 
     # Valid .. inside workspace without symlinks still resolves.
     (tmp_path / "raw" / "sub").mkdir(exist_ok=True)
-    assert precorrect_reuse._resolve_regular_file(project, "raw/sub/../host.wav") is not None
+    assert precorrect_reuse.resolve_regular_file(project, "raw/sub/../host.wav") is not None
 
     media_link = tmp_path / "raw" / "linked_source.wav"
     media_link.symlink_to(tmp_path / "raw" / "host.wav")
@@ -793,7 +793,7 @@ def test_unknown_decoder_fails_closed_never_reads_or_writes_sidecar(
     def no_decoder() -> tuple[object, ...]:
         raise exc
 
-    monkeypatch.setattr(precorrect_reuse, "ffmpeg_build_id", no_decoder)
+    monkeypatch.setattr(reuse_common, "ffmpeg_build_id", no_decoder)
     pol = AnalysisPolicy.from_defaults(defaults)
     assert precorrect_reuse.precorrect_input_key(project, policy=pol, defaults=defaults) is None
 

@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import reconcile_reuse, transcript_reconcile
+from podcast_mcp.edits import reconcile_reuse, reuse_common, transcript_reconcile
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import write_stem_hash
@@ -559,9 +559,9 @@ def test_fail_closed_symlinks_and_outside_workspace_paths(
     project.sources.append(SourceRecording(id="linked", path="raw/linked_source.wav"))
     assert reconcile_reuse.reconcile_input_key(project, policy=pol, defaults=defaults) is None
 
-    # 3. Path escaping workspace fails _resolve_regular_file and reconcile_input_key closed.
-    assert reconcile_reuse._resolve_regular_file(project, f"../{outside.name}") is None
-    assert reconcile_reuse._resolve_regular_file(project, outside) is None
+    # 3. Path escaping workspace fails resolve_regular_file and reconcile_input_key closed.
+    assert reconcile_reuse.resolve_regular_file(project, f"../{outside.name}") is None
+    assert reconcile_reuse.resolve_regular_file(project, outside) is None
     project.sources[-1].path = f"../{outside.name}"
     assert reconcile_reuse.reconcile_input_key(project, policy=pol, defaults=defaults) is None
 
@@ -640,7 +640,7 @@ def test_unknown_decoder_fails_closed_never_reads_or_writes_sidecar(
     def no_decoder() -> tuple[object, ...]:
         raise exc
 
-    monkeypatch.setattr(reconcile_reuse, "ffmpeg_build_id", no_decoder)
+    monkeypatch.setattr(reuse_common, "ffmpeg_build_id", no_decoder)
     pol = AnalysisPolicy.from_defaults(defaults)
     assert reconcile_reuse.reconcile_input_key(project, policy=pol, defaults=defaults) is None
 
@@ -682,7 +682,7 @@ def test_missing_media_or_evidence_skipped_prevents_recording(
     assert reconcile_reuse.reconcile_input_key(project, policy=pol, defaults=defaults) is not None
 
     with patch.object(
-        reconcile_reuse, "_resolve_regular_file", wraps=reconcile_reuse._resolve_regular_file
+        reconcile_reuse, "resolve_regular_file", wraps=reconcile_reuse.resolve_regular_file
     ):
         project.tracks[0].room_tone = MediaAsset(path="raw/missing_bed.wav")
         assert reconcile_reuse.reconcile_input_key(project, policy=pol, defaults=defaults) is None
