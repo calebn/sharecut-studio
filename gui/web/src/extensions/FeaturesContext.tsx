@@ -23,7 +23,7 @@ export function useFeaturesState(): FeaturesState {
   return useContext(FeaturesContext);
 }
 
-export function useFeatures(): FeaturesManifest {
+function useFeatures(): FeaturesManifest {
   return useFeaturesState().manifest;
 }
 

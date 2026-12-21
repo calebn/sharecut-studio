@@ -147,7 +147,7 @@ function sameAppliedRecord(
  * `next` items replaced by the equal `prev` item with the same key; the
  * whole `prev` array when every item was reused in the same order.
  */
-export function reuseByKey<T>(
+function reuseByKey<T>(
   prev: T[],
   next: T[],
   keyOf: (item: T) => string,

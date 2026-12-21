@@ -1092,10 +1092,6 @@ export const COMMANDS: Record<string, CommandDef> = {
   },
 };
 
-export function commandById(id: string): CommandDef | undefined {
-  return COMMANDS[id];
-}
-
 export function listCatalogIds(): string[] {
   return Object.keys(COMMANDS);
 }

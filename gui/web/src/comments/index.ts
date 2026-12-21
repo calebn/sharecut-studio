@@ -1,3 +1,3 @@
 export { commentTimeLabel } from "./commentTimeLabel";
-export { setCommentResolved, useCommentActions } from "./useCommentActions";
+export { useCommentActions } from "./useCommentActions";
 export { commentPostedStatus, usePostComment } from "./usePostComment";
