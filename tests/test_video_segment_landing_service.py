@@ -1134,6 +1134,12 @@ def test_land_video_segment_probes_real_rotated_mp4_metadata(tmp_path: Path) -> 
     assert src.video.fps_num == 15 and src.video.fps_den == 1
     assert src.video.duration_sec == 0.5
     assert src.video.frame_count is not None and src.video.frame_count >= 5
+    assert res.continuity.spans[0].width == 320
+    assert res.continuity.spans[0].height == 240
+    assert res.continuity.spans[0].fps == 15.0
+    assert res.continuity == audit_camera_segment_continuity(
+        ws, camera_id="cam_host", take_id="take_rot"
+    )
     assert project_invariant_violations(ProjectWorkspace.open(ws.path).project) == []
 
 
@@ -1225,3 +1231,55 @@ def test_land_video_segment_probe_fallback_and_dedup_skip(
         segment_path=seg1_path,
     )
     assert dedup_res.deduplicated is True
+
+
+def test_land_video_segment_constant_fractional_fps_has_no_false_rung_transition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _make_workspace(tmp_path)
+
+    class _FakeProbeEngine:
+        def probe_video_json(self, _path: Path) -> dict[str, object]:
+            return {
+                "format": {"duration": "4.0"},
+                "streams": [
+                    {
+                        "index": 0,
+                        "codec_type": "video",
+                        "codec_name": "h264",
+                        "width": 1920,
+                        "height": 1080,
+                        "r_frame_rate": "30000/1001",
+                        "avg_frame_rate": "30000/1001",
+                        "pix_fmt": "yuv420p",
+                        "nb_frames": "120",
+                    }
+                ],
+            }
+
+    monkeypatch.setattr(svc, "FFmpegEngine", _FakeProbeEngine)
+
+    for idx in (0, 1):
+        seg_path, sha, nbytes = _write_seg(
+            ws.path.parent, f"raw/segments/ntsc_{idx}.mp4", f"ntsc-bytes-{idx}".encode()
+        )
+        res = land_video_segment(
+            ws,
+            segment=VideoSegmentSpec(
+                take_id="take_ntsc",
+                participant_id="p_host",
+                camera_id="cam_host",
+                segment_index=idx,
+                rung_id="1080p",
+                width=1920,
+                height=1080,
+                fps=29.97,
+                start_session_sec=float(idx * 4),
+                duration_sec=4.0,
+                sha256=sha,
+                expected_bytes=nbytes,
+            ),
+            segment_path=seg_path,
+        )
+    assert res.continuity.rung_transition_count == 0
+    assert all(not span.is_rung_transition for span in res.continuity.spans)
