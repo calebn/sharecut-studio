@@ -168,7 +168,6 @@ _TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
     _S.LAND_FAILED: frozenset({_S.STAGED, _S.REFUSED, _S.DISCARDED}),
     _S.FAILED: frozenset({_S.REFUSED, _S.DISCARDED}),
     _S.EXPIRED: frozenset({_S.REFUSED, _S.DISCARDED}),
-    # landed leaves only through mark_take_discarded
     _S.LANDED: frozenset(),
     _S.REFUSED: frozenset(),
     _S.DISCARDED: frozenset(),
@@ -487,19 +486,25 @@ class VideoSegmentStore:
             raise VideoQuotaExceededError("video upload quota exceeded")
 
     def set_upload_id(
-        self, key: VideoSegmentKey, sha256: str, upload_id: str
-    ) -> VideoSegmentRow | None:
+        self,
+        key: VideoSegmentKey,
+        sha256: str,
+        upload_id: str,
+        *,
+        expected: str | None = None,
+    ) -> TransitionResult:
         slot = _checked_key(key)
         digest = _checked_sha(sha256)
         clean_id = _checked_upload_id(upload_id)
+        old_id = None if expected is None else _checked_upload_id(expected)
         with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
-            self._conn.execute(
+            cur = self._conn.execute(
                 "UPDATE record_video_segments SET upload_id = ?, updated_ns = ? "
                 "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
-                "AND segment_index = ? AND sha256 = ? AND state = 'open' AND upload_id IS NULL",
-                (clean_id, time.time_ns(), *slot, digest),
+                "AND segment_index = ? AND sha256 = ? AND state = 'open' AND upload_id IS ?",
+                (clean_id, time.time_ns(), *slot, digest, old_id),
             )
-            return self._fetch(slot)
+            return TransitionResult(self._fetch(slot), cur.rowcount == 1)
 
     def transition(
         self,

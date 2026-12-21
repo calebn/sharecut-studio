@@ -158,12 +158,70 @@ def test_set_upload_id_records_once_and_a_second_id_changes_nothing(
 ) -> None:
     _reserve(store, _key())
     sha = _sha("a")
-    row = store.set_upload_id(_key(), sha, "upload-1")
-    assert row is not None and row.upload_id == "upload-1"
+    first = store.set_upload_id(_key(), sha, "upload-1")
+    assert first.applied and first.row.upload_id == "upload-1"
     other = store.set_upload_id(_key(), sha, "upload-2")
-    assert other is not None and other.upload_id == "upload-1"
-    assert store.set_upload_id(_key(), _sha("zzz"), "upload-3").upload_id == "upload-1"
-    assert store.set_upload_id(_key(9), sha, "upload-4") is None
+    assert other.applied is False and other.row.upload_id == "upload-1"
+    wrong_sha = store.set_upload_id(_key(), _sha("zzz"), "upload-3")
+    assert wrong_sha.applied is False and wrong_sha.row.upload_id == "upload-1"
+    missing = store.set_upload_id(_key(9), sha, "upload-4")
+    assert missing.applied is False and missing.row is None
+
+
+def test_a_dead_upload_id_is_replaced_only_by_naming_it(store: VideoSegmentStore) -> None:
+    _reserve(store, _key(), now_ns=1_000)
+    sha = _sha("a")
+    store.set_upload_id(_key(), sha, "dead")
+    wrong = store.set_upload_id(_key(), sha, "fresh", expected="other")
+    assert wrong.applied is False and wrong.row.upload_id == "dead"
+    unset = store.set_upload_id(_key(), sha, "fresh")
+    assert unset.applied is False and unset.row.upload_id == "dead"
+    swapped = store.set_upload_id(_key(), sha, "fresh", expected="dead")
+    assert swapped.applied and swapped.row.upload_id == "fresh"
+    assert swapped.row.resumed_ns == 1_000
+    assert store.set_upload_id(_key(), sha, "later", expected="dead").applied is False
+
+
+def test_expecting_an_id_when_none_is_stored_is_not_applied(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    result = store.set_upload_id(_key(), _sha("a"), "fresh", expected="dead")
+    assert result.applied is False and result.row.upload_id is None
+
+
+def test_an_upload_id_is_only_set_while_the_row_is_open(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    sha = _sha("a")
+    store.set_upload_id(_key(), sha, "up")
+    store.transition(_key(), sha, VideoSegmentState.OPEN, VideoSegmentState.COMPLETING)
+    result = store.set_upload_id(_key(), sha, "fresh", expected="up")
+    assert result.applied is False and result.row.upload_id == "up"
+
+
+def test_two_racing_replacements_of_a_dead_id_apply_once(tmp_path: Path) -> None:
+    db = tmp_path / "sync.db"
+    seed = VideoSegmentStore(db)
+    _reserve(seed, _key())
+    seed.set_upload_id(_key(), _sha("a"), "dead")
+    stores = [VideoSegmentStore(db) for _ in range(6)]
+    gate = threading.Barrier(len(stores))
+    outcomes: list[bool] = []
+
+    def race(index: int) -> None:
+        gate.wait()
+        outcomes.append(
+            stores[index]
+            .set_upload_id(_key(), _sha("a"), f"fresh-{index}", expected="dead")
+            .applied
+        )
+
+    threads = [threading.Thread(target=race, args=(index,)) for index in range(len(stores))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert outcomes.count(True) == 1
+    for opened in (seed, *stores):
+        opened.close()
 
 
 @pytest.mark.parametrize(
@@ -912,7 +970,7 @@ def test_an_uppercase_sha_is_read_as_lowercase_by_every_call(store: VideoSegment
     _reserve(store, _key())
     upper = _sha("a").upper()
     set_id = store.set_upload_id(_key(), upper, "upload-1")
-    assert set_id is not None and set_id.upload_id == "upload-1"
+    assert set_id.applied and set_id.row.upload_id == "upload-1"
     deferred = store.defer(
         _key(),
         upper,
