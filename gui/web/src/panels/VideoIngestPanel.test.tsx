@@ -7,6 +7,7 @@ import {
   relinkVideoCamera,
   syncVideoCameras,
 } from "../api";
+import { useVideoIngest } from "../hooks/useVideoIngest";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -18,7 +19,7 @@ import {
   videoCameraSyncResult,
 } from "../test/videoIngestFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
-import { VideoIngestPanel } from "./VideoIngestPanel";
+import { VideoIngestPanel, VideoIngestPanelView } from "./VideoIngestPanel";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -300,5 +301,105 @@ describe("VideoIngestPanel", () => {
         "cameras/phone-b.mov · 1080x1920 · hevc · linked",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("filters out non-dialogue tracks when seeding default track, resolves human camera labels, and wires Dialogue tracks quick-pick", async () => {
+    useDawStore.getState().hydrate(
+      PROJECT_PATH,
+      minimalProject({
+        tracks: [
+          sampleTrack({
+            id: "trk-intro",
+            label: "Intro Sting",
+            role: "intro",
+            speaker: "Intro",
+          }),
+          sampleTrack({
+            id: "trk-music",
+            label: "Background Music",
+            role: "music",
+            speaker: null,
+          }),
+          sampleTrack({
+            id: "trk-host",
+            label: "Host Mic",
+            role: "dialogue",
+            speaker: "Ada Lovelace",
+          }),
+          sampleTrack({
+            id: "trk-guest",
+            label: "Guest Mic",
+            role: "dialogue",
+            speaker: null,
+          }),
+        ],
+      }),
+    );
+    useDawStore.setState({ guestMode: null });
+
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Main Cam",
+          follows_track_id: "trk-host",
+        }),
+        videoCamera({
+          camera_id: "cam-b",
+          label: "Alt Cam",
+          follows_track_id: "trk-legacy",
+        }),
+      ],
+    });
+
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    // Camera card shows resolved human speaker/track label and falls back for unknown IDs
+    expect(within(panel).getByText("Follows Ada Lovelace")).toBeInTheDocument();
+    expect(within(panel).getByText("Follows trk-legacy")).toBeInTheDocument();
+
+    // Default Follows track ID skipped intro/music and picked first dialogue track ("trk-host")
+    const followsInput = within(panel).getByLabelText("Follows track ID");
+    expect(followsInput).toHaveValue("trk-host");
+
+    // Dialogue tracks quick-pick omits intro/music and updates Follows track ID on click
+    const quickPick = within(panel).getByRole("group", {
+      name: "Dialogue tracks",
+    });
+    const buttons = within(quickPick).getAllByRole("button");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveTextContent("Ada Lovelace");
+    expect(buttons[0]).toHaveAttribute("aria-pressed", "true");
+    expect(buttons[1]).toHaveTextContent("Guest Mic");
+    expect(buttons[1]).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(buttons[1]!);
+    expect(followsInput).toHaveValue("trk-guest");
+    expect(buttons[1]).toHaveAttribute("aria-pressed", "true");
+
+    await expectNoA11yViolations(container);
+
+    // Standalone VideoIngestPanelView remains backwards-compatible without trackOptions
+    function StandaloneHarness() {
+      const model = useVideoIngest({
+        enabled: true,
+        projectPath: PROJECT_PATH,
+        trackIds: ["trk-host"],
+      });
+      return <VideoIngestPanelView model={model} />;
+    }
+    const { unmount } = render(<StandaloneHarness />);
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", { name: "Import camera" }).length,
+      ).toBe(2);
+    });
+    expect(
+      screen.getAllByRole("group", { name: "Dialogue tracks" }),
+    ).toHaveLength(1);
+    unmount();
   });
 });

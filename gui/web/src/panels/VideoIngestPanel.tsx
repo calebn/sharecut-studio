@@ -11,6 +11,11 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import {
+  extractDialogueTrackOptions,
+  resolveTrackDisplayName,
+  type VideoIngestTrackOption,
+} from "../video/videoIngestTracks";
 
 const SECTION_LABEL = "Video cameras";
 const STORAGE_OPTIONS: readonly {
@@ -67,17 +72,17 @@ function syncSummaryLabel(media: VideoCameraMediaResponse): string {
 export type VideoIngestPanelProps = {
   readonly onOpenReframe?: (cameraId: string) => void;
   readonly onOpenMonitor?: (cameraId: string) => void;
+  readonly trackOptions?: readonly VideoIngestTrackOption[];
 };
 
 export function VideoIngestPanelView({
   model,
   onOpenReframe,
   onOpenMonitor,
+  trackOptions,
 }: {
   readonly model: VideoIngestModel;
-  readonly onOpenReframe?: (cameraId: string) => void;
-  readonly onOpenMonitor?: (cameraId: string) => void;
-}) {
+} & VideoIngestPanelProps) {
   const searchRootsId = useId();
   const sourcePathsId = useId();
   const trackInputId = useId();
@@ -143,7 +148,7 @@ export function VideoIngestPanelView({
                   <div className="video-ingest-row">
                     <strong>{title}</strong>
                     <span className="video-ingest-meta">
-                      {`Follows ${cam.follows_track_id}`}
+                      {`Follows ${resolveTrackDisplayName(cam.follows_track_id, trackOptions)}`}
                     </span>
                     <Button
                       disabledReason={model.busy ? BUSY_REASON : undefined}
@@ -239,6 +244,25 @@ export function VideoIngestPanelView({
           </label>
         </div>
 
+        {trackOptions && trackOptions.length > 0 ? (
+          <div
+            className="video-ingest-row"
+            role="group"
+            aria-label="Dialogue tracks"
+          >
+            {trackOptions.map((opt) => (
+              <ToggleButton
+                key={opt.id}
+                quiet
+                pressed={model.importDraft.followsTrackId === opt.id}
+                onClick={() => model.setFollowsTrackId(opt.id)}
+              >
+                {opt.label}
+              </ToggleButton>
+            ))}
+          </div>
+        ) : null}
+
         <div className="video-ingest-row">
           <SegmentedControl label="Storage mode">
             {STORAGE_OPTIONS.map((option) => (
@@ -315,9 +339,13 @@ function VideoIngestPanelHost({
   readonly onOpenMonitor?: (cameraId: string) => void;
 }) {
   const tracks = useDaw((s) => s.project?.tracks);
-  const trackIds = useMemo(
-    () => (tracks ?? []).map((track) => track.id),
+  const trackOptions = useMemo(
+    () => extractDialogueTrackOptions(tracks),
     [tracks],
+  );
+  const trackIds = useMemo(
+    () => trackOptions.map((opt) => opt.id),
+    [trackOptions],
   );
   const model = useVideoIngest({
     enabled: true,
@@ -327,6 +355,7 @@ function VideoIngestPanelHost({
   return (
     <VideoIngestPanelView
       model={model}
+      trackOptions={trackOptions}
       onOpenReframe={onOpenReframe}
       onOpenMonitor={onOpenMonitor}
     />
