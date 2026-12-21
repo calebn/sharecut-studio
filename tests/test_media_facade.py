@@ -44,3 +44,17 @@ import podcast_mcp.services.media
 assert not any(name.startswith('podcast_mcp.services.media.') for name in sys.modules)
 """
     subprocess.run([sys.executable, "-c", script], check=True)
+
+
+def test_media_facade_export_table_matches_all() -> None:
+    from pathlib import Path
+
+    facade = importlib.import_module("podcast_mcp.services.media")
+    exports = importlib.import_module("podcast_mcp.services.media._exports")
+    assert set(exports.MODULE_BY_NAME) == set(facade.__all__)
+    assert facade.__file__ is not None
+    media_dir = Path(facade.__file__).parent
+    for mod_name in sorted(set(exports.MODULE_BY_NAME.values())):
+        assert (media_dir / f"{mod_name}.py").is_file() or (
+            media_dir / mod_name / "__init__.py"
+        ).is_file()

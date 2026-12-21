@@ -1,0 +1,220 @@
+"""Lazy export table for :mod:`podcast_mcp.services.media`."""
+
+from __future__ import annotations
+
+MODULE_BY_NAME: dict[str, str] = {
+    "StorageModeError": "storage_modes",
+    "StorageStatus": "storage_modes",
+    "active_features": "storage_modes",
+    "ceiling_for": "storage_modes",
+    "check_profile": "storage_modes",
+    "list_profiles": "storage_modes",
+    "parse_mode": "storage_modes",
+    "parse_target": "storage_modes",
+    "plan_storage": "storage_modes",
+    "read_status": "storage_modes",
+    "remove_profile": "storage_modes",
+    "set_mode": "storage_modes",
+    "status_of": "storage_modes",
+    "PROFILES_FILENAME": "storage_profiles",
+    "SECRETS_FILENAME": "storage_profiles",
+    "ByoCredentials": "storage_profiles",
+    "ByoProfile": "storage_profiles",
+    "ByoProfileError": "storage_profiles",
+    "ByoProfileStore": "storage_profiles",
+    "ReleaseResult": "storage_release",
+    "release_local": "storage_release",
+    "RestoreResult": "storage_restore",
+    "restore_local": "storage_restore",
+    "StorageSyncError": "storage_sync",
+    "SyncResult": "storage_sync",
+    "sync_project": "storage_sync",
+    "export_reaper_session": "daw_session",
+    "daw_format_blocker": "daw_session",
+    "export_daw_archive": "daw_session",
+    "export_aaf_session": "daw_session",
+    "export_audition_session": "daw_session",
+    "WaveformStatusResult": "results",
+    "WaveformLevel": "results",
+    "WaveformEntry": "results",
+    "UnavailableWaveformEntry": "results",
+    "ReadyWaveformEntry": "results",
+    "GeneratingWaveformEntry": "results",
+    "accepted_proxy_chunk_path": "proxy_variants",
+    "original_proxy_chunk_path": "proxy_original",
+    "original_proxy_manifest": "proxy_original",
+    "ensure_proxy_manifest": "proxy_variants",
+    "project_basis": "proxy_variants",
+    "proxy_manifest_payload": "proxy_variants",
+    "BounceRequest": "bounce",
+    "BounceService": "bounce",
+    "ABORT_MPU_DAYS": "bucket_setup",
+    "ADMIN_FILENAME": "bucket_setup",
+    "EXPIRE_REC_UPLOADS_RULE_ID": "bucket_setup",
+    "REC_UPLOADS_EXPIRE_DAYS": "bucket_setup",
+    "REC_UPLOADS_PREFIX": "bucket_setup",
+    "AdminCredentials": "bucket_setup",
+    "BucketCorsResult": "bucket_setup",
+    "BucketLifecycleResult": "bucket_setup",
+    "BucketSetupError": "bucket_setup",
+    "admin_config_path": "bucket_setup",
+    "check_bucket_cors": "bucket_setup",
+    "check_bucket_lifecycle": "bucket_setup",
+    "guest_check": "bucket_setup",
+    "load_admin_credentials": "bucket_setup",
+    "make_admin_client": "bucket_setup",
+    "part_checksum_support": "bucket_setup",
+    "setup_bucket_cors": "bucket_setup",
+    "setup_bucket_lifecycle": "bucket_setup",
+    "IngestService": "ingest",
+    "import_folder_report_to_dict": "ingest",
+    "suggest_alignment_for_manifest": "ingest",
+    "suggest_result_to_dict": "ingest",
+    "verify_result_to_dict": "ingest",
+    "write_alignment_report": "ingest",
+    "ensure_audio_in_workspace": "media_store",
+    "gui_media_chunk_max_bytes": "media_store",
+    "gui_media_max_bytes": "media_store",
+    "write_upload_chunk": "media_store",
+    "UploadChunkDone": "media_store_results",
+    "UploadChunkPending": "media_store_results",
+    "UploadChunkStaged": "media_store_results",
+    "UploadedFile": "media_store_results",
+    "PublishedStagedMedia": "import_staging",
+    "StagedMediaItem": "import_staging",
+    "cancel_staged_batch": "import_staging",
+    "cleanup_staged_batch_best_effort": "import_staging",
+    "load_staged_item": "import_staging",
+    "parse_stage_id": "import_staging",
+    "publish_staged_items": "import_staging",
+    "validate_batch_id": "import_staging",
+    "unique_raw_path": "media_store",
+    "cached_guest_cors": "object_store_cors",
+    "cached_guest_put_cors": "object_store_cors",
+    "cors_blocked_message": "object_store_cors",
+    "cors_rule": "object_store_cors",
+    "probe_guest_put_cors": "object_store_cors",
+    "ensure_and_upload_all_proxies": "proxy_media",
+    "delete_all_proxies_if_unused": "proxy_media",
+    "ensure_track_proxy": "proxy_media",
+    "presigned_proxy_urls": "proxy_media",
+    "local_proxy_chunk_path": "proxy_media",
+    "media_type_for_path": "review_media",
+    "delete_object_store_object_if_unused": "review_media",
+    "review_guest_audio_path": "review_media",
+    "render_range_audio": "range_audio",
+    "upload_review_version_to_object_store": "review_media",
+    "presigned_review_audio_url": "review_media",
+    "GlossaryAddResult": "glossary_learn_results",
+    "GlossaryApplyResult": "glossary_learn_results",
+    "GlossaryApplyTranscript": "glossary_learn_results",
+    "GlossaryConflictError": "glossary_learn",
+    "GlossaryEntryView": "glossary_learn_results",
+    "GlossaryFullError": "glossary_learn",
+    "GlossaryLearnService": "glossary_learn",
+    "GlossaryListView": "glossary_learn_results",
+    "GlossaryNotLearnableError": "glossary_learn",
+    "WordListPlanStaleError": "glossary_learn",
+    "GlossaryRemoveResult": "glossary_learn_results",
+    "GlossarySuggestion": "glossary_learn_results",
+    "SpeakerService": "speaker",
+    "coerce_enrollment": "speaker",
+    "TranscriptContextBusyError": "transcript_precorrect",
+    "TranscriptPrecorrectService": "transcript_precorrect",
+    "VocabularyConflictError": "transcript_precorrect",
+    "TranscriptChangedSinceReviewError": "transcript_refine",
+    "TranscriptGateMovedError": "transcript_refine",
+    "TranscriptRefineService": "transcript_refine",
+    "StaleWaveformKeyError": "waveform",
+    "WaveformBusyError": "waveform",
+    "pcm_block": "waveform",
+    "tile_bytes": "waveform",
+    "waveform_status": "waveform",
+    "schedule_track_waveforms": "waveform",
+    "schedule_stem_waveforms": "waveform",
+    "live_key": "waveform",
+    "media_index": "waveform",
+    "DownloadCancelled": "streamed_download",
+    "DownloadHashMismatch": "streamed_download",
+    "DownloadObjectChanged": "streamed_download",
+    "DownloadObjectRejected": "streamed_download",
+    "DownloadPaused": "streamed_download",
+    "DownloadRangeFailed": "streamed_download",
+    "DownloadResult": "streamed_download",
+    "download_object_to_file": "streamed_download",
+    "PINNED_OPENH264_DIGESTS": "openh264",
+    "OpenH264HttpResponse": "openh264",
+    "OpenH264PinnedDigest": "openh264",
+    "OpenH264Service": "openh264",
+    "OpenH264ServiceMutation": "openh264",
+    "OpenH264ServiceStatus": "openh264",
+    "OpenH264Transport": "openh264",
+    "detect_openh264_platform": "openh264",
+}
+
+for _mod, _syms in (
+    (
+        "video_export",
+        "VideoExportReadinessResult VideoHandoffExportResult ProjectChunkExportPlanResult "
+        "SocialVideoClipPlanResult check_video_export_readiness export_video_handoff "
+        "plan_project_video_export plan_project_social_clip",
+    ),
+    (
+        "video_ingest",
+        "ImportedCameraMediaResult ImportVideoCameraResult RelinkVideoMediaResult "
+        "SyncCameraResult SyncEvidence VideoImportOptions import_video_camera "
+        "relink_camera_media sync_camera_to_track",
+    ),
+    (
+        "video_overlays",
+        "BrandTemplate TimelineCut TimelineInsert OverlayAddOptions OverlayUpdateSpec "
+        "OverlayPlanOptions OverlayEntryView OverlayListResult OverlayMutationResult "
+        "OverlayLayoutItemView OverlayLayoutPlanResult OverlayRippleResult list_project_overlays "
+        "add_project_overlay update_project_overlay remove_project_overlay "
+        "plan_project_overlay_layout ripple_project_overlays",
+    ),
+    (
+        "video_proxies",
+        "CacheEvictionResult CameraVideoSource ProxyBuildResult ProxyJobOutcome "
+        "StillExtractResult VideoProxyService VideoProxyStorageStatus project_camera_quick_fps "
+        "project_has_cameras resolve_project_camera_source",
+    ),
+    (
+        "video_program",
+        "ProgramEditOutcome ProgramMode apply_director_params apply_pin_edit apply_program_mode",
+    ),
+    (
+        "video_reframe",
+        "AutoReframeResult CaptionsConfigResult FaceDetection FaceLandmarks Point2D "
+        "ReframeConfig ReframeUpdateResult RenderedCaptionsResult SampledFrameDetections "
+        "auto_reframe_camera configure_program_captions render_project_captions "
+        "set_camera_reframe set_shot_reframe",
+    ),
+    (
+        "video_segment_landing",
+        "CameraContinuityAuditResult LandVideoSegmentResult SegmentContinuitySpanResult "
+        "SegmentLedgerAnchor SegmentReclaimEvaluationResult SegmentReclaimRequest "
+        "SegmentTransportResult VideoSegmentSpec audit_camera_segment_continuity "
+        "evaluate_segment_reclaim land_video_segment select_segment_landing_transport",
+    ),
+    (
+        "video_multipart",
+        "BucketEvaluationRequest BucketLifecycleRuleSummary BucketPartLimits "
+        "CompleteMultipartPartResult DownloadPauseSnapshotResult MultipartPartPlanResult "
+        "MultipartRecordingKeySpec MultipartSessionQuotaResult MultipartUploadRequest "
+        "RangeChunkFetcher RangeChunkResponse RecordingBucketEvaluationResult "
+        "RecordingMultipartPlanResult StreamedDownloadServiceResult StreamedDownloadSpec "
+        "UploadedPartRecord evaluate_recording_bucket plan_recording_multipart_upload "
+        "verify_and_assemble_streamed_download",
+    ),
+    (
+        "video_native_capture",
+        "DEFAULT_PRESIGN_REFRESH_LEAD_SEC DEFAULT_PRESIGN_TTL_SEC BackgroundUploadStepResult "
+        "IdleTimerDecisionResult IosPrivacyAuditResult IosPrivacyAuditSpec "
+        "NativeCaptureBackendResult NativeCaptureSessionDecision NativeCaptureSessionRequest "
+        "ThermalPolicyDecisionResult audit_ios_privacy_manifest "
+        "evaluate_native_capture_session inspect_native_capture_backend",
+    ),
+):
+    for _sym in _syms.split():
+        MODULE_BY_NAME[_sym] = _mod
