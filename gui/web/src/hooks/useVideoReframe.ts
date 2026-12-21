@@ -116,6 +116,7 @@ export type VideoReframeModel = {
   readonly setHighlightActiveWord: (highlight: boolean) => void;
   readonly saveCaptionsConfig: () => Promise<void>;
   readonly renderCaptions: () => Promise<void>;
+  readonly refresh: () => Promise<void>;
 };
 
 /**
@@ -141,6 +142,7 @@ export function useVideoReframe(
   const [snapshot, setSnapshot] = useState<ReframeSnapshot | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
   >({});
@@ -228,6 +230,61 @@ export function useVideoReframe(
     };
   }, []);
 
+  const runCameraLoad = useCallback(
+    async (targetPath: string): Promise<void> => {
+      loadControllerRef.current?.abort();
+      const controller = new AbortController();
+      loadControllerRef.current = controller;
+      requestIdRef.current += 1;
+      const requestId = requestIdRef.current;
+
+      const isCurrent = () =>
+        mountedRef.current &&
+        requestIdRef.current === requestId &&
+        !controller.signal.aborted &&
+        projectPathRef.current === targetPath;
+
+      try {
+        const camResp = await fetchVideoCameras(targetPath, controller.signal);
+        if (!isCurrent()) return;
+        const hasVisibleCameras = camResp.visible && camResp.cameras.length > 0;
+        setSnapshot((prev) =>
+          buildCameraLoadSnapshot(prev, targetPath, camResp),
+        );
+        setErrorOwner(null);
+        setError(null);
+        if (!hasVisibleCameras) return;
+
+        const writeSeqAtStart = captionsWriteSeqRef.current;
+        const hydratedCaptions = await fetchVideoCaptionsConfig(
+          targetPath,
+          controller.signal,
+        ).catch((captionFailure: unknown) => {
+          if (!isCurrent() || isAbortError(captionFailure)) {
+            throw captionFailure;
+          }
+          return null;
+        });
+        if (!isCurrent() || captionsWriteSeqRef.current !== writeSeqAtStart) {
+          return;
+        }
+        patchSnapshot(targetPath, { savedCaptions: hydratedCaptions });
+      } catch (failure: unknown) {
+        if (!isCurrent() || isAbortError(failure)) return;
+        setErrorOwner(targetPath);
+        setError(errorMessage(failure, LOAD_FAILED));
+      } finally {
+        if (loadControllerRef.current === controller) {
+          loadControllerRef.current = null;
+        }
+        if (mountedRef.current) {
+          setLoadingPath((cur) => (cur === targetPath ? null : cur));
+        }
+      }
+    },
+    [patchSnapshot, setError],
+  );
+
   useEffect(() => {
     projectPathRef.current = projectPath;
     mutationControllerRef.current?.abort();
@@ -238,68 +295,26 @@ export function useVideoReframe(
       loadControllerRef.current = null;
       return;
     }
-
-    loadControllerRef.current?.abort();
-    const controller = new AbortController();
-    loadControllerRef.current = controller;
-    requestIdRef.current += 1;
-    const requestId = requestIdRef.current;
-
-    const isCurrent = () =>
-      mountedRef.current &&
-      requestIdRef.current === requestId &&
-      !controller.signal.aborted;
-
-    void (async () => {
-      try {
-        const camResp = await fetchVideoCameras(projectPath, controller.signal);
-        if (!isCurrent()) return;
-        const hasVisibleCameras = camResp.visible && camResp.cameras.length > 0;
-        setSnapshot((prev) =>
-          buildCameraLoadSnapshot(prev, projectPath, camResp),
-        );
-        setErrorOwner(null);
-        setError(null);
-        if (!hasVisibleCameras) return;
-
-        const writeSeqAtStart = captionsWriteSeqRef.current;
-        let hydratedCaptions: CaptionsConfigResponse | null = null;
-        try {
-          hydratedCaptions = await fetchVideoCaptionsConfig(
-            projectPath,
-            controller.signal,
-          );
-        } catch (captionFailure: unknown) {
-          if (!isCurrent() || isAbortError(captionFailure)) return;
-          hydratedCaptions = null;
-        }
-        if (!isCurrent() || captionsWriteSeqRef.current !== writeSeqAtStart) {
-          return;
-        }
-        patchSnapshot(projectPath, { savedCaptions: hydratedCaptions });
-      } catch (failure: unknown) {
-        if (!isCurrent() || isAbortError(failure)) return;
-        setErrorOwner(projectPath);
-        setError(errorMessage(failure, LOAD_FAILED));
-      } finally {
-        if (loadControllerRef.current === controller) {
-          loadControllerRef.current = null;
-        }
-      }
-    })();
-
+    void runCameraLoad(projectPath);
     return () => {
       requestIdRef.current += 1;
-      controller.abort();
-      if (loadControllerRef.current === controller) {
-        loadControllerRef.current = null;
-      }
+      loadControllerRef.current?.abort();
+      loadControllerRef.current = null;
     };
-  }, [active, patchSnapshot, projectPath, setError]);
+  }, [active, projectPath, runCameraLoad]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    if (!active) return;
+    setLoadingPath(projectPath);
+    await runCameraLoad(projectPath);
+  }, [active, projectPath, runCameraLoad]);
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
-  const loading = active && scoped === null && errorOwner !== projectPath;
+  const loading =
+    active &&
+    (loadingPath === projectPath ||
+      (scoped === null && errorOwner !== projectPath));
   const cameras = useMemo(
     () => (scoped?.visible ? scoped.cameras : []),
     [scoped],
@@ -447,10 +462,9 @@ export function useVideoReframe(
   );
 
   const setCaptionsEnabled = useCallback(
-    (nextEnabled: boolean) => updateCaptions({ enabled: nextEnabled }),
+    (v: boolean) => updateCaptions({ enabled: v }),
     [updateCaptions],
   );
-
   const setCaptionsStyleId = useCallback(
     (styleId: string) => updateCaptions({ styleId }),
     [updateCaptions],
@@ -477,9 +491,8 @@ export function useVideoReframe(
     (fmt: CaptionFormat) => updateCaptions({ fmt }),
     [updateCaptions],
   );
-
   const setHighlightActiveWord = useCallback(
-    (highlightActiveWord: boolean) => updateCaptions({ highlightActiveWord }),
+    (v: boolean) => updateCaptions({ highlightActiveWord: v }),
     [updateCaptions],
   );
 
@@ -570,24 +583,18 @@ export function useVideoReframe(
   const persistCameraFraming = useCallback(
     async (box: FrameBoxPayload | null) => {
       if (!selectedCameraId) return;
-      const targetCameraId = selectedCameraId;
-      const targetScope = activeScope;
+      const camId = selectedCameraId;
+      const scope = activeScope;
       await runAction(
         (targetPath, signal) =>
           setCameraReframe({
             projectPath: targetPath,
-            cameraId: targetCameraId,
+            cameraId: camId,
             framing: box,
             signal,
           }),
         (targetPath, update) =>
-          commitCameraFraming(
-            targetPath,
-            targetCameraId,
-            targetScope,
-            box,
-            update,
-          ),
+          commitCameraFraming(targetPath, camId, scope, box, update),
       );
     },
     [activeScope, commitCameraFraming, runAction, selectedCameraId],
@@ -602,12 +609,6 @@ export function useVideoReframe(
   const clearCameraReframe = useCallback(
     () => persistCameraFraming(null),
     [persistCameraFraming],
-  );
-
-  const applyLastUpdate = useCallback(
-    (targetPath: string, update: ReframeUpdateResponse) =>
-      patchSnapshot(targetPath, { lastUpdate: update }),
-    [patchSnapshot],
   );
 
   const persistShotReframe = useCallback(
@@ -627,10 +628,11 @@ export function useVideoReframe(
             aspect: wire,
             signal,
           }),
-        applyLastUpdate,
+        (targetPath, update) =>
+          patchSnapshot(targetPath, { lastUpdate: update }),
       );
     },
-    [applyLastUpdate, runAction, selectedShotId],
+    [patchSnapshot, runAction, selectedShotId],
   );
 
   const saveShotReframe = useCallback(
@@ -789,5 +791,6 @@ export function useVideoReframe(
     setHighlightActiveWord,
     saveCaptionsConfig,
     renderCaptions,
+    refresh,
   };
 }

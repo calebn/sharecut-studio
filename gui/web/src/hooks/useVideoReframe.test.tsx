@@ -733,4 +733,43 @@ describe("useVideoReframe", () => {
       maxLines: 1,
     });
   });
+
+  it("tracks loading through refresh() after errors and loads", async () => {
+    const refreshLoad = deferred<{
+      visible: boolean;
+      cameras: ReturnType<typeof videoCamera>[];
+    }>();
+    vi.mocked(fetchVideoCameras)
+      .mockRejectedValueOnce(new Error("Cameras down"))
+      .mockReturnValueOnce(refreshLoad.promise);
+    vi.mocked(fetchVideoCaptionsConfig).mockResolvedValue(captionsConfig());
+
+    const { result } = renderHook(() =>
+      useVideoReframe({
+        enabled: true,
+        projectPath: "/episodes/refresh.sharecut",
+      }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBe("Cameras down");
+    expect(result.current.visible).toBe(false);
+
+    let pendingRefresh!: Promise<void>;
+    act(() => {
+      pendingRefresh = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      refreshLoad.resolve({
+        visible: true,
+        cameras: [videoCamera({ camera_id: "cam-a", label: "Host Cam" })],
+      });
+      await pendingRefresh;
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(result.current.visible).toBe(true);
+    expect(result.current.cameras).toHaveLength(1);
+  });
 });

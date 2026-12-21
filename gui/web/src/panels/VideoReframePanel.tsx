@@ -1,4 +1,10 @@
-import { type CSSProperties, type KeyboardEvent, useId, useMemo } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  useId,
+  useMemo,
+} from "react";
 import type {
   CaptionFormat,
   CropReframeAspect,
@@ -14,7 +20,6 @@ import {
   type VideoReframeModel,
 } from "../hooks/useVideoReframe";
 import { useVideoReframePreview } from "../hooks/useVideoReframePreview";
-import { useModels } from "../models";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -32,6 +37,7 @@ import {
   extractCaptionPreviewLines,
   splitHighlightWord,
 } from "../video/videoReframeMath";
+import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const SECTION_LABEL = "Video reframe and captions";
@@ -71,9 +77,11 @@ function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
 export function VideoReframePanelView({
   model,
   previewManifest = null,
+  emptyFallback,
 }: {
   readonly model: VideoReframeModel;
   readonly previewManifest?: VideoManifestResponse | null;
+  readonly emptyFallback?: ReactNode;
 }) {
   const shotInputId = useId();
 
@@ -164,11 +172,39 @@ export function VideoReframePanelView({
   };
 
   if (!model.visible) {
-    return model.error ? (
-      <section className="video-reframe-panel" aria-label={SECTION_LABEL}>
-        <InlineError message={model.error} />
-      </section>
-    ) : null;
+    if (model.error) {
+      return (
+        <section
+          className="video-reframe-panel"
+          aria-label={SECTION_LABEL}
+          aria-busy={model.loading || undefined}
+        >
+          <InlineError message={model.error} />
+          <div className="video-reframe-toolbar">
+            <Button
+              disabledReason={model.loading ? "Refreshing cameras." : undefined}
+              onClick={() => void model.refresh()}
+            >
+              Retry
+            </Button>
+          </div>
+        </section>
+      );
+    }
+    if (model.loading && emptyFallback) {
+      return (
+        <section
+          className="video-reframe-panel"
+          aria-label={SECTION_LABEL}
+          aria-busy="true"
+        >
+          <p className="video-reframe-meta" role="status">
+            Checking cameras…
+          </p>
+        </section>
+      );
+    }
+    return emptyFallback ? <>{emptyFallback}</> : null;
   }
 
   const noCameraReason = model.selectedCameraId
@@ -191,7 +227,7 @@ export function VideoReframePanelView({
     <section
       className="video-reframe-panel"
       aria-label={SECTION_LABEL}
-      aria-busy={model.busy || undefined}
+      aria-busy={model.busy || model.loading || undefined}
     >
       <div className="video-reframe-header">
         <h3 className="video-reframe-title">{SECTION_LABEL}</h3>
@@ -222,6 +258,18 @@ export function VideoReframePanelView({
               </ToggleButton>
             ))}
           </SegmentedControl>
+          <Button
+            disabledReason={
+              model.busy
+                ? BUSY_REASON
+                : model.loading
+                  ? "Refreshing cameras."
+                  : undefined
+            }
+            onClick={() => void model.refresh()}
+          >
+            Refresh
+          </Button>
         </div>
       </div>
 
@@ -549,6 +597,7 @@ export type VideoReframePanelProps = {
   readonly initialShotId?: string | null;
   readonly onSelectCamera?: (cameraId: string) => void;
   readonly onSelectShot?: (shotId: string) => void;
+  readonly emptyFallback?: ReactNode;
 };
 
 function VideoReframePanelHost({
@@ -557,6 +606,7 @@ function VideoReframePanelHost({
   initialShotId,
   onSelectCamera,
   onSelectShot,
+  emptyFallback,
 }: VideoReframePanelProps & {
   readonly projectPath: string;
 }) {
@@ -584,34 +634,34 @@ function VideoReframePanelHost({
     quickFp: selectedQuickFp,
   });
   return (
-    <VideoReframePanelView model={model} previewManifest={previewManifest} />
+    <VideoReframePanelView
+      model={model}
+      previewManifest={previewManifest}
+      emptyFallback={emptyFallback}
+    />
   );
 }
 
 /**
  * Host-only Video Reframe & Captions panel: renders nothing when video is
- * disabled, for guests, on Home, or on audio-only episodes.
+ * disabled, for guests, on Home, or on audio-only episodes without `emptyFallback`.
  */
 export function VideoReframePanel({
   initialCameraId,
   initialShotId,
   onSelectCamera,
   onSelectShot,
+  emptyFallback,
 }: VideoReframePanelProps = {}) {
-  const video = useModels().video;
-  const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
-  const projectPath = useDaw((s) => s.projectPath);
-  return video &&
-    guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
+  const hostPath = useHostVideoProjectPath();
+  return hostPath !== null ? (
     <VideoReframePanelHost
-      projectPath={projectPath}
+      projectPath={hostPath}
       initialCameraId={initialCameraId}
       initialShotId={initialShotId}
       onSelectCamera={onSelectCamera}
       onSelectShot={onSelectShot}
+      emptyFallback={emptyFallback}
     />
   ) : null;
 }
