@@ -9,8 +9,7 @@ const SETUP_WAITING_CODE = "pipeline_setup_waiting";
 /**
  * Says why a transcription run did not start, in one plain sentence. A refusal
  * for setup names the next step (`getReady` opens where Get lives); the toast
- * goes when the person leaves the stage it was raised on. Prepare and Edit
- * both start runs, so both announce through here.
+ * goes when the person leaves the stage it was raised on.
  */
 export function announceStartFailure(
   error: unknown,
