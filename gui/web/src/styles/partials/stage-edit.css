@@ -41,23 +41,6 @@
   flex: 1 1 auto;
 }
 
-.edit-lanes-stack {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-block-size: 0;
-  min-inline-size: 0;
-}
-
-.edit-lanes-stack > .timeline-area {
-  flex: 1 1 auto;
-  min-block-size: 0;
-}
-
-.edit-lanes-stack > .program-bar {
-  flex: 0 0 auto;
-}
-
 .edit-workspace--stacked .edit-timeline-col,
 .edit-workspace--stacked .edit-script {
   flex: 1 1 50%;
