@@ -21,7 +21,6 @@ from podcast_mcp.engines.audio_audit import (
     list_bleed_words,
     list_flagged_words,
     list_low_audibility_words,
-    load_mono_full,
     measure_window_rms_db,
     recommend_boundary_fades,
 )
@@ -31,6 +30,7 @@ from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, CopyPath, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.play_audit import write_stem_hash
 from podcast_mcp.engines.transcribe import TranscriptionEngine
+from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,

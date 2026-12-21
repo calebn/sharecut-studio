@@ -19,7 +19,7 @@ from podcast_mcp.engines.asr_timing import (
     word_duration_is_anomalous,
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.health_diagnostics import mains_hum_samples
+from podcast_mcp.engines.health_diagnostics import mains_hum_stream
 from podcast_mcp.engines.lane_words import (
     WordKey,
     lane_transcripts,
@@ -34,7 +34,7 @@ from podcast_mcp.engines.sparse_voice_offsets import (
     elevate_sparse_voice_offsets as _elevate_sparse_voice_offsets,
 )
 from podcast_mcp.engines.timemap import timeline_to_source
-from podcast_mcp.engines.ungated_audio import load_mono_full, raw_samples_on_timeline
+from podcast_mcp.engines.ungated_audio import mono_chunks, raw_samples_on_timeline
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
@@ -105,9 +105,8 @@ def detect_mains_hum(
     threshold_ratio: float = 0.05,
 ) -> dict[str, Any]:
     """Flag mains hum (50/60Hz + harmonics) via quiet-frame Welch PSD tonal prominence."""
-    samples = load_mono_full(path, sample_rate=sample_rate)
-    return mains_hum_samples(
-        samples,
+    return mains_hum_stream(
+        lambda: mono_chunks(path, sample_rate=sample_rate),
         sample_rate=sample_rate,
         hum_freqs=hum_freqs,
         harmonics=harmonics,

@@ -170,14 +170,14 @@ def run_assemble_benchmark(project: EpisodeProject) -> PipelineBenchmarkResult:
 
 
 def run_reconcile_benchmark(project: EpisodeProject) -> PipelineBenchmarkResult:
-    from podcast_mcp.engines import audio_audit
+    from podcast_mcp.engines import ungated_audio
 
     result = PipelineBenchmarkResult()
     AnalysisPolicy.from_defaults(defaults=load_defaults())
     map_calls = {"n": 0}
     mono_calls = {"n": 0}
     original_map = compute_word_audibility_map
-    original_mono = audio_audit.load_mono_full
+    original_mono = ungated_audio.load_mono_full
 
     def counting_map(*args, **kwargs):
         map_calls["n"] += 1
@@ -198,10 +198,6 @@ def run_reconcile_benchmark(project: EpisodeProject) -> PipelineBenchmarkResult:
         patch(
             "podcast_mcp.engines.transcript_reconcile.compute_word_audibility_map",
             side_effect=counting_map,
-        ),
-        patch(
-            "podcast_mcp.engines.audio_audit.load_mono_full",
-            side_effect=counting_mono,
         ),
         patch(
             "podcast_mcp.engines.pcm_cache.load_mono_full",

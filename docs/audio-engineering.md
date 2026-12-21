@@ -307,6 +307,9 @@ audible relative to the track's voice level (`hum_db >= voice_db - 45 dB`). Retu
 `hum_detected`, `dominant_frequency`, `energy_ratios`, `threshold_ratio`, `hum_db`,
 `prominence_db`, `harmonics_detected`, and a plain-language `recommendation`.
 
+The file is read twice as a stream (`mono_chunks`), once for the levels and once for the
+quiet-run windows, so a three-hour episode is never held in memory.
+
 ## Premix gain staging and headroom
 
 Before summing tracks into the premix, `mix_with_music` (`engines/music_mix.py`) stages each

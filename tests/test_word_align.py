@@ -16,7 +16,6 @@ from ctc_fakes import HI_BYE_HOT, HI_BYE_TOKENS, FakeBackend, RecordingBackend
 from model_pin_helpers import pin_word_aligner_to_fake_snapshot
 from pcm_fakes import FakeStreamEngine
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines.audio_audit import load_mono_full
 from podcast_mcp.engines.ctc_forced_align import (
     ALIGNMENT_SCORE_METHOD,
     SAMPLE_RATE_WAV2VEC2,
@@ -30,6 +29,7 @@ from podcast_mcp.engines.models.word_aligner import (
     WordAlignerPinMismatchError,
     word_aligner_model,
 )
+from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.engines.word_align import (
     OnnxCtcBackend,
     WordAligner,
@@ -188,7 +188,7 @@ def test_word_aligner_align_streams_the_decode_once(monkeypatch, tmp_path) -> No
     def _boom(*args, **kwargs):
         raise AssertionError("align() must not decode the whole file up front")
 
-    monkeypatch.setattr("podcast_mcp.engines.audio_audit.load_mono_full", _boom)
+    monkeypatch.setattr("podcast_mcp.engines.ungated_audio.load_mono_full", _boom)
 
     vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
     backend = FakeBackend(vocab, HI_BYE_HOT, frames=7, vocab_size=7)
