@@ -3941,6 +3941,24 @@ export interface SocialVideoClipPlanResponse {
   plan: SocialClipExportPlanResponse;
 }
 
+export interface SocialVideoClipRenderResponse {
+  clip_id: string;
+  preset_id:
+    | "youtube_4k"
+    | "youtube_1080p"
+    | "social_vertical"
+    | "social_square"
+    | "social_portrait";
+  video_relpath: string;
+  sidecar_relpath?: string | null;
+  captions_burned_in: boolean;
+  encoder_used: string;
+  plan_digest: string;
+  bytes_written: number;
+  duration_sec: number;
+  master_audio_muxed: boolean;
+}
+
 export interface Soundbite {
   title: string;
   start: number;
@@ -4501,6 +4519,25 @@ export interface VideoExportReadinessResponse {
   duration_sec?: number;
 }
 
+export interface VideoExportRenderResponse {
+  preset_id:
+    | "youtube_4k"
+    | "youtube_1080p"
+    | "social_vertical"
+    | "social_square"
+    | "social_portrait";
+  output_relpath: string;
+  total_chunks: number;
+  cache_hits: number;
+  chunks_rendered: number;
+  encoder_tier: "hw" | "openh264" | "none";
+  encoder_used: string;
+  plan_digest: string;
+  bytes_written: number;
+  duration_sec: number;
+  master_audio_muxed: boolean;
+}
+
 export interface VideoHandoffExportResponse {
   format: "otio" | "fcpxml";
   output_relpath: string;
@@ -4938,7 +4975,9 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/captions/render": RenderedCaptionsResponse;
   readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;
   readonly "POST /api/video/export/plan": ProjectChunkExportPlanResponse;
+  readonly "POST /api/video/export/render": VideoExportRenderResponse;
   readonly "POST /api/video/export/social-clip": SocialVideoClipPlanResponse;
+  readonly "POST /api/video/export/social-clip/render": SocialVideoClipRenderResponse;
   readonly "POST /api/video/multipart/bucket/evaluate": RecordingBucketEvaluationResponse;
   readonly "POST /api/video/multipart/plan": RecordingMultipartPlanResponse;
   readonly "POST /api/video/native-capture/ios-privacy/audit": IosPrivacyAuditResponse;

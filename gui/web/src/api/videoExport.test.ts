@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   socialVideoClipPlanResult,
+  socialVideoClipRenderResult,
   videoExportPlanResult,
   videoExportReadiness,
+  videoExportRenderResult,
   videoHandoffResult,
 } from "../test/videoExportFixtures";
 import {
@@ -10,6 +12,8 @@ import {
   fetchVideoExportReadiness,
   planVideoExport,
   planVideoSocialClip,
+  renderVideoExport,
+  renderVideoSocialClip,
 } from "./videoExport";
 
 const PROJECT_PATH = "/episodes/ep 12/episode.sharecut";
@@ -40,6 +44,17 @@ describe("videoExport API adapter", () => {
     ).rejects.toThrow();
     await expect(
       planVideoExport({ projectPath: "record:rec-token" }),
+    ).rejects.toThrow();
+    await expect(renderVideoExport({ projectPath: "   " })).rejects.toThrow(
+      /episode path/,
+    );
+    await expect(
+      renderVideoSocialClip({
+        projectPath: "share:guest-token",
+        clipId: "clip-1",
+        startSec: 0,
+        endSec: 5,
+      }),
     ).rejects.toThrow();
     expect(spy).not.toHaveBeenCalled();
   });
@@ -191,5 +206,94 @@ describe("videoExport API adapter", () => {
       preset_id: "social_vertical",
       write_sidecar: true,
     });
+  });
+
+  it("renderVideoExport posts render options and validates summary payload", async () => {
+    const expected = videoExportRenderResult({ preset_id: "youtube_4k" });
+    const spy = reply(expected);
+
+    const actual = await renderVideoExport({
+      projectPath: PROJECT_PATH,
+      presetId: "youtube_4k",
+      outputPath: "deliverables/ep12.mp4",
+      masterAudioPath: "export/master.wav",
+      cacheDirRel: "cache/custom",
+      allowHevcHardware: true,
+      requireMasterAudio: false,
+    });
+
+    expect(actual).toEqual(expected);
+    const [url, init] = spy.mock.calls[0] ?? [];
+    expect(url).toBe(`/api/video/export/render?${PATH_QUERY}`);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      preset_id: "youtube_4k",
+      output_path: "deliverables/ep12.mp4",
+      master_audio_path: "export/master.wav",
+      cache_dir_rel: "cache/custom",
+      allow_hevc_hardware: true,
+      require_master_audio: false,
+    });
+
+    reply({ preset_id: "youtube_1080p", encoder_tier: "bad" });
+    await expect(
+      renderVideoExport({ projectPath: PROJECT_PATH }),
+    ).rejects.toThrow("Invalid video export render payload.");
+  });
+
+  it("renderVideoSocialClip enforces bounds, forwards options, and validates response", async () => {
+    const expected = socialVideoClipRenderResult({ sidecar_relpath: null });
+    const spy = reply(expected);
+
+    await expect(
+      renderVideoSocialClip({
+        projectPath: PROJECT_PATH,
+        clipId: "clip-1",
+        startSec: 15,
+        endSec: 10,
+      }),
+    ).rejects.toThrow("Social clip end time must be after start time.");
+    expect(spy).not.toHaveBeenCalled();
+
+    const actual = await renderVideoSocialClip({
+      projectPath: PROJECT_PATH,
+      clipId: "clip-1",
+      startSec: 5,
+      endSec: 35,
+      presetId: "social_square",
+      burnCaptions: true,
+      highlightActiveWord: true,
+      writeSidecar: false,
+      requireMasterAudio: false,
+      allowHevcHardware: true,
+      masterAudioPath: "export/master.wav",
+    });
+
+    expect(actual).toEqual(expected);
+    const [url, init] = spy.mock.calls[0] ?? [];
+    expect(url).toBe(`/api/video/export/social-clip/render?${PATH_QUERY}`);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      clip_id: "clip-1",
+      start_sec: 5,
+      end_sec: 35,
+      preset_id: "social_square",
+      burn_captions: true,
+      highlight_active_word: true,
+      write_sidecar: false,
+      require_master_audio: false,
+      allow_hevc_hardware: true,
+      master_audio_path: "export/master.wav",
+    });
+
+    reply({ clip_id: "clip-1", preset_id: "bad" });
+    await expect(
+      renderVideoSocialClip({
+        projectPath: PROJECT_PATH,
+        clipId: "clip-1",
+        startSec: 0,
+        endSec: 5,
+      }),
+    ).rejects.toThrow("Invalid social video clip render payload.");
   });
 });

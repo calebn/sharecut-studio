@@ -14,10 +14,14 @@ from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
 from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
+    SocialClipRenderOptions,
+    VideoRenderOptions,
     check_video_export_readiness,
     export_video_handoff,
     plan_project_social_clip,
     plan_project_video_export,
+    render_project_social_clip,
+    render_project_video,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -72,6 +76,28 @@ class SocialVideoClipPlanRequest(_StrictInput):
     end_sec: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
     preset_id: PresetId = "social_vertical"
     write_sidecar: StrictBool = False
+
+
+class VideoExportRenderRequest(_StrictInput):
+    preset_id: PresetId = "youtube_1080p"
+    output_path: StrictStr | None = None
+    master_audio_path: StrictStr | None = None
+    cache_dir_rel: StrictStr | None = None
+    allow_hevc_hardware: StrictBool = False
+    require_master_audio: StrictBool = True
+
+
+class SocialVideoClipRenderRequest(_StrictInput):
+    clip_id: StrictStr = Field(..., min_length=1)
+    start_sec: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
+    end_sec: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
+    preset_id: PresetId = "social_vertical"
+    burn_captions: StrictBool = False
+    highlight_active_word: StrictBool = False
+    write_sidecar: StrictBool = True
+    require_master_audio: StrictBool = True
+    allow_hevc_hardware: StrictBool = False
+    master_audio_path: StrictStr | None = None
 
 
 class VideoExportReadinessResponse(_FromAttr):
@@ -211,6 +237,33 @@ class SocialVideoClipPlanResponse(BaseModel):
     sidecar_relpath: str
     sidecar_written: bool
     plan: SocialClipExportPlanResponse
+
+
+class VideoExportRenderResponse(BaseModel):
+    preset_id: PresetId
+    output_relpath: str
+    total_chunks: int
+    cache_hits: int
+    chunks_rendered: int
+    encoder_tier: EncoderTier
+    encoder_used: str
+    plan_digest: str
+    bytes_written: int
+    duration_sec: float
+    master_audio_muxed: bool
+
+
+class SocialVideoClipRenderResponse(BaseModel):
+    clip_id: str
+    preset_id: PresetId
+    video_relpath: str
+    sidecar_relpath: str | None = None
+    captions_burned_in: bool
+    encoder_used: str
+    plan_digest: str
+    bytes_written: int
+    duration_sec: float
+    master_audio_muxed: bool
 
 
 def _coded_error(exc: CodedValueError) -> HTTPException:
@@ -392,4 +445,91 @@ def video_export_social_clip(
         sidecar_relpath=srel,
         sidecar_written=result.sidecar_written,
         plan=plan,
+    )
+
+
+@router.post("/api/video/export/render", response_model=VideoExportRenderResponse)
+def video_export_render(
+    body: VideoExportRenderRequest,
+    request: Request,
+    path: str | None = Query(None),
+) -> VideoExportRenderResponse:
+    ws = _require_video_workspace(request, path)
+    workspace = ws.path.parent
+    default_opts = VideoRenderOptions()
+    options = VideoRenderOptions(
+        preset_id=body.preset_id,
+        output_path=body.output_path,
+        master_audio_path=body.master_audio_path,
+        cache_dir_rel=(
+            body.cache_dir_rel if body.cache_dir_rel is not None else default_opts.cache_dir_rel
+        ),
+        allow_hevc_hardware=body.allow_hevc_hardware,
+        require_master_audio=body.require_master_audio,
+    )
+    result = _call(lambda: render_project_video(ws, options=options))
+    return VideoExportRenderResponse(
+        preset_id=result.preset_id,
+        output_relpath=_scrub_relpath(result.output_relpath, workspace),
+        total_chunks=result.total_chunks,
+        cache_hits=result.cache_hits,
+        chunks_rendered=result.chunks_rendered,
+        encoder_tier=_scrub_tier(result.encoder_tier),
+        encoder_used=result.encoder_used,
+        plan_digest=result.plan_digest,
+        bytes_written=result.bytes_written,
+        duration_sec=result.duration_sec,
+        master_audio_muxed=result.master_audio_muxed,
+    )
+
+
+def _scrub_tier(raw: str) -> EncoderTier:
+    if raw == "hw":
+        return "hw"
+    if raw == "openh264":
+        return "openh264"
+    return "none"
+
+
+@router.post("/api/video/export/social-clip/render", response_model=SocialVideoClipRenderResponse)
+def video_export_social_clip_render(
+    body: SocialVideoClipRenderRequest,
+    request: Request,
+    path: str | None = Query(None),
+) -> SocialVideoClipRenderResponse:
+    ws = _require_video_workspace(request, path)
+    workspace = ws.path.parent
+    options = SocialClipRenderOptions(
+        preset_id=body.preset_id,
+        burn_captions=body.burn_captions,
+        highlight_active_word=body.highlight_active_word,
+        write_sidecar=body.write_sidecar,
+        require_master_audio=body.require_master_audio,
+        allow_hevc_hardware=body.allow_hevc_hardware,
+        master_audio_path=body.master_audio_path,
+    )
+    result = _call(
+        lambda: render_project_social_clip(
+            ws,
+            clip_id=body.clip_id,
+            start_sec=float(body.start_sec),
+            end_sec=float(body.end_sec),
+            options=options,
+        )
+    )
+    return SocialVideoClipRenderResponse(
+        clip_id=result.clip_id,
+        preset_id=result.preset_id,
+        video_relpath=_scrub_relpath(result.video_relpath, workspace),
+        sidecar_relpath=(
+            _scrub_relpath(result.sidecar_relpath, workspace)
+            if result.sidecar_relpath is not None
+            else None
+        ),
+        captions_burned_in=result.captions_burned_in,
+        encoder_used=result.encoder_used,
+        plan_digest=result.plan_digest,
+        bytes_written=result.bytes_written,
+        duration_sec=result.duration_sec,
+        master_audio_muxed=result.master_audio_muxed,
     )

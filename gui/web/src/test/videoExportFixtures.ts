@@ -2,9 +2,11 @@ import type {
   EncoderCandidateResponse,
   ProjectChunkExportPlanResponse,
   SocialVideoClipPlanResponse,
+  SocialVideoClipRenderResponse,
   VideoExportReadinessResponse,
+  VideoExportRenderResponse,
   VideoHandoffExportResponse,
-} from "../api";
+} from "../types/api.generated";
 
 export function encoderCandidate(
   overrides: Partial<EncoderCandidateResponse> = {},
@@ -147,6 +149,43 @@ export function socialVideoClipPlanResult(
         captions_format: "burned_in",
       },
     },
+    ...overrides,
+  };
+}
+
+export function videoExportRenderResult(
+  overrides: Partial<VideoExportRenderResponse> = {},
+): VideoExportRenderResponse {
+  return {
+    preset_id: "youtube_1080p",
+    output_relpath: "export/youtube_1080p.mp4",
+    total_chunks: 2,
+    cache_hits: 1,
+    chunks_rendered: 1,
+    encoder_tier: "hw",
+    encoder_used: "h264_videotoolbox",
+    plan_digest: "plan-digest-sha256",
+    bytes_written: 102400,
+    duration_sec: 120.5,
+    master_audio_muxed: true,
+    ...overrides,
+  };
+}
+
+export function socialVideoClipRenderResult(
+  overrides: Partial<SocialVideoClipRenderResponse> = {},
+): SocialVideoClipRenderResponse {
+  return {
+    clip_id: "clip-1",
+    preset_id: "social_vertical",
+    video_relpath: "export/clips/clip-1.mp4",
+    sidecar_relpath: "export/clips/clip-1.json",
+    captions_burned_in: true,
+    encoder_used: "h264_videotoolbox",
+    plan_digest: "clip-digest-sha256",
+    bytes_written: 32768,
+    duration_sec: 30,
+    master_audio_muxed: true,
     ...overrides,
   };
 }

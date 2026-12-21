@@ -191,6 +191,11 @@ for _mod, _syms in (
         "set_camera_reframe set_shot_reframe",
     ),
     (
+        "video_render",
+        "SocialClipRenderOptions SocialClipRenderResult VideoRenderOptions "
+        "VideoRenderResult render_project_social_clip render_project_video",
+    ),
+    (
         "video_segment_landing",
         "CameraContinuityAuditResult LandVideoSegmentResult SegmentContinuitySpanResult "
         "SegmentLedgerAnchor SegmentReclaimEvaluationResult SegmentReclaimRequest "

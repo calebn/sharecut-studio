@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -10,7 +11,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.gui.routes import video_export as ve_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -32,8 +34,10 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.episode import MediaAsset
+from podcast_mcp.services.media import SocialClipRenderResult, VideoRenderResult
 from podcast_mcp.services.media import video_export as ve_svc
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 
 HW_PROBE = VideoEncoderProbe(
@@ -65,9 +69,20 @@ _ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("GET", "/api/video/export/readiness", None),
     ("POST", "/api/video/export/handoff", {"fmt": "otio"}),
     ("POST", "/api/video/export/plan", {"preset_id": "youtube_1080p"}),
+    ("POST", "/api/video/export/render", {"preset_id": "youtube_1080p"}),
     (
         "POST",
         "/api/video/export/social-clip",
+        {
+            "clip_id": "hook_1",
+            "start_sec": 5.0,
+            "end_sec": 20.0,
+            "preset_id": "social_vertical",
+        },
+    ),
+    (
+        "POST",
+        "/api/video/export/social-clip/render",
         {
             "clip_id": "hook_1",
             "start_sec": 5.0,
@@ -605,6 +620,46 @@ def test_scrub_relpath_strips_host_prefixes_and_traversal(tmp_path: Path) -> Non
             "/api/video/export/social-clip",
             json.dumps({"clip_id": "c1", "start_sec": 0.0, "end_sec": 5.0, "extra": "no"}),
         ),
+        (
+            "POST",
+            "/api/video/export/render",
+            json.dumps({"preset_id": "8k_ultra"}),
+        ),
+        (
+            "POST",
+            "/api/video/export/render",
+            json.dumps({"allow_hevc_hardware": "yes"}),
+        ),
+        (
+            "POST",
+            "/api/video/export/render",
+            json.dumps({"require_master_audio": True, "unexpected": 1}),
+        ),
+        (
+            "POST",
+            "/api/video/export/social-clip/render",
+            json.dumps({"clip_id": "", "start_sec": 0.0, "end_sec": 5.0}),
+        ),
+        (
+            "POST",
+            "/api/video/export/social-clip/render",
+            json.dumps({"clip_id": "c1", "start_sec": True, "end_sec": 5.0}),
+        ),
+        (
+            "POST",
+            "/api/video/export/social-clip/render",
+            '{"clip_id":"c1","start_sec":0.0,"end_sec":NaN}',
+        ),
+        (
+            "POST",
+            "/api/video/export/social-clip/render",
+            json.dumps({"clip_id": "c1", "start_sec": 0.0, "end_sec": 5.0, "burn_captions": 1}),
+        ),
+        (
+            "POST",
+            "/api/video/export/social-clip/render",
+            json.dumps({"clip_id": "c1", "start_sec": 0.0, "end_sec": 5.0, "extra": "no"}),
+        ),
     ],
 )
 def test_hostile_request_payloads_rejected_422(
@@ -689,3 +744,262 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     no_cookie = untrusted_client.get("/api/video/export/readiness")
     assert no_cookie.status_code == 403
     assert no_cookie.headers["X-Sharecut-Error-Code"] == "authz_denied"
+    no_cookie_render = untrusted_client.post(
+        "/api/video/export/render", json={"preset_id": "youtube_1080p"}
+    )
+    assert no_cookie_render.status_code == 403
+    assert no_cookie_render.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+
+def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    workspace = tmp_path / "ep_render_mock"
+    proj_path = _save_project_fixture(workspace, with_video=True)
+    client = _make_client(served_project=proj_path)
+
+    captured_video_opts: list[Any] = []
+
+    def _fake_render_video(_ws: Any, *, options: Any = None, **_kw: Any) -> VideoRenderResult:
+        captured_video_opts.append(options)
+        return VideoRenderResult(
+            preset_id="youtube_4k",
+            output_relpath=str(workspace / "export" / "custom.mp4"),
+            total_chunks=3,
+            cache_hits=2,
+            chunks_rendered=1,
+            encoder_tier="hw",
+            encoder_used="h264_videotoolbox",
+            plan_digest="digest-video-123",
+            bytes_written=4096,
+            duration_sec=135.0,
+            master_audio_muxed=True,
+        )
+
+    monkeypatch.setattr(ve_routes, "render_project_video", _fake_render_video)
+    vid_resp = client.post(
+        "/api/video/export/render",
+        json={
+            "preset_id": "youtube_4k",
+            "output_path": "custom.mp4",
+            "master_audio_path": "export/mastered.wav",
+            "cache_dir_rel": "cache/custom",
+            "allow_hevc_hardware": True,
+            "require_master_audio": False,
+        },
+    )
+    assert vid_resp.status_code == 200
+    assert len(captured_video_opts) == 1
+    assert captured_video_opts[0].preset_id == "youtube_4k"
+    assert captured_video_opts[0].output_path == "custom.mp4"
+    assert captured_video_opts[0].cache_dir_rel == "cache/custom"
+    assert captured_video_opts[0].allow_hevc_hardware is True
+    assert captured_video_opts[0].require_master_audio is False
+    vid_data = vid_resp.json()
+    assert vid_data == {
+        "preset_id": "youtube_4k",
+        "output_relpath": "export/custom.mp4",
+        "total_chunks": 3,
+        "cache_hits": 2,
+        "chunks_rendered": 1,
+        "encoder_tier": "hw",
+        "encoder_used": "h264_videotoolbox",
+        "plan_digest": "digest-video-123",
+        "bytes_written": 4096,
+        "duration_sec": 135.0,
+        "master_audio_muxed": True,
+    }
+    assert str(workspace) not in vid_resp.text
+
+    captured_clip: list[tuple[str, float, float, Any]] = []
+
+    def _fake_render_clip(
+        _ws: Any, *, clip_id: str, start_sec: float, end_sec: float, options: Any = None, **_kw: Any
+    ) -> SocialClipRenderResult:
+        captured_clip.append((clip_id, start_sec, end_sec, options))
+        return SocialClipRenderResult(
+            clip_id=clip_id,
+            preset_id="social_square",
+            video_relpath=str(workspace / "export" / "clips" / f"{clip_id}.mp4"),
+            sidecar_relpath=None,
+            captions_burned_in=True,
+            encoder_used="libopenh264",
+            plan_digest="digest-clip-456",
+            bytes_written=2048,
+            duration_sec=10.0,
+            master_audio_muxed=False,
+        )
+
+    monkeypatch.setattr(ve_routes, "render_project_social_clip", _fake_render_clip)
+    clip_resp = client.post(
+        "/api/video/export/social-clip/render",
+        json={
+            "clip_id": "hook_99",
+            "start_sec": 5.0,
+            "end_sec": 15.0,
+            "preset_id": "social_square",
+            "burn_captions": True,
+            "highlight_active_word": True,
+            "write_sidecar": False,
+            "require_master_audio": False,
+            "allow_hevc_hardware": True,
+        },
+    )
+    assert clip_resp.status_code == 200
+    assert captured_clip[0][0] == "hook_99"
+    assert captured_clip[0][1] == 5.0
+    assert captured_clip[0][2] == 15.0
+    assert captured_clip[0][3].burn_captions is True
+    assert captured_clip[0][3].write_sidecar is False
+    assert clip_resp.json() == {
+        "clip_id": "hook_99",
+        "preset_id": "social_square",
+        "video_relpath": "export/clips/hook_99.mp4",
+        "sidecar_relpath": None,
+        "captions_burned_in": True,
+        "encoder_used": "libopenh264",
+        "plan_digest": "digest-clip-456",
+        "bytes_written": 2048,
+        "duration_sec": 10.0,
+        "master_audio_muxed": False,
+    }
+    assert str(workspace) not in clip_resp.text
+
+    # Error mapping & host path scrubbing across render routes.
+    def _raise_missing(*_args: Any, **_kwargs: Any) -> Any:
+        raise CodedValueError(f"Missing media under {workspace}/raw/cam1.mp4", code="missing_media")
+
+    monkeypatch.setattr(ve_routes, "render_project_video", _raise_missing)
+    err_missing = client.post("/api/video/export/render", json={"preset_id": "youtube_1080p"})
+    assert err_missing.status_code == 404
+    assert err_missing.headers["X-Sharecut-Error-Code"] == "missing_media"
+    assert err_missing.json()["detail"] == "Request failed"
+    assert str(workspace) not in err_missing.text
+
+    def _raise_bad_clip(*_args: Any, **_kwargs: Any) -> Any:
+        raise CodedValueError("Clip end_sec must exceed start_sec.", code="invalid_arguments")
+
+    monkeypatch.setattr(ve_routes, "render_project_social_clip", _raise_bad_clip)
+    err_range = client.post(
+        "/api/video/export/social-clip/render",
+        json={"clip_id": "hook_bad", "start_sec": 20.0, "end_sec": 10.0},
+    )
+    assert err_range.status_code == 400
+    assert err_range.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+
+
+def test_render_routes_live_ffmpeg_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    workspace = tmp_path / "ep_live_routes"
+    proj_path = _save_project_fixture(workspace, with_video=True, with_master_audio=False)
+    proj = EpisodeProject.model_validate_json(proj_path.read_text(encoding="utf-8"))
+    proj.timeline.duration_sec = 0.5
+    proj.sources[0].duration_sec = 0.5
+    proj.sources[1].duration_sec = 0.5
+    assert proj.sources[1].video is not None
+    proj.sources[1].video.width = 320
+    proj.sources[1].video.height = 240
+    proj.sources[1].video.duration_sec = 0.5
+    proj.timeline.tracks[0].media.duration_sec = 0.5
+    proj.timeline.program.shots = [Shot(id="s1", start=0.0, end=0.5, cam="cam1")]
+    proj.timeline.program.overlays = []
+    save_project(proj, proj_path)
+
+    raw_cam = workspace / "raw" / "video" / "cam1.mp4"
+    master_wav = workspace / "export" / "mastered.wav"
+    master_wav.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=navy:s=320x240:r=30:d=0.5",
+            "-c:v",
+            live_probe.encoder or "libopenh264",
+            "-pix_fmt",
+            "yuv420p",
+            str(raw_cam),
+        ],
+        check=True,
+        timeout=30,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=0.5",
+            "-c:a",
+            "pcm_s16le",
+            str(master_wav),
+        ],
+        check=True,
+        timeout=30,
+    )
+
+    client = _make_client(served_project=proj_path)
+    first = client.post(
+        "/api/video/export/render",
+        json={"preset_id": "youtube_1080p", "output_path": "live_ep.mp4"},
+    )
+    assert first.status_code == 200
+    first_data = first.json()
+    assert first_data["output_relpath"] == "export/live_ep.mp4"
+    assert first_data["total_chunks"] == 1
+    assert first_data["chunks_rendered"] == 1
+    assert first_data["cache_hits"] == 0
+    assert first_data["bytes_written"] > 0
+    assert first_data["master_audio_muxed"] is True
+    assert (workspace / first_data["output_relpath"]).is_file()
+    assert str(workspace) not in first.text
+
+    second = client.post(
+        "/api/video/export/render",
+        json={"preset_id": "youtube_1080p", "output_path": "live_ep.mp4"},
+    )
+    assert second.status_code == 200
+    second_data = second.json()
+    assert second_data["cache_hits"] == 1
+    assert second_data["chunks_rendered"] == 0
+
+    clip = client.post(
+        "/api/video/export/social-clip/render",
+        json={
+            "clip_id": "live_clip",
+            "start_sec": 0.0,
+            "end_sec": 0.4,
+            "preset_id": "social_vertical",
+            "burn_captions": False,
+            "write_sidecar": True,
+        },
+    )
+    assert clip.status_code == 200
+    clip_data = clip.json()
+    assert clip_data["clip_id"] == "live_clip"
+    assert clip_data["bytes_written"] > 0
+    assert clip_data["master_audio_muxed"] is True
+    assert (workspace / clip_data["video_relpath"]).is_file()
+    assert clip_data["sidecar_relpath"] is not None
+    assert (workspace / clip_data["sidecar_relpath"]).is_file()
+    assert str(workspace) not in clip.text
