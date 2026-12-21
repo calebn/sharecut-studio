@@ -453,6 +453,22 @@ describe("LearnedWords search and sort", () => {
     expect(status().textContent).toBe("3 of 8 words");
   });
 
+  it("drops the first query's pending status when typing again within 500 ms", () => {
+    vi.useFakeTimers();
+    setup(ready(named(8)));
+    typeQuery("zor");
+    vi.advanceTimersByTime(300);
+    typeQuery("nine");
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(status().textContent).toBe("");
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(status().textContent).toBe("No words match “nine”.");
+  });
+
   it("says no word matches, and Clear search empties and focuses the input", () => {
     vi.useFakeTimers();
     setup(ready(named(8)));

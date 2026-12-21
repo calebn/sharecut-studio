@@ -180,14 +180,14 @@ describe("useWordList remove", () => {
     });
 
     const restore = async (markup: string) => {
-      const { result } = await ready();
+      const { result, unmount } = await ready();
       document.body.innerHTML = markup;
       removeFromList.mockReturnValueOnce(Promise.resolve("removed"));
       act(() => result.current.remove(B));
       const options = removeFromList.mock.calls.at(-1)?.[2] as {
         returnFocus: () => HTMLElement | null;
       };
-      return { options, result };
+      return { options, result, unmount };
     };
     const back = () =>
       act(() => notifyWordListChanged("/p", { kind: "added", entry: B }));
@@ -208,6 +208,21 @@ describe("useWordList remove", () => {
       );
       back();
       expect(options.returnFocus()?.className).toBe("sys-wordlist-remove");
+    });
+
+    it("still gives the row's Remove button when the list remounts before Undo", async () => {
+      const first = await restore(
+        `<div data-word-list><h3 tabindex="-1"></h3>${input}${rowB}</div>`,
+      );
+      first.unmount();
+      const second = renderHook(() => useWordList("/p", 1, true));
+      await waitFor(() =>
+        expect(second.result.current.state.status).toBe("ready"),
+      );
+      back();
+      expect(first.options.returnFocus()?.className).toBe(
+        "sys-wordlist-remove",
+      );
     });
 
     it("gives the search input once the word is back but hidden", async () => {
