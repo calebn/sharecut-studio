@@ -6,6 +6,7 @@ import {
   extractTrackSpeakerOptions,
   formatPlayheadRange,
   hasControlChars,
+  overlayPreviewSeekSec,
   validateAddInputs,
   validateEditInputs,
   validateOverlayTimeAndZ,
@@ -255,5 +256,20 @@ describe("videoOverlaysDraft", () => {
       aspect: "16:9",
       signal: undefined,
     });
+  });
+
+  it("computes full-opacity preview seek past fade-in or midpoint for short overlays", () => {
+    expect(overlayPreviewSeekSec(2.0, 6.0)).toBe(2.3);
+    expect(overlayPreviewSeekSec(0.1, 5.0)).toBe(0.4);
+    expect(overlayPreviewSeekSec(1.0, 1.6)).toBe(1.3);
+    expect(overlayPreviewSeekSec(1.0, 1.4)).toBe(1.2);
+    expect(overlayPreviewSeekSec(10.0, 10.001)).toBe(10.0005);
+    expect(overlayPreviewSeekSec(2.0, 6.0, 0)).toBe(2.05);
+    expect(overlayPreviewSeekSec(2.0, 6.0, 1.0)).toBe(3.05);
+    expect(overlayPreviewSeekSec(-3, 2.0)).toBe(0.3);
+    expect(overlayPreviewSeekSec(5.0, 5.0)).toBe(5);
+    expect(overlayPreviewSeekSec(5.0, 4.0)).toBe(5);
+    expect(overlayPreviewSeekSec(Number.NaN, Number.POSITIVE_INFINITY)).toBe(0);
+    expect(overlayPreviewSeekSec(2.0, 6.0, -1)).toBe(2.3);
   });
 });

@@ -406,4 +406,23 @@ describe("App styles", () => {
       /html\[data-frame-short\] \.edit-workspace--stacked \.edit-script\s*\{\s*flex:\s*1 1 0;\s*min-block-size:\s*var\(--stage-stacked-script-folded-min\)/,
     );
   });
+
+  it("clears the phone Action bar dock and floating corner on VideoStudioHost using theme tokens (#6366)", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const videoCss = readFileSync(
+      join(here, "styles/partials/video-workspace.css"),
+      "utf8",
+    );
+    expect(videoCss).toMatch(
+      /\.video-studio-host > \.ui-control\s*\{[^}]*background:\s*var\(--color-bg-elevated\)/,
+    );
+    expect(videoCss).toMatch(
+      /html\[data-shell="phone"\] \.video-studio-host > \.ui-control\s*\{[^}]*min-inline-size:\s*var\(--touch-min\)[^}]*min-block-size:\s*var\(--touch-min\)/,
+    );
+    expect(videoCss).toContain("--action-dock-height");
+    expect(videoCss).toContain("--phone-edit-corner-height");
+    expect(videoCss).not.toMatch(
+      /(?:^|[^0-9.])(?:0|[2-9]|\d{2,})(?:\.\d+)?px\b/,
+    );
+  });
 });

@@ -76,8 +76,8 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
     case "overlays":
       return (
         <VideoOverlaysPanel
-          onPreviewInMonitor={(startSec) => {
-            void seekTransport(startSec, null);
+          onPreviewInMonitor={(seekSec) => {
+            void seekTransport(seekSec, null);
             model.selectTab("monitor");
           }}
         />

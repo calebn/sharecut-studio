@@ -12,7 +12,11 @@ import {
   videoCameraMedia,
   videoManifest,
 } from "../test/videoMonitorFixtures";
-import { buildMonitorOverlaysFromList } from "../video/monitorOverlays";
+import {
+  buildMonitorOverlaysFromList,
+  buildMonitorOverlaysFromResponse,
+} from "../video/monitorOverlays";
+import { overlayPreviewSeekSec } from "../video/videoOverlaysDraft";
 import { VideoMonitor } from "./VideoMonitor";
 import { VideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
 
@@ -213,5 +217,51 @@ describe("VideoMonitorOverlayLayers", () => {
       useDawStore.setState({ playheadSec: 15 });
     });
     expect(viewport.querySelector(".video-monitor-overlays")).toBeNull();
+  });
+
+  it("renders lower-third at --ov-opacity 0.0000 at start_sec and 1.0000 when sought via overlayPreviewSeekSec", () => {
+    const bundle = buildMonitorOverlaysFromResponse(
+      [
+        {
+          id: "ov-fade-lt",
+          kind: "lower_third",
+          start_sec: 1.0,
+          end_sec: 5.0,
+          duration_sec: 4.0,
+          ref: "trk-host",
+          z: 0,
+        },
+      ],
+      { tracks: [{ id: "trk-host", speaker: "Alex Rivera" }] },
+    );
+    const { container, rerender } = render(
+      <VideoMonitorOverlayLayers
+        bundle={bundle}
+        playheadSec={1.0}
+        aspectRatio="16:9"
+      />,
+    );
+    const atStartLayer = container.querySelector(
+      '[data-overlay-id="ov-fade-lt"]',
+    );
+    expect(atStartLayer).not.toBeNull();
+    expect(atStartLayer?.getAttribute("style")).toContain(
+      "--ov-opacity: 0.0000",
+    );
+
+    rerender(
+      <VideoMonitorOverlayLayers
+        bundle={bundle}
+        playheadSec={overlayPreviewSeekSec(1.0, 5.0)}
+        aspectRatio="16:9"
+      />,
+    );
+    const atSeekLayer = container.querySelector(
+      '[data-overlay-id="ov-fade-lt"]',
+    );
+    expect(atSeekLayer).not.toBeNull();
+    expect(atSeekLayer?.getAttribute("style")).toContain(
+      "--ov-opacity: 1.0000",
+    );
   });
 });

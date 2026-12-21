@@ -8,6 +8,7 @@ import {
   resolveOverlaySpeakerName,
   sanitizeOverlayText,
 } from "./monitorOverlays";
+import { overlayPreviewSeekSec } from "./videoOverlaysDraft";
 
 describe("monitorOverlays pure adapter", () => {
   it("fails closed on null, malformed, or overlay-free projects", () => {
@@ -257,5 +258,61 @@ describe("monitorOverlays pure adapter", () => {
     expect(fromApiEntries.mediaLabels["src-broll"]).toBe("demo.mp4");
     expect(fromApiEntries.overlays[0]?.row).toBe(0);
     expect(fromApiEntries.overlays[1]?.row).toBe(3);
+  });
+
+  it("lands at full opacity (alpha === 1) or peak midpoint (alpha > 0) when pairing overlayPreviewSeekSec with planActiveMonitorOverlays", () => {
+    const bundle = buildMonitorOverlaysFromResponse(
+      [
+        {
+          id: "ov-std",
+          kind: "lower_third",
+          start_sec: 1.0,
+          end_sec: 5.0,
+          duration_sec: 4.0,
+          ref: "trk-host",
+          z: 0,
+        },
+        {
+          id: "ov-short",
+          kind: "lower_third",
+          start_sec: 10.0,
+          end_sec: 10.4,
+          duration_sec: 0.4,
+          ref: "trk-host",
+          z: 0,
+        },
+      ],
+      { tracks: [{ id: "trk-host", speaker: "Maya" }] },
+    );
+
+    // At exact start_sec, default 0.25s fade-in yields alpha === 0.
+    const atExactStart = planActiveMonitorOverlays({
+      bundle,
+      playheadSec: 1.0,
+      aspectRatio: "16:9",
+    });
+    expect(atExactStart.layers[0]?.alpha).toBe(0);
+
+    // Standard >= 0.6s overlay seeks to startSec + 0.30s -> alpha === 1.
+    const stdSeek = overlayPreviewSeekSec(1.0, 5.0);
+    expect(stdSeek).toBe(1.3);
+    const stdPlanned = planActiveMonitorOverlays({
+      bundle,
+      playheadSec: stdSeek,
+      aspectRatio: "16:9",
+    });
+    expect(stdPlanned.layers).toHaveLength(1);
+    expect(stdPlanned.layers[0]?.alpha).toBe(1);
+
+    // Short < 0.6s overlay seeks to midpoint -> peak alpha > 0.
+    const shortSeek = overlayPreviewSeekSec(10.0, 10.4);
+    expect(shortSeek).toBe(10.2);
+    const shortPlanned = planActiveMonitorOverlays({
+      bundle,
+      playheadSec: shortSeek,
+      aspectRatio: "16:9",
+    });
+    expect(shortPlanned.layers).toHaveLength(1);
+    expect(shortPlanned.layers[0]?.alpha).toBeGreaterThan(0);
   });
 });

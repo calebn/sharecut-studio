@@ -155,6 +155,39 @@ export function formatPlayheadRange(
 }
 
 const TIMING_EPS_SEC = 1e-6;
+const DEFAULT_PREVIEW_FADE_IN_SEC = 0.25;
+const PREVIEW_FADE_SETTLE_SEC = 0.05;
+
+/**
+ * Compute a Monitor preview seek timestamp inside `(startSec, endSec)` past fade-in
+ * so `Preview` lands at full opacity (`startSec + fadeInSec + 0.05s`) for standard
+ * overlays or at the peak midpoint `(startSec + endSec) / 2` for short overlays.
+ */
+export function overlayPreviewSeekSec(
+  startSec: number,
+  endSec: number,
+  fadeInSec = DEFAULT_PREVIEW_FADE_IN_SEC,
+): number {
+  const safeStart = Number.isFinite(startSec) && startSec >= 0 ? startSec : 0;
+  const safeEnd =
+    Number.isFinite(endSec) && endSec > safeStart ? endSec : safeStart;
+  if (safeEnd <= safeStart) {
+    return Math.round(safeStart * 1_000_000) / 1_000_000;
+  }
+  const safeFade =
+    Number.isFinite(fadeInSec) && fadeInSec >= 0
+      ? fadeInSec
+      : DEFAULT_PREVIEW_FADE_IN_SEC;
+  const raw = Math.min(
+    safeStart + safeFade + PREVIEW_FADE_SETTLE_SEC,
+    (safeStart + safeEnd) / 2,
+  );
+  const rounded = Math.round(raw * 1_000_000) / 1_000_000;
+  if (rounded <= safeStart || rounded >= safeEnd) {
+    return (safeStart + safeEnd) / 2;
+  }
+  return rounded;
+}
 
 /**
  * Build PATCH options for an overlay edit so duration-preserving shifts use `moveToSec`

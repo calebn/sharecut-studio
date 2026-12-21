@@ -360,6 +360,39 @@ test.describe("video studio cross-browser compatibility", () => {
         exact: true,
       });
       await expect(videoButton).toBeVisible();
+
+      const moreButton = page
+        .getByRole("group", { name: "Edit actions" })
+        .getByRole("button", { name: "More" });
+      await expect(moreButton).toBeVisible();
+
+      const videoBox = await videoButton.boundingBox();
+      const moreBox = await moreButton.boundingBox();
+      expect(videoBox).not.toBeNull();
+      expect(moreBox).not.toBeNull();
+      expect(videoBox!.width).toBeGreaterThanOrEqual(44);
+      expect(videoBox!.height).toBeGreaterThanOrEqual(44);
+      expect(videoBox!.x).toBeGreaterThanOrEqual(0);
+      expect(videoBox!.y).toBeGreaterThanOrEqual(0);
+      expect(videoBox!.x + videoBox!.width).toBeLessThanOrEqual(390);
+      expect(videoBox!.y + videoBox!.height).toBeLessThanOrEqual(664);
+
+      const intersects = (
+        a: NonNullable<typeof videoBox>,
+        b: NonNullable<typeof videoBox>,
+      ) =>
+        a.x < b.x + b.width &&
+        a.x + a.width > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.height > b.y;
+
+      expect(intersects(videoBox!, moreBox!)).toBe(false);
+
+      const cornerBox = await page.locator(".edit-corner").boundingBox();
+      if (cornerBox) {
+        expect(intersects(videoBox!, cornerBox)).toBe(false);
+      }
+
       await videoButton.click();
 
       const dialog = page.getByRole("dialog", { name: "Video studio" });

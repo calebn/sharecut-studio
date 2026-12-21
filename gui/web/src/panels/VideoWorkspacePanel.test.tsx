@@ -543,7 +543,7 @@ describe("VideoWorkspacePanel", () => {
     });
   });
 
-  it("jumps from Overlays Preview button to Monitor tab and seeks transport to overlay start", async () => {
+  it("jumps from Overlays Preview button to Monitor tab and seeks transport past overlay fade-in", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url =
         typeof input === "string"
@@ -583,7 +583,7 @@ describe("VideoWorkspacePanel", () => {
       }),
     );
 
-    expect(seekTransport).toHaveBeenCalledWith(14.5, null);
+    expect(seekTransport).toHaveBeenCalledWith(14.8, null);
     expect(screen.getByRole("tab", { name: "Monitor" })).toHaveAttribute(
       "aria-selected",
       "true",

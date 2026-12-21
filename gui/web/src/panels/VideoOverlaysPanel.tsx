@@ -26,6 +26,7 @@ import type { PillTone } from "../ui/pillClassName";
 import {
   extractTrackSpeakerOptions,
   formatPlayheadRange,
+  overlayPreviewSeekSec,
 } from "../video/videoOverlaysDraft";
 
 const SECTION_LABEL = "Video overlays";
@@ -185,7 +186,7 @@ function OverlayInlineEditForm({
 }
 
 export type VideoOverlaysPanelProps = {
-  readonly onPreviewInMonitor?: (startSec: number) => void;
+  readonly onPreviewInMonitor?: (seekSec: number) => void;
 };
 
 export function VideoOverlaysPanelView({
@@ -195,7 +196,7 @@ export function VideoOverlaysPanelView({
   getPlayheadSec,
 }: {
   readonly model: VideoOverlaysModel;
-  readonly onPreviewInMonitor?: (startSec: number) => void;
+  readonly onPreviewInMonitor?: (seekSec: number) => void;
   readonly speakerOptions?: readonly VideoOverlaySpeakerOption[];
   readonly getPlayheadSec?: () => number;
 }) {
@@ -266,7 +267,14 @@ export function VideoOverlaysPanelView({
                     {onPreviewInMonitor ? (
                       <Button
                         aria-label={`Preview overlay ${overlay.id} in Monitor`}
-                        onClick={() => onPreviewInMonitor(overlay.start_sec)}
+                        onClick={() =>
+                          onPreviewInMonitor(
+                            overlayPreviewSeekSec(
+                              overlay.start_sec,
+                              overlay.end_sec,
+                            ),
+                          )
+                        }
                       >
                         Preview
                       </Button>
