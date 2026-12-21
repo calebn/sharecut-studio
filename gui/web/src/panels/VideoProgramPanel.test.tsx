@@ -8,27 +8,46 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchVideoCameras } from "../api";
 import { seekTransport } from "../commands/seek";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  programCamera,
+  programShot,
+  programView,
+} from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
-import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import type { ProgramView } from "../types/project.generated";
+import { sendProgramCommand } from "../video/programCommands";
 import { VideoProgramPanel } from "./VideoProgramPanel";
-
-vi.mock("../api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../api")>()),
-  fetchVideoCameras: vi.fn(),
-}));
 
 vi.mock("../commands/seek", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../commands/seek")>()),
   seekTransport: vi.fn().mockResolvedValue({ status: "ok" }),
 }));
 
+vi.mock("../video/programCommands", () => ({
+  sendProgramCommand: vi.fn(),
+}));
+
 const PROJECT_PATH = "/episodes/ep-prog/episode.sharecut";
+const sent = vi.mocked(sendProgramCommand);
+const REPLY = { changed: true, switchCount: 2, summary: "", stillLocked: [] };
+const CAMERAS = [
+  programCamera("cam-1", { label: "Host Cam", follows_track_id: "t-host" }),
+  programCamera("cam-2", { label: "Guest Cam", follows_track_id: "t-guest" }),
+];
+const FRESH = programView({ mode: "manual", cameras: CAMERAS });
+const DIRECTED = programView({
+  mode: "auto",
+  cameras: CAMERAS,
+  shots: [
+    programShot("shot-auto-1", 0, 6, "cam-1", { reason: "active_speaker" }),
+    programShot("shot-auto-2", 6, 12, "cam-2", { reason: "cut_lead" }),
+  ],
+});
 
 function models(video: boolean): ModelsApi {
   return {
@@ -37,17 +56,24 @@ function models(video: boolean): ModelsApi {
   };
 }
 
-function setHostProject() {
-  useDawStore.getState().hydrate(
-    PROJECT_PATH,
-    minimalProject({
+function setHostProject(video: ProgramView | null) {
+  useDawStore.getState().hydrate(PROJECT_PATH, {
+    ...minimalProject({
       tracks: [
         sampleTrack({ id: "t-host", label: "Host Mic" }),
         sampleTrack({ id: "t-guest", label: "Guest Mic" }),
       ],
     }),
-  );
+    video,
+  });
   useDawStore.setState({ guestMode: null, playheadSec: 5, isPlaying: false });
+}
+
+function serverProgram(video: ProgramView) {
+  act(() => {
+    const project = useDawStore.getState().project;
+    if (project) useDawStore.setState({ project: { ...project, video } });
+  });
 }
 
 function clearHostProject() {
@@ -74,6 +100,7 @@ beforeEach(() => {
   localStorage.clear();
   clearHostProject();
   vi.clearAllMocks();
+  sent.mockResolvedValue(REPLY);
 });
 
 afterEach(() => {
@@ -83,8 +110,8 @@ afterEach(() => {
 });
 
 describe("VideoProgramPanel", () => {
-  it("renders nothing and makes zero network requests when video is disabled, in guest mode, or on Home", () => {
-    setHostProject();
+  it("renders nothing and sends nothing when video is disabled, in guest mode, or on Home", () => {
+    setHostProject(FRESH);
     expect(renderPanel(false).container.querySelector("section")).toBeNull();
 
     useDawStore.setState({ guestMode: "tok" });
@@ -92,35 +119,11 @@ describe("VideoProgramPanel", () => {
 
     clearHostProject();
     expect(renderPanel(true).container.querySelector("section")).toBeNull();
-    expect(fetchVideoCameras).not.toHaveBeenCalled();
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it("drives Direct the show, angle strip switching, keyboard W/G/Digit shortcuts, review queue, Shot inspector, and passes axe", async () => {
-    setHostProject();
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [
-        videoCamera({
-          camera_id: "cam-1",
-          label: "Host Cam",
-          follows_track_id: "t-host",
-          media: [videoCameraMedia({ synced: true })],
-        }),
-        videoCamera({
-          camera_id: "cam-2",
-          label: "Guest Cam",
-          follows_track_id: "t-guest",
-          media: [
-            videoCameraMedia({
-              media_id: "m-2",
-              quick_fp: "fp-2",
-              synced: true,
-            }),
-          ],
-        }),
-      ],
-    });
-
+    setHostProject(FRESH);
     const user = userEvent.setup();
     const { container } = renderPanel(true);
 
@@ -133,37 +136,65 @@ describe("VideoProgramPanel", () => {
     await user.click(
       within(onboarding).getByRole("button", { name: "Direct the show" }),
     );
+    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
+      kind: "mode",
+      payload: { mode: "auto" },
+    });
+    serverProgram(DIRECTED);
 
     const reviewQueue = within(panel).getByRole("region", {
       name: "Director review queue",
     });
     expect(
-      within(reviewQueue).getByText(/Director made \d+ switches/),
+      within(reviewQueue).getByText(/Director made 2 switches/),
     ).toBeInTheDocument();
 
     await user.click(
       within(reviewQueue).getByRole("button", { name: "Next unreviewed" }),
     );
-    expect(seekTransport).toHaveBeenCalled();
+    expect(seekTransport).toHaveBeenCalledWith(0, null);
 
     const inspector = within(panel).getByRole("region", {
       name: "Shot inspector",
     });
     expect(within(inspector).getByText("Why this angle:")).toBeInTheDocument();
 
-    // Paused pin on Grid cycles layout cleanly
     const strip = within(panel).getByRole("group", {
       name: "Camera angle strip",
     });
     await user.click(
       within(strip).getByRole("button", { name: /Grid layout/ }),
     );
+    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
+      kind: "angle",
+      payload: { shot_id: "shot-auto-1", cam: "cam-1", also: ["cam-2"] },
+    });
+    serverProgram(
+      programView({
+        mode: "auto",
+        cameras: CAMERAS,
+        shots: [
+          programShot("shot-auto-1", 0, 6, "cam-1", {
+            also: ["cam-2"],
+            layout: 2,
+            source: "pinned",
+            reason: "layout_override",
+            locked_by: "pin",
+          }),
+          DIRECTED.shots[1]!,
+        ],
+      }),
+    );
     expect(
       within(inspector).getByText("Shot: Multi-camera layout"),
     ).toBeInTheDocument();
 
-    // Mode toggle & live playing keyboard shortcut (Digit2 -> Esc end pin without bubbling to ancestor dialog/sheet)
-    await user.click(within(panel).getByRole("button", { name: "Assisted" }));
+    await user.click(within(panel).getByRole("button", { name: "Manual" }));
+    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
+      kind: "mode",
+      payload: { mode: "manual" },
+    });
+
     act(() => {
       useDawStore.setState({ isPlaying: true, playheadSec: 9 });
     });
@@ -190,10 +221,24 @@ describe("VideoProgramPanel", () => {
         within(panel).queryByText("Live pin active · Esc to end"),
       ).not.toBeInTheDocument(),
     );
+    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
+      kind: "pin",
+      payload: { cam: "cam-2", start: 9, end: 12 },
+    });
 
-    // Mark all reviewed clears review queue
     await user.click(
       within(reviewQueue).getByRole("button", { name: "Mark all reviewed" }),
+    );
+    expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
+      kind: "review",
+      payload: { shot_ids: ["shot-auto-2"] },
+    });
+    serverProgram(
+      programView({
+        mode: "manual",
+        cameras: CAMERAS,
+        shots: DIRECTED.shots.map((s) => ({ ...s, reviewed: true })),
+      }),
     );
     expect(
       within(reviewQueue).getByText("All director switches reviewed"),
@@ -202,13 +247,8 @@ describe("VideoProgramPanel", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("shows honest empty state for audio-only episodes and dismisses Direct the show via Keep manual", async () => {
-    setHostProject();
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: false,
-      cameras: [],
-    });
-
+  it("shows an honest empty state for audio-only episodes and dismisses Direct the show via Keep manual", async () => {
+    setHostProject(null);
     const { unmount } = renderPanel(true);
     expect(
       await screen.findByText(
@@ -217,21 +257,7 @@ describe("VideoProgramPanel", () => {
     ).toBeInTheDocument();
     unmount();
 
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [
-        videoCamera({
-          camera_id: "cam-1",
-          label: "Host",
-          media: [videoCameraMedia({ synced: true })],
-        }),
-        videoCamera({
-          camera_id: "cam-2",
-          label: "Guest",
-          media: [videoCameraMedia({ media_id: "m2", synced: true })],
-        }),
-      ],
-    });
+    setHostProject(FRESH);
     const user = userEvent.setup();
     const second = renderPanel(true);
     const keepManual = await screen.findByRole("button", {
@@ -241,6 +267,7 @@ describe("VideoProgramPanel", () => {
     expect(
       screen.queryByRole("region", { name: "Direct the show" }),
     ).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(1);
     second.rerender(
       <ModelsContext.Provider value={models(true)}>
@@ -254,25 +281,24 @@ describe("VideoProgramPanel", () => {
     ).toBeNull();
   });
 
-  it("renders Reframe shot when onOpenReframe is provided and forwards the active shot and camera", async () => {
-    setHostProject();
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [
-        videoCamera({
-          camera_id: "cam-1",
-          label: "Host",
-          follows_track_id: "t-host",
-          media: [videoCameraMedia({ synced: true })],
-        }),
-        videoCamera({
-          camera_id: "cam-2",
-          label: "Guest",
-          follows_track_id: "t-guest",
-          media: [videoCameraMedia({ media_id: "m2", synced: true })],
-        }),
-      ],
+  it("shows the server's refusal when a command fails", async () => {
+    setHostProject(DIRECTED);
+    sent.mockRejectedValueOnce(new Error("Camera cam-2 has no media here."));
+    const user = userEvent.setup();
+    renderPanel(true);
+    const panel = await screen.findByRole("region", {
+      name: "Program director",
     });
+    await user.click(
+      within(panel).getByRole("button", { name: "Mark all reviewed" }),
+    );
+    expect(
+      await within(panel).findByText("Camera cam-2 has no media here."),
+    ).toBeInTheDocument();
+  });
+
+  it("renders Reframe shot when onOpenReframe is provided and forwards the active shot and camera", async () => {
+    setHostProject(DIRECTED);
     const onOpenReframe = vi.fn();
     const user = userEvent.setup();
     render(
@@ -286,9 +312,6 @@ describe("VideoProgramPanel", () => {
     const panel = await screen.findByRole("region", {
       name: "Program director",
     });
-    await user.click(
-      await within(panel).findByRole("button", { name: "Direct the show" }),
-    );
     const shotsGroup = within(panel).getByRole("group", {
       name: "Program shots",
     });
@@ -301,25 +324,8 @@ describe("VideoProgramPanel", () => {
     expect(onOpenReframe).toHaveBeenCalledWith("shot-auto-2", "cam-2");
   });
 
-  it("renders Open Monitor when onOpenMonitor is provided and forwards active shot cameraId", async () => {
-    setHostProject();
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [
-        videoCamera({
-          camera_id: "cam-1",
-          label: "Host",
-          follows_track_id: "t-host",
-          media: [videoCameraMedia({ synced: true })],
-        }),
-        videoCamera({
-          camera_id: "cam-2",
-          label: "Guest",
-          follows_track_id: "t-guest",
-          media: [videoCameraMedia({ media_id: "m2", synced: true })],
-        }),
-      ],
-    });
+  it("renders Open Monitor when onOpenMonitor is provided and forwards active shot camera", async () => {
+    setHostProject(DIRECTED);
     const onOpenMonitor = vi.fn();
     const user = userEvent.setup();
     render(
@@ -333,9 +339,6 @@ describe("VideoProgramPanel", () => {
     const panel = await screen.findByRole("region", {
       name: "Program director",
     });
-    await user.click(
-      await within(panel).findByRole("button", { name: "Direct the show" }),
-    );
     const shotsGroup = within(panel).getByRole("group", {
       name: "Program shots",
     });

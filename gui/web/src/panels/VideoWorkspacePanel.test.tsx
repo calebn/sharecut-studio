@@ -7,7 +7,11 @@ import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
-import { programShot, programView } from "../test/programFixtures";
+import {
+  programCamera,
+  programShot,
+  programView,
+} from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   overlayEntry,
@@ -21,6 +25,17 @@ vi.mock("../commands/seek", async (importOriginal) => ({
 }));
 
 const PROJECT_PATH = "/episodes/ep-18/episode.sharecut";
+const DIRECTED = programView({
+  mode: "auto",
+  cameras: [
+    programCamera("cam-a", { label: "Host Camera" }),
+    programCamera("cam-b", { label: "Guest Camera" }),
+  ],
+  shots: [
+    programShot("shot-auto-1", 0, 8, "cam-a"),
+    programShot("shot-auto-2", 8, 16, "cam-b"),
+  ],
+});
 
 function models(video: boolean): ModelsApi {
   return {
@@ -317,24 +332,23 @@ describe("VideoWorkspacePanel", () => {
         }),
     );
 
-    useDawStore.getState().hydrate(
-      PROJECT_PATH,
-      minimalProject({
+    useDawStore.getState().hydrate(PROJECT_PATH, {
+      ...minimalProject({
         tracks: [
           sampleTrack({ id: "track-1", label: "Host" }),
           sampleTrack({ id: "track-2", label: "Guest" }),
         ],
       }),
-    );
+      video: DIRECTED,
+    });
     useDawStore.setState({ guestMode: null });
 
     const user = userEvent.setup();
     renderWorkspace(true, { initialTab: "program" });
 
-    await user.click(
-      await screen.findByRole("button", { name: "Direct the show" }),
-    );
-    const shotsGroup = screen.getByRole("group", { name: "Program shots" });
+    const shotsGroup = await screen.findByRole("group", {
+      name: "Program shots",
+    });
     const shotButtons = shotsGroup.querySelectorAll("button");
     await user.click(shotButtons[1]!);
 
@@ -476,15 +490,15 @@ describe("VideoWorkspacePanel", () => {
       });
     });
 
-    useDawStore.getState().hydrate(
-      PROJECT_PATH,
-      minimalProject({
+    useDawStore.getState().hydrate(PROJECT_PATH, {
+      ...minimalProject({
         tracks: [
           sampleTrack({ id: "track-1", label: "Host" }),
           sampleTrack({ id: "track-2", label: "Guest" }),
         ],
       }),
-    );
+      video: DIRECTED,
+    });
     useDawStore.setState({ guestMode: null });
 
     const user = userEvent.setup();
@@ -525,9 +539,8 @@ describe("VideoWorkspacePanel", () => {
     // Program -> Monitor focuses Host Camera on shot 1
     await user.click(screen.getByRole("tab", { name: "Program" }));
     await user.click(
-      await screen.findByRole("button", { name: "Direct the show" }),
+      await screen.findByRole("button", { name: "Open Monitor" }),
     );
-    await user.click(screen.getByRole("button", { name: "Open Monitor" }));
     expect(screen.getByRole("tab", { name: "Monitor" })).toHaveAttribute(
       "aria-selected",
       "true",
