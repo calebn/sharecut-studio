@@ -13,6 +13,7 @@ ALLOWED = {
     ".github/workflows/promote.yml": "the job runs only from the release branch",
     ".github/workflows/storybook.yml": "Pages deploys only from the release branch",
     ".github/workflows/release-desktop-build.yml": "releases are cut from main",
+    ".github/workflows/release-desktop.yml": "releases are cut from main",
 }
 SCANNED = (
     "Makefile",

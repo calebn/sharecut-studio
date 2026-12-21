@@ -17,6 +17,7 @@ from script_loader import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / ".github/workflows/release-desktop-build.yml"
+ENTRY = ROOT / ".github/workflows/release-desktop.yml"
 DESKTOP_CHECK = ROOT / ".github/workflows/desktop.yml"
 load_script("ci_plan", register=True)
 native = sys.modules["scripts.ci_native"]
@@ -392,11 +393,23 @@ def test_extension_wheel_freeze_isolated_from_signing_jobs() -> None:
     assert prepare["if"] == "inputs.extension_artifact_name != ''"
     assert prepare["needs"] == "verify-source"
     assert prepare["permissions"] == {}
-    assert "environment" not in prepare
+    assert prepare["environment"] == (
+        "${{ inputs.extension_object_key != '' && inputs.extension_environment || '' }}"
+    )
     prepare_checkout = prepare["steps"][0]
     assert prepare_checkout["with"]["ssh-key"] == "${{ secrets.SOURCE_REPOSITORY_SSH_KEY }}"
     assert prepare_checkout["with"]["persist-credentials"] is False
-    assert "secrets." not in str(prepare["steps"][1:])
+    fetch = next(
+        step
+        for step in prepare["steps"]
+        if step.get("name") == "Fetch private extension wheel from the object store"
+    )
+    assert fetch["if"] == "inputs.extension_object_key != ''"
+    assert all(
+        "secrets.EXTENSION_STORE_" in value for value in fetch["env"].values() if "secrets." in value
+    )
+    assert "set +x" in fetch["run"]
+    assert "secrets." not in str([step for step in prepare["steps"][1:] if step is not fetch])
     assert (
         prepare["strategy"]["matrix"]
         == "${{ fromJSON(needs.verify-source.outputs.prepare_matrix) }}"
@@ -1135,3 +1148,26 @@ def test_build_desktop_default_local_mode_runs_all_steps_and_updater_guard(tmp_p
     assert "TAURI_SIGNING_PRIVATE_KEY" in guarded.stderr
     guard_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
     assert not any(c["tool"] == "npm" for c in guard_calls)
+
+
+def test_public_release_entry_builds_only_from_main_dispatch() -> None:
+    text = ENTRY.read_text(encoding="utf-8")
+    data = load_github_yaml(ENTRY)
+    assert list(data["on"]) == ["workflow_dispatch"]
+    assert set(data["jobs"]) == {"guard", "build"}
+    assert "refs/heads/main" in str(data["jobs"]["guard"]["steps"][0]["run"])
+    build = data["jobs"]["build"]
+    assert build["needs"] == "guard"
+    assert build["uses"] == "./.github/workflows/release-desktop-build.yml"
+    assert build["permissions"] == {"contents": "read", "actions": "write"}
+    assert build["with"]["source_repository"] == "calebn/sharecut-studio"
+    assert build["with"]["source_ref"] == "${{ github.sha }}"
+    assert build["with"]["extension_environment"] == "desktop-extension"
+    assert "environment" not in build
+    assert "secrets: inherit" not in text
+    assert "upload_release" not in text
+    assert "upload-artifact" not in text
+    declared = set(load_github_yaml(BUILD)["on"]["workflow_call"]["secrets"])
+    forwarded = set(build["secrets"])
+    assert forwarded <= declared
+    assert {name for name in declared if name.startswith("EXTENSION_STORE_")} <= forwarded
