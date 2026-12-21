@@ -36,6 +36,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `AddChapter` | `time` (number), `title` (string) | — |
 | `AddComment` | `author` (string), `body` (string), `timeline_start` (number) | `action_texts` (array \| null), `edit_decision_id` (string \| null), `timeline_end` (number \| null), `timeline_spans` (array \| null), `track_ids` (array \| null) |
 | `AddEffect` | `track_id` (string) | `effect` (string \| null), `params` (object \| null), `preset` (string \| null) |
+| `AddGlossaryEntry` | `corrected` (string), `heard` (string) | — |
 | `AddReply` | `author` (string), `body` (string), `comment_id` (string) | — |
 | `AddSocialClip` | `end` (number), `start` (number), `track_id` (string) | `title` (string \| null) |
 | `AddTrack` | — | `label` (string \| null), `role` (string \| null), `speaker` (string \| null), `track_id` (string \| null) |
@@ -88,6 +89,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `RejectEdits` | `ids` (array[string]) | — |
 | `RejectSocialClips` | `ids` (array[string]) | — |
 | `RemoveEffect` | `track_id` (string) | `effect` (string \| null) |
+| `RemoveGlossaryEntry` | `entry_id` (string) | — |
 | `RemoveTrack` | `track_id` (string) | — |
 | `RenameProject` | `name` (string) | — |
 | `RenameSnapshot` | `name` (string), `snapshot_id` (string) | — |
@@ -114,6 +116,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetDirectorParams` | — | `interjection_sec` (number \| null), `lead_in_sec` (number \| null), `max_shot_sec` (number \| null), `min_shot_sec` (number \| null), `recut_window_sec` (number \| null) |
 | `SetEffectBypass` | `bypass` (boolean), `effect_index` (integer), `track_id` (string) | — |
 | `SetEnvelope` | `expected_points` (array[object]), `track_id` (string) | `points` (array[object]) |
+| `SetExpectedSpeakerCount` | `count` (integer) | — |
 | `SetFeedField` | `key` (string), `value` (string \| integer \| number \| boolean \| array) | `by` (person \| agent \| guest) |
 | `SetFeedShow` | `show_id` (string \| null) | — |
 | `SetJoinFadeLimit` | `ms` (integer \| null) | — |
@@ -125,6 +128,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetTrackMedia` | `rel_path` (string), `track_id` (string) | — |
 | `SetTrackMeta` | `track_id` (string) | `label` (string \| null), `role` (string \| null), `speaker` (string \| null) |
 | `SetTrackMute` | `muted` (boolean), `track_id` (string) | — |
+| `SetTranscriptVocabulary` | `base_revision` (string \| null), `guest_names` (array[string]), `terms` (array[string]) | — |
 | `SetTranscriptWordAutomatic` | `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `SetTranscriptWordSuppressed` | `suppressed` (boolean), `track_id` (string), `word_index` (integer) | `expected_text` (string \| null), `source_id` (string \| null) |
 | `SetTranscriptWordTiming` | `end` (number), `expected_token` (string), `start` (number), `target` (object) | — |
@@ -153,7 +157,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 121 command types._
+_Generated 125 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

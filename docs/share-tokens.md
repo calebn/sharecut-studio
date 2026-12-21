@@ -1221,7 +1221,7 @@ own plain pending item or head step, and rename or delete only its own snapshots
 lock so a write by another process is never judged under a stale value. The command journal keeps the
 submitted payload as an audit record and never reads `by` or `author` from it as credit.
 
-A command that writes only a sidecar file (a review gate stamp; later the transcript vocabulary, the glossary and the speaker count) takes no History step at either setting. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: mcp`. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
+A command that writes only a sidecar file (a review gate stamp, the transcript vocabulary, the glossary and the speaker count) takes no History step at either setting. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: mcp`. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
@@ -1247,13 +1247,20 @@ only live session state. `precorrect_transcript_tool` is held for an agent by de
 `artifacts/transcript_precorrect_report.json` at once (derived). `transcript_refine_done_tool`,
 `transcript_refine_waive_tool`, `align_done_tool` and `align_waive_tool` submit
 `StampReviewGate`, held for an agent by default, with the reviewed fingerprint (and for align the
-accepted plan digest) pinned in the payload. The tools below are not
+accepted plan digest) pinned in the payload. `set_transcript_vocabulary_tool`,
+`add_glossary_entry_tool`, `remove_glossary_entry_tool` and `speaker_set_count_tool` submit
+`SetTranscriptVocabulary`, `AddGlossaryEntry`, `RemoveGlossaryEntry` and
+`SetExpectedSpeakerCount`, held for an agent by default; they write only
+`transcript_context.yaml`, so they take no History step. The vocabulary command pins the
+`base_revision` the agent read, a held glossary add has no `entry.id` until the host approves
+(list the entries afterwards), and an agent's speaker count is recorded with the source
+`agent`, so `speaker_split_tool` does not trust it and the split must pass `speaker_count`.
+`speaker_enroll_tool` writes only a voiceprint cache (derived), so it stays open to an
+agent, and `propose_grounded_copy_tool` already writes only pending proposals the host decides,
+so it is not held a second time; its `replace_pending` drops only the caller's own pending rows. The tools below are not
 yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
-`speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
-`speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,
-`add_glossary_entry_tool`, `remove_glossary_entry_tool`,
-`speaker_set_count_tool`, `speaker_enroll_tool`
-and `propose_grounded_copy_tool`. PR 9 decides jobs, publication, shares, the record
+`speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`
+and `speaker_move_lane_span_tool`. PR 9 decides jobs, publication, shares, the record
 room and storage sync: `pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
 `bounce_audio_tool`, `export_transcript`, `cancel_export_tool`,
 `audio_diagnostics_tool`, `ingest_verify_alignment_tool`, `transcribe_track`,

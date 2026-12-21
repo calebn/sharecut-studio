@@ -400,6 +400,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "LabelSpeakerWindow": "needs the speaker model",
     "PinShot": "the fixture has no video",
     "ProposeTighten": "needs the transcript refine pass",
+    "RemoveGlossaryEntry": "the fixture has no word-list entry; tests/test_held_context_writes.py",
     "RenameSnapshot": "changes nothing on the fixture",
     "ReplaceRoomToneBed": "changes nothing on the fixture",
     "ReplaceTranscriptMatches": "transcript changed",

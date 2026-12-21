@@ -740,6 +740,135 @@
       "title": "AddEffectPayload",
       "type": "object"
     },
+    "AddGlossaryEntryCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/AddGlossaryEntryPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "AddGlossaryEntry",
+          "default": "AddGlossaryEntry",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "AddGlossaryEntryCommand",
+      "type": "object"
+    },
+    "AddGlossaryEntryPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "corrected": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Corrected",
+          "type": "string"
+        },
+        "heard": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Heard",
+          "type": "string"
+        }
+      },
+      "required": [
+        "heard",
+        "corrected"
+      ],
+      "title": "AddGlossaryEntryPayload",
+      "type": "object"
+    },
     "AddReplyCommand": {
       "properties": {
         "causation_id": {
@@ -9032,6 +9161,128 @@
       "title": "RemoveEffectPayload",
       "type": "object"
     },
+    "RemoveGlossaryEntryCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/RemoveGlossaryEntryPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "RemoveGlossaryEntry",
+          "default": "RemoveGlossaryEntry",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "RemoveGlossaryEntryCommand",
+      "type": "object"
+    },
+    "RemoveGlossaryEntryPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "entry_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Entry Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry_id"
+      ],
+      "title": "RemoveGlossaryEntryPayload",
+      "type": "object"
+    },
     "RemoveTrackCommand": {
       "properties": {
         "causation_id": {
@@ -12597,6 +12848,129 @@
       "title": "SetEnvelopePayload",
       "type": "object"
     },
+    "SetExpectedSpeakerCountCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetExpectedSpeakerCountPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetExpectedSpeakerCount",
+          "default": "SetExpectedSpeakerCount",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetExpectedSpeakerCountCommand",
+      "type": "object"
+    },
+    "SetExpectedSpeakerCountPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "description": "How many people speak in the episode.",
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count"
+      ],
+      "title": "SetExpectedSpeakerCountPayload",
+      "type": "object"
+    },
     "SetFeedFieldCommand": {
       "properties": {
         "causation_id": {
@@ -14060,6 +14434,153 @@
         "muted"
       ],
       "title": "SetTrackMutePayload",
+      "type": "object"
+    },
+    "SetTranscriptVocabularyCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetTranscriptVocabularyPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetTranscriptVocabulary",
+          "default": "SetTranscriptVocabulary",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetTranscriptVocabularyCommand",
+      "type": "object"
+    },
+    "SetTranscriptVocabularyPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "base_revision": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The vocabulary revision the caller read; null only when that read had none.",
+          "title": "Base Revision"
+        },
+        "guest_names": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 500,
+          "title": "Guest Names",
+          "type": "array"
+        },
+        "terms": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 500,
+          "title": "Terms",
+          "type": "array"
+        }
+      },
+      "required": [
+        "terms",
+        "guest_names",
+        "base_revision"
+      ],
+      "title": "SetTranscriptVocabularyPayload",
       "type": "object"
     },
     "SetTranscriptWordAutomaticCommand": {
@@ -18234,6 +18755,7 @@
       "AddChapter": "#/$defs/AddChapterCommand",
       "AddComment": "#/$defs/AddCommentCommand",
       "AddEffect": "#/$defs/AddEffectCommand",
+      "AddGlossaryEntry": "#/$defs/AddGlossaryEntryCommand",
       "AddReply": "#/$defs/AddReplyCommand",
       "AddSocialClip": "#/$defs/AddSocialClipCommand",
       "AddTrack": "#/$defs/AddTrackCommand",
@@ -18286,6 +18808,7 @@
       "RejectEdits": "#/$defs/RejectEditsCommand",
       "RejectSocialClips": "#/$defs/RejectSocialClipsCommand",
       "RemoveEffect": "#/$defs/RemoveEffectCommand",
+      "RemoveGlossaryEntry": "#/$defs/RemoveGlossaryEntryCommand",
       "RemoveTrack": "#/$defs/RemoveTrackCommand",
       "RenameProject": "#/$defs/RenameProjectCommand",
       "RenameSnapshot": "#/$defs/RenameSnapshotCommand",
@@ -18312,6 +18835,7 @@
       "SetDirectorParams": "#/$defs/SetDirectorParamsCommand",
       "SetEffectBypass": "#/$defs/SetEffectBypassCommand",
       "SetEnvelope": "#/$defs/SetEnvelopeCommand",
+      "SetExpectedSpeakerCount": "#/$defs/SetExpectedSpeakerCountCommand",
       "SetFeedField": "#/$defs/SetFeedFieldCommand",
       "SetFeedShow": "#/$defs/SetFeedShowCommand",
       "SetJoinFadeLimit": "#/$defs/SetJoinFadeLimitCommand",
@@ -18323,6 +18847,7 @@
       "SetTrackMedia": "#/$defs/SetTrackMediaCommand",
       "SetTrackMeta": "#/$defs/SetTrackMetaCommand",
       "SetTrackMute": "#/$defs/SetTrackMuteCommand",
+      "SetTranscriptVocabulary": "#/$defs/SetTranscriptVocabularyCommand",
       "SetTranscriptWordAutomatic": "#/$defs/SetTranscriptWordAutomaticCommand",
       "SetTranscriptWordSuppressed": "#/$defs/SetTranscriptWordSuppressedCommand",
       "SetTranscriptWordTiming": "#/$defs/SetTranscriptWordTimingCommand",
@@ -18635,6 +19160,18 @@
     },
     {
       "$ref": "#/$defs/StampReviewGateCommand"
+    },
+    {
+      "$ref": "#/$defs/SetTranscriptVocabularyCommand"
+    },
+    {
+      "$ref": "#/$defs/AddGlossaryEntryCommand"
+    },
+    {
+      "$ref": "#/$defs/RemoveGlossaryEntryCommand"
+    },
+    {
+      "$ref": "#/$defs/SetExpectedSpeakerCountCommand"
     },
     {
       "$ref": "#/$defs/SetAgentReviewCommand"

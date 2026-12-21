@@ -329,6 +329,30 @@ def test_subsequent_propose_preserves_decided_bullets_and_link_callouts(tmp_path
     assert "Links mentioned" in notes_html
 
 
+def test_replace_pending_drops_only_the_callers_own_pending_rows(tmp_path: Path) -> None:
+    ws = _make_episode(tmp_path)
+    svc = GroundedCopyService(ws)
+    mine = svc.propose(
+        show_notes=[{"at_sec": 4.0, "text": "Tested 3 studio microphones."}],
+        include_detected_callouts=False,
+        author="person",
+    )["proposed_show_notes"][0]["id"]
+    theirs = svc.propose(
+        show_notes=[{"at_sec": 8.0, "text": "Cut background noise by 40%."}],
+        include_detected_callouts=False,
+        author="agent",
+    )["proposed_show_notes"][0]["id"]
+    again = svc.propose(
+        show_notes=[{"at_sec": 12.0, "text": "A newer agent bullet."}],
+        include_detected_callouts=False,
+        replace_pending=True,
+        author="agent",
+    )["proposed_show_notes"][0]["id"]
+    rows = {n.id: n.author for n in read_grounded_copy(ws.project.workspace_path()).show_notes}
+    assert rows == {mine: "person", again: "agent"}
+    assert theirs not in rows
+
+
 @pytest.mark.parametrize("bad_ts", [math.inf, -math.inf, math.nan, -5.0, True, False, "nope"])
 def test_propose_rejects_invalid_timestamps(tmp_path: Path, bad_ts: object) -> None:
     ws = _make_episode(tmp_path)

@@ -32,8 +32,10 @@ Vocabulary edits are available through CLI `context set --remove-term NAME`
 (and `--remove-guest-name NAME`) or host MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
-The MCP setter replaces both lists and preserves other context. Reload and
-review after a revision conflict. With CLI `--file`, flags add to merged values
+The MCP setter replaces both lists and preserves other context. An agent's call is
+held for the host by default (`pending_host_approval`; nothing is saved until the
+host approves, so stop and wait, do not retry), then read the vocabulary again for
+its new revision. Reload and review after a revision conflict. With CLI `--file`, flags add to merged values
 and removals apply last; absent removals are harmless. These edits affect future
 ASR prompts and leave existing words unchanged.
 

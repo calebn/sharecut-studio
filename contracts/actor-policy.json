@@ -99,6 +99,29 @@
         "host_person": "allow"
       }
     },
+    "AddGlossaryEntry": {
+      "agent": {
+        "rule": "hold"
+      },
+      "agent_off": {
+        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "AddReply": {
       "agent": {
         "reason": "a note; changes no audio and closes nothing",
@@ -1131,6 +1154,29 @@
         "host_person": "allow"
       }
     },
+    "RemoveGlossaryEntry": {
+      "agent": {
+        "rule": "hold"
+      },
+      "agent_off": {
+        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "RemoveTrack": {
       "agent": {
         "rule": "hold"
@@ -1640,6 +1686,29 @@
         "host_person": "allow"
       }
     },
+    "SetExpectedSpeakerCount": {
+      "agent": {
+        "rule": "hold"
+      },
+      "agent_off": {
+        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "SetFeedField": {
       "agent": {
         "rule": "hold"
@@ -1844,6 +1913,29 @@
       "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "SetTranscriptVocabulary": {
+      "agent": {
+        "rule": "hold"
+      },
+      "agent_off": {
+        "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "allow",
         "host_person": "allow"

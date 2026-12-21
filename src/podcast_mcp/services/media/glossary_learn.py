@@ -161,32 +161,51 @@ class GlossaryLearnService:
             "scope": "episode",
         }
 
+    def _plan_add(
+        self, ctx: TranscriptContext, heard: str, corrected: str
+    ) -> GlossaryAddResult | LearnedReplacement:
+        judgement = judge(heard, corrected, ctx)
+        if judgement.already:
+            entry = _entry_view(judgement, ctx.learned_replacements)
+            assert entry is not None
+            return {
+                "added": False,
+                "already": True,
+                "entry": entry,
+                "message": _REASON_MESSAGES["already"],
+            }
+        if judgement.reason == "conflict":
+            raise GlossaryConflictError(judgement.existing)
+        if judgement.reason == "list_full":
+            raise GlossaryFullError()
+        if judgement.reason is not None:
+            raise GlossaryNotLearnableError(judgement.reason)
+        return LearnedReplacement(
+            id=judgement.id,
+            match=judgement.match,
+            replace=judgement.replace,
+            match_type=judgement.match_type,
+            added_at=now_iso(),
+        )
+
+    def preflight_add(self, heard: str, corrected: str) -> GlossaryAddResult | None:
+        """Refuse what ``add`` would refuse, or return the reply for a rule already there."""
+        plan = self._plan_add(self._load(), heard, corrected)
+        return plan if isinstance(plan, dict) else None
+
+    def preflight_remove(self, entry_id: str) -> GlossaryRemoveResult | None:
+        """The reply for an entry already gone, or ``None`` when removing it would write."""
+        if any(row.id == entry_id for row in self._load().learned_replacements):
+            return None
+        return {"removed": False, "entry": None}
+
     def add(self, heard: str, corrected: str) -> GlossaryAddResult:
         with self._context_lock():
             ctx = self._load()
-            judgement = judge(heard, corrected, ctx)
-            if judgement.already:
-                entry = _entry_view(judgement, ctx.learned_replacements)
-                assert entry is not None
-                return {
-                    "added": False,
-                    "already": True,
-                    "entry": entry,
-                    "message": _REASON_MESSAGES["already"],
-                }
-            if judgement.reason == "conflict":
-                raise GlossaryConflictError(judgement.existing)
-            if judgement.reason == "list_full":
-                raise GlossaryFullError()
-            if judgement.reason is not None:
-                raise GlossaryNotLearnableError(judgement.reason)
-            row = LearnedReplacement(
-                id=judgement.id,
-                match=judgement.match,
-                replace=judgement.replace,
-                match_type=judgement.match_type,
-                added_at=now_iso(),
-            )
+            plan = self._plan_add(ctx, heard, corrected)
+            if isinstance(plan, dict):
+                return plan
+            row = plan
             write_learned_replacements(
                 self.ws.project.workspace_path(), [*ctx.learned_replacements, row]
             )

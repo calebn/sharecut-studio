@@ -322,6 +322,10 @@ SAMPLES: dict[str, Sample] = {
         "text": "checked",
         "expected_fingerprint": REFINE_GATE.fingerprint(p),
     },
+    "SetTranscriptVocabulary": _static(terms=["Wazzu"], guest_names=[], base_revision=None),
+    "AddGlossaryEntry": _static(heard="wazoo", corrected="Wazzu"),
+    "RemoveGlossaryEntry": _static(entry_id="gone"),
+    "SetExpectedSpeakerCount": _static(count=2),
     "ProposeCommand": _static(
         command_type="RenameProject",
         proposed_command_id="held-sample",

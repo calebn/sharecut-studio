@@ -969,6 +969,12 @@ CASES: dict[str, Case] = {
             "expected_fingerprint": REFINE_GATE.fingerprint(r.ws.project),
         }
     ),
+    "SetTranscriptVocabulary": _once(
+        lambda r, t: {"terms": ["Wazzu"], "guest_names": [], "base_revision": None}
+    ),
+    "AddGlossaryEntry": _once(lambda r, t: {"heard": "wazoo", "corrected": "Wazzu"}),
+    "RemoveGlossaryEntry": _once(lambda r, t: {"entry_id": "none"}),
+    "SetExpectedSpeakerCount": _once(lambda r, t: {"count": 2}),
     "SetJoinMode": Case(lambda r, t: {"clip_id": t.right, "join_in_mode": "cut"}),
     "SetRecordSessionName": _once(
         lambda r, t: {"session_id": "s" * 12, "name": "Cold open"}, _session
@@ -1130,6 +1136,10 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
             "SetFeedShow",
             "SetRecordSessionName",
             "StampReviewGate",
+            "SetTranscriptVocabulary",
+            "AddGlossaryEntry",
+            "RemoveGlossaryEntry",
+            "SetExpectedSpeakerCount",
             "UpdateChapter",
             "UpdateComment",
             "UpdateSocialClip",

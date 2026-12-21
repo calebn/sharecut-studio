@@ -6,6 +6,7 @@ export type DocumentCommandType =
   | "AddChapter"
   | "AddComment"
   | "AddEffect"
+  | "AddGlossaryEntry"
   | "AddReply"
   | "AddSocialClip"
   | "AddTrack"
@@ -58,6 +59,7 @@ export type DocumentCommandType =
   | "RejectEdits"
   | "RejectSocialClips"
   | "RemoveEffect"
+  | "RemoveGlossaryEntry"
   | "RemoveTrack"
   | "RenameProject"
   | "RenameSnapshot"
@@ -84,6 +86,7 @@ export type DocumentCommandType =
   | "SetDirectorParams"
   | "SetEffectBypass"
   | "SetEnvelope"
+  | "SetExpectedSpeakerCount"
   | "SetFeedField"
   | "SetFeedShow"
   | "SetJoinFadeLimit"
@@ -95,6 +98,7 @@ export type DocumentCommandType =
   | "SetTrackMedia"
   | "SetTrackMeta"
   | "SetTrackMute"
+  | "SetTranscriptVocabulary"
   | "SetTranscriptWordAutomatic"
   | "SetTranscriptWordSuppressed"
   | "SetTranscriptWordTiming"
@@ -130,6 +134,7 @@ export const DocumentCommand = {
   AddChapter: "AddChapter",
   AddComment: "AddComment",
   AddEffect: "AddEffect",
+  AddGlossaryEntry: "AddGlossaryEntry",
   AddReply: "AddReply",
   AddSocialClip: "AddSocialClip",
   AddTrack: "AddTrack",
@@ -182,6 +187,7 @@ export const DocumentCommand = {
   RejectEdits: "RejectEdits",
   RejectSocialClips: "RejectSocialClips",
   RemoveEffect: "RemoveEffect",
+  RemoveGlossaryEntry: "RemoveGlossaryEntry",
   RemoveTrack: "RemoveTrack",
   RenameProject: "RenameProject",
   RenameSnapshot: "RenameSnapshot",
@@ -208,6 +214,7 @@ export const DocumentCommand = {
   SetDirectorParams: "SetDirectorParams",
   SetEffectBypass: "SetEffectBypass",
   SetEnvelope: "SetEnvelope",
+  SetExpectedSpeakerCount: "SetExpectedSpeakerCount",
   SetFeedField: "SetFeedField",
   SetFeedShow: "SetFeedShow",
   SetJoinFadeLimit: "SetJoinFadeLimit",
@@ -219,6 +226,7 @@ export const DocumentCommand = {
   SetTrackMedia: "SetTrackMedia",
   SetTrackMeta: "SetTrackMeta",
   SetTrackMute: "SetTrackMute",
+  SetTranscriptVocabulary: "SetTranscriptVocabulary",
   SetTranscriptWordAutomatic: "SetTranscriptWordAutomatic",
   SetTranscriptWordSuppressed: "SetTranscriptWordSuppressed",
   SetTranscriptWordTiming: "SetTranscriptWordTiming",

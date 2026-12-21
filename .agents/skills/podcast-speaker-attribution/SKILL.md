@@ -22,7 +22,7 @@ Reconcile tags bleed by **which mic is louder** (RMS dominance). Same-room recor
 
 ## Ask for speaker count (interactive)
 
-Before enroll/compare on a new episode, ask how many distinct speakers (and names if easy). Persist with `podcast speaker set-speaker-count --speakers N` or MCP `speaker_set_count_tool`. Batch pipeline infers from dialogue track count when unset — never block overnight runs.
+Before enroll/compare on a new episode, ask how many distinct speakers (and names if easy). Persist with `podcast speaker set-speaker-count --speakers N` or MCP `speaker_set_count_tool`. An agent's `speaker_set_count_tool` call is held for the host by default (`pending_host_approval`; stop and wait, do not retry) and is recorded as an agent count (`speaker_count_source: agent`), which `speaker_split_tool` does not trust: pass `speaker_count` to the split yourself. A count the host sets is trusted. Batch pipeline infers from dialogue track count when unset — never block overnight runs.
 
 ## Standalone vs precorrect
 
@@ -72,6 +72,8 @@ Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). S
 ## MCP
 
 `speaker_enroll_tool`, `speaker_compare_window_tool`, `speaker_compare_pair_tool`, `speaker_gate_track_tool`, `speaker_label_tool`, `speaker_set_count_tool`, `speaker_attribute_tool`, `speaker_split_tool`, `speaker_move_lane_span_tool`, `speaker_score_tool`, `speaker_profiles_tool`, `speaker_doctor_tool`
+
+`speaker_enroll_tool` writes only the voiceprint cache and applies at once, for an agent too; a profile it replaces changes later attribution, not existing labels.
 
 `speaker_label_tool` with `dry_run` off (or `podcast speaker label --apply`) saves the labels as one undo step that an open Studio sees. A host agent's apply is held for the host by default and applies at once at agent review `off`.
 

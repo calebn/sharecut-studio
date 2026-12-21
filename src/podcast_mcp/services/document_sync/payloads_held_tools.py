@@ -48,4 +48,64 @@ class StampReviewGateCommand(DocumentCommandEnvelope):
     payload: StampReviewGatePayload
 
 
-HeldToolCommand = StampReviewGateCommand
+_TEXT_MAX = 1000
+_LIST_MAX = 500
+
+
+class SetTranscriptVocabularyPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    terms: list[str] = Field(max_length=_LIST_MAX)
+    guest_names: list[str] = Field(max_length=_LIST_MAX)
+    base_revision: str | None = Field(
+        max_length=64,
+        description="The vocabulary revision the caller read; null only when that read had none.",
+    )
+
+
+class SetTranscriptVocabularyCommand(DocumentCommandEnvelope):
+    type: Literal["SetTranscriptVocabulary"] = "SetTranscriptVocabulary"
+    payload: SetTranscriptVocabularyPayload
+
+
+class AddGlossaryEntryPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    heard: str = Field(min_length=1, max_length=_TEXT_MAX)
+    corrected: str = Field(min_length=1, max_length=_TEXT_MAX)
+
+
+class AddGlossaryEntryCommand(DocumentCommandEnvelope):
+    type: Literal["AddGlossaryEntry"] = "AddGlossaryEntry"
+    payload: AddGlossaryEntryPayload
+
+
+class RemoveGlossaryEntryPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entry_id: str = Field(min_length=1, max_length=64)
+
+
+class RemoveGlossaryEntryCommand(DocumentCommandEnvelope):
+    type: Literal["RemoveGlossaryEntry"] = "RemoveGlossaryEntry"
+    payload: RemoveGlossaryEntryPayload
+
+
+class SetExpectedSpeakerCountPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count: int = Field(ge=1, le=64, description="How many people speak in the episode.")
+
+
+class SetExpectedSpeakerCountCommand(DocumentCommandEnvelope):
+    type: Literal["SetExpectedSpeakerCount"] = "SetExpectedSpeakerCount"
+    payload: SetExpectedSpeakerCountPayload
+
+
+HeldToolCommand = (
+    StampReviewGateCommand
+    | SetTranscriptVocabularyCommand
+    | AddGlossaryEntryCommand
+    | RemoveGlossaryEntryCommand
+    | SetExpectedSpeakerCountCommand
+)
