@@ -526,7 +526,7 @@ function VideoMonitorHost({
     onSelectCamera,
   });
   const overlayBundle = useVideoMonitorOverlays({
-    enabled: true,
+    enabled: model.visible,
     projectPath,
     project,
     reloadEpoch: model.reloadEpoch,

@@ -109,6 +109,7 @@ describe("VideoMonitor", () => {
     const { container } = renderMonitor(true);
     await waitFor(() => expect(fetchVideoCameras).toHaveBeenCalledTimes(1));
     expect(fetchVideoManifest).not.toHaveBeenCalled();
+    expect(fetchVideoOverlays).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
   });
 
