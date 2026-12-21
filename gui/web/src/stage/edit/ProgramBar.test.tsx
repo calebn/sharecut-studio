@@ -237,6 +237,106 @@ describe("ProgramBar", () => {
     expect(screen.getByText("All 3 switches reviewed")).toBeInTheDocument();
   });
 
+  it("keeps its place after a re-angle: the arrow goes to the next switch in time, not the first", async () => {
+    const four = programView({
+      mode: "auto",
+      cameras: CAMERAS,
+      shots: [
+        programShot("a", 0, 6, "cam-1"),
+        programShot("b", 6, 12, "cam-2"),
+        programShot("c", 12, 20, "cam-1"),
+        programShot("d", 20, 28, "cam-2"),
+      ],
+    });
+    open(four);
+    act(() => useDawStore.setState({ playheadSec: 13 }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review switches" }),
+    );
+    expect(session()?.reviewShotId).toBe("c");
+    act(() =>
+      useDawStore.setState((s) => ({
+        project: s.project && {
+          ...s.project,
+          video: {
+            ...four,
+            shots: four.shots.map((shot) =>
+              shot.id === "c" ? { ...shot, source: "pinned" as const } : shot,
+            ),
+          },
+        },
+      })),
+    );
+    expect(screen.getByText(/^Switch 3 of 4/)).toBeVisible();
+    vi.mocked(seekTransport).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: /^Next switch/ }));
+    expect(session()?.reviewShotId).toBe("d");
+    expect(seekTransport).toHaveBeenCalledWith(18.5, null);
+    expect(screen.getByText(/^Switch 3 of 3/)).toBeVisible();
+  });
+
+  it("says First switch and Last switch at the ends and keeps its place", async () => {
+    open(DIRECTED);
+    act(() => useDawStore.setState({ playheadSec: 1 }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review switches" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Previous switch/ }),
+    );
+    expect(useDawStore.getState().statusAnnouncement).toBe("First switch");
+    expect(session()?.reviewShotId).toBe("a");
+    await userEvent.click(screen.getByRole("button", { name: /^Next switch/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Next switch/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Next switch/ }));
+    expect(useDawStore.getState().statusAnnouncement).toBe("Last switch");
+    expect(session()?.reviewShotId).toBe("c");
+  });
+
+  it("numbers by position after marking and wraps to the first unreviewed switch", async () => {
+    open(DIRECTED);
+    act(() => useDawStore.setState({ playheadSec: 13 }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review switches" }),
+    );
+    expect(screen.getByText(/^Switch 3 of 3/)).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Mark reviewed/ }),
+    );
+    await waitFor(() => expect(session()?.reviewShotId).toBe("a"));
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Back to the first unreviewed switch at 0:00",
+    );
+  });
+
+  it("ends review and reads all reviewed when the last unreviewed switch is marked", async () => {
+    open(DIRECTED);
+    act(() => useDawStore.setState({ playheadSec: 13 }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review switches" }),
+    );
+    act(() =>
+      useDawStore.setState((s) => ({
+        project: s.project && {
+          ...s.project,
+          video: {
+            ...DIRECTED,
+            shots: DIRECTED.shots.map((shot) =>
+              shot.id === "c" ? shot : { ...shot, reviewed: true },
+            ),
+          },
+        },
+      })),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Mark reviewed/ }),
+    );
+    await waitFor(() => expect(session()?.reviewShotId).toBeNull());
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "All 3 switches reviewed",
+    );
+  });
+
   it("leads with Play and Pause in the Video studio and not in Edit", () => {
     const studio = open(DIRECTED, true);
     expect(screen.getByRole("button", { name: "Play" })).toHaveAttribute(

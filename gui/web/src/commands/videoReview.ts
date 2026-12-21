@@ -1,10 +1,13 @@
 import { useDawStore } from "../state/dawStore";
+import { formatTimeShort } from "../utils/time";
 import { dispatchProgram } from "../video/programDispatch";
 import { reviewCommand } from "../video/programEpisodeState";
 import {
+  allReviewedText,
   firstReviewId,
   nextAfterId,
   REVIEW_LEAD_SEC,
+  reviewTotals,
   stepReviewId,
 } from "../video/programReview";
 import { readPlayheadSec } from "../video/programSessionOps";
@@ -40,8 +43,20 @@ function step(direction: "prev" | "next"): ExecuteResult {
   const { programSession, project } = useDawStore.getState();
   const video = project?.video;
   if (!programSession?.reviewShotId || !video) return OK;
-  const to = stepReviewId(video, programSession.reviewShotId, direction);
+  const to = stepReviewId(
+    video,
+    programSession.reviewShotId,
+    direction,
+    readPlayheadSec(),
+  );
   if (to !== null) showShot(to);
+  else {
+    useDawStore
+      .getState()
+      .announceStatus(direction === "prev" ? "First switch" : "Last switch", {
+        toast: false,
+      });
+  }
   return OK;
 }
 
@@ -51,6 +66,7 @@ async function markReviewed(): Promise<ExecuteResult> {
   const id = programSession?.reviewShotId;
   if (!programSession || !video || !id) return OK;
   const next = nextAfterId(video, id);
+  const total = reviewTotals(video).total;
   const send = reviewCommand(video.shots, [id]);
   if (send !== null) {
     const result = await dispatchProgram({
@@ -63,8 +79,20 @@ async function markReviewed(): Promise<ExecuteResult> {
     if (result.status !== "ok") return result;
   }
   if (useDawStore.getState().programSession?.reviewShotId !== id) return OK;
-  if (next === null) endReview();
-  else showShot(next);
+  const { announceStatus, project: after } = useDawStore.getState();
+  if (next.id === null) {
+    endReview();
+    announceStatus(allReviewedText(total), { toast: false });
+    return OK;
+  }
+  showShot(next.id);
+  const shot = after?.video?.shots.find((entry) => entry.id === next.id);
+  if (next.wrapped && shot) {
+    announceStatus(
+      `Back to the first unreviewed switch at ${formatTimeShort(shot.start)}`,
+      { toast: false },
+    );
+  }
   return OK;
 }
 
