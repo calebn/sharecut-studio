@@ -277,7 +277,7 @@ export function useVideoReframe(
         if (loadControllerRef.current === controller) {
           loadControllerRef.current = null;
         }
-        if (mountedRef.current) {
+        if (mountedRef.current && requestIdRef.current === requestId) {
           setLoadingPath((cur) => (cur === targetPath ? null : cur));
         }
       }

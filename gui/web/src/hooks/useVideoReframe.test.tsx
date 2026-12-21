@@ -734,15 +734,27 @@ describe("useVideoReframe", () => {
     });
   });
 
-  it("tracks loading through refresh() after errors and loads", async () => {
-    const refreshLoad = deferred<{
+  it("tracks loading through refresh() after errors and across overlapping refresh during captions fetch", async () => {
+    type CamResp = {
       visible: boolean;
       cameras: ReturnType<typeof videoCamera>[];
-    }>();
+    };
+    const refreshLoad = deferred<CamResp>();
+    const overlap = deferred<CamResp>();
     vi.mocked(fetchVideoCameras)
       .mockRejectedValueOnce(new Error("Cameras down"))
-      .mockReturnValueOnce(refreshLoad.promise);
-    vi.mocked(fetchVideoCaptionsConfig).mockResolvedValue(captionsConfig());
+      .mockReturnValueOnce(refreshLoad.promise)
+      .mockReturnValueOnce(overlap.promise);
+    vi.mocked(fetchVideoCaptionsConfig)
+      .mockImplementationOnce(
+        (_p, sig) =>
+          new Promise((_r, rej) =>
+            sig?.addEventListener("abort", () =>
+              rej(new DOMException("Aborted", "AbortError")),
+            ),
+          ),
+      )
+      .mockResolvedValueOnce(captionsConfig());
 
     const { result } = renderHook(() =>
       useVideoReframe({
@@ -752,24 +764,42 @@ describe("useVideoReframe", () => {
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.error).toBe("Cameras down");
-    expect(result.current.visible).toBe(false);
 
-    let pendingRefresh!: Promise<void>;
+    let first!: Promise<void>;
     act(() => {
-      pendingRefresh = result.current.refresh();
+      first = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+    await act(async () => {
+      refreshLoad.resolve({
+        visible: true,
+        cameras: [videoCamera({ camera_id: "cam-a" })],
+      });
+      await Promise.resolve();
+    });
+    expect(result.current.visible).toBe(true);
+
+    let second!: Promise<void>;
+    act(() => {
+      second = result.current.refresh();
+    });
+    await act(async () => {
+      await first;
     });
     expect(result.current.loading).toBe(true);
 
     await act(async () => {
-      refreshLoad.resolve({
+      overlap.resolve({
         visible: true,
-        cameras: [videoCamera({ camera_id: "cam-a", label: "Host Cam" })],
+        cameras: [
+          videoCamera({ camera_id: "cam-a" }),
+          videoCamera({ camera_id: "cam-b" }),
+        ],
       });
-      await pendingRefresh;
+      await second;
     });
     expect(result.current.loading).toBe(false);
     expect(result.current.error).toBeNull();
-    expect(result.current.visible).toBe(true);
-    expect(result.current.cameras).toHaveLength(1);
+    expect(result.current.cameras).toHaveLength(2);
   });
 });
