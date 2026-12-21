@@ -360,6 +360,12 @@ export interface ApplyTranscriptCleanupPayload {
   phrases?: Array<PhraseCorrectionItem> | null;
 }
 
+export interface ApplyWordListPayload {
+  /** Plan only: nothing is written and no history entry is made. The reply carries plan_token; send it as expected_plan_token to apply exactly that plan. */
+  dry_run?: boolean;
+  expected_plan_token?: string | null;
+}
+
 export interface ApproveEditsPayload {
   ids: Array<string>;
   /** Approve all: a cut that cannot apply safely (another speaker is talking there, say) stays pending and is reported in `held`; every other edit applies. A cut that would cut other speech also stays pending: the reply is reported with its speech evidence. Trusted interactive intent or `override_audio_checks` overrides that acoustic hold. Without `hold_blocked`, one held cut refuses the whole batch. */
@@ -766,6 +772,8 @@ export interface ProposeChapterPayload {
   title: string;
   end?: number | null;
   url?: string | null;
+  /** False applies the edit now when the host lets assistants apply directly. */
+  review_required?: boolean;
   reason?: string;
 }
 
@@ -800,6 +808,8 @@ export interface ProposeDuckingPayload {
   expected_plan_token?: string | null;
   /** Optional baseline volume points as [{id, time, value}] checked against target tracks. */
   expected_points?: Array<ExpectedEnvelopePoint> | null;
+  /** False applies the edit now when the host lets assistants apply directly. */
+  review_required?: boolean;
   reason?: string;
 }
 
@@ -809,6 +819,8 @@ export interface ProposeEnvelopePayload {
   points?: Array<EnvelopePoint>;
   /** Optional track baseline volume points as [{id, time, value}]. */
   expected_points?: Array<ExpectedEnvelopePoint> | null;
+  /** False applies the edit now when the host lets assistants apply directly. */
+  review_required?: boolean;
   reason?: string;
 }
 
@@ -974,6 +986,11 @@ export interface SetActionDonePayload {
   action_id: string;
   by: string;
   done?: boolean;
+}
+
+export interface SetAgentReviewPayload {
+  /** required: the host's assistants wait for the host to approve their edits (the default). off: the host lets assistants apply edits directly. */
+  mode: "required" | "off";
 }
 
 export interface SetClipAutoReductionPayload {
@@ -1301,8 +1318,8 @@ export interface UpdatePendingEditPayload {
   end: number;
   snap?: boolean;
   track_ids?: Array<string> | null;
-  /** Saved pending-edit identity and bounds. A changed, applied, or removed target returns a 409 conflict without a mutation. Omit for an unconditional nudge. */
-  expected?: PendingEditBaseline | null;
+  /** Saved pending-edit identity and bounds you last read. A changed, applied, or removed target returns a 409 conflict without a mutation. */
+  expected: PendingEditBaseline;
   /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
   override_audio_checks?: boolean;
 }
@@ -1367,6 +1384,7 @@ export type DocumentCommandPayloads = {
   ApplyFadeRecommendations: ApplyFadeRecommendationsPayload;
   ApplySuggestedActions: ApplySuggestedActionsPayload;
   ApplyTranscriptCleanup: ApplyTranscriptCleanupPayload;
+  ApplyWordList: ApplyWordListPayload;
   ApproveEdits: ApproveEditsPayload;
   ApproveSocialClips: ApproveSocialClipsPayload;
   ClearExtractedRoomToneBed: ClearExtractedRoomToneBedPayload;
@@ -1423,6 +1441,7 @@ export type DocumentCommandPayloads = {
   SaveSnapshot: SaveSnapshotPayload;
   SelectSessionTake: SelectSessionTakePayload;
   SetActionDone: SetActionDonePayload;
+  SetAgentReview: SetAgentReviewPayload;
   SetClipAutoReduction: SetClipAutoReductionPayload;
   SetClipFade: SetClipFadePayload;
   SetClipGain: SetClipGainPayload;
