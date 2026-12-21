@@ -337,7 +337,11 @@ export function evaluateWhen(
         ? { ok: true }
         : { ok: false, reason: "Timeline or transcript not focused" };
     case "transportKeys":
-      return ctx.editorFocused || ctx.programStudioOpen || ctx.programReviewing
+      return ctx.editorFocused ||
+        ctx.programStudioOpen ||
+        (ctx.programReviewing &&
+          ctx.stage === "edit" &&
+          ctx.shellBreakpoint !== "phone")
         ? { ok: true }
         : { ok: false, reason: "Timeline or transcript not focused" };
     case "timelineFocused":

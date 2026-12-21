@@ -358,6 +358,22 @@ describe("a selected shot", () => {
     expect(session()?.reviewShotId).toBeNull();
   });
 
+  it("keeps Space for the transport outside Edit while a review lingers", () => {
+    mount();
+    act(() =>
+      useDawStore.getState().patchProgramSession({ reviewShotId: "shot-1" }),
+    );
+    act(() => useDawStore.setState({ timelineFocused: false }));
+    const ctx = () => buildCommandContext(useDawStore.getState());
+    expect(evaluateWhen("transportKeys", ctx()).ok).toBe(true);
+    act(() => useDawStore.setState({ stage: "deliver" }));
+    expect(evaluateWhen("transportKeys", ctx()).ok).toBe(false);
+    act(() =>
+      useDawStore.setState({ stage: "edit", shellBreakpoint: "phone" }),
+    );
+    expect(evaluateWhen("transportKeys", ctx()).ok).toBe(false);
+  });
+
   it("is hidden on a project without a Program", async () => {
     mount(null);
     select("shot-1");
