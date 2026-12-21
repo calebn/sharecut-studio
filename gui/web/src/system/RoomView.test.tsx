@@ -747,7 +747,7 @@ describe("RoomView as the host", () => {
     expect(onStartTake).toHaveBeenCalledTimes(1);
   });
 
-  it("disables Record with the reason while a guest is joining", () => {
+  it("keeps Record enabled while a guest is joining, and says who in its description", () => {
     hostRoom({
       people: [
         HOST_YOU,
@@ -757,10 +757,65 @@ describe("RoomView as the host", () => {
           presence: "joining",
         },
       ],
+      startPrompt: {
+        open: false,
+        text: "Jon hasn't joined and won't be recorded.",
+        actionLabel: "Start without Jon",
+        onWait: vi.fn(),
+        onStartWithout: vi.fn(),
+      },
+    });
+    const record = screen.getByRole("button", { name: "Record" });
+    expect(record).toBeEnabled();
+    expect(record).toHaveAccessibleDescription(
+      "Jon hasn't joined and won't be recorded.",
+    );
+    expect(
+      screen.queryByRole("group", { name: /won't be recorded/ }),
+    ).toBeNull();
+  });
+
+  it("disables Record with the mic-off reason when nobody has accepted", () => {
+    hostRoom({
+      recordDisabledReason:
+        "Your mic is off. Start is available when a guest has accepted.",
+      startPrompt: {
+        open: false,
+        text: "Jon hasn't joined and won't be recorded.",
+        actionLabel: "Start without Jon",
+        onWait: vi.fn(),
+        onStartWithout: vi.fn(),
+      },
     });
     const record = screen.getByRole("button", { name: "Record" });
     expect(record).toBeDisabled();
-    expect(record).toHaveAttribute("title", "Waiting for Jon to join");
+    expect(record).toHaveAttribute(
+      "title",
+      "Your mic is off. Start is available when a guest has accepted.",
+    );
+  });
+
+  it("shows the start prompt with Wait focused and runs the right handler", async () => {
+    const onWait = vi.fn();
+    const onStartWithout = vi.fn();
+    hostRoom({
+      startPrompt: {
+        open: true,
+        text: "Jon hasn't joined and won't be recorded.",
+        actionLabel: "Start without Jon",
+        onWait,
+        onStartWithout,
+      },
+    });
+    const group = screen.getByRole("group", {
+      name: "Jon hasn't joined and won't be recorded.",
+    });
+    expect(within(group).getByRole("button", { name: "Wait" })).toHaveFocus();
+    await userEvent.click(
+      within(group).getByRole("button", { name: "Start without Jon" }),
+    );
+    expect(onStartWithout).toHaveBeenCalledTimes(1);
+    expect(onWait).not.toHaveBeenCalled();
   });
 
   it("shows Stop take and Pause while live, and Resume while paused", () => {

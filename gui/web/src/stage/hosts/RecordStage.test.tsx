@@ -1055,19 +1055,217 @@ describe("Record stage", () => {
     expect(record()).toBeDisabled();
   });
 
-  it("names each guest Record is waiting for", async () => {
-    setRoom({
-      participants: [avaGuest()],
-      start_blockers: [
-        { code: "consent_pending", participant_id: "p_g", display_name: "Ava" },
-      ],
+  describe("with a guest who has not joined", () => {
+    const pendingGuest = (id: string, name: string) =>
+      recordParticipant({
+        participant_id: id,
+        role: "guest",
+        display_name: name,
+        consented: null,
+      });
+    const row = (id: string, name: string) => ({
+      code: "consent_pending" as const,
+      participant_id: id,
+      display_name: name,
     });
-    mount();
-    await waitFor(() =>
+    const waiting = (
+      extra: Partial<ReturnType<typeof recordSnapshot>> = {},
+    ) => ({
+      participants: [hostPerson(), pendingGuest("p_ben", "Ben")],
+      start_blockers: [row("p_ben", "Ben")],
+      pre_roll_enabled: false,
+      ...extra,
+    });
+    const starts = () =>
+      postTransport.mock.calls.filter((call: unknown[]) => call[0] === "Start");
+    const prompt = () =>
+      screen.queryByRole("group", {
+        name: /haven't joined|hasn't joined|hasn't rejoined/,
+      });
+
+    beforeEach(() => {
+      useRecordHostStore.getState().setStartPromptOpen(false);
+      exec.mockImplementation((async (
+        id: string,
+        args: Record<string, unknown> = {},
+        opts?: { skipWhen?: boolean },
+      ) => {
+        if (id === "record.start" || id === "room.take") {
+          const actual = await vi.importActual<
+            typeof import("../../commands/execute")
+          >("../../commands/execute");
+          return actual.execute(id, args, opts);
+        }
+        return { status: "ok" as const };
+      }) as never);
+    });
+
+    afterEach(() => {
+      useRecordHostStore.getState().setStartPromptOpen(false);
+    });
+
+    it("leaves Record enabled and says who in its description", async () => {
+      setRoom(waiting());
+      mount();
+      await waitFor(() => expect(record()).toBeEnabled());
       expect(record()).toHaveAccessibleDescription(
-        "Waiting for Ava to accept recording.",
-      ),
-    );
+        "Ben hasn't joined and won't be recorded.",
+      );
+      expect(prompt()).toBeNull();
+    });
+
+    it("opens the prompt from the Record button and sends no Start", async () => {
+      setRoom(waiting());
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record" }),
+      );
+      const group = await screen.findByRole("group", {
+        name: "Ben hasn't joined and won't be recorded.",
+      });
+      expect(within(group).getByRole("button", { name: "Wait" })).toHaveFocus();
+      expect(starts()).toHaveLength(0);
+    });
+
+    it("opens the prompt from R, and a second R does nothing", async () => {
+      setRoom(waiting());
+      mount();
+      await screen.findByRole("button", { name: "Record" });
+      await userEvent.keyboard("r");
+      await screen.findByRole("group", {
+        name: "Ben hasn't joined and won't be recorded.",
+      });
+      const recordStarts = () =>
+        exec.mock.calls.filter((call: unknown[]) => call[0] === "record.start")
+          .length;
+      expect(recordStarts()).toBe(1);
+      await userEvent.keyboard("r");
+      expect(starts()).toHaveLength(0);
+      expect(prompt()).not.toBeNull();
+    });
+
+    it("starts without exactly the person shown, then closes", async () => {
+      postTransport.mockResolvedValue(undefined);
+      setRoom(waiting());
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record" }),
+      );
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Start without Ben" }),
+      );
+      await waitFor(() => expect(starts()).toHaveLength(1));
+      expect(starts()[0]).toEqual([
+        "Start",
+        { expected_take_index: -1, without: ["p_ben"] },
+      ]);
+      expect(exec).toHaveBeenCalledWith(
+        "record.start",
+        { without: ["p_ben"] },
+        expect.anything(),
+      );
+      expect(prompt()).toBeNull();
+    });
+
+    it("Wait and Escape close it without a Start and return focus to Record", async () => {
+      setRoom(waiting());
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record" }),
+      );
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Wait" }),
+      );
+      expect(prompt()).toBeNull();
+      expect(record()).toHaveFocus();
+      await userEvent.click(record());
+      await screen.findByRole("group", { name: /hasn't joined/ });
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(prompt()).toBeNull());
+      expect(starts()).toHaveLength(0);
+    });
+
+    it("updates the names in place when someone else arrives, and keeps focus off the action", async () => {
+      setRoom(waiting());
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record" }),
+      );
+      screen.getByRole("button", { name: "Start without Ben" }).focus();
+      act(() =>
+        setRoom(
+          waiting({
+            participants: [
+              hostPerson(),
+              pendingGuest("p_ben", "Ben"),
+              pendingGuest("p_cy", "Cy"),
+            ],
+            start_blockers: [row("p_ben", "Ben"), row("p_cy", "Cy")],
+            server_time_ns: 5,
+          }),
+        ),
+      );
+      const group = await screen.findByRole("group", {
+        name: "Ben and Cy haven't joined and won't be recorded.",
+      });
+      expect(
+        within(group).getByRole("button", { name: "Start without Ben and Cy" }),
+      ).toBeInTheDocument();
+      expect(within(group).getByRole("button", { name: "Wait" })).toHaveFocus();
+      expect(starts()).toHaveLength(0);
+    });
+
+    it("closes without starting when everyone has joined", async () => {
+      setRoom(waiting());
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record" }),
+      );
+      await screen.findByRole("group", { name: /hasn't joined/ });
+      act(() =>
+        setRoom({
+          participants: [hostPerson(), avaGuest()],
+          start_blockers: [],
+          pre_roll_enabled: false,
+          server_time_ns: 6,
+        }),
+      );
+      await waitFor(() => expect(prompt()).toBeNull());
+      expect(starts()).toHaveLength(0);
+    });
+
+    it("keeps Record disabled with the mic-off reason when nobody has accepted", async () => {
+      setRoom(
+        waiting({
+          participants: [
+            recordParticipant({
+              participant_id: "p_host",
+              role: "host",
+              display_name: "Host",
+              consented: false,
+            }),
+            pendingGuest("p_ben", "Ben"),
+          ],
+        }),
+      );
+      mount();
+      await waitFor(() => expect(record()).toBeDisabled());
+      expect(record()).toHaveAccessibleDescription(
+        "Your mic is off. Start is available when a guest has accepted.",
+      );
+    });
+
+    it("does not pull focus to Record while the prompt is open after Create room", async () => {
+      setRoom(waiting());
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record" }),
+      );
+      const wait = await screen.findByRole("button", { name: "Wait" });
+      expect(wait).toHaveFocus();
+      act(() => setRoom(waiting({ server_time_ns: 7 })));
+      expect(wait).toHaveFocus();
+    });
   });
 
   it("makes the first room and opens Invite when Home sent the host here", async () => {

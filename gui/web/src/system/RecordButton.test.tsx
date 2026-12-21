@@ -11,6 +11,7 @@ import {
   resetViewport,
   trackInterruptSignals,
 } from "../test/pageInterrupts";
+import { cancelInlineConfirm } from "../utils/inlineConfirmGate";
 import { HOLD_TO_STOP_MS, RecordButton } from "./RecordButton";
 
 /** The visible "Hold to stop" caption under a live Stop button. */
@@ -697,5 +698,135 @@ describe("RecordButton countdown face", () => {
     );
     expect(animated).not.toBeNull();
     expect(css).not.toMatch(/^\.sys-record-drain \{[^}]*animation:/m);
+  });
+});
+
+describe("the start prompt", () => {
+  const view = (open: boolean, rest: Partial<Props> = {}) => ({
+    face: "idle" as const,
+    onStart: vi.fn(),
+    onStop: vi.fn(),
+    startPrompt: {
+      open,
+      text: "Ben hasn't joined and won't be recorded.",
+      actionLabel: "Start without Ben",
+      onWait: vi.fn(),
+      onStartWithout: vi.fn(),
+    },
+    ...rest,
+  });
+
+  it("says who in the button's description while it is closed, and shows no prompt", () => {
+    render(<RecordButton {...view(false)} />);
+    expect(
+      screen.getByRole("button", { name: "Record" }),
+    ).toHaveAccessibleDescription("Ben hasn't joined and won't be recorded.");
+    expect(screen.queryByRole("group")).toBeNull();
+  });
+
+  it("opens with Wait focused and a primary action, not a danger one", () => {
+    render(<RecordButton {...view(true)} />);
+    const group = screen.getByRole("group", {
+      name: "Ben hasn't joined and won't be recorded.",
+    });
+    expect(within(group).getByRole("button", { name: "Wait" })).toHaveFocus();
+    const action = within(group).getByRole("button", {
+      name: "Start without Ben",
+    });
+    expect(action.className).not.toMatch(/danger/);
+    expect(action.className).toMatch(/primary/);
+  });
+
+  it("runs Wait and the action, and Escape means Wait", async () => {
+    const props = view(true);
+    render(<RecordButton {...props} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Start without Ben" }),
+    );
+    expect(props.startPrompt.onStartWithout).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Wait" }));
+    expect(props.startPrompt.onWait).toHaveBeenCalledTimes(1);
+    expect(cancelInlineConfirm()).toBe(true);
+    expect(props.startPrompt.onWait).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves focus off the action to Wait when a new name changes it", () => {
+    const props = view(true);
+    const { rerender } = render(<RecordButton {...props} />);
+    screen.getByRole("button", { name: "Start without Ben" }).focus();
+    rerender(
+      <RecordButton
+        {...props}
+        startPrompt={{
+          ...props.startPrompt,
+          text: "Ben and Cy haven't joined and won't be recorded.",
+          actionLabel: "Start without Ben and Cy",
+        }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Wait" })).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "Start without Ben and Cy" }),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves focus alone when a name changes while focus is elsewhere", () => {
+    const props = view(true);
+    const { rerender } = render(
+      <>
+        <input aria-label="comment" />
+        <RecordButton {...props} />
+      </>,
+    );
+    screen.getByLabelText("comment").focus();
+    rerender(
+      <>
+        <input aria-label="comment" />
+        <RecordButton
+          {...props}
+          startPrompt={{
+            ...props.startPrompt,
+            actionLabel: "Start without them",
+          }}
+        />
+      </>,
+    );
+    expect(screen.getByLabelText("comment")).toHaveFocus();
+  });
+
+  it("returns focus to Record when it closes with focus inside, and not when focus is elsewhere", () => {
+    const props = view(true);
+    const { rerender } = render(<RecordButton {...props} />);
+    rerender(
+      <RecordButton
+        {...props}
+        startPrompt={{ ...props.startPrompt, open: false }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Record" })).toHaveFocus();
+
+    const again = view(true);
+    const second = render(
+      <>
+        <input aria-label="comment" />
+        <RecordButton {...again} />
+      </>,
+    );
+    second.getByLabelText("comment").focus();
+    second.rerender(
+      <>
+        <input aria-label="comment" />
+        <RecordButton
+          {...again}
+          startPrompt={{ ...again.startPrompt, open: false }}
+        />
+      </>,
+    );
+    expect(second.getByLabelText("comment")).toHaveFocus();
+  });
+
+  it("shows neither prompt nor note once a take is live", () => {
+    render(<RecordButton {...view(true, { face: "live" })} />);
+    expect(screen.queryByRole("group")).toBeNull();
   });
 });

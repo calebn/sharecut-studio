@@ -16,6 +16,7 @@ type Props = {
   /** Why Keep and the danger action are unavailable; undefined leaves them enabled. */
   disabledReason?: string;
   describedBy?: { "aria-describedby"?: string };
+  tone?: "danger" | "primary";
 };
 
 /**
@@ -32,17 +33,31 @@ export function InlineConfirm({
   onConfirm,
   disabledReason,
   describedBy,
+  tone = "danger",
 }: Props) {
   const reason = unavailableReason(disabledReason);
   const disabled = reason !== undefined;
   const promptId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
+  const actionRef = useRef<HTMLButtonElement>(null);
 
   const keep = useStableCallback(onKeep);
 
   useEffect(() => {
     keepRef.current?.focus();
   }, []);
+
+  const shown = useRef(`${prompt}|${actionLabel}`);
+  useEffect(() => {
+    const next = `${prompt}|${actionLabel}`;
+    if (shown.current === next) {
+      return;
+    }
+    shown.current = next;
+    if (document.activeElement === actionRef.current) {
+      keepRef.current?.focus();
+    }
+  }, [prompt, actionLabel]);
 
   useEffect(() => {
     if (disabled) {
@@ -66,7 +81,8 @@ export function InlineConfirm({
           {keepLabel}
         </Button>
         <Button
-          variant="danger"
+          ref={actionRef}
+          variant={tone}
           disabledReason={reason}
           {...describedBy}
           onClick={onConfirm}

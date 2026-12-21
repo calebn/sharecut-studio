@@ -49,6 +49,15 @@ export type RecordButtonProps = {
   words?: boolean;
   /** Id of the visible note for `disabledReason`. */
   describedBy?: string;
+  startPrompt?: StartPromptView;
+};
+
+export type StartPromptView = {
+  open: boolean;
+  text: string;
+  actionLabel: string;
+  onWait: () => void;
+  onStartWithout: () => void;
 };
 
 const RING_RADIUS = 30;
@@ -70,6 +79,7 @@ export function RecordButton({
   onStop,
   words = false,
   describedBy,
+  startPrompt,
 }: RecordButtonProps) {
   const [holding, setHolding] = useState(false);
   const hint = usePressHint();
@@ -88,8 +98,16 @@ export function RecordButton({
     unavailableReason(disabledReason) ?? (busy ? BUSY_REASON : undefined);
   const caption = face === "live" && reason === undefined;
   const countdown = face === "countdown";
+  const promptOpen = startPrompt?.open === true && face === "idle";
+  const pendingNote =
+    startPrompt !== undefined && face === "idle" && reason === undefined;
+  const pendingId = useId();
   const described =
-    [caption || countdown ? descId : undefined, describedBy]
+    [
+      caption || countdown ? descId : undefined,
+      pendingNote ? pendingId : undefined,
+      describedBy,
+    ]
       .filter(Boolean)
       .join(" ") || undefined;
   const nudge = hint.shown && caption;
@@ -106,6 +124,23 @@ export function RecordButton({
     },
     [],
   );
+
+  const onPromptKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      startPrompt?.onWait();
+    }
+  };
+  const hadPrompt = useRef(false);
+  useEffect(() => {
+    const closed = hadPrompt.current && !promptOpen;
+    hadPrompt.current = promptOpen;
+    const active = document.activeElement;
+    if (closed && (active === null || active === document.body)) {
+      buttonRef.current?.focus();
+    }
+  }, [promptOpen]);
 
   useEffect(() => {
     if (!confirming && returnFocus.current) {
@@ -274,6 +309,11 @@ export function RecordButton({
           {face === "paused" ? "Resume" : "Record"}
         </span>
       ) : null}
+      {pendingNote ? (
+        <span id={pendingId} className="sr-only">
+          {startPrompt?.text}
+        </span>
+      ) : null}
       {caption ? (
         <span id={descId} className="sr-only">
           Press Enter or Space to ask to stop, then confirm. Holding the button
@@ -284,6 +324,18 @@ export function RecordButton({
         <span id={descId} className="sr-only">
           {COUNTDOWN_DETAIL}
         </span>
+      ) : null}
+      {promptOpen && startPrompt ? (
+        <div className="sys-record-confirm" onKeyDown={onPromptKey}>
+          <InlineConfirm
+            prompt={startPrompt.text}
+            keepLabel="Wait"
+            actionLabel={startPrompt.actionLabel}
+            tone="primary"
+            onKeep={startPrompt.onWait}
+            onConfirm={startPrompt.onStartWithout}
+          />
+        </div>
       ) : null}
       {confirming ? (
         <div className="sys-record-confirm">

@@ -52,6 +52,7 @@ import {
   roomPeople,
   type SessionTarget,
   StorageHeadroomWarning,
+  startPromptFor,
   takeInputs,
   useEndRoom,
   useGoneGuestNotices,
@@ -71,6 +72,7 @@ import { useDawStore } from "../../state/dawStore";
 import { setRoomKeys } from "../../state/roomKeys";
 import { shareUndoOpen, UNDO_STILL_OPEN } from "../../state/shareUndoOpen";
 import { DeviceSheet } from "../../system/DeviceSheet";
+import type { StartPromptView } from "../../system/RecordButton";
 import {
   END_ROOM_SAVING_LABEL,
   type RoomViewProps,
@@ -674,11 +676,30 @@ function RecordStageBody({
         mute: host ? () => room.setMuted(!host.muted) : undefined,
       }
     : null;
+  const startPromptOpen = useRecordHostStore((s) => s.startPromptOpen);
+  const startPrompt = snapshot ? startPromptFor(snapshot) : null;
+  const startPromptView: StartPromptView | undefined =
+    startPrompt &&
+    !live &&
+    !paused &&
+    !startDisabledReason(room.startBlocked, room.blockers)
+      ? {
+          open: startPromptOpen,
+          text: startPrompt.text,
+          actionLabel: startPrompt.actionLabel,
+          onWait: () => useRecordHostStore.getState().setStartPromptOpen(false),
+          onStartWithout: () => {
+            useRecordHostStore.getState().setStartPromptOpen(false);
+            room.runCommand("record.start", { without: startPrompt.ids });
+          },
+        }
+      : undefined;
   const { onCreateRoom, onCreateSoloRoom, ourRoom } = useSoloRoomStart({
     room,
     project,
     state,
     hasSnapshot: snapshot !== null,
+    startPromptOpen: startPromptView?.open === true,
   });
   const keyStart = keyProps?.start;
   const keyStop = keyProps?.stop;
@@ -770,6 +791,7 @@ function RecordStageBody({
           live || paused
             ? undefined
             : startDisabledReason(room.startBlocked, room.blockers),
+        startPrompt: startPromptView,
         onMute: host ? () => room.setMuted(!host.muted) : undefined,
         onComment: room.liveComments.postMarker,
         onPause: () =>

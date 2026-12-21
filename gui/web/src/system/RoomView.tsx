@@ -17,6 +17,7 @@ import { DeclinedScrim } from "./DeclinedScrim";
 import type { JoinBlocker } from "./joinSheetModel";
 import { NotesRail } from "./NotesRail";
 import type { NoteDraft, NoteItem } from "./notesRailModel";
+import type { StartPromptView } from "./RecordButton";
 import { RecordDock } from "./RecordDock";
 import { RoomAlert } from "./RoomAlert";
 import { RoomStatusPill } from "./RoomStatusPill";
@@ -123,6 +124,7 @@ export type RoomViewProps = {
   /** The stage frame shows the alerts in its own slot, so the room draws none. */
   alertsInFrame?: boolean;
   recordDisabledReason?: string;
+  startPrompt?: StartPromptView;
   takes?: ReactNode;
   /** Why comments cannot be posted now (no take is open); the composer is disabled with this reason. */
   notesDisabledReason?: string;
@@ -232,6 +234,7 @@ export function RoomView({
   endRoom,
   alertsInFrame = false,
   recordDisabledReason,
+  startPrompt,
   takes,
   notesDisabledReason,
   noteVisibility,
@@ -669,6 +672,7 @@ export function RoomView({
                   disabledReason:
                     recordDisabledReason ?? model.record.disabledReason,
                   busy: recordBusy,
+                  startPrompt,
                   onStart: onStartTake,
                   onStop: onStopTake,
                 }
