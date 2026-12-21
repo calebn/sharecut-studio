@@ -22,7 +22,7 @@ Reconcile tags bleed by **which mic is louder** (RMS dominance). Same-room recor
 
 ## Ask for speaker count (interactive)
 
-Before enroll/compare on a new episode, ask how many distinct speakers (and names if easy). Persist with `podcast speaker set-speaker-count --speakers N` or MCP `speaker_set_count_tool`. An agent's `speaker_set_count_tool` call is held for the host by default (`pending_host_approval`; stop and wait, do not retry) and is recorded as an agent count (`speaker_count_source: agent`), which `speaker_split_tool` does not trust: pass `speaker_count` to the split yourself. A count the host sets is trusted. Batch pipeline infers from dialogue track count when unset — never block overnight runs.
+Before enroll/compare on a new episode, ask how many distinct speakers (and names if easy). Persist with MCP `speaker_set_count_tool` (the host may run `podcast speaker set-speaker-count`). An agent's `speaker_set_count_tool` call is held for the host by default (`pending_host_approval`; stop and wait, do not retry) and is recorded as an agent count (`speaker_count_source: agent`), which `speaker_split_tool` does not trust: pass `speaker_count` to the split yourself. A count the host sets is trusted. The CLI forms (`podcast transcript glossary add|remove`, `podcast transcript context set`, `podcast speaker set-speaker-count`) are the host's: they write at once and are not held, so an agent uses the MCP tools. Batch pipeline infers from dialogue track count when unset — never block overnight runs.
 
 ## Standalone vs precorrect
 
@@ -38,6 +38,8 @@ Before enroll/compare on a new episode, ask how many distinct speakers (and name
 | Speaker model not downloaded | Skip; precorrect continues with glossary + cross-track. Download it with `podcast bootstrap --component speaker-ecapa` or **Get** on the Models sheet (or the **Split speakers** panel's inline model row) in Studio |
 
 ## Commands
+
+Host CLI (the `set-speaker-count` form is the host's and is not held; an agent uses `speaker_set_count_tool`):
 
 ```bash
 podcast speaker doctor

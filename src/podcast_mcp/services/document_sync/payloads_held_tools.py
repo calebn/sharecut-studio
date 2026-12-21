@@ -84,6 +84,8 @@ class RemoveGlossaryEntryPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entry_id: str = Field(min_length=1, max_length=64)
+    match: str = Field(min_length=1, max_length=_TEXT_MAX)
+    replace: str = Field(min_length=1, max_length=_TEXT_MAX)
 
 
 class RemoveGlossaryEntryCommand(DocumentCommandEnvelope):

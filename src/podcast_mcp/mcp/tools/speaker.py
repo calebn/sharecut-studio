@@ -98,6 +98,7 @@ def speaker_set_count_tool(
 ) -> str:
     """Set the expected number of speakers in the project.
 
+    expected_speaker_count is 1 to 64.
     An agent's count is recorded with the source ``agent``, so speaker_split_tool does not
     trust it: pass speaker_count to the split yourself. An agent's call is held for the host by
     default (pending_host_approval; stop and wait, do not retry).
@@ -184,8 +185,9 @@ def speaker_split_tool(
 ) -> str:
     """Split a one-track recording of several speakers into a lane per speaker (dry_run by default).
 
-    Needs the speaker count (or one set with speaker_set_count_tool). ``names`` go to
-    voices in the order they first speak, except that an enrolled name is seeded from its own
+    Needs the speaker count: pass speaker_count. A count the host set (speaker_count_source
+    user) is used when you omit it; a count an agent set with speaker_set_count_tool is not.
+    ``names`` go to voices in the order they first speak, except that an enrolled name is seeded from its own
     spans and the others take the remaining voices in that order. ``enrollment`` maps
     a speaker's name to [start, end] source-second spans of only that speaker, for some or
     all speakers; the rest are clustered. Every lane plays the same media, muted where the

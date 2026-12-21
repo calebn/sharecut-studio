@@ -48,8 +48,8 @@ ASR reads only input-keyed caches and retains the new write plus one previous
 variant per recording job and audio hash. A pruned cache may require ASR again;
 stored project transcripts and undo history remain authoritative.
 
-Vocabulary edits are available through CLI `context set --remove-term NAME`
-(and `--remove-guest-name NAME`) or host MCP `get_transcript_vocabulary_tool` /
+Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
+(and `--remove-guest-name NAME`, written at once and not held) or MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
 The MCP setter replaces both lists and preserves other context. An agent's call is
@@ -60,6 +60,8 @@ and removals apply last; absent removals are harmless. These edits affect future
 ASR prompts and leave existing words unchanged.
 
 ## Workspace setup
+
+Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; the CLI writes at once and is not held):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --guest-name "..." --term "..."

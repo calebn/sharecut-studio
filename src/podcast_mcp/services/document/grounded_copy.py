@@ -334,7 +334,8 @@ class GroundedCopyService:
     ) -> GroundedCopyProposeResult:
         """Validate and persist pending show-note bullets and/or approved-clip copy proposals.
 
-        ``replace_pending`` drops only the caller's own pending rows (same ``author``).
+        An agent's ``replace_pending`` drops only agent-authored pending rows; the host's drops
+        every pending row.
         """
         note_rows = _validate_mapping_items(show_notes, field="show_notes")
         clip_rows = _validate_mapping_items(clip_copy, field="clip_copy")
@@ -345,8 +346,11 @@ class GroundedCopyService:
             allowed_names = self._allowed_names()
             now = _now_iso()
 
+            def owned(item: ShowNoteBulletProposal | ClipCopyProposal) -> bool:
+                return author == "person" or item.author == author
+
             def replaced(item: ShowNoteBulletProposal | ClipCopyProposal) -> bool:
-                return replace_pending and item.status == "pending" and item.author == author
+                return replace_pending and item.status == "pending" and owned(item)
 
             existing_doc = read_grounded_copy(self.ws.project.workspace_path())
             stored_note_times = [n.at_sec for n in existing_doc.show_notes if not replaced(n)]
@@ -399,7 +403,7 @@ class GroundedCopyService:
                 by_note_id = {n.id: n for n in kept_notes}
                 for note_item in new_notes:
                     prior = by_note_id.get(note_item.id)
-                    if prior is not None and prior.status != "pending":
+                    if prior is not None and (prior.status != "pending" or not owned(prior)):
                         # Never demote an already-accepted or already-rejected proposal back to pending.
                         saved_notes.append(prior)
                         continue
@@ -415,7 +419,9 @@ class GroundedCopyService:
                 by_clip_id = {c.id: c for c in kept_clips}
                 for clip_item in new_clips:
                     prior_clip = by_clip_id.get(clip_item.id)
-                    if prior_clip is not None and prior_clip.status != "pending":
+                    if prior_clip is not None and (
+                        prior_clip.status != "pending" or not owned(prior_clip)
+                    ):
                         saved_clips.append(prior_clip)
                         continue
                     if prior_clip is not None:

@@ -212,12 +212,14 @@ class TranscriptPrecorrectService:
 
     def check_vocabulary(
         self, *, terms: list[str], guest_names: list[str], base_revision: str | None
-    ) -> None:
-        """Refuse what ``set_vocabulary`` would refuse, writing nothing."""
+    ) -> bool:
+        """Refuse what ``set_vocabulary`` would refuse, writing nothing; False when a no-op."""
         with self._context_lock():
             ctx, current = self._staged_vocabulary(terms, guest_names, base_revision)
-            if (ctx.terms, ctx.guest_names) != (current.terms, current.guest_names):
-                _ensure_prompt_covers_vocabulary(ctx)
+            if (ctx.terms, ctx.guest_names) == (current.terms, current.guest_names):
+                return False
+            _ensure_prompt_covers_vocabulary(ctx)
+            return True
 
     def _staged_vocabulary(
         self, terms: list[str], guest_names: list[str], base_revision: str | None

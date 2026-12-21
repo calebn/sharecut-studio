@@ -1257,7 +1257,7 @@ accepted plan digest) pinned in the payload. `set_transcript_vocabulary_tool`,
 `agent`, so `speaker_split_tool` does not trust it and the split must pass `speaker_count`.
 `speaker_enroll_tool` writes only a voiceprint cache (derived), so it stays open to an
 agent, and `propose_grounded_copy_tool` already writes only pending proposals the host decides,
-so it is not held a second time; its `replace_pending` drops only the caller's own pending rows. The tools below are not
+so it is not held a second time; its `replace_pending` drops only agent-authored pending rows (all assistants share that author) and never a row the host wrote; an identical agent proposal leaves the host's row as it is. The tools below are not
 yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`
 and `speaker_move_lane_span_tool`. PR 9 decides jobs, publication, shares, the record

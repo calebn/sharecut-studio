@@ -150,9 +150,14 @@ def _clip(line: str) -> str:
 def describe_set_transcript_vocabulary(payload: Mapping[str, Any]) -> Summary:
     terms = [str(t) for t in payload.get("terms") or []]
     names = [str(n) for n in payload.get("guest_names") or []]
-    line = f"Replace the transcript vocabulary: {len(terms)} terms, {len(names)} guest names"
+    n, m = len(terms), len(names)
+    line = (
+        f"Replace the transcript vocabulary with {n} term{'' if n == 1 else 's'} "
+        f"and {m} guest name{'' if m == 1 else 's'}"
+    )
     shown = ", ".join([*terms, *names])
-    return Summary(_clip(f"{line} ({shown})" if shown else line), None, ())
+    tail = "; terms not listed are removed"
+    return Summary(_clip(f"{line} ({shown}){tail}" if shown else f"{line}{tail}"), None, ())
 
 
 def describe_add_glossary_entry(payload: Mapping[str, Any]) -> Summary:
@@ -161,8 +166,20 @@ def describe_add_glossary_entry(payload: Mapping[str, Any]) -> Summary:
 
 
 def describe_remove_glossary_entry(payload: Mapping[str, Any]) -> Summary:
-    return Summary(_clip(f"Remove word-list entry {payload.get('entry_id')}"), None, ())
+    return Summary(
+        _clip(
+            f"Remove from the word list: '{payload.get('match')}' becomes '{payload.get('replace')}'"
+        ),
+        None,
+        (),
+    )
 
 
 def describe_set_expected_speaker_count(payload: Mapping[str, Any]) -> Summary:
-    return Summary(f"Set the expected speaker count to {payload.get('count')}", None, ())
+    count = payload.get("count")
+    return Summary(
+        f"Set the expected speaker count to {count} "
+        "(recorded as the assistant's count; a split still asks for the count)",
+        None,
+        (),
+    )

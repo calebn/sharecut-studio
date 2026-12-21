@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from filelock import Timeout
 from mcp.client import Client
 from mcp.types import Implementation
 
@@ -24,6 +25,7 @@ from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.services.media import GlossaryLearnService, SpeakerService
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.project_state import ProjectBusyError
 
 CLAUDE = Implementation(name="claude-code", version="1")
 WRITERS = [
@@ -254,9 +256,28 @@ async def test_a_failed_save_restores_the_sidecar_and_a_reapproval_applies_once(
             raise OSError("disk full")
         return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(ProjectStore, "commit", flaky)
+    monkeypatch.setattr(tc_module, "CONTEXT_LOCK_TIMEOUT_SEC", 0.1)
+    workspace = svc.ws.project.workspace_path()
+    outsider: list[bool] = []
+
+    def try_lock() -> None:
+        try:
+            with tc_module.context_lock(workspace):
+                outsider.append(True)
+        except Timeout:
+            outsider.append(False)
+
+    def locked_flaky(self: ProjectStore, *args: Any, **kwargs: Any) -> Any:
+        if not calls:
+            thread = threading.Thread(target=try_lock)
+            thread.start()
+            thread.join(timeout=5)
+        return flaky(self, *args, **kwargs)
+
+    monkeypatch.setattr(ProjectStore, "commit", locked_flaky)
     seq0 = head_seq(svc)
     first = _approve(svc, [item_id])
+    assert outsider == [False]
     assert first.get("approved_ids", []) == []
     assert _pending(svc) == [item_id]
     assert _bytes(svc) == before
@@ -390,7 +411,8 @@ def test_a_host_person_count_is_stamped_user(svc: DocumentSyncService) -> None:
         ("SetExpectedSpeakerCount", {"count": 0}, "count"),
         ("SetExpectedSpeakerCount", {"count": 2, "source": "user"}, "source"),
         ("AddGlossaryEntry", {"heard": "", "corrected": "x"}, "heard"),
-        ("RemoveGlossaryEntry", {"entry_id": ""}, "entry_id"),
+        ("RemoveGlossaryEntry", {"entry_id": "", "match": "a", "replace": "b"}, "entry_id"),
+        ("RemoveGlossaryEntry", {"entry_id": "x", "match": "", "replace": "b"}, "match"),
     ],
 )
 def test_a_generic_submit_without_its_pins_is_invalid(
@@ -412,14 +434,24 @@ def test_a_guest_cannot_write_the_context(command_type: str) -> None:
 
 
 def test_the_held_labels_lead_with_the_effect() -> None:
-    labels = {
-        t: COMMANDS[t].describe(SAMPLES[t](None)).text
-        for t in ("SetTranscriptVocabulary", "AddGlossaryEntry", "SetExpectedSpeakerCount")
-    }
+    commands = (
+        "SetTranscriptVocabulary",
+        "AddGlossaryEntry",
+        "RemoveGlossaryEntry",
+        "SetExpectedSpeakerCount",
+    )
+    labels = {t: COMMANDS[t].describe(SAMPLES[t](None)).text for t in commands}
     assert labels == {
-        "SetTranscriptVocabulary": "Replace the transcript vocabulary: 1 terms, 0 guest names (Wazzu)",
+        "SetTranscriptVocabulary": (
+            "Replace the transcript vocabulary with 1 term and 0 guest names (Wazzu);"
+            " terms not listed are removed"
+        ),
         "AddGlossaryEntry": "Add to the word list: 'wazoo' becomes 'Wazzu'",
-        "SetExpectedSpeakerCount": "Set the expected speaker count to 2",
+        "RemoveGlossaryEntry": "Remove from the word list: 'wazoo' becomes 'Wazzu'",
+        "SetExpectedSpeakerCount": (
+            "Set the expected speaker count to 2"
+            " (recorded as the assistant's count; a split still asks for the count)"
+        ),
     }
 
 
@@ -429,3 +461,108 @@ def test_a_host_write_applies_without_an_epilogue(svc: DocumentSyncService) -> N
     assert reply["command"]["payload"]["result"]["added"] is True
     assert len(_rows(svc, "AddGlossaryEntry", seq0)) == 1
     assert held_items(svc) == []
+
+
+async def _hold_generic(svc: DocumentSyncService, command_type: str, **payload: Any) -> str:
+    reply = await _call(
+        svc, "submit_document_command_tool", command_type=command_type, payload=payload
+    )
+    (item_id,) = reply["proposal_ids"]
+    svc.ws.reload()
+    return str(item_id)
+
+
+@pytest.mark.asyncio
+async def test_a_forged_rule_on_a_generic_remove_is_refused_at_approval(
+    svc: DocumentSyncService,
+) -> None:
+    _approve(svc, [await _hold_add(svc)])
+    (entry,) = _entries(svc)
+    item_id = await _hold_generic(
+        svc, "RemoveGlossaryEntry", entry_id=entry["id"], match="harmless", replace="fine"
+    )
+    result = _approve(svc, [item_id])
+    assert [h["code"] for h in result["held"]] == ["glossary_entry_mismatch"]
+    assert _pending(svc) == [item_id]
+    assert [e["id"] for e in _entries(svc)] == [entry["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_rule_the_host_added_meanwhile_keeps_the_add_pending(
+    svc: DocumentSyncService,
+) -> None:
+    item_id = await _hold_add(svc)
+    host(svc, "AddGlossaryEntry", heard="wazoo", corrected="Wazzu")
+    before = _bytes(svc)
+    seq0 = head_seq(svc)
+    result = _approve(svc, [item_id])
+    assert [h["code"] for h in result["held"]] == ["replay_not_applied"]
+    assert _pending(svc) == [item_id]
+    assert _bytes(svc) == before
+    assert {r["audit"]["outcome"] for r in _rows(svc, "AddGlossaryEntry", seq0)} == {"unchanged"}
+
+
+@pytest.mark.asyncio
+async def test_an_entry_the_host_removed_meanwhile_keeps_the_remove_pending(
+    svc: DocumentSyncService,
+) -> None:
+    _approve(svc, [await _hold_add(svc)])
+    (entry,) = _entries(svc)
+    held = await _call(svc, "remove_glossary_entry_tool", entry_id=entry["id"])
+    svc.ws.reload()
+    host(svc, "RemoveGlossaryEntry", entry_id=entry["id"], match="wazoo", replace="Wazzu")
+    before = _bytes(svc)
+    seq0 = head_seq(svc)
+    result = _approve(svc, held["proposal_ids"])
+    assert [h["code"] for h in result["held"]] == ["replay_not_applied"]
+    assert _pending(svc) == held["proposal_ids"]
+    assert _bytes(svc) == before
+    assert {r["audit"]["outcome"] for r in _rows(svc, "RemoveGlossaryEntry", seq0)} == {"unchanged"}
+
+
+@pytest.mark.asyncio
+async def test_a_vocabulary_that_changes_nothing_is_answered_without_holding(
+    svc: DocumentSyncService,
+) -> None:
+    view = host(svc, "SetTranscriptVocabulary", terms=["Wazzu"], guest_names=[], base_revision=None)
+    reply = await _call(
+        svc,
+        "set_transcript_vocabulary_tool",
+        terms=["Wazzu"],
+        guest_names=[],
+        base_revision=view["revision"],
+    )
+    assert reply["terms"] == ["Wazzu"]
+    assert "proposal_ids" not in reply
+    assert _pending(svc) == []
+
+
+@pytest.mark.asyncio
+async def test_a_generic_no_op_vocabulary_stays_to_be_rejected(svc: DocumentSyncService) -> None:
+    view = host(svc, "SetTranscriptVocabulary", terms=["Wazzu"], guest_names=[], base_revision=None)
+    item_id = await _hold_generic(
+        svc,
+        "SetTranscriptVocabulary",
+        terms=["Wazzu"],
+        guest_names=[],
+        base_revision=view["revision"],
+    )
+    result = _approve(svc, [item_id])
+    assert [h["code"] for h in result["held"]] == ["replay_not_applied"]
+    assert _pending(svc) == [item_id]
+
+
+@pytest.mark.asyncio
+async def test_a_project_busy_save_is_not_reported_as_context_busy(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item_id = await _hold_add(svc)
+
+    def busy(self: ProjectStore, *args: Any, **kwargs: Any) -> Any:
+        raise ProjectBusyError("project is busy")
+
+    monkeypatch.setattr(ProjectStore, "commit", busy)
+    result = _approve(svc, [item_id])
+    assert result.get("approved_ids", []) == []
+    assert all("Transcript context is busy" not in h["reason"] for h in result["held"])
+    assert _pending(svc) == [item_id]

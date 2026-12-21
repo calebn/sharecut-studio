@@ -193,11 +193,9 @@ class GlossaryLearnService:
         plan = self._plan_add(self._load(), heard, corrected)
         return plan if isinstance(plan, dict) else None
 
-    def preflight_remove(self, entry_id: str) -> GlossaryRemoveResult | None:
-        """The reply for an entry already gone, or ``None`` when removing it would write."""
-        if any(row.id == entry_id for row in self._load().learned_replacements):
-            return None
-        return {"removed": False, "entry": None}
+    def entry(self, entry_id: str) -> GlossaryEntryView | None:
+        row = next((r for r in self._load().learned_replacements if r.id == entry_id), None)
+        return None if row is None else _row_view(row)
 
     def add(self, heard: str, corrected: str) -> GlossaryAddResult:
         with self._context_lock():

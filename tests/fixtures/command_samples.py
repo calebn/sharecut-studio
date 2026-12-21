@@ -324,7 +324,7 @@ SAMPLES: dict[str, Sample] = {
     },
     "SetTranscriptVocabulary": _static(terms=["Wazzu"], guest_names=[], base_revision=None),
     "AddGlossaryEntry": _static(heard="wazoo", corrected="Wazzu"),
-    "RemoveGlossaryEntry": _static(entry_id="gone"),
+    "RemoveGlossaryEntry": _static(entry_id="gone", match="wazoo", replace="Wazzu"),
     "SetExpectedSpeakerCount": _static(count=2),
     "ProposeCommand": _static(
         command_type="RenameProject",
