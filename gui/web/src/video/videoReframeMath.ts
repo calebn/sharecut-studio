@@ -182,6 +182,12 @@ function cleanCaptionLine(raw: string): string {
   return raw
     .replace(/\{[^}]*\}/g, "")
     .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
     .trim();
 }
 
@@ -272,8 +278,7 @@ export function extractCaptionPreviewLines(
         inCue = true;
         continue;
       }
-      if (/^\d+$/.test(trimmed)) {
-        if (cueLines.length > 0) break;
+      if (!inCue && /^\d+$/.test(trimmed)) {
         continue;
       }
       if (!inCue) continue;

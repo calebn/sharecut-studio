@@ -64,9 +64,14 @@
   inline-size: var(--crop-width, 100%);
   block-size: var(--crop-height, 100%);
   box-sizing: border-box;
+  --crop-box-fill: color-mix(
+    in srgb,
+    var(--color-bg-elevated) 70%,
+    transparent
+  );
+
   border: 1px solid var(--color-accent);
-  background: var(--color-bg-elevated);
-  opacity: 0.7;
+  background: var(--crop-box-fill);
   pointer-events: none;
   overflow: hidden;
 }
@@ -120,7 +125,6 @@
   border: var(--focus-ring-width) solid var(--color-accent);
   outline: var(--focus-ring-width) solid var(--color-bg-canvas);
   background: transparent;
-  opacity: 1;
 }
 
 .video-reframe-row {
