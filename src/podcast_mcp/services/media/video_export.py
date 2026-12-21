@@ -18,6 +18,7 @@ from podcast_mcp.engines import video_encoder_tier as _vt
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_handoff as _vh
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
@@ -31,6 +32,11 @@ from podcast_mcp.services.media._video_export_paths import (
 )
 from podcast_mcp.services.media._video_export_paths import (
     resolve_frame_box as resolve_frame_box,
+)
+from podcast_mcp.services.media._video_export_pieces import (
+    partition_export_pieces,
+    piece_relative_words,
+    shot_source_or_gap_windows,
 )
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -233,8 +239,11 @@ def _build_window_chunk(
     bounds: tuple[int, float, float, int],
     preset: _vp.VideoExportPreset,
     fps: _vp.FrameRate,
+    *,
+    timeline: SessionTimeline | None = None,
 ) -> _vo.ExportChunkSpec:
     idx, s0, s1, nframes = bounds
+    tl = timeline if timeline is not None else SessionTimeline(project)
     cams, first = {c.id: c for c in project.timeline.cameras}, project.timeline.cameras[0]
     spans: list[_vo.ChunkShotSpan] = []
     for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
@@ -261,13 +270,16 @@ def _build_window_chunk(
         else:
             lay = "single"
             crop_key = fk
-        spans.append(
-            _vo.ChunkShotSpan(sid, max(s0, sh.start), min(s1, sh.end), cam.id, lay, crop_key)
-        )
+        tl_a, tl_b = max(s0, sh.start), min(s1, sh.end)
+        for src_a, src_b, is_gap in shot_source_or_gap_windows(project, tl, cam.id, tl_a, tl_b, s0):
+            eff_crop = f"{crop_key}|gap" if is_gap else crop_key
+            spans.append(_vo.ChunkShotSpan(sid, src_a, src_b, cam.id, lay, eff_crop))
     if not spans:
         sid = first.media[0].source_id if first.media else first.id
         fk = _framing_key(None, preset.aspect, first.framing_default)
-        spans.append(_vo.ChunkShotSpan(sid, s0, s1, first.id, "single", fk))
+        for src_a, src_b, is_gap in shot_source_or_gap_windows(project, tl, first.id, s0, s1, s0):
+            eff_crop = f"{fk}|gap" if is_gap else fk
+            spans.append(_vo.ChunkShotSpan(sid, src_a, src_b, first.id, "single", eff_crop))
     ovs = []
     for ov in sorted(project.timeline.program.overlays, key=lambda o: (o.z, o.start, o.id)):
         if ov.end <= s0 + 1e-9 or ov.start >= s1 - 1e-9:
@@ -281,12 +293,7 @@ def _build_window_chunk(
         )
     cap, cdig = project.timeline.program.captions, ""
     if cap.enabled:
-        words = sorted(
-            (t.track_id, w.start, w.end, w.text)
-            for t in project.transcript_data.per_track
-            for w in t.words
-            if not w.suppressed and not w.ignored and w.end > s0 and w.start < s1
-        )
+        words = piece_relative_words(tl, project, s0, s1)
         pl = {"style_id": cap.style_id, "max_lines": cap.max_lines, "words": words}
         raw_cap = json.dumps(pl, sort_keys=True, separators=(",", ":")).encode()
         cdig = hashlib.sha256(raw_cap).hexdigest()
@@ -356,10 +363,12 @@ def plan_project_video_export(
     if dur <= 0.0:
         raise _invalid("Episode duration must be positive for video export.")
     fps = _program_fps(project, preset)
-    part = _vp.plan_export_chunks(dur, fps, chunk_duration_sec=_vp.DEFAULT_CHUNK_DURATION_SEC)
+    tl = SessionTimeline(project)
+    piece_bounds = partition_export_pieces(
+        project, dur, fps, chunk_duration_sec=_vp.DEFAULT_CHUNK_DURATION_SEC
+    )
     chunks = tuple(
-        _build_window_chunk(project, (c.index, c.start_sec, c.end_sec, c.frame_count), preset, fps)
-        for c in part.chunks
+        _build_window_chunk(project, bounds, preset, fps, timeline=tl) for bounds in piece_bounds
     )
     cmap = _normalize_cached_hashes(cached_chunk_hashes)
     plan = _vo.plan_incremental_chunk_render(chunks, ladder[0], cached_artifacts=cmap)

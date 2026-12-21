@@ -217,8 +217,10 @@ def overlays_for_slices(
 def chunk_overlay_cache_key(
     base_key: str,
     active_overlays: Sequence[ResolvedRenderOverlay],
+    *,
+    piece_start_sec: float = 0.0,
 ) -> str:
-    """Fold active overlays, geometry, crop & content fingerprints into chunk cache key."""
+    """Fold active overlays, geometry, crop & content fingerprints relative to *piece_start_sec*."""
     if not active_overlays:
         return base_key
     tokens: list[str] = [base_key]
@@ -231,13 +233,15 @@ def chunk_overlay_cache_key(
         rect = item.overlay_input.rect
         crop = item.overlay_input.crop
         crop_tok = "" if crop is None else f"{crop.x},{crop.y},{crop.width},{crop.height}"
+        rel_s = round(ov.start_sec - piece_start_sec, 6)
+        rel_e = round(ov.end_sec - piece_start_sec, 6)
         tokens.extend(
             (
                 ov.overlay_id,
                 ov.kind,
                 str(ov.row),
-                f"{ov.start_sec:.6f}",
-                f"{ov.end_sec:.6f}",
+                f"{rel_s:.6f}",
+                f"{rel_e:.6f}",
                 f"{src_start:.6f}",
                 f"{rect.x},{rect.y},{rect.width},{rect.height}",
                 crop_tok,

@@ -245,9 +245,14 @@ class VideoRenderService:
             ws.project, sources, timeline, spec, entry, canvas=canvas
         )
         key = chunk_sync_cache_key(entry.chunk_hash, slices)
-        key = chunk_overlay_cache_key(key, overlays_for_slices(target.overlays, slices))
+        key = chunk_overlay_cache_key(
+            key, overlays_for_slices(target.overlays, slices), piece_start_sec=spec.start_sec
+        )
         return slices, chunk_lower_third_cache_key(
-            key, lower_thirds_for_slices(target.lower_thirds, slices), target.brand_template
+            key,
+            lower_thirds_for_slices(target.lower_thirds, slices),
+            target.brand_template,
+            piece_start_sec=spec.start_sec,
         )
 
     def render_project_video(
