@@ -246,7 +246,11 @@ def _fresh_payloads(path: Path) -> dict[str, dict[str, Any]]:
     }
 
 
-REFUSED_ON_FIXTURE = {"LabelSpeakerWindow": "speaker_label_failed"}
+REFUSED_ON_FIXTURE = {
+    "ApplySpeakerPlan": "speaker_plan_missing",
+    "LabelSpeakerWindow": "speaker_label_failed",
+    "MoveLaneSpan": "speaker_move_lane_span_not_sibling",
+}
 NEEDS_PINNED_FFMPEG = {"PrecorrectTranscript"}
 
 
