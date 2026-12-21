@@ -272,4 +272,84 @@ describe("useVideoIngest", () => {
     expect(result.current.folderPathText).toBe("");
     expect(result.current.folderDiscovery).toBeNull();
   });
+
+  it("tracks loading across refresh after errors and loads, fences superseded requests, and clears when syncCameras supersedes refresh", async () => {
+    const firstRetry = deferred<VideoCamerasSnapshot>();
+    const staleLoad = deferred<VideoCamerasSnapshot>();
+    const latestLoad = deferred<VideoCamerasSnapshot>();
+    const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
+    const camB = videoCamera({ camera_id: "cam-b", label: "Guest" });
+
+    vi.mocked(fetchVideoCameras)
+      .mockRejectedValueOnce(new Error("Cameras offline"))
+      .mockReturnValueOnce(firstRetry.promise)
+      .mockReturnValueOnce(staleLoad.promise)
+      .mockReturnValueOnce(latestLoad.promise);
+
+    const { result } = renderHook(() =>
+      useVideoIngest({ enabled: true, projectPath: "/ep-fenced" }),
+    );
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBe("Cameras offline");
+
+    // Refresh after an error sets loading=true while in flight and clears on settle.
+    let retryCall!: Promise<void>;
+    act(() => {
+      retryCall = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+    await act(async () => {
+      firstRetry.resolve({ visible: true, cameras: [camA] });
+      await retryCall;
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.visible).toBe(true);
+    expect(result.current.error).toBeNull();
+
+    // Overlapping refreshes fence loadingPath so stale settles never clear newer loading.
+    let staleCall!: Promise<void>;
+    let latestCall!: Promise<void>;
+    act(() => {
+      staleCall = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+    act(() => {
+      latestCall = result.current.refresh();
+    });
+    await act(async () => {
+      staleLoad.resolve({ visible: true, cameras: [] });
+      await staleCall;
+    });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.cameras).toHaveLength(1);
+
+    await act(async () => {
+      latestLoad.resolve({ visible: true, cameras: [camA, camB] });
+      await latestCall;
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.cameras).toHaveLength(2);
+
+    // Mutation refresh superseding an in-flight refresh aborts and clears loadingPath cleanly.
+    const supersededRefresh = deferred<VideoCamerasSnapshot>();
+    vi.mocked(fetchVideoCameras)
+      .mockReturnValueOnce(supersededRefresh.promise)
+      .mockResolvedValueOnce({ visible: true, cameras: [camA] });
+    vi.mocked(syncVideoCameras).mockResolvedValueOnce(videoCameraSyncResult());
+
+    let bgRefresh!: Promise<void>;
+    act(() => {
+      bgRefresh = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      await result.current.syncCameras("cam-a");
+      supersededRefresh.resolve({ visible: true, cameras: [camA, camB] });
+      await bgRefresh;
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.cameras).toHaveLength(1);
+  });
 });

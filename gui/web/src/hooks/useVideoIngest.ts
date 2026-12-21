@@ -174,6 +174,7 @@ export function useVideoIngest(
   const [snapshot, setSnapshot] = useState<IngestSnapshot | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [draftByPath, setDraftByPath] = useState<
     Readonly<Record<string, ImportDraft>>
   >({});
@@ -229,7 +230,8 @@ export function useVideoIngest(
     const isCurrent = () =>
       mountedRef.current &&
       requestIdRef.current === requestId &&
-      !controller.signal.aborted;
+      !controller.signal.aborted &&
+      projectPathRef.current === projectPath;
 
     fetchVideoCameras(projectPath, controller.signal)
       .then(
@@ -254,6 +256,9 @@ export function useVideoIngest(
         if (loadControllerRef.current === controller) {
           loadControllerRef.current = null;
         }
+        if (mountedRef.current && requestIdRef.current === requestId) {
+          setLoadingPath((cur) => (cur === projectPath ? null : cur));
+        }
       });
 
     return () => {
@@ -272,17 +277,20 @@ export function useVideoIngest(
     loadControllerRef.current = controller;
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
+    const targetPath = projectPath;
+    setLoadingPath(targetPath);
 
     const isCurrent = () =>
       mountedRef.current &&
       requestIdRef.current === requestId &&
-      !controller.signal.aborted;
+      !controller.signal.aborted &&
+      projectPathRef.current === targetPath;
 
     try {
-      const camResp = await fetchVideoCameras(projectPath, controller.signal);
+      const camResp = await fetchVideoCameras(targetPath, controller.signal);
       if (!isCurrent()) return;
       setSnapshot((prev) =>
-        mergeSnapshot(prev, projectPath, {
+        mergeSnapshot(prev, targetPath, {
           visible: camResp.visible && camResp.cameras.length > 0,
           cameras: camResp.visible ? camResp.cameras : EMPTY_CAMERAS,
         }),
@@ -291,11 +299,14 @@ export function useVideoIngest(
       setError(null);
     } catch (failure: unknown) {
       if (!isCurrent() || isAbortError(failure)) return;
-      setErrorOwner(projectPath);
+      setErrorOwner(targetPath);
       setError(errorMessage(failure, LOAD_FAILED));
     } finally {
       if (loadControllerRef.current === controller) {
         loadControllerRef.current = null;
+      }
+      if (mountedRef.current && requestIdRef.current === requestId) {
+        setLoadingPath((cur) => (cur === targetPath ? null : cur));
       }
     }
   }, [active, projectPath, setError]);
@@ -392,6 +403,7 @@ export function useVideoIngest(
                 requestIdRef.current += 1;
                 loadControllerRef.current?.abort();
                 loadControllerRef.current = null;
+                setLoadingPath((cur) => (cur === targetPath ? null : cur));
               }
               onSuccess(targetPath, result, refreshed);
             }
@@ -576,7 +588,10 @@ export function useVideoIngest(
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
-  const loading = active && scoped === null && errorOwner !== projectPath;
+  const loading =
+    active &&
+    (loadingPath === projectPath ||
+      (scoped === null && errorOwner !== projectPath));
 
   return {
     visible: Boolean(scoped?.visible),

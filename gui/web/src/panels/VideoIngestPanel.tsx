@@ -24,6 +24,7 @@ import {
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Video cameras";
+const REFRESH_BUSY_REASON = "Refreshing cameras.";
 const STORAGE_OPTIONS: readonly {
   readonly id: VideoStorageMode;
   readonly label: string;
@@ -179,11 +180,24 @@ export function VideoIngestPanelView({
     <section
       className="video-ingest-panel"
       aria-label={SECTION_LABEL}
-      aria-busy={model.busy || undefined}
+      aria-busy={model.busy || model.loading || undefined}
     >
       <div className="video-ingest-header">
         <h3 className="video-ingest-title">{SECTION_LABEL}</h3>
         <div className="video-ingest-row">
+          <Button
+            disabledReason={
+              model.busy
+                ? BUSY_REASON
+                : model.loading
+                  ? REFRESH_BUSY_REASON
+                  : undefined
+            }
+            aria-busy={model.loading || undefined}
+            onClick={() => void model.refresh()}
+          >
+            Refresh cameras
+          </Button>
           <Button
             disabledReason={
               model.busy
@@ -290,6 +304,10 @@ export function VideoIngestPanelView({
             })}
           </ul>
         </>
+      ) : model.loading && !model.error ? (
+        <p className="video-ingest-meta" role="status">
+          Checking cameras…
+        </p>
       ) : (
         <p className="video-ingest-empty">No cameras imported yet.</p>
       )}
