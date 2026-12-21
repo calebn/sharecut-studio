@@ -647,6 +647,13 @@ def test_extra_video_tracks_sharecut_metadata_and_timed_lower_third_markers() ->
     res_ids = {el.attrib["id"] for el in root.findall("./resources/asset")}
     all_clips = root.findall(".//asset-clip")
     assert all_clips and all(el.attrib["ref"] in res_ids for el in all_clips)
+    spine_clip = root.find("./library/event/project/sequence/spine/asset-clip")
+    assert spine_clip is not None
+    child_tags = [el.tag for el in spine_clip]
+    assert child_tags[-1] == "metadata"
+    assert max(i for i, tag in enumerate(child_tags) if tag in ("asset-clip", "marker")) < (
+        len(child_tags) - 1
+    )
     assert root.find(".//asset-clip[@lane='1']") is not None
     ov_el = root.find(".//asset-clip[@lane='2']")
     assert ov_el is not None and ov_el.attrib["offset"] == "2s" and ov_el.attrib["duration"] == "3s"

@@ -800,6 +800,46 @@ class TestExportVideoHandoff:
             export_video_handoff(ws, fmt="otio", output_path="evil.otio")
         assert bad_ov.value.code == "invalid_path"
 
+        # Sub-frame back-to-back overlays [1.02, 2.04] + [2.04, 5.0] and end-clamped overlays/markers
+        # at non-frame-aligned episode duration (20.04s) quantize onto exact frame grid without overlap/overrun.
+        ws_frac = _make_workspace(tmp_path / "ep_frac", duration_sec=20.04, with_shots=False)
+        frac_root = ws_frac.path.parent
+        (frac_root / "raw" / "still_a.png").write_bytes(b"png-a")
+        ws_frac.project.sources.append(
+            SourceRecording(id="src_still_a", path="raw/still_a.png", duration_sec=0.0)
+        )
+        ws_frac.project.timeline.program.shots = [Shot(id="sf1", start=0.0, end=20.04, cam="cam1")]
+        ws_frac.project.timeline.program.overlays = [
+            Overlay(id="ov_f1", kind="still", start=1.02, end=2.04, ref="src_still_a", z=1),
+            Overlay(id="ov_f2", kind="still", start=2.04, end=5.0, ref="src_still_a", z=1),
+            Overlay(id="ov_f3", kind="still", start=19.02, end=25.0, ref="src_still_a", z=1),
+            Overlay(id="ov_lt_end", kind="lower_third", start=19.02, end=25.0, ref="t_host", z=2),
+        ]
+        frac_otio_res = export_video_handoff(ws_frac, fmt="otio", output_path="frac.otio")
+        frac_otio = json.loads(Path(frac_otio_res.output_path).read_text(encoding="utf-8"))
+        frac_tracks = frac_otio["tracks"]["children"]
+        assert [(t["name"], t["kind"]) for t in frac_tracks] == [
+            ("V1", "Video"),
+            ("Overlay 1", "Video"),
+            ("A1", "Audio"),
+        ]
+        assert [c.get("metadata", {}).get("clip_id") for c in frac_tracks[1]["children"]] == [
+            None,
+            "ov_ov_f1",
+            "ov_ov_f2",
+            None,
+            "ov_ov_f3",
+        ]
+        frac_fcpxml = export_video_handoff(ws_frac, fmt="fcpxml", output_path="frac.fcpxml")
+        assert (
+            ET.fromstring(
+                Path(frac_fcpxml.output_path)
+                .read_text(encoding="utf-8")
+                .split("<!DOCTYPE fcpxml>\n", 1)[1]
+            )
+            is not None
+        )
+
 
 class TestPlanProjectVideoExport:
     def test_60s_chunks_incremental_cache_overlays_captions_and_hevc(self, tmp_path: Path) -> None:
