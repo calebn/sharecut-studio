@@ -18,6 +18,7 @@ from typing import Any, Literal, TypeGuard
 from pydantic import ValidationError
 
 from podcast_mcp.edits.pipeline_restorers import apply_and_archive_gate_fill
+from podcast_mcp.edits.reuse_common import has_workspace_symlink
 from podcast_mcp.engines import gate_fill as _gate_fill
 from podcast_mcp.engines import room_tone as _room_tone
 from podcast_mcp.engines.gate_fill import GateFillResult
@@ -53,44 +54,10 @@ def reuse_sidecar_path(project: EpisodeProject) -> Path:
     return project.artifacts_dir() / "gate_fill" / "reuse.json"
 
 
-def _has_workspace_symlink(project: EpisodeProject, stored: str) -> bool:
-    """True when *stored* or any path segment inside the workspace is a symlink."""
-    raw = Path(stored).expanduser()
-    ws_raw = project.workspace_path().expanduser()
-    if raw.is_absolute():
-        if raw.is_symlink():
-            return True
-        ws_resolved = ws_raw.resolve()
-        rel: Path | None = None
-        for base in (ws_raw, ws_resolved):
-            try:
-                rel = raw.relative_to(base)
-                break
-            except ValueError:
-                continue
-        if rel is None:
-            return False
-        cur = ws_resolved
-        for part in rel.parts:
-            cur = cur / part
-            if cur.is_symlink():
-                return True
-        return False
-
-    cur = ws_raw
-    for part in raw.parts:
-        if part in ("", "."):
-            continue
-        cur = cur / part
-        if part != ".." and cur.is_symlink():
-            return True
-    return False
-
-
 def _resolve_regular_file(project: EpisodeProject, stored: str) -> tuple[Path, FileStamp] | None:
     """Resolve *stored* under the workspace and return ``(path, stamp)`` for a regular non-symlink file."""
     try:
-        if _has_workspace_symlink(project, stored):
+        if has_workspace_symlink(project, stored):
             return None
         resolved = resolve_under_workspace(project, stored)
         if resolved.is_symlink() or not resolved.is_file():

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from podcast_mcp.edits import precorrect_reuse, reconcile_reuse, reuse_common
+from podcast_mcp.edits import gate_fill_reuse, precorrect_reuse, reconcile_reuse, reuse_common
 from podcast_mcp.models import EpisodeProject, ProjectMeta
 
 MOVED = (
@@ -104,3 +104,19 @@ def test_reuse_modules_do_not_redefine_moved_helpers(module: Any) -> None:
         assert not hasattr(module, f"_{name}")
         local = getattr(module, name, None)
         assert local is None or local is getattr(reuse_common, name)
+
+
+def test_gate_fill_resolve_rejects_absolute_path_outside_workspace(
+    project: EpisodeProject, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.wav"
+    outside.write_bytes(b"x")
+    assert gate_fill_reuse._resolve_regular_file(project, str(outside)) is None
+    resolved = gate_fill_reuse._resolve_regular_file(project, "raw/host.wav")
+    assert resolved is not None
+    assert resolved[0] == project.workspace_path() / "raw" / "host.wav"
+
+
+def test_gate_fill_reuse_uses_shared_symlink_guard() -> None:
+    assert not hasattr(gate_fill_reuse, "_has_workspace_symlink")
+    assert gate_fill_reuse.has_workspace_symlink is reuse_common.has_workspace_symlink
