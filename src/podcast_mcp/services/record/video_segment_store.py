@@ -313,7 +313,7 @@ def _checked_rung(rung_id: str) -> str:
     return rung
 
 
-def _checked_reason(reason: object) -> str | None:
+def _checked_reason(reason: str | None) -> str | None:
     if reason is None:
         return None
     try:
@@ -322,7 +322,7 @@ def _checked_reason(reason: object) -> str | None:
         raise RecordUploadError("invalid reason") from None
 
 
-def _checked_state(state: object) -> VideoSegmentState:
+def _checked_state(state: str) -> VideoSegmentState:
     try:
         return VideoSegmentState(state)
     except ValueError:
