@@ -253,6 +253,9 @@ describe("useVideoExport", () => {
         allowHevcHardware: true,
       }),
     );
+    expect(vi.mocked(renderVideoExport).mock.calls[0]?.[0]).not.toHaveProperty(
+      "outputPath",
+    );
     expect(result.current.lastRender?.output_relpath).toBe(
       "export/youtube_4k.mp4",
     );
@@ -295,6 +298,118 @@ describe("useVideoExport", () => {
     expect(renderVideoSocialClip).toHaveBeenCalledTimes(1);
     expect(result.current.error).toBe(
       "Social clip end time must be after start time.",
+    );
+  });
+
+  it("tracks initial loading, supports single-flight refresh(), and isolates project switches", async () => {
+    let resolveInitial!: (v: ReturnType<typeof videoExportReadiness>) => void;
+    let rejectRefreshOne!: (err: unknown) => void;
+    let resolveRefreshTwo!: (
+      v: ReturnType<typeof videoExportReadiness>,
+    ) => void;
+
+    vi.mocked(fetchVideoExportReadiness)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveInitial = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        (_opts) =>
+          new Promise((_resolve, reject) => {
+            rejectRefreshOne = reject;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRefreshTwo = resolve;
+          }),
+      )
+      .mockResolvedValue(videoExportReadiness({ status: "warning" }));
+
+    const { result, rerender } = renderHook(
+      ({ path }: { readonly path: string }) =>
+        useVideoExport({ enabled: true, projectPath: path }),
+      { initialProps: { path: PROJECT_A } },
+    );
+
+    expect(result.current.loading).toBe(true);
+    expect(result.current.visible).toBe(false);
+
+    await act(async () => {
+      resolveInitial(videoExportReadiness({ status: "blocked" }));
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.readiness?.status).toBe("blocked");
+
+    let p1!: Promise<void>;
+    let p2!: Promise<void>;
+    act(() => {
+      p1 = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(true);
+    const firstSignal = vi.mocked(fetchVideoExportReadiness).mock.calls[1]?.[0]
+      ?.signal;
+
+    act(() => {
+      p2 = result.current.refresh();
+    });
+    expect(firstSignal?.aborted).toBe(true);
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      rejectRefreshOne(
+        Object.assign(new Error("Aborted"), { name: "AbortError" }),
+      );
+      await p1;
+    });
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      resolveRefreshTwo(videoExportReadiness({ status: "ready" }));
+      await p2;
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.readiness?.status).toBe("ready");
+
+    rerender({ path: PROJECT_B });
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.readiness?.status).toBe("warning");
+  });
+
+  it("forwards trimmed non-empty outputName as outputPath and omits when whitespace", async () => {
+    vi.mocked(renderVideoExport).mockResolvedValue(videoExportRenderResult());
+
+    const { result } = renderHook(() =>
+      useVideoExport({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.draft.outputName).toBe("");
+
+    act(() => {
+      result.current.setOutputName("   ");
+    });
+    await act(async () => {
+      await result.current.renderExport();
+    });
+    expect(vi.mocked(renderVideoExport).mock.calls[0]?.[0]).not.toHaveProperty(
+      "outputPath",
+    );
+
+    act(() => {
+      result.current.setOutputName("  custom-episode.mp4  ");
+    });
+    await act(async () => {
+      await result.current.renderExport();
+    });
+    expect(vi.mocked(renderVideoExport).mock.calls[1]?.[0]).toEqual(
+      expect.objectContaining({
+        projectPath: PROJECT_A,
+        outputPath: "custom-episode.mp4",
+      }),
     );
   });
 });

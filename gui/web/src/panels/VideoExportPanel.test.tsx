@@ -95,6 +95,30 @@ describe("VideoExportPanel", () => {
       </ModelsContext.Provider>,
     );
     expect(homeContainer.firstChild).toBeNull();
+
+    useDawStore.setState({
+      project: minimalProject(),
+      projectPath: "share:review-token-1",
+      guestMode: null,
+    });
+    const { container: shareContainer } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext.Provider>,
+    );
+    expect(shareContainer.firstChild).toBeNull();
+
+    useDawStore.setState({
+      project: minimalProject(),
+      projectPath: "record:live-token-1",
+      guestMode: null,
+    });
+    const { container: recordContainer } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext.Provider>,
+    );
+    expect(recordContainer.firstChild).toBeNull();
     expect(fetchVideoExportReadiness).not.toHaveBeenCalled();
   });
 
@@ -234,13 +258,20 @@ describe("VideoExportPanel", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("shows inline error if readiness fetch fails on host", async () => {
+  it("renders Retry on initial readiness error, disables while loading, and recovers cleanly", async () => {
     setHostProject();
-    vi.mocked(fetchVideoExportReadiness).mockRejectedValue(
-      new Error("Readiness unavailable"),
-    );
+    let resolveRetry!: (v: ReturnType<typeof videoExportReadiness>) => void;
+    vi.mocked(fetchVideoExportReadiness)
+      .mockRejectedValueOnce(new Error("Readiness unavailable"))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetry = resolve;
+          }),
+      );
 
-    render(
+    const user = userEvent.setup();
+    const { container } = render(
       <ModelsContext.Provider value={models(true)}>
         <VideoExportPanel />
       </ModelsContext.Provider>,
@@ -251,6 +282,57 @@ describe("VideoExportPanel", () => {
         "Readiness unavailable",
       );
     });
+    const retryBtn = screen.getByRole("button", { name: "Retry" });
+    expect(retryBtn).toBeEnabled();
+    await expectNoA11yViolations(container);
+
+    await user.click(retryBtn);
+    await waitFor(() => expect(retryBtn).toBeDisabled());
+    expect(retryBtn).toHaveAttribute("title", "Checking export readiness.");
+
+    resolveRetry(videoExportReadiness({ status: "ready" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Refresh readiness" }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it("renders checking status then emptyFallback when visible === false, or null without emptyFallback", async () => {
+    setHostProject();
+    let resolveReadiness!: (v: ReturnType<typeof videoExportReadiness>) => void;
+    vi.mocked(fetchVideoExportReadiness).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveReadiness = resolve;
+        }),
+    );
+
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoExportPanel
+          emptyFallback={<p role="note">Add a camera before exporting.</p>}
+        />
+      </ModelsContext.Provider>,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Checking export readiness…",
+    );
+    await expectNoA11yViolations(container);
+
+    resolveReadiness(videoExportReadiness({ visible: false }));
+    await waitFor(() => {
+      expect(
+        screen.getByText("Add a camera before exporting."),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText("Checking export readiness…"),
+    ).not.toBeInTheDocument();
+    await expectNoA11yViolations(container);
   });
 
   it("wires episode social_clips quick-picker and Use playhead into Social video clip form with axe clean", async () => {
@@ -431,6 +513,26 @@ describe("VideoExportPanel", () => {
           allowHevcHardware: false,
         }),
       ),
+    );
+    expect(vi.mocked(renderVideoExport).mock.calls[0]?.[0]).not.toHaveProperty(
+      "outputPath",
+    );
+
+    const outputInput = screen.getByLabelText("Output filename");
+    expect(outputInput).toHaveAttribute(
+      "placeholder",
+      "episode.mp4 (optional)",
+    );
+    await user.type(outputInput, "  finale-cut.mp4 ");
+    await user.click(renderVideoBtn);
+    await waitFor(() => expect(renderVideoExport).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(renderVideoExport).mock.calls[1]?.[0]).toEqual(
+      expect.objectContaining({
+        projectPath: PROJECT_PATH,
+        presetId: "youtube_1080p",
+        outputPath: "finale-cut.mp4",
+        allowHevcHardware: false,
+      }),
     );
     expect(
       screen.getByText(

@@ -33,6 +33,7 @@ type ExportSnapshot = {
 
 export type VideoExportDraft = {
   readonly presetId: VideoPresetId;
+  readonly outputName: string;
   readonly allowHevcHardware: boolean;
   readonly handoffFormat: VideoHandoffFormat;
   readonly socialClipId: string;
@@ -63,6 +64,7 @@ export type VideoExportModel = {
   readonly lastSocialClip: SocialVideoClipPlanResponse | null;
   readonly lastSocialRender: SocialVideoClipRenderResponse | null;
   readonly setPresetId: (presetId: VideoPresetId) => void;
+  readonly setOutputName: (outputName: string) => void;
   readonly setAllowHevcHardware: (allow: boolean) => void;
   readonly setHandoffFormat: (fmt: VideoHandoffFormat) => void;
   readonly setSocialClipId: (clipId: string) => void;
@@ -82,6 +84,7 @@ export type VideoExportModel = {
 function defaultDraft(initialClipId: string): VideoExportDraft {
   return {
     presetId: "youtube_1080p",
+    outputName: "",
     allowHevcHardware: false,
     handoffFormat: "otio",
     socialClipId: initialClipId.trim() || "clip-1",
@@ -187,6 +190,7 @@ export function useVideoExport(
   const { enabled, projectPath, initialClipId = "clip-1" } = options;
 
   const [snapshot, setSnapshot] = useState<ExportSnapshot | null>(null);
+  const [settledPath, setSettledPath] = useState<string | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
@@ -208,12 +212,38 @@ export function useVideoExport(
   const active = enabled && projectPath.trim() !== "";
 
   const draft = useMemo<VideoExportDraft>(() => {
-    const stored = draftByPath[projectPath];
+    const stored = Object.hasOwn(draftByPath, projectPath)
+      ? draftByPath[projectPath]
+      : undefined;
     if (stored) return stored;
     return defaultDraft(initialClipId);
   }, [draftByPath, initialClipId, projectPath]);
 
   const activePresetId = draft.presetId;
+
+  const applyReadinessSuccess = useCallback(
+    (targetPath: string, readiness: VideoExportReadinessResponse) => {
+      setSnapshot((prev) =>
+        mergeSnapshot(prev, targetPath, {
+          visible: readiness.visible === true,
+          readiness: readiness.visible === true ? readiness : null,
+        }),
+      );
+      setSettledPath(targetPath);
+      setErrorOwner(null);
+      setError(null);
+    },
+    [setError],
+  );
+
+  const applyReadinessFailure = useCallback(
+    (targetPath: string, failure: unknown) => {
+      setSettledPath(targetPath);
+      setErrorOwner(targetPath);
+      setError(errorMessage(failure, LOAD_FAILED));
+    },
+    [setError],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -258,26 +288,18 @@ export function useVideoExport(
       .then(
         (readiness) => {
           if (!isCurrent()) return;
-          setSnapshot((prev) =>
-            mergeSnapshot(prev, projectPath, {
-              visible: readiness.visible === true,
-              readiness: readiness.visible === true ? readiness : null,
-            }),
-          );
-          setErrorOwner(null);
-          setError(null);
+          applyReadinessSuccess(projectPath, readiness);
         },
         (failure: unknown) => {
           if (!isCurrent() || isAbortError(failure)) return;
-          setErrorOwner(projectPath);
-          setError(errorMessage(failure, LOAD_FAILED));
+          applyReadinessFailure(projectPath, failure);
         },
       )
       .finally(() => {
         if (loadControllerRef.current === controller) {
           loadControllerRef.current = null;
         }
-        if (mountedRef.current) {
+        if (mountedRef.current && requestIdRef.current === requestId) {
           setLoadingPath((cur) => (cur === projectPath ? null : cur));
         }
       });
@@ -289,7 +311,13 @@ export function useVideoExport(
         loadControllerRef.current = null;
       }
     };
-  }, [active, activePresetId, projectPath, setError]);
+  }, [
+    active,
+    activePresetId,
+    applyReadinessFailure,
+    applyReadinessSuccess,
+    projectPath,
+  ]);
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!active) return;
@@ -314,33 +342,33 @@ export function useVideoExport(
         signal: controller.signal,
       });
       if (!isCurrent()) return;
-      setSnapshot((prev) =>
-        mergeSnapshot(prev, targetPath, {
-          visible: readiness.visible === true,
-          readiness: readiness.visible === true ? readiness : null,
-        }),
-      );
-      setErrorOwner(null);
-      setError(null);
+      applyReadinessSuccess(targetPath, readiness);
     } catch (failure: unknown) {
       if (!isCurrent() || isAbortError(failure)) return;
-      setErrorOwner(targetPath);
-      setError(errorMessage(failure, LOAD_FAILED));
+      applyReadinessFailure(targetPath, failure);
     } finally {
       if (loadControllerRef.current === controller) {
         loadControllerRef.current = null;
       }
-      if (mountedRef.current) {
+      if (mountedRef.current && requestIdRef.current === requestId) {
         setLoadingPath((cur) => (cur === targetPath ? null : cur));
       }
     }
-  }, [active, activePresetId, projectPath, setError]);
+  }, [
+    active,
+    activePresetId,
+    applyReadinessFailure,
+    applyReadinessSuccess,
+    projectPath,
+  ]);
 
   const updateDraft = useCallback(
     (patch: Partial<VideoExportDraft>) => {
       if (!active) return;
       setDraftByPath((prev) => {
-        const base = prev[projectPath] ?? defaultDraft(initialClipId);
+        const base =
+          (Object.hasOwn(prev, projectPath) ? prev[projectPath] : undefined) ??
+          defaultDraft(initialClipId);
         return { ...prev, [projectPath]: { ...base, ...patch } };
       });
     },
@@ -349,6 +377,10 @@ export function useVideoExport(
 
   const setPresetId = useCallback(
     (presetId: VideoPresetId) => updateDraft({ presetId }),
+    [updateDraft],
+  );
+  const setOutputName = useCallback(
+    (outputName: string) => updateDraft({ outputName }),
     [updateDraft],
   );
   const setAllowHevcHardware = useCallback(
@@ -457,11 +489,13 @@ export function useVideoExport(
   }, [draft.allowHevcHardware, draft.presetId, runAction]);
 
   const renderExport = useCallback(async (): Promise<void> => {
+    const cleanOutputPath = draft.outputName.trim();
     await runAction(
       (targetPath, signal) =>
         renderVideoExport({
           projectPath: targetPath,
           presetId: draft.presetId,
+          ...(cleanOutputPath ? { outputPath: cleanOutputPath } : {}),
           allowHevcHardware: draft.allowHevcHardware,
           signal,
         }),
@@ -471,7 +505,7 @@ export function useVideoExport(
         );
       },
     );
-  }, [draft.allowHevcHardware, draft.presetId, runAction]);
+  }, [draft.allowHevcHardware, draft.outputName, draft.presetId, runAction]);
 
   const runHandoffExport = useCallback(async (): Promise<void> => {
     await runAction(
@@ -578,7 +612,8 @@ export function useVideoExport(
   const owned = active && snapshot?.projectPath === projectPath;
   const visible = owned && snapshot.visible;
   const busy = active && busyPath === projectPath;
-  const loading = active && loadingPath === projectPath;
+  const loading =
+    active && (loadingPath === projectPath || settledPath !== projectPath);
   const visibleError = active && errorOwner === projectPath ? error : null;
 
   return {
@@ -595,6 +630,7 @@ export function useVideoExport(
     lastSocialClip: visible ? (snapshot?.lastSocialClip ?? null) : null,
     lastSocialRender: visible ? (snapshot?.lastSocialRender ?? null) : null,
     setPresetId,
+    setOutputName,
     setAllowHevcHardware,
     setHandoffFormat,
     setSocialClipId,
