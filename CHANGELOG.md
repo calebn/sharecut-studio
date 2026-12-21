@@ -25,6 +25,7 @@
 
 ### Fixes
 
+* The word list no longer briefly drops a word you just put back (Undo of a removal), or shows one you just removed, when a list refresh that started earlier finishes late (#4455).
 * When the Script is narrower than 28.5 rem (456 px at default text size; it scales with text size), each turn shows the speaker, time and any (muted) note on one row above the text, so the text uses the full width; the default 400 px pane always does. When the Script is wide enough (about 55 rem), the 68-character text column is centred with the speaker to its left (#5061 slice 16).
 * A muted track's turns now read grey in the Script, and the speaker margin and the turn's accessible name say "(muted)", for a track muted in the mix or for you only (#5061 slice 15). A track silent only because another is soloed is not marked in the Script, though the lane still greys it.
 * Suggestions that cut audio say Cut and Keep on the Edit bar and Inspector (a guest's or agent's suggestion and exact ranges included); Re-record reads Record; lane and seam names drop internal codes and authors ("Cut at 0:08.0, 0.3 s cut · Fade join"); the Script's hidden prefix is "Suggested cut:"; the cut toast says "1 more like it" (#5061).
