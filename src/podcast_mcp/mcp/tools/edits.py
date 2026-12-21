@@ -560,10 +560,6 @@ def resolve_triage_item_tool(
     ``item_ref`` (``item_id#fingerprint``) as ``item_id``, or ``expected_text`` with a bare id:
     a word that moved, was retimed or reworded refuses with ``triage_item_stale``; re-run
     ``triage_review_queue_tool``. A bare ``item_id`` alone is applied by index, unchecked.
-    ``keep_word`` and ``correct_word`` record the confirmer in the word's ``text_source``
-    (``person`` for ``source=human``, ``agent`` otherwise; a person's mark is never
-    downgraded), which keeps the word-list pass from rewriting it; every word action marks
-    the track as hand-edited for Re-transcribe.
     """
     refuse_host_agent("resolve_triage_item_tool")
     if source not in ("agent", "human"):
