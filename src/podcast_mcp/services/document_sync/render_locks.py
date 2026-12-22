@@ -27,16 +27,11 @@ def request_render_lock(
     return nullcontext()
 
 
-def held_render_lock(
-    project: EpisodeProject, command: DocumentCommand
-) -> AbstractContextManager[None]:
-    """The render lock when an ``ApproveEdits`` names a held item that rerenders stems.
+def held_render_lock(project: EpisodeProject, ids: object) -> AbstractContextManager[None]:
+    """The render lock when the approved ``ids`` name a held item that rerenders stems.
 
-    Reads the in-memory project before the project lock is held. An item adopted after this
-    read makes the replay fail with ``replay_failed`` and stay pending with a reason that asks
-    the host to approve again.
+    Reads the in-memory project before the project lock is held.
     """
-    ids = command.payload.get("ids") if command.type == "ApproveEdits" else None
     if isinstance(ids, list) and any(
         e.command_proposal is not None
         and e.id in ids

@@ -18,7 +18,7 @@ from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.document_sync import DocumentSyncService, proposals, render_locks
+from podcast_mcp.services.document_sync import DocumentSyncService, render_locks
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.util.project_state import RenderBusyError, render_lock
@@ -165,24 +165,13 @@ async def test_a_track_switch_applies_when_approved_and_at_off(svc: DocumentSync
 
 
 @pytest.mark.asyncio
-async def test_a_hold_the_approving_service_has_not_read_stays_pending_to_approve_again(
+async def test_a_hold_the_approving_service_has_not_read_is_approved(
     svc: DocumentSyncService,
 ) -> None:
     reply = await _call(svc, "debleed_tracks_tool", force=False)
-    steps = len(load_project(Path(svc.ws.path)).history.entries)
     result = _approve(svc, reply["proposal_ids"])
-    assert result["held"] == [
-        {
-            "id": reply["proposal_ids"][0],
-            "label": "Run bleed removal on the dialogue tracks where it is turned on",
-            "reason": proposals.REAPPROVE_REASON,
-            "code": "replay_failed",
-        }
-    ]
-    assert [e.id for e in held_items(svc)] == reply["proposal_ids"]
-    assert len(svc.ws.project.history.entries) == steps
-    assert not any(has for has, _ in _debleeds(svc).values())
-    assert _approve(svc, reply["proposal_ids"])["approved_ids"] == reply["proposal_ids"]
+    assert (result["approved_ids"], result["held"]) == (reply["proposal_ids"], [])
+    assert held_items(svc) == []
 
 
 @contextmanager

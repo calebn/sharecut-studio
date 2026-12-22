@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import threading
 import time
@@ -10,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from actors import HOST_AGENT, guest_actor
-from hold_support import held_items, hold, host
+from actors import HOST_AGENT, HOST_PERSON, guest_actor
+from hold_support import head_seq, held_items, hold, host, journal
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import debleed_plan
+from podcast_mcp.engines import debleed_pipeline, debleed_plan
 from podcast_mcp.engines.debleed_plan import (
     DebleedPlan,
     apply_prepared_debleed,
@@ -25,8 +26,9 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService
 from podcast_mcp.services.document.debleed_prepare import prepare_debleed
-from podcast_mcp.services.document_sync import DocumentSyncService, held_runs
-from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync import DocumentSyncService, held_runs, proposals
+from podcast_mcp.services.document_sync.commands import PROGRAMMATIC_COMMAND, DocumentCommand
+from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.util import hashing
 from podcast_mcp.util.coded_error import CodedValueError
 from test_debleed_pipeline import _build_v2_pipeline_project, _make_lab_bleed_workspace
@@ -353,7 +355,13 @@ def test_a_guest_approval_never_reaches_the_dsp(
         client_seq=None,
         role="editor",
     )
-    assert held_runs.prepare_held(svc, command, guest_actor(["review.edit"])) == {}
+    guest = guest_actor(["review.edit"])
+    assert (
+        proposals.approve_held(
+            svc, command, actor=guest, intent=None, trusted_context=PROGRAMMATIC_COMMAND
+        )
+        is None
+    )
 
 
 def test_a_failed_prepare_keeps_the_item_pending_with_its_code(
@@ -394,3 +402,137 @@ def test_a_cached_plan_is_not_recomputed_unless_forced(
     monkeypatch.setattr(debleed_plan, "run_debleed_dsp", spy)
     prepare_project_debleed(ws.project, load_defaults(), force=True)
     assert calls == [1]
+
+
+def _open_dsp(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    calls: list[str] = []
+
+    def quick(_project: Any, live: Any, *args: Any) -> tuple[str, dict[str, None]]:
+        calls.append(args[4])
+        return "fake", {t.id: None for t, _ in live}
+
+    monkeypatch.setattr(debleed_plan, "run_debleed_dsp", quick)
+    return calls
+
+
+def _bypass(svc: DocumentSyncService, *tracks: str) -> None:
+    for track in tracks:
+        host(svc, "SetTrackDebleed", track_id=track, enabled=False)
+
+
+@pytest.mark.parametrize("first", ["MoveClips", "SetTrackDebleed"])
+def test_one_approval_applies_a_debleed_after_the_item_that_changes_its_input(
+    v2: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    svc = DocumentSyncService.open(_cell(v2, tmp_path, drop_plan=True))
+    _stems(svc.ws)
+    if first == "SetTrackDebleed":
+        _bypass(svc, "host", "guest")
+        items = [hold(svc, first, f"on-{t}", track_id=t, enabled=True) for t in ("host", "guest")]
+    else:
+        clip = next(c.id for c in svc.ws.project.clips if c.track_id == "guest")
+        move = {"clip_id": clip, "track_id": "guest", "timeline_start": 0.5}
+        items = [hold(svc, first, clips=[move]), hold(svc, "DebleedTracks", force=False)]
+        items.append(hold(svc, "SetExpectedSpeakerCount"))
+    held = [e.command_proposal.command_type for e in held_items(svc)]
+    seq = head_seq(svc)
+    calls = _open_dsp(monkeypatch)
+    result = host(svc, "ApproveEdits", ids=items)
+    assert (result["approved_ids"], result["held"], result["count"]) == (items, [], len(items))
+    assert [row["type"] for row in journal(svc, seq)] == [*held, "ApproveEdits"]
+    assert len(calls) == 1
+    svc.ws.reload()
+    assert held_items(svc) == []
+    assert not any(t.debleed_disabled for t in svc.ws.project.tracks)
+
+
+def test_an_edit_during_the_prepare_keeps_the_item_pending_to_approve_again(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cell = _cell(lab, tmp_path, drop_plan=True)
+    svc = DocumentSyncService.open(cell)
+    item = hold(svc, "DebleedTracks", force=False)
+    entered, gate = _fake_dsp(monkeypatch)
+    clip = next(c.id for c in svc.ws.project.clips if c.track_id == "guest")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(host, svc, "ApproveEdits", ids=[item])
+        try:
+            assert entered.wait(30)
+            host(
+                DocumentSyncService.open(cell),
+                "MoveClips",
+                clips=[{"clip_id": clip, "track_id": "guest", "timeline_start": 0.5}],
+            )
+        finally:
+            gate.set()
+        (held,) = future.result(60)["held"]
+    assert (held["id"], held["code"]) == (item, "debleed_stale")
+    assert held["reason"].endswith("approve or run it again")
+    assert host(svc, "ApproveEdits", ids=[item])["approved_ids"] == [item]
+
+
+def test_a_stale_file_is_refused_before_the_dsp(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = DocumentSyncService.open(_cell(lab, tmp_path, drop_plan=True))
+    item = hold(svc, "DebleedTracks", force=False)
+    calls = _open_dsp(monkeypatch)
+    command = DocumentCommand(
+        type="ApproveEdits",
+        payload={"ids": [item]},
+        client_id="h",
+        client_seq=None,
+        role="editor",
+        expected_file={"mtime_ns": 1, "size": 1},
+    )
+    with pytest.raises(DocumentConflictError):
+        svc.submit(command, actor=HOST_PERSON, trusted_context=PROGRAMMATIC_COMMAND)
+    assert calls == []
+
+
+def test_a_recording_that_changes_during_the_dsp_leaves_no_plan_or_audio(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cell = _cell(lab, tmp_path, drop_plan=True)
+    out = cell.parent / "artifacts" / "debleed"
+    shutil.rmtree(out)
+    ws = ProjectWorkspace.open(cell)
+    real = debleed_pipeline.apply_hybrid_debleed
+
+    def swapped(*args: Any, **kwargs: Any) -> Any:
+        _flip("raw/guest.wav")(ws)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(debleed_pipeline, "apply_hybrid_debleed", swapped)
+    with pytest.raises(CodedValueError) as stale:
+        prepare_debleed(ws, "DebleedTracks", {"force": False})
+    assert stale.value.code == "debleed_stale"
+    assert not list(out.glob("*"))
+
+
+_BAD_PLANS: dict[str, Callable[[dict[str, Any], dict[str, Any]], Any]] = {
+    "other_inputs": lambda plan, _meta: plan.update(cfg_hash="0" * 64),
+    "track_missing": lambda plan, _meta: plan["tracks"].pop("host"),
+    "other_file": lambda _plan, meta: meta.update(path="raw/host.wav"),
+    "outside_path": lambda _plan, meta: meta.update(path="../../x.wav"),
+    "other_config": lambda _plan, meta: meta.update(config_hash="0" * 64),
+    "other_source": lambda _plan, meta: meta.update(source_sha256="0" * 64),
+    "wav_gone": lambda _plan, _meta: None,
+}
+
+
+@pytest.mark.parametrize("bad", _BAD_PLANS)
+def test_a_plan_that_does_not_match_its_audio_is_stale(lab: Path, tmp_path: Path, bad: str) -> None:
+    cell = _cell(lab, tmp_path)
+    path = next((cell.parent / "artifacts" / "debleed").glob("plan_*.json"))
+    plan = json.loads(path.read_bytes())
+    meta = next(m for m in plan["tracks"].values() if m is not None)
+    wav = cell.parent / meta["path"]
+    _BAD_PLANS[bad](plan, meta)
+    path.write_text(json.dumps(plan))
+    if bad == "wav_gone":
+        wav.unlink()
+    with pytest.raises(CodedValueError) as stale:
+        _apply(cell)
+    assert stale.value.code == "debleed_stale"
+    assert _applied(cell) == {"host": False, "guest": False}
