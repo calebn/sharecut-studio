@@ -381,6 +381,22 @@ answers with a frame: `camera_frame_at` returns the `unsynced` hole.
 Edits cannot move picture and sound apart, but the first sync is a measurement,
 and a measurement can be wrong.
 
+### Collect media
+
+A large camera file is often kept where it is at import (storage mode
+`reference`), so the project points outside its own folder. **Collect media**
+(`podcast storage collect PROJECT`, or `storage_collect_tool`) copies each such
+file into `raw/video/` (`raw/` for audio), so the project moves as one folder. It
+is a dry run until `--apply`. A file is copied only when it still matches the size
+and quick fingerprint recorded at import, and nothing is copied unless the whole
+run fits on the project's disk. Each copy is checked against the recorded
+SHA-256 (hashed now when none was recorded) before the source points at it with
+storage mode `copy`, and all moved sources are saved in one undo step. An
+offline original is reported `offline`: relink it, then collect again.
+Originals are never changed or deleted. Undo points the sources back at the
+originals and keeps the copies, which the next collect reuses instead of copying
+again.
+
 ## Encoding and 4K
 
 ### Decision: Hardware encoders first, OpenH264 only on Linux and Windows N

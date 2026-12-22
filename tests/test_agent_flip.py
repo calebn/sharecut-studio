@@ -355,6 +355,7 @@ def _stage_cut(project: Path) -> str:
             {"mode": "hybrid", "target": "byo", "byo_profile": "studio", "apply": True},
         ),
         ("storage_release_tool", {"apply": True}),
+        ("storage_collect_tool", {"apply": True}),
     ],
 )
 async def test_host_only_tools_refuse_an_agent(

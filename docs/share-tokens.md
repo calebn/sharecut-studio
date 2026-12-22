@@ -1229,7 +1229,7 @@ A command that writes only a sidecar file (a review gate stamp, the transcript v
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
-`join_label_tool`, `storage_set_mode_tool` and `storage_release_tool` with `apply=true` (a dry run stays open) and the
+`join_label_tool`, `storage_set_mode_tool`, `storage_release_tool` and `storage_collect_tool` with `apply=true` (a dry run stays open) and the
 `channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an agent call is
 refused. That refused list (including show creation) covers MCP tools only until PR 10: the CLI
 writers that take `PODCAST_ACTOR=agent` (`podcast feed set show NewShow`,

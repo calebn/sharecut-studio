@@ -54,6 +54,7 @@ AGENT_REFUSED_TOOLS = (
     "join_label_tool",
     "storage_set_mode_tool",
     "storage_release_tool",
+    "storage_collect_tool",
 )
 
 AGENT_HELD_TOOLS = (

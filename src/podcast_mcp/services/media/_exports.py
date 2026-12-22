@@ -22,6 +22,8 @@ MODULE_BY_NAME: dict[str, str] = {
     "ByoProfile": "storage_profiles",
     "ByoProfileError": "storage_profiles",
     "ByoProfileStore": "storage_profiles",
+    "CollectResult": "storage_collect",
+    "collect_media": "storage_collect",
     "ReleaseResult": "storage_release",
     "release_local": "storage_release",
     "RestoreResult": "storage_restore",

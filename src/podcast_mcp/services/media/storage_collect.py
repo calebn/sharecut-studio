@@ -1,0 +1,414 @@
+"""Copy referenced originals into the project so it moves as one folder (#6033, VID-06).
+
+``podcast storage collect`` is the **Collect media** step. A large camera file is often kept in
+place (storage mode ``reference``) rather than copied at import, so the project points outside
+its own folder. Collecting copies each such file into ``raw/`` (``raw/video/`` for video),
+checks the copy, and points the source at it with storage mode ``copy``.
+
+A dry run unless ``apply``. Before anything is copied, the whole run must fit on the project's
+disk; otherwise nothing is copied. A file is copied only when it is a regular file that still
+matches the size and quick fingerprint recorded at import; a source whose file is gone is
+``offline`` (relink it first) and one whose bytes changed is ``changed``. Each copy is checked
+against the recorded SHA-256, or hashed now when none was recorded, and the original must not
+change while it is read. All moved sources are saved in one project write, which is one undo
+step; undo points them back at the originals and leaves the copies on disk, where the next
+collect reuses them. Originals are never changed or deleted.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import stat
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal, get_args
+
+from typing_extensions import TypedDict
+
+from podcast_mcp.engines.video_identity import compute_quick_fp, stream_sha256
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util.atomic_json import copy_file_atomic
+from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.workspace_paths import workspace_relpath
+
+log = logging.getLogger(__name__)
+
+CollectStatus = Literal[
+    "would_collect",
+    "collected",
+    "inside",
+    "offline",
+    "changed",
+    "not_file",
+    "no_space",
+    "failed",
+]
+_FAILURES: frozenset[CollectStatus] = frozenset(
+    {"offline", "changed", "not_file", "no_space", "failed"}
+)
+
+OFFLINE = "storage_collect_offline"
+CHANGED = "storage_collect_changed"
+NOT_FILE = "storage_collect_not_file"
+NO_SPACE = "storage_collect_no_space"
+COPY_FAILED = "storage_collect_copy_failed"
+VERIFY_FAILED = "storage_collect_verify_failed"
+RECORD_FAILED = "storage_collect_record_failed"
+PROJECT_CHANGED = "storage_collect_project_changed"
+
+DiskFreeFn = Callable[[Path], int]
+
+
+class CollectItem(TypedDict):
+    path: str
+    status: CollectStatus
+    dest: str | None
+    bytes: int
+    error: str | None
+
+
+class CollectResultWire(TypedDict):
+    apply: bool
+    would_collect: int
+    collected: int
+    inside: int
+    offline: int
+    changed: int
+    not_file: int
+    no_space: int
+    failed: int
+    failures: int
+    bytes_to_copy: int
+    bytes_copied: int
+    free_bytes: int | None
+    items: list[CollectItem]
+
+
+@dataclass(frozen=True)
+class CollectResult:
+    apply: bool
+    items: list[CollectItem]
+    free_bytes: int | None = None
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def failures(self) -> int:
+        return sum(1 for item in self.items if item["status"] in _FAILURES)
+
+    @property
+    def failed_run(self) -> bool:
+        return self.apply and self.failures > 0
+
+    def wire(self) -> CollectResultWire:
+        counts = {
+            s: sum(1 for item in self.items if item["status"] == s) for s in get_args(CollectStatus)
+        }
+        return {
+            "apply": self.apply,
+            "would_collect": counts["would_collect"],
+            "collected": counts["collected"],
+            "inside": counts["inside"],
+            "offline": counts["offline"],
+            "changed": counts["changed"],
+            "not_file": counts["not_file"],
+            "no_space": counts["no_space"],
+            "failed": counts["failed"],
+            "failures": self.failures,
+            "bytes_to_copy": sum(i["bytes"] for i in self.items if i["status"] == "would_collect"),
+            "bytes_copied": sum(i["bytes"] for i in self.items if i["status"] == "collected"),
+            "free_bytes": self.free_bytes,
+            "items": list(self.items),
+        }
+
+
+@dataclass
+class _Pending:
+    path: str
+    original: Path
+    sources: list[SourceRecording]
+    size: int
+    quick_fp: str
+    sha256: str | None
+    dest: Path | None = None
+    reused: bool = False
+    copied: bool = False
+
+
+def _referenced(project: EpisodeProject) -> Mapping[str, list[SourceRecording]]:
+    grouped: dict[str, list[SourceRecording]] = {}
+    for source in project.sources:
+        if source.storage is not None and source.storage.mode == "reference":
+            grouped.setdefault(source.path, []).append(source)
+    return grouped
+
+
+def _original(project: EpisodeProject, stored: str) -> Path:
+    path = Path(stored).expanduser()
+    return path if path.is_absolute() else project.workspace_path() / path
+
+
+def _inside(project: EpisodeProject, path: Path) -> bool:
+    try:
+        return path.resolve().is_relative_to(project.workspace_path().resolve())
+    except OSError:
+        return False
+
+
+def _recorded(sources: list[SourceRecording]) -> tuple[int | None, str | None, str | None]:
+    storage = next(s.storage for s in sources if s.storage is not None)
+    return storage.size_bytes, storage.quick_fp, storage.sha256
+
+
+def _disk_free(directory: Path) -> int:
+    probe = directory
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    return int(shutil.disk_usage(probe).free)
+
+
+def _matches(path: Path, pending: _Pending) -> bool:
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return False
+        fp = compute_quick_fp(path)
+        if (fp.digest, fp.size_bytes) != (pending.quick_fp, pending.size):
+            return False
+        return pending.sha256 is None or stream_sha256(path).sha256 == pending.sha256
+    except OSError:
+        return False
+
+
+def _destination(project: EpisodeProject, pending: _Pending, taken: set[Path]) -> tuple[Path, bool]:
+    """Where the copy goes, and whether an identical copy is already there.
+
+    ``taken`` holds the destinations other files of this run already claimed.
+    """
+    video = any(s.video is not None for s in pending.sources)
+    directory = project.raw_dir() / "video" if video else project.raw_dir()
+    name = pending.original.name
+    candidates = [name, f"{pending.sources[0].id}_{name}"]
+    candidates += [f"{pending.sources[0].id}_{n}_{name}" for n in range(2, 100)]
+    for candidate in candidates:
+        dest = directory / candidate
+        if dest in taken:
+            continue
+        if not dest.exists() and not dest.is_symlink():
+            return dest, False
+        if pending.sha256 is not None and _matches(dest, pending):
+            return dest, True
+    raise OSError("no free file name for the copy")
+
+
+class _Run:
+    def __init__(self, ws: ProjectWorkspace, apply: bool, disk_free: DiskFreeFn) -> None:
+        self.ws = ws
+        self.project = ws.project
+        self.apply = apply
+        self.disk_free = disk_free
+        self.items: list[CollectItem] = []
+        self.pending: list[_Pending] = []
+
+    def add(
+        self,
+        path: str,
+        status: CollectStatus,
+        size: int = 0,
+        error: str | None = None,
+        dest: str | None = None,
+    ) -> None:
+        self.items.append(CollectItem(path=path, status=status, dest=dest, bytes=size, error=error))
+
+    def look(self, path: str, sources: list[SourceRecording]) -> None:
+        original = _original(self.project, path)
+        if _inside(self.project, original) and not original.is_symlink():
+            return self.add(path, "inside")
+        size, quick_fp, sha256 = _recorded(sources)
+        try:
+            info = os.lstat(original)
+        except FileNotFoundError:
+            return self.add(path, "offline", size or 0, OFFLINE)
+        except OSError:
+            return self.add(path, "failed", size or 0, COPY_FAILED)
+        if not stat.S_ISREG(info.st_mode):
+            return self.add(path, "not_file", info.st_size, NOT_FILE)
+        try:
+            fp = compute_quick_fp(original)
+        except OSError:
+            return self.add(path, "failed", info.st_size, COPY_FAILED)
+        if (size is not None and fp.size_bytes != size) or (
+            quick_fp is not None and fp.digest != quick_fp
+        ):
+            return self.add(path, "changed", fp.size_bytes, CHANGED)
+        self.pending.append(_Pending(path, original, sources, fp.size_bytes, fp.digest, sha256))
+
+    def plan(self) -> int | None:
+        """Pick each destination; returns the free bytes, or None when the run fits no disk."""
+        need = 0
+        taken: set[Path] = set()
+        for pending in list(self.pending):
+            try:
+                pending.dest, reuse = _destination(self.project, pending, taken)
+            except OSError:
+                self.pending.remove(pending)
+                self.add(pending.path, "failed", pending.size, COPY_FAILED)
+                continue
+            pending.reused = reuse
+            taken.add(pending.dest)
+            need += 0 if reuse else pending.size
+        free = self.disk_free(self.project.raw_dir())
+        if need > free:
+            for pending in self.pending:
+                self.add(pending.path, "no_space", pending.size, NO_SPACE)
+            self.pending = []
+            return None
+        return free
+
+    def dry(self) -> None:
+        for p in self.pending:
+            self.add(p.path, "would_collect", p.size, dest=self._rel(p))
+
+    def copy(self) -> None:
+        for pending in list(self.pending):
+            error = self._copy_one(pending)
+            if error is not None:
+                self.pending.remove(pending)
+                status: CollectStatus = "changed" if error == CHANGED else "failed"
+                self.add(pending.path, status, pending.size, error)
+
+    def _copy_one(self, pending: _Pending) -> str | None:
+        assert pending.dest is not None
+        if pending.reused:
+            return None
+        try:
+            before = file_stamp(pending.original)
+            copy_file_atomic(pending.original, pending.dest)
+            after = file_stamp(pending.original)
+        except OSError as exc:
+            log.warning("storage collect copy failed: %s", type(exc).__name__)
+            return COPY_FAILED
+        pending.copied = True
+        if before != after:
+            self._drop(pending)
+            return CHANGED
+        fp = compute_quick_fp(pending.dest)
+        digest = stream_sha256(pending.dest).sha256
+        if (fp.digest, fp.size_bytes) != (pending.quick_fp, pending.size) or (
+            pending.sha256 is not None and digest != pending.sha256
+        ):
+            self._drop(pending)
+            return VERIFY_FAILED
+        pending.sha256 = digest
+        return None
+
+    def record(self) -> None:
+        if not self.pending:
+            return
+        moved: dict[str, _Pending] = {p.path: p for p in self.pending}
+
+        def write(project: EpisodeProject) -> set[str]:
+            done: set[str] = set()
+            for source in project.sources:
+                pending = moved.get(source.path)
+                storage = source.storage
+                if pending is None or storage is None or storage.mode != "reference":
+                    continue
+                assert pending.dest is not None
+                source.path = workspace_relpath(project, pending.dest)
+                source.storage = storage.model_copy(
+                    update={
+                        "mode": "copy",
+                        "sha256": pending.sha256,
+                        "size_bytes": pending.size,
+                        "quick_fp": pending.quick_fp,
+                        "bookmark": None,
+                    }
+                )
+                done.add(pending.path)
+            return done
+
+        try:
+            done = _submit(self.ws, len(moved), write)
+        except Exception as exc:
+            log.warning("storage collect record failed: %s", type(exc).__name__)
+            for p in self.pending:
+                self._drop(p)
+                self.add(p.path, "failed", p.size, RECORD_FAILED)
+            return
+        for p in self.pending:
+            if p.path in done:
+                self.add(p.path, "collected", p.size, dest=self._rel(p))
+            else:
+                self._drop(p)
+                self.add(p.path, "failed", p.size, PROJECT_CHANGED)
+
+    def _rel(self, pending: _Pending) -> str | None:
+        return None if pending.dest is None else workspace_relpath(self.project, pending.dest)
+
+    def _drop(self, pending: _Pending) -> None:
+        """Remove a copy this run made; a reused copy from an earlier run stays."""
+        if pending.dest is None or not pending.copied or pending.reused:
+            return
+        try:
+            pending.dest.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("storage collect cleanup failed: %s", type(exc).__name__)
+
+
+def _submit(
+    ws: ProjectWorkspace, count: int, write: Callable[[EpisodeProject], set[str]]
+) -> set[str]:
+    from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+    label = f"collect {count} file{'s' if count != 1 else ''} into the project"
+    return submit_system_mutation(
+        ws,
+        label,
+        write,
+        mode="mutate",
+        client_id="system:storage",
+        projection="full",
+        history=SystemHistorySpec(
+            before=f"before {label}", after=label, operation="storage_collect"
+        ),
+    )
+
+
+def collect_media(
+    project_path: str, *, apply: bool = False, disk_free: DiskFreeFn | None = None
+) -> CollectResult:
+    """Copy every referenced original into the project; a dry run unless ``apply``.
+
+    Each source kept in place (storage mode ``reference``) is reported with a status; on
+    ``apply`` the ones that pass every check are copied, verified and saved in one undo step.
+    """
+    ws = ProjectWorkspace.open(project_path, adopt=apply)
+    run = _Run(ws, apply, disk_free or _disk_free)
+    for path, sources in _referenced(ws.project).items():
+        run.look(path, sources)
+    free = run.plan() if run.pending else None
+    if not apply:
+        run.dry()
+    else:
+        run.copy()
+        run.record()
+    warnings = []
+    if any(i["status"] == "offline" for i in run.items):
+        warnings.append(
+            "Some originals are offline. Relink them, then collect again: "
+            "nothing was copied for those."
+        )
+    return CollectResult(apply, run.items, free, warnings)
+
+
+__all__ = [
+    "CollectItem",
+    "CollectResult",
+    "CollectResultWire",
+    "CollectStatus",
+    "collect_media",
+]

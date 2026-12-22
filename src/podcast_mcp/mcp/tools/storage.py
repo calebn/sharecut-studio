@@ -11,6 +11,7 @@ from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.media import (
     check_profile,
+    collect_media,
     list_profiles,
     parse_mode,
     parse_target,
@@ -152,6 +153,32 @@ def storage_release_tool(
     return _outcome(result.wire(), int(result.failed_run))
 
 
+def storage_collect_tool(project_path: str, apply: bool = False) -> CallToolResult:
+    """Collect media: copy originals kept in place into the project (``podcast storage collect``).
+
+    A dry run unless ``apply=true`` (an agent's ``apply=true`` is refused): it lists each source
+    with storage mode ``reference`` and copies nothing. On apply, a file is copied into ``raw/``
+    (``raw/video/`` for video) only when it is a regular file that still matches the size and
+    quick fingerprint recorded at import and the whole run fits on the project's disk; each copy
+    is checked against the recorded sha256 (hashed now when none was recorded) and the moved
+    sources are saved as storage mode ``copy`` in one undo step. Originals are never changed or
+    deleted; undo points the sources back at them and keeps the copies, which the next collect
+    reuses. Returns ``{apply, would_collect, collected, inside, offline, changed, not_file,
+    no_space, failed, failures, bytes_to_copy, bytes_copied, free_bytes, items}``; each item is
+    ``{path, status, dest, bytes, error}``. ``inside`` is a reference that already sits in the
+    project folder. The result is text content with ``isError`` set when ``apply`` is true and
+    ``failures`` is above zero. Errors: ``project_not_found``. Item codes:
+    ``storage_collect_offline`` (relink it first), ``storage_collect_changed``,
+    ``storage_collect_not_file``, ``storage_collect_no_space``, ``storage_collect_copy_failed``,
+    ``storage_collect_verify_failed``, ``storage_collect_record_failed``,
+    ``storage_collect_project_changed``.
+    """
+    if apply:
+        refuse_host_agent("storage_collect_tool")
+    result = collect_media(project_path, apply=apply)
+    return _outcome(result.wire(), int(result.failed_run))
+
+
 def storage_byo_list_tool() -> str:
     """List the bring-your-own bucket profiles on this computer. Read-only.
 
@@ -178,6 +205,7 @@ def register(mcp: MCPServer) -> None:
         storage_sync_tool,
         storage_release_tool,
         storage_restore_tool,
+        storage_collect_tool,
         storage_byo_list_tool,
         storage_byo_check_tool,
     ):
