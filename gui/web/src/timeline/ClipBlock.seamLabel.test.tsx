@@ -58,6 +58,27 @@ describe("clip label beside a seam", () => {
     expect(labelOf(container)).toContain("reference");
   });
 
+  it("drops the label when large text makes it too wide for the piece", () => {
+    const at = () =>
+      render(
+        <ClipBlock
+          {...props}
+          clip={right}
+          nextClip={null}
+          zoomPxPerSec={2.5}
+        />,
+      );
+    const normal = at();
+    expect(labelOf(normal.container)).toContain("reference");
+    normal.unmount();
+    document.documentElement.style.fontSize = "32px";
+    try {
+      expect(labelOf(at().container)).toBeNull();
+    } finally {
+      document.documentElement.style.fontSize = "";
+    }
+  });
+
   it("keeps a narrow label on a clip with no seam", () => {
     const { container } = render(
       <ClipBlock {...props} clip={left} nextClip={null} zoomPxPerSec={50} />,

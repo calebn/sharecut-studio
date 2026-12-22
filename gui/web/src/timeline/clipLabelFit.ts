@@ -1,4 +1,7 @@
-/** Approximate width of one clip-label character (micro type) and the block's inline padding, in px. */
+import { DEFAULT_REM_PX } from "../system/rulerMath";
+import { rootFontPx } from "../ui/rootFont";
+
+/** Approximate width of one clip-label character (micro type) and the block's inline padding, in px at the default root font size; both are rem-sized. */
 const CHAR_PX = 6;
 const PADDING_PX = 24;
 
@@ -14,5 +17,6 @@ export function fittedClipLabel(
   seamAtEdge: boolean,
 ): string {
   if (!seamAtEdge) return label;
-  return label.length * CHAR_PX + PADDING_PX <= width ? label : "";
+  const scale = rootFontPx() / DEFAULT_REM_PX;
+  return (label.length * CHAR_PX + PADDING_PX) * scale <= width ? label : "";
 }
