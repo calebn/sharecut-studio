@@ -1,6 +1,7 @@
 import type { NoteAuthor, NoteItem } from "../system/notesRailModel";
 import { clockText } from "../system/roomPhase";
 import { MARKER_BODY } from "./liveCommentQueue";
+import { participantName } from "./participantName";
 import type { RecordSnapshot } from "./types";
 
 export function noteItems(
@@ -15,7 +16,7 @@ export function noteItems(
       person.participant_id,
       {
         id: person.participant_id,
-        name: person.display_name,
+        name: participantName(person),
         colorIndex: index,
       },
     ]),

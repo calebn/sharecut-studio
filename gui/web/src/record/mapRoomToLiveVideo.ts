@@ -7,6 +7,7 @@ import type {
 import type { ComputePressureLevel } from "./keeper/pressureLadder";
 import type { VideoRungId } from "./keeper/videoCapabilities";
 import type { VideoSegmentReclaimInput } from "./keeper/videoReclaim";
+import { participantName } from "./participantName";
 import type { RecordParticipant, RecordSnapshot } from "./types";
 import {
   sanitizeParticipantDisplayName,
@@ -207,7 +208,7 @@ function mapParticipant(
   return {
     id,
     displayName: sanitizeParticipantDisplayName(
-      participant.display_name ?? "",
+      participantName(participant) ?? "",
       participant.role === "host",
     ),
     cameraEnabled,

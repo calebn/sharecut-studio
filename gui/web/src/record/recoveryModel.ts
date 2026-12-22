@@ -1,3 +1,4 @@
+import { participantName } from "./participantName";
 import { sessionOwesVideo } from "./sessionVideo";
 import type {
   RecordSessionParticipant,
@@ -34,7 +35,7 @@ export const LATE_PLACEMENT_NOTE =
 
 /** The name a person goes by on a card and in a message. */
 export function recoveryName(person: RecordSessionParticipant): string {
-  return person.display_name.trim() || "Guest";
+  return participantName(person).trim() || "Guest";
 }
 
 function statusOf(person: RecordSessionParticipant): RecoveryStatus {

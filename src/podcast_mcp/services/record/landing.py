@@ -127,6 +127,7 @@ from podcast_mcp.services.record.live_comments import (
     live_comment_store_for,
 )
 from podcast_mcp.services.record.mutation import submit_record_mutation
+from podcast_mcp.services.record.names import display_labels
 from podcast_mcp.services.record.recovery_results import (
     CONFLICT_PARTIAL_ALREADY_PLACED,
     CONFLICT_SUGGESTION_CLOSED,
@@ -880,11 +881,7 @@ class RecordLandingService:
             tombstoned=tombstoned,
             origin_override_s=end_origin_s,
         )
-        names = {
-            person.participant_id: person.display_name
-            for person in snap.participants
-            if person.role in RECORDED_ROLES
-        }
+        names = display_labels(snap.participants)
         roles = {person.participant_id: person.role for person in snap.participants}
         status = self._upload.status(session_id=self.session_id)
         return LandInputs(

@@ -1,4 +1,5 @@
 import type { TakeClipping } from "./keeper/clipRegions";
+import { participantName } from "./participantName";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import { clippingFromRows } from "./takeClippingRows";
@@ -81,7 +82,7 @@ export function takeInputs(
           : null;
       return {
         id,
-        name: person?.display_name ?? id,
+        name: person ? participantName(person) : id,
         status: partial ? "partly-saved" : status,
         ...(partial ? { coverage: partial } : {}),
         ...(found ? { clipping: found } : {}),

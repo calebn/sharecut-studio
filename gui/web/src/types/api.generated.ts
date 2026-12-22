@@ -3016,6 +3016,8 @@ export interface RecordParticipantStateResponse {
   joined_wall_ms: number;
   connected_wall_ms?: number | null;
   removed?: boolean;
+  named_wall_ms?: number | null;
+  display_label?: string | null;
   reconnecting_since_wall_ms?: number | null;
 }
 
@@ -3127,6 +3129,7 @@ export interface RecordRoomToneStatusResponse {
 export interface RecordSessionParticipantResponse {
   participant_id: string;
   display_name: string;
+  display_label?: string | null;
   role: string;
   track_id: string | null;
   recovery_status:

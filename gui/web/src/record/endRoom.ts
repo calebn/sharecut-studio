@@ -8,6 +8,7 @@ import {
   END_ROOM_UNCHECKED_REASON,
   TAKE_CONTROL,
 } from "./hostControls";
+import { participantName } from "./participantName";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import type { RecordParticipant, RecordSnapshot, TakeState } from "./types";
 import type { RecordUploadStatus } from "./upload/transport";
@@ -311,8 +312,9 @@ export function endRoomReadiness(
       (id) => ({
         participant_id: id,
         name:
-          snapshot.participants.find((p) => p.participant_id === id)
-            ?.display_name || "a guest",
+          snapshot.participants
+            .filter((p) => p.participant_id === id)
+            .map(participantName)[0] || "a guest",
       }),
     );
     return {

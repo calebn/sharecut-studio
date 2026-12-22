@@ -647,6 +647,7 @@
   min-inline-size: 0;
 }
 
+.sys-room-number,
 .sys-room-you {
   flex: none;
   color: var(--color-text-secondary);
@@ -1898,6 +1899,7 @@ html:not([data-shell="phone"], [data-shell="tablet"])
 }
 
 .sys-join-line,
+.sys-join-name-note,
 .sys-join-reason {
   margin: 0;
   color: var(--color-text-secondary);
@@ -1955,6 +1957,7 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   display: none;
 }
 
+.sys-join-name-note:empty,
 .sys-join-slow-status:empty {
   position: absolute;
 }

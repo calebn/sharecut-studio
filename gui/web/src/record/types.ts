@@ -23,6 +23,7 @@ export type RecordParticipant = {
   participant_id: string;
   role: RecordRole;
   display_name: string;
+  display_label?: string | null;
   connected: boolean;
   consented: boolean | null;
   muted: boolean;
@@ -190,6 +191,7 @@ export type RecoveryLink = {
 export type RecordSessionParticipant = {
   participant_id: string;
   display_name: string;
+  display_label?: string | null;
   role: RecordRole;
   track_id: string | null;
   recovery_status: RecoveryStatus;

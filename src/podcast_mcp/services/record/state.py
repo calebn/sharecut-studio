@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import RuntimeConfigError, live_media_settings
+from podcast_mcp.services.record.names import display_labels
 from podcast_mcp.util.coded_error import CodedValueError
 
 RecordState = Literal["lobby", "recording", "paused", "stopped"]
@@ -184,6 +185,7 @@ class ParticipantState(BaseModel):
     joined_wall_ms: int
     connected_wall_ms: int | None = None
     removed: bool = False
+    named_wall_ms: int | None = None
 
 
 class RecordSnapshot(BaseModel):
@@ -304,6 +306,16 @@ def take_consent_bounds(
     return lead, declined
 
 
+def paused_ms_at(take: TakeState, *, wall_ms: int) -> int:
+    end = take.stopped_wall_ms if take.stopped_wall_ms is not None else wall_ms
+    clamped = min(max(wall_ms, take.session_start_wall_ms), end)
+    paused = 0
+    for entry in take.pauses:
+        pause_end = entry.resume_wall_ms if entry.resume_wall_ms is not None else clamped
+        paused += max(0, min(pause_end, clamped) - entry.pause_wall_ms)
+    return paused
+
+
 def recording_ms_at(take: TakeState, *, wall_ms: int) -> int:
     """Recording clock at ``wall_ms`` for this take, collapsing pause spans."""
     end = take.stopped_wall_ms if take.stopped_wall_ms is not None else wall_ms
@@ -374,11 +386,12 @@ def start_blockers(snap: RecordSnapshot) -> list[StartBlocker]:
     recorded = [p for p in snap.participants if p.role in RECORDED_ROLES and _live(p)]
     if not recorded:
         return [{"code": "no_recorder"}]
+    labels = display_labels(snap.participants)
     return [
         {
             "code": "consent_pending",
             "participant_id": p.participant_id,
-            "display_name": p.display_name,
+            "display_name": labels[p.participant_id],
         }
         for p in recorded
         if p.consented is None and not p.storage_blocked

@@ -57,6 +57,7 @@ from podcast_mcp.services.record.live_comments import (
     upsert_live_comment,
 )
 from podcast_mcp.services.record.live_media_results import LiveEcho
+from podcast_mcp.services.record.names import display_labels
 from podcast_mcp.services.record.participants import (
     RecordParticipantStore,
     close_participant_stores_under,
@@ -737,7 +738,11 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         # Read-time only, like watchers: a recorded guest whose socket closed is held for
         # 30 s and reads Reconnecting… until they rejoin or leave (#5683).
         held = self.reconnecting_since()
+        labels = display_labels(snap.participants)
         for person in out["participants"]:
+            label = labels[person["participant_id"]]
+            if label != person["display_name"]:
+                person["display_label"] = label
             since = held.get(person["participant_id"])
             if since is not None and person["connected"] and not person["removed"]:
                 person["reconnecting_since_wall_ms"] = since

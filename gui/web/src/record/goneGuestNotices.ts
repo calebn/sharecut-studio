@@ -1,5 +1,6 @@
 import { isGone, isRecorded } from "../system/roomGone";
 import type { RoomPhase } from "../system/roomPhase";
+import { participantName } from "./participantName";
 import { HOST_PARTICIPANT_ID, presenceOf } from "./participantPresence";
 import type { RecordSnapshot } from "./types";
 
@@ -103,6 +104,7 @@ export function reconcileGoneGuests(
       id: participant.participant_id,
       role: participant.role,
       name: participant.display_name,
+      label: participantName(participant),
       presence: presenceOf(participant, false),
     }));
 
@@ -160,8 +162,9 @@ export function reconcileGoneGuests(
       continue;
     }
     if (cleared.has(key)) continue;
-    const text = goneText(name, reason);
-    active.push({ key, participantId: guest.id, name, reason, text });
+    const label = guest.label.trim() || name;
+    const text = goneText(label, reason);
+    active.push({ key, participantId: guest.id, name: label, reason, text });
     if (reason === "left") {
       ownedLeftByParticipant.set(guest.id, text);
     }

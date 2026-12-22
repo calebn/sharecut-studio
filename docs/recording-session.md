@@ -293,7 +293,7 @@ keep agreeing that nothing is owed for it.
 `name` (the host's name for the session, `null` when unset; the room header shows it in place of "Session N"),
 `planned_number` (the stored number, else the one a land would assign now: one past the larger of the other sessions counted and the highest stored number; the room header shows it as "Session N" before the session lands),
 `state` (`open` while any of its links is usable, else `ended`), `target_kind`, `takes`
-(`take_index`, `recording_ms`), `participants` (`participant_id`, `display_name`, `role`, `track_id`
+(`take_index`, `recording_ms`), `participants` (`participant_id`, `display_name`, `display_label` when it differs (see [Same names](#same-names)), `role`, `track_id`
 from where the participant's landed clips are now, so a track change made after landing shows; only a
 participant with no landed clips falls back to the host's track choice or the saved summary, and clips
 on several tracks report `null`), `landed` and `ended_at` (when the last
@@ -1252,6 +1252,10 @@ join after this take." otherwise), and the host may re-invite them as a
 | Status pill | Muted tile and alert | `Paused · m:ss` on every client | Saving, then `m:ss · Take N+1` |
 | Timeline | Continuous file; zeros | Clips abut (paused time collapses) | Sequential takes + 2 s gap |
 
+### Same names
+
+`display_name` stays what the person typed, and name matching reads only it. A later person who goes by a name already taken, compared like track matching (no case, accents or extra spaces), is shown as "Ava (2)", "Ava (3)" and so on. The server derives this as `display_label` on each room snapshot and session list row, only when it differs from `display_name`; it is never stored. Numbers follow who took the name first (`named_wall_ms`, stored, set when a person joins or changes their name, falling back to `joined_wall_ms`), not who joined first, so a guest who names themselves late takes no one's place. Every roster row counts, including someone who left or was removed, so a number does not move when an earlier person drops, rejoins or is removed; it can move down only when an earlier person renames away. A numbered name somebody typed themselves is never given out twice ("Ava (2)" typed after it was given out reads "Ava (2) (2)"). Tiles, the listener row, spoken roster lines, host notices, Takes, Start blockers, comment authors and new track labels use the label. A tile keeps the "(2)" out of the truncated name. The Join sheet predicts it: "Ava is already here. You'll show as Ava (2)."
+
 ## Metering and clipping
 
 **Sample peak only** (#174). ShareCut does not oversample or detect
@@ -1648,7 +1652,7 @@ A person's recordings land on a dialogue track. The participant id is minted fre
 | Own track | A track with their participant-id slug already exists (the host keeps `p_host`). |
 | Name | Exactly one existing dialogue track (or a track another pending session will create) has their display name, compared without case, accents or extra spaces, and nobody else in the room has that name: they are matched ("returns") and their sources are labelled with that track's label. |
 | New | No track has the name, or the name is blank: a new track named after them. |
-| Ambiguous | Two people in the room share a name (`duplicate_name`), or two existing tracks share it (`several_tracks`). Nothing is merged: each person gets a new track until the host picks. |
+| Ambiguous | Two people in the room share a name (`duplicate_name`), or two existing tracks share it (`several_tracks`). Nothing is merged: each person gets a new track, named with their [label](#same-names) so two read apart, until the host picks. |
 
 One track never carries two people: when claims collide, the stronger one keeps the track (held, then host choice, then own track, then name) and the weaker name match becomes `ambiguous` (`track_in_use`) on a new track. A track this session created itself is never a match target. Two people with one name are `ambiguous` (`duplicate_name`) even when no track has the name yet; people who were removed before their takes went in do not count, cannot claim a track, and are placed last, so a rejoiner is not flagged. Resolve ignores them even with an acknowledged, unlanded take, but assigning a rejoiner their track is still refused while that take is acknowledged, staged or placed. Matching never moves clips already placed; it only picks the track for recordings that have not landed.
 

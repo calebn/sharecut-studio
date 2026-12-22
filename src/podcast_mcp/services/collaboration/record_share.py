@@ -45,6 +45,7 @@ def lookup_record_share(token: str) -> Mapping[str, Any]:
 def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayload:
     from podcast_mcp.services.record import (
         RecordUploadService,
+        display_labels,
         owed_segments,
         recording_ms_at,
         take_consent_bounds,
@@ -59,7 +60,7 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
             code="record_recovery_forbidden",
         )
     ws = workspace_from_share_row(row)
-    _snap, person, consented_takes = validate_recovery_eligibility(
+    snap, person, consented_takes = validate_recovery_eligibility(
         ws.project, session_id, participant_id
     )
     uploads = RecordUploadService(ws.project).status(
@@ -101,7 +102,7 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
         "role": RECORD_ROLE_RECOVERY,
         "session_id": session_id,
         "participant_id": participant_id,
-        "participant_name": person.display_name,
+        "participant_name": display_labels(snap.participants)[participant_id],
         "capabilities": list(row.get("capabilities") or []),
         "episode": {"name": str(ws.project.meta.name or "")},
         "build": {

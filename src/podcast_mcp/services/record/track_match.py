@@ -15,7 +15,6 @@ Resolution order for one recorded participant of a session, first hit wins:
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
@@ -25,17 +24,12 @@ from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import EpisodeProject, SessionSuggestion, TrackRole
 from podcast_mcp.services.record.landing_math import record_source_prefix
 from podcast_mcp.services.record.landing_room_tone import room_tone_bed_owner
-from podcast_mcp.services.record.state import RECORDED_ROLES, ParticipantState
+from podcast_mcp.services.record.names import display_labels, normalize_name
+from podcast_mcp.services.record.state import (
+    RECORDED_ROLES,
+    ParticipantState,
+)
 from podcast_mcp.services.record.track_match_results import MatchStatus, TrackMatchWire
-
-_SPACES = re.compile(r"\s+")
-
-
-def normalize_name(name: str) -> str:
-    """Compare key for a display name: no accents, any case, one space between words."""
-    folded = unicodedata.normalize("NFKD", name)
-    bare = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    return _SPACES.sub(" ", bare).strip().casefold()
 
 
 @dataclass(frozen=True)
@@ -131,6 +125,8 @@ def resolve_session_tracks(
     choices: Mapping[str, str],
 ) -> Mapping[str, TrackMatch]:
     """The track every recorded participant of ``session_id`` lands on, with plain-words reasons."""
+    people = list(people)
+    shown = display_labels(people)
     recorded = [p for p in people if p.role in RECORDED_ROLES]
     pool = known_tracks(project, session_id, (slug_track_id(p.participant_id) for p in recorded))
     held = held_tracks(project, session_id)
@@ -153,9 +149,9 @@ def resolve_session_tracks(
         message: str,
         candidates: tuple[tuple[str, str], ...] = (),
     ) -> TrackMatch:
-        label = labels.get(track_id) or p.display_name or p.participant_id
+        label = labels.get(track_id) or shown[p.participant_id] or p.participant_id
         return TrackMatch(
-            p.participant_id, p.display_name, p.role, status, track_id, label, reason, message,
+            p.participant_id, shown[p.participant_id], p.role, status, track_id, label, reason, message,
             candidates,
         )  # fmt: skip
 
@@ -170,7 +166,7 @@ def resolve_session_tracks(
                 "new",
                 track_id,
                 reason,
-                f"{p.display_name or 'This person'} keeps their own track.",
+                f"{shown[p.participant_id] or 'This person'} keeps their own track.",
             )
         return build(p, "new", track_id, reason, f"{lead} a new track.")
 
@@ -191,7 +187,7 @@ def resolve_session_tracks(
 
     for p in here:
         if p.participant_id in held:
-            who = p.display_name or "This person"
+            who = shown[p.participant_id] or "This person"
             claim(
                 p, held[p.participant_id], "held", f"{who} is already recorded in this session on"
             )
@@ -200,7 +196,7 @@ def resolve_session_tracks(
         if chosen is None or p.participant_id in out:
             continue
         if chosen == slug_track_id(p.participant_id) or chosen in labels:
-            who = p.display_name or "this person"
+            who = shown[p.participant_id] or "this person"
             was = auto.get(p.participant_id)
             kept = was is not None and was.track_id == chosen
             lead = f"You kept {who} on" if kept else f"You moved {who} to"
@@ -210,7 +206,7 @@ def resolve_session_tracks(
     for p in here:
         own = slug_track_id(p.participant_id)
         if p.participant_id not in out and project.track_by_id(own) is not None:
-            claim(p, own, "own_track", f"{p.display_name or 'This person'} stays on")
+            claim(p, own, "own_track", f"{shown[p.participant_id] or 'This person'} stays on")
     for p in here + away:
         if p.participant_id in out:
             continue

@@ -5,7 +5,8 @@ import {
   type RoomAlertInput,
 } from "../system/roomAlertModel";
 import { clockText, type RoomPhase } from "../system/roomPhase";
-import type { RoomPerson, RoomRole } from "../system/roomViewModel";
+import type { RoomPerson } from "../system/roomViewModel";
+import { participantName } from "./participantName";
 
 export { lostTakeDockLine } from "../system/roomViewModel";
 
@@ -50,11 +51,10 @@ const LOST_STATUSES: readonly MicPermissionStatus[] = [
 const DEFAULT_HOST_NAME = "Host";
 
 export function guestHostName(snapshot: RecordSnapshot | null): string {
-  return (
-    snapshot?.participants.find(
-      (participant) => participant.role === "host" && !participant.removed,
-    )?.display_name ?? ""
+  const host = snapshot?.participants.find(
+    (participant) => participant.role === "host" && !participant.removed,
   );
+  return host ? participantName(host) : "";
 }
 
 export function storageSeenBy(
@@ -65,7 +65,7 @@ export function storageSeenBy(
     (participant) => participant.role === "host" && !participant.removed,
   );
   return me?.storage_blocked === true && host?.connected
-    ? host.display_name
+    ? participantName(host)
     : undefined;
 }
 
@@ -183,7 +183,7 @@ export function guestTakes(
       ),
       people: [
         {
-          person: { name: me.display_name, colorIndex },
+          person: { name: participantName(me), colorIndex },
           line: notRecorded
             ? ({ kind: "not-recorded" } as const)
             : coverage.kind === "partial"
@@ -282,27 +282,6 @@ export function guestRoomPhase(
       : { kind: "saved" };
   }
   return phase;
-}
-
-export function joinHere(
-  snapshot: RecordSnapshot | null,
-  me: RecordParticipant | null,
-): { person: { name: string; colorIndex: number }; role: RoomRole }[] {
-  if (!snapshot) {
-    return [];
-  }
-  return snapshot.participants.flatMap((participant, index) =>
-    participant.removed ||
-    !participant.connected ||
-    participant.participant_id === me?.participant_id
-      ? []
-      : [
-          {
-            person: { name: participant.display_name, colorIndex: index },
-            role: participant.role,
-          },
-        ],
-  );
 }
 
 export function joinMic(
