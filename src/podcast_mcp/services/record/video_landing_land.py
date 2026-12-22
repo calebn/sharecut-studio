@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from podcast_mcp.models import Camera, EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 from podcast_mcp.services.media import (
     SegmentLedgerAnchor,
     VideoSegmentSpec,
@@ -38,6 +37,7 @@ from podcast_mcp.services.record.video_segment_store import (
 )
 from podcast_mcp.services.record.video_upload_multipart import MISMATCH_SUFFIX
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.write_failure import ProjectWriteFailedError, is_disk_full
@@ -52,11 +52,6 @@ _R = VideoSegmentReason
 OVERRUN_TOLERANCE_SEC = 0.5
 HASH_READS = 2
 DISK_FULL_STATUS = 507
-CLIENT_ID = "system:video_landing"
-
-
-class CameraRaceError(Exception):
-    pass
 
 
 def _length(declared: float, measured: float) -> float:
@@ -69,7 +64,9 @@ def _hash_ok(path: Path, expected: str) -> bool:
     return sha256_file(path).lower() == expected.lower()
 
 
-def _prelock(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bool | None:
+def _prelock(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> FileStamp | bool:
+    """Hash the file before the land lock. Returns the stamp it had before the read that
+    matched, or, when the row cannot land now, whether the pass made progress."""
     store = cycle.store()
     path = cycle.root / rel
     if not path.is_file():
@@ -85,8 +82,10 @@ def _prelock(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bool |
             return True
         cycle.defer(row, _R.PROJECT_BUSY)
         return False
-    if any(_hash_ok(path, row.sha256) for _ in range(HASH_READS)):
-        return None
+    for _ in range(HASH_READS):
+        stamp = file_stamp(path)
+        if _hash_ok(path, row.sha256):
+            return stamp
     aside = path.with_name(path.name + MISMATCH_SUFFIX)
     path.replace(aside)
     store.transition(
@@ -132,23 +131,6 @@ def _track_for(project: EpisodeProject, source_id: str, start: float, length: fl
         if best is None or overlap > best[0]:
             best = (overlap, clip.track_id)
     return None if best is None else best[1]
-
-
-def _add_camera(ws: ProjectWorkspace, camera_id: str, track_id: str) -> None:
-    def apply(project: EpisodeProject) -> None:
-        track = project.track_by_id(track_id)
-        if track is None or any(cam.id == camera_id for cam in project.timeline.cameras):
-            raise CameraRaceError("camera cannot be added")
-        project.timeline.cameras.append(
-            Camera(id=camera_id, label=f"{track.label} camera", follows_track_id=track_id)
-        )
-
-    history = SystemHistorySpec(
-        before="before add recording camera",
-        after="add recording camera",
-        operation="record_add_camera",
-    )
-    submit_system_mutation(ws, "add recording camera", apply, client_id=CLIENT_ID, history=history)
 
 
 def _facts(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> VideoSegmentFacts:
@@ -210,17 +192,19 @@ def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
         segment_index=row.segment_index,
         sha256=row.sha256,
     )
+    verified = None
     if already is None:
-        early = _prelock(cycle, row, rel)
-        if early is not None:
-            return early
+        checked = _prelock(cycle, row, rel)
+        if isinstance(checked, bool):
+            return checked
+        verified = checked
     held = time.monotonic()
     try:
         with (
             operation(project_ref(outer.project)),
             room_land_lock(outer.project.workspace_path(), row.session_id),
         ):
-            return _land_locked(cycle, row, rel)
+            return _land_locked(cycle, row, rel, verified)
     except RecordLandingError:
         cycle.defer(row, _R.PROJECT_BUSY)
         return False
@@ -228,7 +212,9 @@ def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
         log.info("video landing hold seconds=%.2f", time.monotonic() - held)
 
 
-def _land_locked(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bool:
+def _land_locked(
+    cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str, verified: FileStamp | None
+) -> bool:
     store = cycle.store()
     current = store.get(row.key)
     if current is None or current.sha256 != row.sha256 or current.state is not _S.STAGED:
@@ -245,6 +231,9 @@ def _land_locked(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bo
     )
     if found is not None:
         return _mark_landed(cycle, row, found)
+    if verified is None:
+        # Undone since the read above, so the file was not hashed. The next pass does it.
+        return True
     try:
         facts = _facts(cycle, row, rel)
         length = _length(row.duration_sec, facts.duration_sec)
@@ -260,9 +249,13 @@ def _land_locked(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bo
             cycle.defer(row, _R.WAITING_AUDIO)
             return False
         camera_id, exists = pick_camera(project, track_id=track_id, take_id=take_id)
+        new_camera = None
         if not exists:
-            _add_camera(ws, camera_id, track_id)
-            ws = ProjectWorkspace.open(cycle.path)
+            track = project.track_by_id(track_id)
+            assert track is not None
+            new_camera = Camera(
+                id=camera_id, label=f"{track.label} camera", follows_track_id=track_id
+            )
         lead_id = record_source_id(
             row.session_id, row.take_index, row.participant_id, lead.segment_index
         )
@@ -287,7 +280,9 @@ def _land_locked(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bo
             ledger_anchors=(anchor,),
             expected_bytes=row.declared_bytes,
         )
-        result = land_video_segment(ws, segment=spec, segment_path=rel, expected_segment_count=None)
+        result = land_video_segment(
+            ws, segment=spec, segment_path=rel, new_camera=new_camera, verified=verified
+        )
     except Exception as exc:
         log.warning("video landing failed (%s)", type(exc).__name__, exc_info=True)
         return _land_error(cycle, row, exc)

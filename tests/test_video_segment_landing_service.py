@@ -315,6 +315,44 @@ class TestLandingContinuityAndUndo:
                 ws, segment=spec("take_c", sha_c), segment_path="raw/segments/c0.mp4"
             )
 
+    def test_a_new_camera_is_added_only_for_its_own_segment_and_a_live_track(
+        self, tmp_path: Path
+    ) -> None:
+        ws = _make_workspace(tmp_path)
+        rel = "raw/segments/s0.mp4"
+        _, sha, _ = _write_seg(ws.path.parent, rel, b"segment-bytes")
+
+        def land(camera: Camera) -> LandVideoSegmentResult:
+            spec = VideoSegmentSpec(
+                take_id="take1",
+                participant_id="p1",
+                camera_id="cam_new",
+                segment_index=0,
+                rung_id="1080p",
+                width=1920,
+                height=1080,
+                fps=30.0,
+                start_session_sec=0.0,
+                duration_sec=10.0,
+                sha256=sha,
+            )
+            return land_video_segment(ws, segment=spec, segment_path=rel, new_camera=camera)
+
+        def camera(cid: str, track: str) -> Camera:
+            return Camera(id=cid, label="Host camera", follows_track_id=track)
+
+        with pytest.raises(CodedValueError) as exc:
+            land(camera("cam_other", "host"))
+        assert exc.value.code == "invalid_arguments"
+        with pytest.raises(svc.SegmentCameraTakenError):
+            land(camera("cam_new", "gone"))
+        assert [c.id for c in ProjectWorkspace.open(ws.path).project.timeline.cameras] == [
+            "cam_host"
+        ]
+        assert land(camera("cam_new", "host")).camera_id == "cam_new"
+        with pytest.raises(svc.SegmentCameraTakenError):
+            land(camera("cam_new", "host"))
+
     def test_segment_take_id_reads_only_a_named_take(self) -> None:
         assert svc._segment_take_id('{"take_id": " t1 "}') == "t1"
         for raw in (None, "", "not-json", "[]", '{"take_id": ""}', '{"take_id": 3}'):

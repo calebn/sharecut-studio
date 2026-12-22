@@ -1321,6 +1321,7 @@ def test_undoing_a_landing_does_not_land_it_again(world: World) -> None:
         HistoryService(ws).undo()
     ws.reload()
     assert world.media() == []
+    assert world.cameras() == [], "one Undo takes back the camera with its first segment"
     world.clock.advance(3600)
     world.drain(worker)
     world.drain(world.worker())
@@ -1344,6 +1345,106 @@ def test_one_wrong_read_of_a_good_file_still_lands_it_and_sets_nothing_aside(
     assert reads == [False, True]
     assert world.get(key).state is _S.LANDED
     assert final.is_file() and not final.with_name(final.name + ".mismatch").exists()
+
+
+def test_the_file_is_not_read_whole_while_the_land_lock_is_held(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.media import video_segment_landing as media_mod
+
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    monkeypatch.setattr(media_mod, "sha256_file", lambda _p: pytest.fail("hashed under the lock"))
+    reads = _count_hash_reads(monkeypatch)
+    world.drain(world.worker())
+    assert reads == [True]
+    assert world.get(key).state is _S.LANDED
+
+
+def _before_the_locked_part_once(monkeypatch: pytest.MonkeyPatch, step: Callable[[], None]) -> None:
+    from podcast_mcp.services.record import video_landing_land as land_mod
+
+    real = land_mod._land_locked
+    left = {"n": 1}
+
+    def late(*args: Any) -> bool:
+        if left["n"]:
+            left["n"] -= 1
+            step()
+        return real(*args)
+
+    monkeypatch.setattr(land_mod, "_land_locked", late)
+
+
+def _staged_then_audio(world: World) -> tuple[VideoSegmentKey, VideoLandingWorker, Path]:
+    """A staged segment that is due to land, its worker, and its file."""
+    world.take(0)
+    key = world.row(0, 0, world.mp4(2.0))
+    worker = world.worker()
+    world.drain(worker)
+    final = Path(world.project().workspace_dir) / world.get(key).relpath
+    world.land_audio()
+    world.clock.advance(3600)
+    return key, worker, final
+
+
+@pytest.mark.parametrize("tail", [b"X", b"", b"more"], ids=["same_size", "shorter", "longer"])
+def test_a_file_changed_after_its_hash_waits_and_is_hashed_again(
+    world: World, monkeypatch: pytest.MonkeyPatch, tail: bytes
+) -> None:
+    key, worker, final = _staged_then_audio(world)
+    good = final.read_bytes()
+    _before_the_locked_part_once(monkeypatch, lambda: final.write_bytes(good[:-1] + tail))
+    world.drain(worker)
+    row = world.get(key)
+    assert (row.state, row.reason) == (_S.STAGED, "project_busy")
+    assert world.media() == [] and world.cameras() == []
+    world.clock.advance(3600)
+    world.drain(worker)
+    row = world.get(key)
+    assert (row.state, row.reason) == (_S.FAILED, "sha256_mismatch")
+
+
+def test_a_file_changed_while_it_is_hashed_does_not_land(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.record import video_landing_land as land_mod
+
+    key, worker, final = _staged_then_audio(world)
+    good = final.read_bytes()
+    real = land_mod._hash_ok
+
+    def changed_behind_the_read(path: Path, expected: str) -> bool:
+        ok = real(path, expected)
+        final.write_bytes(good[:-1] + b"X")
+        return ok
+
+    monkeypatch.setattr(land_mod, "_hash_ok", changed_behind_the_read)
+    world.drain(worker)
+    row = world.get(key)
+    assert (row.state, row.reason) == (_S.STAGED, "project_busy")
+    assert world.media() == []
+
+
+def test_a_landing_undone_just_before_the_lock_is_hashed_on_the_next_pass(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    _crash_after_landing(monkeypatch)
+    world.drain(world.worker())
+    assert world.get(key).state is _S.STAGED and len(world.media()) == 1
+
+    def undo() -> None:
+        with write_grant(WriteGrantKind.DISPATCHER):
+            HistoryService(ProjectWorkspace.open(world.path)).undo()
+
+    _before_the_locked_part_once(monkeypatch, undo)
+    reads = _count_hash_reads(monkeypatch)
+    world.clock.advance(3600)
+    world.drain(world.worker())
+    assert reads == [True]
+    assert world.get(key).state is _S.LANDED and len(world.media()) == 1
 
 
 def test_a_landed_source_keeps_its_file_when_the_retry_reads_bad_bytes(
