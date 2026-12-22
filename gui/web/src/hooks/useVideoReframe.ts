@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   type AutoReframeResponse,
   autoReframeCamera,
-  type CaptionFormat,
   type CropReframeAspect,
-  fetchVideoCameras,
   type RenderedCaptionsResponse,
-  renderVideoCaptions,
   type VideoCameraResponse,
 } from "../api";
 import { playheadInShow, showShot } from "../commands/showShot";
@@ -15,16 +12,23 @@ import { useDaw } from "../state/useDaw";
 import {
   DocumentCommand,
   type FramingBox,
-  type SetCaptionsPayload,
 } from "../types/documentCommands.generated";
 import type {
-  ProgramCaptionsView,
   ProgramFramingView,
   ProgramShotView,
 } from "../types/project.generated";
-import { errorMessage, isAbortError } from "../utils/apiError";
+import { errorMessage } from "../utils/apiError";
 import { toastCopy } from "../utils/toastCatalog";
 import type { CameraTimeline } from "../video/cameraTimeline";
+import {
+  dropSentEdits,
+  editOver,
+  holdEdits,
+  type LocalEdits,
+  ownGet,
+  queueSentEdits,
+  shownEdits,
+} from "../video/localEdits";
 import { primaryQuickFp } from "../video/monitorHelpers";
 import { shownPictureAt } from "../video/shownPicture";
 import {
@@ -34,39 +38,20 @@ import {
 } from "../video/videoEdits";
 import {
   asWireAspect,
-  buildCameraLoadSnapshot,
-  type CaptionRenderOptions,
-  type CaptionSettingsDraft,
-  type CaptionsDraft,
   type CropScope,
   type CropSharpness,
-  clampFramingDraft,
-  clampNextCaptionLines,
-  clampNormalizedFrameBox,
   cropScope,
   cropSharpness,
-  DEFAULT_CAPTION_RENDER,
   DEFAULT_FRAMING,
   deriveSourceAspect,
   deriveSourceSize,
   dragFraming,
-  dropSentEdits,
-  editOver,
   type FramingDraft,
   framingToNormalizedBox,
-  holdEdits,
   isSameCrop,
-  type LocalEdits,
-  MAX_CAPTION_LINES,
-  MAX_ZOOM,
-  MIN_CAPTION_LINES,
-  MIN_ZOOM,
   type NormalizedFrameBox,
   normalizedBoxToFraming,
   normalizeFocusId,
-  ownGet,
-  queueSentEdits,
-  type ReframeSnapshot,
   resolveAppliedAutoBox,
   resolveSelectedCameraId,
   resolveSelectedShotId,
@@ -74,8 +59,6 @@ import {
   savedCameraFraming,
   savedShotFraming,
   shownCameraCrop,
-  shownCaptionSettings,
-  shownEdits,
   stepFramingCenter,
   stepFramingZoom,
   syncEchoedFocus,
@@ -85,21 +68,8 @@ import {
   useShownFiles,
   useShownPicture,
 } from "./useCameraTimelines";
-import { useProjectMutation } from "./useProjectMutation";
-
-export {
-  type CaptionsDraft,
-  clampFramingDraft,
-  clampNormalizedFrameBox,
-  deriveSourceAspect,
-  type FramingDraft,
-  framingToNormalizedBox,
-  MAX_CAPTION_LINES,
-  MAX_ZOOM,
-  MIN_CAPTION_LINES,
-  MIN_ZOOM,
-  type NormalizedFrameBox,
-};
+import { type ReframeCaptions, useReframeCaptions } from "./useReframeCaptions";
+import { useReframeRequests } from "./useReframeRequests";
 
 const programNow = () => useDawStore.getState().project?.video ?? null;
 /** The Program of `path`, or null when another project is open now. */
@@ -129,8 +99,6 @@ type FramingSave = {
   readonly send: (path: string) => Promise<VideoEditReply>;
 };
 
-const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
-
 export type UseVideoReframeOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
@@ -140,7 +108,7 @@ export type UseVideoReframeOptions = {
   readonly onSelectShot?: (shotId: string | null) => void;
 };
 
-export type VideoReframeModel = {
+export type VideoReframeModel = ReframeCaptions & {
   readonly visible: boolean;
   readonly loading: boolean;
   readonly busy: boolean;
@@ -174,8 +142,6 @@ export type VideoReframeModel = {
   /** The auto-frame result, while the shot or its camera still has the crop it gave. */
   readonly autoResult: AutoReframeResponse | null;
   readonly autoApplied: boolean;
-  readonly captions: CaptionsDraft;
-  readonly savedCaptions: ProgramCaptionsView | null;
   readonly renderedCaptions: RenderedCaptionsResponse | null;
   readonly setSelectedCameraId: (cameraId: string) => void;
   readonly setSelectedShotId: (shotId: string | null) => void;
@@ -196,13 +162,6 @@ export type VideoReframeModel = {
   readonly saveShotReframe: () => Promise<void>;
   readonly clearShotReframe: () => Promise<void>;
   readonly runAutoReframe: (applyToCamera: boolean) => Promise<void>;
-  readonly setCaptionsEnabled: (enabled: boolean) => void;
-  readonly setCaptionsStyleId: (styleId: string) => void;
-  readonly stepCaptionsMaxLines: (delta: number) => void;
-  readonly setCaptionsFormat: (fmt: CaptionFormat) => void;
-  readonly setHighlightActiveWord: (highlight: boolean) => void;
-  readonly saveCaptionsConfig: () => Promise<void>;
-  readonly renderCaptions: () => Promise<void>;
   readonly refresh: () => Promise<void>;
 };
 
@@ -226,10 +185,6 @@ export function useVideoReframe(
   const normalizedInitialCameraId = normalizeFocusId(initialCameraId);
   const normalizedInitialShotId = normalizeFocusId(initialShotId);
 
-  const [snapshot, setSnapshot] = useState<ReframeSnapshot | null>(null);
-  const [errorOwner, setErrorOwner] = useState<string | null>(null);
-  const [busyPath, setBusyPath] = useState<string | null>(null);
-  const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
   >({});
@@ -252,35 +207,14 @@ export function useVideoReframe(
   } | null>(null);
   const [framingEdits, setFramingEdits] = useState<FramingEdits>({});
   const framingEditsRef = useRef(framingEdits);
-  const [captionEdits, setCaptionEdits] = useState<
-    Readonly<Record<string, LocalEdits<CaptionSettingsDraft>>>
-  >({});
-  const [captionRenderByPath, setCaptionRenderByPath] = useState<
-    Readonly<Record<string, CaptionRenderOptions>>
-  >({});
   const dragRef = useRef<CropDrag | null>(null);
   const [drag, setDrag] = useState<CropDrag | null>(null);
   /** The newest save sent for each crop; an older one that ends later changes nothing on screen. */
   const newestSaveRef = useRef(new Map<string, FramingSave>());
-  const [dragError, setDragError] = useState<{
-    readonly projectPath: string;
-    readonly message: string;
-  } | null>(null);
   const program = useDaw((s) => s.project?.video ?? null);
   const playheadShotId =
     useShownPicture(program, null, playheadInShow)?.shotId ?? null;
 
-  const {
-    run: runMutation,
-    setError,
-    error,
-  } = useProjectMutation("video-reframe");
-
-  const mountedRef = useRef(true);
-  const requestIdRef = useRef(0);
-  const loadControllerRef = useRef<AbortController | null>(null);
-  const mutationControllerRef = useRef<AbortController | null>(null);
-  const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
 
   if (active) {
@@ -306,94 +240,17 @@ export function useVideoReframe(
     });
   }
 
-  const patchSnapshot = useCallback(
-    (targetPath: string, patch: Partial<ReframeSnapshot>) =>
-      setSnapshot((prev) =>
-        prev && prev.projectPath === targetPath ? { ...prev, ...patch } : prev,
-      ),
-    [],
-  );
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      requestIdRef.current += 1;
-      loadControllerRef.current?.abort();
-      loadControllerRef.current = null;
-      mutationControllerRef.current?.abort();
-      mutationControllerRef.current = null;
-    };
-  }, []);
-
-  const runCameraLoad = useCallback(
-    async (targetPath: string): Promise<void> => {
-      loadControllerRef.current?.abort();
-      const controller = new AbortController();
-      loadControllerRef.current = controller;
-      requestIdRef.current += 1;
-      const requestId = requestIdRef.current;
-
-      const isCurrent = () =>
-        mountedRef.current &&
-        requestIdRef.current === requestId &&
-        !controller.signal.aborted &&
-        projectPathRef.current === targetPath;
-
-      try {
-        const camResp = await fetchVideoCameras(targetPath, controller.signal);
-        if (!isCurrent()) return;
-        setSnapshot((prev) =>
-          buildCameraLoadSnapshot(prev, targetPath, camResp),
-        );
-        setErrorOwner(null);
-        setError(null);
-      } catch (failure: unknown) {
-        if (!isCurrent() || isAbortError(failure)) return;
-        setErrorOwner(targetPath);
-        setError(errorMessage(failure, LOAD_FAILED));
-      } finally {
-        if (loadControllerRef.current === controller) {
-          loadControllerRef.current = null;
-        }
-        if (mountedRef.current && requestIdRef.current === requestId) {
-          setLoadingPath((cur) => (cur === targetPath ? null : cur));
-        }
-      }
-    },
-    [setError],
-  );
-
-  useEffect(() => {
-    projectPathRef.current = projectPath;
-    mutationControllerRef.current?.abort();
-    mutationControllerRef.current = null;
-    if (!active) {
-      requestIdRef.current += 1;
-      loadControllerRef.current?.abort();
-      loadControllerRef.current = null;
-      return;
-    }
-    void runCameraLoad(projectPath);
-    return () => {
-      requestIdRef.current += 1;
-      loadControllerRef.current?.abort();
-      loadControllerRef.current = null;
-    };
-  }, [active, projectPath, runCameraLoad]);
-
-  const refresh = useCallback(async (): Promise<void> => {
-    if (!active) return;
-    setLoadingPath(projectPath);
-    await runCameraLoad(projectPath);
-  }, [active, projectPath, runCameraLoad]);
-
-  const scoped =
-    active && snapshot?.projectPath === projectPath ? snapshot : null;
-  const loading =
-    active &&
-    (loadingPath === projectPath ||
-      (scoped === null && errorOwner !== projectPath));
+  const {
+    snapshot: scoped,
+    loading,
+    busy,
+    error,
+    setError,
+    setDragError,
+    patchSnapshot,
+    runAction,
+    refresh,
+  } = useReframeRequests(active, projectPath);
   const cameras = useMemo(
     () => (scoped?.visible ? scoped.cameras : []),
     [scoped],
@@ -482,15 +339,6 @@ export function useVideoReframe(
     (isSameCrop(autoResult, { aspect, ...framing }) ||
       (scope.own && isSameCrop(autoResult, scope.cameraCrop)));
 
-  const savedCaptions = program?.captions ?? null;
-  const captionRender =
-    ownGet(captionRenderByPath, projectPath) ?? DEFAULT_CAPTION_RENDER;
-  const captions: CaptionsDraft = {
-    ...shownCaptionSettings(savedCaptions),
-    ...shownEdits(captionEdits, projectPath, program),
-    ...captionRender,
-  };
-
   const setSelectedCameraId = useCallback(
     (cameraId: string) => {
       if (!active) return;
@@ -558,120 +406,6 @@ export function useVideoReframe(
         toast: false,
       });
   };
-
-  const editCaptions = useCallback(
-    (
-      change: (cur: CaptionSettingsDraft) => Partial<CaptionSettingsDraft>,
-    ): void => {
-      if (!active) return;
-      setCaptionEdits((prev) =>
-        editOver(
-          prev,
-          projectPath,
-          program,
-          shownCaptionSettings(savedCaptions),
-          change,
-        ),
-      );
-    },
-    [active, program, projectPath, savedCaptions],
-  );
-  const setCaptionsEnabled = useCallback(
-    (enabled: boolean) => editCaptions(() => ({ enabled })),
-    [editCaptions],
-  );
-  const setCaptionsStyleId = useCallback(
-    (styleId: string) => editCaptions(() => ({ styleId })),
-    [editCaptions],
-  );
-  const stepCaptionsMaxLines = useCallback(
-    (delta: number) => {
-      if (!Number.isFinite(delta)) return;
-      editCaptions((cur) => ({
-        maxLines: clampNextCaptionLines(cur.maxLines, delta),
-      }));
-    },
-    [editCaptions],
-  );
-
-  const updateCaptionRender = useCallback(
-    (patch: Partial<CaptionRenderOptions>) => {
-      if (!active) return;
-      setCaptionRenderByPath((prev) => ({
-        ...prev,
-        [projectPath]: {
-          ...(ownGet(prev, projectPath) ?? DEFAULT_CAPTION_RENDER),
-          ...patch,
-        },
-      }));
-    },
-    [active, projectPath],
-  );
-  const setCaptionsFormat = useCallback(
-    (fmt: CaptionFormat) => updateCaptionRender({ fmt }),
-    [updateCaptionRender],
-  );
-  const setHighlightActiveWord = useCallback(
-    (highlightActiveWord: boolean) =>
-      updateCaptionRender({ highlightActiveWord }),
-    [updateCaptionRender],
-  );
-
-  const runAction = useCallback(
-    async <T>(
-      action: (targetPath: string, signal: AbortSignal) => Promise<T>,
-      onSuccess?: (targetPath: string, result: T) => void,
-    ): Promise<void> => {
-      if (!active || mutationControllerRef.current !== null) return;
-      const controller = new AbortController();
-      mutationControllerRef.current = controller;
-      setBusyPath(projectPath);
-      setDragError(null);
-      const targetPath = projectPath;
-      try {
-        let settledNormally = true;
-        const outcome = await runMutation(async () => {
-          try {
-            const result = await action(targetPath, controller.signal);
-            if (
-              mountedRef.current &&
-              !controller.signal.aborted &&
-              projectPathRef.current === targetPath
-            ) {
-              onSuccess?.(targetPath, result);
-            }
-            return result;
-          } catch (failure: unknown) {
-            if (
-              isAbortError(failure) ||
-              controller.signal.aborted ||
-              projectPathRef.current !== targetPath
-            ) {
-              settledNormally = false;
-              return null;
-            }
-            throw failure;
-          }
-        });
-        if (
-          settledNormally &&
-          mountedRef.current &&
-          !controller.signal.aborted &&
-          projectPathRef.current === targetPath
-        ) {
-          setErrorOwner(outcome === undefined ? targetPath : null);
-        }
-      } finally {
-        if (mutationControllerRef.current === controller) {
-          mutationControllerRef.current = null;
-        }
-        if (mountedRef.current) {
-          setBusyPath((prev) => (prev === targetPath ? null : prev));
-        }
-      }
-    },
-    [active, projectPath, runMutation],
-  );
 
   /**
    * Sends one crop change at once. The document queue keeps these in order, keeps
@@ -897,61 +631,20 @@ export function useVideoReframe(
     });
   };
 
-  const saveCaptionsConfig = async (): Promise<void> => {
-    const sent = shownEdits(captionEdits, projectPath, program);
-    const payload: SetCaptionsPayload = {
-      ...("enabled" in sent ? { enabled: sent.enabled } : {}),
-      ...("styleId" in sent ? { style_id: sent.styleId } : {}),
-      ...("maxLines" in sent ? { max_lines: sent.maxLines } : {}),
-    };
-    if (Object.keys(payload).length === 0) return;
-    await runAction(
-      (targetPath) =>
-        sendVideoEdit(targetPath, DocumentCommand.SetCaptions, payload),
-      (targetPath, reply) => {
-        const over = programNow();
-        setCaptionEdits((prev) =>
-          reply.queued && over
-            ? queueSentEdits(prev, targetPath, sent, { values: sent, over })
-            : dropSentEdits(prev, targetPath, sent),
-        );
-        announceVideoEdit(reply, {
-          done: toastCopy("captions.saved"),
-          queued: toastCopy("captions.queued"),
-        });
-      },
-    );
-  };
-
-  const renderCaptions = useCallback(async () => {
-    await runAction(
-      (targetPath, signal) =>
-        renderVideoCaptions({
-          projectPath: targetPath,
-          fmt: captions.fmt,
-          aspect,
-          highlightActiveWord: captions.highlightActiveWord,
-          signal,
-        }),
-      (targetPath, rendered) =>
-        patchSnapshot(targetPath, { renderedCaptions: rendered }),
-    );
-  }, [
+  const captions = useReframeCaptions({
+    active,
+    projectPath,
     aspect,
-    captions.fmt,
-    captions.highlightActiveWord,
-    patchSnapshot,
+    program,
     runAction,
-  ]);
+    patchSnapshot,
+  });
 
   return {
     visible: Boolean(scoped?.visible),
     loading,
-    busy: active && busyPath === projectPath,
-    error: active
-      ? ((errorOwner === projectPath ? error : null) ??
-        (dragError?.projectPath === projectPath ? dragError.message : null))
-      : null,
+    busy,
+    error,
     cameras,
     selectedCameraId,
     shots,
@@ -985,8 +678,7 @@ export function useVideoReframe(
       autoShown &&
       savedFraming !== null &&
       isSameCrop(autoResult, shownCameraCrop(savedFraming)),
-    captions,
-    savedCaptions,
+    ...captions,
     renderedCaptions: scoped?.renderedCaptions ?? null,
     setSelectedCameraId,
     setSelectedShotId,
@@ -1004,13 +696,6 @@ export function useVideoReframe(
     saveShotReframe,
     clearShotReframe,
     runAutoReframe,
-    setCaptionsEnabled,
-    setCaptionsStyleId,
-    stepCaptionsMaxLines,
-    setCaptionsFormat,
-    setHighlightActiveWord,
-    saveCaptionsConfig,
-    renderCaptions,
     refresh,
   };
 }

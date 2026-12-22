@@ -13,11 +13,6 @@ import type {
   VideoManifestResponse,
 } from "../api";
 import {
-  MAX_CAPTION_LINES,
-  MAX_ZOOM,
-  MIN_CAPTION_LINES,
-  MIN_ZOOM,
-  type NormalizedFrameBox,
   useVideoReframe,
   type VideoReframeModel,
 } from "../hooks/useVideoReframe";
@@ -33,13 +28,20 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { formatSpanShort, spanLabels } from "../utils/time";
+import {
+  extractCaptionPreviewLines,
+  MAX_CAPTION_LINES,
+  MIN_CAPTION_LINES,
+  splitHighlightWord,
+} from "../video/captionPreview";
 import { selectFrameSourceTier } from "../video/frameSourceTiers";
 import { availableTiersFor } from "../video/monitorHelpers";
 import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
 import {
   type CropSharpness,
-  extractCaptionPreviewLines,
-  splitHighlightWord,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  type NormalizedFrameBox,
 } from "../video/videoReframeMath";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";

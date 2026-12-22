@@ -1,6 +1,5 @@
 import type {
   AutoReframeResponse,
-  CaptionFormat,
   CropReframeAspect,
   RenderedCaptionsResponse,
   VideoCameraResponse,
@@ -8,11 +7,17 @@ import type {
   WireReframeAspect,
 } from "../api";
 import type {
-  ProgramCaptionsView,
   ProgramFramingView,
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
+import {
+  type EditsByKey,
+  liveQueued,
+  omitRecordKey,
+  ownGet,
+  shownEdits,
+} from "./localEdits";
 
 export type ReframeSnapshot = {
   readonly projectPath: string;
@@ -39,8 +44,6 @@ export function buildCameraLoadSnapshot(
 
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 4;
-export const MIN_CAPTION_LINES = 1;
-export const MAX_CAPTION_LINES = 4;
 export const MIN_CROP_SPAN = 0.02;
 export const DEFAULT_SOURCE_ASPECT = 16 / 9;
 
@@ -118,131 +121,6 @@ export type FramingDraft = {
 
 /** A crop on screen; 4:5 is for previews and captions, and is never saved. */
 export type ShownCrop = FramingDraft & { readonly aspect: CropReframeAspect };
-
-export type CaptionSettingsDraft = {
-  readonly enabled: boolean;
-  readonly styleId: string;
-  readonly maxLines: number;
-};
-
-/** How to write the caption file; never saved in the project. */
-export type CaptionRenderOptions = {
-  readonly fmt: CaptionFormat;
-  readonly highlightActiveWord: boolean;
-};
-
-export type CaptionsDraft = CaptionSettingsDraft & CaptionRenderOptions;
-
-/**
- * Values shown over what the Program holds until they are saved. Those sent while
- * offline show until the Program next changes, so a later Undo is never hidden.
- */
-export type LocalEdits<T> = {
-  readonly values: Partial<T>;
-  readonly queued?: {
-    readonly values: Partial<T>;
-    readonly over: ProgramView;
-  };
-};
-type EditsByKey<T> = Readonly<Record<string, LocalEdits<T>>>;
-
-export function shownEdits<T>(
-  edits: EditsByKey<T>,
-  key: string,
-  program: ProgramView | null,
-): Partial<T> {
-  const own = ownGet(edits, key);
-  return { ...liveQueued(own, program)?.values, ...own?.values };
-}
-
-function liveQueued<T>(
-  own: LocalEdits<T> | undefined,
-  program: ProgramView | null,
-): LocalEdits<T>["queued"] {
-  return own?.queued?.over === program ? own.queued : undefined;
-}
-
-/**
- * Lays a change over `saved` and any queued values; a value back at theirs follows
- * the project again.
- */
-export function editOver<T extends object>(
-  edits: EditsByKey<T>,
-  key: string,
-  program: ProgramView | null,
-  saved: T,
-  change: (cur: T) => Partial<T>,
-): EditsByKey<T> {
-  const own = ownGet(edits, key);
-  const queued = liveQueued(own, program);
-  const base = { ...saved, ...queued?.values };
-  const next = { ...own?.values, ...change({ ...base, ...own?.values }) };
-  const values = Object.fromEntries(
-    Object.entries(next).filter(
-      ([field, value]) => base[field as keyof T] !== value,
-    ),
-  ) as Partial<T>;
-  return { ...edits, [key]: { values, ...(queued ? { queued } : {}) } };
-}
-
-/** Shows `values` even where they match the project, as a save now running may change it. */
-export function holdEdits<T>(
-  edits: EditsByKey<T>,
-  key: string,
-  values: Partial<T>,
-): EditsByKey<T> {
-  const own = ownGet(edits, key);
-  return { ...edits, [key]: { ...own, values: { ...own?.values, ...values } } };
-}
-
-/** `sent` waits offline as `values`: they show until the Program changes from `over`. */
-export function queueSentEdits<T>(
-  edits: EditsByKey<T>,
-  key: string,
-  sent: Partial<T>,
-  queued: { readonly values: Partial<T>; readonly over: ProgramView },
-): EditsByKey<T> {
-  const values = ownGet(dropSentEdits(edits, key, sent), key)?.values ?? {};
-  return { ...edits, [key]: { values, queued } };
-}
-
-/** What stays local after `sent` reached the server: only values changed since. */
-export function dropSentEdits<T>(
-  edits: EditsByKey<T>,
-  key: string,
-  sent: Partial<T>,
-): EditsByKey<T> {
-  const own = ownGet(edits, key);
-  if (!own) return edits;
-  const left = Object.fromEntries(
-    Object.entries(own.values).filter(
-      ([field, value]) => sent[field as keyof T] !== value,
-    ),
-  ) as Partial<T>;
-  return Object.keys(left).length > 0
-    ? { ...edits, [key]: { values: left } }
-    : omitRecordKey(edits, key);
-}
-
-export function omitRecordKey<V>(
-  record: Readonly<Record<string, V>>,
-  key: string,
-): Readonly<Record<string, V>> {
-  const next: Record<string, V> = {};
-  for (const [entryKey, value] of Object.entries(record)) {
-    if (entryKey !== key) {
-      next[entryKey] = value;
-    }
-  }
-  return next;
-}
-
-export function ownGet<V>(
-  record: Readonly<Record<string, V>>,
-  key: string,
-): V | undefined {
-  return Object.hasOwn(record, key) ? record[key] : undefined;
-}
 
 export function normalizeFocusId(
   value: string | null | undefined,
@@ -449,151 +327,6 @@ export function cropSharpness(
   };
 }
 
-const DEFAULT_CAPTION_PREVIEW_LINES: readonly string[] = [
-  "Sample live caption preview",
-];
-
-function clampCaptionLineLimit(maxLines: number): number {
-  if (!Number.isFinite(maxLines)) return MIN_CAPTION_LINES;
-  return Math.min(
-    MAX_CAPTION_LINES,
-    Math.max(MIN_CAPTION_LINES, Math.round(maxLines)),
-  );
-}
-
-function cleanCaptionLine(raw: string): string {
-  return raw
-    .replace(/\{[^}]*\}/g, "")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .trim();
-}
-
-export function extractCaptionPreviewLines(
-  renderedText: string | null | undefined,
-  maxLines: number,
-): readonly string[] {
-  const lineLimit = clampCaptionLineLimit(maxLines);
-  if (typeof renderedText !== "string" || renderedText.trim() === "") {
-    return DEFAULT_CAPTION_PREVIEW_LINES;
-  }
-
-  const rawLines = renderedText.split(/\r?\n/);
-  const hasDialogue = rawLines.some((line) =>
-    line.trimStart().startsWith("Dialogue:"),
-  );
-  const looksLikeAss =
-    hasDialogue ||
-    rawLines.some((line) => {
-      const t = line.trimStart();
-      return (
-        t.startsWith("[Script Info]") ||
-        t.startsWith("[V4+ Styles]") ||
-        t.startsWith("[Events]")
-      );
-    });
-
-  if (looksLikeAss) {
-    for (const line of rawLines) {
-      if (!line.trimStart().startsWith("Dialogue:")) continue;
-      const parts = line.split(",");
-      if (parts.length <= 9) continue;
-      const payload = parts.slice(9).join(",");
-      const parsed = payload
-        .replace(/\\N|\\n/g, "\n")
-        .split(/\r?\n/)
-        .map(cleanCaptionLine)
-        .filter((entry) => entry.length > 0);
-      if (parsed.length > 0) {
-        return parsed.slice(0, lineLimit);
-      }
-    }
-    return DEFAULT_CAPTION_PREVIEW_LINES;
-  }
-
-  const hasArrow = rawLines.some((line) => line.includes("-->"));
-  const looksLikeTimedText =
-    hasArrow ||
-    rawLines.some((line) => {
-      const t = line.trim();
-      return (
-        t === "WEBVTT" || t.startsWith("WEBVTT ") || t.startsWith("WEBVTT\t")
-      );
-    });
-
-  if (looksLikeTimedText) {
-    const cueLines: string[] = [];
-    let inNoteBlock = false;
-    let inCue = !hasArrow;
-    for (const line of rawLines) {
-      const trimmed = line.trim();
-      if (trimmed === "") {
-        inNoteBlock = false;
-        if (cueLines.length > 0) break;
-        if (hasArrow) inCue = false;
-        continue;
-      }
-      if (inNoteBlock) continue;
-      if (
-        trimmed === "WEBVTT" ||
-        trimmed.startsWith("WEBVTT ") ||
-        trimmed.startsWith("WEBVTT\t") ||
-        trimmed.startsWith("Kind:") ||
-        trimmed.startsWith("Language:")
-      ) {
-        continue;
-      }
-      if (
-        trimmed === "NOTE" ||
-        trimmed.startsWith("NOTE ") ||
-        trimmed.startsWith("NOTE\t")
-      ) {
-        inNoteBlock = true;
-        continue;
-      }
-      if (trimmed.includes("-->")) {
-        if (cueLines.length > 0) break;
-        inCue = true;
-        continue;
-      }
-      if (!inCue && /^\d+$/.test(trimmed)) {
-        continue;
-      }
-      if (!inCue) continue;
-      const cleaned = cleanCaptionLine(trimmed);
-      if (cleaned.length > 0) {
-        cueLines.push(cleaned);
-      }
-    }
-    return cueLines.length > 0
-      ? cueLines.slice(0, lineLimit)
-      : DEFAULT_CAPTION_PREVIEW_LINES;
-  }
-
-  const plainLines = rawLines
-    .map(cleanCaptionLine)
-    .filter((entry) => entry.length > 0);
-  return plainLines.length > 0
-    ? plainLines.slice(0, lineLimit)
-    : DEFAULT_CAPTION_PREVIEW_LINES;
-}
-
-export function splitHighlightWord(line: string): {
-  readonly active: string;
-  readonly rest: string;
-} {
-  const trimmed = line.trim();
-  if (!trimmed) return { active: "", rest: "" };
-  const match = /^(\S+)([\s\S]*)$/.exec(trimmed);
-  if (!match) return { active: trimmed, rest: "" };
-  return { active: match[1] ?? "", rest: match[2] ?? "" };
-}
-
 export function asWireAspect(
   aspect: CropReframeAspect,
 ): WireReframeAspect | null {
@@ -791,39 +524,7 @@ export function resolveSelectedShotId(params: {
     : null;
 }
 
-/** The saved caption settings as the panel shows them. */
-export function shownCaptionSettings(
-  saved: ProgramCaptionsView | null,
-): CaptionSettingsDraft {
-  return {
-    enabled: saved?.enabled ?? DEFAULT_CAPTIONS.enabled,
-    styleId: saved?.style_id ?? DEFAULT_CAPTIONS.styleId,
-    maxLines: clampCaptionLineLimit(
-      saved?.max_lines ?? DEFAULT_CAPTIONS.maxLines,
-    ),
-  };
-}
-
-export function clampNextCaptionLines(
-  currentMaxLines: number,
-  delta: number,
-): number {
-  if (!Number.isFinite(delta)) return clampCaptionLineLimit(currentMaxLines);
-  return clampCaptionLineLimit(currentMaxLines + delta);
-}
-
 export const DEFAULT_FRAMING: FramingDraft = { cx: 0.5, cy: 0.5, zoom: 1 };
-
-export const DEFAULT_CAPTIONS: CaptionSettingsDraft = {
-  enabled: false,
-  styleId: "default",
-  maxLines: 2,
-};
-
-export const DEFAULT_CAPTION_RENDER: CaptionRenderOptions = {
-  fmt: "ass",
-  highlightActiveWord: false,
-};
 
 export function resolveAppliedAutoBox(
   result: {

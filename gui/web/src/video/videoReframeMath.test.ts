@@ -12,75 +12,23 @@ import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
   autoFrameAspect,
   cameraFramingScopeKey,
-  clampNextCaptionLines,
   clampNormalizedFrameBox,
   cropSharpness,
   DEFAULT_SOURCE_ASPECT,
   deriveSourceAspect,
   dragFraming,
-  dropSentEdits,
   EXPORT_SIZES,
-  editOver,
-  extractCaptionPreviewLines,
   framingToNormalizedBox,
   MIN_CROP_SPAN,
   normalizedBoxToFraming,
-  queueSentEdits,
   savedCameraFraming,
   savedShotFraming,
   shownCameraCrop,
-  shownCaptionSettings,
-  shownEdits,
-  splitHighlightWord,
   TARGET_ASPECT_RATIOS,
   targetAspectRatio,
 } from "./videoReframeMath";
 
 describe("videoReframeMath", () => {
-  describe("local edits", () => {
-    const saved = { cx: 0.5, cy: 0.5, zoom: 1 };
-    const program = programView();
-    const queued = queueSentEdits<typeof saved>(
-      { k: { values: { zoom: 1.5 } } },
-      "k",
-      { zoom: 1.5 },
-      { values: { ...saved, zoom: 1.5 }, over: program },
-    );
-    const nudged = editOver(queued, "k", program, saved, (cur) => ({
-      cx: cur.cx + 0.1,
-    }));
-
-    it("lays a new change over the queued values", () => {
-      expect(shownEdits(nudged, "k", program)).toEqual({
-        cx: 0.6,
-        cy: 0.5,
-        zoom: 1.5,
-      });
-    });
-
-    it("lets go of the queued values, and keeps the new change, when the Program moves", () => {
-      expect(shownEdits(nudged, "k", programView())).toEqual({ cx: 0.6 });
-    });
-
-    it("keeps a value set back to the saved one while another is queued", () => {
-      const back = editOver(queued, "k", program, saved, () => ({ zoom: 1 }));
-      expect(shownEdits(back, "k", programView())).toEqual({ zoom: 1 });
-    });
-
-    it("keeps only what changed since the send", () => {
-      expect(
-        dropSentEdits<typeof saved>(
-          { k: { values: { cx: 0.6, zoom: 2 } } },
-          "k",
-          {
-            cx: 0.6,
-          },
-        ),
-      ).toEqual({ k: { values: { zoom: 2 } } });
-      expect(dropSentEdits(queued, "k", { zoom: 1.5 })).toEqual({});
-    });
-  });
-
   it("finds the crop an export takes from a shot", () => {
     const tall = { aspect: "9:16", cx: 0.4, cy: 0.5, zoom: 1.2 } as const;
     const square = { ...tall, aspect: "1:1" } as const;
@@ -387,132 +335,6 @@ describe("videoReframeMath", () => {
     });
   });
 
-  describe("extractCaptionPreviewLines", () => {
-    it("falls back when text is null, empty, or header-only", () => {
-      expect(extractCaptionPreviewLines(null, 2)).toEqual([
-        "Sample live caption preview",
-      ]);
-      expect(extractCaptionPreviewLines("   ", 2)).toEqual([
-        "Sample live caption preview",
-      ]);
-      expect(
-        extractCaptionPreviewLines(
-          "[Script Info]\nTitle: ShareCut Captions\n",
-          2,
-        ),
-      ).toEqual(["Sample live caption preview"]);
-      expect(
-        extractCaptionPreviewLines("WEBVTT\nKind: captions\nLanguage: en\n", 2),
-      ).toEqual(["Sample live caption preview"]);
-    });
-
-    it("parses ASS Dialogue lines, preserves commas in text, splits \\N/\\n, and strips {...} tags", () => {
-      const ass = [
-        "[Script Info]",
-        "Title: ShareCut Captions",
-        "[Events]",
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-        "Dialogue: 0,0:00:00.00,0:00:02.00,Default,Host,0,0,0,,{\\b1}Hello, world\\N{\\k20}Second {\\c&HFFFFFF&}line\\nThird line",
-      ].join("\n");
-      expect(extractCaptionPreviewLines(ass, 2)).toEqual([
-        "Hello, world",
-        "Second line",
-      ]);
-      expect(extractCaptionPreviewLines(ass, 4)).toEqual([
-        "Hello, world",
-        "Second line",
-        "Third line",
-      ]);
-      expect(extractCaptionPreviewLines(ass, 0)).toEqual(["Hello, world"]);
-      expect(extractCaptionPreviewLines(ass, 10)).toEqual([
-        "Hello, world",
-        "Second line",
-        "Third line",
-      ]);
-    });
-
-    it("parses VTT and SRT cues, skips headers/NOTE/indices/timestamps, and strips markup tags", () => {
-      const vtt = [
-        "WEBVTT",
-        "Kind: captions",
-        "Language: en",
-        "",
-        "NOTE comment block",
-        "still comment",
-        "",
-        "1",
-        "00:00:01.000 --> 00:00:03.500",
-        "<c.active>First</c> cue line",
-        "<i>Second</i> cue line",
-        "",
-        "2",
-        "00:00:04.000 --> 00:00:06.000",
-        "Next cue should not mix",
-      ].join("\n");
-      expect(extractCaptionPreviewLines(vtt, 1)).toEqual(["First cue line"]);
-      expect(extractCaptionPreviewLines(vtt, 3)).toEqual([
-        "First cue line",
-        "Second cue line",
-      ]);
-
-      const srt = [
-        "1",
-        "00:00:00,500 --> 00:00:02,000",
-        "<b>Line one</b>",
-        "Line two",
-        "Line three",
-        "Line four",
-        "Line five",
-      ].join("\n");
-      expect(extractCaptionPreviewLines(srt, 4)).toEqual([
-        "Line one",
-        "Line two",
-        "Line three",
-        "Line four",
-      ]);
-    });
-
-    it("preserves spoken digit-only cue lines and decodes VTT character entities", () => {
-      const digitsOnlyVtt = [
-        "WEBVTT",
-        "",
-        "1",
-        "00:00:01.000 --> 00:00:02.500",
-        "2026",
-        "",
-        "2",
-        "00:00:03.000 --> 00:00:04.000",
-        "Next cue",
-      ].join("\n");
-      expect(extractCaptionPreviewLines(digitsOnlyVtt, 2)).toEqual(["2026"]);
-
-      const multiLineDigitsSrt = [
-        "7",
-        "00:00:01,000 --> 00:00:03,000",
-        "Episode",
-        "42",
-        "Q&amp;A &lt;live&gt;",
-      ].join("\n");
-      expect(extractCaptionPreviewLines(multiLineDigitsSrt, 3)).toEqual([
-        "Episode",
-        "42",
-        "Q&A <live>",
-      ]);
-    });
-
-    it("handles plain text fallback and splitHighlightWord", () => {
-      expect(
-        extractCaptionPreviewLines("{\\an2}Plain <b>caption</b>\nLine 2", 2),
-      ).toEqual(["Plain caption", "Line 2"]);
-      expect(splitHighlightWord("Hello world today")).toEqual({
-        active: "Hello",
-        rest: " world today",
-      });
-      expect(splitHighlightWord("Solo")).toEqual({ active: "Solo", rest: "" });
-      expect(splitHighlightWord("   ")).toEqual({ active: "", rest: "" });
-    });
-  });
-
   describe("normalizedBoxToFraming", () => {
     it("preserves legacy 1-arg behavior and round-trips framingToNormalizedBox across aspects and sources", () => {
       expect(
@@ -585,19 +407,5 @@ describe("videoReframeMath", () => {
       cy: 0.5,
       zoom: 1,
     });
-  });
-
-  it("shows saved caption settings within the panel's line limit", () => {
-    expect(shownCaptionSettings(null)).toEqual({
-      enabled: false,
-      styleId: "default",
-      maxLines: 2,
-    });
-    expect(
-      shownCaptionSettings({ enabled: true, style_id: "bold", max_lines: 9 }),
-    ).toEqual({ enabled: true, styleId: "bold", maxLines: 4 });
-    expect(clampNextCaptionLines(1, -5)).toBe(1);
-    expect(clampNextCaptionLines(3, 5)).toBe(4);
-    expect(clampNextCaptionLines(2, Number.NaN)).toBe(2);
   });
 });
