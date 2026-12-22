@@ -190,7 +190,7 @@ track got, which the apply step reads (plus restored blends
 under `artifacts/debleed/restored/<track_id>_<hash>.wav` when a clip carries active `bleed_restore` spans)
 and records metadata in `timeline.tracks[].debleed` (`TrackDebleed`) and
 `timeline.tracks[].debleed_disabled` in the existing episode project and history
-snapshots. Loading a pre-`2.13` project strips retired `transcript_gate`,
+snapshots. While it runs it also holds unnamed scratch files in the same folder (raw, processed and 8 kHz audio); they are never persisted and vanish on exit or crash. Loading a pre-`2.13` project strips retired `transcript_gate`,
 `transcript_gate_scope`, `off_speaker_mute_regions`, and `retained_bleed_alignments`
 fields on upgrade.
 
