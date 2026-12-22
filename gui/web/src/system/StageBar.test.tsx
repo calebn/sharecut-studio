@@ -199,3 +199,14 @@ describe("the Record badge", () => {
     expect(iconRenders).toHaveBeenCalledTimes(mounted);
   });
 });
+
+describe("stage keys on the tabs (#6510 ONB-06)", () => {
+  it("names each tab's key in its tooltip and for assistive tech", () => {
+    render(<StageBar active="edit" onSelect={() => {}} />);
+    const prepare = screen.getByRole("tab", { name: /^Prepare/ });
+    expect(prepare.getAttribute("title")).toMatch(/^Prepare \((Ctrl\+2|⌘2)\)$/);
+    expect(prepare.getAttribute("aria-keyshortcuts")).toMatch(
+      /^(Control|Meta)\+2$/,
+    );
+  });
+});

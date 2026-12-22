@@ -1,3 +1,4 @@
+import { formatDisplayShortcutParts } from "../keymap/shortcutDisplay";
 import { isApplePlatform } from "../utils/platform";
 import type { SystemIconName } from "./icons";
 import { type KeySpec, VERBS, type VerbDef, type VerbId } from "./verbs";
@@ -33,10 +34,46 @@ export function capsOf(
   ].filter(Boolean);
 }
 
-/** The first chord of a verb as a tooltip suffix: ` (⌘ Z)`, or empty. */
+/**
+ * One chord as text, in the one notation the palette, menus and tooltips share
+ * (#6510 ONB-06): `⌘⇧Z` on Apple platforms, `Ctrl+Shift+Z` elsewhere.
+ */
+export function chordLabel(
+  spec: KeySpec,
+  apple: boolean = isApplePlatform(),
+): string {
+  return formatDisplayShortcutParts(
+    [
+      spec.mod ? "Mod" : "",
+      spec.alt ? "Alt" : "",
+      spec.shift ? "Shift" : "",
+      CAP_NAMES[spec.key] ?? spec.key,
+    ].filter(Boolean),
+    apple,
+  );
+}
+
+/** The first chord of a verb as a tooltip suffix: ` (⌘Z)`, ` (Ctrl+Z)`, or empty. */
 export function hintOf(verb: VerbDef): string {
   const first = verb.keys[0];
-  return first ? ` (${capsOf(first).join(" ")})` : "";
+  return first ? ` (${chordLabel(first)})` : "";
+}
+
+/** `aria-keyshortcuts` for one chord: `Control+Shift+Z`, `Shift+Space`, or undefined for a hold. */
+export function ariaChordOf(
+  spec: KeySpec | undefined,
+  apple: boolean = isApplePlatform(),
+): string | undefined {
+  if (!spec || spec.hold) return undefined;
+  const key = spec.key.length === 1 ? spec.key.toUpperCase() : spec.key;
+  return [
+    spec.mod ? (apple ? "Meta" : "Control") : "",
+    spec.alt ? "Alt" : "",
+    spec.shift ? "Shift" : "",
+    key,
+  ]
+    .filter(Boolean)
+    .join("+");
 }
 
 export function iconOf(id: VerbId): SystemIconName {
@@ -50,15 +87,5 @@ export function ariaShortcutOf(
   verb: VerbDef,
   apple: boolean = isApplePlatform(),
 ): string | undefined {
-  const spec = verb.keys[0];
-  if (!spec || spec.hold) return undefined;
-  const key = spec.key.length === 1 ? spec.key.toUpperCase() : spec.key;
-  return [
-    spec.mod ? (apple ? "Meta" : "Control") : "",
-    spec.alt ? "Alt" : "",
-    spec.shift ? "Shift" : "",
-    key,
-  ]
-    .filter(Boolean)
-    .join("+");
+  return ariaChordOf(verb.keys[0], apple);
 }

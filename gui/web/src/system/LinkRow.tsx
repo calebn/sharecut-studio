@@ -9,7 +9,7 @@ import { middleTruncate } from "./linkText";
 import { type LinkReach, ReachGlyph } from "./ReachGlyph";
 import { RoleChip } from "./RoleChip";
 import { SystemIcon } from "./SystemIcon";
-import { capsOf, iconOf } from "./verbDisplay";
+import { chordLabel, iconOf } from "./verbDisplay";
 
 export type LinkCopyState = "idle" | "copied" | "blocked";
 
@@ -137,7 +137,7 @@ export function LinkRow({
   const blockedLabel =
     share || coarsePrimary
       ? "Select the link, then copy"
-      : `Press ${capsOf({ key: "C", mod: true }).join(" ")}`;
+      : `Press ${chordLabel({ key: "C", mod: true })}`;
   const idleLabel = primaryLabel ?? (share ? "Share" : "Copy");
   const label =
     copyState === "copied"

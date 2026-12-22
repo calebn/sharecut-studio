@@ -3,6 +3,7 @@ import { TabList } from "../ui/Tabs";
 import type { RecordBadge, StageBadge } from "./StageBadgeViews";
 import { SystemIcon } from "./SystemIcon";
 import { stageBadge } from "./stageBadge";
+import { ariaChordOf, chordLabel } from "./verbDisplay";
 import { STAGES } from "./verbs";
 
 export type StageBarProps = {
@@ -56,7 +57,8 @@ export function StageBar({
         aria-controls={panelId}
         tabIndex={selected ? 0 : -1}
         className="sys-stage-tab"
-        title={stage.label}
+        title={`${stage.label} (${chordLabel(stage.key)})`}
+        aria-keyshortcuts={ariaChordOf(stage.key)}
         onClick={() => onTabSelect(stage.id)}
       >
         <SystemIcon name={stage.icon} size={form === "tabs" ? 24 : 16} />

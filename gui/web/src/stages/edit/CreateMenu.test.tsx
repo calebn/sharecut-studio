@@ -107,7 +107,7 @@ describe("CreateMenu rows", () => {
     expect(labels()).toEqual([
       "Split hereS",
       "Comment hereC",
-      "Add chapter here⇧ C",
+      "Add chapter hereShift+C",
       "Add volume point",
     ]);
   });

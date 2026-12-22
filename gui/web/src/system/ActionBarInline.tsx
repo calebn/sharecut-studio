@@ -6,7 +6,7 @@ import type { BarItem } from "./actionBarSlots";
 import type { BarId } from "./editActionSets";
 import { isImeKey } from "./imeKey";
 import { SystemIcon } from "./SystemIcon";
-import { capsOf, hintOf, iconOf, verbOf } from "./verbDisplay";
+import { chordLabel, hintOf, iconOf, verbOf } from "./verbDisplay";
 import { STAGES, type VerbId } from "./verbs";
 
 export type ActionBarInlineProps = {
@@ -54,7 +54,7 @@ const verbButtonProps = (id: VerbId) => {
 
 const edit = STAGES.find((stage) => stage.id === "edit");
 const editKey = verbOf("goToStage").keys.find((spec) => spec.key === "E");
-const editTitle = `Open in ${edit?.label ?? "Edit"}${editKey ? ` (${capsOf(editKey).join(" ")})` : ""}`;
+const editTitle = `Open in ${edit?.label ?? "Edit"}${editKey ? ` (${chordLabel(editKey)})` : ""}`;
 
 /** Keep sits left of the primary, which is the only accent fill. Verbs that do not apply are absent. */
 export function ActionBarInline({

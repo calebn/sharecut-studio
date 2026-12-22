@@ -1,5 +1,5 @@
 import type { SystemIconName } from "../../system/icons";
-import { capsOf, verbOf } from "../../system/verbDisplay";
+import { chordLabel, verbOf } from "../../system/verbDisplay";
 import type { KeySpec, VerbDef } from "../../system/verbs";
 import { isApplePlatform } from "../../utils/platform";
 
@@ -86,10 +86,10 @@ export function createMenuRows(facts: CreateFacts): CreateRow[] {
   ];
 }
 
-/** The key caps shown on a row: its first chord only (`S`, `C`, `⇧ C`). */
+/** The shortcut shown on a row: its first chord only (`S`, `C`, `⇧C` or `Shift+C`). */
 export function rowShortcut(row: CreateRow): string | undefined {
   const first = row.keys[0];
-  return first ? capsOf(first).join(" ") : undefined;
+  return first ? chordLabel(first) : undefined;
 }
 
 /** `aria-keyshortcuts` for every chord of a row (`S Control+K`). */
