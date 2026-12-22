@@ -249,6 +249,11 @@ def shift_samples(arr: np.ndarray, lag_samples: int) -> np.ndarray:
     return out
 
 
+def coupling_factor(sample_rate: int) -> int:
+    """How many input samples :func:`downsample_for_coupling` averages into one."""
+    return max(1, round(sample_rate / COUPLE_RATE))
+
+
 @overload
 def downsample_for_coupling(samples: Samples, sample_rate: int) -> tuple[np.ndarray, int]: ...
 
@@ -268,7 +273,7 @@ def downsample_for_coupling(
     so no chunk is a single row, whose mean can differ from the same row among many.
     """
     size = samples.size
-    factor = max(1, round(sample_rate / COUPLE_RATE)) if sample_rate > COUPLE_RATE else 1
+    factor = coupling_factor(sample_rate)
     n_blocks = size // factor
     if factor <= 1 or n_blocks == 0:
         return copy_float32(samples, allocate), sample_rate

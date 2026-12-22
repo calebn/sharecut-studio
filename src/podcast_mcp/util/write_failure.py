@@ -47,6 +47,16 @@ def is_disk_full(exc: BaseException) -> bool:
     return isinstance(exc, OSError) and exc.errno in _DISK_FULL_ERRNOS
 
 
+class DiskSpaceShortError(OSError):
+    """A job refused up front for lack of disk space; its message is what the user is told."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(errno.ENOSPC, message)
+
+    def __str__(self) -> str:
+        return str(self.strerror)
+
+
 class ProjectWriteFailedError(CodedError):
     """The project could not be written; ``status`` is the HTTP status that fits the cause."""
 
@@ -75,6 +85,8 @@ def project_write_failed(exc: BaseException, folder: Path) -> ProjectWriteFailed
     """
     if isinstance(exc, (CodedError, Timeout)):
         return None
+    if isinstance(exc, DiskSpaceShortError):
+        return ProjectWriteFailedError(str(exc), status=507)
     if isinstance(exc, sqlite3.OperationalError):
         code = getattr(exc, "sqlite_errorcode", None)
         base = (code & 0xFF) if code is not None else None
