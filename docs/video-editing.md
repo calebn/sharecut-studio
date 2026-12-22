@@ -820,6 +820,15 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Freeze-frames & black slates:** `_slice_pts_from_span` and
   `_base_video_input_and_steps` emit `tpad=stop_mode=clone` for `hold` spans
   and `lavfi` `color=c=black` for `HoleSpan` gaps.
+- **Frame count (#6038):** a slice has its planned number of frames, so many short shots
+  never drift from the sound. Each output frame shows the camera frame on screen at that
+  moment (`fps=…:round=up`), and a camera that ends during a slice holds its last frame.
+  A slice that starts well after the camera ends still comes out empty.
+  `partition_export_pieces` rounds where each piece starts, not how long it is, so the
+  picture stays within one frame of the edit. Its grid step is a whole number of frames
+  (60 s, or 59.99 s at 29.97 fps), so a cut renders again only the
+  pieces it touches (a few more when the lead clip has a drift correction). Raise
+  `_CHUNK_RENDER_REV` when the same plan would render to different frames.
 - **Overlays & ASS captions:** `_video_render_overlays.py`
   (`_probe_image_dimensions`) supports `PNG`, `JPEG`, `GIF`, `BMP`, and `WebP`
   alongside `broll` clips via `_append_overlays_and_ass`;

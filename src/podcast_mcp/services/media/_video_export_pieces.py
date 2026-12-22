@@ -169,9 +169,12 @@ def partition_export_pieces(
     *,
     chunk_duration_sec: float = _vp.DEFAULT_CHUNK_DURATION_SEC,
 ) -> tuple[tuple[int, float, float, int], ...]:
-    """Partition ``[0.0, duration_sec)`` on the fixed 60 s source-time grid."""
+    """Partition ``[0.0, duration_sec)`` on a fixed source-time grid of about 60 s."""
     if duration_sec <= _PIECE_EPS or not project.timeline.cameras:
         return ()
+    # A grid step is a whole number of frames, so a cut leaves the later pieces' lengths alone.
+    step = max(1, round(Fraction(str(chunk_duration_sec)) * fps.fraction))
+    chunk_duration_sec = float(step / fps.fraction)
     lead_track = camera_lead_track_id(project)
     timeline = SessionTimeline(project)
     if lead_track and timeline.lane_clip_spans(lead_track):
@@ -185,15 +188,16 @@ def partition_export_pieces(
     for a, b in itertools.pairwise(bounded):
         if b - a > chunk_duration_sec + _PIECE_EPS:
             _add_subdivided_gaps(enforced, a, b, chunk_duration_sec)
-    ordered = sorted(enforced)
-    pieces: list[tuple[int, float, float, int]] = []
-    for a, b in itertools.pairwise(ordered):
-        if b - a <= _PIECE_EPS:
-            continue
-        dur_rounded = round(b - a, 9)
-        nf = max(1, round(Fraction(str(dur_rounded)) * fps.fraction))
-        pieces.append((len(pieces), a, b, nf))
-    return tuple(pieces)
+    # Round where each piece starts, not how long it is, or the rounding adds up over an episode.
+    # Of two joins on one frame the later wins, so a piece too short to show joins the one before.
+    joins = {round(Fraction(str(at)) * fps.fraction): at for at in sorted(enforced)}
+    joins[0] = 0.0
+    if len(joins) == 1:
+        return ((0, 0.0, duration_sec, 1),)
+    return tuple(
+        (index, start, end, last - first)
+        for index, ((first, start), (last, end)) in enumerate(itertools.pairwise(joins.items()))
+    )
 
 
 def shot_source_or_gap_windows(

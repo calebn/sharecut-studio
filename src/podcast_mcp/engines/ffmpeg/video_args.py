@@ -213,6 +213,8 @@ class ChunkOverlayInput:
         object.__setattr__(self, "media_path", validate_cli_path(self.media_path, "media_path"))
 
 
+# Slack for a camera frame that lands on an output frame but reads a rounding error late.
+_FRAME_SNAP_SEC = 0.002
 ChunkSourceMode = Literal["play", "hold", "slate"]
 _SOURCE_MODES: frozenset[str] = frozenset({"play", "hold", "slate"})
 
@@ -261,9 +263,15 @@ def _base_video_input_and_steps(
         ]
     else:
         seek_end = _flt(src_start + chunk.duration_sec, "source_end_sec", positive=True)
+        # settb: a file that counts time in whole frames would round the shift away.
+        # Each output frame shows the camera frame on screen at its time, as the monitor does. A
+        # camera that runs short holds its last frame, so the slice is never short of frames.
         steps = [
-            f"trim=start={base_seek.offset(src_start)}:duration={chunk.duration_sec:.6f}",
-            "setpts=PTS-STARTPTS",
+            "settb=AVTB",
+            f"setpts=PTS-({base_seek.offset(src_start)}+{_FRAME_SNAP_SEC})/TB",
+            f"tpad=stop_mode=clone:stop_duration={chunk.duration_sec + 2.0:.6f}",
+            f"fps=fps={rate.ffmpeg_r()}:start_time=0:round=up",
+            f"trim=end_frame={chunk.frame_count}",
         ]
     if crop is not None:
         steps.append(crop.ffmpeg_filter())
