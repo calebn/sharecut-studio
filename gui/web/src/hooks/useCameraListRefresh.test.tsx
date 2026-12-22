@@ -1,0 +1,93 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { VideoCameraResponse } from "../api";
+import { useDawStore } from "../state/dawStore";
+import type { ProjectView } from "../types/project";
+import {
+  CAMERA_LIST_SETTLE_MS,
+  useCameraListRefresh,
+} from "./useCameraListRefresh";
+
+const PATH = "/ep";
+
+function camera(camera_id: string, label = camera_id): VideoCameraResponse {
+  return { camera_id, label, follows_track_id: "t1", wide: false, media: [] };
+}
+
+/** What every tab gets after an edit of anyone. */
+function projectLists(...cameras: VideoCameraResponse[]) {
+  const rows = cameras.map(({ camera_id: id, ...rest }) => ({ id, ...rest }));
+  act(() =>
+    useDawStore.setState({
+      projectPath: PATH,
+      project: { video: { cameras: rows } } as unknown as ProjectView,
+    }),
+  );
+}
+
+describe("useCameraListRefresh", () => {
+  const refresh = vi.fn(async () => undefined);
+  const show = (cameras: readonly VideoCameraResponse[] | null) =>
+    renderHook(({ rows }) => useCameraListRefresh(PATH, rows, refresh), {
+      initialProps: { rows: cameras },
+    });
+  const settle = () => {
+    act(() => {
+      vi.advanceTimersByTime(CAMERA_LIST_SETTLE_MS);
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    refresh.mockClear();
+    projectLists(camera("a"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    useDawStore.setState({ project: null, projectPath: "" });
+  });
+
+  it("reads again once when another tab adds, renames or removes a camera", () => {
+    const { rerender } = show([camera("a")]);
+    settle();
+    expect(refresh).not.toHaveBeenCalled();
+
+    projectLists(camera("b"), camera("a"));
+    settle();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    rerender({ rows: [camera("a"), camera("b")] });
+
+    projectLists(camera("a", "Host"), camera("b"));
+    settle();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    rerender({ rows: [camera("a", "Host"), camera("b")] });
+
+    projectLists();
+    settle();
+    expect(refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves it to this tab's own answer, and asks once where the host disagrees", () => {
+    const { rerender } = show([camera("a")]);
+    projectLists(camera("a"), camera("b"));
+    rerender({ rows: [camera("a"), camera("b")] });
+    settle();
+    expect(refresh).not.toHaveBeenCalled();
+
+    rerender({ rows: [camera("a")] });
+    settle();
+    rerender({ rows: [camera("a")] });
+    settle();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the first load, and for the project on screen", () => {
+    show(null);
+    projectLists(camera("b"));
+    settle();
+    act(() => useDawStore.setState({ projectPath: "/other" }));
+    show([camera("a")]);
+    settle();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});

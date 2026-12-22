@@ -49,6 +49,7 @@ import {
   resolveSelectedCameraId,
   savedCameraFraming,
 } from "../video/videoReframeMath";
+import { useCameraListRefresh } from "./useCameraListRefresh";
 import {
   useCameraTimelines,
   useShownFiles,
@@ -335,48 +336,60 @@ export function useVideoMonitor(
     };
   }, [active, projectPath, setError]);
 
-  const refresh = useCallback(async (): Promise<void> => {
-    if (!active) return;
-    setReloadEpoch((prev) => prev + 1);
-    loadControllerRef.current?.abort();
-    const controller = new AbortController();
-    loadControllerRef.current = controller;
-    requestIdRef.current += 1;
-    const requestId = requestIdRef.current;
-    const targetPath = projectPath;
-    setLoadingPath(targetPath);
+  /** `quiet` leaves what is on screen and any edit under way alone. */
+  const load = useCallback(
+    async (quiet: boolean): Promise<void> => {
+      if (!active) return;
+      if (!quiet) setReloadEpoch((prev) => prev + 1);
+      loadControllerRef.current?.abort();
+      const controller = new AbortController();
+      loadControllerRef.current = controller;
+      requestIdRef.current += 1;
+      const requestId = requestIdRef.current;
+      const targetPath = projectPath;
+      if (!quiet) setLoadingPath(targetPath);
 
-    const isCurrent = () =>
-      mountedRef.current &&
-      requestIdRef.current === requestId &&
-      !controller.signal.aborted &&
-      projectPathRef.current === targetPath;
+      const isCurrent = () =>
+        mountedRef.current &&
+        requestIdRef.current === requestId &&
+        !controller.signal.aborted &&
+        projectPathRef.current === targetPath;
 
-    try {
-      const loaded = await loadMonitorSnapshot(targetPath, controller.signal);
-      if (!isCurrent()) return;
-      setSnapshot((prev) => ({
-        ...loaded,
-        stills: prev?.projectPath === targetPath ? prev.stills : {},
-      }));
-      setErrorOwner(null);
-      setError(null);
-    } catch (failure: unknown) {
-      if (!isCurrent() || isAbortError(failure)) return;
-      setErrorOwner(targetPath);
-      setError(errorMessage(failure, LOAD_FAILED));
-    } finally {
-      if (loadControllerRef.current === controller) {
-        loadControllerRef.current = null;
+      try {
+        const loaded = await loadMonitorSnapshot(targetPath, controller.signal);
+        if (!isCurrent()) return;
+        setSnapshot((prev) => {
+          const last = prev?.projectPath === targetPath ? prev : null;
+          return {
+            ...loaded,
+            // A list that could not be read just now must not blank its picture.
+            manifests: { ...(quiet && last?.manifests), ...loaded.manifests },
+            stills: last?.stills ?? {},
+          };
+        });
+        setErrorOwner(null);
+        setError(null);
+      } catch (failure: unknown) {
+        if (!isCurrent() || isAbortError(failure)) return;
+        setErrorOwner(targetPath);
+        setError(errorMessage(failure, LOAD_FAILED));
+      } finally {
+        if (loadControllerRef.current === controller) {
+          loadControllerRef.current = null;
+        }
+        if (mountedRef.current && requestIdRef.current === requestId) {
+          setLoadingPath((cur) => (cur === targetPath ? null : cur));
+        }
       }
-      if (mountedRef.current && requestIdRef.current === requestId) {
-        setLoadingPath((cur) => (cur === targetPath ? null : cur));
-      }
-    }
-  }, [active, projectPath, setError]);
+    },
+    [active, projectPath, setError],
+  );
+  const refresh = useCallback(() => load(false), [load]);
+  const reloadQuietly = useCallback(() => load(true), [load]);
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
+  useCameraListRefresh(projectPath, scoped?.cameras ?? null, reloadQuietly);
   const loading =
     active &&
     (loadingPath === projectPath ||

@@ -13,6 +13,7 @@ import {
   type VideoStorageMode,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import { useCameraListRefresh } from "./useCameraListRefresh";
 import { useProjectMutation } from "./useProjectMutation";
 
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
@@ -588,6 +589,7 @@ export function useVideoIngest(
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
+  useCameraListRefresh(projectPath, scoped?.cameras ?? null, refresh);
   const loading =
     active &&
     (loadingPath === projectPath ||

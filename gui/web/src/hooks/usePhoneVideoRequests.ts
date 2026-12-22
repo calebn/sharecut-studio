@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchVideoCameras, type VideoCameraResponse } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import { useCameraListRefresh } from "./useCameraListRefresh";
 import { useProjectMutation } from "./useProjectMutation";
 
 const LOAD_FAILED = "Couldn't read project cameras. Try again.";
@@ -115,50 +116,56 @@ export function usePhoneVideoRequests(
     };
   }, [active, projectPath, setError]);
 
-  const refresh = useCallback(async (): Promise<void> => {
-    if (!active) return;
-    setReloadEpoch((prev) => prev + 1);
-    loadControllerRef.current?.abort();
-    const controller = new AbortController();
-    loadControllerRef.current = controller;
-    requestIdRef.current += 1;
-    const requestId = requestIdRef.current;
-    const targetPath = projectPath;
-    setLoadingPath(targetPath);
+  /** `quiet` leaves what is on screen and any edit under way alone. */
+  const load = useCallback(
+    async (quiet: boolean): Promise<void> => {
+      if (!active) return;
+      if (!quiet) setReloadEpoch((prev) => prev + 1);
+      loadControllerRef.current?.abort();
+      const controller = new AbortController();
+      loadControllerRef.current = controller;
+      requestIdRef.current += 1;
+      const requestId = requestIdRef.current;
+      const targetPath = projectPath;
+      if (!quiet) setLoadingPath(targetPath);
 
-    const isCurrent = () =>
-      mountedRef.current &&
-      requestIdRef.current === requestId &&
-      !controller.signal.aborted &&
-      projectPathRef.current === targetPath;
+      const isCurrent = () =>
+        mountedRef.current &&
+        requestIdRef.current === requestId &&
+        !controller.signal.aborted &&
+        projectPathRef.current === targetPath;
 
-    try {
-      const camResp = await fetchVideoCameras(targetPath, controller.signal);
-      if (!isCurrent()) return;
-      const visible = camResp.visible && camResp.cameras.length > 0;
-      setSnapshot({
-        projectPath: targetPath,
-        visible,
-        cameras: visible ? camResp.cameras : EMPTY_CAMERAS,
-      });
-      onRefreshed(targetPath);
-      setSettledKey(targetPath);
-      setErrorOwner(null);
-      setError(null);
-    } catch (failure: unknown) {
-      if (!isCurrent() || isAbortError(failure)) return;
-      setSettledKey(targetPath);
-      setErrorOwner(targetPath);
-      setError(errorMessage(failure, LOAD_FAILED));
-    } finally {
-      if (loadControllerRef.current === controller) {
-        loadControllerRef.current = null;
+      try {
+        const camResp = await fetchVideoCameras(targetPath, controller.signal);
+        if (!isCurrent()) return;
+        const visible = camResp.visible && camResp.cameras.length > 0;
+        setSnapshot({
+          projectPath: targetPath,
+          visible,
+          cameras: visible ? camResp.cameras : EMPTY_CAMERAS,
+        });
+        if (!quiet) onRefreshed(targetPath);
+        setSettledKey(targetPath);
+        setErrorOwner(null);
+        setError(null);
+      } catch (failure: unknown) {
+        if (!isCurrent() || isAbortError(failure)) return;
+        setSettledKey(targetPath);
+        setErrorOwner(targetPath);
+        setError(errorMessage(failure, LOAD_FAILED));
+      } finally {
+        if (loadControllerRef.current === controller) {
+          loadControllerRef.current = null;
+        }
+        if (mountedRef.current) {
+          setLoadingPath((cur) => (cur === targetPath ? null : cur));
+        }
       }
-      if (mountedRef.current) {
-        setLoadingPath((cur) => (cur === targetPath ? null : cur));
-      }
-    }
-  }, [active, onRefreshed, projectPath, setError]);
+    },
+    [active, onRefreshed, projectPath, setError],
+  );
+  const refresh = useCallback(() => load(false), [load]);
+  const reloadQuietly = useCallback(() => load(true), [load]);
 
   const isActing = useCallback(
     () => mutationControllerRef.current !== null,
@@ -228,6 +235,11 @@ export function usePhoneVideoRequests(
 
   const owned = active && snapshot?.projectPath === projectPath;
   const visible = owned && snapshot.visible;
+  useCameraListRefresh(
+    projectPath,
+    owned ? snapshot.cameras : null,
+    reloadQuietly,
+  );
   const cameras = visible
     ? (snapshot?.cameras ?? EMPTY_CAMERAS)
     : EMPTY_CAMERAS;

@@ -696,6 +696,31 @@ def test_a_paused_still_is_only_for_the_host_monitor_and_makes_room(
     assert refused.value.code == "forbidden"
 
 
+def test_a_still_does_not_wait_for_a_preview_file(tmp_path: Path) -> None:
+    fake = FakeRunner()
+    building, let_go = threading.Event(), threading.Event()
+
+    def runner(argv: Sequence[str]) -> None:
+        if not any("paused_" in str(arg) for arg in argv):
+            building.set()
+            assert let_go.wait(20)
+        fake(argv)
+
+    service = _service(tmp_path, runner=runner)
+    source = _source(tmp_path)
+    build = threading.Thread(
+        target=service.build_camera_proxies, args=(source,), kwargs={"max_jobs": 1}
+    )
+    build.start()
+    try:
+        assert building.wait(20)
+        assert service.extract_full_res_still(source, 3.0, keep=False).path.exists()
+        assert build.is_alive()
+    finally:
+        let_go.set()
+        build.join(20)
+
+
 def test_a_paused_hdr_picture_keeps_its_playback_file(tmp_path: Path) -> None:
     runner = FakeRunner()
     service = _service(tmp_path, runner=runner)
