@@ -263,8 +263,11 @@ export function mapRoomToLiveVideo(
 
   const participants: LiveVideoParticipantInput[] = [];
   const seenIds = new Set<string>();
+  let receiveOnlyPeers = 0;
   input.snapshot.participants.forEach((participant, index) => {
-    if (participant.removed || participant.role === "producer") {
+    if (participant.removed) return;
+    if (participant.role === "producer") {
+      if (participant.connected) receiveOnlyPeers += 1;
       return;
     }
     const mapped = mapParticipant(
@@ -294,6 +297,7 @@ export function mapRoomToLiveVideo(
     availableUplinkBps: input.availableUplinkBps,
     audioBitrateBps: input.audioBitrateBps,
     keeperUploadReserveBps: input.keeperUploadReserveBps,
+    receiveOnlyPeers,
     pressureLevel: input.pressureLevel,
     pressureRung: input.pressureRung,
     online: input.online ?? true,

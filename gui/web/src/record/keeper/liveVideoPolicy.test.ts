@@ -45,11 +45,13 @@ describe("planLiveVideoRoom", () => {
     expect(plan.priorityOrder).toEqual(["heartbeat", "audio", "video"]);
     expect(plan.activeVideoParticipants).toBe(MAX_LIVE_VIDEO_PARTICIPANTS);
     expect(plan.cappedAudioOnlyExtras).toBe(2);
-    expect(plan.outboundStreams).toBe(3);
+    // Every other peer gets each camera, people past the cap included.
+    expect(plan.outboundStreams).toBe(5);
     expect(plan.width).toBe(LIVE_VIDEO_WIDTH);
     expect(plan.height).toBe(LIVE_VIDEO_HEIGHT);
     expect(plan.fps).toBe(LIVE_VIDEO_FPS);
-    expect(plan.perPeerBitrateBps).toBe(LIVE_VIDEO_MAX_BPS);
+    // (2.5 Mbps - 320 kbps reserve) / 5 peers, under the 500 kbps ceiling.
+    expect(plan.perPeerBitrateBps).toBe(436_000);
     expect(plan.reservedAudioAndKeeperBps).toBe(320_000);
     expect(
       plan.admissions.filter((a) => a.reason === "participant_cap_reached"),
@@ -395,6 +397,17 @@ describe("localLiveVideoSendCaps", () => {
     expect(
       localLiveVideoSendCaps(room(3, { availableUplinkBps: 200_000 }), "p-1"),
     ).toBeNull();
+  });
+
+  it("shares the budget with producers, who receive every camera", () => {
+    const alone = room(4);
+    const watched = room(4, { receiveOnlyPeers: 2 });
+    expect(watched.outboundStreams).toBe(alone.outboundStreams + 2);
+    expect(watched.perPeerBitrateBps).toBe(
+      Math.floor((2_500_000 - 192_000) / 5),
+    );
+    expect(watched.perPeerBitrateBps).toBeLessThan(LIVE_VIDEO_MAX_BPS);
+    expect(() => room(2, { receiveOnlyPeers: -1 })).toThrow(RangeError);
   });
 
   it("follows pressure down to a lower rate and frame rate", () => {

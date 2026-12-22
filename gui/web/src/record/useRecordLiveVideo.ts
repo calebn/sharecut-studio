@@ -33,6 +33,8 @@ export type UseRecordLiveVideoOptions = {
   readonly availableUplinkBps?: number;
   readonly audioBitrateBps?: number;
   readonly keeperUploadReserveBps?: number;
+  /** Producers: they receive every camera but are not in `participants`. */
+  readonly receiveOnlyPeers?: number;
   readonly pressureLevel?: ComputePressureLevel;
   readonly pressureRung?: VideoRungId;
   readonly online?: boolean;
@@ -219,6 +221,7 @@ function evaluateRoomState(options: {
   readonly availableUplinkBps: number;
   readonly audioBitrateBps: number;
   readonly keeperUploadReserveBps: number;
+  readonly receiveOnlyPeers: number;
   readonly pressureLevel?: ComputePressureLevel;
   readonly pressureRung?: VideoRungId;
   readonly online: boolean;
@@ -237,6 +240,7 @@ function evaluateRoomState(options: {
       availableUplinkBps: options.availableUplinkBps,
       audioBitrateBps: options.audioBitrateBps,
       keeperUploadReserveBps: options.keeperUploadReserveBps,
+      receiveOnlyPeers: options.receiveOnlyPeers,
       participants: options.participants,
       pressureLevel: options.pressureLevel,
       pressureRung: options.pressureRung,
@@ -307,6 +311,7 @@ export function useRecordLiveVideo(
     availableUplinkBps = DEFAULT_UPLINK_BPS,
     audioBitrateBps = DEFAULT_AUDIO_BPS,
     keeperUploadReserveBps = 0,
+    receiveOnlyPeers = 0,
     pressureLevel,
     pressureRung,
     online = true,
@@ -374,6 +379,7 @@ export function useRecordLiveVideo(
     availableUplinkBps,
     audioBitrateBps,
     keeperUploadReserveBps,
+    receiveOnlyPeers,
     pressureLevel,
     pressureRung,
     online,
