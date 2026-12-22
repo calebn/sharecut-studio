@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +26,13 @@ from podcast_mcp.models import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_shares import create_listen_share
+from podcast_mcp.services.collaboration.review_versions import (
+    TIMELINE_SNAPSHOT_NAME,
+    review_artifacts_dir,
+)
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY
+from podcast_mcp.services.collaboration.share_pause import set_share_paused
 from podcast_mcp.services.media import VideoProxyService
 
 FP_A = "aaaa1111bbbb2222"
@@ -391,7 +397,7 @@ def test_review_project_emits_canonical_aspect_ratio_over_http(
     save_project(proj, ws.path)
     ws = ProjectWorkspace.open(ws.path)
     ver = ReviewService(ws).publish(label="Portrait Cam")
-    token = ShareService(ws).create(review_version_id=ver["id"])["token"]
+    token = ShareService(ws).create(review_version_id=ver["id"], follow_latest=True)["token"]
     client = TestClient(create_app(static_dir=_dist(tmp_path)))
 
     res_rot = client.get(f"/api/review/{token}/project")
@@ -404,3 +410,120 @@ def test_review_project_emits_canonical_aspect_ratio_over_http(
     res_framed = client.get(f"/api/review/{token}/project")
     assert res_framed.status_code == 200
     assert res_framed.json()["review_picture"]["aspectRatio"] == "1:1"
+
+
+def _pictures(client: TestClient, token: str) -> list[tuple[float, float, float]] | None:
+    """(timeline start, timeline end, second inside the file) of each 540p entry."""
+    res = client.get(f"/api/review/{token}/project")
+    assert res.status_code == 200
+    picture = res.json()["review_picture"]
+    if picture is None:
+        return None
+    return [
+        (e["startSec"], e["endSec"], e.get("mediaStartSec", 0.0))
+        for e in picture["manifest"]["entries"]
+        if e["tier"] == "proxy_540p"
+    ]
+
+
+def test_published_and_paused_links_keep_their_picture_through_later_edits(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    ws = _seed_camera_episode(minimal_project, sample_wav)
+    _populate_cache(ws)
+    ver = ReviewService(ws).publish(label="Cut 1")
+    shares = ShareService(ws)
+    pinned = shares.create(review_version_id=ver["id"], follow_latest=False)["token"]
+    live = shares.create(review_version_id=ver["id"], follow_latest=True)["token"]
+    paused = shares.create(review_version_id=ver["id"], follow_latest=True)["token"]
+    set_share_paused(ws, paused, paused=True)
+    client = TestClient(create_app(static_dir=_dist(tmp_path)))
+    published = [(0.0, 10.0, 0.0)]
+    assert [_pictures(client, t) for t in (pinned, live, paused)] == [published] * 3
+
+    proj = load_project(ws.path)
+    clip = proj.timeline.clips[0]
+    clip.source_start = 4.0
+    save_project(proj, ws.path)
+    assert _pictures(client, live) == [(0.0, 6.0, 4.0)]
+    assert [_pictures(client, t) for t in (pinned, paused)] == [published] * 2
+
+    proj = load_project(ws.path)
+    proj.timeline.cameras = []
+    proj.timeline.program.shots = []
+    save_project(proj, ws.path)
+    assert _pictures(client, live) is None
+    assert [_pictures(client, t) for t in (pinned, paused)] == [published] * 2
+    asset = f"picture/{FP_A}/proxies/540p/seg_00000.mp4"
+    assert client.get(f"/api/review/{live}/{asset}").status_code == 404
+    for token in (pinned, paused):
+        assert client.get(f"/api/review/{token}/{asset}").content == b"540p-payload-bytes"
+        other = asset.replace(FP_A, FP_OTHER)
+        assert client.get(f"/api/review/{token}/{other}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        pytest.param(None, [(0.0, 6.0, 4.0)], id="published-before-plans-existed"),
+        pytest.param({"files": {}, "pieces": [["x"]], "aspects": {}}, None, id="damaged"),
+        pytest.param(
+            {"files": {"m": [FP_A, 10**400]}, "pieces": [], "aspects": {}}, None, id="overflow"
+        ),
+    ],
+)
+def test_a_version_without_a_readable_plan_still_opens(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    stored: dict[str, Any] | None,
+    expected: list[tuple[float, float, float]] | None,
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    ws = _seed_camera_episode(minimal_project, sample_wav)
+    _populate_cache(ws)
+    ver = ReviewService(ws).publish(label="Cut 1")
+    token = ShareService(ws).create(review_version_id=ver["id"], follow_latest=False)["token"]
+    timeline = review_artifacts_dir(ws.project) / str(ver["id"]) / TIMELINE_SNAPSHOT_NAME
+    snapshot = json.loads(timeline.read_text())
+    del snapshot["picture"]
+    if stored is not None:
+        snapshot["picture"] = stored
+    timeline.write_text(json.dumps(snapshot))
+    proj = load_project(ws.path)
+    proj.timeline.clips[0].source_start = 4.0
+    save_project(proj, ws.path)
+
+    assert _pictures(TestClient(create_app(static_dir=_dist(tmp_path))), token) == expected
+
+
+def test_a_camera_added_later_stays_off_links_published_without_one(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    ws = _seed_camera_episode(minimal_project, sample_wav, with_camera=False)
+    ver = ReviewService(ws).publish(label="Audio cut")
+    shares = ShareService(ws)
+    pinned = shares.create(review_version_id=ver["id"], follow_latest=False)["token"]
+    live = shares.create(review_version_id=ver["id"], follow_latest=True)["token"]
+    paused = shares.create(review_version_id=ver["id"], follow_latest=True)["token"]
+    set_share_paused(ws, paused, paused=True)
+    _populate_cache(_seed_camera_episode(minimal_project, sample_wav))
+    client = TestClient(create_app(static_dir=_dist(tmp_path)))
+
+    assert _pictures(client, live) == [(0.0, 10.0, 0.0)]
+    asset = f"picture/{FP_A}/proxies/540p/seg_00000.mp4"
+    for token in (pinned, paused):
+        assert _pictures(client, token) is None
+        assert client.get(f"/api/review/{token}/{asset}").status_code == 404

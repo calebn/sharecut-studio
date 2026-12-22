@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -19,8 +20,9 @@ from tests.video_fixtures import (
 
 from podcast_mcp.models import EpisodeProject, MediaStorage, Shot
 from podcast_mcp.models.clip_timing import ClipTiming
-from podcast_mcp.services.media import VideoProxyService
+from podcast_mcp.services.media import PicturePlan, VideoProxyService, plan_review_picture
 from podcast_mcp.services.media import video_proxies as video_proxies_module
+from podcast_mcp.util.coded_error import CodedValueError
 
 _FPS = {"m0": "aaaa0000bbbb0000", "m1": "aaaa1111bbbb1111"}
 
@@ -270,3 +272,23 @@ def test_an_unchanged_file_is_hashed_once(
     assert len(hashed) == 2
     assert _picture(service, project) == first
     assert len(hashed) == 2
+
+
+def test_a_stored_plan_shows_the_same_picture(service: VideoProxyService) -> None:
+    media = media_file("m0", sync_to("m0", offset_sec=1.0, drift_ppm=40.0), duration=40.0)
+    project = _keyed(
+        lane_project(
+            [lane_clip("a", 0.0, 0.0, 4.0), lane_clip("b", 4.2, 23.0, 32.0)],
+            cameras=[make_camera(CAMERA_ID, [media])],
+        )
+    )
+    plan = plan_review_picture(project)
+
+    assert PicturePlan.from_json(json.loads(json.dumps(plan.to_json()))) == plan
+
+
+@pytest.mark.parametrize("duration", [1e300, float("nan"), -1.0, 10**400])
+def test_a_stored_plan_with_an_impossible_length_is_refused(duration: float) -> None:
+    raw = {"files": {"m0": [_FPS["m0"], duration]}, "pieces": [], "aspects": {}}
+    with pytest.raises(CodedValueError):
+        PicturePlan.from_json(raw)

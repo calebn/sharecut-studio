@@ -137,6 +137,7 @@ if TYPE_CHECKING:
         review_guest_audio_path,
         upload_review_version_to_object_store,
     )
+    from podcast_mcp.services.media.review_picture_plan import PicturePlan, plan_review_picture
     from podcast_mcp.services.media.speaker import (
         SpeakerService,
         coerce_enrollment,
@@ -442,6 +443,7 @@ __all__ = [
     "OverlayPlanOptions",
     "OverlayRippleResult",
     "OverlayUpdateSpec",
+    "PicturePlan",
     "PlanKind",
     "Point2D",
     "PrepareState",
@@ -586,6 +588,7 @@ __all__ = [
     "plan_project_social_clip",
     "plan_project_video_export",
     "plan_recording_multipart_upload",
+    "plan_review_picture",
     "plan_storage",
     "plan_vendor_video_folder",
     "presigned_proxy_urls",

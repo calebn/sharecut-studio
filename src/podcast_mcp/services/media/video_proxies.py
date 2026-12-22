@@ -22,7 +22,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.video_args import build_full_res_still_args
@@ -105,6 +105,9 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.progress import ProgressReporter
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.media.review_picture_plan import PicturePlan
 
 _DEFAULT_TIERS: tuple[ProxyTier, ...] = ("proxy_540p", "proxy_360p")
 _SEG_RE = re.compile(r"seg_(\d{5})\.mp4")
@@ -698,7 +701,7 @@ class VideoProxyService:
 
     def build_guest_review_picture(
         self,
-        project: EpisodeProject,
+        shown: EpisodeProject | PicturePlan,
         *,
         token: str,
         video_enabled: bool,
@@ -713,7 +716,7 @@ class VideoProxyService:
         from podcast_mcp.services.media import _video_review_picture_project as _picture
 
         return _picture.build_project_guest_review_picture(
-            project,
+            shown,
             self.cache_location(),
             token,
             video_enabled,

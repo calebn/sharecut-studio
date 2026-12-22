@@ -11,59 +11,35 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
-from podcast_mcp.engines.camera_frame import CameraSpan
-from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.timeline_render import timeline_duration_sec
-from podcast_mcp.engines.video_cache import CacheBucket, VideoCacheLocation, validate_quick_fp
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
+from podcast_mcp.engines.video_cache import CacheBucket, VideoCacheLocation
 from podcast_mcp.engines.video_proxy_plan import PROXY_TIER_SPECS, ProxyTier
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.video import Camera, VideoStreamInfo
+from podcast_mcp.services.media.review_picture_plan import (
+    PicturePiece,
+    PicturePlan,
+    PlanFile,
+    plan_review_picture,
+)
 from podcast_mcp.services.media.video_review_picture import (
     _LISTEN_ONLY_MODES,
-    REVIEW_PICTURE_ASPECT_RATIOS,
     REVIEW_SEGMENT_DURATION_SEC,
     GuestReviewPictureRequest,
     PinnedReviewPictureVersion,
-    ReviewPictureAspectRatio,
     ReviewPictureManifestEntry,
     ReviewSegmentDescriptor,
     VersionedReviewPictureManifest,
     build_guest_review_picture_payload,
     build_pinned_review_version,
 )
-from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
     from podcast_mcp.services.media.video_proxies import _Published
 
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-_SAME_SEC = 1e-6
 # Shorter than a frame at 240 fps: a rounding sliver at a file or cut edge, not a picture. The
 # next entry starts where the last one ended, so the player never blinks there.
 _MIN_SHOWN_SEC = 0.004
 _GUEST_PROXY_TIERS: tuple[ProxyTier, ...] = ("proxy_360p", "proxy_540p")
-_CANONICAL_ASPECT_TARGETS: tuple[tuple[ReviewPictureAspectRatio, float], ...] = (
-    ("16:9", 16.0 / 9.0),
-    ("9:16", 9.0 / 16.0),
-    ("1:1", 1.0),
-    ("4:5", 4.0 / 5.0),
-)
-
-
-def _derive_camera_aspect_ratio(
-    cam: Camera, video: VideoStreamInfo | None
-) -> ReviewPictureAspectRatio | None:
-    if cam.framing_default is not None:
-        aspect = cam.framing_default.aspect
-        for candidate in REVIEW_PICTURE_ASPECT_RATIOS:
-            if aspect == candidate:
-                return candidate
-    if video is None:
-        return None
-    disp_w, disp_h = effective_display_dimensions(video.width, video.height, video.rotation)
-    ratio = disp_w / disp_h
-    return min(_CANONICAL_ASPECT_TARGETS, key=lambda item: abs(math.log(ratio / item[1])))[0]
 
 
 def _clean_opt_id(raw: str | None) -> str | None:
@@ -84,30 +60,6 @@ def _contiguous_segments(segs: Sequence[ReviewSegmentDescriptor]) -> bool:
 
 
 @dataclass(frozen=True, slots=True)
-class _CameraFile:
-    """One camera file that can have cached previews."""
-
-    fp: str
-    video: VideoStreamInfo
-    duration_sec: float
-
-
-@dataclass(frozen=True, slots=True)
-class _PicturePiece:
-    """A stretch of the edited timeline that plays one camera file at one rate."""
-
-    start: float
-    end: float
-    camera_id: str
-    media_id: str
-    file_start: float
-    rate: float
-
-    def file_at(self, t: float) -> float:
-        return self.file_start + (t - self.start) * self.rate
-
-
-@dataclass(frozen=True, slots=True)
 class _FileRange:
     """The part of a camera file one cached asset covers; ``asset`` is None when not built yet."""
 
@@ -116,66 +68,7 @@ class _FileRange:
     asset: _Published | None
 
 
-def _camera_files(project: EpisodeProject) -> dict[str, _CameraFile]:
-    """Camera files with a usable cache key and video facts, by camera media id."""
-    src_by_id = {src.id: src for src in project.sources}
-    files: dict[str, _CameraFile] = {}
-    for media in (m for cam in project.timeline.cameras for m in cam.media):
-        src = src_by_id.get(media.source_id)
-        raw_fp = src.storage.quick_fp if src is not None and src.storage is not None else None
-        if src is None or src.video is None or not raw_fp:
-            continue
-        duration = src.duration_sec if src.duration_sec is not None else src.video.duration_sec
-        if not math.isfinite(duration) or duration <= 0.0:
-            continue
-        try:
-            files[media.id] = _CameraFile(validate_quick_fp(raw_fp), src.video, duration)
-        except CodedValueError:
-            continue
-    return files
-
-
-def _picture_pieces(
-    project: EpisodeProject, files: Mapping[str, _CameraFile]
-) -> list[_PicturePiece]:
-    """What the edited program shows, in timeline order. Stretches with no picture are left out."""
-    timeline = SessionTimeline(project, frozen=True)
-    pieces: list[_PicturePiece] = []
-    for shown in timeline.picture_spans(0.0, timeline_duration_sec(project)):
-        if shown.camera_id is None:
-            continue
-        for span in timeline.camera_spans(shown.camera_id, shown.start, shown.end):
-            file = files.get(span.media_id) if isinstance(span, CameraSpan) else None
-            if file is None or not isinstance(span, CameraSpan):
-                continue
-            piece = _PicturePiece(
-                span.timeline_start,
-                span.timeline_end,
-                span.camera_id,
-                span.media_id,
-                max(0.0, span.pts_start - file.video.start_pts_sec),
-                span.scale,
-            )
-            last = pieces[-1] if pieces else None
-            if last is not None and _plays_on(last, piece):
-                pieces[-1] = replace(last, end=piece.end)
-            else:
-                pieces.append(piece)
-    return pieces
-
-
-def _plays_on(last: _PicturePiece, piece: _PicturePiece) -> bool:
-    return (
-        last.media_id == piece.media_id
-        and last.rate == piece.rate
-        and abs(last.end - piece.start) <= _SAME_SEC
-        and abs(last.file_at(piece.start) - piece.file_start) <= _SAME_SEC
-    )
-
-
-def _segment_ranges(
-    file: _CameraFile, step: float, found: Sequence[_Published]
-) -> list[_FileRange]:
+def _segment_ranges(file: PlanFile, step: float, found: Sequence[_Published]) -> list[_FileRange]:
     by_index = {item.index: item for item in found}
     return [
         _FileRange(k * step, (k + 1) * step, by_index.get(k))
@@ -183,7 +76,7 @@ def _segment_ranges(
     ]
 
 
-def _still_ranges(file: _CameraFile, found: Sequence[_Published]) -> list[_FileRange]:
+def _still_ranges(file: PlanFile, found: Sequence[_Published]) -> list[_FileRange]:
     """Each still stands for its 10 s of the file, up to the next still in the same 10 s."""
     step = REVIEW_SEGMENT_DURATION_SEC
     out: list[_FileRange] = []
@@ -201,7 +94,7 @@ def _still_ranges(file: _CameraFile, found: Sequence[_Published]) -> list[_FileR
 
 
 def _on_timeline(
-    piece: _PicturePiece, ranges: Sequence[_FileRange]
+    piece: PicturePiece, ranges: Sequence[_FileRange]
 ) -> Iterator[tuple[float, float, _FileRange]]:
     """Timeline start and end of each file range *piece* plays, in order."""
     first = max(0, bisect_right(ranges, piece.file_start, key=lambda r: r.lo) - 1)
@@ -222,11 +115,11 @@ def _on_timeline(
 
 
 class _PictureScan:
-    """Lays the cached previews of the shown camera files along the edited timeline."""
+    """Lays the cached previews of the shown camera files along the timeline of a picture plan."""
 
-    def __init__(self, project: EpisodeProject, cache_loc: VideoCacheLocation, token: str) -> None:
-        self._files = _camera_files(project)
-        self._pieces = _picture_pieces(project, self._files)
+    def __init__(self, plan: PicturePlan, cache_loc: VideoCacheLocation, token: str) -> None:
+        self._files = plan.files
+        self._pieces = plan.pieces
         self._cache_loc = cache_loc
         self._token = token
 
@@ -276,7 +169,7 @@ class _PictureScan:
         return out
 
     def _ranges(
-        self, file: _CameraFile, tier: ProxyTier | Literal["full_res_still"]
+        self, file: PlanFile, tier: ProxyTier | Literal["full_res_still"]
     ) -> list[_FileRange]:
         from podcast_mcp.services.media.video_proxies import (
             _STILL_RE,
@@ -291,13 +184,6 @@ class _PictureScan:
         spec = PROXY_TIER_SPECS[tier]
         found = _tier_published(self._cache_loc, file.fp, spec)
         return _segment_ranges(file, spec.segment_duration_sec, found)
-
-    def aspect_ratio(
-        self, project: EpisodeProject, camera_id: str
-    ) -> ReviewPictureAspectRatio | None:
-        cam = next(c for c in project.timeline.cameras if c.id == camera_id)
-        file = next((self._files[m.id] for m in cam.media if m.id in self._files), None)
-        return _derive_camera_aspect_ratio(cam, file.video if file is not None else None)
 
 
 def _manifest_version(
@@ -347,7 +233,7 @@ def _pick_canonical_segments(
 
 
 def build_project_guest_review_picture(
-    project: EpisodeProject,
+    shown: EpisodeProject | PicturePlan,
     cache_loc: VideoCacheLocation,
     token: str,
     video_enabled: bool,
@@ -358,8 +244,11 @@ def build_project_guest_review_picture(
     review_version_id: str | None = None,
     review_version_label: str | None = None,
 ) -> Mapping[str, Any] | None:
-    """Assemble a sanitized guest Review Picture payload from cached 360p/540p/stills."""
-    if not video_enabled or deliver_listen or not project.timeline.cameras:
+    """Assemble a sanitized guest Review Picture payload from cached 360p/540p/stills.
+
+    *shown* is the project as it is edited now, or the stored plan of a published or paused one.
+    """
+    if not video_enabled or deliver_listen:
         return None
     clean_token = _clean_opt_id(token)
     if clean_token is None:
@@ -373,7 +262,8 @@ def build_project_guest_review_picture(
         return None
     clean_label = _clean_opt_id(review_version_label)
 
-    scan = _PictureScan(project, cache_loc, clean_token)
+    plan = shown if isinstance(shown, PicturePlan) else plan_review_picture(shown)
+    scan = _PictureScan(plan, cache_loc, clean_token)
     proxies: dict[ProxyTier, list[ReviewPictureManifestEntry]] = {
         tier: scan.entries(tier) for tier in _GUEST_PROXY_TIERS
     }
@@ -383,7 +273,7 @@ def build_project_guest_review_picture(
         return None
     camera_id = min(entries, key=lambda entry: entry.start_sec or 0.0).camera_id
     assert camera_id is not None
-    aspect_ratio = scan.aspect_ratio(project, camera_id)
+    aspect_ratio = plan.aspects.get(camera_id)
     manifest_ver = _manifest_version(
         camera_id,
         entries,
