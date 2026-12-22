@@ -144,7 +144,7 @@ function useHomeScreen(wanted: boolean): HomeScreenState {
     void import("./stages/home/HomeScreen").then(
       (m) => {
         setState({ status: "ready", element: <m.HomeScreen /> });
-        // A failed prefetch is retried by the normal lazy load.
+        // A failed prefetch is ignored here; the lazy load reports its own failure.
         import("./dawApp").catch(() => {});
       },
       () => setState({ status: "failed" }),
@@ -735,8 +735,8 @@ function AppInner({ bootName }: { bootName: string | null }) {
     if (home.status === "failed") {
       return (
         <ErrorScreen
-          message="ShareCut couldn't open the home screen."
-          hint="Check that ShareCut is still running on this computer, then reload this page."
+          message="ShareCut couldn't open Home."
+          hint="Check that ShareCut is still running on this computer."
           action={{ label: "Reload", onClick: () => window.location.reload() }}
         />
       );

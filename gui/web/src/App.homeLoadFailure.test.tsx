@@ -43,8 +43,8 @@ describe("App host Home when its code fails to load", () => {
   it("says what happened and offers Reload", async () => {
     render(<App />);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("ShareCut couldn't open the home screen.");
-    expect(alert).toHaveTextContent("reload this page");
+    expect(alert).toHaveTextContent("ShareCut couldn't open Home.");
+    expect(alert).toHaveTextContent("still running on this computer.");
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     expect(reload).toHaveBeenCalledTimes(1);
   });
