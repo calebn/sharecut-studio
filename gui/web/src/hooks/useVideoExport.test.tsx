@@ -211,6 +211,37 @@ describe("useVideoExport", () => {
     expect(result.current.error).toBeNull();
   });
 
+  it("lets a running export finish when the preset or a frame rate changes", async () => {
+    let finish: () => void = () => undefined;
+    vi.mocked(renderVideoExport).mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => resolve(videoExportRenderResult());
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ outputsKey }: { readonly outputsKey: string }) =>
+        useVideoExport({ enabled: true, projectPath: PROJECT_A, outputsKey }),
+      { initialProps: { outputsKey: "[]" } },
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    let render: Promise<void> = Promise.resolve();
+    act(() => {
+      render = result.current.renderExport();
+    });
+    const checks = vi.mocked(fetchVideoExportReadiness).mock.calls.length;
+    rerender({ outputsKey: "[25]" });
+    act(() => result.current.setPresetId("youtube_4k"));
+    await waitFor(() =>
+      expect(fetchVideoExportReadiness).toHaveBeenCalledTimes(checks + 2),
+    );
+    expect(result.current.busy).toBe(true);
+    await act(async () => {
+      finish();
+      await render;
+    });
+    expect(result.current.lastRender).toEqual(videoExportRenderResult());
+  });
+
   it("renders full export and social clip with options, validation, and cross-project isolation", async () => {
     vi.mocked(renderVideoExport).mockResolvedValue(
       videoExportRenderResult({

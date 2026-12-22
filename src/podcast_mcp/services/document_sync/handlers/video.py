@@ -220,4 +220,6 @@ def set_captions(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
 
 
 def set_outputs(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
-    return _edit_picture(ws, "outputs", lambda project: apply_outputs(project, p["outputs"]), p)
+    return _edit_picture(
+        ws, "outputs", lambda project: apply_outputs(project, p.get("outputs", [])), p
+    )

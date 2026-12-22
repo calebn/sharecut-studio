@@ -16,6 +16,7 @@ from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
+from podcast_mcp.engines.video_export_presets import FrameRate
 from podcast_mcp.gui.routes import video_export as ve_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -38,6 +39,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.services.app.workspace_quiescence import WorkspaceQuiescingError
+from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
 from podcast_mcp.services.media import SocialClipRenderResult, VideoRenderResult
 from podcast_mcp.services.media import video_export as ve_svc
 from podcast_mcp.util import host_platform
@@ -323,6 +325,14 @@ def test_readiness_endpoint_ready_warning_blocked_and_path_query(
     assert data["encoder_tier"] == "hw"
     assert data["encoder_name"] == "h264_videotoolbox"
     assert data["duration_sec"] == pytest.approx(135.0)
+    assert data["fps"] == data["camera_fps"] == {"num": 30, "den": 1, "fps": 30.0}
+
+    rate = {"outputs": [{"aspect": "16:9", "fps_num": 25}]}
+    submit_host_command_result(proj_path, "SetOutputs", rate)
+    uneven = client.get("/api/video/export/readiness").json()
+    assert (uneven["status"], uneven["fps"]["fps"]) == ("warning", 25.0)
+    assert "skips some frames" in uneven["warnings"][0]
+    submit_host_command_result(proj_path, "SetOutputs", {"clear": True})
 
     monkeypatch.setattr(ve_svc, "probe_video_encoder_tier", lambda: OPENH264_PROBE)
     warn = client.get("/api/video/export/readiness", params={"preset_id": "youtube_1080p"})
@@ -353,6 +363,8 @@ def test_readiness_endpoint_ready_warning_blocked_and_path_query(
             encoder_tier="hw",
             encoder_name="h264_videotoolbox",
             duration_sec=10.0,
+            fps=FrameRate(30),
+            camera_fps=None,
         ),
     )
     scrubbed = client.get("/api/video/export/readiness")

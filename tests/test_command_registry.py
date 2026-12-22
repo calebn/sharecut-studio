@@ -1030,11 +1030,12 @@ def test_the_overlays_panel_sends_every_overlay_command(command_type: str) -> No
     assert COMMANDS[command_type].gui is GUI_SENT
 
 
-@pytest.mark.parametrize("command_type", ["SetShotFraming", "SetCameraFraming", "SetCaptions"])
-def test_the_reframe_panel_sends_framing_and_captions(command_type: str) -> None:
+@pytest.mark.parametrize(
+    "command_type", ["SetShotFraming", "SetCameraFraming", "SetCaptions", "SetOutputs"]
+)
+def test_the_video_panels_send_framing_captions_and_outputs(command_type: str) -> None:
     assert COMMANDS[command_type].gui is GUI_SENT
 
 
-@pytest.mark.parametrize("command_type", ["SetDirectorParams", "SetOutputs"])
-def test_no_gui_sends_the_director_settings_or_the_outputs(command_type: str) -> None:
-    assert COMMANDS[command_type].gui is NO_GUI_SENDER
+def test_no_gui_sends_the_director_settings() -> None:
+    assert COMMANDS["SetDirectorParams"].gui is NO_GUI_SENDER

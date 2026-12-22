@@ -1233,8 +1233,10 @@ export interface SetJoinModePayload {
 }
 
 export interface SetOutputsPayload {
-  /** The frame rate to export each aspect at, as fps_num over fps_den. Replaces the whole list; an aspect left out exports at its preset's own rate. */
-  outputs: Array<OutputRate>;
+  /** The frame rate to export an aspect at, as fps_num over fps_den. The aspects left out keep theirs. */
+  outputs?: Array<OutputRate>;
+  /** Instead of outputs: every aspect exports at its preset's own rate again. */
+  clear?: boolean;
 }
 
 export interface SetProgramModePayload {

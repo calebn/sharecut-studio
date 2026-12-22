@@ -4576,6 +4576,8 @@ export interface VideoExportReadinessResponse {
   encoder_tier?: "hw" | "openh264" | "none";
   encoder_name?: string | null;
   duration_sec?: number;
+  fps?: FrameRateResponse | null;
+  camera_fps?: FrameRateResponse | null;
 }
 
 export interface VideoFolderDiscoveryResponse {

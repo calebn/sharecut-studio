@@ -581,13 +581,20 @@ the host.
 
 Built in VID-10: framing, captions and outputs change only through document commands,
 each one undo step. `SetShotFraming` sets a shot's crop for one aspect, or clears it, and
-the shot's other aspects keep theirs. A crop pins the shot as `SetShotAngle` does: a re-cut
+the shot's other aspects keep theirs. `SetShotAngle` to another camera drops the shot's crops,
+which framed the old camera's picture. A crop pins the shot as `SetShotAngle` does: a re-cut
 replaces unlocked shots, so without the pin the director could drop a crop someone set.
 Clearing a crop leaves the pin, and an unpin hands the shot back to the director.
 `SetCameraFraming` sets the one crop that a camera's shots without their own use, and pins
 nothing. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
-rest. `SetOutputs` replaces the list of outputs, one frame rate per aspect; an export takes
+rest. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
+them all; an export takes
 the rate of its preset's aspect, and an aspect not listed uses the preset's own rate.
+**Frame rate** in the Export panel saves it for the aspect of the preset beside it, and marks
+the rate that most of the camera footage runs at. The readiness check warns when an export
+would repeat or skip some camera frames, such as 25 fps footage at 30. A variable-rate file
+counts as the usual rate just above its average, since dropped frames lower it
+(`services/media/_video_export_rate.py`).
 `ProgramOutput.preset`, `framing_default` and `social_candidate_id` have no command: no
 export reads a value there that the aspect does not already decide. The rules live in
 `services/media/video_reframe.py` and `video_program.apply_shot_framing`. Auto framing
@@ -622,6 +629,7 @@ At the end of the show the last shot counts as the shot at the playhead, as in t
 A line beside the crop's numbers says how sharp it exports: "Sharp" with the source pixels
 inside the crop, or "Soft" with how many times export enlarges them, from 1.25 times. It
 compares with the 1080p preset of the aspect (`EXPORT_SIZES` in `video/videoReframeMath.ts`).
+In 16:9 a camera with more pixels than 1080p gets a second line, for the 4K preset.
 The line and the crop's shape use the camera file at the playhead, or the camera's first file
 with a known size; without one the line is left out.
 

@@ -516,6 +516,8 @@ def apply_set_shot_angle(
     before = program.model_dump_json()
     (shot,) = _pick_shots(project, [shot_id])
     _check_cameras(project, [cam, *also], shot.start, shot.end)
+    if shot.cam != cam:
+        shot.framing = None  # it frames the other camera's picture
     if (shot.cam, shot.also, shot.source) != (cam, list(also), "pinned"):
         shot.cam, shot.also, shot.source = cam, list(also), "pinned"
         shot.reason = _layout_reason(also)

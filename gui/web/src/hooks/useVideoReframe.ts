@@ -42,6 +42,7 @@ import {
   type CropSharpness,
   cropScope,
   cropSharpness,
+  cropSharpness4k,
   DEFAULT_FRAMING,
   deriveSourceAspect,
   deriveSourceSize,
@@ -137,6 +138,8 @@ export type VideoReframeModel = ReframeCaptions & {
   readonly previewError: string | null;
   readonly wireAspectSupported: boolean;
   readonly sharpness: CropSharpness | null;
+  /** The same for a 4K export, where the camera has more than 1080p to give. */
+  readonly sharpness4k: CropSharpness | null;
   /** The shot's own crop for this aspect; undefined without a shot of this camera to frame. */
   readonly shotFraming: ProgramFramingView | null | undefined;
   /** The auto-frame result, while the shot or its camera still has the crop it gave. */
@@ -325,6 +328,7 @@ export function useVideoReframe(
   const shownFile =
     (selectedCameraId && ownGet(shownFiles, selectedCameraId)) || firstFile;
   const sourceAspect = deriveSourceAspect(selectedCamera, shownFile);
+  const sourceSize = deriveSourceSize(selectedCamera, shownFile);
   const cropBox = framingToNormalizedBox(framing, {
     targetAspect: aspect,
     sourceAspect,
@@ -667,11 +671,8 @@ export function useVideoReframe(
         : null,
     previewError,
     wireAspectSupported: asWireAspect(aspect) !== null,
-    sharpness: cropSharpness(
-      deriveSourceSize(selectedCamera, shownFile),
-      framing,
-      aspect,
-    ),
+    sharpness: cropSharpness(sourceSize, framing, aspect),
+    sharpness4k: cropSharpness4k(sourceSize, framing, aspect),
     shotFraming,
     autoResult: autoShown ? autoResult : null,
     autoApplied:

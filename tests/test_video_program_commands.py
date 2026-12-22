@@ -373,6 +373,24 @@ def test_the_edit_replies_name_the_shot_they_made_or_changed(tmp_path: Path) -> 
     assert _send(path, "SetProgramMode", {"mode": "manual"})["shot_id"] is None
 
 
+def test_a_shot_on_another_camera_drops_the_crop_of_the_old_one(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+
+    def crops() -> int:
+        return len(next(s for s in _program(path).shots if s.id == "shot-0003").framing or {})
+
+    old = next(s for s in _program(path).shots if s.id == "shot-0003").cam
+    other = "camB" if old == "camA" else "camA"
+    _send(
+        path, "SetShotFraming", {"shot_id": "shot-0003", "framing": {"aspect": "9:16", "cx": 0.4}}
+    )
+    assert crops() == 1
+    _send(path, "SetShotAngle", {"shot_id": "shot-0003", "cam": old, "also": [other]})
+    assert crops() == 1
+    _send(path, "SetShotAngle", {"shot_id": "shot-0003", "cam": other})
+    assert crops() == 0
+
+
 def test_pin_with_also_is_a_layout_override(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     _send(path, "PinShot", {"cam": "camA", "start": 6.0, "end": 12.0, "also": ["camB"]})
