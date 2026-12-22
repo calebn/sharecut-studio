@@ -246,3 +246,49 @@ def test_the_original_itself_is_never_reused_as_the_copy(tmp_path: Path) -> None
     assert item["status"] == "collected" and item["dest"] != "raw/video/a.mp4"
     assert not os.path.samefile(project_path.parent / str(item["dest"]), original)
     assert original.read_bytes() == PAYLOAD
+
+
+def test_a_save_that_lands_and_then_reports_failure_keeps_its_copies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_path, _ = _referenced(tmp_path)
+    real_submit = storage_collect._submit
+
+    def landed_then_failed(ws, count, write, _saved):  # type: ignore[no-untyped-def]
+        real_submit(ws, count, write, lambda _r: None)
+        raise RuntimeError("history commit failed after the swap")
+
+    monkeypatch.setattr(storage_collect, "_submit", landed_then_failed)
+    (item,) = collect_media(str(project_path), apply=True).wire()["items"]
+    assert item["status"] == "collected"
+    source = _camera_source(project_path)
+    assert (project_path.parent / source.path).read_bytes() == PAYLOAD
+
+
+def test_a_save_that_never_lands_removes_the_copies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_path, _ = _referenced(tmp_path)
+
+    def failed(*_a: object) -> None:
+        raise RuntimeError("project locked")
+
+    monkeypatch.setattr(storage_collect, "_submit", failed)
+    (item,) = collect_media(str(project_path), apply=True).wire()["items"]
+    assert item["status"] == "failed" and item["error"] == "storage_collect_record_failed"
+    assert list((project_path.parent / "raw" / "video").iterdir()) == []
+    assert _camera_source(project_path).storage.mode == "reference"
+
+
+def test_a_copy_that_cannot_be_read_back_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_path, _ = _referenced(tmp_path)
+
+    def unreadable(_p: Path) -> None:
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(storage_collect, "stream_sha256", unreadable)
+    (item,) = collect_media(str(project_path), apply=True).wire()["items"]
+    assert item["status"] == "failed" and item["error"] == "storage_collect_verify_failed"
+    assert list((project_path.parent / "raw" / "video").iterdir()) == []
