@@ -469,6 +469,38 @@ describe("JoinSheet first focus", () => {
     await waitFor(() => expect(primary("Join and record")).toHaveFocus());
   });
 
+  it("keeps the focused headphones button in view when a level warning arrives after the inputs", () => {
+    const idle = { status: "idle" } as const;
+    const ready = { status: "ready", input: "Mic", level: 0.2 } as const;
+    const { rerender } = render(<Harness name="Jon" mic={idle} />);
+    const body = document.querySelector<HTMLElement>(".command-palette-body");
+    if (!body) throw new Error("no sheet body");
+    body.style.overflowY = "auto";
+    const rect = (bottom: number) => () => ({ bottom }) as DOMRect;
+    body.getBoundingClientRect = rect(100);
+    Object.defineProperty(body, "scrollHeight", { value: 500 });
+    let scrollTop = 0;
+    Object.defineProperty(body, "scrollTop", {
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    rerender(<Harness name="Jon" mic={ready} />);
+    const headphones = screen.getByRole("button", {
+      name: "I'm wearing headphones",
+    });
+    expect(headphones).toHaveFocus();
+    headphones.style.outlineWidth = "0px";
+    const devices = [{ id: "a", label: "Mic" }];
+    headphones.getBoundingClientRect = rect(110);
+    rerender(<Harness name="Jon" mic={{ ...ready, devices }} />);
+    expect(scrollTop).toBe(10);
+    headphones.getBoundingClientRect = rect(125);
+    rerender(<Harness name="Jon" mic={{ ...ready, devices, clipped: true }} />);
+    expect(scrollTop).toBe(35);
+  });
+
   it("hands focus on when the pressed mic action unmounts and the next step does not change", async () => {
     vi.stubGlobal("requestAnimationFrame", () => 1);
     vi.stubGlobal("cancelAnimationFrame", vi.fn());

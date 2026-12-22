@@ -1904,6 +1904,11 @@ test("the desktop headphones focus stays visible when microphone inputs arrive",
         await expect(input).toBeAttached();
         await expect(headphones).toBeFocused();
         await expect(headphones).toBeInViewport({ ratio: 1 });
+        // The fake mic clips, so a level warning follows the picker.
+        await expect(
+          panel.getByText("Too loud.", { exact: false }),
+        ).toBeVisible();
+        await expect(headphones).toBeInViewport({ ratio: 1 });
         expect(await boxOf(footer)).toEqual(pinned);
         await guest.keyboard.press("Enter");
         await expect(headphones).toHaveAttribute("aria-pressed", "true");
@@ -2350,34 +2355,33 @@ test.describe("join sheet on a phone", () => {
           ).toBeLessThanOrEqual(width);
           await expect(
             panel.locator('[data-step="name"]'),
-            `${where} ring`,
+            `${where} row`,
           ).toBeFocused();
-          const ring = await guest.evaluate(() => {
+          // The row is a programmatic landing, not a control: it draws no ring.
+          const landing = await guest.evaluate(() => {
             const row = document.activeElement as HTMLElement;
-            const input = row.querySelector("input");
-            const spread = /(\d+(?:\.\d+)?)px inset/.exec(
-              getComputedStyle(row).boxShadow,
-            );
+            const style = getComputedStyle(row);
             const rowBox = row.getBoundingClientRect();
-            const inputBox = input?.getBoundingClientRect();
+            const inputBox = row
+              .querySelector("input")
+              ?.getBoundingClientRect();
             return {
               isRow: row.dataset.step === "name",
-              width: spread ? Number(spread[1]) : 0,
+              ring: [style.outlineStyle, style.boxShadow],
               rowTop: rowBox.top,
               rowBottom: rowBox.bottom,
               inputBottom: inputBox?.bottom ?? Number.NaN,
             };
           });
-          expect(ring.isRow, `${where} ring`).toBe(true);
-          expect(ring.width, `${where} ring`).toBeGreaterThan(0);
-          expect(
-            ring.inputBottom + ring.width,
-            `${where} ring`,
-          ).toBeLessThanOrEqual(ring.rowBottom + 0.01);
-          expect(ring.rowTop, `${where} ring`).toBeGreaterThanOrEqual(
+          expect(landing.isRow, `${where} row`).toBe(true);
+          expect(landing.ring, `${where} row`).toEqual(["none", "none"]);
+          expect(landing.inputBottom, `${where} row`).toBeLessThanOrEqual(
+            landing.rowBottom + 0.01,
+          );
+          expect(landing.rowTop, `${where} row`).toBeGreaterThanOrEqual(
             panelBox.y - 0.5,
           );
-          expect(ring.rowBottom, `${where} ring`).toBeLessThanOrEqual(
+          expect(landing.rowBottom, `${where} row`).toBeLessThanOrEqual(
             panelBox.y + panelBox.height + 0.5,
           );
           const body = await boxOf(panel.locator(".command-palette-body"));
