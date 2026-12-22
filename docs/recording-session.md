@@ -2099,7 +2099,7 @@ slot: "Your mic stopped." (**Reconnect mic**), "No sound is reaching the recorde
 (**Check mic**), "This device couldn't save the recording.", "Saving stopped."
 (**Resume saving**, **Save a copy**; never raised from an upload error once the server has every segment this device holds, or, when the device could not be read, every segment its last upload pass saw, which counts only once the take has stopped and capture has settled, so a take still finishing keeps the alert), "We found part of your recording."
 (**Finish saving**), "Lost connection to the room. You're still recording on this
-device." (this page's connection dropped mid-take, or its recording upload is in the first 30 s of retrying; on a paused
+device." (this page's connection dropped or was silent for 10 s mid-take, or its recording upload is in the first 30 s of retrying; on a paused
 take only the retrying upload raises it, worded "Lost connection to the room. Your recording is kept
 on this device."; it gives way to "Saving stopped." and a producer gets none. See
 [Upload outages](#upload-outages)), "{Host} dropped. You're still recording on this device." (the host
@@ -2635,7 +2635,7 @@ stateDiagram-v2
 | No audio | Alert "No sound is reaching the recorder." + **Check mic** |
 | Paused | Status pill `Paused · m:ss` |
 | Host reconnect pause | "Paused: the host was offline for {N}s. Resume when everyone is ready." (host DAW only; guests keep the Paused pill) |
-| Room connection lost | Alert "Lost connection to the room. You're still recording on this device." and the pill `m:ss · Reconnecting…` (this page's own connection, or an upload in the first 30 s of retrying). Paused, only a retrying upload raises it: "Lost connection to the room. Your recording is kept on this device." and `Paused · Reconnecting…`. "Saving stopped." is never shown beside it, and a guest the server has fully acknowledged never gets "Saving stopped." from a drop. See [Upload outages](#upload-outages) |
+| Room connection lost | Alert "Lost connection to the room. You're still recording on this device." and the pill `m:ss · Reconnecting…` (this page's own connection, closed or silent for 10 s, or an upload in the first 30 s of retrying; see [Host offline and disconnect](#host-offline-and-disconnect)). Paused, only a retrying upload raises it: "Lost connection to the room. Your recording is kept on this device." and `Paused · Reconnecting…`. "Saving stopped." is never shown beside it, and a guest the server has fully acknowledged never gets "Saving stopped." from a drop. See [Upload outages](#upload-outages) |
 | Host offline | Alert "{Host} dropped. You're still recording on this device." (the host left or dropped while this page is connected and a take is live, paused or reconnecting; no alert in the lobby, during the countdown, while saving or once saved). After 60 seconds of it Leave opens with a warning |
 | Saving (own status) | "Saving to project… {n} of {total} chunks. Keep this tab open." Several segments add one line each: "Take 1 segment 2: Saving to project… 1 of 2 chunks". |
 | Saved, not landed | "Saved to project. This device keeps its copy until the host lands it on the timeline." |
@@ -2775,6 +2775,28 @@ token. Copy: the "{Host} dropped." (while a take runs) or "Lost connection to th
 table above. Intentional leave /
 lost mic uses **segments** ([Roster changes](#roster-changes-join-leave-rejoin-pause-takes)).
 Producers simply lose audio and reconnect.
+
+A host that sleeps, loses its network or freezes closes nothing, so the room
+socket stays open with nothing on it. The server therefore sends
+`{"plane": "record", "type": "Keepalive"}` to every record socket every 3 s
+(`RECORD_KEEPALIVE_S`). It is sent straight to the socket, never stored in the
+command log, and skipped while another frame is being written. The guest page
+(`sync/planeSocket.ts`) counts any frame as alive:
+
+- After 10 s with no frame it treats the connection as lost: the
+  `Reconnecting…` pill on a live or paused take, and the alert by the rules
+  above. The socket stays open, so the next frame clears it at once and nothing
+  queued on the socket is lost.
+- After 30 s with no frame it closes that socket and reconnects with the usual
+  backoff. The new socket reads as connected only once a frame arrives.
+
+The page judges silence only after it has received a `Keepalive`, so a host
+that sends none is never misread. It counts one-second timer ticks rather than
+clock time, so a throttled background tab or a sleeping device raises nothing
+on wake by itself. In the lobby, as for a closed socket, the guest's own tile
+reads `Reconnecting…`, the pill keeps reading `Waiting for {host} to start` and
+no alert is raised.
+
 Guest recording setup and unexpected command failures close with `1011` and
 fixed `internal error`, with the original traceback in host logs. A host log line names
 the link by its share id (`share=<id>`), never by its token or a prefix of it. The browser
