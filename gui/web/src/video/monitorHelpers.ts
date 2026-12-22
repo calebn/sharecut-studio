@@ -165,27 +165,38 @@ export function dropProjectKeys<T>(
  * While a build runs, any new preview is enough until there is video to play at
  * *targetSec*, which the host builds first. After that, and when a file failed
  * and may be the one missing there, it is each time the previews grow by half, so
- * a long camera does not reload its list on every poll.
+ * a long camera does not reload its list on every poll. *fullHd* says that *row*
+ * counts the 1080p files too, which the host builds after all the others.
  */
 export function needsNewManifest(
   manifest: VideoManifestResponse | null,
   row: VideoCameraPrepareResponse,
   targetSec: number,
+  fullHd = false,
 ): boolean {
   if (!manifest) return row.done > 0;
-  const tiers = (["proxy_540p", "proxy_360p"] as const).map((tier) =>
-    manifestTierSegments(manifest, tier),
-  );
-  const listed = tiers.reduce(
+  const small = [
+    manifestTierSegments(manifest, "proxy_540p"),
+    manifestTierSegments(manifest, "proxy_360p"),
+  ];
+  const large = fullHd
+    ? [manifestTierSegments(manifest, "proxy_1080p_local")]
+    : [];
+  const sheets = manifest.sprites.length;
+  const listed = [...small, ...large].reduce(
     (count, segments) => count + segments.length,
-    manifest.sprites.length,
+    sheets,
   );
-  if (row.done <= listed) return false;
+  if (row.done < listed) return true; // Clearing the cache took some away.
+  if (row.done === listed) return false;
   if (row.state !== "building" || row.done > listed * 1.5) return true;
+  // The sheets and two of the three sizes: past that, 1080p files are being built.
+  const smallTotal = (sheets + 2 * row.total) / 3;
+  const expected = row.done > smallTotal ? [...small, ...large] : small;
   const sec = Math.min(targetSec, manifest.duration_sec);
   return (
     row.failed === 0 &&
-    tiers.some(
+    expected.some(
       (segments) => !findMatchingSegment(segments, sec, manifest.duration_sec),
     )
   );

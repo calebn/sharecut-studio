@@ -294,6 +294,91 @@ describe("VideoMonitorSlotMedia", () => {
     );
   });
 
+  it("plays the smaller file where the 1080p one was cleared, and tries 1080p again later", () => {
+    useDawStore.setState({ playheadSec: 5, isPlaying: true });
+    const segments = (size: string) =>
+      [0, 1].map((index) => ({
+        index,
+        start_sec: index * 10,
+        end_sec: index * 10 + 10,
+        sha256: `${size}-${index}`,
+        byte_size: 1,
+        asset_key: `proxies/${size}/seg_0000${index}.mp4`,
+      }));
+    const entry: CameraMonitorState = {
+      camera: videoCamera(),
+      quickFp: "fp-cam-a",
+      manifest: videoManifest({
+        duration_sec: 20,
+        tiers: { "1080p_local": segments("1080p"), "540p": segments("540p") },
+      }),
+      still: null,
+      tierDecision: {
+        tier: "proxy_1080p_local",
+        reason: "desktop_local_1080p_opt_in",
+        decodesOriginal4K: false,
+        localOnlyAllowed: true,
+      },
+    };
+    const { container } = render(
+      <VideoMonitorSlotMedia entry={entry} fit="contain" lipOffsetMs={0} />,
+    );
+    const video = () => container.querySelector("video") as HTMLVideoElement;
+    const shows = (file: string) =>
+      expect(video()).toHaveAttribute(
+        "src",
+        `/api/video/assets/fp-cam-a/proxies/${file}.mp4`,
+      );
+    shows("1080p/seg_00000");
+    fireEvent.error(video());
+    shows("540p/seg_00000");
+    fireEvent.loadedData(video());
+    shows("540p/seg_00000");
+
+    act(() => useDawStore.setState({ playheadSec: 15 }));
+    shows("1080p/seg_00001");
+    fireEvent.loadedData(video());
+    act(() => useDawStore.setState({ playheadSec: 5 }));
+    shows("1080p/seg_00000");
+  });
+
+  it("settles on the closest still when no video file loads", () => {
+    useDawStore.setState({ playheadSec: 5, isPlaying: false });
+    const entry: CameraMonitorState = {
+      camera: videoCamera(),
+      quickFp: "fp-cam-a",
+      manifest: videoManifest(),
+      still: {
+        quick_fp: "fp-cam-a",
+        asset_key: "stills/still_0000002000.jpg",
+        pts_ms: 2000,
+        byte_size: 1,
+        cached: true,
+        within_budget: true,
+      },
+      tierDecision: {
+        tier: "full_res_still",
+        reason: "paused_full_res_still",
+        decodesOriginal4K: false,
+        localOnlyAllowed: false,
+        stillFallback: "proxy_540p",
+      },
+    };
+    const { container } = render(
+      <VideoMonitorSlotMedia entry={entry} fit="contain" lipOffsetMs={0} />,
+    );
+    const tried: string[] = [];
+    for (let video = container.querySelector("video"); video; ) {
+      tried.push(video.getAttribute("src")?.split("/").at(-2) ?? "");
+      fireEvent.error(video);
+      video = container.querySelector("video");
+    }
+    expect(tried).toEqual(["540p", "360p"]);
+    fireEvent.load(container.querySelector("img") as HTMLImageElement);
+    expect(container.querySelector("video")).toBeNull();
+    expect(container.querySelector("img")).not.toBeNull();
+  });
+
   it("applies clamped framing CSS vars and data-framed on still and video media only when framing is provided", () => {
     const stillSurface = {
       kind: "still" as const,

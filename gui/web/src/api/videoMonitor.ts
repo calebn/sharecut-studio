@@ -300,10 +300,11 @@ async function prepareRequest(
   path: string,
   projectPath: string,
   init: RequestInit,
+  params: Record<string, string> = {},
 ): Promise<readonly VideoCameraPrepareResponse[]> {
   const res = await apiFetch(
     projectPath,
-    { host: withProjectPath(path, projectPath) },
+    { host: withProjectPath(path, projectPath, params) },
     init,
   );
   const body: unknown = await res.json();
@@ -314,25 +315,38 @@ async function prepareRequest(
   return cameras;
 }
 
+/** Which files a screen counts: the 1080p ones only where it plays them. */
+type PrepareCount = { readonly fullHd?: boolean };
+
 /** How many previews each camera has, and whether the host is building the rest. */
 export async function fetchVideoPrepare(
   projectPath: string,
   signal?: AbortSignal,
+  { fullHd }: PrepareCount = {},
 ): Promise<readonly VideoCameraPrepareResponse[]> {
-  return prepareRequest(PREPARE_PATH, projectPath, {
-    signal,
-    cache: "no-store",
-  });
+  const params: Record<string, string> = fullHd
+    ? { include_1080p: "true" }
+    : {};
+  return prepareRequest(
+    PREPARE_PATH,
+    projectPath,
+    { signal, cache: "no-store" },
+    params,
+  );
 }
 
 /**
  * Build the missing previews of every camera in the background, nearest the
  * playhead first. Safe to repeat: a running build follows the new playhead, and
- * one that failed or was cancelled starts again only with `retry`.
+ * one that failed or was cancelled starts again only with `retry`. `fullHd` adds
+ * the 1080p files.
  */
 export async function startVideoPrepare(
   projectPath: string,
-  options: { readonly playheadSec: number; readonly retry?: boolean },
+  options: PrepareCount & {
+    readonly playheadSec: number;
+    readonly retry?: boolean;
+  },
   signal?: AbortSignal,
 ): Promise<readonly VideoCameraPrepareResponse[]> {
   if (!isFiniteNonNeg(options.playheadSec)) {
@@ -344,18 +358,25 @@ export async function startVideoPrepare(
     body: JSON.stringify({
       playhead_sec: options.playheadSec,
       retry: Boolean(options.retry),
+      include_1080p: Boolean(options.fullHd),
     }),
     signal,
   });
 }
 
-/** Stop building previews; the finished ones stay. */
+/** Stop building previews, or with `onlyFullHd` just the 1080p ones; the finished ones stay. */
 export async function cancelVideoPrepare(
   projectPath: string,
   signal?: AbortSignal,
+  { fullHd, onlyFullHd }: PrepareCount & { readonly onlyFullHd?: boolean } = {},
 ): Promise<readonly VideoCameraPrepareResponse[]> {
-  return prepareRequest(`${PREPARE_PATH}/cancel`, projectPath, {
-    method: "POST",
-    signal,
-  });
+  const params: Record<string, string> = {};
+  if (fullHd) params.include_1080p = "true";
+  if (onlyFullHd) params.only_1080p = "true";
+  return prepareRequest(
+    `${PREPARE_PATH}/cancel`,
+    projectPath,
+    { method: "POST", signal },
+    params,
+  );
 }

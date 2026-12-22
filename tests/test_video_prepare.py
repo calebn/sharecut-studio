@@ -84,8 +84,15 @@ class Rig:
         workspace: WorkspaceRef | Path = options.pop("workspace", self.workspace)
         self.queue.request(self.service, self.sources[:count], workspace=workspace, **options)
 
-    def rows(self, count: int = 1) -> list[tuple[str, int, int, int, str | None]]:
-        rows = self.queue.status(self.service, self.sources[:count], workspace=self.workspace)
+    def rows(
+        self, count: int = 1, *, include_1080p: bool = False
+    ) -> list[tuple[str, int, int, int, str | None]]:
+        rows = self.queue.status(
+            self.service,
+            self.sources[:count],
+            workspace=self.workspace,
+            include_1080p=include_1080p,
+        )
         return [(row.state, row.done, row.total, row.failed, row.error_code) for row in rows]
 
     def settle(self, count: int = 1) -> list[tuple[str, int, int, int, str | None]]:
@@ -140,11 +147,68 @@ def test_a_repeat_request_follows_the_playhead_and_adds_1080p(make: Any) -> None
     assert rig.runner.held.wait(20)
     assert rig.rows() == [("building", 1, 7, 0, None)]
     rig.request(playhead_sec=24.0, include_1080p=True)
-    assert rig.rows() == [("building", 1, 10, 0, None)]
+    assert rig.rows(include_1080p=True) == [("building", 1, 10, 0, None)]
+    rig.request(playhead_sec=24.0)  # a phone, which never plays them, leaves them in the queue
+    assert rig.rows() == [("building", 1, 7, 0, None)]
     rig.runner.release.set()
     rig.settle()
+    assert rig.rows(include_1080p=True) == [("ready", 10, 10, 0, None)]
     assert rig.runner.assets[1:3] == ["540p/seg_00000", "540p/seg_00002"]
     assert rig.runner.assets[-1].startswith("1080p/")
+
+
+def test_switching_1080p_off_stops_building_it(make: Any) -> None:
+    rig = make(Runner(hold_at=7))  # the first of the three 1080p files, after everything else
+    rig.request(include_1080p=True)
+    assert rig.runner.held.wait(20)
+    assert rig.rows() == [("ready", 7, 7, 0, None)]  # a phone has all that it plays
+    assert rig.rows(include_1080p=True) == [("building", 7, 10, 0, None)]
+    rig.request()  # another browser, with 1080p off, does not stop this one's
+    rig.queue.leave_out_1080p()
+    rig.runner.release.set()
+    assert rig.settle() == [("ready", 7, 7, 0, None)]
+    assert [asset for asset in rig.runner.assets if asset.startswith("1080p/")] == [
+        "1080p/seg_00000"
+    ]
+
+
+def test_switching_1080p_off_leaves_the_smaller_previews_building(make: Any) -> None:
+    rig = make(Runner(hold_at=2))
+    rig.request(include_1080p=True)
+    assert rig.runner.held.wait(20)
+    rig.queue.leave_out_1080p()
+    rig.runner.release.set()
+    assert rig.settle() == [("ready", 7, 7, 0, None)]
+    assert len(rig.runner.assets) == 7
+
+
+def test_switching_1080p_on_while_the_last_look_finds_nothing_missing(
+    make: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make()
+    build = rig.service.build_camera_proxies
+
+    def switched_on_after(*args: Any, **options: Any) -> Any:
+        result = build(*args, **options)
+        if not options["include_1080p_local"] and all(
+            o.status == "cached" for o in result.outcomes
+        ):
+            rig.queue._items[(rig.workspace.resolve(), FP)].include_1080p = True
+        return result
+
+    monkeypatch.setattr(rig.service, "build_camera_proxies", switched_on_after)
+    rig.request()
+    rig.settle()
+    assert rig.rows(include_1080p=True) == [("ready", 10, 10, 0, None)]
+
+
+def test_1080p_files_make_room_for_another_cameras_small_previews(make: Any) -> None:
+    rig = make(volume=100_000)  # a budget of 10 files
+    rig.request(include_1080p=True)
+    rig.settle()
+    assert rig.runner.assets.count("1080p/seg_00000") == 1
+    rig.request(count=2, include_1080p=True)
+    assert rig.settle(2) == [("ready", 7, 7, 0, None)] * 2
 
 
 def test_one_bad_segment_is_skipped_and_reported(make: Any) -> None:
@@ -235,7 +299,7 @@ def test_a_camera_added_during_a_build_is_kept_too(
     rig = make(Runner(hold_at=1))
     kept: list[tuple[str, ...]] = []
     monkeypatch.setattr(video_prepare, "ROOM_CHECK_EVERY", 1)
-    monkeypatch.setattr(rig.service, "make_room", kept.append)
+    monkeypatch.setattr(rig.service, "make_room", lambda keep, **_options: kept.append(keep))
     rig.request()
     assert rig.runner.held.wait(20)
     rig.request(count=2)
@@ -349,7 +413,7 @@ def test_an_error_outside_ffmpeg_stops_the_camera(
 ) -> None:
     rig = make()
 
-    def broken(_keep: object) -> bool:
+    def broken(_keep: object, **_options: object) -> bool:
         raise error
 
     monkeypatch.setattr(rig.service, "make_room", broken)

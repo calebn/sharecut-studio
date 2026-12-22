@@ -202,6 +202,68 @@ def test_lru_eviction_preserves_pinned_active_entries_and_evicts_oldest(tmp_path
     assert (location.cache_root / fp_newest).exists()
 
 
+def test_the_1080p_files_of_active_cameras_go_last_and_only_when_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    location = resolve_video_cache_location(tmp_path / "show")
+    root = location.cache_root
+    probe = _fake_disk_usage(1_000_000, 500_000)
+    for fp, now in (("fp_active_older", 100), ("fp_active_newer", 200)):
+        _seed_bucket_file(root, fp, "proxies_1080p", "seg_00002.mp4", 60_000, now_ms=now)
+        _seed_bucket_file(root, fp, "proxies_540p", "seg.mp4", 5_000, now_ms=now)
+    _seed_bucket_file(root, "fp_unused_entry", "proxies_1080p", "seg_00002.mp4", 5_000, now_ms=300)
+    active = ["fp_active_older", "fp_active_newer"]
+
+    def large(fp: str) -> bool:
+        return (root / fp / "proxies" / "1080p" / "seg_00002.mp4").exists()
+
+    kept = inspect_cache_storage(location, active_quick_fps=active, disk_usage=probe)
+    loose = inspect_cache_storage(
+        location, active_quick_fps=active, disk_usage=probe, keep_1080p=False
+    )
+    assert loose.reclaimable_bytes == kept.reclaimable_bytes + 120_000
+    assert loose.pinned_bytes == kept.pinned_bytes - 120_000
+
+    evict_lru(root, active_quick_fps=active, disk_usage=probe)
+    assert not (root / "fp_unused_entry").exists()
+    assert large("fp_active_older")
+
+    one = evict_lru(root, active_quick_fps=active, disk_usage=probe, keep_1080p=False)
+    assert one.bytes_freed == 60_000
+    assert (large("fp_active_older"), large("fp_active_newer")) == (False, True)
+
+    # A build is writing one file, and Windows will not delete one that is playing.
+    folder = root / "fp_active_newer" / "proxies" / "1080p"
+    for name in ("part-seg_00001.mp4", "seg_00000.mp4"):
+        (folder / name).write_bytes(b"x")
+    real_unlink = Path.unlink
+
+    def unlink(path: Path, missing_ok: bool = False) -> None:
+        if path.name == "seg_00000.mp4":
+            raise PermissionError(path.name)
+        real_unlink(path, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    evict_lru(root, target_bytes=0, active_quick_fps=active, disk_usage=probe, keep_1080p=False)
+    assert sorted(file.name for file in folder.iterdir()) == ["part-seg_00001.mp4", "seg_00000.mp4"]
+    assert all((root / fp / "proxies" / "540p" / "seg.mp4").exists() for fp in active)
+
+
+def test_a_linked_1080p_folder_is_left_alone(tmp_path: Path) -> None:
+    location = resolve_video_cache_location(tmp_path / "show")
+    root = location.cache_root
+    _seed_bucket_file(root, "fp_active_link", "proxies_540p", "seg.mp4", 5_000, now_ms=100)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.mp4").write_bytes(b"x")
+    folder = root / "fp_active_link" / "proxies" / "1080p"
+    if folder.exists():
+        folder.rmdir()
+    folder.symlink_to(outside, target_is_directory=True)
+    evict_lru(root, target_bytes=0, active_quick_fps=["fp_active_link"], keep_1080p=False)
+    assert (outside / "keep.mp4").exists()
+
+
 def test_eviction_skips_an_entry_that_a_build_is_writing_to(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

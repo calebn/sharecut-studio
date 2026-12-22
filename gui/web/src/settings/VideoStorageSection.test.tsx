@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  cancelVideoPrepare,
   evictVideoStorage,
   fetchActiveVideoQuickFps,
   fetchVideoStorage,
@@ -17,6 +18,7 @@ import {
   videoStorageStatus,
 } from "../test/videoStorageFixtures";
 import { ApiError } from "../utils/apiError";
+import { FULL_HD_PREVIEW_STORAGE_KEY } from "../video/fullHdPreviewPref";
 import { VideoStorageSection } from "./VideoStorageSection";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -24,6 +26,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoStorage: vi.fn(),
   fetchActiveVideoQuickFps: vi.fn(),
   evictVideoStorage: vi.fn(),
+  cancelVideoPrepare: vi.fn(),
 }));
 
 const PROJECT_PATH = "/Users/ada/Episodes/ep-12/episode.sharecut";
@@ -52,6 +55,7 @@ function renderSection(video = true) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.clear();
   useDawStore.setState({ project: null, projectPath: "", guestMode: null });
 });
 
@@ -143,6 +147,46 @@ describe("VideoStorageSection", () => {
     ).toBeEnabled();
 
     await expectNoA11yViolations(section);
+  });
+
+  it("turns 1080p playback on and off, and remembers it on this computer", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoStorage).mockResolvedValue(videoStorageStatus());
+    vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue([]);
+    vi.mocked(cancelVideoPrepare).mockRejectedValue(new Error("offline"));
+    renderSection(true);
+    const toggle = await screen.findByRole("switch", {
+      name: "Play cameras at 1080p",
+    });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(
+      /2\.7 GB for each hour.*stay until you clear unused cache/,
+    );
+    const user = userEvent.setup();
+    await user.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(localStorage.getItem(FULL_HD_PREVIEW_STORAGE_KEY)).toBe("on");
+    expect(toggle).not.toHaveAccessibleDescription(/clear unused cache/);
+    expect(cancelVideoPrepare).not.toHaveBeenCalled();
+    expect(fetchVideoStorage).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      expect.any(AbortSignal),
+      true,
+    );
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(localStorage.getItem(FULL_HD_PREVIEW_STORAGE_KEY)).toBe("off");
+    // The host stops making them, and they count as unused.
+    expect(cancelVideoPrepare).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_PATH,
+      undefined,
+      { onlyFullHd: true },
+    );
+    expect(fetchVideoStorage).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      expect.any(AbortSignal),
+      false,
+    );
   });
 
   it("explains cloud-sync local cache redirection when redirected_for_cloud_sync is true", async () => {
@@ -238,6 +282,7 @@ describe("VideoStorageSection", () => {
         projectPath: PROJECT_PATH,
         targetBytes: 0,
         activeQuickFps: ["active-cam-fp"],
+        keepFullHd: false,
       }),
     );
     expect(section).toHaveAttribute("aria-busy", "true");

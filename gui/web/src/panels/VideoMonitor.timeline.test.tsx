@@ -27,6 +27,7 @@ import {
   videoManifest,
   videoStill,
 } from "../test/videoMonitorFixtures";
+import { setFullHdPreviews } from "../video/fullHdPreviewPref";
 import { VideoMonitor } from "./VideoMonitor";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -241,6 +242,37 @@ describe("VideoMonitor on an edited show", () => {
     });
     expect(viewport.querySelector("img")).toBeNull();
     expect(viewport.querySelector("video")).toBe(video);
+  });
+
+  it("plays the 1080p file when this computer is set to", async () => {
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({ "cam-a": cutTimeline() }),
+    );
+    const file = {
+      index: 0,
+      start_sec: 0,
+      end_sec: 60,
+      sha256: "a",
+      byte_size: 1,
+    };
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_path, fp) =>
+      videoManifest({
+        quick_fp: fp,
+        tiers: {
+          "540p": [{ ...file, asset_key: `proxies/${fp}/540p/0000.mp4` }],
+          "1080p_local": [
+            { ...file, asset_key: `proxies/${fp}/1080p/0000.mp4` },
+          ],
+        },
+      }),
+    );
+    const viewport = await openMonitor(25, true);
+    const src = () => viewport.querySelector("video")?.getAttribute("src");
+    await waitFor(() => expect(src()).toContain("540p/0000.mp4"));
+    act(() => setFullHdPreviews(true));
+    expect(src()).toContain("1080p/0000.mp4");
+    act(() => setFullHdPreviews(false));
+    expect(src()).toContain("540p/0000.mp4");
   });
 
   it("keeps the picture when the timing cannot be read again after an edit", async () => {

@@ -446,7 +446,7 @@ describe("useVideoMonitor", () => {
     expect(startVideoPrepare).toHaveBeenCalledTimes(1);
     expect(startVideoPrepare).toHaveBeenCalledWith(
       "/ep-prepare",
-      { playheadSec: 9.5, retry: false },
+      { playheadSec: 9.5, retry: false, fullHd: false },
       expect.any(AbortSignal),
     );
     expect(result.current.prepare.cameras).toHaveLength(2);

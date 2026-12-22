@@ -160,13 +160,21 @@ describe("videoMonitor API adapter", () => {
     await expect(
       startVideoPrepare(PROJECT_PATH, { playheadSec: 18.5 }, signal),
     ).resolves.toEqual(rows);
-    await startVideoPrepare(PROJECT_PATH, { playheadSec: 0, retry: true });
+    await startVideoPrepare(PROJECT_PATH, {
+      playheadSec: 0,
+      retry: true,
+      fullHd: true,
+    });
     await expect(fetchVideoPrepare(PROJECT_PATH, signal)).resolves.toEqual(
       rows,
     );
     await expect(cancelVideoPrepare(PROJECT_PATH, signal)).resolves.toEqual(
       rows,
     );
+
+    await fetchVideoPrepare(PROJECT_PATH, signal, { fullHd: true });
+    await cancelVideoPrepare(PROJECT_PATH, signal, { fullHd: true });
+    await cancelVideoPrepare(PROJECT_PATH, signal, { onlyFullHd: true });
 
     const calls = spy.mock.calls.map(([url, init]) => [
       init?.method ?? "GET",
@@ -175,10 +183,17 @@ describe("videoMonitor API adapter", () => {
     ]);
     const url = `/api/video/prepare?${PATH_QUERY}`;
     expect(calls).toEqual([
-      ["POST", url, { playhead_sec: 18.5, retry: false }],
-      ["POST", url, { playhead_sec: 0, retry: true }],
+      ["POST", url, { playhead_sec: 18.5, retry: false, include_1080p: false }],
+      ["POST", url, { playhead_sec: 0, retry: true, include_1080p: true }],
       ["GET", url, null],
       ["POST", `/api/video/prepare/cancel?${PATH_QUERY}`, null],
+      ["GET", `/api/video/prepare?include_1080p=true&${PATH_QUERY}`, null],
+      [
+        "POST",
+        `/api/video/prepare/cancel?include_1080p=true&${PATH_QUERY}`,
+        null,
+      ],
+      ["POST", `/api/video/prepare/cancel?only_1080p=true&${PATH_QUERY}`, null],
     ]);
     expect(spy.mock.calls[0]![1]?.signal).toBe(signal);
   });

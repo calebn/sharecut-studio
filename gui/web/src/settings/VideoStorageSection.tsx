@@ -1,7 +1,12 @@
 import { type RefObject, useEffect, useId, useRef } from "react";
+import { cancelVideoPrepare } from "../api";
 import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { Button, InlineError, Pill, type PillTone } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import {
+  setFullHdPreviews,
+  useFullHdPreviews,
+} from "../video/fullHdPreviewPref";
 import {
   APPROACHING_CAP_RATIO,
   CLOUD_SYNC_PROVIDERS,
@@ -16,6 +21,11 @@ import { useVideoStorage } from "./useVideoStorage";
 const SECTION_LABEL = "Video cache";
 const NOTHING_TO_CLEAR_REASON = "No unused video cache to clear.";
 const REFRESHING_REASON = "Refreshing video cache status.";
+const FULL_HD_LABEL = "Play cameras at 1080p";
+const FULL_HD_HELP =
+  "Sharper playback on this computer. Takes about 2.7 GB for each hour of camera video. Exports are always full quality.";
+const FULL_HD_LEFTOVER =
+  "The 1080p files made so far stay until you clear unused cache.";
 const SAFE_CACHE_NOTE =
   "Original camera files, exports, and active proxies stay untouched.";
 
@@ -83,9 +93,11 @@ function useRestoreButtonFocus(
 }
 
 function VideoStoragePanel({ projectPath }: { projectPath: string }) {
+  const fullHd = useFullHdPreviews();
   const { status, busy, loading, lastEviction, error, reclaim, refresh } =
-    useVideoStorage(true, projectPath);
+    useVideoStorage(true, projectPath, fullHd);
   const helpId = useId();
+  const fullHdHelpId = useId();
   const clearRef = useRef<HTMLButtonElement>(null);
   const refreshRef = useRef<HTMLButtonElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
@@ -94,6 +106,16 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
 
   if (status === null && error === null) return null;
   if (status !== null && !status.visible) return null;
+
+  const changeFullHd = (on: boolean) => {
+    setFullHdPreviews(on);
+    if (on) return;
+    // If the host can't be reached, it finishes them, and they count as unused.
+    cancelVideoPrepare(projectPath, undefined, { onlyFullHd: true }).catch(
+      () => undefined,
+    );
+  };
+  const leftoverFullHd = fullHd ? 0 : nonNeg(status?.proxies_1080p_bytes);
 
   const usedBytes = status ? nonNeg(status.total_used_bytes) : 0;
   const reclaimableBytes = status ? nonNeg(status.reclaimable_bytes) : 0;
@@ -231,6 +253,22 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
               </div>
             ))}
           </dl>
+          <label className="settings-sheet-switch">
+            <span>{FULL_HD_LABEL}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="sys-adv-switch"
+              checked={fullHd}
+              aria-checked={fullHd}
+              aria-describedby={fullHdHelpId}
+              onChange={(event) => changeFullHd(event.target.checked)}
+            />
+          </label>
+          <p id={fullHdHelpId} className="settings-sheet-help">
+            {FULL_HD_HELP}
+            {leftoverFullHd > 0 ? ` ${FULL_HD_LEFTOVER}` : null}
+          </p>
           <div className="settings-sheet-actions">
             <Button
               ref={clearRef}

@@ -26,8 +26,9 @@ type ScopedSnapshot = {
 async function loadStorageSnapshot(
   projectPath: string,
   signal: AbortSignal,
+  keepFullHd: boolean,
 ): Promise<StorageSnapshot> {
-  const status = await fetchVideoStorage(projectPath, signal);
+  const status = await fetchVideoStorage(projectPath, signal, keepFullHd);
   if (!status.visible) {
     return { status, activeQuickFps: [] };
   }
@@ -58,11 +59,13 @@ export type VideoStorageModel = {
 
 /**
  * Host-only video cache status and cleanup hook. When `enabled` is false it
- * issues zero network requests. Stale or aborted reads never overwrite newer state.
+ * issues zero network requests. `keepFullHd` is whether this browser plays 1080p
+ * files; if not, the project's own count as unused. Stale or aborted reads never overwrite newer state.
  */
 export function useVideoStorage(
   enabled: boolean,
   projectPath: string,
+  keepFullHd = true,
 ): VideoStorageModel {
   const [snapshot, setSnapshot] = useState<ScopedSnapshot | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
@@ -125,7 +128,7 @@ export function useVideoStorage(
       requestIdRef.current === requestId &&
       !controller.signal.aborted;
 
-    loadStorageSnapshot(projectPath, controller.signal)
+    loadStorageSnapshot(projectPath, controller.signal, keepFullHd)
       .then(
         (loaded) => {
           if (!isCurrent()) return;
@@ -153,7 +156,7 @@ export function useVideoStorage(
         loadControllerRef.current = null;
       }
     };
-  }, [active, applyLoadedSnapshot, projectPath, setError]);
+  }, [active, applyLoadedSnapshot, keepFullHd, projectPath, setError]);
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!active) return;
@@ -172,7 +175,11 @@ export function useVideoStorage(
       projectPathRef.current === targetPath;
 
     try {
-      const loaded = await loadStorageSnapshot(targetPath, controller.signal);
+      const loaded = await loadStorageSnapshot(
+        targetPath,
+        controller.signal,
+        keepFullHd,
+      );
       if (!isCurrent()) return;
       applyLoadedSnapshot(targetPath, loaded);
     } catch (failure: unknown) {
@@ -187,7 +194,7 @@ export function useVideoStorage(
         setLoadingPath((cur) => (cur === targetPath ? null : cur));
       }
     }
-  }, [active, applyLoadedSnapshot, projectPath, setError]);
+  }, [active, applyLoadedSnapshot, keepFullHd, projectPath, setError]);
 
   const reclaim = useCallback(async (): Promise<void> => {
     if (!active || runningRef.current) return;
@@ -210,8 +217,13 @@ export function useVideoStorage(
           projectPath: targetPath,
           targetBytes: 0,
           activeQuickFps: pinned,
+          keepFullHd,
         });
-        const refreshed = await fetchVideoStorage(targetPath);
+        const refreshed = await fetchVideoStorage(
+          targetPath,
+          undefined,
+          keepFullHd,
+        );
         if (mountedRef.current && projectPathRef.current === targetPath) {
           requestIdRef.current += 1;
           loadControllerRef.current?.abort();
@@ -233,7 +245,7 @@ export function useVideoStorage(
       runningRef.current = false;
       if (mountedRef.current) setBusy(false);
     }
-  }, [active, projectPath, runMutation]);
+  }, [active, keepFullHd, projectPath, runMutation]);
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;

@@ -61,6 +61,18 @@ function layersOf(surface: MonitorSlotMediaSurface): MonitorSlotLayers {
   };
 }
 
+function layersNow(
+  entry: MonitorSlotMediaInput | undefined,
+  lipOffsetMs: number,
+  failedUrls: readonly string[],
+): MonitorSlotLayers {
+  return resolveSlotLayersAt(
+    entry,
+    liveTargetVideoSec(readPlayheadSec, 0, lipOffsetMs),
+    failedUrls,
+  );
+}
+
 function useSlotLayers(
   explicitSurface: MonitorSlotMediaSurface | undefined,
   entry: MonitorSlotMediaInput | undefined,
@@ -78,11 +90,7 @@ function useSlotLayers(
   const resolve = (): MonitorSlotLayers =>
     explicitSurface
       ? layersOf(explicitSurface)
-      : resolveSlotLayersAt(
-          entry,
-          liveTargetVideoSec(readPlayheadSec, 0, lipOffsetMs),
-          failedUrls,
-        );
+      : layersNow(entry, lipOffsetMs, failedUrls);
   const readKey = () => layersKey(resolve());
 
   useSyncExternalStore(subscribe, readKey, readKey);
@@ -202,10 +210,11 @@ export function VideoMonitorSlotMedia({
           aria-hidden="true"
           tabIndex={-1}
           onLoadedData={() => {
-            // It may stand in for a still that failed, so that one stays out.
-            if (videos.length > 0) {
-              setFailed({ stills, videos: [], epoch: reloadEpoch });
-            }
+            if (videos.length === 0) return;
+            // A file that this one stands in for stays out, and so does a still.
+            const best = layersNow(entry, lipOffsetMs, []).video;
+            if (best && videos.includes(best.url)) return;
+            setFailed({ stills, videos: [], epoch: reloadEpoch });
           }}
           onError={() =>
             setFailed({
@@ -223,7 +232,11 @@ export function VideoMonitorSlotMedia({
           url={still.url}
           overVideo={video !== null}
           onLoad={() => {
-            if (failedUrls.length > 0) setFailed(NOTHING_FAILED);
+            if (failedUrls.length === 0) return;
+            // One that only stands in for a video that failed keeps that video out.
+            const best = layersNow(entry, lipOffsetMs, []).still;
+            if (entry && best?.url !== still.url) return;
+            setFailed(NOTHING_FAILED);
           }}
           onError={() =>
             setFailed({

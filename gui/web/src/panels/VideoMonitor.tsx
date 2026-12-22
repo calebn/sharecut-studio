@@ -31,6 +31,7 @@ import type {
   CompositorSlotPlan,
   FitMode,
 } from "../video/compositorLayout";
+import { useFullHdPreviews } from "../video/fullHdPreviewPref";
 import { slotPlaceVars } from "../video/monitorFrame";
 import type { MonitorLayout } from "../video/monitorHelpers";
 import {
@@ -549,6 +550,7 @@ function VideoMonitorHost({
     projectPath,
     getPlayheadSec: readPlayheadSec,
     mode: isPlaying ? "playing" : "paused",
+    hostLocal1080pOptIn: useFullHdPreviews(),
     initialCameraId,
     startOnCamera,
     onSelectCamera,
