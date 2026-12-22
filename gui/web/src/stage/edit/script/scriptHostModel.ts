@@ -8,10 +8,12 @@ import type {
 } from "../../../types/project";
 import { wordsForUtterance } from "../../../utils/transcript";
 import {
-  buildScriptModel,
+  buildScriptBase,
+  type ScriptBase,
   type ScriptModel,
   type ScriptWordRef,
   speakerColorIndex,
+  withSuggestions,
   wordKey,
 } from "./scriptModel";
 
@@ -58,17 +60,14 @@ export function personOf(
   };
 }
 
-export function scriptHostModelOf(
-  source: ScriptModelSource,
+type HostBase = Omit<ScriptHostModel, "model"> & { base: ScriptBase };
+
+function hostBaseOf(
+  source: Pick<ScriptModelSource, "utterances" | "boundaries">,
   person: (trackId: string, speaker: string) => PersonData,
-): ScriptHostModel {
-  const { utterances, boundaries, pending } = source;
-  const model = buildScriptModel({
-    utterances,
-    boundaries,
-    pending,
-    person,
-  });
+): HostBase {
+  const { utterances, boundaries } = source;
+  const base = buildScriptBase({ utterances, boundaries, person });
   const silent = new Set<number>();
   const cutAway = new Set<string>();
   for (const utterance of utterances) {
@@ -83,16 +82,16 @@ export function scriptHostModelOf(
       };
       if (word.mappable === false) cutAway.add(wordKey(ref));
       if (!suppressedOnly) continue;
-      const index = model.indexOf(ref);
+      const index = base.indexOf(ref);
       if (index !== undefined) silent.add(index);
     }
   }
   const texts: string[] = [];
   const unsure: number[] = [];
-  for (const turn of model.turns) {
+  for (const turn of base.turns) {
     for (const word of turn.words) {
       texts[word.index] = word.text;
-      const ref = model.refs[word.index];
+      const ref = base.refs[word.index];
       if (
         word.lowConfidence &&
         !silent.has(word.index) &&
@@ -104,22 +103,25 @@ export function scriptHostModelOf(
     }
   }
   return {
-    model,
+    base,
     texts,
     silent,
     unsure,
     cutAway,
-    hasWords: model.refs.length > 0,
+    hasWords: base.refs.length > 0,
   };
 }
 
 type PeopleModel = { key: string; model: ScriptHostModel };
-type PendingModelMap = WeakMap<readonly PendingEditView[], PeopleModel>;
-type BoundariesModelMap = WeakMap<readonly EditBoundaryView[], PendingModelMap>;
+type Layers = {
+  latest: { key: string; base: HostBase } | null;
+  byPending: WeakMap<readonly PendingEditView[], PeopleModel>;
+};
+type BoundariesMap = WeakMap<readonly EditBoundaryView[], Layers>;
 
 const modelsByInputs = new WeakMap<
   readonly CombinedUtterance[],
-  BoundariesModelMap
+  BoundariesMap
 >();
 
 function getOrCreate<K, V>(
@@ -143,7 +145,6 @@ export function scriptModelForInputs(
     utterances,
     () => new WeakMap(),
   );
-  const byPending = getOrCreate(byBoundaries, boundaries, () => new WeakMap());
   const people = tracks.map(
     ({ id, speaker }): TrackPerson => ({
       id,
@@ -151,10 +152,18 @@ export function scriptModelForInputs(
     }),
   );
   const key = JSON.stringify(people);
-  const latest = byPending.get(pending);
-  if (latest?.key === key) return latest.model;
-  const model = scriptHostModelOf(source, personOf(people));
-  byPending.set(pending, { key, model });
+  const layers = getOrCreate(
+    byBoundaries,
+    boundaries,
+    (): Layers => ({ latest: null, byPending: new WeakMap() }),
+  );
+  const shown = layers.byPending.get(pending);
+  if (shown?.key === key) return shown.model;
+  if (layers.latest?.key !== key)
+    layers.latest = { key, base: hostBaseOf(source, personOf(people)) };
+  const { base, ...rest } = layers.latest.base;
+  const model = { ...rest, model: withSuggestions(base, pending) };
+  layers.byPending.set(pending, { key, model });
   return model;
 }
 
