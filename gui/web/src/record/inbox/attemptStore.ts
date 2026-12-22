@@ -242,19 +242,20 @@ export function createAttemptStore(
     });
   }
 
-  const change = <T>(
+  function change<T>(
     name: StoreName,
     key: IDBValidKey,
     next: (value: T | undefined) => T | null,
     keyed = false,
-  ): Promise<void> =>
-    run<void>("readwrite", [name], (store) => {
+  ): Promise<void> {
+    return run<void>("readwrite", [name], (store) => {
       const records = store(name);
       each<T | undefined>(records.get(key), (value) => {
         const written = next(value);
         if (written !== null) records.put(written, keyed ? key : undefined);
       });
     });
+  }
 
   return {
     openLink: (link) =>
