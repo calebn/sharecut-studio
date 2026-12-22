@@ -716,8 +716,17 @@ def test_a_take_that_starts_during_a_download_cancels_it_and_resumes_after_stop(
 
     monkeypatch.setattr(cycle_mod, "take_live", flipping)
     monkeypatch.setattr(cycle_mod, "LIVE_CHECK_S", 0.0)
+    attempts: list[int] = []
+    real_range = cycle_mod.CancellableClient.get_range
+
+    def counted(self: Any, *args: Any, **kwargs: Any) -> Any:
+        attempts.append(1)
+        return real_range(self, *args, **kwargs)
+
+    monkeypatch.setattr(cycle_mod.CancellableClient, "get_range", counted)
     worker = world.worker()
     world.drain(worker)
+    assert attempts
     row = world.get(key)
     assert row.state is _S.UPLOADED
     staging = video_staging_path(
@@ -730,8 +739,10 @@ def test_a_take_that_starts_during_a_download_cancels_it_and_resumes_after_stop(
     )
     assert not staging.exists() and not staging.with_name(staging.name + ".partial").exists()
     live["after"] = 10**9
+    attempts.clear()
     world.clock.advance(3600)
     world.drain(worker)
+    assert attempts
     assert world.get(key).state is _S.LANDED
 
 
@@ -780,6 +791,33 @@ def test_an_unreadable_roster_or_missing_person_waits_and_purges_nothing(
     monkeypatch.setattr(authority, "_roster", lambda *_a: None)
     world.drain(world.worker())
     assert world.get(key).state is _S.UPLOADED
+
+
+@pytest.mark.parametrize("gap", ["take_absent", "take_without_stop", "person_absent"])
+def test_a_roster_that_lacks_the_take_its_stop_or_the_person_waits_and_purges_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch, gap: str
+) -> None:
+    from podcast_mcp.services.record import video_landing_authority as authority
+
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    before = world.get(key)
+    real = authority._roster
+
+    def lacking(project: Any, session_id: str) -> Any:
+        snap = real(project, session_id)
+        if gap == "take_absent":
+            return snap.model_copy(update={"takes": []})
+        if gap == "take_without_stop":
+            takes = [t.model_copy(update={"stopped_wall_ms": None}) for t in snap.takes]
+            return snap.model_copy(update={"takes": takes})
+        return snap.model_copy(update={"participants": []})
+
+    monkeypatch.setattr(authority, "_roster", lacking)
+    world.drain(world.worker())
+    row = world.get(key)
+    assert (row.state, row.purge_owed, row.relpath) == (before.state, False, None)
+    assert world.client.head_object(row.object_key) is not None
 
 
 def test_a_new_room_minted_after_stop_still_lands(world: World) -> None:
@@ -909,8 +947,24 @@ def test_a_missing_media_folder_waits_instead_of_failing(world: World) -> None:
     assert world.get(key).state is _S.LANDED
 
 
+def _count_hash_reads(monkeypatch: pytest.MonkeyPatch, *, first_wrong: bool = False) -> list[bool]:
+    from podcast_mcp.services.record import video_landing_land as land_mod
+
+    seen: list[bool] = []
+    real = land_mod._hash_ok
+
+    def counted(path: Path, expected: str) -> bool:
+        ok = real(path, expected) and not (first_wrong and not seen)
+        seen.append(ok)
+        return ok
+
+    monkeypatch.setattr(land_mod, "_hash_ok", counted)
+    return seen
+
+
 def test_bytes_that_no_longer_match_twice_are_set_aside_and_the_slot_stages_again(
     world: World,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world.take(0)
     key = world.row(0, 0, world.mp4(2.0))
@@ -922,7 +976,9 @@ def test_bytes_that_no_longer_match_twice_are_set_aside_and_the_slot_stages_agai
     final.write_bytes(good[:-1] + b"X")
     world.land_audio()
     world.clock.advance(3600)
+    reads = _count_hash_reads(monkeypatch)
     world.drain(worker)
+    assert reads == [False, False]
     failed = world.get(key)
     assert (failed.state, failed.reason) == (_S.FAILED, "sha256_mismatch")
     assert not final.exists()
@@ -992,34 +1048,66 @@ def test_purge_keeps_the_flag_until_the_object_is_gone_and_spares_a_used_file(
     assert world.client.head_object(row.object_key) is None
 
 
-def test_purge_skips_a_row_reopened_by_reserve(world: World) -> None:
+def test_purge_skips_a_row_reopened_by_reserve(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     landed_world(world)
-    key = world.row(0, 0, world.mp4(2.0), state=_S.OPEN, upload=False)
+    key = world.row(0, 0, world.mp4(2.0), state=_S.OPEN, upload=False, age_s=10**7)
     row = world.get(key)
-    world.store().transition(key, row.sha256, _S.OPEN, _S.REFUSED, reason=_R.PERSON_REMOVED)
+    store = world.store()
+    assert store.expire_open(now_ns=world.clock(), key=key)
+    assert world.get(key).state is _S.EXPIRED and world.get(key).purge_owed is True
+    counting = Counting(world.client)
     cycle = VideoLandingCycle(
         project_file=world.path,
         memory=world.worker()._memory,
-        client_factory=lambda: Forbidden(),
+        client_factory=lambda: counting,
         clock=world.clock,
         probe=probe_staged_video,
         cancel=lambda: False,
     )
-    world.store().mark_purged(key, row.sha256, _S.REFUSED)
+    owed_rows = cycle.store().rows_owing_purge
+    assert [item.key for item in owed_rows()] == [key]
+
+    def owed_then_reopened() -> Any:
+        owed = owed_rows()
+        reopened = store.reserve(
+            key,
+            sha256=row.sha256,
+            declared_bytes=row.declared_bytes,
+            object_key=row.object_key,
+            start_session_sec=0.0,
+            duration_sec=2.0,
+            rung_id="720p",
+            now_ns=world.clock(),
+        )
+        assert reopened.row is not None and reopened.row.state is _S.OPEN
+        return owed
+
+    monkeypatch.setattr(cycle.store(), "rows_owing_purge", owed_then_reopened)
     assert cycle._purge() is False
+    assert counting.calls == []
+    assert world.get(key).state is _S.OPEN
 
 
-def test_a_final_file_that_a_project_source_uses_is_not_purged(world: World) -> None:
+def test_a_final_file_that_a_project_source_uses_is_not_purged(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     landed_world(world)
     key = world.row(0, 0, world.mp4(2.0))
+    _crash_after_landing(monkeypatch)
     world.drain(world.worker())
     row = world.get(key)
+    assert row.state is _S.STAGED
     final = Path(world.project().workspace_dir) / row.relpath
     assert final.is_file()
-    world.store().mark_take_discarded(world.sid, 0)
-    store = world.store()
-    store.mark_take_discarded(world.sid, 0)
-    assert store.get(key).purge_owed is False
+    assert any(src.path == row.relpath for src in world.project().sources)
+    assert world.store().mark_take_discarded(world.sid, 0) == 1
+    owed = world.get(key)
+    assert owed.state is _S.DISCARDED and owed.purge_owed is True
+    world.drain(world.worker())
+    after = world.get(key)
+    assert after.state is _S.DISCARDED and after.purge_owed is False
     assert final.is_file()
 
 
@@ -1067,7 +1155,7 @@ def test_no_sync_database_means_nothing_is_created(tmp_path: Path, monkeypatch) 
     assert VideoLandingWorker(lambda: None).process_once() is False
 
 
-def test_audio_landing_waits_for_the_worker_and_a_busy_project_defers(
+def test_the_worker_waits_for_the_land_lock_and_a_busy_project_defers(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from podcast_mcp.services.record import video_landing_land as land_mod
@@ -1235,3 +1323,215 @@ def test_undoing_a_landing_does_not_land_it_again(world: World) -> None:
     world.drain(world.worker())
     assert world.media() == []
     assert world.get(key).state is _S.LANDED
+
+
+def test_one_wrong_read_of_a_good_file_still_lands_it_and_sets_nothing_aside(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.take(0)
+    key = world.row(0, 0, world.mp4(2.0))
+    worker = world.worker()
+    world.drain(worker)
+    row = world.get(key)
+    final = Path(world.project().workspace_dir) / row.relpath
+    world.land_audio()
+    world.clock.advance(3600)
+    reads = _count_hash_reads(monkeypatch, first_wrong=True)
+    world.drain(worker)
+    assert reads == [False, True]
+    assert world.get(key).state is _S.LANDED
+    assert final.is_file() and not final.with_name(final.name + ".mismatch").exists()
+
+
+def test_a_landed_source_keeps_its_file_when_the_retry_reads_bad_bytes(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    _crash_after_landing(monkeypatch)
+    world.drain(world.worker())
+    row = world.get(key)
+    assert row.state is _S.STAGED and len(world.media()) == 1
+    final = Path(world.project().workspace_dir) / row.relpath
+    good = final.read_bytes()
+    final.write_bytes(good[:-1] + b"X")
+    world.clock.advance(3600)
+    world.drain(world.worker())
+    assert world.get(key).state is _S.LANDED
+    assert final.is_file() and not final.with_name(final.name + ".mismatch").exists()
+    assert len(world.media()) == 1
+
+
+def _fail_landing_once(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
+    from podcast_mcp.services.record import video_landing_land as land_mod
+
+    real = land_mod.land_video_segment
+    left = {"n": 1}
+
+    def flaky(*args: Any, **kwargs: Any) -> Any:
+        if left["n"]:
+            left["n"] -= 1
+            raise failure
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(land_mod, "land_video_segment", flaky)
+
+
+def _passing_faults() -> list[Any]:
+    import errno
+    import sqlite3
+
+    from podcast_mcp.util.project_state import ProjectBusyError
+    from podcast_mcp.util.workspace_admission import WorkspaceBusyError
+    from podcast_mcp.util.write_failure import ProjectWriteFailedError
+
+    return [
+        pytest.param(ProjectBusyError("x"), "project_busy", id="project_busy"),
+        pytest.param(WorkspaceBusyError(), "project_busy", id="workspace_busy"),
+        pytest.param(sqlite3.OperationalError("database is locked"), "project_busy", id="locked"),
+        pytest.param(OSError(errno.ENOSPC, "full"), "disk_full", id="enospc"),
+        pytest.param(ProjectWriteFailedError("full", status=507), "disk_full", id="wrapped_507"),
+    ]
+
+
+@pytest.mark.parametrize(("failure", "reason"), _passing_faults())
+def test_a_passing_fault_while_landing_defers_and_lands_later(
+    world: World, monkeypatch: pytest.MonkeyPatch, failure: Exception, reason: str
+) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    _fail_landing_once(monkeypatch, failure)
+    worker = world.worker()
+    world.drain(worker)
+    row = world.get(key)
+    assert (row.state, row.reason, row.land_attempts) == (_S.STAGED, reason, 0)
+    world.clock.advance(3600)
+    world.drain(worker)
+    assert world.get(key).state is _S.LANDED
+    assert len(world.media()) == 1 and len(world.cameras()) == 1
+
+
+def test_a_project_invariant_failure_while_landing_is_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.project.invariants import ProjectInvariantError
+
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    _fail_landing_once(monkeypatch, ProjectInvariantError("broken"))
+    world.drain(world.worker())
+    row = world.get(key)
+    assert (row.state, row.reason) == (_S.LAND_FAILED, "project_refused")
+
+
+def test_a_camera_taken_between_the_read_and_the_add_defers(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.record import video_landing_land as land_mod
+
+    landed_world(world)
+    track = clip_of(world, 0, 0).track_id
+
+    def add(p: Any) -> None:
+        p.timeline.cameras.append(Camera(id="cam_taken", label="x", follows_track_id=track))
+
+    submit_system_mutation(ProjectWorkspace.open(world.path), "cam", add, client_id="t")
+    key = world.row(0, 0, world.mp4(2.0))
+    real = land_mod.pick_camera
+    left = {"n": 1}
+
+    def stale(project: Any, **kwargs: Any) -> Any:
+        if left["n"]:
+            left["n"] -= 1
+            return "cam_taken", False
+        return real(project, **kwargs)
+
+    monkeypatch.setattr(land_mod, "pick_camera", stale)
+    worker = world.worker()
+    world.drain(worker)
+    row = world.get(key)
+    assert (row.state, row.reason) == (_S.STAGED, "project_busy")
+    world.clock.advance(3600)
+    world.drain(worker)
+    assert world.get(key).state is _S.LANDED
+    assert len(world.media()) == 1
+
+
+def test_a_refused_overlap_keeps_its_reason_when_the_next_take_starts(world: World) -> None:
+    landed_world(world, audio=((0, 0, 8.0),))
+    first = world.row(0, 0, world.mp4(2.0), start=0.0, duration=2.0)
+    second = world.row(0, 1, world.mp4(3.0), start=2.0, duration=3.0)
+    calls = {"n": 0}
+
+    def probe(path: Path, *, cancel: Callable[[], bool] | None = None) -> Any:
+        from dataclasses import replace
+
+        calls["n"] += 1
+        facts = probe_staged_video(path, cancel=cancel)
+        return replace(facts, duration_sec=4.0) if calls["n"] == 1 else facts
+
+    worker = world.worker(probe=probe)
+    world.drain(worker)
+    assert world.get(first).state is _S.LANDED
+    assert (world.get(second).state, world.get(second).reason) == (
+        _S.LAND_FAILED,
+        "segment_overlap",
+    )
+    world.start_take()
+    world.clock.advance(3600)
+    world.drain(worker)
+    row = world.get(second)
+    assert (row.state, row.reason) == (_S.LAND_FAILED, "segment_overlap")
+
+
+def test_leaving_while_a_download_is_blocked_ends_the_thread_without_a_partial(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from podcast_mcp.services.record import video_landing_worker as worker_mod
+
+    class Blocking:
+        def __init__(self, client: Any) -> None:
+            self.client = client
+            self.entered = threading.Event()
+            self.release = threading.Event()
+
+        def get_range(self, *args: Any, **kwargs: Any) -> Any:
+            self.entered.set()
+            assert self.release.wait(60)
+            return self.client.get_range(*args, **kwargs)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.client, name)
+
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    sha = world.get(key).sha256
+    blocking = Blocking(world.client)
+    world.client = blocking
+    monkeypatch.setattr(worker_mod, "JOIN_SECONDS", 0.05)
+    worker = world.worker(poll_seconds=0.01)
+    seen: list[threading.Thread] = []
+
+    async def run() -> None:
+        async with worker.running():
+            seen.extend(t for t in threading.enumerate() if t.name == "video-landing-worker")
+            worker.wake()
+            assert await asyncio.to_thread(blocking.entered.wait, 60)
+
+    asyncio.run(run())
+    assert seen and seen[0].is_alive()
+    blocking.release.set()
+    seen[0].join(60)
+    assert not seen[0].is_alive()
+    staging = video_staging_path(
+        Path(world.project().workspace_dir),
+        session_id=world.sid,
+        participant_id=world.guest,
+        take_index=0,
+        segment_index=0,
+        sha256=sha,
+    )
+    assert not staging.with_name(staging.name + ".partial").exists()
+    assert world.get(key).state is _S.UPLOADED
