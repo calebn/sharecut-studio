@@ -102,9 +102,11 @@ _AUDIO_EDIT_METHODS = frozenset(
 )
 _SRC = _MCP.parent.parent
 _AUDIO_EDIT_BODIES = {
-    "podcast_mcp/services/jobs/audio_edits.py",
-    "podcast_mcp/services/document/analysis.py",
-    "podcast_mcp/services/document_sync/handlers/debleed.py",
+    ("podcast_mcp/services/jobs/audio_edits.py", "run_audio_edit"),
+    ("podcast_mcp/services/document/analysis.py", "debleed_tracks"),
+    ("podcast_mcp/services/document/analysis.py", "set_track_debleed"),
+    ("podcast_mcp/services/document_sync/handlers/debleed.py", "debleed_tracks"),
+    ("podcast_mcp/services/document_sync/handlers/debleed.py", "set_track_debleed"),
 }
 
 
@@ -126,9 +128,10 @@ def _applying_audio_edit_calls(source: str) -> int:
 
 def test_only_the_audio_edit_body_and_the_held_handlers_apply_bleed_edits_outside_the_cli() -> None:
     callers = {
-        path.relative_to(_SRC).as_posix()
+        (path.relative_to(_SRC).as_posix(), node.name)
         for path in _SRC.rglob("*.py")
         if "cli" not in path.relative_to(_SRC).parts
-        and _applying_audio_edit_calls(path.read_text(encoding="utf-8"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.FunctionDef) and _applying_audio_edit_calls(ast.unparse(node))
     }
     assert callers == _AUDIO_EDIT_BODIES

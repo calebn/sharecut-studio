@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import threading
 import time
@@ -31,6 +32,7 @@ from podcast_mcp.services.document_sync.commands import PROGRAMMATIC_COMMAND, Do
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.util import hashing
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress import CancelledProgress
 from test_debleed_pipeline import _build_v2_pipeline_project, _make_lab_bleed_workspace
 from test_held_debleed import _set_review
 
@@ -136,6 +138,12 @@ def _word(ws: ProjectWorkspace) -> None:
     tr.words[1].end += 0.1
 
 
+def _word_flag(ws: ProjectWorkspace) -> None:
+    tr = ws.project.transcript_for_source("guest", None)
+    assert tr is not None
+    tr.words[1].ignored = not tr.words[1].ignored
+
+
 def _clip(ws: ProjectWorkspace) -> None:
     clip = next(c for c in ws.project.clips if c.track_id == "guest")
     clip.timeline_start += 0.5
@@ -153,8 +161,8 @@ def _flip(path: str) -> Callable[[ProjectWorkspace], None]:
 
 @pytest.mark.parametrize(
     "change",
-    [_word, _clip, _flip("raw/host.wav"), _flip("raw/guest_bed.wav")],
-    ids=["word_timing", "clip_offset", "raw_file", "room_tone_bed"],
+    [_word, _word_flag, _clip, _flip("raw/host.wav"), _flip("raw/guest_bed.wav")],
+    ids=["word_timing", "word_flag", "clip_offset", "raw_file", "room_tone_bed"],
 )
 def test_a_change_between_prepare_and_apply_is_stale(
     v2: Path, tmp_path: Path, change: Callable[[ProjectWorkspace], None]
@@ -400,7 +408,7 @@ def test_a_cached_plan_is_not_recomputed_unless_forced(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(debleed_plan, "run_debleed_dsp", spy)
-    prepare_project_debleed(ws.project, load_defaults(), force=True)
+    prepare_debleed(ws, "DebleedTracks", {"force": True})
     assert calls == [1]
 
 
@@ -490,6 +498,24 @@ def test_a_stale_file_is_refused_before_the_dsp(
     assert calls == []
 
 
+@pytest.mark.parametrize("through", ["approval", "service"])
+def test_turning_a_track_back_on_prepares_it_with_the_track_included(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, through: str
+) -> None:
+    svc = DocumentSyncService.open(_cell(lab, tmp_path, drop_plan=True))
+    _bypass(svc, "host")
+    calls = _open_dsp(monkeypatch)
+    if through == "approval":
+        item = hold(svc, "SetTrackDebleed", track_id="host", enabled=True)
+        assert host(svc, "ApproveEdits", ids=[item])["held"] == []
+    else:
+        with write_grant(WriteGrantKind.DISPATCHER):
+            AnalysisService(svc.ws).set_track_debleed(track_id="host", enabled=True)
+    assert len(calls) == 1
+    svc.ws.reload()
+    assert not any(t.debleed_disabled for t in svc.ws.project.tracks)
+
+
 def test_a_recording_that_changes_during_the_dsp_leaves_no_plan_or_audio(
     lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -508,6 +534,18 @@ def test_a_recording_that_changes_during_the_dsp_leaves_no_plan_or_audio(
         prepare_debleed(ws, "DebleedTracks", {"force": False})
     assert stale.value.code == "debleed_stale"
     assert not list(out.glob("*"))
+
+
+def test_a_cancelled_prepare_writes_no_plan(lab: Path, tmp_path: Path) -> None:
+    cell = _cell(lab, tmp_path, drop_plan=True)
+    with pytest.raises(CancelledProgress):
+        prepare_debleed(
+            ProjectWorkspace.open(cell),
+            "DebleedTracks",
+            {"force": False},
+            cancel_check=lambda: True,
+        )
+    assert not list((cell.parent / "artifacts" / "debleed").glob("plan_*.json"))
 
 
 _BAD_PLANS: dict[str, Callable[[dict[str, Any], dict[str, Any]], Any]] = {
@@ -536,3 +574,36 @@ def test_a_plan_that_does_not_match_its_audio_is_stale(lab: Path, tmp_path: Path
         _apply(cell)
     assert stale.value.code == "debleed_stale"
     assert _applied(cell) == {"host": False, "guest": False}
+
+
+def test_a_plan_made_with_other_settings_or_an_older_engine_is_stale(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = ProjectWorkspace.open(_cell(lab, tmp_path)).project
+    softer = {**load_defaults(), "debleed": {"max_attenuation_db": 6.0}}
+    with pytest.raises(CodedValueError, match="run it again"):
+        apply_prepared_debleed(project, softer)
+    monkeypatch.setattr(debleed_pipeline, "DEBLEED_ENGINE_REV", "older")
+    with pytest.raises(CodedValueError, match="run it again"):
+        apply_prepared_debleed(project, load_defaults())
+
+
+def test_one_track_on_an_older_result_is_not_current(v2: Path, tmp_path: Path) -> None:
+    ws = ProjectWorkspace.open(_cell(v2, tmp_path))
+    apply_prepared_debleed(ws.project, load_defaults())
+    host_track, guest = (ws.project.track_by_id(t) for t in ("host", "guest"))
+    assert host_track is not None and guest is not None and guest.debleed is not None
+    host_track.debleed = guest.debleed.model_copy(update={"config_hash": "0" * 64})
+    outcomes = apply_prepared_debleed(ws.project, load_defaults())
+    assert {o.track_id: o.status for o in outcomes} == {"host": "unchanged", "guest": "applied"}
+    assert host_track.debleed is None
+
+
+def test_a_same_size_rewrite_with_its_time_restored_is_hashed_again(tmp_path: Path) -> None:
+    path = tmp_path / "a.wav"
+    path.write_bytes(b"one")
+    first = hashing.stamped_sha256(path)
+    before = path.stat()
+    path.write_bytes(b"two")
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert hashing.stamped_sha256(path) == hashing.sha256_file(path) != first
