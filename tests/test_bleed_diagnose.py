@@ -32,7 +32,7 @@ from podcast_mcp.engines.bleed_diagnose import (
     BleedAttributionContext,
     diagnose_bleed_pair,
 )
-from podcast_mcp.engines.bleed_echo import measure_local_bleed_echo
+from podcast_mcp.engines.local_ncc import measure_local_bleed_echo
 from podcast_mcp.mcp.server import diagnose_bleed_tool
 from podcast_mcp.models import (
     Clip,

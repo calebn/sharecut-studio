@@ -8,13 +8,12 @@ import numpy as np
 import pytest
 
 from podcast_mcp.engines.debleed_envelope import PairBleedCoupling, normalized_frame_envelope
+from podcast_mcp.engines.debleed_pair_frames import _band_amplitudes, pair_frames
 from podcast_mcp.engines.debleed_samples import SampleView
 from podcast_mcp.engines.debleed_similarity import (
-    _band_amplitudes,
     _direction,
     _fine_envelope,
     _fine_envelope_lag_ms,
-    _pair_frames,
     compute_pair_similarity,
     resolve_pair_directions,
 )
@@ -97,7 +96,7 @@ def test_pair_frames_do_not_depend_on_chunk_size(
     vp, pp = track_profile(victim, SR), track_profile(peer, SR)
 
     def frames(chunk: int):
-        return _pair_frames(
+        return pair_frames(
             victim,
             peer,
             SR,

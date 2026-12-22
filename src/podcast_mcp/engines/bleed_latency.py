@@ -29,7 +29,6 @@ from typing import Any, Literal, NamedTuple
 
 import numpy as np
 
-from podcast_mcp.engines.bleed_echo import overlap_normalized_ncc
 from podcast_mcp.engines.bleed_lag_levels import (
     MAX_LINEAR_DRIFT_RATE,
     MIN_SUPPORTED_WINDOWS,
@@ -37,6 +36,7 @@ from podcast_mcp.engines.bleed_lag_levels import (
     _has_steps,
 )
 from podcast_mcp.engines.envelope_lag import LEVEL_FLOOR_DB, PEER_OPEN_DB, envelope_lag
+from podcast_mcp.engines.local_ncc import overlap_normalized_ncc
 
 FRAME_SEC = 0.03
 HOP_SEC = 0.005

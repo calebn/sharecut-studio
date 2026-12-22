@@ -344,7 +344,7 @@ def _ncc_peak_and_z(
     mask: np.ndarray,
     max_lag_f: int,
 ) -> tuple[float | None, float, float]:
-    from podcast_mcp.engines.bleed_echo import overlap_normalized_ncc
+    from podcast_mcp.engines.local_ncc import overlap_normalized_ncc
 
     frame_rate = round(1.0 / _ENV_COUPLE_HOP_SEC)
     lags, ncc = overlap_normalized_ncc(
@@ -472,7 +472,7 @@ def _coupling_from_decimated(
     cand_frames = cand if cand is not None else np.zeros(v_db.size, dtype=bool)
     mask = FrameRepeat(cand_frames, hop, n)
 
-    from podcast_mcp.engines.bleed_echo import measure_local_bleed_echo
+    from podcast_mcp.engines.local_ncc import measure_local_bleed_echo
 
     res = measure_local_bleed_echo(v_ds, p_ds, ds_sr, max_lag_sec=max_lag_sec, mask=mask)
     wf_ok = _is_waveform_coherent(res.peak_ncc, res.z_score, res.background_mean)

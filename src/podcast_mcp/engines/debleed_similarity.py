@@ -26,15 +26,12 @@ from podcast_mcp.engines.debleed_envelope import (
     DEFAULT_HOP_SEC,
     DEFAULT_WIN_SEC,
     PairBleedCoupling,
-    envelope_to_db,
-    normalized_frame_envelope,
-    shift_frames,
     smooth_attack_release,
 )
+from podcast_mcp.engines.debleed_pair_frames import NUM_GUARD, PairFrames, pair_frames
 from podcast_mcp.engines.debleed_samples import (
     FRAME_CHUNK,
     Samples,
-    SampleView,
     head,
     iter_spans,
     merged_spans,
@@ -42,15 +39,7 @@ from podcast_mcp.engines.debleed_samples import (
 from podcast_mcp.engines.level_profile import VOICE_FLOOR_UNDER_SPEECH_DB, LevelProfile
 from podcast_mcp.util.dsp import db_to_amplitude
 
-_NUM_GUARD = 1e-12
 _POWER_FLOOR_RATIO = 1e-8
-_N_SPEECH_BANDS = 24
-_SPEECH_LOW_HZ = 120.0
-_SPEECH_HIGH_HZ = 6500.0
-_MID_LOW_HZ = 300.0
-_MID_HIGH_HZ = 3000.0
-_HF_LOW_HZ = 6000.0
-_HF_HIGH_HZ = 16000.0
 _CLASSIC_BLEED_MAX_RATIO_DB = -3.5
 _SOLO_SPEECH_UNDER_REF_DB = 14.0
 _SOLO_LEAD_DB = 10.0
@@ -91,99 +80,6 @@ class PairSimilarityProfile:
     sim_bleed_prob: np.ndarray
     own_speech_prob: np.ndarray
     hop_sec: float
-
-
-def _frame_count(size: int, hop: int, win: int) -> int:
-    return 1 + max(0, (size - win) // hop)
-
-
-def _band_amplitudes(
-    samples: Samples,
-    sample_rate: int,
-    *,
-    hop_sec: float,
-    win_sec: float,
-    first_frame: int = 0,
-    end_frame: int | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return ``(band_amp, mid_pow, hf_pow)`` for frames ``[first_frame, end_frame)``.
-
-    Frames sit on a uniform grid of ``hop`` samples; a frame that runs past the end of
-    ``samples`` reads zeros, as does the single frame of a signal shorter than one window.
-    """
-    hop = max(1, round(sample_rate * hop_sec))
-    win = max(hop, round(sample_rate * win_sec))
-    n_fft = 1
-    while n_fft < win:
-        n_fft <<= 1
-    n_fft = max(n_fft, 512)
-    n_frames = _frame_count(samples.size, hop, win)
-    stop = n_frames if end_frame is None else min(end_frame, n_frames)
-    lo = first_frame * hop
-    hi = (stop - 1) * hop + win
-    arr = np.asarray(samples[lo : min(hi, samples.size)], dtype=np.float64).reshape(-1)
-    if arr.size < hi - lo:
-        arr = np.pad(arr, (0, hi - lo - arr.size), mode="constant")
-    frames = np.lib.stride_tricks.sliding_window_view(arr, win)[::hop][: stop - first_frame]
-    window = np.hanning(win + 1)[:-1]
-    spec_pow = np.abs(np.fft.rfft(frames * window[None, :], n=n_fft, axis=1)) ** 2
-    freqs = np.fft.rfftfreq(n_fft, 1.0 / max(sample_rate, 1))
-    nyq = 0.45 * sample_rate
-    hi_hz = min(_SPEECH_HIGH_HZ, nyq)
-    lo_hz = min(_SPEECH_LOW_HZ, hi_hz * 0.5)
-    edges = np.geomspace(max(lo_hz, 40.0), max(hi_hz, 200.0), _N_SPEECH_BANDS + 1)
-    band_list: list[np.ndarray] = []
-    for i in range(_N_SPEECH_BANDS):
-        mask = (freqs >= edges[i]) & (freqs < edges[i + 1])
-        if not np.any(mask):
-            nearest = int(np.argmin(np.abs(freqs - 0.5 * (edges[i] + edges[i + 1]))))
-            band_list.append(np.sqrt(np.maximum(spec_pow[:, nearest], 0.0)))
-        else:
-            band_list.append(np.sqrt(np.maximum(np.mean(spec_pow[:, mask], axis=1), 0.0)))
-    band_amp = np.stack(band_list, axis=1)
-    mid_mask = (freqs >= _MID_LOW_HZ) & (freqs <= min(_MID_HIGH_HZ, nyq))
-    hf_mask = (freqs >= min(_HF_LOW_HZ, nyq * 0.7)) & (freqs <= min(_HF_HIGH_HZ, nyq))
-    n_rows = frames.shape[0]
-    mid_pow = np.mean(spec_pow[:, mid_mask], axis=1) if np.any(mid_mask) else np.zeros(n_rows)
-    hf_pow = np.mean(spec_pow[:, hf_mask], axis=1) if np.any(hf_mask) else np.zeros(n_rows)
-    return band_amp, mid_pow, hf_pow
-
-
-def _correlation_window(window_frames: int, n_frames: int) -> int:
-    return min(max(5, window_frames | 1), max(5, n_frames | 1))
-
-
-def _band_correlation_rows(
-    vp: np.ndarray,
-    pp: np.ndarray,
-    *,
-    window_frames: int,
-    n_total: int,
-) -> np.ndarray:
-    """Correlate edge-padded band rows; the output has ``len(vp) - 2 * pad`` frames.
-
-    ``n_total`` is the length of the whole signal, which fixes the window size so a chunk
-    matches the one-pass result.
-    """
-    w = _correlation_window(window_frames, n_total)
-    n_frames = vp.shape[0] - 2 * (w // 2)
-    v_win = np.lib.stride_tricks.sliding_window_view(vp, w, axis=0)[:n_frames]
-    p_win = np.lib.stride_tricks.sliding_window_view(pp, w, axis=0)[:n_frames]
-    # v_win, p_win shape: (n_frames, n_bands, w)
-    v_c = v_win - np.mean(v_win, axis=2, keepdims=True)
-    p_c = p_win - np.mean(p_win, axis=2, keepdims=True)
-    num = np.sum(v_c * p_c, axis=2)
-    v_var = np.sum(v_c * v_c, axis=2)
-    p_var = np.sum(p_c * p_c, axis=2)
-    denom = np.sqrt(np.maximum(v_var * p_var, 0.0)) + _NUM_GUARD
-    corr_fb = np.clip(num / denom, -1.0, 1.0)
-    # Weight bands by local peer modulation energy so quiet/noise bands never dilute speech.
-    weights = p_var
-    w_sum = np.sum(weights, axis=1)
-    active = w_sum > _NUM_GUARD
-    out = np.zeros(n_frames, dtype=np.float64)
-    out[active] = np.sum(corr_fb[active] * weights[active], axis=1) / w_sum[active]
-    return np.clip(out, -1.0, 1.0)
 
 
 def _fit_band_sums(
@@ -234,7 +130,7 @@ def _agc_uncorrelated_ratio(
         return np.ones(n_frames, dtype=np.float64)
     # Per-band static transfer shape G_b (ratio of RMS amplitude across correlated frames).
     vp_dot, pp_dot = _fit_band_sums(v_band, p_band, fit_mask, chunk_frames)
-    g_band = np.maximum(vp_dot / (pp_dot + _NUM_GUARD), 0.0)
+    g_band = np.maximum(vp_dot / (pp_dot + NUM_GUARD), 0.0)
     ratio = np.ones(n_frames, dtype=np.float64)
     for lo, hi in merged_spans(n_frames, chunk_frames):
         v_rows = v_band[lo:hi]
@@ -243,11 +139,11 @@ def _agc_uncorrelated_ratio(
         # preserving spectral-shape mismatches from genuine uncorrelated victim speech.
         v_pow = np.sum(v_rows * v_rows, axis=1)
         pred_pow = np.sum(pred * pred, axis=1)
-        alpha = np.sum(v_rows * pred, axis=1) / np.maximum(pred_pow, _NUM_GUARD)
+        alpha = np.sum(v_rows * pred, axis=1) / np.maximum(pred_pow, NUM_GUARD)
         alpha = np.clip(alpha, alpha_min, alpha_max)
         excess = np.maximum(v_rows - alpha[:, None] * pred, 0.0)
         excess_pow = np.sum(excess * excess, axis=1)
-        live = v_pow > _NUM_GUARD
+        live = v_pow > NUM_GUARD
         ratio[lo:hi][live] = np.clip(excess_pow[live] / v_pow[live], 0.0, 1.0)
     return ratio
 
@@ -277,7 +173,7 @@ def _wideband_envelope_corr(
         num = np.sum(v_c * p_c, axis=1)
         denom = (
             np.sqrt(np.maximum(np.sum(v_c * v_c, axis=1) * np.sum(p_c * p_c, axis=1), 0.0))
-            + _NUM_GUARD
+            + NUM_GUARD
         )
         out[lo:hi] = np.clip(num / denom, 0.0, 1.0)
     return out
@@ -321,19 +217,19 @@ def _own_speech_prob(
     if int(np.count_nonzero(fit_mask)) < 4:
         return np.zeros(n_frames, dtype=np.float64)
     vp_dot, pp_dot = _fit_band_sums(v_band, p_band, fit_mask, chunk_frames)
-    g_band = np.maximum(vp_dot / (pp_dot + _NUM_GUARD), 0.0)
+    g_band = np.maximum(vp_dot / (pp_dot + NUM_GUARD), 0.0)
     spans = merged_spans(n_frames, chunk_frames)
     frame_alpha = np.empty(n_frames, dtype=np.float64)
     for lo, hi in spans:
         pred = p_band[lo:hi] * g_band[None, :]
         frame_alpha[lo:hi] = np.sum(v_band[lo:hi] * pred, axis=1) / np.maximum(
-            np.sum(pred * pred, axis=1), _NUM_GUARD
+            np.sum(pred * pred, axis=1), NUM_GUARD
         )
     # Median log-alpha filled at non-fit frames prevents double-talk frames from dragging
     # expected peer gain below actual bleed during continuous overlap (#5695).
     fill_log = float(np.median(np.log(np.clip(frame_alpha[fit_mask], 0.1, 10.0))))
     log_alpha = np.where(fit_mask, np.log(np.clip(frame_alpha, 0.1, 10.0)), fill_log)
-    slow_win = max(5, round(_OWN_AGC_WINDOW_SEC / max(hop_sec, _NUM_GUARD)) | 1)
+    slow_win = max(5, round(_OWN_AGC_WINDOW_SEC / max(hop_sec, NUM_GUARD)) | 1)
     pad = slow_win // 2
     padded = np.pad(log_alpha, (pad, pad), mode="edge")
     windows = np.lib.stride_tricks.sliding_window_view(padded, slow_win)
@@ -356,14 +252,14 @@ def _own_speech_prob(
         exp_pow_band = expected * expected
         uncorr_pow = np.maximum(v_pow_band - exp_pow_band, 0.0)
         power_ratio = np.where(
-            v_pow > _NUM_GUARD,
-            np.sum(uncorr_pow, axis=1) / np.maximum(v_pow, _NUM_GUARD),
+            v_pow > NUM_GUARD,
+            np.sum(uncorr_pow, axis=1) / np.maximum(v_pow, NUM_GUARD),
             0.0,
         )
         distinct_band = np.where(
-            v_pow > _NUM_GUARD,
+            v_pow > NUM_GUARD,
             np.sum(np.where(v_pow_band > 2.25 * exp_pow_band, uncorr_pow, 0.0), axis=1)
-            / np.maximum(v_pow, _NUM_GUARD),
+            / np.maximum(v_pow, NUM_GUARD),
             0.0,
         )
         ratio[lo:hi] = np.maximum(power_ratio, distinct_band)
@@ -379,7 +275,7 @@ def _own_speech_prob(
         z_ss = np.clip((uncorr_ratio - 0.16) / 0.04, -_SIGMOID_CLIP, _SIGMOID_CLIP)
         surge_shape = 1.0 / (1.0 + np.exp(2.0 * z_ss))
         ratio = ratio * (1.0 - 0.95 * surge_corr * surge_shape)
-    smooth = _moving_mean(ratio, max(1, round(_OWN_SMOOTH_SEC / max(hop_sec, _NUM_GUARD))))
+    smooth = _moving_mean(ratio, max(1, round(_OWN_SMOOTH_SEC / max(hop_sec, NUM_GUARD))))
     z = np.clip((smooth - _OWN_RATIO_MID) / _OWN_RATIO_SPAN, -_SIGMOID_CLIP, _SIGMOID_CLIP)
     return np.where(peer_active, 1.0 / (1.0 + np.exp(-2.0 * z)), 0.0)
 
@@ -412,7 +308,7 @@ def _fine_envelope_lag_ms(
     ve = victim_env[:nf] - np.mean(victim_env[:nf])
     pe = peer_env[:nf] - np.mean(peer_env[:nf])
     denom = float(np.linalg.norm(ve) * np.linalg.norm(pe))
-    if denom <= _NUM_GUARD:
+    if denom <= NUM_GUARD:
         return 0.0
     ve /= np.linalg.norm(ve)
     pe /= np.linalg.norm(pe)
@@ -442,8 +338,8 @@ def _correlated_hf_stats(
     if int(np.count_nonzero(corr_active)) < 6:
         return None, 0.0
     median_ratio_db = float(np.median(victim_db[corr_active] - peer_db[corr_active]))
-    v_hf_ratio = v_hf_pow[corr_active] / np.maximum(v_mid_pow[corr_active], _NUM_GUARD)
-    p_hf_ratio = p_hf_pow[corr_active] / np.maximum(p_mid_pow[corr_active], _NUM_GUARD)
+    v_hf_ratio = v_hf_pow[corr_active] / np.maximum(v_mid_pow[corr_active], NUM_GUARD)
+    p_hf_ratio = p_hf_pow[corr_active] / np.maximum(p_mid_pow[corr_active], NUM_GUARD)
     v_hf_db = 10.0 * math.log10(max(float(np.median(v_hf_ratio)), _POWER_FLOOR_RATIO))
     p_hf_db = 10.0 * math.log10(max(float(np.median(p_hf_ratio)), _POWER_FLOOR_RATIO))
     # Positive when peer has MORE HF fidelity than victim (victim is rolled-off bleed/codec).
@@ -539,7 +435,7 @@ def _sim_bleed_probability(
     hop_sec: float,
 ) -> np.ndarray:
     """Smooth probability that a frame is pure peer bleed (with #5695 burst & hangover cues)."""
-    mod_frames = max(5, round(0.13 / max(hop_sec, _NUM_GUARD)) | 1)
+    mod_frames = max(5, round(0.13 / max(hop_sec, NUM_GUARD)) | 1)
     env_mod = _wideband_envelope_corr(v_db, p_db, window_frames=mod_frames)
     eff_corr = np.maximum(band_corr, np.where(uncorr_ratio <= 0.35, 0.92 * env_mod, band_corr))
 
@@ -554,122 +450,8 @@ def _sim_bleed_probability(
     return np.clip(np.where(uncorr_ratio > 0.32, fast_drop, hang_sim), 0.0, 1.0)
 
 
-@dataclass(frozen=True)
-class _PairFrames:
-    """Per-frame curves of one ``(victim, peer)`` pair on the peer-aligned 5 ms grid."""
-
-    v_db: np.ndarray
-    p_db: np.ndarray
-    v_mid: np.ndarray
-    v_hf: np.ndarray
-    p_mid: np.ndarray
-    p_hf: np.ndarray
-    band_corr: np.ndarray
-    v_band: np.ndarray | None
-    p_band: np.ndarray | None
-
-
-def _pair_frames(
-    victim: Samples,
-    peer: Samples,
-    sample_rate: int,
-    victim_profile: LevelProfile,
-    peer_profile: LevelProfile,
-    *,
-    lag_ms: float | None,
-    hop_sec: float,
-    win_sec: float,
-    keep_bands: bool,
-    chunk_frames: int = FRAME_CHUNK,
-) -> _PairFrames:
-    """Frame curves for ``(victim, peer)``, computed ``chunk_frames`` frames at a time.
-
-    The peer is read ``lag_ms`` late through a view, so no shifted copy exists. Sub-band
-    amplitudes are only ever held for one chunk plus the correlation halo, unless
-    ``keep_bands`` asks for the whole matrices.
-    """
-    n = min(victim.size, peer.size)
-    v_src = head(victim, n)
-    p_src = head(peer, n)
-    lag_samples = round(((lag_ms or 0.0) / 1000.0) * sample_rate)
-    p_aligned = SampleView(p_src, -lag_samples, n)
-    hop = max(1, round(sample_rate * hop_sec))
-    win = max(hop, round(sample_rate * win_sec))
-    v_env, _ = normalized_frame_envelope(
-        v_src,
-        sample_rate,
-        victim_profile,
-        hop_sec=hop_sec,
-        win_sec=win_sec,
-        chunk_frames=chunk_frames,
-    )
-    p_env, _ = normalized_frame_envelope(
-        p_src,
-        sample_rate,
-        peer_profile,
-        hop_sec=hop_sec,
-        win_sec=win_sec,
-        chunk_frames=chunk_frames,
-    )
-    n_f = min(_frame_count(n, hop, win), v_env.size, p_env.size)
-    v_db = envelope_to_db(v_env[:n_f])
-    lag_frames = round(((lag_ms or 0.0) / 1000.0) / max(hop_sec, _NUM_GUARD))
-    p_db_raw = envelope_to_db(p_env[:n_f])
-    edge_fill = float(p_db_raw[-1]) if lag_frames < 0 else float(p_db_raw[0])
-    p_db = shift_frames(p_db_raw, lag_frames, fill=edge_fill)
-
-    fast_f = max(5, round(0.06 / max(hop_sec, _NUM_GUARD)) | 1)
-    slow_f = max(11, round(0.20 / max(hop_sec, _NUM_GUARD)) | 1)
-    pad_fast = _correlation_window(fast_f, n_f) // 2
-    pad_slow = _correlation_window(slow_f, n_f) // 2
-    halo = max(pad_fast, pad_slow)
-    v_mid, v_hf, p_mid, p_hf, band_corr = (np.empty(n_f, dtype=np.float64) for _ in range(5))
-    v_keep = np.empty((n_f, _N_SPEECH_BANDS)) if keep_bands else None
-    p_keep = np.empty((n_f, _N_SPEECH_BANDS)) if keep_bands else None
-    for c_lo, c_hi in iter_spans(n_f, chunk_frames):
-        e_lo, e_hi = max(0, c_lo - halo), min(n_f, c_hi + halo)
-        v_band, vm, vh = _band_amplitudes(
-            v_src,
-            sample_rate,
-            hop_sec=hop_sec,
-            win_sec=win_sec,
-            first_frame=e_lo,
-            end_frame=e_hi,
-        )
-        p_band, pm, ph = _band_amplitudes(
-            p_aligned,
-            sample_rate,
-            hop_sec=hop_sec,
-            win_sec=win_sec,
-            first_frame=e_lo,
-            end_frame=e_hi,
-        )
-        keep = slice(c_lo - e_lo, c_hi - e_lo)
-        v_mid[c_lo:c_hi], v_hf[c_lo:c_hi] = vm[keep], vh[keep]
-        p_mid[c_lo:c_hi], p_hf[c_lo:c_hi] = pm[keep], ph[keep]
-        if v_keep is not None and p_keep is not None:
-            v_keep[c_lo:c_hi], p_keep[c_lo:c_hi] = v_band[keep], p_band[keep]
-        edge = ((halo - (c_lo - e_lo), halo - (e_hi - c_hi)), (0, 0))
-        v_ext = np.pad(v_band, edge, mode="edge")
-        p_ext = np.pad(p_band, edge, mode="edge")
-        rows = c_hi - c_lo
-        corr = []
-        for window_frames, pad in ((fast_f, pad_fast), (slow_f, pad_slow)):
-            lo = halo - pad
-            corr.append(
-                _band_correlation_rows(
-                    v_ext[lo : lo + rows + 2 * pad],
-                    p_ext[lo : lo + rows + 2 * pad],
-                    window_frames=window_frames,
-                    n_total=n_f,
-                )
-            )
-        band_corr[c_lo:c_hi] = np.maximum(corr[1], 0.85 * corr[0] + 0.15 * corr[1])
-    return _PairFrames(v_db, p_db, v_mid, v_hf, p_mid, p_hf, band_corr, v_keep, p_keep)
-
-
 def _direction(
-    frames: _PairFrames,
+    frames: PairFrames,
     victim_profile: LevelProfile,
     peer_profile: LevelProfile,
     *,
@@ -690,8 +472,8 @@ def _direction(
         (frames.p_db >= p_floor + 3.0)
         & (frames.v_db >= v_floor)
         & (frames.band_corr >= 0.60)
-        & (frames.v_mid > _NUM_GUARD)
-        & (frames.p_mid > _NUM_GUARD)
+        & (frames.v_mid > NUM_GUARD)
+        & (frames.p_mid > NUM_GUARD)
     )
     median_ratio_db, hf_rolloff_db = _correlated_hf_stats(
         frames.v_db,
@@ -727,7 +509,7 @@ def compute_pair_similarity(
     win_sec: float = DEFAULT_WIN_SEC,
 ) -> PairSimilarityProfile:
     """Compute gain-invariant sub-band similarity and directionality for ``(victim, peer)``."""
-    frames = _pair_frames(
+    frames = pair_frames(
         victim,
         peer,
         sample_rate,
@@ -811,7 +593,7 @@ def resolve_pair_directions(
                 continue
             cpl = couplings.get((victim_id, peer_id))
             lag_ms = cpl.lag_ms if cpl is not None else None
-            frames = _pair_frames(
+            frames = pair_frames(
                 tracks[victim_id],
                 tracks[peer_id],
                 sample_rate,
@@ -861,7 +643,7 @@ def apply_power_domain_stft_debleed(
     x_pow = np.abs(spec_x) ** 2
     x_sum = np.sum(x_pow[adapt_mask], axis=0)
     y_sum = np.sum(y_pow[adapt_mask], axis=0)
-    reg = _POWER_FLOOR_RATIO * max(float(np.max(x_sum)), _NUM_GUARD)
+    reg = _POWER_FLOOR_RATIO * max(float(np.max(x_sum)), NUM_GUARD)
     h_pow = np.maximum(y_sum / (x_sum + reg), 0.0)
     if n_bins >= 3:
         padded = np.pad(h_pow, (1, 1), mode="edge")
@@ -879,7 +661,7 @@ def apply_power_domain_stft_debleed(
     for t in range(n_frames):
         if track_mask[t]:
             bp = float(np.sum(pred_base[t]))
-            if bp > _NUM_GUARD:
+            if bp > NUM_GUARD:
                 inst = float(np.clip(np.sum(y_pow[t]) / bp, 0.12, 8.0))
                 rate = 0.55 if inst > cur_alpha else 0.20
                 cur_alpha = (1.0 - rate) * cur_alpha + rate * inst
@@ -895,7 +677,7 @@ def apply_power_domain_stft_debleed(
         if not peer_active_stft[t]:
             prev_clean_pow = y_pow[t]
             continue
-        noise_p = np.maximum(bleed_pow[t], _NUM_GUARD)
+        noise_p = np.maximum(bleed_pow[t], NUM_GUARD)
         # Posterior SNR minus 1 estimates uncorrelated victim speech power per bin.
         inst_snr = np.maximum(y_pow[t] / noise_p - 1.0, 0.0)
         xi = alpha * (prev_clean_pow / noise_p) + (1.0 - alpha) * inst_snr
@@ -912,13 +694,13 @@ def apply_power_domain_stft_debleed(
 
     if preserve_room_floor:
         floor_pow = np.percentile(y_pow, 10.0, axis=0)[None, :]
-        floor_gain = np.clip(np.sqrt(floor_pow / np.maximum(y_pow, _NUM_GUARD)), 0.0, 1.0)
+        floor_gain = np.clip(np.sqrt(floor_pow / np.maximum(y_pow, NUM_GUARD)), 0.0, 1.0)
         gain_tf = np.maximum(gain_tf, floor_gain)
 
     out_spec = spec_y * gain_tf
     before_e = float(np.mean(y_pow[adapt_mask]))
     after_e = float(np.mean(np.abs(out_spec[adapt_mask]) ** 2))
-    reduction_db = 10.0 * math.log10(max(before_e, _NUM_GUARD) / max(after_e, _NUM_GUARD))
+    reduction_db = 10.0 * math.log10(max(before_e, NUM_GUARD) / max(after_e, NUM_GUARD))
     if reduction_db < 1.5 or not np.all(np.isfinite(out_spec)):
         return spec_y, n_adapt, reduction_db, False
     return out_spec, n_adapt, reduction_db, True
