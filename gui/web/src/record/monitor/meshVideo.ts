@@ -54,50 +54,63 @@ export function sameCaps(
   );
 }
 
-function trackHeight(track: MediaStreamTrack | null): number | null {
-  const height = track?.getSettings?.().height;
-  return typeof height === "number" && height > 0 ? height : null;
+function shortSide(track: MediaStreamTrack | null): number | null {
+  const settings = track?.getSettings?.();
+  const sides = [settings?.width, settings?.height].filter(
+    (v): v is number => typeof v === "number" && v > 0,
+  );
+  return sides.length > 0 ? Math.min(...sides) : null;
 }
 
 /**
- * Scale-down factor that keeps the sent picture at or under `maxHeight`.
- * A camera already at or under that height is sent as captured.
+ * Scale-down factor that keeps the sent picture's short side at or under
+ * `maxHeight` (360 for 360p), so a portrait phone camera is not squeezed.
+ * A camera already that small is sent as captured.
  */
 export function scaleDownFor(
   track: MediaStreamTrack | null,
   maxHeight: number,
 ): number {
-  const height = trackHeight(track);
-  if (height === null || height <= maxHeight) return 1;
-  return height / maxHeight;
+  const side = shortSide(track);
+  if (side === null || side <= maxHeight) return 1;
+  return side / maxHeight;
+}
+
+async function trySetParameters(
+  sender: RTCRtpSender,
+  params: RTCRtpSendParameters,
+): Promise<boolean> {
+  try {
+    await sender.setParameters(params);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Applies the per-peer ceilings to one video sender. Browsers that reject a
- * parameter keep sending at their own rate; the plan's audio reserve is
- * already held back from the video budget, so audio stays first either way.
+ * Applies the per-peer ceilings to one video sender and returns whether the
+ * engine took them. An engine that refuses the frame rate or the scale still
+ * gets the bit rate ceiling alone. A refusal before negotiation is retried
+ * once the peer's answer lands.
  */
 export async function applyVideoSendCaps(
   sender: RTCRtpSender,
   caps: LiveVideoSendCaps,
-): Promise<void> {
-  if (typeof sender.getParameters !== "function") return;
+): Promise<boolean> {
+  if (typeof sender.getParameters !== "function") return true;
   const params = sender.getParameters();
-  const encodings =
-    params.encodings && params.encodings.length > 0
-      ? params.encodings
-      : [{} as RTCRtpEncodingParameters];
-  const first = encodings[0];
-  if (!first) return;
+  const first = params.encodings?.[0];
+  if (!first) return false;
   first.maxBitrate = Math.floor(caps.maxBitrateBps);
   first.maxFramerate = caps.maxFramerate;
   first.scaleResolutionDownBy = scaleDownFor(sender.track, caps.maxHeight);
-  params.encodings = encodings;
-  try {
-    await sender.setParameters(params);
-  } catch {
-    // Some engines refuse parameters before negotiation; the next sync retries.
-  }
+  if (await trySetParameters(sender, params)) return true;
+  const rateOnly = sender.getParameters();
+  const only = rateOnly.encodings?.[0];
+  if (!only) return false;
+  only.maxBitrate = Math.floor(caps.maxBitrateBps);
+  return trySetParameters(sender, rateOnly);
 }
 
 /** Same camera at the same caps, so nothing needs to change. */
@@ -105,18 +118,95 @@ export function sameLocalVideo(a: LocalLiveVideo, b: LocalLiveVideo): boolean {
   return a?.track === b?.track && sameCaps(a?.caps ?? null, b?.caps ?? null);
 }
 
-/** The camera fields one mesh peer keeps beside its audio. */
+/**
+ * The camera fields one mesh peer keeps beside its audio. `videoWant` counts
+ * camera changes that need an offer, `videoSent` the count the last offer
+ * carried, and `videoDone` the count the peer has answered.
+ */
 export type VideoSlot = {
   readonly pc: RTCPeerConnection;
   dead: boolean;
   videoSender: RTCRtpSender | null;
   videoCaps: LiveVideoSendCaps | null;
   remoteVideo: MediaStream | null;
+  videoWant: number;
+  videoSent: number;
+  videoDone: number;
 };
 
+/** Fresh camera fields for a new peer connection. */
+export function newVideoSlotFields(): Omit<VideoSlot, "pc" | "dead"> {
+  return {
+    videoSender: null,
+    videoCaps: null,
+    remoteVideo: null,
+    videoWant: 0,
+    videoSent: 0,
+    videoDone: 0,
+  };
+}
+
+/** True when a camera change has not been offered and answered yet. */
+export function videoOfferOwed(slot: VideoSlot): boolean {
+  return slot.videoDone < slot.videoWant;
+}
+
+/** An offer is going out: it carries every camera change so far. */
+export function noteVideoOffered(slot: VideoSlot): void {
+  slot.videoSent = slot.videoWant;
+}
+
+/** The peer answered our offer; true when a later change is still owed. */
+export function noteVideoAnswered(slot: VideoSlot): boolean {
+  slot.videoDone = Math.max(slot.videoDone, slot.videoSent);
+  return videoOfferOwed(slot);
+}
+
+type DirectedTransceiver = {
+  sender: RTCRtpSender;
+  direction: RTCRtpTransceiverDirection;
+};
+
+function transceiverOf(
+  slot: VideoSlot,
+  sender: RTCRtpSender,
+): DirectedTransceiver | undefined {
+  const pc = slot.pc as RTCPeerConnection & {
+    getTransceivers?: () => DirectedTransceiver[];
+  };
+  return pc.getTransceivers?.().find((t) => t.sender === sender);
+}
+
 /**
- * Adds, swaps or empties one peer's camera sender. Returns true only when a
- * sender was added, which is the one change that needs a new offer.
+ * Sets whether this peer's camera transceiver sends. A stopped camera turns
+ * the transceiver to receive only, so the peer's browser mutes the track
+ * through negotiation and their tile drops back to the name instead of
+ * freezing on the last frame. True when the direction changed.
+ */
+function setCameraSending(slot: VideoSlot, sending: boolean): boolean {
+  const sender = slot.videoSender;
+  const transceiver = sender ? transceiverOf(slot, sender) : undefined;
+  if (!transceiver) return false;
+  const next: RTCRtpTransceiverDirection = sending ? "sendrecv" : "recvonly";
+  if (transceiver.direction === next) return false;
+  transceiver.direction = next;
+  return true;
+}
+
+async function capSender(
+  slot: VideoSlot,
+  sender: RTCRtpSender,
+  caps: LiveVideoSendCaps,
+): Promise<void> {
+  if (sameCaps(slot.videoCaps, caps)) return;
+  slot.videoCaps = (await applyVideoSendCaps(sender, caps)) ? caps : null;
+}
+
+/**
+ * Adds, swaps or stops one peer's camera sender, and re-applies caps that an
+ * engine refused before negotiation. Returns true when the change needs a new
+ * offer (a sender added, or sending turned on or off), and counts it in
+ * `videoWant` so it is offered even if the first offer is lost to glare.
  */
 export async function syncVideoSender(
   slot: VideoSlot,
@@ -125,30 +215,30 @@ export async function syncVideoSender(
 ): Promise<boolean> {
   if (slot.dead) return false;
   const existing = slot.videoSender;
+  let renegotiate = false;
   if (!wanted) {
     if (existing?.track) await existing.replaceTrack(null);
     slot.videoCaps = null;
-    return false;
-  }
-  if (!existing) {
+    renegotiate = setCameraSending(slot, false);
+  } else if (!existing) {
     const added = slot.pc.addTrack(
       wanted.track,
       stream ?? new MediaStream([wanted.track]),
     );
     slot.videoSender = added;
-    slot.videoCaps = wanted.caps;
-    await applyVideoSendCaps(added, wanted.caps);
-    return true;
-  }
-  if (existing.track !== wanted.track) {
-    await existing.replaceTrack(wanted.track);
     slot.videoCaps = null;
+    renegotiate = true;
+    await capSender(slot, added, wanted.caps);
+  } else {
+    if (existing.track !== wanted.track) {
+      await existing.replaceTrack(wanted.track);
+      slot.videoCaps = null;
+    }
+    renegotiate = setCameraSending(slot, true);
+    await capSender(slot, existing, wanted.caps);
   }
-  if (!sameCaps(slot.videoCaps, wanted.caps)) {
-    slot.videoCaps = wanted.caps;
-    await applyVideoSendCaps(existing, wanted.caps);
-  }
-  return false;
+  if (renegotiate) slot.videoWant += 1;
+  return renegotiate;
 }
 
 /** Forgets a closed peer's camera; true when one was showing. */

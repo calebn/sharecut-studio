@@ -600,15 +600,27 @@ peer connections also carry live camera video: up to 4 cameras at 360p15,
 peer to peer, with no SFU. The camera never touches the audio path:
 
 - **One camera sender per peer, beside the mic.** The first camera adds a
-  video sender to each peer and renegotiates once. A new camera or new caps
-  swap the track and the encoder limits in place. Audio only empties the
-  sender with no renegotiation (`record/monitor/meshVideo.ts`).
+  video sender to each peer and renegotiates. A new camera or new caps swap
+  the track and the encoder limits in place. Turning the camera off (Audio
+  only, or Turn off camera) empties the sender and turns it to receive only,
+  so the other browsers mute the track through negotiation and the tile falls
+  back to the name instead of freezing on the last frame. Turning it back on
+  renegotiates again (`record/monitor/meshVideo.ts`).
+- **A camera change is always offered.** Each change that needs an offer is
+  counted per peer and stays owed until the peer answers an offer that
+  carried it, so a change made while an offer is in flight, while answering,
+  or lost to glare is offered once the connection is stable again.
 - **Caps come from the paced plan.** `localLiveVideoSendCaps` reads
   `planLiveVideoRoom`: the per-peer rate (at most 500 kbps, after the audio and
-  keeper reserve of at least 192 kbps), the frame rate (15, lower under
-  pressure) and a 360-line height that the encoder scales down to. A camera
-  past the 4-camera cap, without consent, in audio-only mode, under critical
-  pressure or without enough uplink sends nothing.
+  keeper reserve of at least 192 kbps), the frame rate (15) and a 360-line
+  short side that the encoder scales down to. The budget is split across every
+  other peer that receives the camera, producers and people past the camera
+  cap included. A camera past the 4-camera cap, without consent or in Audio
+  only sends nothing. An engine that refuses the full limits gets the bit rate
+  ceiling alone; limits refused before negotiation are applied again once the
+  peer answers. The plan also lowers or stops video under compute pressure or
+  a tight uplink, but the room does not feed it those figures yet: today it
+  plans at nominal pressure with an assumed 2.5 Mbps uplink.
 - **Who sends.** Only a consented recorded person whose camera is on in the
   room sends. Producers never send. They receive like everyone else.
 - **Audio first.** Mic mute acts on the audio sender only, so it never blanks a

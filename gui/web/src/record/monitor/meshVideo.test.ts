@@ -5,10 +5,14 @@ import {
   capsAllowVideo,
   dropRemoteVideo,
   type LiveVideoSendCaps,
+  newVideoSlotFields,
+  noteVideoAnswered,
+  noteVideoOffered,
   sameLocalVideo,
   scaleDownFor,
   syncVideoSender,
   type VideoSlot,
+  videoOfferOwed,
   watchRemoteVideo,
 } from "./meshVideo";
 
@@ -28,11 +32,11 @@ const CAPS: LiveVideoSendCaps = {
   maxHeight: 360,
 };
 
-function videoTrack(height = 720): MediaStreamTrack {
+function videoTrack(height = 720, width = (height * 16) / 9): MediaStreamTrack {
   return {
     kind: "video",
     muted: false,
-    getSettings: () => ({ height }),
+    getSettings: () => ({ height, width }),
   } as unknown as MediaStreamTrack;
 }
 
@@ -60,13 +64,7 @@ function sender(track: MediaStreamTrack | null = null): FakeSender {
 }
 
 function slotWith(pc: object): VideoSlot {
-  return {
-    pc: pc as RTCPeerConnection,
-    dead: false,
-    videoSender: null,
-    videoCaps: null,
-    remoteVideo: null,
-  };
+  return { pc: pc as RTCPeerConnection, dead: false, ...newVideoSlotFields() };
 }
 
 beforeEach(() => {
@@ -85,16 +83,20 @@ describe("live video send caps", () => {
     expect(capsAllowVideo({ ...CAPS, maxHeight: Number.NaN })).toBe(false);
   });
 
-  it("scales a tall camera down to the plan's height and leaves a small one", () => {
+  it("scales the short side down to the plan's height and leaves a small camera", () => {
     expect(scaleDownFor(videoTrack(720), 360)).toBe(2);
     expect(scaleDownFor(videoTrack(1080), 360)).toBe(3);
     expect(scaleDownFor(videoTrack(240), 360)).toBe(1);
     expect(scaleDownFor(null, 360)).toBe(1);
+    // A portrait phone camera: 480 wide by 640 high scales by its width.
+    expect(scaleDownFor(videoTrack(640, 480), 360)).toBeCloseTo(480 / 360);
   });
 
   it("sets the encoder ceilings on the first encoding", async () => {
     const s = sender(videoTrack(720));
-    await applyVideoSendCaps(s as unknown as RTCRtpSender, CAPS);
+    expect(await applyVideoSendCaps(s as unknown as RTCRtpSender, CAPS)).toBe(
+      true,
+    );
     expect(s.params.encodings[0]).toMatchObject({
       maxBitrate: 350_000,
       maxFramerate: 15,
@@ -102,14 +104,36 @@ describe("live video send caps", () => {
     });
   });
 
-  it("keeps going when the engine refuses the parameters", async () => {
+  it("falls back to the bit rate ceiling alone when the full set is refused", async () => {
     const s = sender(videoTrack());
-    s.setParameters = vi.fn(async () => {
-      throw new Error("InvalidModificationError");
+    const fresh = () => ({ encodings: [{}] }) as RTCRtpSendParameters;
+    s.getParameters = vi.fn(fresh);
+    s.setParameters = vi.fn(async (p: RTCRtpSendParameters) => {
+      if (p.encodings[0]?.maxFramerate !== undefined) {
+        throw new Error("InvalidModificationError");
+      }
+      s.params = p;
     });
-    await expect(
-      applyVideoSendCaps(s as unknown as RTCRtpSender, CAPS),
-    ).resolves.toBeUndefined();
+    expect(await applyVideoSendCaps(s as unknown as RTCRtpSender, CAPS)).toBe(
+      true,
+    );
+    expect(s.params.encodings[0]).toEqual({ maxBitrate: 350_000 });
+  });
+
+  it("reports a refusal, and never invents encodings before negotiation", async () => {
+    const refused = sender(videoTrack());
+    refused.setParameters = vi.fn(async () => {
+      throw new Error("InvalidStateError");
+    });
+    expect(
+      await applyVideoSendCaps(refused as unknown as RTCRtpSender, CAPS),
+    ).toBe(false);
+    const empty = sender(videoTrack());
+    empty.params = { encodings: [] } as unknown as RTCRtpSendParameters;
+    expect(
+      await applyVideoSendCaps(empty as unknown as RTCRtpSender, CAPS),
+    ).toBe(false);
+    expect(empty.setParameters).not.toHaveBeenCalled();
   });
 
   it("treats the same track at the same caps as no change", () => {
@@ -255,5 +279,73 @@ describe("watchRemoteVideo", () => {
     slot.remoteVideo = new MediaStream();
     expect(dropRemoteVideo(slot)).toBe(true);
     expect(dropRemoteVideo(slot)).toBe(false);
+  });
+});
+
+describe("camera renegotiation", () => {
+  function directed(direction: RTCRtpTransceiverDirection) {
+    const s = sender(videoTrack());
+    const transceiver = { sender: s, direction };
+    const slot = slotWith({
+      addTrack: vi.fn(),
+      getTransceivers: () => [transceiver],
+    });
+    slot.videoSender = s as unknown as RTCRtpSender;
+    slot.videoCaps = CAPS;
+    return { slot, transceiver, s };
+  }
+
+  it("turns a stopped camera to receive only, and back on, each owing an offer", async () => {
+    const { slot, transceiver, s } = directed("sendrecv");
+    expect(await syncVideoSender(slot, null, null)).toBe(true);
+    expect(transceiver.direction).toBe("recvonly");
+    expect(s.track).toBeNull();
+    expect(slot.videoWant).toBe(1);
+    expect(await syncVideoSender(slot, null, null)).toBe(false);
+    expect(slot.videoWant).toBe(1);
+    const back = videoTrack();
+    expect(await syncVideoSender(slot, { track: back, caps: CAPS }, null)).toBe(
+      true,
+    );
+    expect(transceiver.direction).toBe("sendrecv");
+    expect(s.track).toBe(back);
+    expect(slot.videoWant).toBe(2);
+  });
+
+  it("keeps an offer owed until the peer answers the offer that carried it", () => {
+    const slot = slotWith({});
+    slot.videoWant = 1;
+    expect(videoOfferOwed(slot)).toBe(true);
+    // Answer to an offer sent before the change: still owed.
+    expect(noteVideoAnswered(slot)).toBe(true);
+    noteVideoOffered(slot);
+    slot.videoWant = 2;
+    // That offer carried change 1 only; change 2 is still owed after it.
+    expect(noteVideoAnswered(slot)).toBe(true);
+    noteVideoOffered(slot);
+    expect(noteVideoAnswered(slot)).toBe(false);
+    expect(videoOfferOwed(slot)).toBe(false);
+  });
+
+  it("retries caps the engine refused before negotiation", async () => {
+    const added = sender();
+    let refuse = true;
+    added.setParameters = vi.fn(async (p: RTCRtpSendParameters) => {
+      if (refuse) throw new Error("InvalidStateError");
+      added.params = p;
+    });
+    const slot = slotWith({
+      addTrack: vi.fn((t: MediaStreamTrack) => {
+        added.track = t;
+        return added;
+      }),
+    });
+    const offer = { track: videoTrack(), caps: CAPS };
+    await syncVideoSender(slot, offer, null);
+    expect(slot.videoCaps).toBeNull();
+    refuse = false;
+    expect(await syncVideoSender(slot, offer, null)).toBe(false);
+    expect(slot.videoCaps).toEqual(CAPS);
+    expect(added.params.encodings[0]?.maxBitrate).toBe(350_000);
   });
 });

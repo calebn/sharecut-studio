@@ -1571,6 +1571,75 @@ describe("RecordMesh ICE expiry, refresh, promote-back-to-direct, and network tr
       guest.dispose();
     });
 
+    function signal(type: RTCSdpType, from = "B", to = "A") {
+      return {
+        type: "Signal" as const,
+        from,
+        to,
+        description: { type, sdp: `${type}-sdp` },
+      };
+    }
+    const offers = (sent: Array<{ description?: { type: string } }>) =>
+      sent.filter((r) => r.description?.type === "offer").length;
+
+    it("offers a camera added while its own offer waits, once the answer lands", async () => {
+      vi.stubGlobal("MediaStream", FakeStream);
+      const sent: Array<{ description?: { type: string } }> = [];
+      const created: FakePC[] = [];
+      const mesh = guestMesh("guest", sent, created);
+      mesh.syncPeers(["B"]);
+      await flush();
+      await flush();
+      expect(offers(sent)).toBe(1);
+      expect(created[0]?.signalingState).toBe("have-local-offer");
+      mesh.setLocalVideo({ track: camera(), caps });
+      await flush();
+      await flush();
+      expect(offers(sent)).toBe(1);
+      await mesh.handleSignal(signal("answer"));
+      await flush();
+      await flush();
+      expect(offers(sent)).toBe(2);
+      // That offer's answer settles it: no third offer.
+      await mesh.handleSignal(signal("answer"));
+      await flush();
+      await flush();
+      expect(offers(sent)).toBe(2);
+      mesh.dispose();
+    });
+
+    it("re-offers a camera whose offer lost to the peer's in glare", async () => {
+      vi.stubGlobal("MediaStream", FakeStream);
+      const sent: Array<{ description?: { type: string } }> = [];
+      const created: FakePC[] = [];
+      // "Z" > "B", so this side is polite and yields to the peer's offer.
+      const mesh = guestMesh("guest", sent, created, { localId: "Z" });
+      mesh.setLocalVideo({ track: camera(), caps });
+      mesh.syncPeers(["B"]);
+      await flush();
+      await flush();
+      expect(offers(sent)).toBe(1);
+      await mesh.handleSignal(signal("offer", "B", "Z"));
+      await flush();
+      await flush();
+      expect(sent.some((r) => r.description?.type === "answer")).toBe(true);
+      expect(offers(sent)).toBe(2);
+      mesh.dispose();
+    });
+
+    it("never re-offers in an audio-only room", async () => {
+      const sent: Array<{ description?: { type: string } }> = [];
+      const mesh = guestMesh("guest", sent, []);
+      mesh.syncPeers(["B"]);
+      await flush();
+      await flush();
+      await mesh.handleSignal(signal("answer"));
+      await flush();
+      await flush();
+      expect(offers(sent)).toBe(1);
+      mesh.dispose();
+    });
+
     it("routes a peer's camera to onRemoteVideo, never to the audio mix", async () => {
       vi.stubGlobal("MediaStream", FakeStream);
       const created: FakePC[] = [];

@@ -201,13 +201,13 @@ function RecordRoomLiveVideoActive({
       ? (cameraStream?.getVideoTracks()[0] ?? null)
       : null;
   useEffect(() => {
-    if (!sendTrack || !sendCaps) {
-      setLocalLiveVideo(null);
-      return;
-    }
-    setLocalLiveVideo({ track: sendTrack, caps: sendCaps });
-    return () => setLocalLiveVideo(null);
+    // The mesh skips an offer with the same track and caps, so a re-render
+    // never blinks the camera; only unmount below withdraws it.
+    setLocalLiveVideo(
+      sendTrack && sendCaps ? { track: sendTrack, caps: sendCaps } : null,
+    );
   }, [sendTrack, sendCaps]);
+  useEffect(() => () => setLocalLiveVideo(null), []);
 
   useEffect(() => {
     const nextTarget =

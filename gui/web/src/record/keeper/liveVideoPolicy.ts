@@ -53,6 +53,11 @@ export type LiveVideoRoomInput = {
   readonly pressureRung?: VideoRungId;
   readonly online?: boolean;
   readonly videoCapabilityEnabled?: boolean;
+  /**
+   * Peers that receive the camera but are not in `participants` (producers).
+   * The mesh sends each camera to every other peer, so they share the budget.
+   */
+  readonly receiveOnlyPeers?: number;
 };
 
 export type ParticipantAdmissionReason =
@@ -191,8 +196,11 @@ export function planLiveVideoRoom(p: LiveVideoRoomInput): LiveVideoRoomPlan {
       : undefined;
   const pCap = resolvePressureCap(level);
   const { slots, videoCount, extraCount } = classifyAdmissions(participants);
-  const meshPeers = Math.min(participants.length, MAX_LIVE_VIDEO_PARTICIPANTS);
-  const streams = videoCount === 0 ? 0 : Math.max(1, meshPeers - 1);
+  const receivers = reqNum(p.receiveOnlyPeers ?? 0, "receiveOnlyPeers");
+  // One copy of the camera goes to every other peer: people past the camera
+  // cap and producers receive it too.
+  const peers = participants.length - 1 + Math.floor(receivers);
+  const streams = videoCount === 0 ? 0 : Math.max(1, peers);
   const rawPerPeer = streams > 0 ? Math.floor(videoBudget / streams) : 0;
 
   let disableReason: ParticipantAdmissionReason | null = null;

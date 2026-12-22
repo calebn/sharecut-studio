@@ -267,6 +267,8 @@ describe("mapRoomToLiveVideo", () => {
     expect(mapped.roomWidthPx).toBe(390);
     expect(mapped.roomHeightPx).toBe(640);
     expect(mapped.storageKeyScope).toBe("session:sess-live-1:p_g1");
+    // The connected producer receives every camera, so it shares the budget.
+    expect(mapped.receiveOnlyPeers).toBe(1);
 
     expect(mapped.participants).toEqual([
       {
