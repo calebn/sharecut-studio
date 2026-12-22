@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.project.history.rollback import RollbackOutcome
@@ -31,8 +31,12 @@ from podcast_mcp.services.collaboration.share_results import (
     ReviewVersionView,
 )
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock, project_state_lock
 from podcast_mcp.util.workspace_admission import operation, project_ref
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.media import PicturePlan
 
 log = logging.getLogger(__name__)
 
@@ -156,6 +160,15 @@ class ReviewService:
                             )
                     raise
 
+    def stored_picture_plan(self, row: Mapping[str, Any]) -> PicturePlan | None:
+        """The picture frozen with the timeline this link is served, or None for the live edit."""
+        from podcast_mcp.services.collaboration.share_pause import snapshot_for_share
+        from podcast_mcp.services.media import PicturePlan
+
+        snapshot = snapshot_for_share(row, self.ws)
+        raw = snapshot.get("picture") if snapshot is not None else None
+        return PicturePlan.from_json(raw) if raw is not None else None
+
     def _timeline_snapshot(self) -> TimelineSnapshot:
         """The guest-sanitized timeline frozen with this version (#3605).
 
@@ -179,7 +192,7 @@ class ReviewService:
         dumped = dump_projection_in_place(
             self.ws, projection="full", audience="guest", history=no_history
         )
-        return build_timeline_snapshot(dumped)
+        return build_timeline_snapshot(dumped, self.ws.project)
 
     def _clean_uncommitted_media(
         self,
@@ -217,18 +230,24 @@ class ReviewService:
 
 def attach_guest_review_picture(
     out: dict[str, Any],
-    project: EpisodeProject,
-    workspace_dir: Path,
+    ws: ProjectWorkspace,
     row: Mapping[str, Any],
 ) -> None:
     """Attach sanitized ``review_picture`` onto ``ShareProjectView`` when video review applies."""
     from podcast_mcp.services.media import VideoProxyService
 
+    if not out.get("video_enabled"):
+        return
+    try:
+        plan = ReviewService(ws).stored_picture_plan(row)
+    except CodedValueError:
+        log.warning("Leaving the picture out of a review link: its plan is damaged", exc_info=True)
+        return
     rv = out.get("review_version") or {}
-    picture = VideoProxyService(workspace_dir).build_guest_review_picture(
-        project,
+    picture = VideoProxyService(ws.path.parent).build_guest_review_picture(
+        plan or ws.project,
         token=str(out["token"]),
-        video_enabled=bool(out.get("video_enabled")),
+        video_enabled=True,
         deliver_listen=bool(row.get("deliver_listen")),
         capabilities=out.get("capabilities"),
         guest_mode=out.get("guest_mode"),

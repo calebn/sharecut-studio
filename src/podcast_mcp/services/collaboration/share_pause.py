@@ -202,7 +202,7 @@ def capture_paused_snapshot(
         shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True, exist_ok=True)
     dumped, _ = dump_projection_locked(ws, projection=ViewProjection.FULL.value, audience="guest")
-    snapshot = build_timeline_snapshot(dumped)
+    snapshot = build_timeline_snapshot(dumped, ws.project)
     review_version_id = effective_review_version_id(ws.project, row)
     proxy_manifest = _snapshot_proxy_manifest(ws, directory)
     has_premix = _snapshot_premix_audio(ws, directory)

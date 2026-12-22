@@ -14,11 +14,11 @@ import stat
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from threading import Lock
-from typing import Any, cast
+from typing import Any, NotRequired, cast
 
 from typing_extensions import TypedDict
 
@@ -314,6 +314,7 @@ class TimelineSnapshot(TypedDict):
 
     format: int
     view: dict[str, Any]
+    picture: NotRequired[Mapping[str, Any]]  # a PicturePlan; older versions have none
 
 
 TIMELINE_SNAPSHOT_NAME = "timeline.json"
@@ -905,10 +906,7 @@ def _read_pinned_timeline(directory: Path) -> bytes:
 
 
 def version_timeline_snapshot(project: EpisodeProject, version_id: str) -> TimelineSnapshot | None:
-    """The frozen timeline of *version_id*, or None when there is no usable file.
-
-    Never raises. None covers both an absent file and a damaged one (logged).
-    """
+    """The frozen timeline of *version_id*, or None for an absent or damaged (logged) file."""
     try:
         get_version(project, version_id)
     except KeyError:

@@ -196,6 +196,7 @@ for _mod, _syms in (
         "StillExtractResult VideoProxyService VideoProxyStorageStatus project_camera_quick_fps "
         "project_camera_sources project_has_cameras resolve_project_camera_source",
     ),
+    ("review_picture_plan", "PicturePlan plan_review_picture"),
     (
         "video_program",
         "ProgramEditOutcome ProgramMode apply_director_params apply_pin_edit apply_program_mode",

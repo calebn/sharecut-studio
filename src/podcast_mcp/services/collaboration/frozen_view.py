@@ -17,6 +17,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.review_versions import (
     REVIEW_ARTIFACTS_RELDIR,
     TIMELINE_SNAPSHOT_FORMAT,
@@ -76,10 +77,11 @@ _cache: OrderedDict[tuple[str, str, str], tuple[tuple[int, int, int, int], Timel
 _cache_lock = threading.Lock()
 
 
-def build_timeline_snapshot(dumped: Mapping[str, Any]) -> TimelineSnapshot:
+def build_timeline_snapshot(dumped: Mapping[str, Any], project: EpisodeProject) -> TimelineSnapshot:
     """The sidecar body for a FULL guest-audience dump: sanitized, superset of words."""
     from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
+    from podcast_mcp.services.media import plan_review_picture
 
     view = dict(sanitize_guest_project_view(dict(dumped), words=GuestWords.SELECTABLE))
     for key in _LIVE_ONLY_KEYS:
@@ -90,7 +92,9 @@ def build_timeline_snapshot(dumped: Mapping[str, Any]) -> TimelineSnapshot:
         premix["rebuilding"] = False
         premix.pop("rebuilding_until", None)
         view["render_status"] = {**rs, "premix": premix}
-    return TimelineSnapshot(format=TIMELINE_SNAPSHOT_FORMAT, view=view)
+    # Stored without cameras too: an absent plan means an older version, which shows the live edit.
+    picture = plan_review_picture(project).to_json()
+    return TimelineSnapshot(format=TIMELINE_SNAPSHOT_FORMAT, view=view, picture=picture)
 
 
 def is_frozen_role(caps: Sequence[str] | None) -> bool:

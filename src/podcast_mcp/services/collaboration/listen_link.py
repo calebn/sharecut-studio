@@ -121,7 +121,7 @@ def _build_locked_timeline_snapshot(ws: ProjectWorkspace) -> TimelineSnapshot:
         snapshots=[],
     )
     dumped = dump_projection_in_place(ws, projection="full", audience="guest", history=no_history)
-    return build_timeline_snapshot(dumped)
+    return build_timeline_snapshot(dumped, ws.project)
 
 
 def _write_and_verify_stage_snapshot(stage_dir: Path, snapshot: TimelineSnapshot) -> None:

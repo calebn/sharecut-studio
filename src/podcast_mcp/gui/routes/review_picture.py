@@ -11,8 +11,10 @@ from fastapi import Request
 from podcast_mcp.gui.audio import pinned_audio_response
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.gui.routes.share_common import audio_slot
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     CAP_VIEW,
+    ReviewService,
     admitted_share_workspace,
     has_capability,
     open_resolved_share_workspace,
@@ -36,6 +38,18 @@ _PICTURE_ASSET_HEADERS = {
 _CAMERA_NOT_FOUND_CODES = frozenset({"no_video", "camera_media_missing", "video_metadata_missing"})
 
 
+def _live_quick_fp(ws: ProjectWorkspace, quick_fp: str) -> str:
+    """The cache key of a camera file the current edit has, or a coded 404."""
+    if not project_has_cameras(ws.project):
+        raise CodedFileNotFoundError("Project has no cameras.", code="no_video")
+    try:
+        return resolve_project_camera_source(ws.project, ws.path.parent, quick_fp).quick_fp
+    except CodedValueError as exc:
+        if exc.code in _CAMERA_NOT_FOUND_CODES:
+            raise CodedFileNotFoundError("Camera media unavailable.", code=exc.code) from exc
+        raise
+
+
 def resolve_review_picture_target(
     row: Mapping[str, Any], quick_fp: str, asset_path: str
 ) -> tuple[Path, str]:
@@ -48,19 +62,16 @@ def resolve_review_picture_target(
         raise CodedPermissionError(
             "Share does not allow viewing.", code="share_capability_required"
         )
-    _resolved_row, ws = open_resolved_share_workspace(row)
-    if not project_has_cameras(ws.project):
-        raise CodedFileNotFoundError("Project has no cameras.", code="no_video")
+    resolved_row, ws = open_resolved_share_workspace(row)
+    plan = ReviewService(ws).stored_picture_plan(resolved_row)
+    if plan is None:
+        fp = _live_quick_fp(ws, quick_fp)
+    elif quick_fp in plan.quick_fps():
+        fp = quick_fp
+    else:
+        raise CodedFileNotFoundError("Camera media unavailable.", code="camera_media_missing")
     try:
-        source = resolve_project_camera_source(ws.project, ws.path.parent, quick_fp)
-    except CodedValueError as exc:
-        if exc.code in _CAMERA_NOT_FOUND_CODES:
-            raise CodedFileNotFoundError("Camera media unavailable.", code=exc.code) from exc
-        raise
-    try:
-        asset = VideoProxyService(ws.path.parent).resolve_guest_review_picture_asset(
-            source.quick_fp, asset_path
-        )
+        asset = VideoProxyService(ws.path.parent).resolve_guest_review_picture_asset(fp, asset_path)
     except CodedValueError as exc:
         if exc.code == "not_found":
             raise CodedFileNotFoundError("Picture asset not found.", code="not_found") from exc
