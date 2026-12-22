@@ -19,7 +19,6 @@ from podcast_mcp.models.video import Aspect, Camera, CameraMedia, FrameBox, Over
 from podcast_mcp.services.media._video_export_paths import (
     _episode_duration_sec,
     _invalid,
-    _master_audio_file,
     _resolve_contained_path,
     normalize_shot_cameras,
     resolve_frame_box,
@@ -582,7 +581,7 @@ def _collect_overlays(
 
 
 def build_handoff_spec(
-    project: EpisodeProject, ws_root: Path, master: Path | str | None
+    project: EpisodeProject, ws_root: Path, mfile: Path | None
 ) -> _vh.HandoffTimelineSpec:
     """Assemble primary/secondary camera tracks, overlay lanes, master audio, and markers."""
     dur = _episode_duration_sec(project)
@@ -606,7 +605,6 @@ def build_handoff_spec(
     extra_tracks.extend(ov_tracks)
 
     assets, aclips = list(amap.values()), list[_vh.HandoffClip]()
-    mfile = _master_audio_file(project, ws_root, master, strict=True)
     if mfile is not None:
         aid = "master_audio" if "master_audio" not in amap else "__master_audio__"
         ah = (aid, mfile.name, mfile.as_uri(), dur, rate, 0, 0, False, True, 2, 48000)

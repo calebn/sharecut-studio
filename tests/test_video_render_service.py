@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines import video_export_orchestrator as _vo
 from podcast_mcp.engines import video_export_presets as _vp
@@ -44,6 +45,12 @@ from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress, RecordingProgress, bind_progress
 from podcast_mcp.util.project_state import render_cancel_scope
+
+
+@pytest.fixture(autouse=True)
+def _planted_master(monkeypatch: pytest.MonkeyPatch) -> None:
+    trust_planted_master(monkeypatch)
+
 
 _HW_PROBE = VideoEncoderProbe(
     tier="hw",
@@ -86,9 +93,9 @@ def _setup_video_ws(
     if with_video_file:
         cam_file.write_bytes(b"synthetic-camera-bytes")
     if with_master_audio:
-        export_dir = workspace / "export"
-        export_dir.mkdir(exist_ok=True)
-        (export_dir / "mastered.wav").write_bytes(b"RIFF-synthetic-wav")
+        artifacts = workspace / "artifacts"
+        artifacts.mkdir(exist_ok=True)
+        (artifacts / "mastered.wav").write_bytes(b"RIFF-synthetic-wav")
 
     proj = EpisodeProject.create("Video Render Ep", str(workspace))
     proj.sources.append(
@@ -204,7 +211,7 @@ def test_real_ffmpeg_chunk_render_cache_reuse_and_social_clip(tmp_path: Path) ->
     ws.project.sources[1].video.height = 240
     save_project(ws.project, ws.path)
     raw_cam = ws_dir / "raw" / "cam_a.mp4"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
 
     subprocess.run(
@@ -302,7 +309,7 @@ def test_real_ffmpeg_chunk_render_cache_reuse_and_social_clip(tmp_path: Path) ->
     ws_mid.project.sources[1].video.height = 240
     save_project(ws_mid.project, ws_mid.path)
     mid_cam = ws_mid_dir / "raw" / "cam_a.mp4"
-    mid_wav = ws_mid_dir / "export" / "mastered.wav"
+    mid_wav = ws_mid_dir / "artifacts" / "mastered.wav"
     mid_wav.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
@@ -1339,7 +1346,7 @@ def test_real_ffmpeg_two_camera_multicam_episode_and_social_clip(tmp_path: Path)
     ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
     cam_a = ws_dir / "raw" / "cam_a.mp4"
     cam_b = ws_dir / "raw" / "cam_b.mp4"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     enc = live_probe.encoder or "libopenh264"
 
@@ -1812,7 +1819,7 @@ def test_real_ffmpeg_intrashot_segment_switch_episode_and_social_clip(tmp_path: 
     ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
     seg0 = ws_dir / "raw" / "cam_a.mp4"
     seg1 = ws_dir / "raw" / "cam_seg1.mp4"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     enc = live_probe.encoder or "libopenh264"
 
@@ -2064,7 +2071,7 @@ def test_real_ffmpeg_hold_and_slate_render(tmp_path: Path) -> None:
     ws_dir = tmp_path / "ep_live_hold_slate"
     ws = _setup_video_ws(ws_dir, duration_sec=1.5, with_video_file=False, with_master_audio=False)
     cam_a = ws_dir / "raw" / "cam_a.mp4"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     enc = live_probe.encoder or "libopenh264"
 
@@ -2356,7 +2363,7 @@ def test_real_ffmpeg_project_broll_and_still_overlays(tmp_path: Path) -> None:
     cam_a = ws_dir / "raw" / "cam_a.mp4"
     broll_mp4 = ws_dir / "raw" / "broll_red.mp4"
     still_png = ws_dir / "raw" / "still_green.png"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     enc = live_probe.encoder or "libopenh264"
 
@@ -2807,7 +2814,7 @@ def test_real_ffmpeg_2up_split_screen_shot_also(tmp_path: Path) -> None:
     ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
     cam_a = ws_dir / "raw" / "cam_a.mp4"
     cam_b = ws_dir / "raw" / "cam_b.mp4"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     enc = live_probe.encoder or "libopenh264"
 
@@ -3177,7 +3184,7 @@ def test_real_ffmpeg_lower_third_ass_render(tmp_path: Path) -> None:
     ws_dir = tmp_path / "ep_live_lt"
     ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
     cam_a = ws_dir / "raw" / "cam_a.mp4"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     enc = live_probe.encoder or "libopenh264"
     subprocess.run(
@@ -3590,7 +3597,7 @@ def test_real_ffmpeg_composite_co_camera_framing_shift_pixels(tmp_path: Path) ->
     ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
     cam_a = ws_dir / "raw" / "cam_a.mp4"
     cam_b = ws_dir / "raw" / "cam_b.mp4"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     enc = live_probe.encoder or "libopenh264"
 
@@ -3910,7 +3917,7 @@ def test_real_ffmpeg_single_camera_vertical_reframe_shift_pixels(tmp_path: Path)
     ws_dir = tmp_path / "ep_live_single_vert"
     ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
     cam_a = ws_dir / "raw" / "cam_a.mp4"
-    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav = ws_dir / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     enc = live_probe.encoder or "libopenh264"
 
@@ -4085,6 +4092,7 @@ def test_render_project_video_mid_render_cancellation_preserves_cache_and_cleans
     ws_dir = tmp_path / "ep_cancel"
     ws = _setup_video_ws(ws_dir, duration_sec=130.0)
     out_dest = ws_dir / "export" / "youtube_1080p.mp4"
+    out_dest.parent.mkdir(exist_ok=True)
     out_dest.write_bytes(b"prior-complete-export")
 
     calls: list[list[str]] = []

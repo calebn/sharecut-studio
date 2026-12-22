@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_master import held_master
 from podcast_mcp.services.media._video_render_captions import (
     chunk_lower_third_cache_key,
     lower_thirds_for_slices,
@@ -49,13 +51,13 @@ from podcast_mcp.services.media._video_render_sources import (
     chunk_sync_cache_key,
     resolve_camera_sources,
     resolve_chunk_shot_slices,
-    resolve_master_audio,
     resolve_social_shot_slices,
     validate_cache_dir_rel,
 )
 from podcast_mcp.services.media.video_export import (
     _DEFAULT_CACHE_DIR_REL,
     EncoderProbeInput,
+    SocialVideoClipPlanResult,
     _program_fps,
     _require_video,
     _resolve_contained_path,
@@ -279,11 +281,36 @@ class VideoRenderService:
             sub_rel=Path("export"),
             label="output_path",
         )
+        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
         probe = self._probe()
         self._validate_readiness(ws, opts, preset, probe)
-        master_audio = resolve_master_audio(
-            ws, ws_root, opts.master_audio_path, require_master_audio=opts.require_master_audio
-        )
+        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        with held_master(
+            ws,
+            opts.master_audio_path,
+            (ws_root / cache_rel).resolve(),
+            required=opts.require_master_audio,
+            cancel_check=cancel_cb,
+        ) as master_audio:
+            # Mixing takes minutes and adopts an edit saved meanwhile, so check that one too.
+            self._validate_readiness(ws, opts, preset, probe)
+            return self._render_and_mux(
+                ws, (opts, preset, tpl), master_audio, out_dest, progress, cancel_cb
+            )
+
+    def _render_and_mux(
+        self,
+        ws: ProjectWorkspace,
+        choice: tuple[VideoRenderOptions, _vp.VideoExportPreset, _vo.BrandTemplate | None],
+        master_audio: Path | None,
+        out_dest: Path,
+        progress: ProgressReporter | None,
+        cancel_cb: Callable[[], bool] | None,
+    ) -> VideoRenderResult:
+        opts, preset, tpl = choice
+        probe = self._probe()
+        ws_root = ws.path.parent.expanduser().resolve()
+        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
         sources = resolve_camera_sources(ws, ws_root)
         fps = _program_fps(ws.project, preset)
         avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
@@ -295,14 +322,12 @@ class VideoRenderService:
         target = RenderTarget(
             preset, avail, fps, probe, opts.allow_hevc_hardware, overlays, lower_thirds, tpl
         )
-        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
         plan = plan_project_video_export(
             ws,
             preset_id=preset.id,
             probe=probe,
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
-        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
         cache_dir = (ws_root / cache_rel).resolve()
         timeline = SessionTimeline(ws.project)
         with resolve_progress_task(
@@ -359,7 +384,6 @@ class VideoRenderService:
     ) -> tuple[
         RenderTarget,
         tuple[ResolvedSlice, ...],
-        Path | None,
         tuple[_veo.EncoderCandidate, ...],
     ]:
         ws_root = ws.path.parent.expanduser().resolve()
@@ -383,9 +407,6 @@ class VideoRenderService:
             fps,
             canvas=(avail.effective_width, avail.effective_height, preset.aspect),
         )
-        master_audio = resolve_master_audio(
-            ws, ws_root, opts.master_audio_path, require_master_audio=opts.require_master_audio
-        )
         target = RenderTarget(
             preset,
             avail,
@@ -399,7 +420,7 @@ class VideoRenderService:
         ladder = build_render_ladder(
             probe, preset, avail, allow_hevc_hardware=opts.allow_hevc_hardware
         )
-        return target, slices, master_audio, ladder
+        return target, slices, ladder
 
     def render_project_social_clip(
         self,
@@ -423,8 +444,9 @@ class VideoRenderService:
         if not isinstance(opts.allow_hevc_hardware, bool):
             raise _err("allow_hevc_hardware must be a bool.")
         tpl = validate_brand_template(opts.brand_template)
-
-        clip_plan = plan_project_social_clip(
+        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        plan_clip = partial(
+            plan_project_social_clip,
             ws,
             clip_id=clip_id,
             start_sec=start_sec,
@@ -433,8 +455,27 @@ class VideoRenderService:
             write_sidecar=False,
             probe=self._probe,
             allow_hevc_hardware=opts.allow_hevc_hardware,
-            master_audio_path=opts.master_audio_path,
         )
+        plan_clip(master_audio_path=opts.master_audio_path)
+        with held_master(
+            ws,
+            opts.master_audio_path,
+            ws.path.parent.expanduser().resolve() / _DEFAULT_CACHE_DIR_REL,
+            required=opts.require_master_audio,
+            cancel_check=cancel_cb,
+        ) as master_audio:
+            clip_plan = plan_clip(master_audio_path=master_audio)
+            return self._render_clip(ws, (opts, tpl, clip_plan), master_audio, progress, cancel_cb)
+
+    def _render_clip(
+        self,
+        ws: ProjectWorkspace,
+        choice: tuple[SocialClipRenderOptions, _vo.BrandTemplate | None, SocialVideoClipPlanResult],
+        master_audio: Path | None,
+        progress: ProgressReporter | None,
+        cancel_cb: Callable[[], bool] | None,
+    ) -> SocialClipRenderResult:
+        opts, tpl, clip_plan = choice
         ws_root = ws.path.parent.expanduser().resolve()
         sc_dest: Path | None = None
         if opts.write_sidecar:
@@ -445,8 +486,7 @@ class VideoRenderService:
                 label="sidecar",
             )
         out_dest = _resolve_contained_path(ws_root, clip_plan.video_relpath, label="output_path")
-        target, slices, master_audio, ladder = self._social_clip_setup(ws, clip_plan, opts, tpl)
-        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        target, slices, ladder = self._social_clip_setup(ws, clip_plan, opts, tpl)
         base_ass = compute_clip_ass_text(
             ws,
             target,

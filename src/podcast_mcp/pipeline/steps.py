@@ -790,6 +790,10 @@ def _saved_stem_inputs_changed(
     return _stem_inputs_changed(saved, expected, render_roles, defaults)
 
 
+class StemInputsChangedError(RuntimeError):
+    """An edit landed while the stems it changes were rendering."""
+
+
 STEM_RENDER_STEPS = frozenset({"render_dialogue_stems", "assemble_timeline"})
 _NOOP_STEM_SUMMARY = re.compile(r"0 rendered, \d+ cached \(\d+ total\)")
 
@@ -919,7 +923,7 @@ def _render_track_stems(
             project_file_revision(project) != initial_revision
             and _saved_stem_inputs_changed(project, expected, render_roles, defaults)
         ):
-            raise RuntimeError("project changed during stem rendering; retry the render")
+            raise StemInputsChangedError("project changed during stem rendering; retry the render")
         meta = artifact(project, "track_outputs.json")
         write_json_atomic(meta, {k: str(v) for k, v in rendered.items()})
     if waveforms:
@@ -1103,6 +1107,7 @@ def ensure_current_premix(project: EpisodeProject, defaults: dict[str, Any]) -> 
     if premix_path(project).is_file() and not premix_is_stale(project, defaults):
         return False
     assemble_timeline(project, defaults)
+    raise_if_cancel_requested(current_cancel_check())
     mix_with_music(project, defaults)
     if premix_is_stale(project, defaults):
         stuck = [
@@ -1119,19 +1124,26 @@ def ensure_current_premix(project: EpisodeProject, defaults: dict[str, Any]) -> 
     return True
 
 
+def master_is_current(project: EpisodeProject, defaults: dict[str, Any]) -> bool:
+    """Whether ``mastered.wav`` came from the current, fresh premix."""
+    from podcast_mcp.engines.play_audit import mastered_is_fresh, premix_is_stale
+
+    return (
+        read_master_qc(project) is not None
+        and mastered_is_fresh(project, MasterTarget.from_defaults(defaults))
+        and not premix_is_stale(project, defaults)
+    )
+
+
 @with_render_lock
 def ensure_current_master(project: EpisodeProject, defaults: dict[str, Any]) -> Path:
     """Master again unless ``mastered.wav`` came from the current, fresh premix."""
-    from podcast_mcp.engines.play_audit import mastered_is_fresh, mastered_path, premix_is_stale
+    from podcast_mcp.engines.play_audit import mastered_path
 
-    if (
-        read_master_qc(project) is None
-        or not mastered_is_fresh(project, MasterTarget.from_defaults(defaults))
-        or premix_is_stale(project, defaults)
-    ):
-        master_loudness(project, defaults)
-    else:
+    if master_is_current(project, defaults):
         _rejudge_master_qc(project, defaults)
+    else:
+        master_loudness(project, defaults)
     return mastered_path(project)
 
 
@@ -1234,6 +1246,7 @@ def master_loudness(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
     target = MasterTarget.from_defaults(defaults)
     limits = MasterQcLimits.from_defaults(defaults)
     rebuilt = ensure_current_premix(project, defaults)
+    raise_if_cancel_requested(current_cancel_check())
     if not rebuilt:
         reused = _reuse_current_master(project, defaults, target)
         if reused is not None:

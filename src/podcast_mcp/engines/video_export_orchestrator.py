@@ -634,7 +634,7 @@ def evaluate_video_deliver_readiness(
     base_req = ob + cb
     req = math.ceil(Fraction(base_req) * Fraction(str(_v.flt(disk_headroom_multiplier, "m", 1.0))))
     bp = (
-        (not has_audio, "Master audio mix missing; render mix before video export."),
+        (not has_audio, "The episode has no audible track to mix."),
         (p.tier == "none" or not p.encoder, "No compatible video encoder available."),
         (u > 0, f"{u} active program camera angle(s) are not yet time-synced."),
         (m > 0, f"{m} source video file(s) missing or offline."),

@@ -826,6 +826,15 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   `_video_render_captions.py` (`resolve_project_lower_thirds`,
   `build_chunk_ass_text`) formats ASS `lower_third` subtitles escaped with
   `escape_ffmpeg_filter_path`.
+- **Master mix (`_video_master.py`, #6038):** a render muxes `artifacts/mastered.wav`,
+  the same master an audio export encodes. `refresh_master` mixes and masters it again
+  first when the edit changed. It repeats that when an edit is saved meanwhile, and
+  stops with `project_changed` after three tries, so sound and picture are always the
+  same edit. Readiness blocks when no track is audible. The render holds its own link
+  to that master (`.master-*.wav` in the chunk cache folder, a copy where links aren't
+  supported) until it ends, so a remix during the render can't change its sound.
+  Hand-offs point at `mastered.wav` itself. `master_audio_path` names another file and
+  skips all of this.
 - **Audio muxing (`MediaSeek`):** `build_mux_master_args` seeks into rendered
   WAV audio with `MediaSeek.at`, `atrim`, and `asetpts=PTS-STARTPTS`, then muxes
   `-c:v copy -c:a aac -movflags +faststart -use_editlist 1`.

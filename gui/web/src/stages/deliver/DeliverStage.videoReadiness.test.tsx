@@ -266,7 +266,7 @@ describe("DeliverStage video readiness row", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Master audio missing")).toBeTruthy();
+      expect(screen.getByText("No audible track")).toBeTruthy();
     });
     expect(mocks.fetchVideoExportReadiness).toHaveBeenCalledTimes(1);
 

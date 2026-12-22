@@ -34,7 +34,7 @@ function attentionDetail(res: VideoExportReadinessResponse): string {
     parts.push(plural(res.unsynced_cameras ?? 0, "unsynced camera"));
   }
   if (res.master_audio_present === false) {
-    parts.push("Master audio missing");
+    parts.push("No audible track");
   }
   if (res.encoder_tier === "none") {
     parts.push("No video encoder");
