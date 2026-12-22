@@ -654,7 +654,6 @@ type Actions = {
   speaker: (turnId: string, anchor: HTMLElement) => void;
 };
 
-/** Read by the pills alone: a new `seamRoll` renders them, not the turns. */
 const SeamRollContext = createContext<ScriptPaneProps["seamRoll"]>(undefined);
 
 const NO_CARETS: readonly ScriptCaret[] = [];
@@ -2042,11 +2041,9 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
     const stale = useCallback(() => {
       layoutCache.current = null;
     }, []);
-    // In a short frame the header scrolls inside the body, and its height moves
-    // the words without resizing the body.
-    const chrome = () =>
+    const headerInBody = () =>
       bodyRef.current?.querySelector(":scope > .sys-script-chrome");
-    useResizeObserver([bodyRef, chrome], stale, bodyShown);
+    useResizeObserver([bodyRef, headerInBody], stale, bodyShown);
     useEffect(() => {
       document.fonts?.addEventListener("loadingdone", stale);
       return () => document.fonts?.removeEventListener("loadingdone", stale);
@@ -2116,7 +2113,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       );
       setPlaces((prev) => (samePlace(prev, next) ? prev : next));
     }, [startAt, endAt]);
-    useResizeObserver([bodyRef, chrome], replaceHandles, handlesShown);
+    useResizeObserver([bodyRef, headerInBody], replaceHandles, handlesShown);
     useEffect(() => {
       if (!handlesShown) return;
       document.fonts?.addEventListener("loadingdone", replaceHandles);

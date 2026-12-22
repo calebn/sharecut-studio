@@ -386,7 +386,6 @@ describe("ScriptHost single Replace", () => {
   });
 
   it("replaces again after a save that changed no rows", async () => {
-    // The replacement was undone before its document reached this tab.
     const save = serveScript();
     await openReplace("maya", "Maia");
     const button = screen.getByRole("button", { name: "Replace" });
