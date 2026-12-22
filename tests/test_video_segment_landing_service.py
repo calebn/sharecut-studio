@@ -304,11 +304,16 @@ class TestLandingContinuityAndUndo:
         with pytest.raises(CodedValueError, match="missing a sync row"):
             audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="take_a")
 
-        # A segment whose take cannot be read is never silently left out.
-        bad.sync[:] = []
+        # A segment whose take cannot be read is never silently left out:
+        # it still fails closed, on the audit and on a new landing alike.
         bad.label = "not-json"
         with pytest.raises(CodedValueError, match="malformed landing metadata"):
             audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="take_b")
+        _, sha_c, _ = _write_seg(ws_root, "raw/segments/c0.mp4", b"take-c-seg0")
+        with pytest.raises(CodedValueError, match="malformed landing metadata"):
+            land_video_segment(
+                ws, segment=spec("take_c", sha_c), segment_path="raw/segments/c0.mp4"
+            )
 
     def test_segment_take_id_reads_only_a_named_take(self) -> None:
         assert svc._segment_take_id('{"take_id": " t1 "}') == "t1"

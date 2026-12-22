@@ -344,7 +344,11 @@ def _plan_from_project_media(
 
 
 def _segment_take_id(raw: str | None) -> str | None:
-    """The take a segment's landing metadata names, or None when it is unreadable."""
+    """The take a segment's landing metadata names, or None when it is unreadable.
+
+    Looser than ``segment_media_take_id`` on purpose: a segment with any other
+    bad field still names its take, so it fails only that take (#6533).
+    """
     try:
         data = json.loads(raw) if isinstance(raw, str) else None
     except json.JSONDecodeError:
