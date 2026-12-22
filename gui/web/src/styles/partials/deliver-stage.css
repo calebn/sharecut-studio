@@ -674,6 +674,12 @@
     max-inline-size: 100%;
   }
 
+  /* The name takes its own line when the tile leaves it too little room. */
+  .dv-page .dv-file-text {
+    flex: 1 1 8rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .dv-page :is(.dv-file-name, .dv-file-bytes, .dv-file-stale, .dv-save) {
     white-space: normal;
     overflow-wrap: anywhere;

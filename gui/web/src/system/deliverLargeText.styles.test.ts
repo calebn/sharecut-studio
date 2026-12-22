@@ -50,6 +50,12 @@ describe("Deliver page at 200 to 300% text (#3787)", () => {
     expect(largeText).not.toMatch(/\.ui-control[^{]*\{[^}]*min-inline-size/);
   });
 
+  it("lets an exported file's name drop under its tile instead of squeezing it", () => {
+    expect(largeText).toMatch(
+      /\.dv-page \.dv-file-text\s*\{[^}]*flex:\s*1 1 8rem;[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/,
+    );
+  });
+
   it("restores the touch minimum width on segmented field choices under coarse pointer", () => {
     const coarse = stage.slice(stage.indexOf("@media (pointer: coarse)"));
     const coarseBlock = blockAt(coarse, 0);
