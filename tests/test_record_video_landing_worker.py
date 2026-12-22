@@ -763,16 +763,151 @@ def test_decline_then_stop_is_refused_and_purged(world: World) -> None:
     assert world.client.head_object(object_key) is None
 
 
-def test_decline_accept_then_stop_lands(world: World) -> None:
+def _consent_at(world: World, accepted: bool, at_ms: int) -> None:
+    world.svc.submit(
+        _cmd("Consent", pid=world.guest, payload={"accepted": accepted}),
+        now_wall_ms=world.wall + at_ms,
+    )
+
+
+def _declined_take(world: World) -> None:
     world.start_take()
-    world.consent(False)
-    world.consent(True)
-    world.ack_audio(0, ((0, 0, 4.0),))
+    _consent_at(world, False, 4_000)
+    _consent_at(world, True, 8_000)
+    world.ack_audio(0, ((0, 0, 14.0),))
     world.stop_take()
     world.land_audio()
-    key = world.row(0, 0, world.mp4(2.0))
+
+
+def _assert_refused_and_purged(world: World, key: VideoSegmentKey) -> None:
+    row = world.get(key)
+    assert (row.state, row.reason, row.purge_owed) == (_S.REFUSED, "consent_withdrawn", False)
+    final = Path(world.project().workspace_dir) / video_segment_relpath(
+        world.sid, world.guest, key.take_index, key.segment_index, row.sha256
+    )
+    assert not final.exists()
+    assert world.client.head_object(row.object_key) is None
+    assert world.media() == []
+
+
+def test_video_before_a_decline_and_after_the_next_accept_lands(world: World) -> None:
+    _declined_take(world)
+    before = world.row(0, 0, world.mp4(2.0), start=2.0)
+    after = world.row(0, 1, world.mp4(3.0), start=8.0, duration=3.0)
+    world.drain(world.worker())
+    assert world.get(before).state is _S.LANDED
+    assert world.get(after).state is _S.LANDED
+
+
+@pytest.mark.parametrize("state", [_S.OPEN, _S.UPLOADED], ids=["open", "uploaded"])
+def test_video_that_starts_in_a_declined_span_is_refused_without_a_download(
+    world: World, state: VideoSegmentState
+) -> None:
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(2.0), start=5.0, state=state)
+    counting = Counting(world.client)
+    world.client = counting
+    world.drain(world.worker())
+    assert "get_range" not in counting.calls
+    _assert_refused_and_purged(world, key)
+
+
+@pytest.mark.parametrize(
+    ("start", "seconds"),
+    [(2.0, 3.0), (3.0, 7.0), (7.0, 3.0)],
+    ids=["straddles_decline", "covers_span", "straddles_accept"],
+)
+def test_video_that_overlaps_a_declined_span_is_refused_and_purged(
+    world: World, start: float, seconds: float
+) -> None:
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(seconds), start=start, duration=seconds)
+    world.drain(world.worker())
+    _assert_refused_and_purged(world, key)
+
+
+def test_a_declared_length_that_overruns_a_decline_lands_when_the_file_ends_first(
+    world: World,
+) -> None:
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(2.0), start=2.0, duration=4.0)
     world.drain(world.worker())
     assert world.get(key).state is _S.LANDED
+
+
+def test_a_measured_length_a_little_over_the_declared_one_still_counts_against_a_decline(
+    world: World,
+) -> None:
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(2.0), start=2.0, duration=2.0)
+    world.drain(world.worker(probe=_measured(world, 2.3)))
+    _assert_refused_and_purged(world, key)
+
+
+@pytest.mark.parametrize(("start", "lands"), [(2.0, False), (4.0, True)])
+def test_video_from_before_the_first_accept_is_refused(
+    world: World, start: float, lands: bool
+) -> None:
+    world.svc.submit(_cmd("Join", payload={"display_name": "Host"}), now_wall_ms=world.wall)
+    world.consent(False)
+    world.start_take()
+    _consent_at(world, True, 4_000)
+    world.ack_audio(0, ((0, 4_000, 8.0),))
+    world.stop_take()
+    world.land_audio()
+    key = world.row(0, 0, world.mp4(2.0), start=start)
+    world.drain(world.worker())
+    if lands:
+        assert world.get(key).state is _S.LANDED
+    else:
+        _assert_refused_and_purged(world, key)
+
+
+@pytest.mark.parametrize(("start", "lands"), [(2.0, True), (4.5, False)])
+def test_a_declined_span_is_read_on_the_clock_that_skips_pauses(
+    world: World, start: float, lands: bool
+) -> None:
+    world.start_take()
+    world.svc.submit(_cmd("Pause"), now_wall_ms=world.wall + 1_000)
+    world.svc.submit(_cmd("Resume"), now_wall_ms=world.wall + 5_000)
+    _consent_at(world, False, 8_000)
+    _consent_at(world, True, 12_000)
+    world.ack_audio(0, ((0, 0, 14.0),))
+    world.stop_take()
+    world.land_audio()
+    key = world.row(0, 0, world.mp4(2.0), start=start)
+    world.drain(world.worker())
+    if lands:
+        assert world.get(key).state is _S.LANDED
+    else:
+        _assert_refused_and_purged(world, key)
+
+
+def test_a_take_without_consent_windows_lands_as_before(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.record import video_landing_authority as authority
+
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(2.0), start=5.0)
+    real = authority._roster
+
+    def windowless(project: Any, session_id: str) -> Any:
+        snap = real(project, session_id)
+        takes = [t.model_copy(update={"consent_windows": {}}) for t in snap.takes]
+        return snap.model_copy(update={"takes": takes})
+
+    monkeypatch.setattr(authority, "_roster", windowless)
+    world.drain(world.worker())
+    assert world.get(key).state is _S.LANDED
+
+
+def test_a_declined_span_is_still_refused_after_a_new_room_is_minted(world: World) -> None:
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(3.0), start=3.0, duration=3.0)
+    ShareService(world.ws).create_record_room()
+    world.drain(world.worker())
+    _assert_refused_and_purged(world, key)
 
 
 def test_an_unreadable_roster_or_missing_person_waits_and_purges_nothing(
