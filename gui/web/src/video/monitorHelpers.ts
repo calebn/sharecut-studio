@@ -15,6 +15,7 @@ import {
   clampLipOffsetMs,
 } from "./lipSyncCalibration";
 import { findMatchingSegment, manifestTierSegments } from "./monitorSlotMedia";
+import { gridOf, gridSize, isGrid, PROGRAM_GRIDS } from "./programGrids";
 
 export const MIN_MONITOR_LIP_OFFSET_MS = -150;
 export const MAX_MONITOR_LIP_OFFSET_MS = 150;
@@ -27,9 +28,7 @@ const VALID_ASPECT_RATIOS: readonly AspectRatio[] = [
 ];
 const MONITOR_LAYOUTS: readonly CompositorLayoutKind[] = [
   "single",
-  "split_2up",
-  "grid_3up",
-  "grid_4up",
+  ...PROGRAM_GRIDS,
   "pip",
 ];
 
@@ -212,4 +211,15 @@ export function availableTiersFor(
     fullResStill: hasMedia || manifest.stills.length > 0,
     spriteScrub: manifest.sprites.length > 0,
   };
+}
+
+/** The layout to draw with `count` cameras: a big grid shrinks to fit them. */
+export function layoutForCameras(
+  layout: CompositorLayoutKind,
+  count: number,
+): CompositorLayoutKind {
+  if (count <= 1) return layout === "wide" ? layout : "single";
+  if (!isGrid(layout)) return layout;
+  const size = gridSize(layout);
+  return size > 4 && size > count ? (gridOf(count) ?? layout) : layout;
 }

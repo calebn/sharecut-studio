@@ -73,6 +73,22 @@ describe("selectFrameSourceTier", () => {
     expect(desktopOptIn.decodesOriginal4K).toBe(false);
   });
 
+  it("plays grids of five and more from the 360p files, also with 1080p on", () => {
+    const tierOf = (tiles: number, proxy360p = true) =>
+      selectFrameSourceTier({
+        mode: "playing",
+        deviceClass: "desktop",
+        isTunnelOrShare: false,
+        hasCameraMedia: true,
+        hostLocal1080pOptIn: true,
+        tiles,
+        availableTiers: { ...ALL_AVAILABLE, proxy360p },
+      }).tier;
+    expect(tierOf(4)).toBe("proxy_1080p_local");
+    expect(tierOf(5)).toBe("proxy_360p");
+    expect(tierOf(9, false)).toBe("proxy_1080p_local");
+  });
+
   it("promotes paused/reframing to full_res_still, scrubbing to sprite_scrub, and handles slates", () => {
     const paused = selectFrameSourceTier({
       mode: "paused",

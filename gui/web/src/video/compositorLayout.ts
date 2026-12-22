@@ -4,21 +4,16 @@
  * shared phone layout resolver with `#6039` VID-12).
  */
 
+import type { ProgramGridLayout } from "../types/programSwitch";
 import {
   type AVSyncCorrection,
   audioClockToVideoTargetSec,
   evaluateAVSyncError,
 } from "./lipSyncCalibration";
+import { gridSize, PROGRAM_GRIDS } from "./programGrids";
 
 const RATIO_KEYS = ["16:9", "9:16", "1:1", "4:5"] as const;
-const LAYOUTS = [
-  "single",
-  "wide",
-  "split_2up",
-  "grid_3up",
-  "grid_4up",
-  "pip",
-] as const;
+const LAYOUTS = ["single", "wide", ...PROGRAM_GRIDS, "pip"] as const;
 const SLATES = [
   "no_camera",
   "offline",
@@ -307,8 +302,41 @@ function splitAxis(total: number, gutter: number, label: string) {
   return { a, b: avail - a, b0: a + gutter };
 }
 
+/**
+ * Equal tiles in rows, two across on a tall canvas and three on the others, with
+ * a short last row centered, as export places them.
+ */
+function evenGridRects(
+  count: number,
+  w: number,
+  h: number,
+  gutter: number,
+  across: number,
+): readonly PixelRect[] {
+  const rows = Math.ceil(count / across);
+  const stepX = (w + gutter) / across;
+  const stepY = (h + gutter) / rows;
+  if (Math.min(stepX, stepY) - gutter < 1)
+    throw new RangeError(`canvas too small for ${String(count)} tiles`);
+  const edge = (at: number) => Math.round(at);
+  return Array.from({ length: count }, (_, i) => {
+    const row = Math.floor(i / across);
+    const inRow = Math.min(across, count - row * across);
+    const left = ((i % across) + (across - inRow) / 2) * stepX;
+    const top = row * stepY;
+    const x = edge(left);
+    const y = edge(top);
+    return r(
+      x,
+      y,
+      edge(left + stepX - gutter) - x,
+      edge(top + stepY - gutter) - y,
+    );
+  });
+}
+
 function buildGridRects(
-  layout: "split_2up" | "grid_3up" | "grid_4up",
+  layout: ProgramGridLayout,
   w: number,
   h: number,
   gutter: number,
@@ -320,6 +348,8 @@ function buildGridRects(
       ? [r(0, 0, w, s.a), r(0, s.b0, w, s.b)]
       : [r(0, 0, s.a, h), r(s.b0, 0, s.b, h)];
   }
+  const count = gridSize(layout);
+  if (count > 4) return evenGridRects(count, w, h, gutter, isPortrait ? 2 : 3);
   const x = splitAxis(w, gutter, layout);
   const y = splitAxis(h, gutter, layout);
   if (layout === "grid_3up") {

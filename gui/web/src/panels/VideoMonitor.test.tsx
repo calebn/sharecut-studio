@@ -130,6 +130,42 @@ describe("VideoMonitor", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("offers a grid for all six cameras and draws every tile", async () => {
+    setHostProject();
+    const cameras = [1, 2, 3, 4, 5, 6].map((n) =>
+      videoCamera({
+        camera_id: `cam-${String(n)}`,
+        label: `Seat ${String(n)}`,
+        media: [
+          videoCameraMedia({
+            media_id: `media-${String(n)}`,
+            quick_fp: `fp-cam-${String(n)}`,
+          }),
+        ],
+      }),
+    );
+    vi.mocked(fetchVideoCameras).mockResolvedValue({ visible: true, cameras });
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_p, fp) =>
+      videoManifest({ quick_fp: fp }),
+    );
+    renderMonitor(true);
+    const layouts = await screen.findByRole("group", {
+      name: "Monitor layout",
+    });
+    expect(within(layouts).queryByRole("button", { name: "7-up" })).toBeNull();
+    await userEvent.click(
+      within(layouts).getByRole("button", { name: "6-up" }),
+    );
+    const viewport = screen.getByRole("region", {
+      name: "Compositor viewport",
+    });
+    expect(viewport).toHaveAttribute("data-layout", "grid_6up");
+    for (const { label } of cameras) {
+      expect(within(viewport).getByText(label)).toBeInTheDocument();
+    }
+    expect(await within(viewport).findAllByText("360p proxy")).toHaveLength(6);
+  });
+
   it("renders compositor viewport, aspect/layout selectors, tier pills, lip-sync calibration, and passes axe", async () => {
     setHostProject();
     const camA = videoCamera({ camera_id: "cam-a", label: "Host" });

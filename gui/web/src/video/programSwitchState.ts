@@ -12,6 +12,7 @@ import type {
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
+import { gridSize } from "./programGrids";
 import {
   activeShotAt,
   nonEmpty,
@@ -23,6 +24,7 @@ import {
   resolvePick,
 } from "./programPayloads";
 
+/** What G steps through; a shot's own buttons offer the bigger grids. */
 export const PROGRAM_GRID_CYCLE = [
   "split_2up",
   "grid_3up",
@@ -30,7 +32,6 @@ export const PROGRAM_GRID_CYCLE = [
 ] as const satisfies readonly ProgramGridLayout[];
 export type { ProgramGridLayout };
 
-const GRID_SIZE = { split_2up: 2, grid_3up: 3, grid_4up: 4 } as const;
 const PICK_KINDS = ["camera", "wide", "grid"] as const;
 export type ProgramSwitchState = {
   readonly hasVideo: boolean;
@@ -167,8 +168,8 @@ export function nextGridLayout(
   current: ProgramGridLayout | null,
 ): ProgramGridLayout | null {
   const synced = cameras.filter((c) => c.synced).length;
-  const fits = PROGRAM_GRID_CYCLE.filter((l) => GRID_SIZE[l] <= synced);
-  const at = current === null ? -1 : fits.indexOf(current);
+  const fits = PROGRAM_GRID_CYCLE.filter((l) => gridSize(l) <= synced);
+  const at = fits.findIndex((l) => l === current);
   return fits[(at + 1) % fits.length] ?? null;
 }
 
@@ -182,7 +183,7 @@ export function pickWant(
   if (intent.kind === "pin_grid") {
     const next = nextGridLayout(cameras, layout);
     return {
-      want: { kind: "grid", size: next ? GRID_SIZE[next] : 2 },
+      want: { kind: "grid", size: next ? gridSize(next) : 2 },
       nextGridLayout: next,
     };
   }

@@ -248,6 +248,37 @@ describe("useVideoMonitor", () => {
     expect(result.current.lipOffsetMs).toBe(0);
   });
 
+  it.each(["16:9", "9:16", "1:1", "4:5"] as const)(
+    "fills most of a %s frame with a grid of six",
+    async (aspectRatio) => {
+      vi.mocked(fetchVideoCameras).mockResolvedValue({
+        visible: true,
+        cameras: [1, 2, 3, 4, 5, 6].map((n) =>
+          videoCamera({ camera_id: `cam-${String(n)}` }),
+        ),
+      });
+      vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+      const { result } = renderHook(() =>
+        useVideoMonitor({
+          enabled: true,
+          projectPath: "/episodes/six.sharecut",
+        }),
+      );
+      await waitFor(() => expect(result.current.visible).toBe(true));
+      act(() => {
+        result.current.setAspectRatio(aspectRatio);
+        result.current.setLayout("grid_6up");
+      });
+      const { slots, canvasWidth, canvasHeight } = result.current.framePlan;
+      expect(slots).toHaveLength(6);
+      const filled = slots.reduce(
+        (sum, { slotRect }) => sum + slotRect.width * slotRect.height,
+        0,
+      );
+      expect(filled / (canvasWidth * canvasHeight)).toBeGreaterThan(0.93);
+    },
+  );
+
   it("computes multi-camera frame plans and captures stills on demand", async () => {
     const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
     const camB = videoCamera({

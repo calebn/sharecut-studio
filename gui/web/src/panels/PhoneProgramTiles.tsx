@@ -4,15 +4,13 @@ import { useVideoProgram } from "../hooks/useVideoProgram";
 import { useDawStore } from "../state/dawStore";
 import { Pill, SegmentedControl, ToggleButton } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { gridLabel } from "../video/programGrids";
 import {
   PICK_REFUSED,
   type PickWant,
   resolvePick,
 } from "../video/programPayloads";
-import {
-  type AngleStripItem,
-  GRID_LAYOUT_LABELS,
-} from "../video/videoProgramViewModel";
+import { type AngleStripItem } from "../video/videoProgramViewModel";
 
 function switchTo(item: AngleStripItem): void {
   if (item.tileKind === "wide") runPointerCommand("video.wide");
@@ -70,7 +68,7 @@ export function PhoneProgramTiles({
             }}
           >
             {item.gridLayout
-              ? `${item.label} (${GRID_LAYOUT_LABELS[item.gridLayout] ?? item.gridLayout})`
+              ? `${item.label} (${gridLabel(item.gridLayout)})`
               : item.label}
             {item.isLivePinned ? (
               <>

@@ -29,6 +29,7 @@ import {
 import {
   availableTiersFor,
   clampMonitorLipOffsetMs,
+  layoutForCameras,
   liveTargetVideoSec,
   MAX_MONITOR_LIP_OFFSET_MS,
   MIN_MONITOR_LIP_OFFSET_MS,
@@ -42,6 +43,7 @@ import {
   primaryQuickFp,
 } from "../video/monitorHelpers";
 import { slotFileTime } from "../video/monitorSlotMedia";
+import { gridSize, isGrid } from "../video/programGrids";
 import {
   clampFramingDraft,
   normalizeFocusId,
@@ -58,7 +60,8 @@ const ASPECT_STORAGE_KEY = "sharecut:videoMonitor:aspectRatio";
 const LAYOUT_STORAGE_KEY = "sharecut:videoMonitor:layout";
 const LIP_OFFSET_STORAGE_PREFIX = "sharecut:videoMonitor:lipOffsetMs:";
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
-const CANVAS_SCALE = 40;
+/** One size for every ratio, so the gap between tiles stays as thin on each. */
+const CANVAS_LONG_SIDE_PX = 640;
 
 type MonitorSnapshot = {
   readonly projectPath: string;
@@ -390,6 +393,11 @@ export function useVideoMonitor(
     [getPlayheadSec, lipOffsetMs, playheadSec],
   );
   const shownFiles = useShownFiles(timelines, readTargetSec);
+  const effectiveLayout = layoutForCameras(
+    layout,
+    scoped?.visible ? scoped.cameras.length : 0,
+  );
+  const tiles = isGrid(effectiveLayout) ? gridSize(effectiveLayout) : 1;
   const cameraStates = useMemo<readonly CameraMonitorState[]>(() => {
     if (!scoped || !scoped.visible) return [];
     return scoped.cameras.map((camera) => {
@@ -403,6 +411,7 @@ export function useVideoMonitor(
         hasCameraMedia: quickFp !== null,
         online,
         hostLocal1080pOptIn,
+        tiles,
         availableTiers: availableTiersFor(manifest, quickFp !== null),
       });
       return {
@@ -421,6 +430,7 @@ export function useVideoMonitor(
     isTunnelOrShare,
     online,
     hostLocal1080pOptIn,
+    tiles,
     shownFiles,
     timelines,
   ]);
@@ -462,11 +472,6 @@ export function useVideoMonitor(
     getTargetSec: readTargetSec,
     onProgress: onPreviewsBuilt,
   });
-
-  const effectiveLayout: CompositorLayoutKind =
-    cameraStates.length <= 1 && layout !== "single" && layout !== "wide"
-      ? "single"
-      : layout;
 
   const orderedCameras = useMemo(() => {
     if (!selectedCameraId) return cameraStates;
@@ -515,11 +520,13 @@ export function useVideoMonitor(
         };
       },
     );
+    const scale =
+      CANVAS_LONG_SIDE_PX / Math.max(spec.widthRatio, spec.heightRatio);
     return planCompositorFrame({
       layout: effectiveLayout,
       aspectRatio,
-      canvasWidth: spec.widthRatio * CANVAS_SCALE,
-      canvasHeight: spec.heightRatio * CANVAS_SCALE,
+      canvasWidth: spec.widthRatio * scale,
+      canvasHeight: spec.heightRatio * scale,
       cameras: compositorCameras,
       gutterPx:
         effectiveLayout === "single" || effectiveLayout === "wide" ? 0 : 8,

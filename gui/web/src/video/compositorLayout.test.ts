@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SRC_ROOT } from "../test/sourceFiles";
 import {
   ASPECT_RATIOS,
   type AspectRatio,
@@ -17,15 +20,31 @@ import {
   planCompositorFrame,
   resolvePhoneMonitorLayout,
 } from "./compositorLayout";
+import { gridSize, isGrid, PROGRAM_GRIDS } from "./programGrids";
 
 const ALL_LAYOUTS: readonly CompositorLayoutKind[] = [
   "single",
   "wide",
-  "split_2up",
-  "grid_3up",
-  "grid_4up",
+  ...PROGRAM_GRIDS,
   "pip",
 ];
+
+type LayoutCells = {
+  readonly units: readonly [number, number];
+  readonly cells: readonly (readonly [number, number, number, number])[];
+};
+const EXPORT_LAYOUTS = (
+  JSON.parse(
+    readFileSync(join(SRC_ROOT, "../../../contracts/video-plan.json"), "utf-8"),
+  ) as {
+    readonly layouts: Readonly<
+      Record<
+        string,
+        { readonly landscape: LayoutCells; readonly portrait: LayoutCells }
+      >
+    >;
+  }
+).layouts;
 
 const ALL_ASPECT_RATIOS: readonly AspectRatio[] = [
   "16:9",
@@ -112,19 +131,16 @@ describe("compositorLayout", () => {
           aspectRatio,
           canvasWidth: dims.width,
           canvasHeight: dims.height,
-          cameras: makeCameras(4),
+          cameras: makeCameras(9),
           gutterPx: 8,
           pipSafeMarginPx: 12,
         });
 
-        const expectedCount =
-          layout === "single" || layout === "wide"
-            ? 1
-            : layout === "split_2up" || layout === "pip"
-              ? 2
-              : layout === "grid_3up"
-                ? 3
-                : 4;
+        const expectedCount = isGrid(layout)
+          ? gridSize(layout)
+          : layout === "pip"
+            ? 2
+            : 1;
 
         expect(plan.slots).toHaveLength(expectedCount);
         expect(plan.activeCameraCount).toBe(expectedCount);
@@ -160,6 +176,35 @@ describe("compositorLayout", () => {
         }
       },
     );
+
+    it.each(
+      PROGRAM_GRIDS.flatMap((layout) =>
+        (["16:9", "9:16", "1:1"] as const).map((aspectRatio) => ({
+          layout,
+          aspectRatio,
+        })),
+      ),
+    )("places the $layout tiles on $aspectRatio where export does", (at) => {
+      const { width, height } = CANVAS_BY_ASPECT[at.aspectRatio];
+      const plan = planCompositorFrame({
+        ...at,
+        canvasWidth: width,
+        canvasHeight: height,
+        cameras: makeCameras(9),
+      });
+      const side = at.aspectRatio === "9:16" ? "portrait" : "landscape";
+      const { units, cells } = EXPORT_LAYOUTS[at.layout]![side];
+      expect(plan.slots).toHaveLength(cells.length);
+      for (const [i, [x, y, w, h]] of cells.entries()) {
+        const { slotRect } = plan.slots[i]!;
+        const unitX = width / units[0];
+        const unitY = height / units[1];
+        expect(Math.abs(slotRect.x - x * unitX)).toBeLessThanOrEqual(1);
+        expect(Math.abs(slotRect.y - y * unitY)).toBeLessThanOrEqual(1);
+        expect(Math.abs(slotRect.width - w * unitX)).toBeLessThanOrEqual(1);
+        expect(Math.abs(slotRect.height - h * unitY)).toBeLessThanOrEqual(1);
+      }
+    });
 
     it("stacks split_2up top/bottom on portrait ratios and side-by-side on landscape/square", () => {
       for (const portrait of ["9:16", "4:5"] as const) {

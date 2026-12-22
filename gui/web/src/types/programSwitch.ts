@@ -1,4 +1,12 @@
-export type ProgramGridLayout = "split_2up" | "grid_3up" | "grid_4up";
+export type ProgramGridLayout =
+  | "split_2up"
+  | "grid_3up"
+  | "grid_4up"
+  | "grid_5up"
+  | "grid_6up"
+  | "grid_7up"
+  | "grid_8up"
+  | "grid_9up";
 
 export type ProgramPick = {
   readonly cam: string;
@@ -8,7 +16,7 @@ export type ProgramPick = {
 export type PickWant =
   | { readonly kind: "camera"; readonly index: number }
   | { readonly kind: "wide" }
-  | { readonly kind: "grid"; readonly size: 2 | 3 | 4 };
+  | { readonly kind: "grid"; readonly size: number };
 
 export type ProgramLivePin = {
   readonly kind: PickWant["kind"];

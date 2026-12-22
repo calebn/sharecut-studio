@@ -15,7 +15,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { formatTimecodeCompact } from "../utils/time";
-import { GRID_LAYOUT_LABELS } from "../video/videoProgramViewModel";
+import { gridLabel } from "../video/programGrids";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Program director";
@@ -147,7 +147,7 @@ export function VideoProgramPanelView({
                     ) : null}
                     <span>
                       {item.gridLayout
-                        ? `${item.label} (${GRID_LAYOUT_LABELS[item.gridLayout] ?? item.gridLayout})`
+                        ? `${item.label} (${gridLabel(item.gridLayout)})`
                         : item.label}
                     </span>
                     {item.isLivePinned ? (
