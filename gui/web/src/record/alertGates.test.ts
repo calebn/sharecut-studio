@@ -4,6 +4,7 @@ import {
   MUTED_SPEECH_INITIAL,
   type MutedSpeechState,
   mutedSpeechGate,
+  uploadOutageGate,
 } from "./alertGates";
 
 const at = (...seconds: number[]) =>
@@ -218,5 +219,26 @@ describe("mutedSpeechGate", () => {
     const next = run([{ ms: 100, db: QUIET }], {}, stalled);
     expect(next.speechMs).toBeGreaterThanOrEqual(spoke.speechMs);
     expect(next.lastSpeechMs).not.toBeNull();
+  });
+});
+
+describe("uploadOutageGate", () => {
+  const blip = { sinceMs: 1_000, transient: true };
+
+  it("says nothing without an outage", () => {
+    expect(uploadOutageGate(null, 99_000)).toBeNull();
+    expect(uploadOutageGate(undefined, 99_000)).toBeNull();
+  });
+
+  it("stays calm for a transient failure until 30 s have passed", () => {
+    expect(uploadOutageGate(blip, 1_000)).toBe("calm");
+    expect(uploadOutageGate(blip, 30_999)).toBe("calm");
+    expect(uploadOutageGate(blip, 31_000)).toBe("failed");
+  });
+
+  it("fails at once for a definitive refusal", () => {
+    expect(uploadOutageGate({ sinceMs: 1_000, transient: false }, 1_000)).toBe(
+      "failed",
+    );
   });
 });
