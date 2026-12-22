@@ -71,12 +71,9 @@ describe("sending", () => {
     await inbox.start();
     await r.settle();
     expect(r.broker.log).toEqual([]);
-    expect(inbox.getSnapshot().needsAcceptance).toBe(toHex(LINK.capabilityId));
-    await inbox.acceptDisclosure(
-      toHex(LINK.capabilityId),
-      "Sam",
-      DISCLOSURE_SHA,
-    );
+    const asked = inbox.getSnapshot().needsAcceptance;
+    expect(asked?.capabilityId).toBe(toHex(LINK.capabilityId));
+    await inbox.acceptDisclosure(asked?.linkKey ?? "", "Sam", DISCLOSURE_SHA);
     await r.settle();
     expect(r.broker.envelopes.size).toBe(1);
   });
@@ -85,9 +82,8 @@ describe("sending", () => {
     const r = rig();
     await seedKeeper(r.sink);
     const inbox = r.client();
-    await inbox.openLink(fragmentOf(LINK));
+    const id = await inbox.openLink(fragmentOf(LINK));
     await inbox.start();
-    const id = toHex(LINK.capabilityId);
     for (const [host, hash] of [
       ["Sam", "00".repeat(32)],
       ["Alex", DISCLOSURE_SHA],
@@ -97,7 +93,7 @@ describe("sending", () => {
       );
     }
     await r.settle();
-    expect(inbox.getSnapshot().needsAcceptance).toBe(id);
+    expect(inbox.getSnapshot().needsAcceptance?.linkKey).toBe(id);
     expect(r.broker.log).toEqual([]);
     const shown = inbox.disclosure("Alex");
     await inbox.acceptDisclosure(id, "Alex", shown.textSha256);
@@ -119,7 +115,9 @@ describe("sending", () => {
     await seedKeeper(r.sink, { takeIndex: 1, seed: 7 });
     r.filesChanged();
     await r.run(60_000);
-    expect(inbox.getSnapshot().needsAcceptance).toBe(toHex(LINK.capabilityId));
+    expect(inbox.getSnapshot().needsAcceptance).toMatchObject({
+      keysChanged: true,
+    });
     const sent = [...r.broker.envelopes.values()].slice(before);
     for (const stored of sent) {
       expect(toHex(stored.header.inboxKeyId)).toBe(
@@ -404,8 +402,7 @@ describe("tabs", () => {
     const r = rig();
     await seedKeeper(r.sink, { pcmLength: TWO_PARTS });
     const one = r.client();
-    await one.openLink(fragmentOf(LINK));
-    await one.acceptDisclosure(toHex(LINK.capabilityId), "Sam", DISCLOSURE_SHA);
+    await openAndAccept(one);
     const two = r.client();
     await Promise.all([one.start(), two.start()]);
     await r.settle();
@@ -489,12 +486,7 @@ describe("what leaves the device", () => {
       pcmLength: TWO_PARTS,
     });
     const inbox = r.client();
-    await inbox.openLink(fragmentOf(LINK));
-    await inbox.acceptDisclosure(
-      toHex(LINK.capabilityId),
-      "Sam",
-      DISCLOSURE_SHA,
-    );
+    await openAndAccept(inbox);
     const keys: string[] = [];
     const freeze = inbox.store.freeze.bind(inbox.store);
     inbox.store.freeze = async (input, replaces, nowMs) => {

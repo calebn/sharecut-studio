@@ -99,5 +99,7 @@ export function mayReplace(
   const next = attempt.last?.next;
   if (next?.kind === "refused" && finalRefusal(next)) return false;
   if (restart && retriable(attempt)) return true;
+  /* Its key went when the file did, before anything was reserved. */
+  if (!attempt.sealing && !attempt.ended && state === null) return true;
   return attempt.frozen.linkKey !== linkInForce && leftBehind(attempt);
 }

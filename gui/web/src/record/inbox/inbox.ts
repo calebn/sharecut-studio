@@ -7,14 +7,14 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { wrapContentKey } from "./hpke";
 import { createLoop, type InboxSnapshot, type Loop } from "./loop";
-import type { InboxDeps } from "./ports";
+import { announce, type InboxDeps } from "./ports";
 import { disclosureText } from "./receipt";
 import type { LinkRecord } from "./records";
 import { concatBytes, parseFragment, toHex } from "./wire";
 
 export type { InboxSnapshot } from "./loop";
 export type { InboxDeps } from "./ports";
-export type { InboxItem } from "./view";
+export type { AcceptancePrompt, InboxItem } from "./view";
 
 export type GuestInbox = ReturnType<typeof createGuestInbox>;
 
@@ -61,7 +61,8 @@ export function createGuestInbox(deps: InboxDeps) {
 
   /** Publishes what was just written, here and in the other tabs. */
   const changed = async (): Promise<void> => {
-    loop?.announce();
+    if (loop) loop.announce();
+    else announce(deps.channel);
     await loop?.poke();
   };
 
@@ -74,10 +75,10 @@ export function createGuestInbox(deps: InboxDeps) {
 
   return {
     /**
-     * Remembers a link, refusing a key nothing can be wrapped to. Nothing is
-     * sent under it until it is accepted.
+     * Remembers a link, refusing a key nothing can be wrapped to, and returns
+     * what accepting it takes. Nothing is sent under it until it is accepted.
      */
-    async openLink(fragment: string): Promise<void> {
+    async openLink(fragment: string): Promise<string> {
       const parsed = parseFragment(fragment);
       const { linkSecret, inboxPk, recoveryPk } = parsed;
       const trial = deps.random(32);
@@ -86,8 +87,9 @@ export function createGuestInbox(deps: InboxDeps) {
       await wrapContentKey(recoveryPk, info, trial);
       const capabilityId = toHex(parsed.capabilityId);
       const keys = sha256(concatBytes(linkSecret, inboxPk, recoveryPk));
+      const key = `${guest}/${capabilityId}/${toHex(keys)}`;
       await store.openLink({
-        key: `${guest}/${capabilityId}/${toHex(keys)}`,
+        key,
         capabilityId,
         linkSecret,
         inboxPk,
@@ -97,22 +99,24 @@ export function createGuestInbox(deps: InboxDeps) {
         openedAtMs: clock.now(),
       });
       await changed();
+      return key;
     },
 
     disclosure: disclosureOf,
 
-    /** The only way sending starts. It binds the link's id and both keys. */
+    /**
+     * The only way sending starts. `linkKey` is the one the disclosure on
+     * screen was shown for, so it binds that link id and both its keys.
+     */
     async acceptDisclosure(
-      capabilityId: string,
+      linkKey: string,
       hostName: string,
       textSha256: string,
     ): Promise<void> {
       if (textSha256 !== disclosureOf(hostName).textSha256) {
         throw new Error("that hash is not of the disclosure for this host");
       }
-      const [link] = (await ours())
-        .filter((row) => row.capabilityId === capabilityId)
-        .sort((a, b) => b.openedAtMs - a.openedAtMs);
+      const link = (await ours()).find((row) => row.key === linkKey);
       if (!link) throw new Error("no such link");
       await store.accept(link.key, { textSha256, atMs: clock.now() });
       await deps.persist().catch(() => false);

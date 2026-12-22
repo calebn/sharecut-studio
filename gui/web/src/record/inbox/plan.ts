@@ -10,7 +10,7 @@ import type { Attempt, LinkRecord, Withdrawal } from "./records";
 import { pastUploading } from "./reduce";
 import { mayReplace } from "./renewal";
 import { type Deadline, isDue } from "./schedule";
-import type { FileFact, FileProbe } from "./source";
+import { type FileFact, type FileProbe, localCopyOf } from "./source";
 
 export type PlanEvent =
   | "host_away"
@@ -38,6 +38,8 @@ export type Effect = { item: string; link: LinkRecord } & (
       replaces: string | null;
     }
   | { lane: "release"; kind: "release"; attempt: Attempt }
+  /** Drops the key of an upload whose bytes can no longer be read. */
+  | { lane: "release"; kind: "discard"; attempt: Attempt; replaced: boolean }
 );
 export type Lane = Effect["lane"];
 
@@ -67,6 +69,8 @@ export type World = {
   hostReachable: boolean;
   links: readonly LinkRecord[];
   linkInForce: LinkRecord | null;
+  /** Takes with a record that cannot be read. */
+  lost: ReadonlySet<string>;
   /** Every attempt of this guest, current or not. */
   attempts: readonly Attempt[];
   /** Segment key to the header hash in force. */
@@ -78,7 +82,12 @@ export type World = {
   guest: string;
   schedule(item: string): Schedule;
   /** Set while the broker is silent: one call at a time, taking turns. */
-  silent: { probeAt: Deadline | null; after: string; probing: boolean } | null;
+  silent: {
+    probeAt: Deadline | null;
+    after: string;
+    controlBusy: boolean;
+    uploadBusy: boolean;
+  } | null;
 };
 
 export const attemptItem = (hash: string): string => `attempt:${hash}`;
@@ -156,10 +165,22 @@ function answerAttempt(world: World, attempt: Attempt): Answer {
     return poll(world, attempt, link);
   }
   if (pastUploading(state) || attempt.ended) return poll(world, attempt, link);
-  const probe = world.probes.get(attempt.headerHash);
+  const probe = world.probes.get(attempt.headerHash) ?? "unknown";
+  const replaced = probe === "replaced";
+  const gone =
+    replaced || probe === "reclaimed" || (probe === "absent" && !reserved);
+  if (attempt.sealing && gone) {
+    return run(world, {
+      lane: "release",
+      kind: "discard",
+      item,
+      link,
+      attempt,
+      replaced,
+    });
+  }
   if (probe === "reclaimed" && !reserved && attempt.last) return done(item);
-  const unsendable =
-    !attempt.sealing || probe === "absent" || probe === "reclaimed";
+  const unsendable = !attempt.sealing || localCopyOf(probe) === "absent";
   if (unsendable) return poll(world, attempt, link);
   if (world.hostReachable) {
     return reserved ? poll(world, attempt, link) : on(item, "host_away");
@@ -174,7 +195,31 @@ function answerAttempt(world: World, attempt: Attempt): Answer {
   });
 }
 
+/**
+ * A file that already has an attempt is hashed to tell whether it is still that
+ * one. It writes nothing, so every tab does it, whatever else is going on.
+ */
+function identify(world: World, file: FileFact): Answer | null {
+  if (file.segmentKey !== null) return null;
+  const known = world.attempts.find(
+    (a) =>
+      a.frozen.wavPath === file.source.wavPath &&
+      world.current.get(a.frozen.segmentKey) === a.headerHash,
+  );
+  const link = world.links.find((l) => l.key === known?.frozen.linkKey);
+  if (!link) return null;
+  const item = fileItem(file.source.wavPath);
+  const retry = until(item, world.schedule(item).retryAt, world.nowMs);
+  if (retry) return retry;
+  const lane = "prepare";
+  return {
+    effect: { lane, kind: lane, item, link, file, replaces: null },
+  };
+}
+
 function answerFile(world: World, file: FileFact): Answer {
+  const telling = identify(world, file);
+  if (telling) return telling;
   const item = fileItem(file.source.wavPath);
   if (
     world.withdrawals.has(withdrawalKey(world.guest, file.source.takeIndex))
@@ -204,7 +249,10 @@ function answerFile(world: World, file: FileFact): Answer {
   });
 }
 
-/** One answer for each link that has an attempt of a withdrawn take. */
+/**
+ * One answer for each link that may have carried a withdrawn take: those with
+ * an attempt of it, and, when a record cannot be read, every accepted one.
+ */
 function answerWithdrawal(world: World, withdrawal: Withdrawal): Answer[] {
   const { key, confirmed } = withdrawal;
   const byLink = new Map<string, Attempt[]>();
@@ -212,6 +260,11 @@ function answerWithdrawal(world: World, withdrawal: Withdrawal): Answer[] {
     const { segmentKey, takeIndex, linkKey } = attempt.frozen;
     if (withdrawalKey(guestOf(segmentKey), takeIndex) !== key) continue;
     byLink.set(linkKey, [...(byLink.get(linkKey) ?? []), attempt]);
+  }
+  if (world.lost.has(key)) {
+    for (const link of world.links) {
+      if (link.accepted && !byLink.has(link.key)) byLink.set(link.key, []);
+    }
   }
   if (!byLink.size) return [done(`withdraw:${key}`)];
   return [...byLink].map(([linkKey, attempts]) => {
@@ -229,7 +282,10 @@ function answerWithdrawal(world: World, withdrawal: Withdrawal): Answer[] {
   });
 }
 
-/** While the broker is silent only one call goes out, to the next item. */
+/**
+ * While the broker is silent only one call goes out, to the next item. A
+ * withdrawal goes first and never waits for an upload.
+ */
 function takeTurns(world: World, plan: Plan): Plan {
   const { silent, nowMs } = world;
   if (!silent) return plan;
@@ -237,9 +293,12 @@ function takeTurns(world: World, plan: Plan): Plan {
     (effect) => effect.lane === "control" || effect.lane === "upload",
   );
   const waiting = !isDue(silent.probeAt, nowMs);
-  const ordered = [...calls].sort((a, b) => (a.item < b.item ? -1 : 1));
+  const withdrawals = calls.filter((effect) => effect.kind === "withdraw");
+  const others = silent.uploadBusy ? [] : calls;
+  const eligible = withdrawals.length ? withdrawals : others;
+  const ordered = [...eligible].sort((a, b) => (a.item < b.item ? -1 : 1));
   const chosen =
-    waiting || silent.probing
+    waiting || silent.controlBusy
       ? undefined
       : (ordered.find((effect) => effect.item > silent.after) ?? ordered[0]);
   const at = waiting && silent.probeAt ? silent.probeAt.at : nowMs + 60_000;

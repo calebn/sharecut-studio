@@ -411,3 +411,37 @@ describe("35: going offline", () => {
     });
   });
 });
+
+describe("withdraw while the broker is silent", () => {
+  it("does not wait behind an upload in flight", async () => {
+    const r = rig();
+    await seedKeeper(r.sink, { takeIndex: 0 });
+    const inbox = await started(r);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const put = r.broker.put.bind(r.broker);
+    r.broker.put = async (url, body) => {
+      await held;
+      return put(url, body);
+    };
+    await seedKeeper(r.sink, { takeIndex: 1, seed: 2 });
+    r.filesChanged();
+    await r.pause();
+    const status = r.broker.status.bind(r.broker);
+    r.broker.status = async (_auth, headers) =>
+      headers.map(() => ({ kind: "unreachable" as const, retryAfterMs: null }));
+    await inbox.tryNow();
+    await r.pause();
+    r.broker.status = status;
+    await inbox.withdraw(0);
+    for (let i = 0; i < 5; i += 1) {
+      r.clock.advance(60_000);
+      await r.pause();
+    }
+    const asked = calls(r, "withdraw");
+    release();
+    expect(asked).toBeGreaterThan(0);
+  });
+});

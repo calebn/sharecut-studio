@@ -5,7 +5,6 @@ import { FakeLocks } from "../../test/inbox/fakeLocks";
 import { seedKeeper } from "../../test/inbox/keeperRig";
 import { fragmentOf } from "../../test/inbox/rig";
 import {
-  accept,
   attempts,
   calls,
   item,
@@ -177,7 +176,7 @@ describe("6: accepting a changed link keeps a withdrawal", () => {
     const inbox = await started(r);
     await inbox.openLink(fragmentOf(swapped()));
     await inbox.withdraw(0);
-    await accept(inbox, swapped());
+    await openAndAccept(inbox, swapped());
     const intents = calls(r, "intent");
     await seedKeeper(r.sink, { segmentIndex: 1, seed: 3 });
     r.filesChanged();

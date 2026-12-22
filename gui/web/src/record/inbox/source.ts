@@ -128,6 +128,24 @@ export async function listSources(
   return sources;
 }
 
+/** Takes with any segment file, finished or not, and room tone if it is there. */
+export async function takesOnDisk(
+  sink: ByteSink,
+  sessionId: string,
+  participantId: string,
+): Promise<number[]> {
+  const takes: number[] = [];
+  for (const takeIndex of await keeperSessionTakeIndices(sink, sessionId)) {
+    if (await sink.nextSegmentIndex(sessionId, takeIndex, participantId)) {
+      takes.push(takeIndex);
+    }
+  }
+  if (await readWav(sink, roomToneWavPath(sessionId, participantId))) {
+    takes.push(ROOM_TONE_TAKE_INDEX);
+  }
+  return takes;
+}
+
 /** A clean "not found" is `absent`; a locked or changed file is `unknown`. */
 export async function probeLocalCopy(
   sink: ByteSink,
@@ -143,8 +161,15 @@ export async function probeLocalCopy(
   }
 }
 
-/** `reclaimed`: gone after the host took it, so its marker is still there. */
-export type FileProbe = LocalCopy | "reclaimed";
+/**
+ * `reclaimed`: gone after the host took it, so its marker is still there.
+ * `replaced`: the path now holds other audio.
+ */
+export type FileProbe = LocalCopy | "reclaimed" | "replaced";
+
+export function localCopyOf(probe: FileProbe): LocalCopy {
+  return probe === "reclaimed" || probe === "replaced" ? "absent" : probe;
+}
 
 export async function probeFile(
   sink: ByteSink,

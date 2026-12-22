@@ -20,6 +20,8 @@ export type ItemMemory = {
   spent: boolean;
   /** Failures in a row, for the backoff. */
   step: number;
+  /** Runs in a row that changed nothing. */
+  stalls: number;
   pollStep: number;
   /** Stored parts seen last, so progress resets the backoff. */
   landed: number;
@@ -56,6 +58,7 @@ export function createMemory(clock: Clock, jitter: () => number) {
         stuck: false,
         spent: false,
         step: 0,
+        stalls: 0,
         pollStep: 0,
         landed: 0,
         replay: false,

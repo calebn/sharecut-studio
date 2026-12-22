@@ -330,6 +330,7 @@ export function createAttemptStore(
                   each<Requests | undefined>(requests.get(guest), (asked) => {
                     each<unknown>(attempts.get(held.headerHash), (stored) => {
                       if (!intact(stored)) {
+                        attempts.delete(held.headerHash);
                         claim();
                         return;
                       }
@@ -380,22 +381,39 @@ export function createAttemptStore(
         });
       }),
     withdraw: (guest, takeIndex, nowMs) =>
-      run<void>("readwrite", ["attempts", "withdrawals"], (store) => {
-        const withdrawals = store("withdrawals");
-        const key = withdrawalKey(guest, takeIndex);
-        each<Withdrawal | undefined>(withdrawals.get(key), (held) => {
-          if (!held) withdrawals.put({ key, atMs: nowMs, confirmed: [] });
-        });
-        const attempts = store("attempts");
-        each<unknown[]>(attempts.getAll(), (all) => {
-          for (const stored of all.filter(intact)) {
-            const { segmentKey, takeIndex: take } = stored.frozen;
-            if (take === takeIndex && guestOf(segmentKey) === guest) {
-              apply(attempts, stored, { type: "withdrawn" });
+      run<void>(
+        "readwrite",
+        ["attempts", "current", "withdrawals"],
+        (store) => {
+          const withdrawals = store("withdrawals");
+          const key = withdrawalKey(guest, takeIndex);
+          each<Withdrawal | undefined>(withdrawals.get(key), (held) => {
+            if (!held) withdrawals.put({ key, atMs: nowMs, confirmed: [] });
+          });
+          const attempts = store("attempts");
+          each<unknown[]>(attempts.getAll(), (all) => {
+            for (const stored of all.filter(intact)) {
+              const { segmentKey, takeIndex: take } = stored.frozen;
+              if (take === takeIndex && guestOf(segmentKey) === guest) {
+                apply(attempts, stored, { type: "withdrawn" });
+              }
             }
-          }
-        });
-      }),
+          });
+          /* A damaged record still holds a content key. */
+          each<{ segmentKey: string; headerHash: string }[]>(
+            store("current").getAll(),
+            (pointers) => {
+              const prefix = `${guest}/${takeIndex}/`;
+              for (const { segmentKey, headerHash } of pointers) {
+                if (!segmentKey.startsWith(prefix)) continue;
+                each<unknown>(attempts.get(headerHash), (stored) => {
+                  if (!intact(stored)) attempts.delete(headerHash);
+                });
+              }
+            },
+          );
+        },
+      ),
     withdrawals: () => read<Withdrawal[]>("withdrawals", (s) => s.getAll()),
     confirmWithdrawal: (key, linkKey) =>
       change<Withdrawal>("withdrawals", key, (held) =>
@@ -436,7 +454,8 @@ export function createAttemptStore(
     prune: (nowMs, files) =>
       run<void>("readwrite", STORES, (store) => {
         const attempts = store("attempts");
-        each<Attempt[]>(attempts.getAll(), (all) => {
+        each<unknown[]>(attempts.getAll(), (found) => {
+          const all = found.filter(intact);
           const links = new Set<string>();
           const takes = new Set(files.takes);
           for (const attempt of all) {

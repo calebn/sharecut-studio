@@ -3,12 +3,14 @@
 import { guestOf, withdrawalKey } from "./attemptStore";
 import type { LocalCopy, NextAttempt, Refused } from "./policy";
 import {
+  COPY_WITHDRAWN,
   type GuestReceipt,
   guestReceipt,
   type ReceiptContext,
   receiptFor,
   refusalReceipt,
   stagedBytes,
+  stoppedReceipt,
 } from "./receipt";
 import type {
   Attempt,
@@ -19,7 +21,7 @@ import type {
 } from "./records";
 import { pastUploading } from "./reduce";
 import { finalRefusal, mayReplace } from "./renewal";
-import type { FileFact, FileProbe } from "./source";
+import { type FileFact, type FileProbe, localCopyOf } from "./source";
 import type { ManifestKind } from "./wire";
 
 /** A silence shorter than this leaves the last receipt on screen. */
@@ -175,28 +177,40 @@ function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
   const link = world.links.find((l) => l.key === frozen.linkKey);
   const probe = world.probes.get(headerHash) ?? "unknown";
   if (!link || (probe === "reclaimed" && !attempt.proven)) return null;
+  const state = attempt.last?.state;
+  const withdrawn = world.withdrawals.get(
+    withdrawalKey(guestOf(frozen.segmentKey), frozen.takeIndex),
+  );
+  const confirmed = withdrawn?.confirmed.includes(frozen.linkKey) ?? false;
+  const unfinished = !pastUploading(state ?? null) && !attempt.proven;
+  const held = pastUploading(state ?? null) && state?.kind !== "closed";
+  /* Other audio has its path: only what the host holds is worth a row. */
+  if (probe === "replaced" && !held && (!withdrawn || confirmed)) return null;
+  /* The direct route has it while the host can be reached. */
+  const direct = world.hostReachable && unfinished && !attempt.ended;
+  if (direct && !withdrawn && localCopyOf(probe) !== "absent") return null;
   const item = world.status.items[headerHash] ?? {};
   const facts: Facts = {
-    localCopy: probe === "reclaimed" ? "absent" : probe,
+    localCopy: localCopyOf(probe),
     quiet: unreachable(world, item),
     silent: world.status.silentSince !== null || item.silentSince !== undefined,
     item,
   };
   let receipt = receiptOf(world, attempt, link, facts);
-  const withdrawn = world.withdrawals.get(
-    withdrawalKey(guestOf(frozen.segmentKey), frozen.takeIndex),
-  );
   const restarting =
     world.restarts.has(headerHash) &&
     mayReplace(attempt, world.linkInForce?.key ?? frozen.linkKey, true);
-  if (receipt.offersRetry && (facts.silent || withdrawn || restarting)) {
+  if (receipt.offersRetry && (facts.silent || restarting)) {
     receipt = { ...receipt, offersRetry: false, hint: "" };
   }
-  const state = attempt.last?.state;
-  const confirmed = withdrawn?.confirmed.includes(frozen.linkKey) ?? false;
   /* Nothing was reserved, so no state will ever say Withdrawn for it. */
   if (confirmed && !state) {
     receipt = receiptFor("withdrawn", facts.localCopy, { kind: "grant" });
+  } else if (withdrawn && receipt.text !== COPY_WITHDRAWN) {
+    if (unfinished) receipt = stoppedReceipt(facts.localCopy);
+    else if (!attempt.proven) {
+      receipt = { ...receipt, offersRetry: false, hint: "" };
+    }
   }
   const settled =
     attempt.proven || (state?.kind === "closed" && state.cause === "withdrawn");
@@ -221,10 +235,10 @@ function fileRow(world: ViewWorld, file: FileFact): InboxItem | null {
   if (!unusable && world.hostReachable) return null;
   let receipt = unusableReceipt();
   if (!unusable) {
-    if (unreachable(world, {})) {
+    if (source.unreadable) receipt = unsavedReceipt("unknown");
+    else if (unreachable(world, {})) {
       receipt = receiptFor("unreachable", "present", { kind: "unreachable" });
-    } else if (source.unreadable) receipt = unsavedReceipt("unknown");
-    else receipt = receiptFor("uploading", "present", { kind: "grant" });
+    } else receipt = receiptFor("uploading", "present", { kind: "grant" });
   }
   return {
     segmentKey: file.segmentKey ?? source.wavPath,
@@ -261,15 +275,30 @@ export function itemsOf(world: ViewWorld): InboxItem[] {
     );
 }
 
+export type AcceptancePrompt = {
+  /** What `acceptDisclosure` takes. */
+  linkKey: string;
+  capabilityId: string;
+  /** The same link id was accepted before with other keys or another secret. */
+  keysChanged: boolean;
+};
+
 /** The newest opened link, when it still waits to be accepted. */
-export function needsAcceptance(links: readonly LinkRecord[]): string | null {
+export function needsAcceptance(
+  links: readonly LinkRecord[],
+): AcceptancePrompt | null {
   /* Two rows opened in the same instant ask, rather than not. */
   const newest = [...links].sort(
     (a, b) =>
       b.openedAtMs - a.openedAtMs ||
       Number(a.accepted !== null) - Number(b.accepted !== null),
   )[0];
-  return newest && !newest.accepted ? newest.capabilityId : null;
+  if (!newest || newest.accepted) return null;
+  const { key: linkKey, capabilityId } = newest;
+  const keysChanged = links.some(
+    (link) => link.accepted && link.capabilityId === capabilityId,
+  );
+  return { linkKey, capabilityId, keysChanged };
 }
 
 /** The link in force: the newest acceptance. */

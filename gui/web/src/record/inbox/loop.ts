@@ -8,6 +8,7 @@ import { createEffects } from "./effects";
 import { createMemory } from "./memory";
 import { type Effect, type Lane, type Plan, plan } from "./plan";
 import type { InboxChannel, InboxDeps } from "./ports";
+import { createPresence, type PageFacts } from "./presence";
 import type { SendingStatus } from "./records";
 import {
   createWakeGate,
@@ -17,8 +18,9 @@ import {
   MAX_WAIT_MS,
   type Signal,
 } from "./schedule";
-import type { FileFact } from "./source";
+import { type FileFact, localCopyOf, takesOnDisk } from "./source";
 import {
+  type AcceptancePrompt,
   type InboxItem,
   itemsOf,
   needsAcceptance,
@@ -29,8 +31,8 @@ import { probeAttempts, readFiles, readStored, type Stored } from "./world";
 
 export type InboxSnapshot = {
   items: readonly InboxItem[];
-  /** A capability id whose disclosure the guest still has to accept. */
-  needsAcceptance: string | null;
+  /** The link whose disclosure the guest still has to accept. */
+  needsAcceptance: AcceptancePrompt | null;
   leader: boolean;
   blocked: boolean;
 };
@@ -49,6 +51,9 @@ export function createLoop(
 ) {
   const { clock, store } = deps;
   const lifetime = new AbortController();
+  const presence = createPresence(deps);
+  /** The page facts of the last pass. */
+  let seen: PageFacts | null = null;
   const memory = createMemory(clock, deps.jitter);
   const hashed = new Map<string, string>();
   const running = new Map<
@@ -81,6 +86,7 @@ export function createLoop(
     memory,
     hashed,
     leading: () => leader && !stopped(),
+    page: presence.get,
     changed: () => void poke(),
   });
 
@@ -118,19 +124,28 @@ export function createLoop(
     if (!leader || stored.withdrawals.has(key)) upload.abort.abort();
   };
 
-  const prune = async (stored: Stored, listed: FileFact[]): Promise<void> => {
+  /** False when the folder cannot be listed just now. */
+  const prune = async (
+    stored: Stored,
+    listed: FileFact[],
+  ): Promise<boolean> => {
     const ended = stored.attempts.filter((a) => a.terminalAtMs !== null);
-    const probes = await probeAttempts(deps, ended);
+    const probes = await probeAttempts(deps, ended, listed);
     const gone = [...probes]
-      .filter(([, probe]) => probe === "absent" || probe === "reclaimed")
+      .filter(([, probe]) => localCopyOf(probe) === "absent")
       .map(([hash]) => hash);
+    const takes = await takesOnDisk(
+      deps.sink,
+      deps.sessionId,
+      deps.participantId,
+    ).catch(() => null);
+    if (!takes) return false;
     await store.prune(clock.now(), {
       guest: stored.guest,
       gone: new Set(gone),
-      takes: new Set(
-        listed.map((f) => withdrawalKey(stored.guest, f.source.takeIndex)),
-      ),
+      takes: new Set(takes.map((take) => withdrawalKey(stored.guest, take))),
     });
+    return true;
   };
 
   /** Only the sending tab writes, so waiting tabs read one consistent view. */
@@ -179,12 +194,17 @@ export function createLoop(
     if (stopped()) return;
     const times: (number | null | undefined)[] = [];
     try {
+      const page = await presence.read();
+      /* Shown in another tab, or the room left: nothing waited for stays put. */
+      const arrived = seen && !seen.visible && page.visible;
+      const left = seen?.hostReachable && !page.hostReachable;
+      if ((arrived && !deps.visible.get()) || left) wake.request();
+      seen = page;
       let stored = await readStored(deps);
       const listed = await readFiles(deps, hashed);
       if (listed) files = listed;
       if (leader && !pruned && listed) {
-        await prune(stored, listed);
-        pruned = true;
+        pruned = await prune(stored, listed);
         stored = await readStored(deps);
       }
       const { tryNowSeq } = stored.requests;
@@ -195,12 +215,9 @@ export function createLoop(
       const current = stored.attempts.filter(
         (a) => stored.current.get(a.frozen.segmentKey) === a.headerHash,
       );
-      const probes = await probeAttempts(deps, current);
+      const probes = await probeAttempts(deps, current, files);
       copies = new Map(
-        [...probes].map(([hash, probe]) => [
-          hash,
-          probe === "reclaimed" ? "absent" : probe,
-        ]),
+        [...probes].map(([hash, probe]) => [hash, localCopyOf(probe)]),
       );
       for (const file of files) {
         const mine = memory.items.get(`file:${file.source.wavPath}`);
@@ -213,9 +230,7 @@ export function createLoop(
         probes,
         nowMs: clock.now(),
         leader,
-        visible: deps.visible.get(),
-        capturing: deps.capturing.get(),
-        hostReachable: deps.hostReachable.get(),
+        ...page,
         schedule: memory.item,
         silent:
           memory.broker.silentSince === null
@@ -223,13 +238,14 @@ export function createLoop(
             : {
                 probeAt: memory.broker.probeAt,
                 after: memory.broker.after,
-                probing: running.has("control") || running.has("upload"),
+                controlBusy: running.has("control"),
+                uploadBusy: running.has("upload"),
               },
       });
       abortStale(stored);
       if (blockedAt && !isDue(blockedAt, clock.now())) {
         times.push(blockedAt.at);
-      } else if (leader) launch(planned);
+      } else launch(planned);
       const status = await share(stored.guest);
       emit({
         items: itemsOf({
@@ -240,7 +256,7 @@ export function createLoop(
           nowMs: clock.now(),
           online: deps.online.get(),
           offlineSince,
-          hostReachable: deps.hostReachable.get(),
+          hostReachable: page.hostReachable,
         }),
         needsAcceptance: needsAcceptance(stored.links),
         leader,
@@ -259,7 +275,7 @@ export function createLoop(
         ...before,
         blocked: true,
         items: before.items.map((item) =>
-          item.receipt.phase === "uploading"
+          item.receipt.phase === "uploading" && !item.withdrawPending
             ? {
                 ...item,
                 receipt: unsavedReceipt(
@@ -346,6 +362,7 @@ export function createLoop(
     stop(): void {
       lifetime.abort();
       leader = false;
+      presence.stop();
       for (const { abort } of running.values()) abort.abort();
       clock.clearTimeout(timer);
       for (const undo of detach.splice(0)) undo();

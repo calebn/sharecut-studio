@@ -245,6 +245,18 @@ export function receiptFor(
   };
 }
 
+/** Withdraw was asked and the broker has not confirmed: nothing more is sent. */
+export function stoppedReceipt(localCopy: LocalCopy): GuestReceipt {
+  return {
+    phase: "paused",
+    text: COPY_NOT_FINISHED,
+    bytesStaged: 0,
+    offersLocalSave: localCopy === "present",
+    offersRetry: false,
+    hint: localCopy === "absent" ? HINT_NO_COPY : "",
+  };
+}
+
 export type ReceiptContext = {
   linkSecret: Uint8Array;
   envelopeId: Uint8Array;

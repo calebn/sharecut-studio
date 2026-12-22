@@ -5,14 +5,17 @@
 
 import { createKeeperReclaimTracker } from "../keeper/reclaim";
 import type { Auth, InboxBroker, Reply } from "./broker";
-import { capTokenFor } from "./keys";
+import { capTokenFor, takeRefFor } from "./keys";
 import type { ItemMemory, Memory } from "./memory";
 import { attemptItem, type Effect } from "./plan";
 import { REASON_CLASS } from "./policy";
 import type { InboxDeps } from "./ports";
 import { prepareAttempt, segmentKeyFor, UnusableSourceError } from "./prepare";
+import type { PageFact } from "./presence";
 import type { Attempt, LinkRecord } from "./records";
+import { stateRank } from "./reduce";
 import { releaseSaved } from "./release";
+import { isDue } from "./schedule";
 import { type Answered, driveAttempt, type SendResult } from "./send";
 import { readWav } from "./source";
 import { fromHex, toHex } from "./wire";
@@ -21,6 +24,8 @@ export type EffectContext = {
   deps: InboxDeps;
   memory: Memory;
   leading: () => boolean;
+  /** What any tab of this guest sees. */
+  page: (fact: PageFact) => boolean;
   /** A record changed: plan and publish again. */
   changed: () => void;
   /** Content keys of files hashed to learn their key, by file version. */
@@ -131,18 +136,19 @@ export function createEffects(context: EffectContext) {
     if (reason !== "stuck") mine.retryAt = memory.later(reason, mine.step++);
   };
 
+  /** True when something outside this item stopped the run. */
   const upload = async (
     effect: Effect & { kind: "upload" },
     signal: AbortSignal,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     const hash = effect.attempt.headerHash;
     const mine = memory.item(effect.item);
     const result = await driveAttempt(
       {
         broker: noting(mine),
         sink: deps.sink,
-        capturing: () => deps.capturing.get(),
-        hostReachable: () => deps.hostReachable.get(),
+        capturing: () => context.page("capturing"),
+        hostReachable: () => context.page("hostReachable"),
         leading: context.leading,
         get: (headerHash) => store.get(headerHash),
         commit: (headerHash, reply) => commit(effect.link, headerHash, reply),
@@ -164,6 +170,7 @@ export function createEffects(context: EffectContext) {
       mine.replay,
     );
     await settleUpload(hash, mine, result);
+    return result.kind === "held";
   };
 
   /** Asks about attempts of one link and stores every readable answer. */
@@ -221,16 +228,16 @@ export function createEffects(context: EffectContext) {
     signal: AbortSignal,
   ): Promise<void> => {
     const { link, attempts, key } = effect;
-    const [first] = attempts;
-    if (!first) return;
+    const takeIndex = Number(key.slice(key.lastIndexOf("/") + 1));
     const mine = memory.item(effect.item);
     const reply = await noting(mine).withdraw(
       authFor(link),
-      first.frozen.takeRef,
+      takeRefFor(link.linkSecret, link.sessionId, takeIndex),
       signal,
     );
     const settled =
-      reply.kind === "ok" && (await ask(link, attempts, signal)).every(Boolean);
+      reply.kind === "ok" &&
+      (!attempts.length || (await ask(link, attempts, signal)).every(Boolean));
     if (!settled) {
       mine.retryAt = memory.later(
         "withdraw",
@@ -315,18 +322,66 @@ export function createEffects(context: EffectContext) {
       effect.attempt,
       effect.link,
       tracker,
-      () => deps.capturing.get(),
+      () => context.page("capturing"),
     );
     if (result === "held" || result === "failed") {
       mine.retryAt = memory.later("temporary", mine.step++);
     } else if (result !== "reclaimed") mine.spent = true;
   };
 
+  const discard = async (
+    effect: Effect & { kind: "discard" },
+  ): Promise<void> => {
+    memory.item(effect.item).refused = null;
+    await store.commit(effect.attempt.headerHash, {
+      type: effect.replaced ? "source_changed" : "source_gone",
+      atMs: clock.now(),
+    });
+    changed();
+  };
+
+  /** Only ever moves forward, so a run that leaves it as it was did nothing. */
+  const progressOf = async (effect: Effect): Promise<string> => {
+    if (effect.kind === "prepare") {
+      const { segmentKey, version } = effect.file;
+      const held = (await store.currents()).get(segmentKey ?? "");
+      return `${held} ${context.hashed.has(version)}`;
+    }
+    if (effect.kind === "status" || effect.kind === "withdraw") return "";
+    const attempt = await store.get(effect.attempt.headerHash);
+    if (attempt === "lost") return "lost";
+    return [
+      stateRank(attempt.last?.state ?? null, attempt.proven),
+      landedCount(attempt),
+      attempt.ended !== null,
+      attempt.sealing === null,
+    ].join();
+  };
+
+  /**
+   * Whatever the reply was: a run that made no progress and set no time waits
+   * before the plan may choose it again. Polls and withdrawals always set one.
+   */
+  const paced = async (
+    effect: Effect,
+    run: () => Promise<boolean>,
+  ): Promise<void> => {
+    const before = await progressOf(effect);
+    if (await run()) return;
+    const mine = memory.item(effect.item);
+    if ((await progressOf(effect)) !== before) {
+      mine.stalls = 0;
+      return;
+    }
+    const timed = mine.spent || mine.stuck || !isDue(mine.retryAt, clock.now());
+    if (!timed) mine.retryAt = memory.later("stalled", mine.stalls++);
+  };
+
   return async (effect: Effect, signal: AbortSignal): Promise<void> => {
     try {
       switch (effect.kind) {
         case "upload":
-          await upload(effect, signal);
+          await paced(effect, () => upload(effect, signal));
           break;
         case "status":
           await ask(effect.link, effect.attempts, signal);
@@ -335,10 +390,13 @@ export function createEffects(context: EffectContext) {
           await withdraw(effect, signal);
           break;
         case "prepare":
-          await prepare(effect);
+          await paced(effect, () => prepare(effect).then(() => false));
           break;
         case "release":
-          await release(effect);
+          await paced(effect, () => release(effect).then(() => false));
+          break;
+        case "discard":
+          await paced(effect, () => discard(effect).then(() => false));
           break;
       }
     } catch (error) {
