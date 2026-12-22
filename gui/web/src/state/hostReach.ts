@@ -102,8 +102,9 @@ export function hostReachEpoch(): number {
 }
 
 /**
- * `startedAtEpoch` is `hostReachEpoch()` as the failed request began. A request
- * that began before a failure was counted belongs to that round and adds none.
+ * `startedAtEpoch` is `hostReachEpoch()` as the request began. A request that
+ * began before a failure was counted belongs to that round: its failure adds
+ * none, and its answer does not clear the count.
  */
 export function noteReviewTransportFailure(
   forToken: string,
@@ -130,8 +131,12 @@ export function noteReviewTransportFailure(
   if (away !== wasAway) publish();
 }
 
-export function noteReviewAnswer(forToken: string): void {
+export function noteReviewAnswer(
+  forToken: string,
+  startedAtEpoch?: number,
+): void {
   adopt(forToken);
+  if (startedAtEpoch !== undefined && startedAtEpoch !== epoch) return;
   failures = 0;
   stopTimers();
   if (!away) return;

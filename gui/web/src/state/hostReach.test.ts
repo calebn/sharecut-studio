@@ -47,6 +47,14 @@ describe("hostReach", () => {
     expect(cause()).toBe("host");
   });
 
+  it("is not cleared by the answer to a request that began before the failure", () => {
+    const began = hostReachEpoch();
+    noteReviewTransportFailure("t1", hostReachEpoch());
+    noteReviewAnswer("t1", began);
+    noteReviewTransportFailure("t1", hostReachEpoch());
+    expect(cause()).toBe("host");
+  });
+
   it("is away at once, for the device, when the browser reports no connection", () => {
     online = false;
     noteReviewTransportFailure("t1");

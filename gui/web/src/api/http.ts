@@ -128,7 +128,7 @@ export async function apiSend(
     if (noAnswerStatus(res.status, code)) {
       noteReviewTransportFailure(token, startedAt);
     } else {
-      noteReviewAnswer(token);
+      noteReviewAnswer(token, startedAt);
     }
   }
   // Only a 404 and a 503 have their header read: every other answer is none of this.
