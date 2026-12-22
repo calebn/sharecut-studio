@@ -170,51 +170,57 @@ test.describe("a press on the first-visit role hint itself", () => {
     });
   }
 
-  test("a tap on the sentence where a word lies under it closes it and presses that word not", async ({
+  test("a tap on the sentence where a control lies under it closes it and presses that control not", async ({
     browser,
   }) => {
     await withGuestLinks(browser, async (links) => {
       await withGuestPage(browser, NARROW_PHONE, async (guest) => {
         await firstVisit(guest, links.commenter, "commenter");
-        // Larger text lays the bubble over the first line, so there is a word to press under it. The Script header pushes line 1 down, so at 32 px its first word starts 6 px below the bubble and at 33 px 26 px of it lies under.
+        // Larger text lays the bubble over the approval bar, which sits above the Script, so Approve episode is the control to press under it.
         await setRootFontSize(guest, 33);
         await afterFrames(guest);
+        const approval = guest.locator(".sys-live-approval");
+        await expect(approval).toHaveAttribute(
+          "data-approval-status",
+          /^(?!approved$)/,
+        );
         const spot = await guest.evaluate((selector) => {
           const note = document.querySelector<HTMLElement>(selector)!;
           const nb = note.getBoundingClientRect();
           const closeLeft = note
             .querySelector("button")!
             .getBoundingClientRect().left;
-          for (const word of document.querySelectorAll(".sys-script-word")) {
-            const b = word.getBoundingClientRect();
-            const left = Math.max(b.left, nb.left);
-            const right = Math.min(b.right, nb.right, closeLeft - 8);
-            const top = Math.max(b.top, nb.top);
-            const bottom = Math.min(b.bottom, nb.bottom);
-            if (right - left < 4 || bottom - top < 4) continue;
-            const x = (left + right) / 2;
-            const y = (top + bottom) / 2;
-            const stack = document.elementsFromPoint(x, y);
-            const onNote = stack.findIndex((el) => note.contains(el));
-            const onWord = stack.findIndex((el) => word.contains(el));
-            return { x, y, onNote, onWord };
-          }
-          return null;
+          const control = document.querySelector(".sys-live-approval button")!;
+          const b = control.getBoundingClientRect();
+          const left = Math.max(b.left, nb.left);
+          const right = Math.min(b.right, nb.right, closeLeft - 8);
+          const top = Math.max(b.top, nb.top);
+          const bottom = Math.min(b.bottom, nb.bottom);
+          if (right - left < 4 || bottom - top < 4) return null;
+          const x = (left + right) / 2;
+          const y = (top + bottom) / 2;
+          const stack = document.elementsFromPoint(x, y);
+          const onNote = stack.findIndex((el) => note.contains(el));
+          const onControl = stack.findIndex((el) => control.contains(el));
+          return { x, y, onNote, onControl };
         }, NOTE);
-        expect(spot, "no word lies under the bubble").not.toBeNull();
+        expect(spot, "no control lies under the bubble").not.toBeNull();
         expect(spot!.onNote, JSON.stringify(spot)).toBe(0);
-        expect(spot!.onWord, JSON.stringify(spot)).toBeGreaterThan(0);
+        expect(spot!.onControl, JSON.stringify(spot)).toBeGreaterThan(0);
         const before = await untouched(guest);
+        const status = await approval.getAttribute("data-approval-status");
         await guest.touchscreen.tap(spot!.x, spot!.y);
         await expect(guest.locator(NOTE)).toHaveCount(0);
         expect(await seenFlags(guest)).toEqual(["-", "1", "-"]);
         await afterFrames(guest);
         expect(await untouched(guest)).toEqual(before);
-        // The control: the same word, now bare, does seek.
+        await expect(approval).toHaveAttribute("data-approval-status", status!);
+        // The control: the same spot, now bare, does approve.
         await guest.touchscreen.tap(spot!.x, spot!.y);
-        await expect
-          .poll(async () => (await untouched(guest)).elapsed)
-          .not.toBe(before.elapsed);
+        await expect(approval).toHaveAttribute(
+          "data-approval-status",
+          "approved",
+        );
       });
     });
   });
