@@ -29,6 +29,12 @@ def _run_copy(
     return snap
 
 
+def debleed_switch(project: EpisodeProject, payload: Mapping[str, Any]) -> bool | None:
+    """The named track's bypass flag, which a person can change while a run is prepared."""
+    track = project.track_by_id(str(payload.get("track_id")))
+    return None if track is None else track.debleed_disabled
+
+
 def authored_inputs(
     ws: ProjectWorkspace, command_type: DebleedCommand, payload: Mapping[str, Any]
 ) -> str | None:

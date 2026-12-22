@@ -177,9 +177,6 @@ def document_hub_key(project: EpisodeProject) -> str:
     return f"document:{project.workspace_path()}"
 
 
-_APPLIES_CUTS = frozenset({"ApproveEdits", "ApplySuggestedActions"})
-
-
 def document_submit_lock(project: EpisodeProject) -> threading.RLock:
     """Return the in-process read lock for document snapshots.
 
@@ -887,7 +884,7 @@ class DocumentSyncService:
             command.payload = dict(
                 proposals.leave_agent_items_to_the_host(command, self.ws.project)
             )
-        if held.type in _APPLIES_CUTS and wait_for_room_tone:
+        if wait_for_room_tone and proposals.applies_cuts(held, self.ws.project):
             from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
 
             await_room_tone_pools(self.ws.project, wait_sec=APPROVE_POOL_WAIT_SEC)

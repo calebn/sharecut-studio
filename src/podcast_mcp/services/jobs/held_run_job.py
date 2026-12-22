@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from filelock import Timeout
+
 from podcast_mcp.models.actor import HostPerson
-from podcast_mcp.services.document import DebleedCommand, authored_inputs, prepare_debleed
+from podcast_mcp.services.document import (
+    DebleedCommand,
+    authored_inputs,
+    debleed_switch,
+    prepare_debleed,
+)
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.progress.task import raise_if_cancel_requested
+from podcast_mcp.util.project_state import (
+    PROJECT_BUSY_CODE,
+    REQUEST_RENDER_LOCK_TIMEOUT_SEC,
+    busy_message,
+    render_lock,
+)
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync import DocumentSyncService
@@ -35,21 +48,34 @@ class HeldRunConfig:
     role: str
     surface: str
     approve_command_id: str
+    switched_off: bool | None
 
 
-def live_held_run(manager: JobManager, project_path: Path, item_id: str) -> bool:
-    """Whether the live slot job is already running ``item_id`` of this project."""
+def live_held_run(manager: JobManager, project_path: Path, item_id: str) -> Job | None:
+    """The live slot job when it is running ``item_id`` of this project."""
     job = manager.get_job()
-    return (
+    if (
         job is not None
         and job.kind == "debleed"
         and job.status in LIVE_JOB_STATUSES
         and job.project_path == str(project_path.resolve())
         and (job.config or {}).get("item_id") == item_id
-    )
+    ):
+        return job
+    return None
 
 
 def run_held_job(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str, Any] | None]:
+    """Prepare and commit the approved item; a busy lock fails the job as ``project_busy``."""
+    try:
+        return _prepare_and_commit(job, reporter)
+    except Timeout as exc:
+        raise CodedValueError(busy_message(exc), code=PROJECT_BUSY_CODE) from exc
+
+
+def _prepare_and_commit(
+    job: Job, reporter: JobProgressReporter
+) -> tuple[str, dict[str, Any] | None]:
     """Prepare with no lock held, then commit; prepare once more if only reconcile moved."""
     from podcast_mcp.services.document_sync import (
         DocumentSyncService,
@@ -77,11 +103,15 @@ def run_held_job(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str
         )
         if idle is not None:
             raise CodedValueError(nothing_to_run_reason(idle), code="replay_not_applied")
-        raise_if_cancel_requested(cancel_check)
         with owning({cfg.item_id}):
-            result = _approve(svc, cfg, "run" if first else "rerun")
+            result = _approve(svc, cfg, "run" if first else "rerun", cancel_check)
         if cfg.item_id in result.get("approved_ids", []):
-            return "Removed bleed", dict(result)
+            with job._lock:
+                job.message = None
+            done = (
+                "Removed bleed" if cfg.payload.get("enabled", True) else "Turned off bleed removal"
+            )
+            return done, dict(result)
         held = next((h for h in result.get("held", []) if h["id"] == cfg.item_id), None)
         if held is None:
             break
@@ -94,29 +124,44 @@ def run_held_job(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str
     raise CancelledProgress(_REJECTED)
 
 
-def _approve(svc: DocumentSyncService, cfg: HeldRunConfig, attempt: str) -> Mapping[str, Any]:
+def _approve(
+    svc: DocumentSyncService, cfg: HeldRunConfig, attempt: str, cancel_check: Callable[[], bool]
+) -> Mapping[str, Any]:
+    """Replay the approval, with every last check made under the locks the commit holds."""
     from podcast_mcp.services.document_sync import (
         DocumentCommand,
         command_context_for_role,
         host_command_result,
     )
 
-    with svc.ws.transaction():
-        if all(e.id != cfg.item_id for e in svc.ws.project.edit_decisions):
-            raise CancelledProgress(_REJECTED)
     role = cast("ClientRole", cfg.role)
-    reply = svc.submit(
-        DocumentCommand(
-            type="ApproveEdits",
-            payload={"ids": [cfg.item_id]},
-            client_id=cfg.client_id,
-            role=role,
-            client_seq=None,
-            command_id=f"{cfg.approve_command_id}:{cfg.item_id}:{attempt}",
-            causation_id=cfg.approve_command_id,
+    with (
+        render_lock(
+            svc.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC, cancel_check=cancel_check
         ),
-        actor=HostPerson(cast("Literal['studio', 'cli']", cfg.surface), cfg.client_id),
-        trusted_context=command_context_for_role(role),
-        include_snapshot=False,
-    )
+        svc.ws.transaction() as project,
+    ):
+        raise_if_cancel_requested(cancel_check)
+        if all(e.id != cfg.item_id for e in project.edit_decisions):
+            raise CancelledProgress(_REJECTED)
+        if debleed_switch(project, cfg.payload) not in (None, cfg.switched_off):
+            raise CodedValueError(
+                "Bleed removal was switched on or off for this track while the job ran. "
+                "Review it and approve it again",
+                code="pending_edit_changed",
+            )
+        reply = svc.submit(
+            DocumentCommand(
+                type="ApproveEdits",
+                payload={"ids": [cfg.item_id]},
+                client_id=cfg.client_id,
+                role=role,
+                client_seq=None,
+                command_id=f"{cfg.approve_command_id}:{cfg.item_id}:{attempt}",
+                causation_id=cfg.approve_command_id,
+            ),
+            actor=HostPerson(cast("Literal['studio', 'cli']", cfg.surface), cfg.client_id),
+            trusted_context=command_context_for_role(role),
+            include_snapshot=False,
+        )
     return host_command_result(reply)

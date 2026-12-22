@@ -126,7 +126,8 @@ def authored_digest(
         return None
     words = {
         track.id: [
-            (w.start, w.end, w.ignored, w.audibility_locked and w.suppressed) for w in tr.words
+            (w.start, w.end, w.ignored, w.suppressed if w.audibility_locked else None)
+            for w in tr.words
         ]
         for track, _ in inputs.live_tracks
         if (tr := _primary_transcript(project, track.id)) is not None

@@ -72,6 +72,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document.debleed_prepare import (
         DebleedCommand,
         authored_inputs,
+        debleed_switch,
         prepare_debleed,
     )
     from podcast_mcp.services.document.deliver import (
@@ -506,6 +507,7 @@ __all__ = [
     "chapter_update_for",
     "cross_process_bridge",
     "cross_process_lease",
+    "debleed_switch",
     "deliver_outputs_empty",
     "describe_fields",
     "drain_approval_warm",
@@ -545,6 +547,7 @@ _MODULE_BY_NAME = {
     "AnalysisService": "analysis",
     "DebleedCommand": "debleed_prepare",
     "authored_inputs": "debleed_prepare",
+    "debleed_switch": "debleed_prepare",
     "prepare_debleed": "debleed_prepare",
     "DEFAULT_AUDIO_CLIP_SR": "audio_clip",
     "MAX_AUDIO_CLIP_BYTES": "audio_clip",

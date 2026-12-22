@@ -3,23 +3,25 @@ from __future__ import annotations
 import shutil
 import threading
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from hold_support import agent_command, head_seq, held_items, host, host_reply, journal
-from podcast_mcp.engines import debleed_plan
+from podcast_mcp.engines import debleed_plan, room_tone
 from podcast_mcp.models.actor import AgentSlug, HostAgent
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import AnalysisService
 from podcast_mcp.services.document.debleed_prepare import prepare_debleed
 from podcast_mcp.services.document_sync import DocumentSyncService, held_runs, render_locks
 from podcast_mcp.services.jobs import held_run_job, shared_job_manager
 from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.jobs.job import Job
-from podcast_mcp.util.project_state import render_lock
+from podcast_mcp.util import project_state
+from podcast_mcp.util.file_locks import shared_file_lock
+from podcast_mcp.util.project_state import render_lock, render_lock_path
 from test_debleed_pipeline import _build_v2_pipeline_project, _make_lab_bleed_workspace
 from test_debleed_plan import _reconcile, _stems
 
@@ -170,6 +172,18 @@ def _retime_word(svc: DocumentSyncService) -> None:
     _save(svc, retime)
 
 
+def _set_bleed_flag(svc: DocumentSyncService, *, suppressed: bool, by_person: bool) -> None:
+    def flag(project: Any) -> None:
+        word = project.transcript_for_source("guest", None).words[0]
+        word.suppressed, word.audibility_locked = suppressed, by_person
+
+    _save(svc, flag)
+
+
+def _restore_word(svc: DocumentSyncService) -> None:
+    _set_bleed_flag(svc, suppressed=False, by_person=True)
+
+
 def test_the_click_returns_at_once_and_the_job_lands_one_credited_step(
     svc: DocumentSyncService, jobs: jobs_manager.JobManager, prepare: Prepare
 ) -> None:
@@ -188,7 +202,7 @@ def test_the_click_returns_at_once_and_the_job_lands_one_credited_step(
 
     job = _finish(jobs, prepare)
 
-    assert (job.status, job.error) == ("ok", None)
+    assert (job.status, job.message) == ("ok", "Removed bleed")
     assert (_steps(svc), _pending(svc), _debled(svc)) == (steps + 1, [], True)
     assert svc.ws.project.history.entries[-1].author == "agent:claude-code"
     rows = journal(svc, seq)
@@ -320,16 +334,20 @@ def test_a_second_stale_run_leaves_the_item_pending_and_keeps_the_rest_of_the_cl
     assert _pending(reconciled) == [item]
 
 
+@pytest.mark.parametrize("edit", [_retime_word, _restore_word])
 def test_a_word_edit_during_the_prepare_is_not_prepared_again(
     reconciled: DocumentSyncService,
     jobs: jobs_manager.JobManager,
     prepare: Prepare,
     monkeypatch: pytest.MonkeyPatch,
+    edit: Callable[[DocumentSyncService], None],
 ) -> None:
     _quick_dsp(monkeypatch)
+    _set_bleed_flag(reconciled, suppressed=True, by_person=False)
     item = _hold(reconciled)
     steps = _steps(reconciled)
-    prepare.after = lambda: _retime_word(reconciled)
+    edits = [edit]
+    prepare.after = lambda: edits.pop()(reconciled) if edits else None
     _click(reconciled, [item])
 
     job = _finish(jobs, prepare)
@@ -339,43 +357,210 @@ def test_a_word_edit_during_the_prepare_is_not_prepared_again(
     assert (_steps(reconciled), _pending(reconciled)) == (steps, [item])
 
 
+class Render:
+    """Another render, holding the render lock until ``free`` is set."""
+
+    def __init__(self, svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.job_waits = threading.Event()
+        self.free = threading.Event()
+        self._project = svc.ws.project
+        taken = threading.Event()
+        real = project_state.acquire_file_lock
+
+        def noted(lock: Any, *args: Any, **kwargs: Any) -> Any:
+            if lock is shared_file_lock(
+                render_lock_path(self._project)
+            ) and threading.current_thread().name.startswith("pipeline-job-"):
+                self.job_waits.set()
+            return real(lock, *args, **kwargs)
+
+        def hold() -> None:
+            with render_lock(self._project):
+                taken.set()
+                self.free.wait(60)
+
+        monkeypatch.setattr(project_state, "acquire_file_lock", noted)
+        self.thread = threading.Thread(target=hold)
+        self.thread.start()
+        assert taken.wait(5)
+
+
+@pytest.fixture
+def render(svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch) -> Iterator[Render]:
+    busy = Render(svc, monkeypatch)
+    yield busy
+    busy.free.set()
+    busy.thread.join(10)
+
+
 def test_a_render_in_progress_delays_the_commit_not_the_click(
+    svc: DocumentSyncService, jobs: jobs_manager.JobManager, prepare: Prepare, render: Render
+) -> None:
+    item = _hold(svc)
+    prepare.gate.set()
+
+    result = _click(svc, [item])
+
+    assert [h["code"] for h in result["held"]] == ["running"]
+    assert render.job_waits.wait(30)
+    assert not _debled(svc)
+    render.free.set()
+    job = _finish(jobs)
+    assert (job.status, job.error) == ("ok", None)
+    assert _debled(svc)
+
+
+def test_stop_while_another_render_delays_the_commit_leaves_the_item_pending(
+    svc: DocumentSyncService, jobs: jobs_manager.JobManager, prepare: Prepare, render: Render
+) -> None:
+    item = _hold(svc)
+    steps = _steps(svc)
+    prepare.gate.set()
+    _click(svc, [item])
+    assert render.job_waits.wait(30)
+
+    live = jobs.get_job()
+    assert live is not None
+    jobs.cancel(live.id)
+
+    assert jobs.wait(live, timeout=10).status == "cancelled"
+    render.free.set()
+    assert (_steps(svc), _pending(svc), _debled(svc)) == (steps, [item], False)
+
+
+def test_a_render_that_outlasts_the_wait_fails_the_job_as_project_busy(
+    svc: DocumentSyncService,
+    jobs: jobs_manager.JobManager,
+    prepare: Prepare,
+    render: Render,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for module in (held_run_job, render_locks):
+        monkeypatch.setattr(module, "REQUEST_RENDER_LOCK_TIMEOUT_SEC", 0.5, raising=False)
+    item = _hold(svc)
+    prepare.gate.set()
+    _click(svc, [item])
+
+    job = _finish(jobs)
+
+    assert (job.status, job.error_code) == ("error", "project_busy")
+    assert _pending(svc) == [item]
+
+
+def test_stop_once_the_commit_has_the_locks_does_not_apply_it(
+    svc: DocumentSyncService,
+    jobs: jobs_manager.JobManager,
+    prepare: Prepare,
+    render: Render,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    item = _hold(svc)
+    steps = _steps(svc)
+    prepare.gate.set()
+    real = project_state.acquire_file_lock
+
+    def stop_on_acquire(lock: Any, *args: Any, **kwargs: Any) -> Any:
+        out = real(lock, *args, **kwargs)
+        live = jobs.get_job()
+        if live is not None and render.free.is_set() and render.job_waits.is_set():
+            jobs.cancel(live.id)
+        return out
+
+    monkeypatch.setattr(project_state, "acquire_file_lock", stop_on_acquire)
+    _click(svc, [item])
+    assert render.job_waits.wait(30)
+    render.free.set()
+
+    assert _finish(jobs).status == "cancelled"
+    assert (_steps(svc), _pending(svc)) == (steps, [item])
+
+
+def test_stop_during_the_commit_reports_the_step_that_landed(
     svc: DocumentSyncService,
     jobs: jobs_manager.JobManager,
     prepare: Prepare,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     item = _hold(svc)
-    waiting = threading.Event()
-    real = render_locks.render_lock
+    real = AnalysisService.apply_debleed_tracks
 
-    def noted(*args: Any, **kwargs: Any) -> Any:
-        waiting.set()
-        return real(*args, **kwargs)
+    def stopped(self: AnalysisService, **kwargs: Any) -> Any:
+        live = jobs.get_job()
+        assert live is not None
+        jobs.cancel(live.id)
+        return real(self, **kwargs)
 
-    monkeypatch.setattr(render_locks, "render_lock", noted)
-    prepare.gate.set()
-    taken, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(AnalysisService, "apply_debleed_tracks", stopped)
+    _click(svc, [item])
 
-    def render() -> None:
-        with render_lock(svc.ws.project):
-            taken.set()
-            release.wait(30)
+    job = _finish(jobs, prepare)
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        pool.submit(render)
-        assert taken.wait(5)
-        try:
-            result = pool.submit(_click, svc, [item]).result(timeout=20)
-            assert [h["code"] for h in result["held"]] == ["running"]
-            assert waiting.wait(30)
-            assert not _debled(svc)
-        finally:
-            release.set()
+    assert (_debled(svc), _pending(svc)) == (True, [])
+    assert (job.status, job.message) == ("ok", "Removed bleed")
 
-    job = _finish(jobs)
-    assert (job.status, job.error) == ("ok", None)
-    assert _debled(svc)
+
+def test_approving_after_stop_says_it_is_stopping_and_works_once_it_has(
+    svc: DocumentSyncService, jobs: jobs_manager.JobManager, prepare: Prepare
+) -> None:
+    item = _hold(svc)
+    _click(svc, [item])
+    assert prepare.entered.wait(30)
+    stopped = jobs.get_job()
+    assert stopped is not None
+    jobs.cancel(stopped.id)
+
+    (held,) = _click(svc, [item], "click-2")["held"]
+
+    assert held["code"] == "job_slot_busy"
+    assert "stopping" in held["reason"]
+    assert _finish(jobs, prepare).status == "cancelled"
+    (held,) = _click(svc, [item], "click-3")["held"]
+    assert held["code"] == "running"
+    assert _finish(jobs).status == "ok"
+    assert _pending(svc) == []
+
+
+def test_only_an_approval_that_cuts_waits_for_room_tone(
+    svc: DocumentSyncService,
+    jobs: jobs_manager.JobManager,
+    prepare: Prepare,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[str] = []
+
+    def wait(*_args: Any, **_kwargs: Any) -> list[str]:
+        waits.append(threading.current_thread().name)
+        return []
+
+    monkeypatch.setattr(room_tone, "await_room_tone_pools", wait)
+    item = _hold(svc)
+    _click(svc, [item])
+    assert _finish(jobs, prepare).status == "ok"
+    assert waits == []
+
+    other = _hold(svc, "SetExpectedSpeakerCount", count=2)
+    _click(svc, [_hold(svc), other], "click-2")
+    assert len(waits) == 1
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_a_host_switch_during_the_run_wins_over_the_approved_one(
+    svc: DocumentSyncService, jobs: jobs_manager.JobManager, prepare: Prepare, asked: bool
+) -> None:
+    host(svc, "SetTrackDebleed", track_id="guest", enabled=asked)
+    item = _hold(svc, "SetTrackDebleed", track_id="guest", enabled=asked)
+    _click(svc, [item])
+    assert prepare.entered.wait(30)
+    if asked:
+        host(svc, "SetTrackDebleed", track_id="guest", enabled=False)
+    else:
+        _save(svc, lambda p: setattr(p.track_by_id("guest"), "debleed_disabled", False))
+
+    job = _finish(jobs, prepare)
+
+    assert (job.status, job.error_code) == ("error", "pending_edit_changed")
+    assert _pending(svc) == [item]
+    assert svc.ws.project.track_by_id("guest").debleed_disabled is asked
 
 
 def test_one_click_applies_the_other_items_and_runs_one_debleed_at_a_time(
