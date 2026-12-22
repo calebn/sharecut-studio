@@ -695,9 +695,7 @@ function RecordStageBody({
           },
         }
       : undefined;
-  useCloseHiddenStartPrompt(
-    startPromptView?.open === true && phase.kind !== "preroll",
-  );
+  useCloseHiddenStartPrompt(startPromptView?.open === true, phase.kind);
   const { onCreateRoom, onCreateSoloRoom, ourRoom } = useSoloRoomStart({
     room,
     project,
