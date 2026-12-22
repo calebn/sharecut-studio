@@ -75,6 +75,16 @@ it("lets one of two connections create an attempt", async () => {
     },
   });
   const [one, two] = [createAttemptStore(), createAttemptStore()];
+  await one.openLink({
+    key: "s/p/link",
+    capabilityId: "00".repeat(16),
+    linkSecret: new Uint8Array(32),
+    inboxPk: new Uint8Array(32),
+    recoveryPk: new Uint8Array(32),
+    sessionId: "s",
+    participantId: "p",
+    openedAtMs: 0,
+  });
   const results = await Promise.all([
     one.freeze(input(1), null, 0),
     two.freeze(input(2), null, 0),
