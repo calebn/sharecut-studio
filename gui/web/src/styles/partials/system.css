@@ -211,7 +211,7 @@
   color: var(--color-text-primary);
 }
 
-.sys-stage-tab[aria-selected="true"] {
+:where(.sys-stage-bar--bar) .sys-stage-tab[aria-selected="true"] {
   background: var(--color-accent-subtle);
   color: var(--color-text-primary);
   box-shadow: inset 0 0 0 1px var(--color-accent);
@@ -331,7 +331,8 @@
   outline-offset: calc(var(--focus-ring-offset) * -1);
 }
 
-.sys-stage-bar--tabs .sys-stage-tab[aria-selected="true"] {
+/* The tab bar follows the tapped tab a frame before the stage switches. */
+.sys-stage-bar--tabs .sys-stage-tab[data-current] {
   background: transparent;
   color: var(--color-accent-fg);
 }

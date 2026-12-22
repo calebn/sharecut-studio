@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import type { StageId } from "../types/stage";
+import { afterPaint } from "../ui/afterPaint";
 import { TabList } from "../ui/Tabs";
 import type { RecordBadge, StageBadge } from "./StageBadgeViews";
 import { SystemIcon } from "./SystemIcon";
@@ -45,6 +47,42 @@ export function StageBar({
   const shown = STAGES.filter((stage) =>
     stages ? stages.includes(stage.id) : true,
   );
+  // The phone tab bar highlights a tap, lets that paint, then switches. Never
+  // defer the switch itself (startTransition): the playhead updates every frame
+  // during playback and would starve it. Unmounting keeps the waiting tap.
+  const [pick, setPick] = useState<{ id: StageId | null; on: StageId }>({
+    id: null,
+    on: active,
+  });
+  // A stage that changed by another route is newer than the waiting tap.
+  if (pick.on !== active) setPick({ id: null, on: active });
+  const picked = pick.on === active ? pick.id : null;
+  const cancelPick = useRef<(() => void) | null>(null);
+  const dropPick = () => {
+    const waiting = cancelPick.current !== null;
+    cancelPick.current?.();
+    cancelPick.current = null;
+    setPick({ id: null, on: active });
+    return waiting;
+  };
+  useLayoutEffect(() => {
+    cancelPick.current?.();
+    cancelPick.current = null;
+  }, [active]);
+  const select = (id: StageId) => {
+    if (form !== "tabs") return onTabSelect(id);
+    const waiting = dropPick();
+    if (id === active) {
+      if (!waiting) onTabSelect(id);
+      return;
+    }
+    setPick({ id, on: active });
+    cancelPick.current = afterPaint(() => {
+      cancelPick.current = null;
+      setPick({ id: null, on: active });
+      onTabSelect(id);
+    });
+  };
   const tabs = shown.map((stage) => {
     const selected = stage.id === active;
     const badge = stageBadge(stage.id, badges, record);
@@ -56,10 +94,13 @@ export function StageBar({
         aria-selected={selected}
         aria-controls={panelId}
         tabIndex={selected ? 0 : -1}
+        data-current={
+          form === "tabs" && stage.id === (picked ?? active) ? "" : undefined
+        }
         className="sys-stage-tab"
         title={`${stage.label} (${chordLabel(stage.key)})`}
         aria-keyshortcuts={ariaChordOf(stage.key)}
-        onClick={() => onTabSelect(stage.id)}
+        onClick={() => select(stage.id)}
       >
         <SystemIcon name={stage.icon} size={form === "tabs" ? 24 : 16} />
         <span className="sys-stage-label">{stage.label}</span>
