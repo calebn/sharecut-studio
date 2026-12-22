@@ -554,7 +554,7 @@ with axe before the collected results are asserted.
 | a following guest, playing, keeps its view still while the Script refreshes | `gui/web/e2e-compat/guest-transcript-reading.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | a following guest holds its view still through a second refresh, wherever the playhead went | `gui/web/e2e-compat/guest-transcript-reading.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | stays strictly absent with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
-| opens Video studio sheet, switches tabs, handles Program Escape, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| opens Video studio sheet, switches tabs, previews a camera while Alt+1 is held, closes on Escape, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | keeps phone strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | renders PhoneVideoControls and exercises Off -> Mini and Workspace toggles on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | exercises Monitor proxy build, live lower-third overlay, and Reframe crop, captions, and arrow keys on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |

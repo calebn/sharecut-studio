@@ -590,8 +590,9 @@ project they stay unbound and the video rows stay out of Commands and shortcuts.
 | Space | Plays and pauses wherever a review button has focus and inside the Video studio sheet. |
 
 The Program bar (`stage/edit/ProgramBar.tsx`) is one row above the Edit timeline and at the
-top of the Video studio sheet, where a Play and Pause button leads it because the Player bar
-is inert behind the sheet. It shows the card, the live switch with **End**, the review row,
+top of the Video studio sheet, where a Play and Pause button leads it. On desktop and tablet
+the sheet is modal and the Player bar is inert behind it; on a phone it is a non-modal bottom
+sheet that stops above the Player bar and tab bar, which stay live. It shows the card, the live switch with **End**, the review row,
 the summary "Director made 212 switches" with **Review switches** and **Mark all reviewed**
 under **More**, "All 212 switches reviewed", "Director on · no switches yet", or "Director off".
 A running live switch shows ahead of the card. The review row reads "Switch 3 of 212 · 12:04 ·
