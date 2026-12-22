@@ -13,8 +13,10 @@ from podcast_mcp.services.record.state import (
     RecordSnapshot,
     TakeState,
     find_participant,
+    take_consent_bounds,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentReason,
     VideoSegmentRow,
@@ -23,6 +25,7 @@ from podcast_mcp.services.record.video_segment_store import (
 log = logging.getLogger(__name__)
 
 LIVE_STATES = ("recording", "paused")
+ROUNDING_MS = 1
 
 
 class VerdictKind(StrEnum):
@@ -70,6 +73,23 @@ def _roster(project: EpisodeProject, session_id: str) -> RecordSnapshot | None:
     return None if recovered is None else recovered[0]
 
 
+def _overlaps_declined(take: TakeState, row: VideoSegmentRow) -> bool:
+    lead_ms, declined = take_consent_bounds(take, row.participant_id, None)
+    spans = [(0, lead_ms)] if lead_ms else []
+    spans += [(start, start + length) for start, length in declined]
+    if not spans:
+        return False
+    start_ms = row.start_session_sec * 1000
+    if any(begin <= start_ms < end - ROUNDING_MS for begin, end in spans):
+        return True
+    if row.probe_json is None:
+        return False
+    end_ms = start_ms + VideoSegmentFacts.from_json(row.probe_json).duration_sec * 1000
+    return any(
+        start_ms < end - ROUNDING_MS and end_ms > begin + ROUNDING_MS for begin, end in spans
+    )
+
+
 def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
     wait = Verdict(VerdictKind.WAIT)
     try:
@@ -91,7 +111,7 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
         return wait
     if person.role not in RECORDED_ROLES:
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.NOT_RECORDED_ROLE)
-    if row.participant_id not in take.consented_participant_ids:
+    if row.participant_id not in take.consented_participant_ids or _overlaps_declined(take, row):
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.CONSENT_WITHDRAWN)
     return Verdict(VerdictKind.GO, take=take, person=person)
 
