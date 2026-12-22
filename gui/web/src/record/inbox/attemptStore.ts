@@ -29,6 +29,8 @@ export type Freeze =
 
 /** What only the file system knows, for pruning. */
 export type FileFacts = {
+  /** The guest whose files were listed; only its withdrawals can be judged. */
+  guest: string;
   /** Attempts whose WAV is cleanly not found. */
   gone: ReadonlySet<string>;
   /** Withdrawal keys of takes that still have a local file. */
@@ -476,8 +478,12 @@ export function createAttemptStore(
           });
           const withdrawals = store("withdrawals");
           each<Withdrawal[]>(withdrawals.getAll(), (rows) => {
-            for (const { key } of rows) {
-              if (!takes.has(key)) withdrawals.delete(key);
+            for (const { key, atMs } of rows) {
+              /* A recent one may be for a file this device has yet to write. */
+              const judged = key.startsWith(`${files.guest}/`);
+              if (judged && !takes.has(key) && nowMs - atMs >= PRUNE_AFTER_MS) {
+                withdrawals.delete(key);
+              }
             }
           });
         });

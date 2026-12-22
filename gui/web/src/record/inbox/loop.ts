@@ -125,6 +125,7 @@ export function createLoop(
       .filter(([, probe]) => probe === "absent" || probe === "reclaimed")
       .map(([hash]) => hash);
     await store.prune(clock.now(), {
+      guest: stored.guest,
       gone: new Set(gone),
       takes: new Set(
         listed.map((f) => withdrawalKey(stored.guest, f.source.takeIndex)),
@@ -168,9 +169,8 @@ export function createLoop(
     timer = null;
     if (stopped()) return;
     /* A heartbeat, so a change no signal announced is still picked up. */
-    if (leader) times.push(clock.now() + MAX_WAIT_MS);
+    times.push(clock.now() + MAX_WAIT_MS);
     const soonest = Math.min(...times.filter((at) => typeof at === "number"));
-    if (!Number.isFinite(soonest)) return;
     const delay = Math.min(MAX_WAIT_MS, Math.max(0, soonest - clock.now()));
     timer = clock.setTimeout(() => void poke(), delay);
   };
@@ -276,6 +276,8 @@ export function createLoop(
 
   /** Resolves once a pass that began after this call has finished. */
   function poke(): Promise<void> {
+    /* A stopped loop would finish at once and leave `passing` set for ever. */
+    if (stopped()) return Promise.resolve();
     dirty = true;
     passing ??= (async () => {
       while (dirty && !stopped()) {

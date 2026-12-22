@@ -223,3 +223,79 @@ describe("32 and 33: what a withdrawal leaves behind", () => {
     expect(item(again).receipt.text).not.toBe(COPY_UPLOADING);
   });
 });
+
+describe("a withdrawal made before anything of the take is on this device", () => {
+  it("still holds after a restart, when a segment appears", async () => {
+    const r = rig();
+    const first = await started(r);
+    await first.withdraw(0);
+    first.stop();
+    const back = r.client();
+    await back.start();
+    await r.run(HOUR);
+    await seedKeeper(r.sink);
+    r.filesChanged();
+    await r.run(HOUR);
+    expect(await attempts(back)).toEqual([]);
+    expect(r.broker.envelopes.size).toBe(0);
+  });
+});
+
+describe("another guest of the same browser", () => {
+  it("does not forget this one's withdrawal when it tidies up", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const first = r.client();
+    await first.start();
+    await first.withdraw(0);
+    first.stop();
+    r.clock.advance(40 * 24 * HOUR);
+    const other = r.client({ participantId: "p_ffffffff" });
+    await other.start();
+    await r.run(HOUR);
+    other.stop();
+    const back = await started(r);
+    await r.run(HOUR);
+    expect(await attempts(back)).toEqual([]);
+    expect(r.broker.envelopes.size).toBe(0);
+  });
+});
+
+describe("a take withdrawn before the broker had reserved anything", () => {
+  it("reads Withdrawn, before and after a reload", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.clock.advance(169 * HOUR);
+    const inbox = await started(r);
+    await r.run(HOUR);
+    await inbox.withdraw(0);
+    await r.run(HOUR);
+    expect(item(inbox).receipt.text).toBe(COPY_WITHDRAWN);
+    inbox.stop();
+    const back = r.client();
+    await back.start();
+    await r.run(HOUR);
+    expect(item(back).receipt.text).toBe(COPY_WITHDRAWN);
+  });
+});
+
+describe("without locks or a channel, another tab withdraws", () => {
+  it("puts nothing that it had not already started", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const other = r.client();
+    const inbox = r.client({
+      broker: Object.assign(Object.create(r.broker), {
+        presign: async (...args: Parameters<typeof r.broker.presign>) => {
+          const url = await r.broker.presign(...args);
+          await other.withdraw(0);
+          return url;
+        },
+      }),
+    });
+    await openAndAccept(inbox);
+    await inbox.start();
+    await r.run(HOUR);
+    expect(calls(r, "put")).toBe(0);
+  });
+});
