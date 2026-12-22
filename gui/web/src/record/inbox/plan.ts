@@ -200,7 +200,7 @@ function answerAttempt(world: World, attempt: Attempt): Answer {
  * one. It writes nothing, so every tab does it, whatever else is going on.
  */
 function identify(world: World, file: FileFact): Answer | null {
-  if (file.segmentKey !== null) return null;
+  if (file.segmentKey !== null || file.gone) return null;
   const known = world.attempts.find(
     (a) =>
       a.frozen.wavPath === file.source.wavPath &&
@@ -222,6 +222,7 @@ function answerFile(world: World, file: FileFact): Answer {
   if (telling) return telling;
   const item = fileItem(file.source.wavPath);
   if (
+    file.gone ||
     world.withdrawals.has(withdrawalKey(world.guest, file.source.takeIndex))
   ) {
     return done(item);

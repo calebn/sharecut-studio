@@ -21,11 +21,11 @@ import {
 import { type FileFact, localCopyOf, takesOnDisk } from "./source";
 import {
   type AcceptancePrompt,
+  blockedItems,
   type InboxItem,
   itemsOf,
   needsAcceptance,
   UNREACHABLE_AFTER_MS,
-  unsavedReceipt,
 } from "./view";
 import { probeAttempts, readFiles, readStored, type Stored } from "./world";
 
@@ -51,7 +51,7 @@ export function createLoop(
 ) {
   const { clock, store } = deps;
   const lifetime = new AbortController();
-  const presence = createPresence(deps);
+  const presence = createPresence(deps, () => void poke());
   /** The page facts of the last pass. */
   let seen: PageFacts | null = null;
   const memory = createMemory(clock, deps.jitter);
@@ -201,6 +201,8 @@ export function createLoop(
       if ((arrived && !deps.visible.get()) || left) wake.request();
       seen = page;
       let stored = await readStored(deps);
+      /* Before the files are read: a slow folder must not delay a Withdraw. */
+      abortStale(stored);
       const listed = await readFiles(deps, hashed);
       if (listed) files = listed;
       if (leader && !pruned && listed) {
@@ -274,15 +276,10 @@ export function createLoop(
       emit({
         ...before,
         blocked: true,
-        items: before.items.map((item) =>
-          item.receipt.phase === "uploading" && !item.withdrawPending
-            ? {
-                ...item,
-                receipt: unsavedReceipt(
-                  copies.get(item.attemptId ?? "") ?? "unknown",
-                ),
-              }
-            : item,
+        items: blockedItems(
+          before.items,
+          copies,
+          presence.get("hostReachable"),
         ),
       });
     }
@@ -314,6 +311,8 @@ export function createLoop(
     const name = `sharecut-guest-inbox:${deps.sessionId}:${deps.participantId}`;
     deps.locks
       .request(name, { signal }, async () => {
+        /* Granted after `stop()`: the abort it would wait for has gone by. */
+        if (signal.aborted) return;
         leader = true;
         written = null;
         const released = new Promise((resolve) =>

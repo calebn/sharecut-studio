@@ -1,11 +1,22 @@
-/** What the stored records and the sending tab's facts read as on screen. Pure. */
+/**
+ * What the stored records and the sending tab's facts read as on screen. Pure.
+ * The stored facts choose a receipt; this is also the only place that takes
+ * back what current conditions contradict.
+ */
 
 import { guestOf, withdrawalKey } from "./attemptStore";
-import type { LocalCopy, NextAttempt, Refused } from "./policy";
+import {
+  type LocalCopy,
+  type NextAttempt,
+  REASON_CLASS,
+  type Refused,
+} from "./policy";
 import {
   COPY_WITHDRAWN,
   type GuestReceipt,
   guestReceipt,
+  HINT_ASK_HOST,
+  HINT_NO_COPY,
   type ReceiptContext,
   receiptFor,
   refusalReceipt,
@@ -50,6 +61,8 @@ export type ViewWorld = {
   linkInForce: LinkRecord | null;
   attempts: readonly Attempt[];
   current: ReadonlyMap<string, string>;
+  /** Takes with a record that cannot be read. */
+  lost: ReadonlySet<string>;
   files: readonly FileFact[];
   withdrawals: ReadonlyMap<string, Withdrawal>;
   restarts: ReadonlySet<string>;
@@ -66,12 +79,53 @@ export function unusableReceipt(): GuestReceipt {
   return receiptFor("waiting_host", "present", refusedFor("part_invalid"));
 }
 
-export function unsavedReceipt(localCopy: LocalCopy): GuestReceipt {
-  return receiptFor(
-    "waiting_host",
-    localCopy,
-    refusedFor("presign_unavailable"),
-  );
+/** This device could not read what it needs, and tries again. */
+function retryingReceipt(localCopy: LocalCopy): GuestReceipt {
+  return receiptFor("retrying", localCopy, refusedFor("presign_unavailable"));
+}
+
+/** Refusals in a stored answer that also stop an upload already reserved. */
+const STOPS_RESERVED: ReadonlySet<Refused["reason"]> = new Set([
+  "expired",
+  "no_entitlement",
+  "out_of_scope",
+]);
+
+/**
+ * The refusal that waiting for the broker will not lift: the one this upload
+ * met, or else the last stored answer.
+ */
+function standingRefusal(
+  attempt: Attempt,
+  item: ItemStatus,
+  next: NextAttempt | undefined,
+): Refused | null {
+  const stored =
+    next?.kind === "refused" &&
+    (!attempt.last?.state || STOPS_RESERVED.has(next.reason))
+      ? next
+      : undefined;
+  const refused = item.refused ?? stored;
+  if (!refused) return null;
+  const reason = REASON_CLASS[refused.reason];
+  return reason === "paused" || reason === "stuck" ? refused : null;
+}
+
+/**
+ * While the host can be reached the direct route takes every file it does not
+ * hold, and the inbox sends nothing. Null: that route speaks for the file.
+ */
+function whileReachable(
+  receipt: GuestReceipt,
+  localCopy: LocalCopy,
+  unfinished: boolean,
+): GuestReceipt | null {
+  if (localCopy !== "absent" && (unfinished || receipt.phase === "free_path")) {
+    return null;
+  }
+  const { hint } = receipt;
+  const stands = hint === HINT_NO_COPY || hint === HINT_ASK_HOST;
+  return { ...receipt, offersRetry: false, hint: stands ? hint : "" };
 }
 
 function lasted(since: number | null | undefined, nowMs: number): boolean {
@@ -134,6 +188,13 @@ function receiptOf(
   if (attempt.ended) {
     return refusalReceipt(attempt.ended, state, { ...context, nextAttempt });
   }
+  const standing = standingRefusal(attempt, item, next);
+  if (standing) {
+    return refusalReceipt(standing, state, {
+      ...context,
+      nextAttempt: standing,
+    });
+  }
   if (out) {
     return refusalReceipt(answer, state, {
       ...context,
@@ -186,9 +247,6 @@ function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
   const held = pastUploading(state ?? null) && state?.kind !== "closed";
   /* Other audio has its path: only what the host holds is worth a row. */
   if (probe === "replaced" && !held && (!withdrawn || confirmed)) return null;
-  /* The direct route has it while the host can be reached. */
-  const direct = world.hostReachable && unfinished && !attempt.ended;
-  if (direct && !withdrawn && localCopyOf(probe) !== "absent") return null;
   const item = world.status.items[headerHash] ?? {};
   const facts: Facts = {
     localCopy: localCopyOf(probe),
@@ -203,14 +261,21 @@ function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
   if (receipt.offersRetry && (facts.silent || restarting)) {
     receipt = { ...receipt, offersRetry: false, hint: "" };
   }
-  /* Nothing was reserved, so no state will ever say Withdrawn for it. */
-  if (confirmed && !state) {
+  /* The host holds nothing that could ever say Withdrawn for it. */
+  if (confirmed && (!state || receipt.phase === "free_path")) {
     receipt = receiptFor("withdrawn", facts.localCopy, { kind: "grant" });
   } else if (withdrawn && receipt.text !== COPY_WITHDRAWN) {
-    if (unfinished) receipt = stoppedReceipt(facts.localCopy);
-    else if (!attempt.proven) {
+    if (unfinished || receipt.phase === "free_path") {
+      receipt = stoppedReceipt(facts.localCopy);
+    } else if (!attempt.proven) {
       receipt = { ...receipt, offersRetry: false, hint: "" };
     }
+  }
+  if (!withdrawn && world.hostReachable) {
+    const open = unfinished && !attempt.ended;
+    const left = whileReachable(receipt, facts.localCopy, open);
+    if (!left) return null;
+    receipt = left;
   }
   const settled =
     attempt.proven || (state?.kind === "closed" && state.cause === "withdrawn");
@@ -226,19 +291,57 @@ function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
   };
 }
 
+/** Nothing of this file was ever sent, so only an unread record waits. */
+function withdrawnFileRow(
+  world: ViewWorld,
+  withdrawal: Withdrawal,
+  localCopy: LocalCopy,
+): { receipt: GuestReceipt; withdrawPending: boolean } {
+  const pending =
+    world.lost.has(withdrawal.key) &&
+    world.links.some(
+      (link) => link.accepted && !withdrawal.confirmed.includes(link.key),
+    );
+  return {
+    receipt: pending
+      ? stoppedReceipt(localCopy)
+      : receiptFor("withdrawn", localCopy, { kind: "grant" }),
+    withdrawPending: pending,
+  };
+}
+
+/** For a file the inbox is still to send, or cannot. */
+function unsentReceipt(
+  world: ViewWorld,
+  file: FileFact,
+  localCopy: LocalCopy,
+): GuestReceipt {
+  const { source } = file;
+  if (world.status.unusable[source.wavPath]) return unusableReceipt();
+  if (source.unreadable) return retryingReceipt(localCopy);
+  if (unreachable(world, {})) {
+    return receiptFor("unreachable", localCopy, { kind: "unreachable" });
+  }
+  return receiptFor("uploading", localCopy, { kind: "grant" });
+}
+
 /** A listed file with no attempt yet, shown before it is hashed. */
 function fileRow(world: ViewWorld, file: FileFact): InboxItem | null {
   const { source } = file;
-  const key = withdrawalKey(world.guest, source.takeIndex);
-  if (!world.linkInForce || world.withdrawals.has(key)) return null;
-  const unusable = world.status.unusable[source.wavPath] !== undefined;
-  if (!unusable && world.hostReachable) return null;
-  let receipt = unusableReceipt();
-  if (!unusable) {
-    if (source.unreadable) receipt = unsavedReceipt("unknown");
-    else if (unreachable(world, {})) {
-      receipt = receiptFor("unreachable", "present", { kind: "unreachable" });
-    } else receipt = receiptFor("uploading", "present", { kind: "grant" });
+  if (!world.linkInForce || file.gone) return null;
+  const localCopy = source.unreadable ? "unknown" : "present";
+  const withdrawal = world.withdrawals.get(
+    withdrawalKey(world.guest, source.takeIndex),
+  );
+  let shown: { receipt: GuestReceipt; withdrawPending: boolean };
+  if (withdrawal) shown = withdrawnFileRow(world, withdrawal, localCopy);
+  else {
+    let receipt: GuestReceipt | null = unsentReceipt(world, file, localCopy);
+    if (world.hostReachable) {
+      receipt = whileReachable(receipt, localCopy, true);
+    }
+    if (!receipt) return null;
+    shown = { receipt, withdrawPending: false };
   }
   return {
     segmentKey: file.segmentKey ?? source.wavPath,
@@ -246,10 +349,32 @@ function fileRow(world: ViewWorld, file: FileFact): InboxItem | null {
     takeIndex: source.takeIndex,
     segmentIndex: source.segmentIndex,
     kind: source.kind,
-    receipt,
     wavByteLength: file.size,
-    withdrawPending: false,
+    ...shown,
   };
+}
+
+/**
+ * The rows last read, for while the database cannot be. Nothing can be said to
+ * be moving, and the host may have come back since.
+ */
+export function blockedItems(
+  items: readonly InboxItem[],
+  copies: ReadonlyMap<string, LocalCopy>,
+  hostReachable: boolean,
+): InboxItem[] {
+  return items.flatMap((row) => {
+    if (row.withdrawPending) return [row];
+    const localCopy = copies.get(row.attemptId ?? "") ?? "unknown";
+    const { phase } = row.receipt;
+    let receipt: GuestReceipt | null =
+      phase === "uploading" ? retryingReceipt(localCopy) : row.receipt;
+    if (hostReachable) {
+      const open = phase === "uploading" || phase === "paused";
+      receipt = whileReachable(receipt, localCopy, open);
+    }
+    return receipt ? [{ ...row, receipt }] : [];
+  });
 }
 
 export function itemsOf(world: ViewWorld): InboxItem[] {
@@ -262,17 +387,26 @@ export function itemsOf(world: ViewWorld): InboxItem[] {
         a.frozen.wavPath === file.source.wavPath &&
         (file.segmentKey === null || file.segmentKey === a.frozen.segmentKey),
     );
-  const rows = [
-    ...current.map((attempt) => attemptRow(world, attempt)),
-    ...world.files
-      .filter((file) => !covered(file))
-      .map((file) => fileRow(world, file)),
-  ];
-  return rows
+  const sent = current
+    .map((attempt) => attemptRow(world, attempt))
+    .filter((row) => row !== null);
+  const unsent = world.files
+    .filter((file) => !covered(file))
+    .map((file) => fileRow(world, file))
     .filter((row) => row !== null)
-    .sort(
-      (a, b) => a.takeIndex - b.takeIndex || a.segmentIndex - b.segmentIndex,
+    /* A withdrawn take reads once, though its file was recorded again. */
+    .filter(
+      (row) =>
+        !world.withdrawals.has(withdrawalKey(world.guest, row.takeIndex)) ||
+        !sent.some(
+          (other) =>
+            other.takeIndex === row.takeIndex &&
+            other.segmentIndex === row.segmentIndex,
+        ),
     );
+  return [...sent, ...unsent].sort(
+    (a, b) => a.takeIndex - b.takeIndex || a.segmentIndex - b.segmentIndex,
+  );
 }
 
 export type AcceptancePrompt = {

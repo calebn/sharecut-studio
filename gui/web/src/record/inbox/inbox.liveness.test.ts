@@ -225,7 +225,7 @@ describe("pruning", () => {
     await seedKeeper(r.sink, { takeIndex: 1 });
     r.filesChanged();
     await r.run(HOUR);
-    expect(items(again)).toEqual([]);
+    expect(items(again).map((row) => row.receipt.text)).toEqual(["Withdrawn"]);
     expect(calls(r, "intent")).toBe(0);
   });
 });

@@ -39,6 +39,8 @@ export type FileFact = {
   size: number;
   /** Changes whenever the file does, as far as the sink can tell. */
   version: string;
+  /** Its WAV is cleanly not there, as after the direct route reclaimed it. */
+  gone?: true;
 };
 
 export async function readWav(
