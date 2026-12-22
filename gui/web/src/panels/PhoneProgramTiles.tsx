@@ -1,28 +1,10 @@
-import { runPointerCommand } from "../commands/pointer";
 import type { PhoneVideoControlsModel } from "../hooks/usePhoneVideoControls";
 import { useVideoProgram } from "../hooks/useVideoProgram";
 import { useDawStore } from "../state/dawStore";
 import { Pill, SegmentedControl, ToggleButton } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { gridLabel } from "../video/programGrids";
-import {
-  PICK_REFUSED,
-  type PickWant,
-  resolvePick,
-} from "../video/programPayloads";
-import { type AngleStripItem } from "../video/videoProgramViewModel";
-
-function switchTo(item: AngleStripItem): void {
-  if (item.tileKind === "wide") runPointerCommand("video.wide");
-  else if (item.tileKind === "grid") runPointerCommand("video.grid");
-  else runPointerCommand("video.switchAngle", { index: item.cameraIndex });
-}
-
-function wantOf(item: AngleStripItem): PickWant {
-  if (item.tileKind === "grid") return { kind: "grid", size: 2 };
-  if (item.tileKind === "wide") return { kind: "wide" };
-  return { kind: "camera", index: item.cameraIndex ?? -1 };
-}
+import { PICK_REFUSED } from "../video/programPayloads";
+import { angleTiles, pressAngle } from "./angleTiles";
 
 /**
  * The phone's camera, wide and grid buttons. They switch the Program with the
@@ -37,16 +19,12 @@ export function PhoneProgramTiles({
 }) {
   const program = useDawStore((s) => s.project?.video);
   const hostPath = useDawStore((s) => s.programSession?.hostPath ?? "");
-  const { angleStrip, cameras } = useVideoProgram({
+  const model = useVideoProgram({
     enabled: true,
     projectPath: hostPath,
     program,
   });
-  const tiles = angleStrip.items.map((item) => {
-    const pick = resolvePick(cameras, wantOf(item), null);
-    const refused = typeof pick === "string" ? PICK_REFUSED[pick] : undefined;
-    return { item, pick, refused };
-  });
+  const tiles = angleTiles(model);
   return (
     <>
       <div
@@ -54,20 +32,18 @@ export function PhoneProgramTiles({
         role="group"
         aria-label="Switch camera"
       >
-        {tiles.map(({ item, pick, refused }) => (
+        {tiles.map(({ item, label, refused }) => (
           <ToggleButton
             key={item.id}
             className="phone-video-angle-tile"
             pressed={item.isActive}
             disabledReason={refused}
             onClick={() => {
-              switchTo(item);
-              if (typeof pick !== "string") onSwitch();
+              pressAngle(item);
+              if (refused === undefined) onSwitch();
             }}
           >
-            {item.gridLayout
-              ? `${item.label} (${gridLabel(item.gridLayout)})`
-              : item.label}
+            {label}
             {item.isLivePinned ? (
               <>
                 {" "}

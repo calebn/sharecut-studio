@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -18,6 +18,7 @@ import { videoCamera, videoManifest } from "../test/videoMonitorFixtures";
 import { showEpisode } from "../test/videoReframeFixtures";
 import { stubViewportShell } from "../test/viewportShell";
 import { editPicture } from "../video/editPicturePref";
+import { sendProgramCommand } from "../video/programCommands";
 import { EditPicture } from "./EditPicture";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -31,6 +32,18 @@ vi.mock("../api", async (importOriginal) => ({
   fetchCameraTimelines: vi.fn(),
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
+}));
+
+vi.mock("../video/programCommands", () => ({
+  sendProgramCommand: vi.fn(async () => ({
+    changed: true,
+    switchCount: 1,
+    summary: "",
+    stillLocked: [],
+    queued: false,
+    shotId: null,
+    historyHead: null,
+  })),
 }));
 
 const announceStatus = vi.fn();
@@ -73,6 +86,7 @@ describe("EditPicture", () => {
     useDawStore.setState({
       announceStatus,
       stage: "edit",
+      selection: null,
       guestMode: null,
       playheadSec: 5,
       isPlaying: false,
@@ -104,6 +118,35 @@ describe("EditPicture", () => {
       ).not.toBe("single"),
     );
     await expectNoA11yViolations(container);
+  });
+
+  it("switches the show's camera from the buttons under the picture", async () => {
+    const user = userEvent.setup();
+    act(() =>
+      useDawStore.setState({ selection: { kind: "shot", id: "shot-1" } }),
+    );
+    show();
+    const strip = within(
+      await screen.findByRole("group", { name: "Camera angle strip" }),
+    );
+    expect(strip.getByRole("button", { name: /^cam-a/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(strip.getByRole("button", { name: /^cam-b/ }));
+    await waitFor(() =>
+      expect(sendProgramCommand).toHaveBeenCalledWith(PATH, {
+        kind: "angle",
+        payload: { shot_id: "shot-1", cam: "cam-b" },
+      }),
+    );
+    // Space plays the show from here, it does not switch again.
+    expect(strip.getByRole("button", { name: /^cam-b/ })).toHaveAttribute(
+      "data-space-plays",
+    );
+    expect(
+      strip.getByRole("button", { name: /^Wide/ }),
+    ).toHaveAccessibleDescription("No wide camera is set");
   });
 
   it("hides and comes back, brings a hidden Script back, and says so", async () => {
@@ -174,6 +217,9 @@ describe("EditPicture", () => {
         .querySelector(".video-monitor-stage")
         ?.getAttribute("data-layout"),
     ).toBe("single");
+    expect(
+      screen.queryByRole("group", { name: "Camera angle strip" }),
+    ).toBeNull();
   });
 
   it("says when the cameras could not be read, and tries again", async () => {

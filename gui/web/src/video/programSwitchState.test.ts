@@ -238,6 +238,15 @@ describe("programSwitchState", () => {
         reason: "camera_unsynced",
       });
       expect(press(digit(2)).state).toEqual(PLAYING);
+      const ten = programView({
+        cameras: Array.from({ length: 10 }, (_, i) =>
+          programCamera(`cam${String(i)}`),
+        ),
+      });
+      // The tenth camera has a button and no key.
+      expect(press(digit(9), ten).state.activeLivePin).toMatchObject({
+        pick: { cam: "cam9" },
+      });
       const noWide = programView({ cameras: [programCamera("camA")] });
       expect(press({ kind: "pin_wide" }, noWide).send).toEqual({
         kind: "refused",

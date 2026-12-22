@@ -2,6 +2,7 @@ import { type MouseEvent, useEffect } from "react";
 import { runPointerCommand } from "../commands/pointer";
 import { useVideoMonitor } from "../hooks/useVideoMonitor";
 import { useVideoMonitorOverlays } from "../hooks/useVideoMonitorOverlays";
+import { useVideoProgram } from "../hooks/useVideoProgram";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { SystemIcon } from "../system/SystemIcon";
@@ -9,7 +10,9 @@ import { Button, InlineError } from "../ui";
 import { editPicture } from "../video/editPicturePref";
 import { useFullHdPreviews } from "../video/fullHdPreviewPref";
 import { pictureSec } from "../video/pictureClock";
+import { programShown } from "../video/videoProgramViewModel";
 import { MonitorStage } from "./MonitorStage";
+import { ProgramAngleStrip } from "./ProgramAngleStrip";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoPrepareStatus } from "./VideoPrepareStatus";
 
@@ -43,6 +46,11 @@ function EditPictureHost({ projectPath }: { readonly projectPath: string }) {
     return () => patchProgramSession({ editPictureShown: false });
   }, [visible]);
 
+  const program = useVideoProgram({
+    enabled: visible,
+    projectPath,
+    program: project?.video,
+  });
   if (!visible && !error) return null;
   const hide = (event: MouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget;
@@ -58,11 +66,13 @@ function EditPictureHost({ projectPath }: { readonly projectPath: string }) {
           {noLabels}
         </MonitorStage>
       ) : null}
+      {visible ? <VideoPrepareStatus model={model.prepare} /> : null}
       <div className="edit-picture-bar">
-        {visible ? <VideoPrepareStatus model={model.prepare} /> : null}
         <InlineError message={error} />
         {error ? (
           <Button onClick={() => void model.refresh()}>Try again</Button>
+        ) : programShown(project?.video) ? (
+          <ProgramAngleStrip model={program} />
         ) : null}
         <Button
           className="sys-icon-btn"

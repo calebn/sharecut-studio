@@ -961,8 +961,10 @@ and "No video yet" where nothing is ready.
 
 On a computer, Edit shows the show's picture above the Script on a project with cameras
 (`panels/EditPicture.tsx`, #6035). It plays the edited show like the **Program** layout, whatever
-layout the monitor was left on, and shows the first camera on a project without a Program. It has
-no controls but **Hide picture**. Shift+V, the eye menu's **Picture** and Commands and shortcuts
+layout the monitor was left on, and shows the first camera on a project without a Program. Under it are
+one button for each camera, **Wide** and **Grid** (`panels/ProgramAngleStrip.tsx`, shared with the
+Program tab), which switch like 1 to 9, W and G and scroll sideways when they don't fit, and
+**Hide picture**. Shift+V, the eye menu's **Picture** and Commands and shortcuts
 show and hide it, and this browser remembers. It sits in the Script's column, so showing it brings
 a hidden Script back. It takes at most 40% of the window's height. A narrow window, a narrow
 tablet and a phone show none and leave out the chip, and while the Video studio is open only the studio's monitor plays.
