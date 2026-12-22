@@ -13,13 +13,13 @@ import {
 } from "./keeperOpfs";
 import { installNetworkOutage, type NetworkOutage } from "./networkOutage";
 import {
-  clickHostTransport,
   createRecordRoom,
   joinAsGuest,
   markSharecutE2e,
   openHostRecordRoom,
   recordParticipantId,
   roomPill,
+  startHostTake,
 } from "./recordRoom";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openProject } from "./stageNav";
@@ -80,13 +80,7 @@ export async function withLiveTake(
         participantId: guestId,
       };
 
-      await clickHostTransport(
-        host,
-        roomDlg.getByRole("button", { name: "Record", exact: true }),
-        projectPath,
-        "Start",
-        "recording",
-      );
+      await startHostTake(host, roomDlg, projectPath);
       await expect(roomPill(guest)).toHaveText(/^\d+:\d{2} · Take \d+$/);
       await expect
         .poll(() => keeperSegmentWavBytes(guest, guestKeeper, 0), {

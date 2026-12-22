@@ -554,6 +554,30 @@ export async function clickHostTransport(
   await ensureHostRecordCommand(host, projectPath, commandType, expectedState);
 }
 
+/**
+ * The host refuses a Record press while it still shows a guest as joining, and
+ * it can hear of a guest's consent after the guest's own page does.
+ */
+export async function expectNoGuestJoining(room: Locator): Promise<void> {
+  await expect(room.getByRole("group", { name: /, Joining…/ })).toHaveCount(0);
+}
+
+/** Start a take with the dock's Record button once every guest shows as in. */
+export async function startHostTake(
+  host: Page,
+  room: Locator,
+  projectPath: string,
+): Promise<void> {
+  await expectNoGuestJoining(room);
+  await clickHostTransport(
+    host,
+    room.getByRole("button", { name: "Record", exact: true }),
+    projectPath,
+    "Start",
+    "recording",
+  );
+}
+
 export function hostMoreDialog(scope: Page | Locator): Locator {
   const page = "page" in scope ? scope.page() : scope;
   return page.getByRole("dialog", { name: "More", exact: true });

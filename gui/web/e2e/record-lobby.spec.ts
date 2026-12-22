@@ -43,6 +43,7 @@ import {
   roomAlertSlot,
   roomPill,
   roomTile,
+  startHostTake,
   stopHostTake,
   waitForSegmentsAcked,
   waitForTakeLanded,
@@ -445,13 +446,7 @@ test.describe("record lobby", () => {
             timeout: 15_000,
           });
 
-          await clickHostTransport(
-            host,
-            roomDlg.getByRole("button", { name: "Record", exact: true }),
-            projectPath,
-            "Start",
-            "recording",
-          );
+          await startHostTake(host, roomDlg, projectPath);
           await expect(
             roomDlg.getByText(/^\d+:\d{2} · Take \d+$/),
           ).toBeVisible();
@@ -648,13 +643,7 @@ test.describe("record lobby", () => {
         await expect(
           roomDlg.getByRole("button", { name: "Record", exact: true }),
         ).toBeEnabled();
-        await clickHostTransport(
-          host,
-          roomDlg.getByRole("button", { name: "Record", exact: true }),
-          projectPath,
-          "Start",
-          "recording",
-        );
+        await startHostTake(host, roomDlg, projectPath);
         await expect(
           roomDlg.getByText("Recording in full quality on this device."),
         ).toBeVisible();
@@ -821,13 +810,7 @@ test.describe("record lobby", () => {
         await expect(
           roomDlg.getByRole("button", { name: "Record", exact: true }),
         ).toBeEnabled();
-        await clickHostTransport(
-          host,
-          roomDlg.getByRole("button", { name: "Record", exact: true }),
-          projectPath,
-          "Start",
-          "recording",
-        );
+        await startHostTake(host, roomDlg, projectPath);
         await expect(roomPill(guest)).toHaveText(LIVE_PILL);
         const micLost = guest.getByText("Your mic stopped.");
         await expect(micLost).toBeHidden();
@@ -888,13 +871,7 @@ test.describe("record lobby", () => {
         await expect(
           roomDlg.getByRole("button", { name: "Record", exact: true }),
         ).toBeEnabled();
-        await clickHostTransport(
-          host,
-          roomDlg.getByRole("button", { name: "Record", exact: true }),
-          projectPath,
-          "Start",
-          "recording",
-        );
+        await startHostTake(host, roomDlg, projectPath);
         await expect(roomPill(guest)).toHaveText(LIVE_PILL);
         // Wait for about 1.5 s of PCM written in place before killing the tab;
         // this clears the 1 s post-kill check without waiting on a later flush.
@@ -1238,18 +1215,7 @@ test.describe("record lobby", () => {
           await markSharecutE2e(producer);
           await joinAsProducer(producer, room.producer.token, "Pat");
 
-          const startBtn = roomDlg.getByRole("button", {
-            name: "Record",
-            exact: true,
-          });
-          await expect(startBtn).toBeEnabled();
-          await clickHostTransport(
-            host,
-            startBtn,
-            projectPath,
-            "Start",
-            "recording",
-          );
+          await startHostTake(host, roomDlg, projectPath);
           await expect(roomPill(guest)).toHaveText(LIVE_PILL);
           await expect(
             guest.getByText("Recording in full quality on this device."),
@@ -1621,13 +1587,7 @@ async function withLiveTake(
         const roomDlg = await openHostRecordRoom(host);
         await markSharecutE2e(guest);
         await joinAsGuest(guest, room.guest.token, "Ava");
-        await clickHostTransport(
-          host,
-          roomDlg.getByRole("button", { name: "Record", exact: true }),
-          projectPath,
-          "Start",
-          "recording",
-        );
+        await startHostTake(host, roomDlg, projectPath);
         await expect(roomPill(guest)).toHaveText(LIVE_PILL);
         await run({
           host,
@@ -2713,13 +2673,7 @@ test("host stays Saving until every reported segment of a take is acknowledged",
         return snapshot.takes.find((x) => x.take_index === 0)?.segment_reports
           ?.p_host;
       };
-      await clickHostTransport(
-        host,
-        view.getByRole("button", { name: "Record", exact: true }),
-        projectPath,
-        "Start",
-        "recording",
-      );
+      await startHostTake(host, view, projectPath);
       await expect
         .poll(
           async () =>
@@ -2844,13 +2798,7 @@ test("phone guest own clipped take waits for the actual final segment ACK", asyn
         if (ack?.take_index === 0 && ack.file_ack)
           ownAcked.add(ack.segment_index);
       });
-      await clickHostTransport(
-        host,
-        view.getByRole("button", { name: "Record", exact: true }),
-        projectPath,
-        "Start",
-        "recording",
-      );
+      await startHostTake(host, view, projectPath);
       await expect(roomPill(guest)).toHaveText(/^\d+:\d{2} · Take 1$/);
       await expect
         .poll(

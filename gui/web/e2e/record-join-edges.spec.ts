@@ -21,6 +21,7 @@ import {
   openRecordLink,
   roomPill,
   roomTile,
+  startHostTake,
   stopHostTake,
 } from "./recordRoom";
 import { inRoom, phoneAt } from "./recordRoomPages";
@@ -542,13 +543,7 @@ for (const { cell, theme, reducedMotion } of withAppearance([
         await expect(rejoin).toBeEnabled();
 
         const record = await openHostRecordRoom(host);
-        await clickHostTransport(
-          host,
-          record.getByRole("button", { name: "Record", exact: true }),
-          projectPath,
-          "Start",
-          "recording",
-        );
+        await startHostTake(host, record, projectPath);
         await expect(roomPill(guest)).toHaveText(/^\d+:\d{2} · Take \d+$/);
         await expect(rejoin).toBeDisabled();
         await expect(holdReason).toBeVisible();
