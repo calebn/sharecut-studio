@@ -45,11 +45,14 @@ def test_a_call_without_real_drift_plans_as_the_merge_base_did(
 
 def _facts(ws: ProjectWorkspace, result: AlignResult) -> tuple[object, ...]:
     summary = result.summary()
+    drift = "clock drift not corrected"
+    rest = summary.replace(drift, "")
     flags = "".join(
         flag
         for flag, text in (("L", "left in place"), ("N", "not corrected"), ("S", "set aside"))
-        if text in summary
+        if text in rest
     )
+    flags += "D" if drift in summary else ""
     return (
         result.reference_track_id,
         tuple(sorted((k, round(v)) for k, v in _rates(ws).items())),
@@ -84,7 +87,14 @@ def test_a_long_call_whose_drift_is_under_the_tolerance_plans_as_the_merge_base_
     case: am.Case, tmp_path: Path
 ) -> None:
     _ws, results = am.runs(case, tmp_path)
-    assert [am.signature(r) for r in results] == DEVELOP[case.name]
+    # The plans are the merge base's. 35 ppm over 1320 s is past the tolerance with nothing
+    # following it, so that case also says so.
+    assert [r.drift_note is not None for r in results] == [case.ppm == 35.0] * len(results)
+    seen = [am.signature(r) for r in results]
+    assert [
+        (summary.replace(f"{r.drift_note}; ", ""), plans)
+        for r, (summary, plans) in zip(results, seen, strict=True)
+    ] == DEVELOP[case.name]
 
 
 def test_a_nudged_drift_corrected_lane_is_put_back_or_flagged(tmp_path: Path) -> None:

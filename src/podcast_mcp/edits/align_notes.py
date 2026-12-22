@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from podcast_mcp.engines import bleed_latency
+from podcast_mcp.models import EpisodeProject
+
+if TYPE_CHECKING:
+    from podcast_mcp.edits.conversation_align import AlignResult
 
 STEPS_NOT_CORRECTED = "its latency steps are not corrected on a drifting lane"
 
@@ -14,6 +20,31 @@ def rate_kept_note(lanes: list[str], rates: dict[str, float], *, named: bool = T
     who = f"{', '.join(lanes)} " if named else ""
     return (
         f"{who}(left in place; clock rate {kept} ppm kept: listen, and nudge only if it sounds off)"
+    )
+
+
+def uncorrected_drift_note(project: EpisodeProject, result: AlignResult) -> str | None:
+    """Name the file whose clock drifts when this run wrote nothing that follows the drift.
+
+    A rate or latency steps follow it. A drifting reference needs one on every other lane,
+    any other drifting lane on its own.
+    """
+    found = bleed_latency.clock_drift_lane(result.latency) if result.latency else None
+    if found is None:
+        return None
+    lane, trend_sec = found
+    followed = set(result.lag_segments)
+    followed |= {p.track_id for p in result.plans if p.timing and p.timing.drift_ppm}
+    others = {p.track_id for p in result.plans} - {lane}
+    needed = others if lane == result.reference_track_id else {lane}
+    media = next(t for t in project.tracks if t.id == lane).media
+    if needed <= followed or media is None:
+        return None
+    return (
+        f"clock drift not corrected: {lane} ({Path(media.path).name}) drifts about "
+        f"{trend_sec * 1000:.0f} ms or more against the other tracks, so voices can slide out of "
+        "sync; listen at the start, middle and end, then split and nudge clips, or replace that "
+        "file and align again"
     )
 
 

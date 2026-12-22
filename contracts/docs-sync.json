@@ -1281,6 +1281,7 @@
         "include": [
           "src/podcast_mcp/engines/envelope_lag.py",
           "src/podcast_mcp/engines/bleed_latency.py",
+          "src/podcast_mcp/engines/bleed_lag_levels.py",
           "src/podcast_mcp/engines/bleed_lag_segments.py"
         ]
       }
