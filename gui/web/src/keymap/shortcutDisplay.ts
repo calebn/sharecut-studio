@@ -51,6 +51,12 @@ export function formatDisplayFromAria(aria: string, apple: boolean): string {
   const first = aria.trim().split(/\s+/)[0] ?? "";
   const parts = first
     .split(/\+(?=.)/)
-    .map((part) => (part === "Meta" || part === "Control" ? "Mod" : part));
+    .map((part) =>
+      part === "Meta" || (part === "Control" && !apple)
+        ? "Mod"
+        : part === "Control"
+          ? "Ctrl"
+          : part,
+    );
   return formatDisplayShortcutParts(parts, apple);
 }
