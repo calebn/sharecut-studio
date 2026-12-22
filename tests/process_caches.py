@@ -104,10 +104,6 @@ ISOLATED: dict[str, str] = {
         "Keyed by resolved path and file_stamp; tests patch the hasher and rewrite fixtures at the "
         "same path inside one clock tick, so each test starts empty."
     ),
-    "podcast_mcp.project.store:_SNAPSHOT_NORM_CACHE": (
-        "Keyed by resolved snapshot path and file_stamp; tests rewrite snapshot files at the same "
-        "path inside one clock tick, so each test starts empty."
-    ),
     "podcast_mcp.engines.utterance_runs:_MERGED_ROWS_CACHE": (
         "Keyed by words revision, transcript identities, and track speakers; a test that patches "
         "the merge must not read an earlier test's rows."

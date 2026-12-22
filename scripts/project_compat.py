@@ -26,6 +26,7 @@ from podcast_mcp.models.project_format import (
 )
 from podcast_mcp.models.render import RenderSection
 from podcast_mcp.project.history.manager import apply_snapshot_to_project
+from podcast_mcp.project.snapshot_objects import read_snapshot_file
 from podcast_mcp.project.store import read_history_snapshot, snapshot_from_project
 from podcast_mcp.project.transcript_objects import StoredTranscripts
 from podcast_mcp.services.app import ProjectWorkspace
@@ -86,6 +87,10 @@ def snapshot_model() -> type[BaseModel]:
                 ingest_alignment=(meta_align_ann, None),
             )
             fields[name] = (meta | None, None)
+        elif name == "version":
+            fields[name] = (str, SUPPORTED_PROJECT_VERSION)
+        elif name == "transcripts":
+            fields[name] = (StoredTranscripts, Field(default_factory=StoredTranscripts))
         elif name == "render_last_completed_step":
             fields[name] = (RenderSection.model_fields["last_completed_step"].annotation, None)
         else:
@@ -93,7 +98,7 @@ def snapshot_model() -> type[BaseModel]:
             field = EpisodeProject.model_fields[attr]
             fields[name] = (field.annotation, field)
     model = create_model("ConcreteEditableSnapshot", **fields)
-    actual = snapshot_editable_state(EpisodeProject.create("shape-check", "."))
+    actual, _ = snapshot_editable_state(EpisodeProject.create("shape-check", "."))
     require(set(actual) == set(model.model_fields), "Snapshot extractor and model fields differ")
     return model
 
@@ -260,17 +265,19 @@ def assert_workspace(path: Path) -> None:
         require(
             isinstance(raw, dict) and "timeline" in raw, f"{name}: snapshot is missing its timeline"
         )
-        concrete.model_validate(raw)
-        snapshot = ProjectStateSnapshot.model_validate(raw)
-        assert_preserved(raw, snapshot.model_dump(mode="json"), name)
+        snapshot = read_snapshot_file(file, path.parent, name)
+        stored = snapshot.model_dump(mode="json")
+        concrete.model_validate(stored)
+        if raw.get("version") == SUPPORTED_PROJECT_VERSION:
+            assert_preserved(raw, stored, name)
         fresh = project.model_copy(deep=True)
         apply_snapshot_to_project(fresh, snapshot)
-        assert_preserved(raw, snapshot_from_project(fresh).model_dump(mode="json"), name)
+        assert_preserved(stored, snapshot_from_project(fresh).model_dump(mode="json"), name)
         with TemporaryDirectory() as temporary:
             saved = Path(temporary) / PROJECT
             save_project(fresh, saved)
             assert_preserved(
-                raw, snapshot_from_project(load_project(saved)).model_dump(mode="json"), name
+                stored, snapshot_from_project(load_project(saved)).model_dump(mode="json"), name
             )
     current = read_history_snapshot(project, history.entries[history.cursor])
     require(

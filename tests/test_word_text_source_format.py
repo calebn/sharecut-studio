@@ -17,6 +17,7 @@ from podcast_mcp.models.project_steps import add_word_text_source, migrate_snaps
 from podcast_mcp.models.timeline import Clip, MediaAsset, Track, TrackRole
 from podcast_mcp.models.transcript import ArchivedTranscriptWord, Transcript
 from podcast_mcp.project.merge import merged_project, project_merge_data
+from podcast_mcp.project.snapshot_objects import read_snapshot_file
 from podcast_mcp.project.store import (
     HistoryMatch,
     history_index_path,
@@ -25,6 +26,7 @@ from podcast_mcp.project.store import (
     read_history_index,
     read_history_snapshot,
 )
+from podcast_mcp.project.transcript_objects import hydrate_section
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace
 from script_loader import load_script
@@ -169,6 +171,11 @@ def test_every_full_confidence_word_ends_protected_and_every_other_asr() -> None
         assert source == ("unknown" if value == 1.0 else None)
 
 
+def _snapshot_words(snapshot):
+    section = hydrate_section(snapshot.transcripts, snapshot.object_reader())
+    return [list(transcript.words) for transcript in section.per_track]
+
+
 def test_the_step_table_ends_at_the_current_version() -> None:
     assert STEPS["2.25"] == ("2.26", add_word_text_source)
 
@@ -184,7 +191,7 @@ def test_an_asr_word_at_full_confidence_keeps_its_history_equal_to_the_project(
     assert history is not None
     entry = history.entries[history.cursor]
     snapshot = read_history_snapshot(project, entry)
-    assert snapshot.transcripts["per_track"][0]["words"][0]["text_source"] == "asr"
+    assert _snapshot_words(snapshot)[0][0].text_source == "asr"
     assert match_history_to_project(project, history) is HistoryMatch.MATCHES
     reopened.undo()
     reopened.redo()
@@ -275,11 +282,11 @@ def test_the_frozen_history_snapshots_are_migrated_when_read(frozen: Path, tmp_p
     seen = set()
     for entry in history.entries:
         snapshot = read_history_snapshot(project, entry)
-        for track in snapshot.transcripts["per_track"]:
-            for word in track["words"]:
-                if word["confidence"] == 1.0:
-                    assert word["text_source"] == "unknown"
-                    seen.add(word["text"])
+        for words in _snapshot_words(snapshot):
+            for word in words:
+                if word.confidence == 1.0:
+                    assert word.text_source == "unknown"
+                    seen.add(word.text)
     assert {"bravo", "charlie", "Delta"} <= seen
 
 
@@ -291,10 +298,12 @@ def test_the_frozen_upgrade_rewrites_copied_snapshots(frozen: Path, tmp_path: Pa
     assert result.to_version == compat.SUPPORTED_PROJECT_VERSION
     marked = 0
     for file in sorted((output.parent / "history" / "snapshots").glob("*.json")):
-        for track in compat.read_json(file)["transcripts"]["per_track"]:
-            for word in track["words"]:
-                if word.get("confidence") == 1.0:
-                    assert word["text_source"] == "unknown"
+        stored = read_snapshot_file(file, output.parent, file.name)
+        assert compat.read_json(file)["version"] == compat.SUPPORTED_PROJECT_VERSION
+        for words in _snapshot_words(stored):
+            for word in words:
+                if word.confidence == 1.0:
+                    assert word.text_source == "unknown"
                     marked += 1
     assert marked
 

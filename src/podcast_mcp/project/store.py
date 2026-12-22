@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -30,13 +29,13 @@ from podcast_mcp.models.history import (
     ProjectStateSnapshot,
     SavedSnapshot,
 )
-from podcast_mcp.models.project_format import (
-    serialize_normalized_snapshot_chunks,
-    snapshot_editable_state,
-    snapshot_editable_state_with_hint,
-)
+from podcast_mcp.models.project_format import snapshot_editable_state
 from podcast_mcp.project.invariants import validate_project_invariants
-from podcast_mcp.util.atomic_file import read_text_shared
+from podcast_mcp.project.snapshot_objects import (
+    attach_workspace_objects,
+    read_snapshot_file,
+    snapshot_json_dict,
+)
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
@@ -73,8 +72,6 @@ class TranscriptVocabularyState:
 _FileSignature = tuple[int, int, int, int, int]
 _VocabularyCacheKey = tuple[Path, _FileSignature, _FileSignature | None]
 _VOCABULARY_CACHE: BoundedCache[_VocabularyCacheKey, TranscriptVocabularyState] = BoundedCache(16)
-_SnapshotCacheKey = tuple[str, _FileSignature]
-_SNAPSHOT_NORM_CACHE: BoundedCache[_SnapshotCacheKey, dict[str, Any]] = BoundedCache(4)
 
 
 def _file_signature(path: Path) -> _FileSignature:
@@ -108,7 +105,7 @@ def read_saved_snapshot(project: EpisodeProject, saved: SavedSnapshot) -> Projec
     if _GENERATED_SNAPSHOT_ID.fullmatch(saved.id) is None:
         raise ValueError(f"unsafe saved snapshot id {saved.id!r}")
     path = saved_snapshot_path(history_index_path(project), saved.id)
-    return _load_history_snapshot_validated(path, saved.snapshot_file)
+    return read_snapshot_file(path, project.workspace_path(), saved.snapshot_file)
 
 
 def remove_saved_snapshot(project: EpisodeProject, snapshot_id: str) -> None:
@@ -120,11 +117,10 @@ def remove_saved_snapshot(project: EpisodeProject, snapshot_id: str) -> None:
 
 def snapshot_from_project(project: EpisodeProject) -> ProjectStateSnapshot:
     """``project``'s editable state as a history snapshot (what undo/redo restores)."""
-    state, transcript_hint = snapshot_editable_state_with_hint(project)
+    state, blobs = snapshot_editable_state(project)
     snap = ProjectStateSnapshot.model_construct(**state)
     snap._json_normalized = True
-    snap._transcript_hint = transcript_hint
-    return snap
+    return attach_workspace_objects(snap, project.workspace_path(), blobs)
 
 
 def read_history_index(index_path: Path) -> ProjectHistory | None:
@@ -262,6 +258,7 @@ def _without_remote_copy(source: Any) -> Any:
 def _normalize_snapshot_dict(raw: dict[str, Any]) -> dict[str, Any]:
     """Strip non-undoable fields (pipeline step, review versions, local proxy cache, bucket copies) without mutating ``raw``."""
     state = dict(raw)
+    state.pop("version", None)
     state.pop("render_last_completed_step", None)
     review = state.get("review")
     if isinstance(review, dict):
@@ -278,34 +275,6 @@ def _normalize_snapshot_dict(raw: dict[str, Any]) -> dict[str, Any]:
             "tracks": [_normalize_track_dict(track) for track in timeline["tracks"]],
         }
     return state
-
-
-def snapshot_json_dict(snap: ProjectStateSnapshot) -> dict[str, Any]:
-    """JSON-mode dict of ``snap``; avoids re-dumping snapshots already built in JSON mode."""
-    if snap._json_normalized:
-        return {name: getattr(snap, name) for name in ProjectStateSnapshot.model_fields}
-    return snap.model_dump(mode="json", by_alias=True)
-
-
-def snapshot_json_chunks(snap: ProjectStateSnapshot) -> tuple[bytes, ...]:
-    """UTF-8 JSON byte chunks for ``snap`` matching ``model_dump_json(indent=2, by_alias=True)``."""
-    if not snap._json_normalized:
-        return (snap.model_dump_json(indent=2, by_alias=True).encode("utf-8"),)
-    return serialize_normalized_snapshot_chunks(snapshot_json_dict(snap), snap._transcript_hint)
-
-
-def _load_history_snapshot_validated(path: Path, snapshot_file: str) -> ProjectStateSnapshot:
-    from podcast_mcp.models.project_steps import migrate_snapshot_dict
-
-    data = json.loads(read_text_shared(path))
-    if not isinstance(data, dict) or "timeline" not in data:
-        raise ValueError(
-            f"History snapshot {snapshot_file} is not v2 format (missing timeline section)."
-        )
-    migrate_snapshot_dict(data)
-    snap = ProjectStateSnapshot.model_validate(data)
-    snap._json_normalized = True
-    return snap
 
 
 def drop_orphaned_history(project: EpisodeProject) -> bool:
@@ -345,43 +314,18 @@ def read_history_snapshot(project: EpisodeProject, entry: HistoryEntry) -> Proje
     ``ProjectStore._remove_pruned_snapshots`` does.
     """
     path = project.workspace_path() / entry.snapshot_file
-    return _load_history_snapshot_validated(path, entry.snapshot_file)
+    return read_snapshot_file(path, project.workspace_path(), entry.snapshot_file)
 
 
 def read_history_snapshot_normalized(
     project: EpisodeProject, entry: HistoryEntry
 ) -> dict[str, Any]:
-    """Normalized comparison dict for ``entry``'s snapshot on disk, cached by file stamp.
+    """Normalized comparison dict for ``entry``'s snapshot on disk.
 
-    A missing, modified, or corrupt file misses the cache and raises the same
-    ``OSError`` / ``ValueError`` as :func:`read_history_snapshot`.
+    A missing or corrupt file raises the same ``OSError`` / ``ValueError`` as
+    :func:`read_history_snapshot`. The words are compared by reference, so no blob is read.
     """
-    path = project.workspace_path() / entry.snapshot_file
-    stamp = _file_signature(path)
-    cache_key = (str(path.resolve()), stamp)
-    cached = _SNAPSHOT_NORM_CACHE.get(cache_key)
-    if cached is not None:
-        return cached
-    snap = _load_history_snapshot_validated(path, entry.snapshot_file)
-    normalized = _normalize_snapshot_dict(snapshot_json_dict(snap))
-    try:
-        if _file_signature(path) == stamp:
-            _SNAPSHOT_NORM_CACHE.put(cache_key, normalized)
-    except OSError:
-        pass
-    return normalized
-
-
-def cache_written_history_snapshot(path: Path, snapshot: ProjectStateSnapshot) -> None:
-    """Remember a freshly written snapshot file's normalized state under its disk stamp."""
-    try:
-        stamp = _file_signature(path)
-    except OSError:
-        return
-    _SNAPSHOT_NORM_CACHE.put(
-        (str(path.resolve()), stamp),
-        _normalize_snapshot_dict(snapshot_json_dict(snapshot)),
-    )
+    return _normalize_snapshot_dict(snapshot_json_dict(read_history_snapshot(project, entry)))
 
 
 def history_snapshot_matches(
@@ -435,7 +379,7 @@ def match_history_to_project(project: EpisodeProject, history: ProjectHistory) -
             "History snapshot %s is missing or unreadable", entry.snapshot_file, exc_info=True
         )
         return HistoryMatch.SNAPSHOT_UNREADABLE
-    if saved == _normalize_snapshot_dict(snapshot_editable_state(project, mode="json")):
+    if saved == _normalize_snapshot_dict(snapshot_editable_state(project)[0]):
         return HistoryMatch.MATCHES
     return HistoryMatch.STATE_DIFFERS
 

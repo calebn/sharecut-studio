@@ -5,10 +5,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.video_fixtures import audio_project, snapshot_bytes, video_project
+from tests.video_fixtures import snapshot_bytes, video_project
 
 from podcast_mcp.models import EpisodeProject, Program, Shot, load_project, save_project
-from podcast_mcp.models.inline_json import extract_inline_sections, restore_inline_sections
 from podcast_mcp.models.project_format import apply_editable_snapshot
 from podcast_mcp.models.video_wire import program_from_wire, program_to_wire, shots_from_wire
 from podcast_mcp.project.store import snapshot_from_project, snapshots_equal
@@ -102,15 +101,11 @@ def test_a_following_shot_that_is_a_model_still_gives_its_start() -> None:
     assert rows[1] is following
 
 
-def test_a_saved_video_file_keeps_one_line_per_shot_and_camera_source(tmp_path: Path) -> None:
+def test_a_saved_video_file_is_one_compact_line_and_reads_back_equal(tmp_path: Path) -> None:
     project = video_project(str(tmp_path), hours=0.25, cams=2)
     project.ensure_dirs()
     path = save_project(project)
-    lines = path.read_text(encoding="utf-8").splitlines()
-    shot_rows = [line for line in lines if line.lstrip().startswith('{"id":"shot-')]
-    assert len(shot_rows) == len(project.timeline.program.shots)
-    source_rows = [line for line in lines if line.lstrip().startswith('{"id":"cam')]
-    assert len(source_rows) >= len([s for s in project.sources if s.video is not None])
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 1
     reloaded = load_project(path)
     assert reloaded.timeline.program == project.timeline.program
     assert reloaded.timeline.cameras == project.timeline.cameras
@@ -131,38 +126,7 @@ def test_a_snapshot_file_reads_back_equal_and_restores_the_video_model(tmp_path:
     snapshot = snapshot_from_project(project)
     data = json.loads(snapshot_bytes(project))
     restored = EpisodeProject.create("again", str(tmp_path))
-    apply_editable_snapshot(restored, data)
+    apply_editable_snapshot(restored, data, snapshot.object_reader())
     assert restored.timeline.program == project.timeline.program
     assert restored.timeline.cameras == project.timeline.cameras
     assert snapshots_equal(snapshot, snapshot_from_project(restored))
-
-
-def test_an_audio_only_payload_gets_no_placeholders_and_the_same_bytes(tmp_path: Path) -> None:
-    project = audio_project(str(tmp_path))
-    payload = {"timeline": project.timeline.model_dump(mode="json"), "sources": project.sources}
-    tokenized, sections = extract_inline_sections(payload)
-    assert sections == []
-    assert restore_inline_sections(b"{}", sections) == b"{}"
-    assert tokenized["timeline"] == payload["timeline"]
-
-
-def test_a_missing_placeholder_is_an_error() -> None:
-    _, sections = extract_inline_sections(
-        {"timeline": {"program": {"shots": [{"id": "a", "s": 0.0, "e": 1.0, "c": "x"}]}}}
-    )
-    with pytest.raises(ValueError, match="placeholder"):
-        restore_inline_sections(b"{}", sections)
-
-
-def test_a_payload_with_only_a_timeline_is_tokenized_without_sources() -> None:
-    payload = {"timeline": {"program": {"shots": [{"id": "a", "s": 0.0, "e": 1.0, "c": "x"}]}}}
-    tokenized, sections = extract_inline_sections(payload)
-    assert "sources" not in tokenized
-    assert sections
-
-
-def test_a_payload_without_a_timeline_is_left_as_it_was() -> None:
-    payload = {"sources": [{"id": "a", "path": "a.wav"}]}
-    tokenized, sections = extract_inline_sections(payload)
-    assert tokenized == payload
-    assert sections == []

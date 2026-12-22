@@ -7,6 +7,7 @@ import pytest
 from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.history import HistoryEntry, ProjectHistory
 from podcast_mcp.project.history import HistoryManager
+from podcast_mcp.project.snapshot_objects import snapshot_json_chunks
 from podcast_mcp.project.store import (
     HISTORY_ENTRY_LIMIT,
     ProjectStore,
@@ -356,9 +357,7 @@ def test_commit_and_history_record_invalidate_transcript_cache_across_edits(
         assert load_project(store.project_path).transcript_data == project.transcript_data
         snap_path = project.workspace_path() / entry.snapshot_file
         snap = history._read_snapshot(project, entry)
-        assert snap_path.read_bytes() == snap.model_dump_json(indent=2, by_alias=True).encode(
-            "utf-8"
-        )
+        assert snap_path.read_bytes() == b"".join(snapshot_json_chunks(snap))
 
     assert_committed_and_snap_exact("initial")
     project.transcripts[0].language = "fr"

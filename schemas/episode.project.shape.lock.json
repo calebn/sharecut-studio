@@ -1300,7 +1300,11 @@
               "$ref": "#/$defs/TimelineSection"
             },
             "transcripts": {
-              "$ref": "#/$defs/TranscriptsSection"
+              "$ref": "#/$defs/StoredTranscripts"
+            },
+            "version": {
+              "default": "2.28",
+              "type": "string"
             }
           },
           "type": "object"
@@ -3209,6 +3213,17 @@
             "transcripts": {
               "additionalProperties": true,
               "type": "object"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "type": "object"
@@ -7593,7 +7608,11 @@
               "$ref": "#/$defs/TimelineSection"
             },
             "transcripts": {
-              "$ref": "#/$defs/TranscriptsSection"
+              "$ref": "#/$defs/StoredTranscripts"
+            },
+            "version": {
+              "default": "2.28",
+              "type": "string"
             }
           },
           "type": "object"
@@ -9502,6 +9521,17 @@
             "transcripts": {
               "additionalProperties": true,
               "type": "object"
+            },
+            "version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "type": "object"

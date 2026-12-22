@@ -510,7 +510,9 @@ def test_complete_workspace_refuses_data_loss(tmp_path: Path, sabotage) -> None:
 def test_snapshot_extractor_coverage(monkeypatch) -> None:
     original = compat.snapshot_editable_state
     monkeypatch.setattr(
-        compat, "snapshot_editable_state", lambda project: {**original(project), "uncovered": {}}
+        compat,
+        "snapshot_editable_state",
+        lambda project: ({**original(project)[0], "uncovered": {}}, {}),
     )
     with pytest.raises(ValueError, match="extractor and model fields differ"):
         compat.shape_lock()

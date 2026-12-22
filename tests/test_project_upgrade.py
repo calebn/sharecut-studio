@@ -18,7 +18,9 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION, migrate_document
 from podcast_mcp.project import upgrade
+from podcast_mcp.project.snapshot_objects import read_snapshot_file
 from podcast_mcp.project.store import WriteGrantKind, read_history_index, write_grant
+from podcast_mcp.project.transcript_objects import hydrate_section
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util import workspace_admission
@@ -48,6 +50,17 @@ def synthetic_old(tmp_path: Path, version: str = "2.0") -> Path:
     )
     document["version"] = version
     (source / PROJECT).write_text(json.dumps(document, indent=2), encoding="utf-8")
+    # Old snapshots are unstamped and hold their words inline too.
+    for name in sorted((source / "history" / "snapshots").glob("*.json")):
+        snapshot = read_snapshot_file(
+            DEVELOPMENT / "history" / "snapshots" / name.name, DEVELOPMENT, name.name
+        )
+        stored = json.loads(name.read_text(encoding="utf-8"))
+        del stored["version"]
+        stored["transcripts"] = hydrate_section(
+            snapshot.transcripts, snapshot.object_reader()
+        ).model_dump(mode="json")
+        name.write_text(json.dumps(stored, indent=2), encoding="utf-8")
     return source
 
 
@@ -112,8 +125,16 @@ def test_the_cli_upgrades_a_2_0_workspace_and_leaves_the_source_alone(tmp_path: 
         not in json.loads((output / PROJECT).read_text(encoding="utf-8"))["timeline"]
     )
     assert upgraded.model_dump(exclude={"meta"}) == current.model_dump(exclude={"meta"})
-    for name in ("raw", "history"):
-        assert compat.inventory(output / name) == compat.inventory(source / name)
+    assert compat.inventory(output / "raw") == compat.inventory(source / "raw")
+    assert (output / "history/index.json").read_bytes() == (
+        source / "history/index.json"
+    ).read_bytes()
+    for name in compat.inventory(source / "history"):
+        if name != "index.json":
+            assert (
+                read_snapshot_file(output / "history" / name, output, name).model_dump()
+                == read_snapshot_file(source / "history" / name, source, name).model_dump()
+            )
     compat.assert_workspace(output / PROJECT)
 
 

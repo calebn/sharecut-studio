@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from pydantic import BaseModel, Field, PrivateAttr
 
 if TYPE_CHECKING:
-    from podcast_mcp.models.project_format import SnapshotTranscriptHint
+    from podcast_mcp.project.object_store import ObjectReader
 
 HISTORY_ROOT_ID = "root"
 """The head of a history that holds no entry yet. Entry ids are 12 hex characters, so it
@@ -169,11 +169,19 @@ class ProjectHistory(BaseModel):
 
 
 class ProjectStateSnapshot(BaseModel):
-    """Editable v2 project layers restored by undo/redo."""
+    """Editable v2 project layers restored by undo/redo, as stored.
+
+    ``transcripts`` holds references to word blobs, never the words. The blobs are read
+    through ``object_reader`` when the snapshot is applied; ``pending_blobs`` are the ones
+    not yet in the workspace's object folder (built in memory or migrated from an old file)
+    and are published before the snapshot file that names them.
+    """
 
     _json_normalized: bool = PrivateAttr(default=False)
-    _transcript_hint: SnapshotTranscriptHint | None = PrivateAttr(default=None)
+    _objects: ObjectReader | None = PrivateAttr(default=None)
+    _blobs: dict[str, bytes] = PrivateAttr(default_factory=dict)
 
+    version: str | None = None
     sources: list[Any] = Field(default_factory=list)
     timeline: dict[str, Any] = Field(default_factory=dict)
     editorial: dict[str, Any] = Field(default_factory=dict)
@@ -184,3 +192,13 @@ class ProjectStateSnapshot(BaseModel):
     review: dict[str, Any] = Field(default_factory=dict)
     render_last_completed_step: str | None = None
     meta: dict[str, Any] | None = None
+
+    def attach_objects(self, reader: ObjectReader, blobs: dict[str, bytes]) -> None:
+        self._objects = reader
+        self._blobs = blobs
+
+    def object_reader(self) -> ObjectReader | None:
+        return self._objects
+
+    def pending_blobs(self) -> dict[str, bytes]:
+        return self._blobs
