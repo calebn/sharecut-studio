@@ -36,7 +36,7 @@ export type LocalStartReadiness = {
 
 /**
  * Everything that keeps Start disabled, worded for the host. Server blockers
- * come first (who the room is waiting for), then this device's own readiness.
+ * come first, then this device's own readiness.
  */
 export function startBlockerItems(
   snapshot: RecordSnapshot,

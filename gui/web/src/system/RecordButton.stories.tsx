@@ -143,10 +143,17 @@ export const Busy: Story = {
 };
 
 export const DisabledWithReason: Story = {
-  args: { face: "idle", disabledReason: "Waiting for Jon to join" },
+  args: {
+    face: "idle",
+    disabledReason:
+      "Your mic is off. Start is available when a guest has accepted.",
+  },
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole("button", { name: "Record" }),
-    ).toHaveAttribute("title", "Waiting for Jon to join");
+    ).toHaveAttribute(
+      "title",
+      "Your mic is off. Start is available when a guest has accepted.",
+    );
   },
 };

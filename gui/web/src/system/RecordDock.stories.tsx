@@ -74,11 +74,12 @@ export const RecordHostPaused: Story = {
   args: { record: { face: "paused", onStart: fn(), onStop: fn() } },
 };
 
-export const RecordHostWaitingForGuest: Story = {
+export const RecordHostMicOff: Story = {
   args: {
     record: {
       face: "idle",
-      disabledReason: "Waiting for Jon to join",
+      disabledReason:
+        "Your mic is off. Start is available when a guest has accepted.",
       onStart: fn(),
       onStop: fn(),
     },
@@ -234,7 +235,8 @@ export const HostPhoneReasonPrinted: Story = {
     showComment: false,
     record: {
       face: "idle",
-      disabledReason: "Waiting for Jon to join",
+      disabledReason:
+        "Your mic is off. Start is available when a guest has accepted.",
       onStart: fn(),
       onStop: fn(),
     },

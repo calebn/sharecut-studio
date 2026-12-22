@@ -1331,8 +1331,9 @@ round's due time), so a re-sent snapshot never reopens an ended round.
 `useRecordHostStore`, a module timer that survives a Stage switch); it sends
 `Start {expected_take_index: -1}` at the end and swallows "start superseded". A tap on
 Record (face "Start now", `R`, Commands and shortcuts) while a count runs, or in the 1.5 s hold after
-the 1, sends a plain Start with the compare-and-set (a refused skip leaves the timer
-running; a stale timer checks its round before it sends; a stale tab that finds the setting
+the 1, sends a plain Start with the compare-and-set (a skip refused with
+`record_start_waiting` ends the count and shows the alert below, and any other refusal leaves
+the timer running; a stale timer checks its round before it sends; a stale tab that finds the setting
 off sends one plain Start); a tap within 500 ms of the count opening is the end of a
 double-click and is ignored. A reloaded or second tab never starts a take on its own: a
 page that has just loaded must not. A refusal at 0 (someone counted in has reloaded and not

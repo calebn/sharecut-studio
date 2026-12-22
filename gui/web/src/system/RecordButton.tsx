@@ -40,7 +40,7 @@ export type RecordButtonProps = {
   numeral?: 1 | 2 | 3 | null;
   /** A record command is in flight. */
   busy?: boolean;
-  /** Why it cannot be pressed ("Waiting for Jon to join"). */
+  /** Why it cannot be pressed ("Your mic is off. Start is available when a guest has accepted."). */
   disabledReason?: string;
   /** Idle: start. Paused: resume. */
   onStart: () => void;
