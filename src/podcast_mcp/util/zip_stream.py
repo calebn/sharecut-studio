@@ -56,6 +56,12 @@ class ZipMember:
         ):
             raise ValueError(f"zip member name is not a plain relative path: {self.name!r}")
 
+    @classmethod
+    def of(cls, name: str, path: Path) -> ZipMember:
+        """*path* as it is on disk now, planned under *name*."""
+        stamp = file_stamp(path)
+        return cls(name, path, stamp.size, stamp.mtime_ns)
+
 
 class ZipMemberChanged(OSError):
     """A member no longer matches its planned size or mtime, or read short or long."""
