@@ -37,4 +37,15 @@ describe("ErrorScreen", () => {
     );
     await expectNoA11yViolations(container);
   });
+
+  it("offers an action beside the problem and is axe-clean", async () => {
+    const { container } = render(
+      <ErrorScreen
+        message="ShareCut couldn't open the home screen."
+        action={{ label: "Reload", onClick: () => undefined }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
 });

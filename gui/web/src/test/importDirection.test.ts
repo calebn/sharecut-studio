@@ -569,3 +569,15 @@ describe("importEdges", () => {
     ]);
   });
 });
+
+describe("App entry chunk", () => {
+  it("has no static import edge to Home or the studio, so /rec/ never loads them", () => {
+    const app = [...sourceFiles()].find((f) => f.rel === "App.tsx");
+    expect(app).toBeDefined();
+    const staticTargets = importEdges("App.tsx", app?.text ?? "")
+      .filter((e) => e.kind === "static")
+      .map((e) => e.to);
+    expect(staticTargets).not.toContain("stages/home/HomeScreen");
+    expect(staticTargets).not.toContain("dawApp");
+  });
+});
