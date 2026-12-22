@@ -688,6 +688,25 @@ def test_a_guest_who_declined_after_recording_is_held_30_s(
     assert [leave.delay_s for leave in captured_leaves.leaves] == [30.0]
 
 
+def test_a_guest_who_only_declined_mid_take_did_not_take_part(
+    minimal_project, sample_wav, captured_leaves
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    svc = _svc(ws, room)
+    _sock, _echo, ctrl = _take_one_with_ava(client, ws, room, svc)
+    ben, ben_echo = _ws_join(client, room["guest"]["token"], name="Ben")
+    pid = ben_echo["participant_id"]
+    _send(ben, "Consent", {"accepted": False}, 3)
+    _until(ben, lambda m: m.get("command_type") == "Consent")
+    assert _person(svc, pid)["consented"] is False
+    assert svc.snapshot()["takes"][-1]["consent_windows"][pid] == []
+    captured_leaves.leaves.clear()
+    _close(ben)
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [5.0]
+    assert _held_since(svc.snapshot(), pid) is None
+    ctrl.stop()
+
+
 def test_a_guest_who_never_accepted_is_held_5_s_while_a_take_runs_without_them(
     minimal_project, sample_wav, captured_leaves
 ):

@@ -372,7 +372,8 @@ def start_blockers(snap: RecordSnapshot) -> list[StartBlocker]:
 
 def took_part(snap: RecordSnapshot, participant_id: str) -> bool:
     return any(
-        participant_id in take.consented_participant_ids or participant_id in take.consent_windows
+        participant_id in take.consented_participant_ids
+        or bool(take.consent_windows.get(participant_id))
         for take in snap.takes
     )
 

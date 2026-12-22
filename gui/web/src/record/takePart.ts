@@ -7,6 +7,6 @@ export function tookPartInAnyTake(
   return (snapshot.takes ?? []).some(
     (take) =>
       take.consented_participant_ids.includes(participantId) ||
-      Object.hasOwn(take.consent_windows ?? {}, participantId),
+      (take.consent_windows?.[participantId]?.length ?? 0) > 0,
   );
 }

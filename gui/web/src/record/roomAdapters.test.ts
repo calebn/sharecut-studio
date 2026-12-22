@@ -154,6 +154,7 @@ describe("roomPeople", () => {
             take_index: 1,
             consent_windows: {
               declined_mid_take: [{ start_wall_ms: 1, end_wall_ms: 2 }],
+              only_declined: [],
             },
           }),
         ] as never,
@@ -162,6 +163,7 @@ describe("roomPeople", () => {
           gone("on_roster"),
           gone("declined_mid_take"),
           gone("never"),
+          gone("only_declined"),
         ],
       }),
       { youId: "p_host" },
@@ -171,6 +173,7 @@ describe("roomPeople", () => {
       ["on_roster", false],
       ["declined_mid_take", false],
       ["never", true],
+      ["only_declined", true],
     ]);
   });
 
