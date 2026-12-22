@@ -118,7 +118,6 @@
     "engines/audio_audit.py::_noise_gate_overreach": 143,
     "engines/audio_audit.py::analyze_cleanup": 127,
     "engines/audio_audit.py::recommend_boundary_fades": 130,
-    "engines/ffmpeg/render.py::RenderMixin.render_timeline": 401,
     "engines/overlap_report.py::overlap_duplicate_report": 122,
     "engines/source_proxy_audio.py::SourceProxyInputs._seal": 208,
     "engines/speaker_id.py::label_track_home_speaker": 124,
