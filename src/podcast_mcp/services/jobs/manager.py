@@ -20,7 +20,7 @@ from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
-from podcast_mcp.services.jobs.file_runs import run_bounce, run_video_export
+from podcast_mcp.services.jobs.file_runs import run_bounce, run_export, run_video_export
 from podcast_mcp.services.jobs.held_run_job import HeldRunConfig
 from podcast_mcp.services.jobs.job import (
     BootstrapSlotBusyError,
@@ -874,24 +874,7 @@ class JobManager:
             return "Analyze complete", dict(result)
         svc = PipelineService(ws)
         if job.kind == "export":
-            cfg = job.config or {}
-            if cfg.get("range"):
-                part = svc.export_part(
-                    cfg["range"]["start_s"],
-                    cfg["range"]["end_s"],
-                    cfg.get("formats"),
-                    name=cfg["range"].get("name"),
-                    overwrite=bool(cfg["range"].get("overwrite")),
-                    cancel_check=cancel_check,
-                )
-                return "Export complete", part.job_result()
-            if variant_target is not None:
-                v = svc.export_variant(
-                    variant_target, cfg.get("formats"), cancel_check=cancel_check
-                )
-                return "Export complete", dict(v.job_result())
-            canonical_export = svc.export_audio(cfg.get("formats"), cancel_check=cancel_check)
-            return "Export complete", dict(canonical_export.job_result())
+            return run_export(svc, job, variant_target, cancel_check)
         if job.kind == "render_preview":
             info = svc.render_preview(
                 rerender=True,
