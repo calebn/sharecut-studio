@@ -7,10 +7,7 @@ History is not included, matching what the raw file download held.
 
 from __future__ import annotations
 
-import io
 import json
-import os
-import zipfile
 from pathlib import Path
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
@@ -18,6 +15,7 @@ from podcast_mcp.project.io import open_project
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
 from podcast_mcp.project.transcript_objects import referenced_objects
 from podcast_mcp.util.project_state import project_commit_lock
+from podcast_mcp.util.zip_stream import ZipMember, stored_zip_chunks
 
 
 def project_archive(project_file: Path) -> tuple[bytes, float]:
@@ -30,13 +28,11 @@ def project_archive(project_file: Path) -> tuple[bytes, float]:
     """
     _, project = open_project(project_file)
     store = ObjectStore(project_file.parent)
-    buffer = io.BytesIO()
-    with project_commit_lock(project), zipfile.ZipFile(buffer, "w") as archive:
-        with project_file.open("rb") as handle:
-            data = handle.read()
-            saved_at = os.fstat(handle.fileno()).st_mtime
-        archive.writestr(EPISODE_PROJECT_FILENAME, data, compress_type=zipfile.ZIP_DEFLATED)
-        for sha256 in sorted(referenced_objects(json.loads(data))):
+    with project_commit_lock(project):
+        saved = ZipMember.of(EPISODE_PROJECT_FILENAME, project_file)
+        members = [saved]
+        for sha256 in sorted(referenced_objects(json.loads(project_file.read_bytes()))):
             store.get(sha256)
-            archive.writestr(f"{OBJECTS_DIRNAME}/{sha256}", store.path(sha256).read_bytes())
-    return buffer.getvalue(), saved_at
+            members.append(ZipMember.of(f"{OBJECTS_DIRNAME}/{sha256}", store.path(sha256)))
+        data = b"".join(stored_zip_chunks(members))
+    return data, saved.mtime_ns / 1_000_000_000
