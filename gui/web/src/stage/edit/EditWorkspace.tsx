@@ -33,6 +33,7 @@ import { PhoneEditSurfaceView } from "./PhoneEditSurfaceView";
 import { PlusMenu } from "./PlusMenu";
 import { ProgramBar } from "./ProgramBar";
 import { ScriptDivider } from "./ScriptDivider";
+import { ScriptFocusBar } from "./ScriptFocusBar";
 import { ScriptHost } from "./script/ScriptHost";
 import { startTranscription } from "./script/startTranscription";
 import { TrackColumn } from "./TrackColumn";
@@ -361,7 +362,11 @@ function EditWorkspaceAdapter({
         />
       }
       script={script}
-      overview={<EditOverview height={32} guest={overviewGuest} />}
+      overview={
+        <ScriptFocusBar
+          overview={<EditOverview height={32} guest={overviewGuest} />}
+        />
+      }
       phone={
         <PhoneEditSurfaceView
           surface={editSurface}
