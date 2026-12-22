@@ -302,17 +302,19 @@ async function readyToJoin(getUserMedia: ReturnType<typeof vi.fn>) {
   await waitFor(() => expect(joinButton()).toBeEnabled());
 }
 
+function unmountThenClearStorage() {
+  cleanup();
+  localStorage.clear();
+}
+
 describe("GuestRoomApp", () => {
   let sockets: FakeSocket[];
   let getUserMedia: ReturnType<typeof vi.fn>;
 
   afterEach(() => {
-    // Unmount before clearing storage: a take still being sent would otherwise
-    // write its room-tone mark after the clear, and the next test would read it.
-    cleanup();
+    unmountThenClearStorage();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    localStorage.clear();
   });
 
   beforeEach(() => {
