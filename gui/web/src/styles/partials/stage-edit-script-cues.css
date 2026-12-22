@@ -16,3 +16,7 @@
   block-size: 0;
   padding-inline: var(--space-3);
 }
+
+.sys-script-select-tip .sys-coach--edge .sys-coach-tip {
+  max-inline-size: min(15rem, calc(100% - var(--space-5)));
+}

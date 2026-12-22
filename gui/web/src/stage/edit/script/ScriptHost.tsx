@@ -309,7 +309,9 @@ export function ScriptHost({
         onBackToPlayhead={backToPlayhead}
         onUserScroll={playback.onUserScroll}
       />
-      {phone ? <SelectWordTip ready={hasWords && loading !== true} /> : null}
+      {phone && mode !== "none" ? (
+        <SelectWordTip ready={hasWords && loading !== true} />
+      ) : null}
       {speaker.open ? (
         <SpeakerPopover
           people={speaker.open.people}
