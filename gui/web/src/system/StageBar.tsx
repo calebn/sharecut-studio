@@ -47,16 +47,13 @@ export function StageBar({
   const shown = STAGES.filter((stage) =>
     stages ? stages.includes(stage.id) : true,
   );
-  // The phone tab bar highlights a tap, lets that paint, then switches. Never
-  // defer the switch itself (startTransition): the playhead updates every frame
-  // during playback and would starve it. Unmounting keeps the waiting tap.
+  // Never defer the switch (startTransition): the playhead updates every frame
+  // during playback and would starve it.
   const [pick, setPick] = useState<{ id: StageId | null; on: StageId }>({
     id: null,
     on: active,
   });
-  // A stage that changed by another route is newer than the waiting tap.
   if (pick.on !== active) setPick({ id: null, on: active });
-  const picked = pick.on === active ? pick.id : null;
   const cancelPick = useRef<(() => void) | null>(null);
   const dropPick = () => {
     const waiting = cancelPick.current !== null;
@@ -95,7 +92,7 @@ export function StageBar({
         aria-controls={panelId}
         tabIndex={selected ? 0 : -1}
         data-current={
-          form === "tabs" && stage.id === (picked ?? active) ? "" : undefined
+          form === "tabs" && stage.id === (pick.id ?? active) ? "" : undefined
         }
         className="sys-stage-tab"
         title={`${stage.label} (${chordLabel(stage.key)})`}
