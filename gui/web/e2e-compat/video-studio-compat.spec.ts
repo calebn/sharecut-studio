@@ -104,7 +104,7 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("exercises Monitor proxy build, live lower-third overlay, and Reframe crop, captions, and arrow keys on Chromium and WebKit", async ({
+  test("exercises Monitor preview preparation, live lower-third overlay, and Reframe crop, captions, and arrow keys on Chromium and WebKit", async ({
     page,
     browserName,
   }) => {
@@ -112,6 +112,7 @@ test.describe("video studio cross-browser compatibility", () => {
     page.on("pageerror", (error) => pageErrors.push(error));
 
     const stub = await enableVideoCapabilityAndStubApi(page, {
+      prepareState: "building",
       initialOverlays: [
         {
           id: "ov-1",
@@ -157,15 +158,21 @@ test.describe("video studio cross-browser compatibility", () => {
     await expect(overlaysToggle).toHaveAttribute("aria-pressed", "true");
     await expect(overlaysLayer).toBeVisible();
 
-    const manifestCountBeforeBuild = stub.manifestFetchCount;
+    const progress = monitorRegion.getByRole("progressbar", {
+      name: "Preparing video",
+    });
+    await expect(progress).toBeVisible();
     await monitorRegion
-      .getByRole("button", { name: "Build proxies", exact: true })
+      .getByRole("button", { name: "Cancel preparing video", exact: true })
       .click();
-    const proxyStatus = monitorRegion.locator(".video-monitor-proxy-status");
-    await expect(proxyStatus).toBeVisible();
-    await expect(proxyStatus).toContainText("1 built");
-    expect(stub.proxyBuildCalls).toHaveLength(1);
-    expect(stub.manifestFetchCount).toBeGreaterThan(manifestCountBeforeBuild);
+    await expect(progress).toHaveCount(0);
+    await monitorRegion
+      .getByRole("button", { name: "Prepare video", exact: true })
+      .click();
+    await expect(progress).toBeVisible();
+    expect(stub.prepareCalls.at(-1)?.payload.retry).toBe(true);
+    stub.prepareState = "ready";
+    await expect(progress).toHaveCount(0);
 
     await monitorRegion
       .getByRole("button", { name: "Reframe", exact: true })

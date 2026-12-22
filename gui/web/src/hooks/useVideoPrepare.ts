@@ -1,0 +1,174 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  cancelVideoPrepare,
+  fetchVideoPrepare,
+  startVideoPrepare,
+  type VideoCameraPrepareResponse,
+} from "../api";
+import { errorMessage, isAbortError } from "../utils/apiError";
+
+const FIRST_POLL_MS = 1000;
+const MAX_POLL_MS = 4000;
+/** A playhead this far from where the build started is worth telling the host about. */
+const PLAYHEAD_MOVED_SEC = 10;
+const PREPARE_FAILED = "Couldn't prepare the video. Try again.";
+
+export type VideoPrepareModel = {
+  /** One row per camera file; empty until the host has answered. */
+  readonly cameras: readonly VideoCameraPrepareResponse[];
+  readonly error: string | null;
+  readonly retry: () => void;
+  readonly cancel: () => void;
+};
+
+export type UseVideoPrepareOptions = {
+  readonly enabled: boolean;
+  readonly projectPath: string;
+  /** Changes when the project's camera files do, so a new camera is prepared too. */
+  readonly mediaKey: string;
+  readonly getTargetSec: () => number;
+  /** Called per camera after each answer, to load what was built. */
+  readonly onProgress: (
+    row: VideoCameraPrepareResponse,
+    signal: AbortSignal,
+  ) => Promise<void>;
+};
+
+type Run = {
+  readonly key: string;
+  readonly cameras: readonly VideoCameraPrepareResponse[];
+  readonly error: string | null;
+};
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done);
+  });
+}
+
+/**
+ * Asks the host to build the project's missing video previews while a video
+ * surface is open, and follows the build. The host keeps building after this
+ * unmounts; opening the surface again picks the progress up.
+ */
+export function useVideoPrepare({
+  enabled,
+  projectPath,
+  mediaKey,
+  getTargetSec,
+  onProgress,
+}: UseVideoPrepareOptions): VideoPrepareModel {
+  const key = `${projectPath}\n${mediaKey}`;
+  const [run, setRun] = useState<Run | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  /** The project a press on Try again is still waiting for. */
+  const retryKey = useRef<string | null>(null);
+  /** Counts the cancels the host confirmed, to drop answers that are older. */
+  const cancels = useRef(0);
+  const latest = useRef({ getTargetSec, onProgress });
+  const cancelling = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    latest.current = { getTargetSec, onProgress };
+  }, [getTargetSec, onProgress]);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    const follow = async () => {
+      let sentSec = latest.current.getTargetSec();
+      let cameras: readonly VideoCameraPrepareResponse[] | null =
+        await startVideoPrepare(
+          projectPath,
+          { playheadSec: sentSec, retry: retryKey.current === key },
+          signal,
+        );
+      if (signal.aborted) return;
+      retryKey.current = null;
+      let waitMs = FIRST_POLL_MS;
+      while (!signal.aborted) {
+        if (cameras) {
+          setRun({ key, cameras, error: null });
+          for (const row of cameras) {
+            // A manifest that will not load is retried by the next answer.
+            await latest.current.onProgress(row, signal).catch(() => undefined);
+          }
+          if (!cameras.some((row) => row.state === "building")) return;
+        }
+        await pause(waitMs, signal);
+        if (signal.aborted) return;
+        waitMs = Math.min(waitMs * 2, MAX_POLL_MS);
+        const targetSec = latest.current.getTargetSec();
+        const moved = Math.abs(targetSec - sentSec) >= PLAYHEAD_MOVED_SEC;
+        const cancelsBefore = cancels.current;
+        try {
+          const answer = moved
+            ? await startVideoPrepare(
+                projectPath,
+                { playheadSec: targetSec },
+                signal,
+              )
+            : await fetchVideoPrepare(projectPath, signal);
+          if (moved) sentSec = targetSec;
+          cameras = cancels.current === cancelsBefore ? answer : null;
+        } catch {
+          cameras = null; // The host builds on without us, so keep asking.
+        }
+      }
+    };
+
+    follow().catch((failure: unknown) => {
+      if (signal.aborted || isAbortError(failure)) return;
+      setRun({
+        key,
+        cameras: [],
+        error: errorMessage(failure, PREPARE_FAILED),
+      });
+    });
+    return () => controller.abort();
+  }, [enabled, key, projectPath, attempt]);
+
+  useEffect(() => {
+    return () => {
+      cancelling.current?.abort();
+      cancelling.current = null;
+    };
+  }, [key]);
+
+  const retry = useCallback(() => {
+    retryKey.current = key;
+    setAttempt((count) => count + 1);
+  }, [key]);
+
+  const cancel = useCallback(() => {
+    if (cancelling.current) return;
+    const controller = new AbortController();
+    cancelling.current = controller;
+    cancelVideoPrepare(projectPath, controller.signal)
+      .then((cameras) => {
+        cancels.current += 1;
+        setRun({ key, cameras, error: null });
+      })
+      // Still building, and Cancel is still there to press again.
+      .catch(() => undefined)
+      .finally(() => {
+        if (cancelling.current === controller) cancelling.current = null;
+      });
+  }, [key, projectPath]);
+
+  const current = enabled && run?.key === key ? run : null;
+  return {
+    cameras: current?.cameras ?? [],
+    error: current?.error ?? null,
+    retry,
+    cancel,
+  };
+}

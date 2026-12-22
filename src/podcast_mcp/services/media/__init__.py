@@ -276,6 +276,12 @@ if TYPE_CHECKING:
         ripple_project_overlays,
         update_project_overlay,
     )
+    from podcast_mcp.services.media.video_prepare import (
+        CameraPrepareStatus,
+        PrepareState,
+        VideoPrepareQueue,
+        video_prepare_queue,
+    )
     from podcast_mcp.services.media.video_program import (
         ProgramEditOutcome,
         ProgramMode,
@@ -292,6 +298,7 @@ if TYPE_CHECKING:
         VideoProxyService,
         VideoProxyStorageStatus,
         project_camera_quick_fps,
+        project_camera_sources,
         project_has_cameras,
         resolve_project_camera_source,
     )
@@ -377,6 +384,7 @@ __all__ = [
     "ByoProfileStore",
     "CacheEvictionResult",
     "CameraContinuityAuditResult",
+    "CameraPrepareStatus",
     "CameraVideoSource",
     "CaptionsConfigResult",
     "CompleteMultipartPartResult",
@@ -434,6 +442,7 @@ __all__ = [
     "OverlayUpdateSpec",
     "PlanKind",
     "Point2D",
+    "PrepareState",
     "ProgramEditOutcome",
     "ProgramMode",
     "ProjectChunkExportPlanResult",
@@ -493,6 +502,7 @@ __all__ = [
     "VideoExportReadinessResult",
     "VideoHandoffExportResult",
     "VideoImportOptions",
+    "VideoPrepareQueue",
     "VideoProxyService",
     "VideoProxyStorageStatus",
     "VideoRenderOptions",
@@ -581,6 +591,7 @@ __all__ = [
     "probe_guest_put_cors",
     "project_basis",
     "project_camera_quick_fps",
+    "project_camera_sources",
     "project_has_cameras",
     "proxy_manifest_payload",
     "publish_staged_items",
@@ -618,6 +629,7 @@ __all__ = [
     "validate_batch_id",
     "verify_and_assemble_streamed_download",
     "verify_result_to_dict",
+    "video_prepare_queue",
     "waveform_status",
     "write_alignment_report",
     "write_upload_chunk",

@@ -55,6 +55,7 @@ from podcast_mcp.project.io import (
 from podcast_mcp.services.app import recent_peaks
 from podcast_mcp.services.app.recent_cards_results import RecentCard, RecentCardBase, RecentChip
 from podcast_mcp.services.app.workspace import resolve_workspace_dir
+from podcast_mcp.services.media import video_prepare_queue
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedError
@@ -518,14 +519,16 @@ def duplicate_project(project_path: Path | str) -> tuple[Path, str]:
     """Copy an episode into a new "<name> copy" folder under the workspace root and list it.
 
     The copy keeps the media, transcripts and project file; the history and derived artifacts
-    stay behind, as for any relocated workspace. The reserved folder is kept through the copy, so a
-    concurrent create cannot take its number. Returns the new project file and its name.
+    stay behind, as for any relocated workspace. Building video previews waits for the copy. The
+    reserved folder is kept through the copy, so a concurrent create cannot take its number.
+    Returns the new project file and its name.
     """
     source = require_episode_project_file(project_path)
     suffix = " copy"
     base = open_project(source)[1].name[: PROJECT_NAME_MAX_CHARS - len(suffix)]
     name = f"{base.strip()}{suffix}"
     reserved, reservation = default_workspace_reservation(name)
-    copied = copy_relocated_workspace(source, reserved, name=name, reservation=reservation)
+    with video_prepare_queue().paused(source.parent):
+        copied = copy_relocated_workspace(source, reserved, name=name, reservation=reservation)
     record_recent(copied)
     return copied, name

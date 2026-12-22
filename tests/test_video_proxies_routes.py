@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Sequence
+import threading
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.polling import wait_for
 
 from podcast_mcp.engines.video_cache import DiskUsage
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
-from podcast_mcp.services.media import VideoProxyService
+from podcast_mcp.services.media import VideoProxyService, video_prepare_queue
 from podcast_mcp.util.coded_error import CodedValueError
 
 FP = "abcd1234efgh"
@@ -115,6 +117,30 @@ def _make_client(
     return TestClient(app), app
 
 
+def _camera_row(fp: str, state: str, done: int, total: int, **extra: Any) -> dict[str, Any]:
+    return {
+        "quick_fp": fp,
+        "state": state,
+        "done": done,
+        "total": total,
+        "failed": 0,
+        "error_code": None,
+        **extra,
+    }
+
+
+def _wait_prepared(client: TestClient) -> list[dict[str, Any]]:
+    assert wait_for(lambda: video_prepare_queue()._thread is None, timeout=20)
+    cameras: list[dict[str, Any]] = client.get("/api/video/prepare").json()["cameras"]
+    return cameras
+
+
+@pytest.fixture(autouse=True)
+def _stop_prepare_queue() -> Iterator[None]:
+    yield
+    video_prepare_queue().stop()
+
+
 # --- PODCAST_VIDEO=0 gate ----------------------------------------------------------------------
 
 
@@ -134,12 +160,15 @@ def test_video_gate_disabled_hides_storage_and_refuses_operations(
 
     # Also works with no open project at all when disabled.
     bare_client, _ = _make_client(tmp_path, served_project=None, inject_service=False)
-    assert bare_client.get("/api/video/storage").json()["visible"] is False
+    for url in ("/api/video/storage", "/api/video/prepare"):
+        assert bare_client.get(url).json()["visible"] is False
+        assert client.get(url).json()["visible"] is False
 
     for method, url, payload in (
         ("POST", "/api/video/storage/evict", {}),
         ("GET", f"/api/video/manifest/{FP}", None),
-        ("POST", f"/api/video/proxies/{FP}/build", {}),
+        ("POST", "/api/video/prepare", {}),
+        ("POST", "/api/video/prepare/cancel", {}),
         ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
         ("GET", f"/api/video/assets/{FP}/proxies/540p/seg_00000.mp4", None),
     ):
@@ -160,11 +189,13 @@ def test_no_open_project_hides_storage_and_refuses_camera_routes(
     resp = client.get("/api/video/storage")
     assert resp.status_code == 200
     assert resp.json()["visible"] is False
+    assert client.get("/api/video/prepare").json() == {"visible": False, "cameras": []}
 
     for method, url, payload in (
         ("POST", "/api/video/storage/evict", {}),
         ("GET", f"/api/video/manifest/{FP}", None),
-        ("POST", f"/api/video/proxies/{FP}/build", {}),
+        ("POST", "/api/video/prepare", {}),
+        ("POST", "/api/video/prepare/cancel", {}),
         ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
         ("GET", f"/api/video/assets/{FP}/proxies/540p/seg_00000.mp4", None),
     ):
@@ -184,12 +215,14 @@ def test_audio_only_project_hides_storage_and_refuses_without_creating_cache(
     assert storage.status_code == 200
     assert storage.json()["visible"] is False
     assert storage.json()["total_used_bytes"] == 0
+    assert client.get("/api/video/prepare").json() == {"visible": False, "cameras": []}
     assert not (tmp_path / "audio_ep" / "artifacts" / "video").exists()
 
     for method, url, payload in (
         ("POST", "/api/video/storage/evict", {}),
         ("GET", f"/api/video/manifest/{FP}", None),
-        ("POST", f"/api/video/proxies/{FP}/build", {}),
+        ("POST", "/api/video/prepare", {}),
+        ("POST", "/api/video/prepare/cancel", {}),
         ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
         ("GET", f"/api/video/assets/{FP}/proxies/540p/seg_00000.mp4", None),
     ):
@@ -218,28 +251,23 @@ def test_video_project_full_proxy_manifest_still_storage_and_evict_lifecycle(
     assert "cache_root" not in s0
     assert str(tmp_path) not in initial_storage.text
 
-    build = client.post(
-        f"/api/video/proxies/{FP}/build",
-        json={"playhead_sec": 12.0, "include_1080p": True},
-    )
-    assert build.status_code == 200
-    b_data = build.json()
-    assert b_data["quick_fp"] == FP
-    assert b_data["built"] == 10
-    assert b_data["cached"] == 0
-    assert b_data["failed"] == 0
-    assert b_data["cancelled"] is False
-    assert "cache_root" not in b_data
-    assert str(tmp_path) not in build.text
+    assert client.get("/api/video/prepare").json()["cameras"] == [
+        _camera_row(FP, "idle", 0, 7),
+        _camera_row(FP_B, "idle", 0, 5),
+    ]
+    prepare = client.post("/api/video/prepare", json={"playhead_sec": 12.0, "include_1080p": True})
+    assert prepare.status_code == 200
+    assert str(tmp_path) not in prepare.text
+    assert _wait_prepared(client) == [
+        _camera_row(FP, "ready", 7, 7),
+        _camera_row(FP_B, "ready", 5, 5),
+    ]
+    assert len(runner.calls) == 10 + 7
 
-    # Build with max_jobs=0 reports cached outcomes only.
-    cached_build = client.post(
-        f"/api/video/proxies/{FP}/build",
-        json={"playhead_sec": 0.0, "include_1080p": False, "max_jobs": 0},
-    )
-    assert cached_build.status_code == 200
-    assert cached_build.json()["built"] == 0
-    assert cached_build.json()["cached"] == 7
+    # Everything is cached, so a repeat builds nothing.
+    client.post("/api/video/prepare", json={"include_1080p": True})
+    _wait_prepared(client)
+    assert len(runner.calls) == 17
 
     still1 = client.get(f"/api/video/still/{FP}", params={"source_sec": 4.0})
     assert still1.status_code == 200
@@ -271,11 +299,11 @@ def test_video_project_full_proxy_manifest_still_storage_and_evict_lifecycle(
     assert after_storage.status_code == 200
     s1 = after_storage.json()
     assert s1["visible"] is True
-    assert s1["entry_count"] == 1
-    assert s1["proxies_540p_bytes"] == 3000
-    assert s1["proxies_360p_bytes"] == 3000
-    assert s1["proxies_1080p_bytes"] == 3000
-    assert s1["sprites_bytes"] == 1000
+    assert s1["entry_count"] == 2
+    assert s1["proxies_540p_bytes"] == 5000
+    assert s1["proxies_360p_bytes"] == 5000
+    assert s1["proxies_1080p_bytes"] == 5000
+    assert s1["sprites_bytes"] == 2000
     assert s1["stills_bytes"] == 1000
     assert s1["pinned_bytes"] == s1["total_used_bytes"]
     assert s1["reclaimable_bytes"] == 0
@@ -285,14 +313,14 @@ def test_video_project_full_proxy_manifest_still_storage_and_evict_lifecycle(
         json={"target_bytes": 0, "active_quick_fps": [FP]},
     )
     assert pinned_evict.status_code == 200
-    assert pinned_evict.json()["evicted_quick_fps"] == []
+    assert pinned_evict.json()["evicted_quick_fps"] == [FP_B]
     assert pinned_evict.json()["skipped_active_quick_fps"] == [FP]
 
     evict = client.post("/api/video/storage/evict", json={"target_bytes": 0})
     assert evict.status_code == 200
     e_data = evict.json()
     assert e_data["evicted_quick_fps"] == [FP]
-    assert e_data["bytes_freed"] == s1["total_used_bytes"]
+    assert e_data["bytes_freed"] + pinned_evict.json()["bytes_freed"] == s1["total_used_bytes"]
     assert e_data["bytes_after"] == 0
 
 
@@ -386,11 +414,10 @@ def test_evict_scrubs_host_path_from_unsafe_cache_root(
         ("/api/video/storage/evict", {"target_bytes": "10"}),
         ("/api/video/storage/evict", {"active_quick_fps": FP}),
         ("/api/video/storage/evict", {"active_quick_fps": [123]}),
-        (f"/api/video/proxies/{FP}/build", {"playhead_sec": -1.0}),
-        (f"/api/video/proxies/{FP}/build", {"playhead_sec": True}),
-        (f"/api/video/proxies/{FP}/build", {"include_1080p": "true"}),
-        (f"/api/video/proxies/{FP}/build", {"max_jobs": -1}),
-        (f"/api/video/proxies/{FP}/build", {"max_jobs": True}),
+        ("/api/video/prepare", {"playhead_sec": -1.0}),
+        ("/api/video/prepare", {"playhead_sec": True}),
+        ("/api/video/prepare", {"include_1080p": "true"}),
+        ("/api/video/prepare", {"retry": 1}),
     ],
 )
 def test_hostile_request_payloads_rejected_422(
@@ -480,10 +507,8 @@ def test_video_asset_serving_ranges_mimes_and_security(
 
     client, app = _make_client(tmp_path, served_project=proj_path, runner=_custom_runner)
 
-    build_res = client.post(
-        f"/api/video/proxies/{FP}/build", json={"playhead_sec": 0.0, "include_1080p": True}
-    )
-    assert build_res.status_code == 200
+    assert client.post("/api/video/prepare", json={"include_1080p": True}).status_code == 200
+    _wait_prepared(client)
     still_res = client.get(f"/api/video/still/{FP}", params={"source_sec": 1.0})
     assert still_res.status_code == 200
     manifest_res = client.get(f"/api/video/manifest/{FP}")
@@ -594,3 +619,49 @@ def test_video_asset_serving_ranges_mimes_and_security(
     assert sym.status_code == 400
     assert sym.headers["X-Sharecut-Error-Code"] == "unsafe_video_cache_path"
     assert str(tmp_path) not in sym.text
+
+
+def test_prepare_reports_a_failure_until_retry_and_skips_a_camera_without_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep_fail", include_bad_meta=True)
+    client, app = _make_client(tmp_path, served_project=proj_path, runner=_FailingRunner())
+
+    client.post("/api/video/prepare", json={})
+    failed = [
+        _camera_row(FP, "failed", 0, 7, failed=3, error_code="ffmpeg_exit_1"),
+        _camera_row(FP_B, "failed", 0, 5, failed=3, error_code="ffmpeg_exit_1"),
+    ]
+    assert _wait_prepared(client) == failed
+    # Opening the monitor again does not start it over.
+    assert client.post("/api/video/prepare", json={}).json()["cameras"] == failed
+
+    app.state.video_proxy_service._runner = _FakeRunner()
+    client.post("/api/video/prepare", json={"retry": True})
+    assert [row["state"] for row in _wait_prepared(client)] == ["ready", "ready"]
+
+
+def test_prepare_cancel_keeps_finished_previews(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep_cancel")
+    started, release = threading.Event(), threading.Event()
+    fake = _FakeRunner()
+
+    def runner(argv: Sequence[str]) -> None:
+        if len(fake.calls) == 2:
+            started.set()
+            assert release.wait(20)
+        fake(argv)
+
+    client, _ = _make_client(tmp_path, served_project=proj_path, runner=runner)
+    client.post("/api/video/prepare", json={})
+    assert started.wait(20)
+    cancelled = client.post("/api/video/prepare/cancel")
+    release.set()
+    assert cancelled.json()["cameras"] == [
+        _camera_row(FP, "cancelled", 1, 7),
+        _camera_row(FP_B, "cancelled", 1, 5),
+    ]

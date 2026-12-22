@@ -6,7 +6,9 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,7 +24,7 @@ from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording, Track
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
-from podcast_mcp.services.media import video_proxies
+from podcast_mcp.services.media import _video_proxies_build, video_proxies
 from podcast_mcp.services.media.video_proxies import (
     MIN_SOURCE_FPS,
     CameraVideoSource,
@@ -34,7 +36,7 @@ from podcast_mcp.services.media.video_proxies import (
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.progress import RecordingProgress, bind_progress
+from podcast_mcp.util.progress import CancelledProgress, RecordingProgress, bind_progress
 from podcast_mcp.util.project_state import render_cancel_scope
 
 FP = "abcd1234efgh"
@@ -186,10 +188,15 @@ def test_sprites_first_then_outward_from_playhead(tmp_path: Path) -> None:
     service = _service(tmp_path, runner=runner)
     result = service.build_camera_proxies(_source(tmp_path), playhead_sec=12.0)
 
-    expected = [("other", "sheet_0000")]
-    for tier in ("540", "360"):
-        expected += [(tier, "seg_00001"), (tier, "seg_00002"), (tier, "seg_00000")]
-    assert runner.jobs() == expected
+    assert runner.jobs() == [
+        ("other", "sheet_0000"),
+        ("540", "seg_00001"),
+        ("360", "seg_00001"),  # a phone gets a picture at the playhead as soon as a computer does
+        ("540", "seg_00002"),
+        ("540", "seg_00000"),
+        ("360", "seg_00002"),
+        ("360", "seg_00000"),
+    ]
     assert [o.status for o in result.outcomes] == ["built"] * 7
     assert (result.built, result.cached, result.failed) == (7, 0, 0)
     assert result.outcomes[0].asset_key == "sprites/sheet_0000.jpg"
@@ -448,6 +455,22 @@ def test_default_runner_uses_process_run(tmp_path: Path, monkeypatch: pytest.Mon
     result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
     assert result.built == 3
     assert all(k["check"] and k["capture_output"] and k["timeout"] for k in seen)
+
+
+def test_default_runner_stops_ffmpeg_on_cancel_and_on_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+    started = time.monotonic()
+    with (
+        render_cancel_scope(lambda: time.monotonic() - started > 0.2),
+        pytest.raises(CancelledProgress),
+    ):
+        _video_proxies_build._default_runner(sleeper)
+    monkeypatch.setattr(_video_proxies_build, "_RUN_TIMEOUT_SEC", 0.2)
+    with render_cancel_scope(lambda: False), pytest.raises(process.TimeoutExpired):
+        _video_proxies_build._default_runner(sleeper)
+    assert time.monotonic() - started < 30
 
 
 # --- cancel / max_jobs / concurrency -----------------------------------------------------------
@@ -768,6 +791,73 @@ def test_storage_status_numbers_add_up(tmp_path: Path) -> None:
 
     tight = _service(tmp_path, disk_usage=_usage(total=1000, free=10))
     assert tight.inspect_video_cache_storage().over_budget
+
+
+def test_make_room_evicts_old_entries_and_reports_a_full_cache(tmp_path: Path) -> None:
+    service = _service(tmp_path, disk_usage=_usage(total=100_000))  # 10,000 byte budget
+    for fp in (FP, FP_B):
+        service.build_camera_proxies(_source(tmp_path, fp=fp))  # 7 x 1,000 bytes, plus a manifest
+    assert service.make_room((FP_B,)) is None
+    assert not _entry(service, FP).exists()
+    assert _entry(service, FP_B).is_dir()
+    service.build_camera_proxies(_source(tmp_path, duration=65.0, fp=FP_B))
+    assert service.make_room((FP_B,)) == "video_cache_full"
+    assert _entry(service, FP_B).is_dir()
+
+
+@pytest.mark.parametrize(
+    ("total", "free", "code"),
+    [
+        (10**12, 5 * 1024**3, None),
+        (10**12, 5 * 1024**3 - 1, "video_disk_low"),
+        (10**9, 5 * 10**7, None),
+        (10**9, 5 * 10**7 - 1, "video_disk_low"),
+    ],
+)
+def test_make_room_leaves_free_space_on_the_disk(
+    tmp_path: Path, total: int, free: int, code: str | None
+) -> None:
+    service = _service(tmp_path, disk_usage=_usage(total=total, free=free))
+    assert service.make_room((FP,)) == code
+
+
+def test_make_room_gives_up_old_entries_before_it_calls_the_disk_full(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    for fp in (FP, FP_B):
+        service.build_camera_proxies(_source(tmp_path, fp=fp))
+
+    def usage(_path: Path) -> DiskUsage:
+        used = sum(f.stat().st_size for f in service.cache_location().cache_root.rglob("*.mp4"))
+        return DiskUsage(total=10**12, used=0, free=5 * 1024**3 + 6_000 - used)
+
+    service._disk_usage = usage
+    assert service.make_room((FP, FP_B)) == "video_disk_low"
+    assert service.make_room((FP_B,)) is None
+    assert not _entry(service, FP).exists()
+
+
+def test_preview_counts_and_skipped_assets(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    source = _source(tmp_path)
+    assert service.preview_counts(source) == (0, 7)
+    assert service.preview_counts(source, include_1080p_local=True) == (0, 10)
+    service.build_camera_proxies(source, skip_keys={"sprites/sheet_0000.jpg"})
+    assert service.preview_counts(source) == (6, 7)
+
+
+def test_manifest_hashes_each_published_file_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(tmp_path)
+    source = _source(tmp_path)
+    service.build_camera_proxies(source)
+    first = service.build_camera_manifest(source, "host")
+    with monkeypatch.context() as patch:
+        patch.setattr(video_proxies, "sha256_file", lambda _path: pytest.fail("hashed again"))
+        assert service.build_camera_manifest(source, "host") == first
+    (_entry(service) / "proxies" / "540p" / "seg_00000.mp4").write_bytes(b"changed")
+    changed = service.build_camera_manifest(source, "host").tiers["proxy_540p"][0]
+    assert changed.sha256 == hashlib.sha256(b"changed").hexdigest()
 
 
 # --- one real ffmpeg run -----------------------------------------------------------------------

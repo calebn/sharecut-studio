@@ -22,6 +22,9 @@ import { VideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
+  cancelVideoPrepare: async () => [],
+  fetchVideoPrepare: async () => [],
+  startVideoPrepare: async () => [],
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
   fetchVideoStill: vi.fn(),

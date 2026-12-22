@@ -3,14 +3,18 @@
  * Zero React, DOM, storage, or network dependencies.
  */
 
-import type { VideoCameraResponse, VideoManifestResponse } from "../api";
+import type {
+  VideoCameraPrepareResponse,
+  VideoCameraResponse,
+  VideoManifestResponse,
+} from "../api";
 import type { AspectRatio, CompositorLayoutKind } from "./compositorLayout";
 import type { AvailableVideoTiers } from "./frameSourceTiers";
 import {
   audioClockToVideoTargetSec,
   clampLipOffsetMs,
 } from "./lipSyncCalibration";
-import { manifestTierSegments } from "./monitorSlotMedia";
+import { findMatchingSegment, manifestTierSegments } from "./monitorSlotMedia";
 
 export const MIN_MONITOR_LIP_OFFSET_MS = -150;
 export const MAX_MONITOR_LIP_OFFSET_MS = 150;
@@ -78,6 +82,15 @@ export function primaryQuickFp(camera: VideoCameraResponse): string | null {
   return null;
 }
 
+/** Like {@link primaryQuickFp}, but a file that is in sync comes first. */
+export function syncedQuickFp(
+  camera: VideoCameraResponse | null,
+): string | null {
+  if (!camera) return null;
+  const synced = camera.media.filter((item) => item.synced);
+  return primaryQuickFp({ ...camera, media: synced }) ?? primaryQuickFp(camera);
+}
+
 export function primaryMediaDimensions(camera: VideoCameraResponse): {
   width: number;
   height: number;
@@ -127,6 +140,55 @@ export function omitRecordKey<V>(
     }
   }
   return next;
+}
+
+/** *map* without the keys of *projectPath* (`path\0rest`); the same object when it has none. */
+export function dropProjectKeys<T>(
+  map: Readonly<Record<string, T>>,
+  projectPath: string,
+): Readonly<Record<string, T>> {
+  const prefix = `${projectPath}\0`;
+  let changed = false;
+  const next: Record<string, T> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (k.startsWith(prefix)) {
+      changed = true;
+    } else {
+      next[k] = v;
+    }
+  }
+  return changed ? next : map;
+}
+
+/**
+ * Whether *row* counts enough new previews to load the camera's manifest again.
+ * While a build runs, any new preview is enough until there is video to play at
+ * *targetSec*, which the host builds first. After that, and when a file failed
+ * and may be the one missing there, it is each time the previews grow by half, so
+ * a long camera does not reload its list on every poll.
+ */
+export function needsNewManifest(
+  manifest: VideoManifestResponse | null,
+  row: VideoCameraPrepareResponse,
+  targetSec: number,
+): boolean {
+  if (!manifest) return row.done > 0;
+  const tiers = (["proxy_540p", "proxy_360p"] as const).map((tier) =>
+    manifestTierSegments(manifest, tier),
+  );
+  const listed = tiers.reduce(
+    (count, segments) => count + segments.length,
+    manifest.sprites.length,
+  );
+  if (row.done <= listed) return false;
+  if (row.state !== "building" || row.done > listed * 1.5) return true;
+  const sec = Math.min(targetSec, manifest.duration_sec);
+  return (
+    row.failed === 0 &&
+    tiers.some(
+      (segments) => !findMatchingSegment(segments, sec, manifest.duration_sec),
+    )
+  );
 }
 
 export function availableTiersFor(

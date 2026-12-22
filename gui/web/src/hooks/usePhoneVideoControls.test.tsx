@@ -4,18 +4,24 @@ import {
   autoReframeCamera,
   fetchVideoCameras,
   fetchVideoManifest,
+  fetchVideoPrepare,
   setCameraReframe,
+  startVideoPrepare,
 } from "../api";
 import {
   videoCamera,
   videoCameraMedia,
   videoManifest,
+  videoPrepareRow,
 } from "../test/videoMonitorFixtures";
 import { usePhoneVideoControls } from "./usePhoneVideoControls";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   autoReframeCamera: vi.fn(),
+  cancelVideoPrepare: async () => [],
+  fetchVideoPrepare: vi.fn(async () => []),
+  startVideoPrepare: vi.fn(async () => []),
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
   setCameraReframe: vi.fn(),
@@ -389,6 +395,30 @@ describe("usePhoneVideoControls", () => {
     });
     expect(result.current.tierDecision.tier).toBe("proxy_360p");
     expect(result.current.error).toBeNull();
+  });
+
+  it("loads new previews for every angle that has been opened, not only the one on screen", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const rows = (state: "building" | "ready", done: number) =>
+      ["fp-cam-a", "fp-cam-b"].map((quick_fp) =>
+        videoPrepareRow({ quick_fp, state, done, total: 9 }),
+      );
+    vi.mocked(startVideoPrepare).mockResolvedValue(rows("building", 3));
+    vi.mocked(fetchVideoPrepare).mockResolvedValue(rows("ready", 9));
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    const fetched = () =>
+      vi.mocked(fetchVideoManifest).mock.calls.map(([, fp]) => fp);
+    await waitFor(() => expect(result.current.activeManifest).not.toBeNull());
+    act(() => result.current.selectCamera("cam-b"));
+    await waitFor(() => expect(fetched()).toContain("fp-cam-b"));
+    vi.mocked(fetchVideoManifest).mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(fetched()).toEqual(["fp-cam-a", "fp-cam-b"]);
+    vi.useRealTimers();
   });
 
   it("fails closed when fetchVideoManifest rejects without breaking camera controls", async () => {

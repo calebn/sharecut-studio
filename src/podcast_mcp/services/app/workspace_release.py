@@ -8,6 +8,7 @@ from pathlib import Path
 from podcast_mcp.engines.room_tone import drain_workspace_room_tone, forget_workspace_pools
 from podcast_mcp.services.app.workspace_quiescence import normalize_workspace_path
 from podcast_mcp.services.document import cross_process_bridge, drain_approval_warm
+from podcast_mcp.services.media import video_prepare_queue
 from podcast_mcp.services.record import drain_workspace_runtime
 from podcast_mcp.services.session_sync import drain_cached_stores_under, drain_presence_fanout
 
@@ -37,6 +38,10 @@ def drain_workspace_resources(
     _guard_cancel()
     if not drain_workspace_room_tone(key, deadline=deadline, cancel_check=cancel_check):
         return "room-tone workers"
+
+    _guard_cancel()
+    if not video_prepare_queue().drain(key, deadline=deadline, cancel_check=cancel_check):
+        return "video preparation"
 
     _guard_cancel()
     if not cross_process_bridge().drain_workspace(

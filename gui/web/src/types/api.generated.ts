@@ -4484,6 +4484,15 @@ export interface VideoCameraMediaResponse {
   sync: Array<VideoCameraSyncSummaryResponse>;
 }
 
+export interface VideoCameraPrepareResponse {
+  quick_fp: string;
+  state: "idle" | "building" | "ready" | "failed" | "cancelled";
+  done: number;
+  total: number;
+  failed?: number;
+  error_code?: string | null;
+}
+
 export interface VideoCameraRelinkResponse {
   camera_id: string;
   media_id: string;
@@ -4657,23 +4666,9 @@ export interface VideoManifestStillResponse {
   asset_key: string;
 }
 
-export interface VideoProxyBuildResponse {
-  quick_fp: string;
-  outcomes: Array<VideoProxyJobOutcomeResponse>;
-  built: number;
-  cached: number;
-  failed: number;
-  cancelled: boolean;
-  redirected_for_cloud_sync: boolean;
-}
-
-export interface VideoProxyJobOutcomeResponse {
-  asset_key: string;
-  kind: string;
-  tier?: string | null;
-  status: string;
-  byte_size: number;
-  reason?: string | null;
+export interface VideoPrepareResponse {
+  visible?: boolean;
+  cameras?: Array<VideoCameraPrepareResponse>;
 }
 
 export interface VideoProxyStorageResponse {
@@ -4893,6 +4888,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/video/native-capture/backend": NativeCaptureBackendResponse;
   readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
   readonly "GET /api/video/overlays": OverlayListResponse;
+  readonly "GET /api/video/prepare": VideoPrepareResponse;
   readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
   readonly "GET /api/video/storage": VideoProxyStorageResponse;
   readonly "GET /api/waveform-snap": WaveformSnapWindow;
@@ -5049,7 +5045,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/overlays": OverlayMutationResponse;
   readonly "POST /api/video/overlays/layout": OverlayLayoutPlanResponse;
   readonly "POST /api/video/overlays/ripple": OverlayRippleResponse;
-  readonly "POST /api/video/proxies/{quick_fp}/build": VideoProxyBuildResponse;
+  readonly "POST /api/video/prepare": VideoPrepareResponse;
+  readonly "POST /api/video/prepare/cancel": VideoPrepareResponse;
   readonly "POST /api/video/segments/land": LandVideoSegmentResponse;
   readonly "POST /api/video/segments/transport": SegmentTransportResponse;
   readonly "POST /api/video/storage/evict": VideoCacheEvictionResponse;

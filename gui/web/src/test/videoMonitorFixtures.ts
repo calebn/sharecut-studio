@@ -1,8 +1,8 @@
 import type {
   VideoCameraMediaResponse,
+  VideoCameraPrepareResponse,
   VideoCameraResponse,
   VideoManifestResponse,
-  VideoProxyBuildResponse,
   VideoStillResponse,
 } from "../types/api.generated";
 
@@ -111,42 +111,16 @@ export function videoStill(
   };
 }
 
-export function videoProxyBuild(
-  overrides: Partial<VideoProxyBuildResponse> = {},
-): VideoProxyBuildResponse {
+export function videoPrepareRow(
+  overrides: Partial<VideoCameraPrepareResponse> = {},
+): VideoCameraPrepareResponse {
   return {
     quick_fp: "fp-cam-a",
-    outcomes: [
-      {
-        asset_key: "sprites/fp-cam-a/0000.jpg",
-        kind: "sprite_sheet",
-        tier: null,
-        status: "built",
-        byte_size: 64_000,
-        reason: null,
-      },
-      {
-        asset_key: "proxies/fp-cam-a/540p/0000.mp4",
-        kind: "proxy_segment",
-        tier: "540p",
-        status: "built",
-        byte_size: 512_000,
-        reason: null,
-      },
-      {
-        asset_key: "proxies/fp-cam-a/360p/0000.mp4",
-        kind: "proxy_segment",
-        tier: "360p",
-        status: "cached",
-        byte_size: 256_000,
-        reason: null,
-      },
-    ],
-    built: 2,
-    cached: 1,
+    state: "ready",
+    done: 3,
+    total: 3,
     failed: 0,
-    cancelled: false,
-    redirected_for_cloud_sync: false,
+    error_code: null,
     ...overrides,
   };
 }

@@ -197,7 +197,7 @@ function isProxyTier(tier: string): tier is MonitorProxyTier {
   );
 }
 
-function findMatchingSegment(
+export function findMatchingSegment(
   segments: readonly VideoManifestSegmentResponse[],
   targetVideoSec: number,
   durationSec: number,
