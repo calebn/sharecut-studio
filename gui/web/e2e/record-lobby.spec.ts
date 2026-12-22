@@ -2953,6 +2953,70 @@ test("phone guest own clipped take waits for the actual final segment ACK", asyn
 });
 
 test.describe("start without a guest who has not joined", () => {
+  test("on a phone the start prompt is hittable although Comments opens by default", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(browser, [PHONE, {}], async ([host, guest]) => {
+        await markSharecutE2e(host);
+        await openProject(host, projectPath, { query: "&e2e=1" });
+        const room = await createRecordRoom(host, projectPath);
+        const roomDlg = await openHostRecordRoom(host);
+        await openRecordLink(guest, room.guest.token);
+        await fillDisplayNameField(guest, "Ben");
+        const record = roomDlg.getByRole("button", {
+          name: "Record",
+          exact: true,
+        });
+        const comments = host.getByRole("region", {
+          name: "Comments",
+          exact: true,
+        });
+        const wait = host.getByRole("button", { name: "Wait", exact: true });
+        const start = host.getByRole("button", {
+          name: "Start without Ben",
+          exact: true,
+        });
+        for (const [width, height] of [
+          [390, 844],
+          [375, 667],
+          [320, 568],
+        ] as const) {
+          await host.setViewportSize({ width, height });
+          await expect(comments).toBeVisible();
+          await record.click();
+          await expect(wait).toBeFocused();
+          for (const button of [wait, start]) {
+            await expect
+              .poll(() =>
+                button.evaluate((node) => {
+                  const box = node.getBoundingClientRect();
+                  const hit = document.elementFromPoint(
+                    box.x + box.width / 2,
+                    box.y + box.height / 2,
+                  );
+                  return node.contains(hit);
+                }),
+              )
+              .toBe(true);
+          }
+          await wait.click();
+          await expect(wait).toBeHidden();
+          await expect(comments).toBeVisible();
+          await expect(record).toBeFocused();
+        }
+        await record.click();
+        await expect(start).toBeInViewport({ ratio: 1 });
+        await host.setViewportSize({ width: 390, height: 844 });
+        await host.locator(".sys-room-view-peek").press("Enter");
+        await expect(wait).toBeHidden();
+        await expect(comments).toBeVisible();
+      });
+    }, switchE2eProject);
+  });
+
   test("the host confirms, starts without the guest and the take records", async ({
     browser,
   }: {
