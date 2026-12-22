@@ -105,7 +105,9 @@ function TileBody({
       ? "lost"
       : props.presence;
   const status = roomTileStatus(props);
-  const numbered = person.name.match(/^(.*) (\(\d+\))$/);
+  const shortName = person.number
+    ? person.name.slice(0, -person.number.length - 1)
+    : person.name;
   const levelStyle = { "--sys-room-level": level } as CSSProperties;
   return (
     <div
@@ -163,12 +165,10 @@ function TileBody({
       <div className="sys-room-foot">
         <div className="sys-room-who">
           <div className="sys-room-line">
-            <span className="sys-room-name">
-              {numbered?.[1] ?? person.name}
-            </span>
-            {numbered ? (
+            <span className="sys-room-name">{shortName}</span>
+            {person.number ? (
               <span className="sys-room-name sys-room-number">
-                {numbered[2]}
+                {person.number}
               </span>
             ) : null}
             {you ? (

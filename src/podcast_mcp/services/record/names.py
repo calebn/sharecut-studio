@@ -9,12 +9,18 @@ if TYPE_CHECKING:
     from podcast_mcp.services.record.state import ParticipantState, RecordSnapshot
 
 _SPACES = re.compile(r"\s+")
+_NUMBER = re.compile(r" \((?:[2-9]|[1-9]\d)\)$")
 
 
 def normalize_name(name: str) -> str:
     folded = unicodedata.normalize("NFKD", name)
     bare = "".join(ch for ch in folded if not unicodedata.combining(ch))
     return _SPACES.sub(" ", bare).strip().casefold()
+
+
+def unnumbered(key: str) -> str | None:
+    bare = _NUMBER.sub("", key)
+    return None if bare == key else bare
 
 
 def display_labels(people: Iterable[ParticipantState]) -> Mapping[str, str]:

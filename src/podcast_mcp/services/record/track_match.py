@@ -5,8 +5,8 @@ Resolution order for one recorded participant of a session, first hit wins:
 1. *held*: their takes of this session are already staged or on the timeline, so they stay put;
 2. *host choice*: the host moved them (``RecordSessionService.set_track_choice``);
 3. *own track*: a track with their participant-id slug exists (the host keeps ``p_host``);
-4. *name*: exactly one existing dialogue track has their name (case, accents and spacing
-   ignored) and nobody else in the session has that name;
+4. *name*: exactly one dialogue track has their name (case, accents, spacing ignored), no
+   numbered "(2)" twin of it exists and nobody else in the session has that name;
 5. otherwise a new track. Two people sharing a name, or two existing tracks sharing it, are
    never merged silently: the result is ``ambiguous`` and each gets a new track until the host
    picks.
@@ -24,7 +24,7 @@ from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import EpisodeProject, SessionSuggestion, TrackRole
 from podcast_mcp.services.record.landing_math import record_source_prefix
 from podcast_mcp.services.record.landing_room_tone import room_tone_bed_owner
-from podcast_mcp.services.record.names import display_labels, normalize_name
+from podcast_mcp.services.record.names import display_labels, normalize_name, unnumbered
 from podcast_mcp.services.record.state import RECORDED_ROLES, ParticipantState
 from podcast_mcp.services.record.track_match_results import MatchStatus, TrackMatchWire
 
@@ -129,8 +129,13 @@ def resolve_session_tracks(
     held = held_tracks(project, session_id)
     labels = {t.id: t.label for t in project.timeline.tracks} | dict(pool)
     by_name: dict[str, list[str]] = {}
+    numbered: dict[str, list[str]] = {}
     for track_id, label in pool.items():
-        by_name.setdefault(normalize_name(label), []).append(track_id)
+        key = normalize_name(label)
+        by_name.setdefault(key, []).append(track_id)
+        base = unnumbered(key)
+        if base is not None:
+            numbered.setdefault(base, []).append(track_id)
     # Only people who are still here, or whose takes are already in, can make a name ambiguous.
     people_by_name: dict[str, int] = {}
     for p in recorded:
@@ -208,8 +213,8 @@ def resolve_session_tracks(
         if p.participant_id in out:
             continue
         match = _by_name(
-            p.display_name, slug_track_id(p.participant_id), pool, by_name, people_by_name,
-            claimed, partial(build, p),
+            p.display_name, slug_track_id(p.participant_id), pool, by_name, numbered,
+            people_by_name, claimed, partial(build, p),
         )  # fmt: skip
         if p.participant_id in gone:
             note = " The track the host chose for them is gone, so this was worked out again."
@@ -224,12 +229,15 @@ def _by_name(
     fresh: str,
     pool: Mapping[str, str],
     by_name: Mapping[str, list[str]],
+    numbered: Mapping[str, list[str]],
     people_by_name: Mapping[str, int],
     claimed: set[str],
     build: Callable[..., TrackMatch],
 ) -> TrackMatch:
     key = normalize_name(name)
-    same = by_name.get(key, []) if key else []
+    exact = by_name.get(key, []) if key else []
+    lookalikes = numbered.get(key, []) if key else []
+    same = [*exact, *lookalikes]
     found = tuple((tid, pool[tid]) for tid in same)
     who = name or "This person"
     if key and people_by_name.get(key, 0) > 1:
@@ -259,6 +267,15 @@ def _by_name(
             "track_in_use",
             f'The track "{pool[same[0]]}" is already used by someone else in this session, so '
             f"{name} was not matched to it and gets a new track. Put them on the right one by hand.",
+            found,
+        )
+    if lookalikes or unnumbered(key) in by_name:
+        return build(
+            "ambiguous",
+            fresh,
+            "several_tracks",
+            f'The track "{pool[same[0]]}" may belong to someone else, so {name} was not matched '
+            "to it and gets a new track. Put them on the right one by hand.",
             found,
         )
     return build(
