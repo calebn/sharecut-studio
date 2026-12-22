@@ -49,7 +49,6 @@ import { pendingEditTrackIds } from "../utils/edits";
 import { EMPTY_ARR, EMPTY_CLIPS, EMPTY_OBJ } from "../utils/empty";
 import {
   COMPACT_LANE_HEIGHT,
-  FIT_GUTTER,
   LANE_HEIGHT,
   markerRowHeight,
   RULER_HEIGHT,
@@ -94,7 +93,7 @@ import {
   selectOnTimeline,
   selectSocialOnTimeline,
 } from "./selectOnTimeline";
-import { clearShortLanes, fitShortLanes } from "./shortLaneFit";
+import { clearShortLanes, fitDrawnLaneHeight } from "./shortLaneFit";
 import { snapActive } from "./snapOverlay";
 import {
   FollowPlayheadChip,
@@ -109,7 +108,6 @@ import {
   type LaneFit,
   markerLaneHeight,
   markerRows,
-  resolveLaneHeight,
   shortTouchFloorPx,
   TimelineGestureProvider,
   TimelineMetricsProvider,
@@ -507,29 +505,11 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   });
   const refitLanes = useCallback(() => {
     const inputs = fitInputsRef.current;
-    let shrunk: number | null = null;
-    if (inputs.fit.kind === "touchShort") {
-      shrunk = fitShortLanes(scrollRef.current, {
-        trackCount: inputs.trackCount,
-        markerLaneHeightPx: inputs.markerLaneHeightPx,
-        floorPx: inputs.fit.floorPx,
-      });
-    } else {
-      clearShortLanes(scrollRef.current);
-    }
-    const next =
-      shrunk ??
-      resolveLaneHeight({
-        mode: inputs.mode,
-        fixedPx: inputs.fixedPx,
-        availablePx:
-          stageHeightRef.current -
-          RULER_HEIGHT -
-          inputs.markerLaneHeightPx -
-          FIT_GUTTER,
-        trackCount: inputs.trackCount,
-        fit: inputs.fit,
-      });
+    const next = fitDrawnLaneHeight(
+      scrollRef.current,
+      inputs,
+      stageHeightRef.current,
+    );
     useDawStore.getState().setDrawnLaneHeightPx(next);
     if (next !== fittedLaneHeightRef.current) {
       fittedLaneHeightRef.current = next;
