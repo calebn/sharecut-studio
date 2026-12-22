@@ -204,6 +204,8 @@ const SURFACE_GESTURES: Record<string, string> = {
     "filmstrip scrub: pointer press or drag on the range over the camera's sprite tiles previews and commits transport seeks while native range keeps the keyboard and screen-reader path",
   "panels/VideoReframePanel.tsx":
     "crop drag: a pointer drag on the crop frame (useGrab) moves the crop and saves once on release, to the shot or with Shift to the camera; Escape, a cancel or a lost capture put it back, and the arrow keys with the two Save buttons do the same by key; it is not a timeline target",
+  "ui/focusTooltip.ts":
+    "a press anywhere hides the keyboard tooltip; it starts no gesture",
   "ui/useOutsidePointerDown.ts":
     "a press outside an open popover closes it; it starts no gesture",
   "ui/Menu.tsx":
