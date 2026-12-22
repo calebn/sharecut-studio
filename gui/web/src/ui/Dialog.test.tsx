@@ -150,6 +150,28 @@ it("leaves a body that does not scroll out of the tab order (#6510 REC-06)", asy
 
 afterEach(() => vi.restoreAllMocks());
 
+it("keeps a focused body in the tab order after it stops scrolling (#6510 REC-06)", async () => {
+  let tall = 400;
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.classList.contains("command-palette-body") ? tall : 0;
+    },
+  );
+  const view = (label: string) => (
+    <Dialog open onClose={() => undefined} title="Notes">
+      <p>{label}</p>
+    </Dialog>
+  );
+  const { rerender } = render(view("Long text"));
+  const body = screen.getByRole("region", { name: "Notes content" });
+  await waitFor(() => expect(body).toHaveAttribute("tabindex", "0"));
+  body.focus();
+  tall = 0;
+  rerender(view("Short text"));
+  expect(body).toHaveFocus();
+  expect(body).toHaveAttribute("tabindex", "0");
+});
+
 it("uses the latest close callback and disabled state while remaining open", () => {
   const first = vi.fn();
   const next = vi.fn();

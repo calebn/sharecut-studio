@@ -27,9 +27,11 @@ function useScrolls(
   const measure = () => {
     const element = ref.current;
     if (!element) return;
+    // A focused body keeps its stop until focus leaves, so Tab still runs through the modal trap.
     setScrolls(
       element.scrollHeight > element.clientHeight + 1 ||
-        element.scrollWidth > element.clientWidth + 1,
+        element.scrollWidth > element.clientWidth + 1 ||
+        element === element.ownerDocument.activeElement,
     );
   };
   useLayoutEffect(() => {
