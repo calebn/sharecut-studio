@@ -13,8 +13,11 @@ from pathlib import Path
 from podcast_mcp.engines.play_audit import mastered_path, mix_gains
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_paths import _master_audio_file
+from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
+from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.write_failure import is_disk_full
 
 CancelCheck = Callable[[], bool]
 _ABANDONED_SEC = 2 * 24 * 3600
@@ -50,6 +53,12 @@ def _refreshed(
         return None
     except CodedFileNotFoundError as exc:
         raise CodedValueError(str(exc), code=exc.code) from exc
+    except CalledProcessError as exc:
+        if is_disk_full(exc):
+            raise
+        raise CodedValueError(
+            "The episode's audio could not be mixed for the video.", code="mix_failed"
+        ) from exc
     except FileNotFoundError as exc:
         raise CodedValueError(
             "A track's recording is missing, so the episode can't be mixed for the video.",
@@ -61,7 +70,8 @@ def current_master(ws: ProjectWorkspace, explicit: Path | str | None) -> Path | 
     """The master file a hand-off points at, made current first; None without audible tracks."""
     if explicit is not None:
         return _master_audio_file(ws.path.parent, explicit, strict=True)
-    return _refreshed(ws, lambda mastered: mastered, required=False)
+    with disk_full_said_plainly():
+        return _refreshed(ws, lambda mastered: mastered, required=False)
 
 
 def _drop_abandoned(hold_dir: Path) -> None:

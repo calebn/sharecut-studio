@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import re
 import time
 import wave
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -38,6 +42,7 @@ from podcast_mcp.services.media.video_export import (
 from podcast_mcp.services.pipeline import PipelineService, refresh_master, run_defaults_for
 from podcast_mcp.services.pipeline.mutation import submit_pipeline_mutation
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import render_lock_held
 
@@ -429,3 +434,89 @@ def _noted(ran: list[str], name: str, real: Callable[..., Any]) -> Callable[...,
         return result
 
     return call
+
+
+_NO_ROOM = "[out#0/mp4] Error writing trailer: No space left on device\n"
+
+
+def _ffmpeg_failure(said: str, exit_code: int = 1) -> CalledProcessError:
+    return CalledProcessError(exit_code, ["ffmpeg"], stderr=said.encode())
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        _ffmpeg_failure(_NO_ROOM),
+        _ffmpeg_failure("av_interleaved_write_frame(): Disc quota exceeded\n"),
+        _ffmpeg_failure("", exit_code=228),  # its log is on the full disk too
+        OSError(errno.ENOSPC, "No space left on device"),
+    ],
+)
+@pytest.mark.parametrize("clip", [False, True])
+def test_a_disk_that_fills_up_stops_the_render_and_says_so(
+    episode: ProjectWorkspace, failure: Exception, clip: bool
+) -> None:
+    runs: list[Any] = []
+
+    def full(argv: Any) -> None:
+        runs.append(argv)
+        raise failure
+
+    probe = replace(_PROBE, candidates_listed=("h264_videotoolbox", "libopenh264"))
+    service = svc.VideoRenderService(probe=probe, runner=full, ffmpeg_bin="ffmpeg")
+    with pytest.raises(CodedValueError, match=r"The disk is full.*Free some space") as refused:
+        if clip:
+            service.render_project_social_clip(episode, clip_id="c", start_sec=1.0, end_sec=4.0)
+        else:
+            service.render_project_video(episode)
+
+    assert refused.value.code == "disk_full"
+    assert len(runs) == 1, "no other encoder is tried"
+
+
+@pytest.mark.parametrize(
+    ("said", "code", "words"),
+    [
+        (_NO_ROOM, "disk_full", "The disk is full"),
+        ("Invalid data found\n", "mix_failed", "audio could not be mixed"),
+    ],
+)
+def test_a_mix_that_fails_names_the_cause(
+    episode: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, said: str, code: str, words: str
+) -> None:
+    def fails(*_args: Any, **_kwargs: Any) -> Any:
+        raise _ffmpeg_failure(said)
+
+    monkeypatch.setattr(steps, "ensure_current_master", fails)
+    with pytest.raises(CodedValueError, match=words) as refused:
+        _render(episode, _Muxed(episode))
+    assert refused.value.code == code
+    with pytest.raises(CodedValueError, match=words):
+        export_video_handoff(episode)
+
+
+def test_only_a_file_without_room_blocks_and_the_pieces_warn(episode: ProjectWorkspace) -> None:
+    def ready(free: int) -> Any:
+        return check_video_export_readiness(
+            episode, probe=_PROBE, disk_usage=lambda _path: SimpleNamespace(free=free)
+        )
+
+    file_bytes = ready(0).estimated_output_bytes
+    no_room = ready(file_bytes // 2)
+    assert no_room.status == "blocked"
+    assert re.fullmatch(
+        r"Not enough free disk space\. Free about \d+ MB more\.", no_room.blockers[0]
+    )
+
+    tight = ready(int(file_bytes * 1.5))
+    assert tight.status == "warning"
+    assert re.fullmatch(
+        r"Little free disk space: this may need \d+ MB, and \d+ MB is free\.", tight.warnings[0]
+    )
+    assert ready(3 * file_bytes).status == "ready"
+
+    pieces = episode.path.parent / "cache" / "video_chunks"
+    pieces.mkdir(parents=True)
+    with (pieces / f"{'a' * 64}.mp4").open("wb") as piece:
+        piece.truncate(file_bytes)
+    assert ready(int(file_bytes * 1.5)).status == "ready"

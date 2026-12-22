@@ -39,6 +39,7 @@ from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import raise_if_cancel_requested
+from podcast_mcp.util.write_failure import is_disk_full
 
 Runner = Callable[[Sequence[str]], None]
 CancelCheck = Callable[[], bool]
@@ -112,6 +113,9 @@ def _run_ffmpeg_to_path(
     try:
         runner(argv)
     except (process.CalledProcessError, process.TimeoutExpired, OSError) as exc:
+        # Another encoder would fill the disk too, so this is no reason to fall back to one.
+        if is_disk_full(exc):
+            raise
         raise _err(f"Video render failed ({_failure_code(exc)}).", "video_render_failed") from exc
     size = _published_size(temp)
     if size <= 0:

@@ -60,6 +60,7 @@ from podcast_mcp.util.progress import (
     raise_if_cancel_requested,
     resolve_progress_task,
 )
+from podcast_mcp.util.text import size_text
 from podcast_mcp.util.video_gate import video_enabled
 
 logger = logging.getLogger(__name__)
@@ -216,14 +217,6 @@ def component_status(*, whisper_model: str | None = None) -> ComponentStatus:
     }
 
 
-def _size_text(count: int) -> str:
-    if count < 1_000_000:
-        return f"{count // 1000} KB"
-    if count < 1_000_000_000:
-        return f"{count / 1_000_000:.0f} MB"
-    return f"{count / 1_000_000_000:.1f} GB"
-
-
 class _ByteRelay:
     """Turns a model's download progress into the ``bootstrap.bytes`` child task.
 
@@ -264,9 +257,9 @@ class _ByteRelay:
                 self._task = self._stack.enter_context(
                     resolve_progress_task(DOWNLOAD_TASK_ID, self._component, total=progress.total)
                 )
-            text = "Downloading…" if progress.bytes == 0 else _size_text(progress.bytes)
+            text = "Downloading…" if progress.bytes == 0 else size_text(progress.bytes)
             if progress.total is not None and progress.bytes:
-                text = f"{text} of {_size_text(progress.total)}"
+                text = f"{text} of {size_text(progress.total)}"
             self._task.advance_to(progress.bytes, message=text, total=progress.total)
 
     def __enter__(self) -> _ByteRelay:

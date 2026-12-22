@@ -16,6 +16,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
 from podcast_mcp.services.media._video_master import check_master, held_master
 from podcast_mcp.services.media._video_piece_cache import prune_pieces
 from podcast_mcp.services.media._video_render_captions import (
@@ -317,6 +318,7 @@ class VideoRenderService:
         opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
         with (
+            disk_full_said_plainly(),
             render_cancel_scope(cancel_cb),
             held_master(
                 ws,
@@ -516,6 +518,7 @@ class VideoRenderService:
         opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
         with (
+            disk_full_said_plainly(),
             render_cancel_scope(cancel_cb),
             held_master(
                 ws,
