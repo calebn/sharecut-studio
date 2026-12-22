@@ -1,6 +1,3 @@
-/* The stacked Edit frame: how the lanes and the Script share its height.
-   Imported before stage-edit.css, whose later rules override these. */
-
 .edit-workspace--stacked .edit-timeline-col,
 .edit-workspace--stacked .edit-script {
   flex: 1 1 50%;
