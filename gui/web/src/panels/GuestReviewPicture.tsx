@@ -123,6 +123,7 @@ export function GuestReviewPicture({
     deviceClass,
     networkSaveData: net.networkSaveData,
     effectiveType: net.effectiveType,
+    metered: net.metered,
     egressExhausted: payload.egressExhausted,
     cameraId: payload.cameraId,
     quantizedTimeSec: resolvedQuantizedTimeSec,

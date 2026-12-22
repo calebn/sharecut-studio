@@ -70,6 +70,19 @@ describe("readNavigatorConnectionSignals", () => {
     });
     navSpy.mockRestore();
   });
+
+  it("calls mobile data metered, and says nothing when the browser doesn't", () => {
+    const read = (connection: object) => {
+      vi.spyOn(window, "navigator", "get").mockReturnValue({
+        onLine: true,
+        connection,
+      } as unknown as Navigator);
+      return readNavigatorConnectionSignals().metered;
+    };
+    expect(read({ type: "cellular" })).toBe(true);
+    expect(read({ type: "wifi" })).toBe(false);
+    expect(read({ effectiveType: "4g" })).toBeUndefined();
+  });
 });
 
 describe("mapReviewShareToPicture", () => {

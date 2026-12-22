@@ -13,6 +13,8 @@ import {
 
 export type NavigatorConnectionSignals = {
   readonly online: boolean;
+  /** On mobile data. Absent where the browser doesn't say. */
+  readonly metered?: boolean;
   readonly networkSaveData?: boolean;
   readonly effectiveType?: string;
   readonly bandwidthMbps?: number;
@@ -132,6 +134,7 @@ export function quantizeReviewTimeSec(
 }
 
 type ConnectionLike = {
+  readonly type?: unknown;
   readonly saveData?: unknown;
   readonly effectiveType?: unknown;
   readonly downlink?: unknown;
@@ -155,6 +158,8 @@ export function readNavigatorConnectionSignals(): NavigatorConnectionSignals {
   if (!conn) {
     return { online };
   }
+  const metered =
+    typeof conn.type === "string" ? conn.type === "cellular" : undefined;
   const networkSaveData =
     typeof conn.saveData === "boolean" ? conn.saveData : undefined;
   const effectiveType =
@@ -167,6 +172,7 @@ export function readNavigatorConnectionSignals(): NavigatorConnectionSignals {
       : undefined;
   return {
     online,
+    ...(metered !== undefined ? { metered } : {}),
     ...(networkSaveData !== undefined ? { networkSaveData } : {}),
     ...(effectiveType !== undefined ? { effectiveType } : {}),
     ...(bandwidthMbps !== undefined ? { bandwidthMbps } : {}),

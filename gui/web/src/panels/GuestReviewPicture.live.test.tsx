@@ -244,6 +244,40 @@ describe("GuestReviewPicture live quantized playback and capability gate", () =>
     ).toBeInTheDocument();
   });
 
+  it("starts with the small preview on mobile data", () => {
+    const connection = { type: "cellular", effectiveType: "4g", downlink: 10 };
+    vi.stubGlobal("navigator", { onLine: true, connection });
+    try {
+      seedGuestPictureSession({
+        playheadSec: 2,
+        reviewPicture: {
+          ...PAYLOAD,
+          manifest: {
+            manifestVersion: "rev-both",
+            entries: [
+              ...LIVE_MANIFEST.entries.slice(0, 1),
+              {
+                tier: "proxy_360p" as const,
+                uri: "review/tok-live/360p/seg-0.mp4",
+                segmentIndex: 0,
+                startSec: 0,
+                endSec: 10,
+              },
+            ],
+          },
+        },
+      });
+      const { container } = render(
+        <GuestReviewPicture guestShare videoEnabled />,
+      );
+      expect(container.querySelector("video")?.getAttribute("src")).toBe(
+        "review/tok-live/360p/seg-0.mp4",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the last picture up when playback stops at the end", () => {
     seedGuestPictureSession({ playheadSec: 30 });
     const { container } = render(
