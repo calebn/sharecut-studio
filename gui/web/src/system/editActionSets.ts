@@ -27,7 +27,6 @@ export type MoreCommandId =
 
 export type SegmentedBarId = "joinType";
 
-/** `selectWord` and `paste` are the commands that sit in the bar itself, on the playhead. */
 export type BarId = VerbId | MoreCommandId | SegmentedBarId;
 
 export type MoreRowId = MoreCommandId | "mute";

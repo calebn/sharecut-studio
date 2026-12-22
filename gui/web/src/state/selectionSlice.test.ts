@@ -64,28 +64,24 @@ describe("the tapped word", () => {
     start: 10.5,
   };
   const tap = () => useDawStore.getState().setTappedWord(word);
-  const reveal: LinkedReveal | null = null;
   const writers: [string, () => void][] = [
     [
       "setSelection",
       () =>
         useDawStore
           .getState()
-          .setSelection({ kind: "track", trackId: "host" }, reveal),
+          .setSelection({ kind: "track", trackId: "host" }, null),
     ],
     ["a clear", () => useDawStore.getState().setSelection(null, null)],
     [
       "selectClip",
-      () => useDawStore.getState().selectClip("c", "host", {}, reveal),
+      () => useDawStore.getState().selectClip("c", "host", {}, null),
     ],
     [
       "toggleTrackSelected",
-      () => useDawStore.getState().toggleTrackSelected("host", false, reveal),
+      () => useDawStore.getState().toggleTrackSelected("host", false, null),
     ],
-    [
-      "selectTracks",
-      () => useDawStore.getState().selectTracks(["host"], reveal),
-    ],
+    ["selectTracks", () => useDawStore.getState().selectTracks(["host"], null)],
     [
       "a remote selection",
       () =>

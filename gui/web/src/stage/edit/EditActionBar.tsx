@@ -327,12 +327,13 @@ function EditActionBarImpl({
   useEffect(() => {
     factsRef.current = facts;
   }, [facts]);
-  // Select leaves the bar once it has run; focus that was on it stays in the bar.
-  const vanishing = useRef<{ bar: Element; button: Element } | null>(null);
+  const refocusAfterSelect = useRef<{ bar: Element; button: Element } | null>(
+    null,
+  );
   useLayoutEffect(() => {
-    const held = vanishing.current;
+    const held = refocusAfterSelect.current;
     if (!held || held.button.isConnected) return;
-    vanishing.current = null;
+    refocusAfterSelect.current = null;
     if (document.activeElement !== document.body) return;
     held.bar
       .querySelector<HTMLElement>(
@@ -346,7 +347,7 @@ function EditActionBarImpl({
       const button = document.activeElement;
       const bar = button?.closest(".sys-actions");
       if (id === "selectWord" && button && bar)
-        vanishing.current = { bar, button };
+        refocusAfterSelect.current = { bar, button };
       if (live) void runEditVerb(id, live, arg);
       // Options opens a nested sheet; it has not run the action. Keep the
       // folded Tools parent mounted until the user runs an actual verb.
