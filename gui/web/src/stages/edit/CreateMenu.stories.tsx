@@ -7,6 +7,7 @@ import {
   viewportStoryParameters,
 } from "../../storybook/storyLayout";
 import { Measured } from "../../system/laneStoryHost";
+import { chordLabel } from "../../system/verbDisplay";
 import { DialogLauncher } from "../../test/DialogLauncher";
 import { openDialogByLauncher } from "../../test/storyDialog";
 import { Button } from "../../ui";
@@ -134,7 +135,7 @@ export const Lane: Story = {
     ).toEqual([
       "Split hereS",
       "Comment hereC",
-      "Add chapter here⇧ C",
+      `Add chapter here${chordLabel({ key: "C", shift: true })}`,
       "Add volume point",
     ]);
   },

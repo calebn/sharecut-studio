@@ -172,7 +172,7 @@ test.describe("Invite sheet", () => {
           buttons.map((button) => button.getAttribute("aria-label")),
         );
       expect(labels).not.toContain("Copied Commenter link");
-      expect(labels).toContain("Press Ctrl C Commenter link");
+      expect(labels).toContain("Press Ctrl+C Commenter link");
     });
   });
 

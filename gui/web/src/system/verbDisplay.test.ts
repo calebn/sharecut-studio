@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { capsOf, hintOf, verbOf } from "./verbDisplay";
+import { displayShortcutFor } from "../keymap/registry";
+import { formatDisplayFromAria } from "../keymap/shortcutDisplay";
+import { capsOf, chordLabel, hintOf, verbOf } from "./verbDisplay";
 
 describe("capsOf", () => {
   it("shows the Apple modifiers on Apple platforms", () => {
@@ -41,5 +43,31 @@ describe("verbOf", () => {
 
   it("throws on an unknown id", () => {
     expect(() => verbOf("nope" as never)).toThrow("Unknown verb nope");
+  });
+});
+
+describe("one shortcut notation (#6510 ONB-06)", () => {
+  it("writes a chord as the palette and menus do", () => {
+    expect(chordLabel({ key: "Z", mod: true }, false)).toBe("Ctrl+Z");
+    expect(chordLabel({ key: "Z", mod: true, shift: true }, false)).toBe(
+      "Ctrl+Shift+Z",
+    );
+    expect(chordLabel({ key: "Z", mod: true, shift: true }, true)).toBe("⌘⇧Z");
+    expect(chordLabel({ key: "Space" }, false)).toBe("Space");
+    expect(chordLabel({ key: "/" }, false)).toBe("/");
+  });
+
+  it("matches the palette's form for the same command", () => {
+    expect(hintOf(verbOf("undo"))).toBe(
+      ` (${displayShortcutFor("history.undo")})`,
+    );
+  });
+
+  it("turns an aria chord into the display form", () => {
+    expect(formatDisplayFromAria("Control+Shift+A", false)).toBe(
+      "Ctrl+Shift+A",
+    );
+    expect(formatDisplayFromAria("Meta+A", true)).toBe("⌘A");
+    expect(formatDisplayFromAria("Shift+Space", false)).toBe("Shift+Space");
   });
 });

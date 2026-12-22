@@ -90,7 +90,7 @@ describe("createMenuRows", () => {
     };
     expect(rowShortcut(row("split"))).toBe("S");
     expect(rowShortcut(row("comment"))).toBe("C");
-    expect(rowShortcut(row("addChapter"))).toBe("⇧ C");
+    expect(rowShortcut(row("addChapter"))).toBe("Shift+C");
     expect(rowShortcut(row("addVolumePoint"))).toBeUndefined();
     expect(rowKeyShortcuts(row("split"), false)).toBe("S Control+K");
     expect(rowKeyShortcuts(row("split"), true)).toBe("S Meta+K");

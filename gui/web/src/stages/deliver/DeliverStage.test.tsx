@@ -2401,8 +2401,8 @@ describe("round three of the audit: the listen link through the stage", () => {
   it.each([
     ["wide", "copied", /^Copied/],
     ["phone", "copied", /^Copied/],
-    ["wide", "blocked", /^Press Ctrl C/],
-    ["phone", "blocked", /^Press Ctrl C/],
+    ["wide", "blocked", /^Press Ctrl\+C/],
+    ["phone", "blocked", /^Press Ctrl\+C/],
   ] as const)("on %s a %s clipboard says %s", (layout, copyState, label) => {
     const { container } = setup({
       open: "listen",
@@ -2416,11 +2416,11 @@ describe("round three of the audit: the listen link through the stage", () => {
     );
   });
 
-  it("says Press ⌘ C on Apple platforms", () => {
+  it("says Press ⌘C on Apple platforms", () => {
     platform.apple = true;
     setup({ open: "listen", link: { ...link, copyState: "blocked" } });
     expect(
-      screen.getByRole("button", { name: /^Press ⌘ C/ }),
+      screen.getByRole("button", { name: /^Press ⌘C/ }),
     ).toBeInTheDocument();
   });
 });

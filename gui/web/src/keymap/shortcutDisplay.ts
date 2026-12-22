@@ -41,3 +41,16 @@ export function formatAriaShortcutParts(
     )
     .join("+");
 }
+
+/**
+ * The display form of an `aria-keyshortcuts` chord (`Control+Shift+A` or
+ * `Meta+A`), so a tooltip shows `⌘⇧A` or `Ctrl+Shift+A` and never the aria
+ * spelling (#6510 ONB-06). A space-separated list shows its first chord.
+ */
+export function formatDisplayFromAria(aria: string, apple: boolean): string {
+  const first = aria.trim().split(/\s+/)[0] ?? "";
+  const parts = first
+    .split(/\+(?=.)/)
+    .map((part) => (part === "Meta" || part === "Control" ? "Mod" : part));
+  return formatDisplayShortcutParts(parts, apple);
+}

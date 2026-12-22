@@ -307,7 +307,7 @@ describe("StageFrame roles", () => {
       within(bar())
         .getAllByRole("tab")
         .map((tab) => tab.getAttribute("title")),
-    ).toEqual(["Edit", "Review", "Deliver"]);
+    ).toEqual(["Edit (Ctrl+3)", "Review (Ctrl+4)", "Deliver (Ctrl+5)"]);
   });
 
   it("gives an Editor link no Invite: only the host shares", () => {

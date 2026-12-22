@@ -221,7 +221,7 @@ describe("LinkRow", () => {
       );
     const first = blocked();
     expect(
-      screen.getByRole("button", { name: "Press Ctrl C" }),
+      screen.getByRole("button", { name: "Press Ctrl+C" }),
     ).toBeInTheDocument();
     first.unmount();
     const platform = vi
@@ -230,7 +230,7 @@ describe("LinkRow", () => {
     try {
       blocked();
       expect(
-        screen.getByRole("button", { name: "Press ⌘ C" }),
+        screen.getByRole("button", { name: "Press ⌘C" }),
       ).toBeInTheDocument();
     } finally {
       platform.mockRestore();
