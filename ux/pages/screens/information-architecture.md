@@ -39,6 +39,12 @@ The Deliver stage saves chapter edits and clip trims and removals to the project
 
 A Project default whole-episode export reports how many files it exported to `export/`, for example "Exported 2 files to export/".
 
+Episode file shows loudness as one row, for example "Loudness · Podcast −16 LUFS
+· Project default", with a plain line under it ("Apple Podcasts and most podcast
+hosts", "TV and radio" or "Spotify and YouTube"). **Change** opens the choices
+(Project default, Podcast, Broadcast, Streaming); picking one closes them.
+Readiness has no Chapters row until the episode has a chapter.
+
 A named loudness export includes audio only. Its result lists only the files that
 export produced, with Download in a browser or Reveal in the desktop app.
 The file actions wait for the current inventory. A loading, failed or incomplete

@@ -54,7 +54,11 @@ export function exportOptionsOf(flow: ExportFlow): ExportOptions {
     settingsError: flow.settingsError ?? undefined,
     loudnessNote:
       (settings && loudnessTargetCopy(settings.master)) ?? undefined,
-    loudness: { choice: flow.loudness, onChoice: flow.setLoudness },
+    loudness: {
+      choice: flow.loudness,
+      defaultLufs: settings?.master.lufs,
+      onChoice: flow.setLoudness,
+    },
     onExportAgain:
       run.kind === "failed" || run.kind === "cancelled"
         ? flow.again

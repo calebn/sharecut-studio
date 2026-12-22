@@ -108,6 +108,7 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "system/ProjectCard.tsx",
   // Enter and comma add a chip, and Backspace in an empty field removes the last term.
   "system/ChipInput.tsx",
+  "system/LoudnessControl.tsx", // radio group arrows
   "system/TimeGoTo.tsx",
   // Escape closes the Open other popover from its field and its buttons.
   "stages/home/OpenOther.tsx",

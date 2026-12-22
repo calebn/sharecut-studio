@@ -1,26 +1,35 @@
-import { useState } from "react";
-import { Button, SegmentedControl, ToggleButton } from "../../ui";
-import {
-  type EpisodeSettings,
-  type ExportOptions,
-  LOUDNESS,
-  type LoudnessId,
+import { useRef, useState } from "react";
+import { LoudnessControl } from "../../system/LoudnessControl";
+import { Button } from "../../ui";
+import { loudnessOf, lufsText, nearestLoudness } from "../../utils/loudness";
+import type {
+  EpisodeSettings,
+  ExportOptions,
+  LoudnessId,
 } from "./deliverLogic";
 
 type HostedLoudness = NonNullable<
   Exclude<ExportOptions["loudness"], boolean | undefined>
 >;
 
+/** The preset the row names, and the text it shows: the project's own number for its default. */
 function summaryFor(
   choice: LoudnessId | null,
-  defaultLoudness: LoudnessId,
-): string {
-  const effectiveId = choice ?? defaultLoudness;
-  const entry = LOUDNESS.find((item) => item.id === effectiveId) ?? LOUDNESS[0];
-  if (!entry) return "Loudness";
-  const lufs = `${String(entry.lufs).replace("-", "−")} LUFS`;
+  fallback: LoudnessId,
+  projectLufs: number | undefined,
+): { text: string; hint?: string } {
+  const id =
+    choice ??
+    (projectLufs === undefined ? fallback : nearestLoudness(projectLufs));
+  const entry = loudnessOf(id);
+  const lufs = choice === null ? (projectLufs ?? entry?.lufs) : entry?.lufs;
+  const preset = lufs === entry?.lufs ? entry : undefined;
+  const name = preset ? `${preset.label} ` : "";
   const kind = choice === null ? "Project default" : "One-off copy";
-  return `Loudness · ${entry.label} ${lufs} · ${kind}`;
+  return {
+    hint: preset?.hint,
+    text: `Loudness · ${name}${lufsText(lufs ?? -16)} LUFS · ${kind}`,
+  };
 }
 
 export function EpisodeLoudness({
@@ -40,52 +49,28 @@ export function EpisodeLoudness({
   projectLoudnessNote: React.ReactNode;
   onSettings: (next: EpisodeSettings) => void;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
+  const change = useRef<HTMLButtonElement>(null);
 
   const hideSettings = options.hideSettings === true;
   if (hideSettings || options.loudness === false) return null;
-
-  const renderButtons = () =>
-    LOUDNESS.map((entry) => (
-      <ToggleButton
-        key={entry.id}
-        quiet
-        pressed={
-          (hostedLoudness ? hostedLoudness.choice : settings.loudness) ===
-          entry.id
-        }
-        onClick={() => {
-          if (hostedLoudness) {
-            hostedLoudness.onChoice(entry.id);
-          } else {
-            onSettings({ ...settings, loudness: entry.id });
-          }
-        }}
-      >
-        {entry.label}
-        <span className="sys-mono dv-chip-size">
-          {String(entry.lufs).replace("-", "−")}
-        </span>
-      </ToggleButton>
-    ));
 
   if (hostedLoudness) {
     if (options.loading) {
       return <>{projectLoudnessNote}</>;
     }
+    const summary = summaryFor(
+      partMode && hostedLoudness.choice === null ? null : hostedLoudness.choice,
+      settings.loudness,
+      hostedLoudness.defaultLufs,
+    );
     return (
       <>
         <div className="dv-field">
-          <span className="dv-field-label">
-            {summaryFor(
-              partMode && hostedLoudness.choice === null
-                ? null
-                : hostedLoudness.choice,
-              settings.loudness,
-            )}
-          </span>
+          <span className="dv-field-label">{summary.text}</span>
           {!partMode ? (
             <Button
+              ref={change}
               variant="link"
               aria-expanded={open}
               aria-label="Change loudness"
@@ -95,21 +80,20 @@ export function EpisodeLoudness({
             </Button>
           ) : null}
         </div>
+        {summary.hint ? <p className="dv-note">{summary.hint}</p> : null}
         {open || partMode ? (
-          <div
-            className="dv-chips"
-            role="group"
-            aria-label="Loudness"
-            aria-describedby={loudnessNoteId}
-          >
-            <ToggleButton
-              quiet
-              pressed={hostedLoudness.choice === null}
-              onClick={() => hostedLoudness.onChoice(null)}
-            >
-              Project default
-            </ToggleButton>
-            {renderButtons()}
+          <div className="dv-field">
+            <LoudnessControl
+              projectDefault
+              value={hostedLoudness.choice}
+              describedBy={loudnessNoteId}
+              onChange={(choice) => {
+                hostedLoudness.onChoice(choice);
+                if (partMode) return;
+                setOpen(false);
+                change.current?.focus();
+              }}
+            />
           </div>
         ) : null}
         {projectLoudnessNote}
@@ -123,9 +107,13 @@ export function EpisodeLoudness({
       {!options.loudnessNote ? (
         <div className="dv-field">
           <span className="dv-field-label">Loudness</span>
-          <SegmentedControl label="Loudness">
-            {renderButtons()}
-          </SegmentedControl>
+          <LoudnessControl
+            value={settings.loudness}
+            onChange={(loudness) =>
+              loudness && onSettings({ ...settings, loudness })
+            }
+          />
+          <p className="dv-note">{loudnessOf(settings.loudness)?.hint}</p>
         </div>
       ) : null}
     </>

@@ -36,6 +36,7 @@ import {
   fakeExportServer,
 } from "../../test/fakeExportServer";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
+import { loudnessGroup } from "../../test/loudness";
 import {
   modelStatus,
   registryRows,
@@ -151,10 +152,7 @@ describe("Export on the Deliver stage", () => {
       .not.toBeInTheDocument();
 
     await userEvent.click(
-      within(screen.getByRole("group", { name: "Loudness" })).getByRole(
-        "button",
-        { name: /^Broadcast/ },
-      ),
+      within(loudnessGroup()).getByRole("radio", { name: /^Broadcast/ }),
     );
     await userEvent.click(mp3);
     expect(mp3).toHaveAttribute("aria-pressed", "false");
@@ -170,11 +168,8 @@ describe("Export on the Deliver stage", () => {
     render(<Host />);
     await ready();
     expect(
-      within(screen.getByRole("group", { name: "Loudness" })).getByRole(
-        "button",
-        { name: "Project default" },
-      ),
-    ).toHaveAttribute("aria-pressed", "true");
+      within(loudnessGroup()).getByRole("radio", { name: "Project default" }),
+    ).toHaveAttribute("aria-checked", "true");
     const range = within(screen.getByRole("group", { name: "Range" }));
     expect(
       range.getByRole("button", { name: "Whole episode" }),

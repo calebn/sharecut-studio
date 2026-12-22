@@ -193,8 +193,11 @@ test("desktop Episode file exports an unnamed range as the next numbered Part", 
     await expect(file.getByRole("textbox", { name: /^Part name/ })).toHaveValue(
       "",
     );
-    const loudness = file.getByRole("group", { name: "Loudness", exact: true });
-    await loudness.getByRole("button", { name: /^Broadcast/ }).click();
+    const loudness = file.getByRole("radiogroup", {
+      name: "Loudness",
+      exact: true,
+    });
+    await loudness.getByRole("radio", { name: /^Broadcast/ }).click();
     await expect(exportButton(page)).toBeDisabled();
     await expect(exportButton(page)).toHaveAccessibleDescription(
       /Project default/,
@@ -203,7 +206,7 @@ test("desktop Episode file exports an unnamed range as the next numbered Part", 
       file.getByText(/Part.*Project default|Project default.*Part/),
     ).toBeVisible();
     await loudness
-      .getByRole("button", { name: "Project default", exact: true })
+      .getByRole("radio", { name: "Project default", exact: true })
       .click();
     await expect(exportButton(page)).toBeEnabled();
     await refreshMix(page);

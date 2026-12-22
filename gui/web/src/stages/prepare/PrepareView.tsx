@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { ProfilePreparation } from "../../hooks/useLevelProfileWarm";
 import { DropOverlay } from "../../system/DropOverlay";
+import { LoudnessControl } from "../../system/LoudnessControl";
 import { StageHandoff } from "../../system/StageHandoff";
 import { StartTile } from "../../system/StartTile";
 import { StatusGlyph } from "../../system/StatusGlyph";
@@ -18,6 +19,7 @@ import { STATUS_ROW_GLYPH } from "../../system/statusText";
 import { useFocusRescue } from "../../system/useFocusRescue";
 import { Button, SegmentedControl, ToggleButton } from "../../ui";
 import { useResizeObserver } from "../../ui/useResizeObserver";
+import { type LoudnessId, loudnessOf } from "../../utils/loudness";
 import { isStartRow } from "./isStartRow";
 import { type PreparePhase, useAnnouncement } from "./prepareAnnouncement";
 import type { PrepareSession, SourceActions } from "./prepareTypes";
@@ -31,23 +33,13 @@ import { Vocabulary } from "./Vocabulary";
 
 export type CleanupSettings = {
   tight: "light" | "medium" | "tight";
-  loudness: "podcast" | "broadcast" | "streaming";
+  loudness: LoudnessId;
 };
 
 const TIGHT: readonly { id: CleanupSettings["tight"]; label: string }[] = [
   { id: "light", label: "Light" },
   { id: "medium", label: "Medium" },
   { id: "tight", label: "Tight" },
-];
-
-const LOUDNESS: readonly {
-  id: CleanupSettings["loudness"];
-  label: string;
-  level: string;
-}[] = [
-  { id: "podcast", label: "Podcast", level: "−16" },
-  { id: "broadcast", label: "Broadcast", level: "−23" },
-  { id: "streaming", label: "Streaming", level: "−14" },
 ];
 
 export type PrepareViewProps = {
@@ -500,19 +492,15 @@ export function PrepareView({
             <p className="sys-prepare-label" aria-hidden="true">
               Loudness
             </p>
-            <SegmentedControl label="Loudness">
-              {LOUDNESS.map((option) => (
-                <ToggleButton
-                  key={option.id}
-                  quiet
-                  pressed={cleanup.loudness === option.id}
-                  onClick={() => onCleanup({ ...cleanup, loudness: option.id })}
-                >
-                  {option.label} {option.level}
-                  <span className="sr-only"> LUFS</span>
-                </ToggleButton>
-              ))}
-            </SegmentedControl>
+            <LoudnessControl
+              value={cleanup.loudness}
+              onChange={(loudness) =>
+                loudness && onCleanup({ ...cleanup, loudness })
+              }
+            />
+            <p className="sys-prepare-note">
+              {loudnessOf(cleanup.loudness)?.hint}
+            </p>
           </div>
         </section>
         <div className="sys-prepare-handoff">

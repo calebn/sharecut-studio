@@ -1,10 +1,10 @@
 import { capabilityOf } from "../../models";
 import type { StatusRowState } from "../../system/StatusRow";
 import { formatCutsSaved } from "../../system/seconds";
-import type { LoudnessId } from "../../types/pipeline";
 import type { StageId } from "../../types/stage";
 import type { ModelNeeded } from "../../utils/apiError";
 import { nextChapterTitle } from "../../utils/chapterRules";
+import { type LoudnessId, loudnessOf } from "../../utils/loudness";
 import { type ClipWord, normaliseWords } from "./clipTrim";
 
 export type FormatId = string;
@@ -29,16 +29,6 @@ export const FORMATS: readonly FormatOption[] = [
 ];
 
 export type { LoudnessId };
-
-export const LOUDNESS: readonly {
-  id: LoudnessId;
-  label: string;
-  lufs: number;
-}[] = [
-  { id: "podcast", label: "Podcast", lufs: -16 },
-  { id: "broadcast", label: "Broadcast", lufs: -23 },
-  { id: "streaming", label: "Streaming", lufs: -14 },
-];
 
 /** Whole episode, or the part between In and Out in seconds. */
 export type ExportPart =
@@ -119,7 +109,7 @@ export function readinessRows(
   facts: ReadinessFacts,
   options?: { editorOnly?: boolean },
 ): ReadinessRow[] {
-  const target = LOUDNESS.find((l) => l.id === facts.loudness)?.lufs ?? -16;
+  const target = loudnessOf(facts.loudness ?? "podcast")?.lufs ?? -16;
   const lufs = (n: number) => `${n.toFixed(1).replace("-", "−")} LUFS`;
   const dbtp = (n: number) => `${n.toFixed(1).replace("-", "−")} dBTP`;
   const openSuggestions = facts.suggestions.total - facts.suggestions.decided;
@@ -206,12 +196,16 @@ export function readinessRows(
           ? fixOf("Fix", "Fix peaks", "edit", "peaks")
           : undefined,
     },
-    {
-      id: "chapters",
-      state: "done",
-      title: "Chapters",
-      detail: String(facts.chapters),
-    },
+    ...(facts.chapters === 0
+      ? []
+      : [
+          {
+            id: "chapters",
+            state: "done" as const,
+            title: "Chapters",
+            detail: String(facts.chapters),
+          },
+        ]),
     {
       id: "saved",
       state: "done",
@@ -728,6 +722,8 @@ export type ExportOptions = {
     | false
     | {
         choice: LoudnessId | null;
+        /** The project's configured target in LUFS, which "Project default" means. */
+        defaultLufs?: number;
         onChoice: (choice: LoudnessId | null) => void;
       };
   range?: boolean;

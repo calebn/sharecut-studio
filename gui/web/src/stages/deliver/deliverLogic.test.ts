@@ -82,6 +82,13 @@ describe("readiness", () => {
     );
   });
 
+  it("leaves out the Chapters row while there are none", () => {
+    const ids = (chapters: number) =>
+      readinessRows({ ...CLEAR_FACTS, chapters }).map((row) => row.id);
+    expect(ids(0)).not.toContain("chapters");
+    expect(ids(2)).toContain("chapters");
+  });
+
   it("counts open rows and never blocks export", () => {
     const rows = readinessRows(OPEN_FACTS);
     expect(readinessSummary(rows)).toBe("2 things left. You can still export.");
