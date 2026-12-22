@@ -289,6 +289,7 @@ def _land_locked(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bo
         )
         result = land_video_segment(ws, segment=spec, segment_path=rel, expected_segment_count=None)
     except Exception as exc:
+        log.warning("video landing failed (%s)", type(exc).__name__, exc_info=True)
         return _land_error(cycle, row, exc)
     return _mark_landed(cycle, row, result.media_id)
 
