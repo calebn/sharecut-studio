@@ -5,12 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import bleed_echo, debleed_envelope
-from podcast_mcp.engines.bleed_echo import (
-    _lag_sums,
-    measure_local_bleed_echo,
-    overlap_normalized_ncc,
-)
+from podcast_mcp.engines import debleed_envelope, local_ncc
 from podcast_mcp.engines.debleed_envelope import (
     downsample_for_coupling,
     estimate_pair_coupling,
@@ -18,6 +13,11 @@ from podcast_mcp.engines.debleed_envelope import (
 )
 from podcast_mcp.engines.debleed_samples import FrameRepeat, SampleView
 from podcast_mcp.engines.level_profile import track_profile
+from podcast_mcp.engines.local_ncc import (
+    _lag_sums,
+    measure_local_bleed_echo,
+    overlap_normalized_ncc,
+)
 
 SR = 8000
 CHUNK = 4096
@@ -45,7 +45,7 @@ def _pair(n: int, seed: int = 5) -> tuple[np.ndarray, np.ndarray]:
 
 def _both(monkeypatch: pytest.MonkeyPatch, call):
     one = call()
-    monkeypatch.setattr(bleed_echo, "LAG_SUM_CHUNK", CHUNK)
+    monkeypatch.setattr(local_ncc, "LAG_SUM_CHUNK", CHUNK)
     return one, call()
 
 
