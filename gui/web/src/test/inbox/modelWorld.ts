@@ -41,6 +41,7 @@ import {
   takeKey,
 } from "./modelPorts";
 import { type Client, checkRows, pathOf, watchBytes } from "./modelRows";
+import { queue } from "./oneQueue";
 import { createRig, fragmentOf, INBOX_SK } from "./rig";
 import { hexBytes, openAndAccept, swapped, tabs } from "./scenarios";
 
@@ -48,6 +49,7 @@ export async function createModelWorld(options: {
   locks: boolean;
   channel: boolean;
 }) {
+  queue.reseed();
   const r = createRig();
   const locks = options.locks ? new FakeLocks() : null;
   const factory = new IDBFactory();
@@ -74,6 +76,8 @@ export async function createModelWorld(options: {
   let hollow = false;
   let tones = 0;
   const digests = new Map<string, string>();
+  /** Refusals the broker has given each attempt. */
+  const refusals = new Map<string, number>();
   const ranks = new Map<string, number>();
   const madeFor = new Map<string, string>();
   /** Files changed behind their marker: they can only be saved or re-taken. */
@@ -162,6 +166,17 @@ export async function createModelWorld(options: {
         }
         if (name === "put" && bucketHangs) await later();
         const result = await real(...args);
+        const call = name === "intent" || name === "presign";
+        if (
+          (call || name === "complete") &&
+          (result as { kind: string }).kind === "refused"
+        ) {
+          const hash =
+            name === "intent"
+              ? toHex(sha256(args[1] as Uint8Array))
+              : (args[1] as string);
+          refusals.set(hash, (refusals.get(hash) ?? 0) + 1);
+        }
         return hollow && name !== "put" ? emptied(result) : result;
       },
     });
@@ -269,7 +284,7 @@ export async function createModelWorld(options: {
       channel: shared,
     });
     clients.push({ guest, inbox });
-    watchBytes(inbox, violations);
+    watchBytes(inbox, refusals, violations);
     void inbox.start().catch(() => undefined);
   };
 
@@ -279,7 +294,7 @@ export async function createModelWorld(options: {
       inbox: Client;
     }[];
 
-  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const { turn } = queue;
 
   /** True once `done` settles; false if a held call is in the way. */
   const finished = async (done: Promise<unknown>): Promise<boolean> => {
@@ -287,10 +302,10 @@ export async function createModelWorld(options: {
     void done.then(() => {
       over = true;
     });
-    const start = Date.now();
     for (let turns = 0; !over; turns += 1) {
+      /* Counted in queued tasks, so load cannot change the answer. */
       if (held.length && turns > 40) return false;
-      if (Date.now() - start > 5000) throw new Error(`hangs: ${fingerprint()}`);
+      if (turns > 100_000) throw new Error(`hangs: ${fingerprint()}`);
       await turn();
     }
     return true;
@@ -534,8 +549,15 @@ export async function createModelWorld(options: {
       await check();
       await checkHungBucket();
     },
-    stop(): void {
+    /** Lets what this run started end before the next one begins. */
+    async stop(): Promise<void> {
       r.stopAll();
+      armed.length = 0;
+      bucketHangs = false;
+      do {
+        for (const release of held.splice(0)) release();
+        await queue.quiet();
+      } while (held.length);
     },
 
     advance,

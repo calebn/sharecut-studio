@@ -71,7 +71,8 @@ describe("2: a withdrawal made while a file is hashed", () => {
     });
     await openAndAccept(inbox);
     void inbox.start();
-    await expect.poll(() => hashingNow).toBe(true);
+    await r.pause();
+    expect(hashingNow).toBe(true);
     let actor = inbox;
     if (from === "another tab") {
       actor = r.client(tabs(r));
@@ -108,9 +109,11 @@ describe("3: a withdrawal does not wait behind uploads", () => {
     };
     r.filesChanged();
     void inbox.tryNow();
-    await expect.poll(() => marks.length).toBeGreaterThan(0);
+    await r.pause();
+    expect(marks.length).toBeGreaterThan(0);
     void inbox.withdraw(0);
-    await expect.poll(() => marks, { timeout: 2000 }).toContain("withdraw");
+    await r.pause();
+    expect(marks).toContain("withdraw");
     expect(marks).toEqual(["put", "withdraw"]);
     held.open();
     await r.run(HOUR);

@@ -40,12 +40,23 @@ const sealing: Sealing = {
   partSha256: [bytes(7)],
 };
 
-function freeze(
+/** An attempt is only ever frozen under a link the store still holds. */
+async function freeze(
   store: AttemptStore,
   header: number,
   replaces: string | null = null,
-  linkKey?: string,
+  linkKey = "s/p/c1/k1",
 ) {
+  await store.openLink({
+    key: linkKey,
+    capabilityId: "c1",
+    linkSecret: bytes(1),
+    inboxPk: bytes(2),
+    recoveryPk: bytes(3),
+    sessionId: "s",
+    participantId: "p",
+    openedAtMs: 1,
+  });
   return store.freeze(
     { frozen: frozen(header, linkKey), sealing },
     replaces,
@@ -228,6 +239,15 @@ describe("the other transactions", () => {
       { key: "s/p/c1/k1", openedAtMs: 7, accepted: { atMs: 2 } },
       { key: "s/p/c1/k2", openedAtMs: 1, accepted: null },
     ]);
+  });
+});
+
+describe("a link that was pruned while its file was hashed", () => {
+  it("gets no attempt frozen under it", async () => {
+    const store = createAttemptStore(new IDBFactory());
+    const lost = await store.freeze({ frozen: frozen(1), sealing }, null, 100);
+    expect(lost).toEqual({ won: false, existing: null });
+    expect(await store.all()).toEqual([]);
   });
 });
 

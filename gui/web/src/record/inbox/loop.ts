@@ -66,6 +66,8 @@ export function createLoop(
   const detach: (() => void)[] = [];
   let timer: unknown = null;
   let leader = false;
+  /** Set once the sender has taken over what the last one stored. */
+  let sending = false;
   let pruned = false;
   let dirty = false;
   let passing: Promise<void> | null = null;
@@ -150,7 +152,7 @@ export function createLoop(
 
   /** Only the sending tab writes, so waiting tabs read one consistent view. */
   const share = async (guest: string): Promise<SendingStatus> => {
-    if (!leader) return (await store.status(guest)) ?? SILENT;
+    if (!sending) return (await store.status(guest)) ?? SILENT;
     const status = memory.status();
     const text = JSON.stringify(status);
     if (text !== written) {
@@ -201,6 +203,10 @@ export function createLoop(
       if ((arrived && !deps.visible.get()) || left) wake.request();
       seen = page;
       let stored = await readStored(deps);
+      if (leader && !sending) {
+        memory.adopt(await store.status(stored.guest));
+        sending = true;
+      }
       /* Before the files are read: a slow folder must not delay a Withdraw. */
       abortStale(stored);
       const listed = await readFiles(deps, hashed);
@@ -231,7 +237,7 @@ export function createLoop(
         files,
         probes,
         nowMs: clock.now(),
-        leader,
+        leader: sending,
         ...page,
         schedule: memory.item,
         silent:

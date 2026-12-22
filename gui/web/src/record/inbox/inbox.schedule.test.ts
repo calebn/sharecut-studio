@@ -9,6 +9,7 @@ import { seedKeeper } from "../../test/inbox/keeperRig";
 import { fragmentOf, LINK } from "../../test/inbox/rig";
 import {
   calls,
+  heldPuts,
   item,
   items,
   openAndAccept,
@@ -193,10 +194,9 @@ describe("12: the screen follows an upload", () => {
     const inbox = r.client();
     await openAndAccept(inbox);
     void inbox.start();
-    await expect.poll(() => puts, { timeout: 3000 }).toBeGreaterThan(2);
-    await expect
-      .poll(() => items(inbox)[0]?.receipt.bytesStaged, { timeout: 2000 })
-      .toBe(PCM_PART_BYTES * 2);
+    await r.pause();
+    expect(puts).toBeGreaterThan(2);
+    expect(item(inbox).receipt.bytesStaged).toBe(PCM_PART_BYTES * 2);
     expect(item(inbox).receipt.text).toBe(COPY_UPLOADING);
     expect(inbox.getSnapshot().needsAcceptance).toBeNull();
     release();
@@ -295,23 +295,14 @@ describe("26: capture that starts during an upload", () => {
   it("lowers the parts in flight to one", async () => {
     const r = rig();
     await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 8 });
-    const put = r.broker.put.bind(r.broker);
-    let open = 0;
-    let puts = 0;
-    let peak = 0;
-    r.broker.put = async (url, body) => {
-      puts += 1;
-      open += 1;
-      if (puts > 6) peak = Math.max(peak, open);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      r.set({ capturing: true });
-      open -= 1;
-      return put(url, body);
-    };
-    await started(r);
-    await expect.poll(() => puts, { timeout: 10_000 }).toBe(9);
-    expect(peak).toBe(1);
-  }, 30_000);
+    const released = heldPuts(r);
+    const inbox = r.client();
+    await openAndAccept(inbox);
+    void inbox.start();
+    /* Three are in flight when capture starts; none joins the last two. */
+    const inFlight = await released(() => r.set({ capturing: true }));
+    expect(inFlight).toEqual([3, 2, 1, 1, 1, 1, 1, 1, 1]);
+  });
 });
 
 describe("27 to 29: the client's own lifetime and screen", () => {

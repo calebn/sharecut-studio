@@ -318,10 +318,10 @@ function unsentReceipt(
 ): GuestReceipt {
   const { source } = file;
   if (world.status.unusable[source.wavPath]) return unusableReceipt();
-  if (source.unreadable) return retryingReceipt(localCopy);
   if (unreachable(world, {})) {
     return receiptFor("unreachable", localCopy, { kind: "unreachable" });
   }
+  if (source.unreadable) return retryingReceipt(localCopy);
   return receiptFor("uploading", localCopy, { kind: "grant" });
 }
 
@@ -373,7 +373,12 @@ export function blockedItems(
       const open = phase === "uploading" || phase === "paused";
       receipt = whileReachable(receipt, localCopy, open);
     }
-    return receipt ? [{ ...row, receipt }] : [];
+    if (!receipt) return [];
+    /* Send again writes to the database, so it would only reject. */
+    if (receipt.offersRetry) {
+      receipt = { ...receipt, offersRetry: false, hint: "" };
+    }
+    return [{ ...row, receipt }];
   });
 }
 

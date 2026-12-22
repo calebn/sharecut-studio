@@ -6,6 +6,7 @@ import { fragmentOf, LINK, type Rig } from "../../test/inbox/rig";
 import {
   calls,
   envelope,
+  heldPuts,
   hexBytes,
   item,
   items,
@@ -14,6 +15,7 @@ import {
   started,
   swapped,
   tabs,
+  view,
 } from "../../test/inbox/scenarios";
 import { roomToneWavPath } from "../keeper/store";
 import type { InboxDeps } from "./ports";
@@ -46,19 +48,6 @@ async function second(r: Rig, overrides: Partial<InboxDeps>) {
   return inbox;
 }
 
-function puts(r: Rig): { most: number } {
-  const seen = { most: 0 };
-  let inFlight = 0;
-  const put = r.broker.put.bind(r.broker);
-  r.broker.put = async (url, body) => {
-    seen.most = Math.max(seen.most, ++inFlight);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    inFlight -= 1;
-    return put(url, body);
-  };
-  return seen;
-}
-
 describe("the sending tab acts for every tab", () => {
   it("polls while only a waiting tab is visible", async () => {
     const r = rig();
@@ -85,15 +74,15 @@ describe("the sending tab acts for every tab", () => {
     const r = rig();
     await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 3 + 10 });
     const locks = new FakeLocks();
-    const seen = puts(r);
+    const released = heldPuts(r);
     await second(r, { ...tabs(r, locks), capturing: own(false).signal });
     const recording = await second(r, {
       ...tabs(r, locks),
       capturing: own(true).signal,
     });
     await openAndAccept(recording);
-    await r.run(HOUR);
-    expect(seen.most).toBe(1);
+    expect(Math.max(...(await released()))).toBe(1);
+    expect(view(r)).toEqual({ kind: "staged" });
   });
 
   it("uploads nothing while another tab can reach the host", async () => {

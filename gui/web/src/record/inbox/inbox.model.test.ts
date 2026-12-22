@@ -1,11 +1,17 @@
 /**
  * Random days in the life of the inbox. The test acts only as the person, the
  * host, the clock and bad luck can; it never calls the loop. A failure prints
- * the seed and the shortest sequence that shows it.
+ * the seed, the path and the shortest sequence that shows it, and a seed replays
+ * the same way every time (see `oneQueue`).
+ *
+ * CI runs the pinned seeds. To explore new ones, or to replay one:
+ *
+ *   INBOX_MODEL_SEED=random npx vitest run src/record/inbox/inbox.model
+ *   INBOX_MODEL_SEED=<seed> [INBOX_MODEL_RUNS=<n>] npx vitest run ...
  */
 
 import fc from "fast-check";
-import { describe, it } from "vitest";
+import { afterAll, beforeAll, describe, it } from "vitest";
 import {
   BROKER_PORTS,
   SINK_PORTS,
@@ -13,6 +19,7 @@ import {
   STORE_PORTS,
 } from "../../test/inbox/modelPorts";
 import { createModelWorld, type ModelWorld } from "../../test/inbox/modelWorld";
+import { queue } from "../../test/inbox/oneQueue";
 
 type Step = fc.AsyncCommand<object, ModelWorld>;
 
@@ -224,35 +231,45 @@ const COMMANDS = [
   long,
 ];
 
-const RUNS = Number(process.env.INBOX_MODEL_RUNS ?? 300);
+/*
+ * Pinned, so a change that does not touch the inbox cannot turn CI red. Each of
+ * these has caught a fault within its first 120 runs.
+ */
+const PINNED = [20261222, 353637753, -715243180];
+const asked = process.env.INBOX_MODEL_SEED;
+/* Undefined lets fast-check pick a seed; a failure prints it. */
+const SEEDS = asked ? [asked === "random" ? undefined : Number(asked)] : PINNED;
+const RUNS = Number(process.env.INBOX_MODEL_RUNS ?? (asked ? 300 : 120));
 
 describe("the guest inbox under random days", () => {
-  it("keeps its promises", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.boolean(),
-        fc.boolean(),
-        fc.commands(COMMANDS, { maxCommands: 30, size: "medium" }),
-        async (locks, channel, commands) => {
-          const world = await createModelWorld({ locks, channel });
-          try {
-            await world.begin();
-            await fc.asyncModelRun(
-              () => ({ model: {}, real: world }),
-              commands,
-            );
-            await world.finish();
-          } finally {
-            world.stop();
-          }
-        },
-      ),
-      {
-        numRuns: RUNS,
-        ...(process.env.INBOX_MODEL_SEED
-          ? { seed: Number(process.env.INBOX_MODEL_SEED) }
-          : {}),
-      },
-    );
-  }, 900_000);
+  beforeAll(() => queue.install());
+  afterAll(() => queue.restore());
+
+  it.each(SEEDS)(
+    "keeps its promises (seed %s)",
+    async (seed) => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.boolean(),
+          fc.boolean(),
+          fc.commands(COMMANDS, { maxCommands: 30, size: "medium" }),
+          async (locks, channel, commands) => {
+            const world = await createModelWorld({ locks, channel });
+            try {
+              await world.begin();
+              await fc.asyncModelRun(
+                () => ({ model: {}, real: world }),
+                commands,
+              );
+              await world.finish();
+            } finally {
+              await world.stop();
+            }
+          },
+        ),
+        { numRuns: RUNS, ...(seed === undefined ? {} : { seed }) },
+      );
+    },
+    900_000,
+  );
 });
