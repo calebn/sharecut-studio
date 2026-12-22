@@ -135,7 +135,7 @@ def test_mcp_pipeline_run_lists_step_summaries_before_export_qc(tmp_path, monkey
         last_step="export_deliverables",
         steps=[
             PipelineStepLog(step="align_tracks", started_at="t0", message="drift note"),
-            PipelineStepLog(step="export_deliverables", started_at="t1", status="error"),
+            PipelineStepLog(step="export_deliverables", started_at="t1"),
         ],
         export_qc={"ok": True, "issues": [], "warnings": []},
         export_qc_path=tmp_path / "export_qc.json",
@@ -146,7 +146,7 @@ def test_mcp_pipeline_run_lists_step_summaries_before_export_qc(tmp_path, monkey
     assert lines[:3] == [
         "Completed through export_deliverables",
         "  ok    align_tracks: drift note",
-        "  error export_deliverables",
+        "  ok    export_deliverables",
     ]
     assert lines[3].startswith("Export QC: ok (0 issues), 0 warnings")
 

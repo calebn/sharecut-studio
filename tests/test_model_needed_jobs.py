@@ -645,6 +645,24 @@ def test_initial_checkpoint_adoption_preserves_retry_consent_boundary(
         assert saved.transcripts[0].words[0].text == "source"
 
 
+def test_a_retried_pipeline_job_keeps_its_run_step_log(empty_project, pipeline_worker):
+    from podcast_mcp.models import PipelineStepLog
+
+    manager, _, entered = pipeline_worker
+    _FakeRunner.steps_out = [
+        PipelineStepLog(step="transcribe_tracks", started_at="t0", message="2 tracks")
+    ]
+    original = manager.start(empty_project)
+    assert entered.wait(30), manager.status()
+    _wait_terminal(manager, original)
+    assert original.result_steps == []
+    successor = manager.retry_pipeline(Path(empty_project), original.id)
+    _wait_terminal(manager, successor)
+    assert [(log.step, log.message) for log in successor.result_steps] == [
+        ("transcribe_tracks", "2 tracks")
+    ]
+
+
 def test_retry_duplicate_returns_same_successor_after_fast_completion(
     empty_project, pipeline_worker
 ):
@@ -760,6 +778,7 @@ def pipeline_worker(monkeypatch):
     _FakeRunner.block_next = None
     _FakeRunner.before_first_failure = None
     _FakeRunner.own_progress = False
+    _FakeRunner.steps_out = []
     yield manager, _FakeRunner.calls, _FakeRunner.entered
 
 
@@ -771,6 +790,7 @@ class _FakeRunner:
     blocker_entered = threading.Event()
     block_next: threading.Event | None = None
     before_first_failure: Any = None
+    steps_out: ClassVar[list[Any]] = []
 
     def __init__(self, *, defaults: dict[str, Any]) -> None:
         self.defaults = copy.deepcopy(defaults)
@@ -799,7 +819,8 @@ class _FakeRunner:
                 type(self).before_first_failure = None
             raise _missing_model()
         kwargs["persist"]()
-        return type("RunResult", (), {"last_step": "transcribe_tracks", "steps": []})()
+        steps = list(type(self).steps_out)
+        return type("RunResult", (), {"last_step": "transcribe_tracks", "steps": steps})()
 
 
 def test_retry_worker_rechecks_revision_before_its_first_write(

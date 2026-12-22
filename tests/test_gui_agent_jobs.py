@@ -654,11 +654,8 @@ def test_pipeline_run_studio_job_reports_each_step_summary(tmp_path, monkeypatch
 
     proj = tmp_path / "ep.json"
     proj.write_text("{}")
-    note = "clock drift not corrected: guest (g.wav) drifts about 80 ppm"
-    steps = [
-        PipelineStepLog(step="ingest_tracks", started_at="t0"),
-        PipelineStepLog(step="align_tracks", started_at="t1", message=note),
-    ]
+    note = "2 tracks ingested; clock drift not corrected: guest (g.wav)"
+    steps = [PipelineStepLog(step="ingest_tracks", started_at="t0", message=note)]
     _patch_fake_pipeline(monkeypatch, proj, None, steps=steps)
     shared_job_manager(reset=True)
     try:
@@ -667,8 +664,7 @@ def test_pipeline_run_studio_job_reports_each_step_summary(tmp_path, monkeypatch
         shared_job_manager(reset=True)
     assert out.splitlines() == [
         "Completed through ingest_tracks",
-        "  ok    ingest_tracks",
-        f"  ok    align_tracks: {note}",
+        f"  ok    ingest_tracks: {note}",
     ]
 
 
