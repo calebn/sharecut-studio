@@ -81,9 +81,7 @@ def resolve_profiles(
         if profiles is not None and tid in profiles:
             resolved[tid] = profiles[tid]
         else:
-            resolved[tid] = track_profile(
-                np.asarray(samples[: samples.size], dtype=np.float32), sample_rate
-            )
+            resolved[tid] = track_profile(samples, sample_rate)
     return resolved
 
 

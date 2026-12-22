@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_samples import Samples
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.snr_adaptive import (
@@ -108,7 +109,7 @@ def speech_level_db(levels: np.ndarray, *, min_live_sec: float = _MIN_LIVE_SEC) 
     return float(np.percentile(live, _SPEECH_PERCENTILE))
 
 
-def frame_levels_db(samples: np.ndarray, sample_rate: int) -> np.ndarray:
+def frame_levels_db(samples: Samples, sample_rate: int) -> np.ndarray:
     """The 10 ms frame levels (dBFS) of ``samples``, digital silence held at ``DIGITAL_SILENCE_DB``.
 
     The levels every :class:`LevelProfile` is read from, so a caller asking where a frame
@@ -116,11 +117,13 @@ def frame_levels_db(samples: np.ndarray, sample_rate: int) -> np.ndarray:
     """
     frame = max(1, round(sample_rate * LEVEL_FRAME_SEC))
     chunk = frame * round(_PROFILE_CHUNK_SEC / LEVEL_FRAME_SEC)
-    if (
-        samples.size
-        and samples.ndim == 1
-        and samples.flags.c_contiguous
-        and samples.dtype in (np.dtype(np.float32), np.dtype(np.float64))
+    if samples.size and (
+        not isinstance(samples, np.ndarray)
+        or (
+            samples.ndim == 1
+            and samples.flags.c_contiguous
+            and samples.dtype in (np.dtype(np.float32), np.dtype(np.float64))
+        )
     ):
         # Every chunk ends on a frame boundary, so no carry or dtype conversion is needed.
         return np.concatenate(
@@ -292,7 +295,7 @@ def profile_from_levels(levels: np.ndarray, *, whole_track: bool = False) -> Lev
 
 
 def level_profile(
-    samples: np.ndarray, sample_rate: int, *, whole_track: bool = False
+    samples: Samples, sample_rate: int, *, whole_track: bool = False
 ) -> LevelProfile | None:
     """:func:`profile_from_levels` over the 10 ms frames of ``samples``."""
     return profile_from_levels(frame_levels_db(samples, sample_rate), whole_track=whole_track)
@@ -311,7 +314,7 @@ def speech_level_profile(samples: np.ndarray, sample_rate: int) -> LevelProfile:
     return profile_from_levels(levels, whole_track=True) or SILENT
 
 
-def track_profile(samples: np.ndarray, sample_rate: int) -> LevelProfile:
+def track_profile(samples: Samples, sample_rate: int) -> LevelProfile:
     """The whole-track profile of ``samples``; :data:`SILENT` when none of it is live."""
     return level_profile(samples, sample_rate, whole_track=True) or SILENT
 

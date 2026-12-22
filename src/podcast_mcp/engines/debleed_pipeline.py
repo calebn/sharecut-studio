@@ -19,8 +19,11 @@ transcripts exist (pass 2 before ``clean_audio`` / ``assemble_timeline`` or on d
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import math
+import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,8 +50,9 @@ from podcast_mcp.engines.debleed_roomtone import (
     WordTiming,
     apply_off_speaker_room_tone_replacement,
 )
-from podcast_mcp.engines.debleed_samples import Samples, SampleView
+from podcast_mcp.engines.debleed_samples import MutableSamples, Samples, SampleScratch, SampleView
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
+from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.room_tone import BedUnavailable, RecordedBedSample, room_tone_bed
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.ungated_audio import load_mono_full
@@ -68,6 +72,8 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace, workspace_
 
 DEBLEED_ENGINE_REV = 3
 _DEFAULT_SAMPLE_RATE = 48000
+_COUPLING_RATE = 8000
+_GB = 1e9
 
 
 @dataclass(frozen=True)
@@ -488,10 +494,39 @@ def debleed_wav_path(project: EpisodeProject, tid: str, cfg_hash: str) -> Path:
     return project.artifacts_dir() / "debleed" / f"{tid}_{cfg_hash[:16]}.wav"
 
 
+def _require_scratch_space(
+    directory: Path,
+    durations_sec: Sequence[float | None],
+    offsets: Sequence[float],
+    sample_rate: int,
+) -> None:
+    """Refuse before any decode when the volume cannot hold the scratch files and outputs.
+
+    Per track and sample: raw float32 (4 bytes), processed float32 (4), the 8 kHz copy
+    (``4 * 8000 / sample_rate``) and the PCM16 output (2). Without every duration the
+    size is unknown and a write that runs out of space raises the same error later.
+    """
+    if not durations_sec or any(d is None or not math.isfinite(d) or d <= 0 for d in durations_sec):
+        return
+    start = min(offsets)
+    samples = round(
+        max(o - start + (d or 0.0) for o, d in zip(offsets, durations_sec, strict=True))
+        * sample_rate
+    )
+    needed = samples * len(durations_sec) * (10 + 4 * _COUPLING_RATE / sample_rate)
+    free = shutil.disk_usage(directory).free
+    if needed > free:
+        raise OSError(
+            errno.ENOSPC,
+            f"De-bleed needs about {needed / _GB:.1f} GB of free disk space; "
+            f"{free / _GB:.1f} GB is free.",
+        )
+
+
 def _write_debleed_outputs(
     project: EpisodeProject,
     live_tracks: Sequence[tuple[Track, Path]],
-    raw_arrays: Mapping[str, Samples],
+    raw: Mapping[str, Samples],
     final_aligned: Mapping[str, Samples],
     starts_samples: Mapping[str, int],
     shas: Mapping[str, str],
@@ -500,13 +535,11 @@ def _write_debleed_outputs(
     sample_rate: int,
 ) -> dict[str, TrackDebleed | None]:
     """Write attenuated source-clock WAVs; return each track's ``TrackDebleed`` or ``None``."""
-    out_dir = project.artifacts_dir() / "debleed"
-    out_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, TrackDebleed | None] = {}
     for track, _ in live_tracks:
         tid = track.id
         s0 = starts_samples[tid]
-        raw_arr = raw_arrays[tid]
+        raw_arr = raw[tid]
         proc_arr = SampleView(final_aligned[tid], s0, raw_arr.size)
         if max_abs_change(raw_arr, proc_arr) <= 1e-6:
             written[tid] = None
@@ -537,60 +570,70 @@ def run_debleed_dsp(
     step: Callable[[str], None] = lambda _message: None,
 ) -> tuple[str, dict[str, TrackDebleed | None]]:
     """Run the de-bleed DSP and write its WAVs; return the regime and each track's result."""
-    raw_arrays: dict[str, np.ndarray] = {}
-    for track, raw_path in live_tracks:
-        step("Loading audio")
-        raw_arrays[track.id] = load_mono_full(raw_path, sample_rate=sr)
-    raw_profiles = resolve_profiles(raw_arrays, sr)
-
-    # Place tracks onto a common nonnegative conversation-clock grid.
-    min_offset = min(offsets.values())
-    starts_samples = {tid: max(0, round((offsets[tid] - min_offset) * sr)) for tid in raw_arrays}
-    active_ranges = {
-        tid: (starts_samples[tid], starts_samples[tid] + raw_arrays[tid].size) for tid in raw_arrays
-    }
-    total_samples = max(end for _, end in active_ranges.values())
-    aligned = {
-        tid: SampleView(raw_arrays[tid], -starts_samples[tid], total_samples) for tid in raw_arrays
-    }
-
-    step("Removing bleed")
-    result = apply_hybrid_debleed(aligned, sr, profiles=raw_profiles, config=cfg)
-    final_aligned = result.tracks
-    if reconciled_trs is not None:
-        step("Replacing room tone")
-        beds = _load_track_room_tone_beds(project, live_tracks, sr)
-        words_by_track = _aligned_words_by_track(reconciled_trs, starts_samples, sr)
-        apply_off_speaker_room_tone_replacement(
-            final_aligned,
-            words_by_track,
-            sr,
-            raw_tracks=aligned,
-            profiles=raw_profiles,
-            room_tone_beds=beds or None,
-            couplings=result.couplings,
-            active_ranges_samples=active_ranges,
-        )
-
-    now = {t.id: stamped_sha256(p) for t, p in live_tracks}
-    v2_now = _v2_state_digest(project, live_tracks, reconciled_trs)
-    if _config_digest(cfg, now, offsets, sr, v2_digest=v2_now) != cfg_hash:
-        raise CodedValueError(
-            "A recording changed while bleed was being removed; approve or run it again",
-            code="debleed_stale",
-        )
-    step("Writing audio")
-    written = _write_debleed_outputs(
-        project,
-        live_tracks,
-        raw_arrays,
-        final_aligned,
-        starts_samples,
-        shas,
-        cfg_hash,
-        result.stage2_regime,
+    out_dir = project.artifacts_dir() / "debleed"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    infos = [probe_media(p) for _, p in live_tracks]
+    _require_scratch_space(
+        out_dir,
+        [None if info is None else info.duration_sec for info in infos],
+        [offsets[t.id] for t, _ in live_tracks],
         sr,
     )
+    with SampleScratch(out_dir) as scratch:
+        raw: dict[str, MutableSamples] = {}
+        for track, raw_path in live_tracks:
+            step("Loading audio")
+            raw[track.id] = scratch.decode(raw_path, sr)
+        raw_profiles = resolve_profiles(raw, sr)
+
+        # Place tracks onto a common nonnegative conversation-clock grid.
+        min_offset = min(offsets.values())
+        starts_samples = {tid: max(0, round((offsets[tid] - min_offset) * sr)) for tid in raw}
+        active_ranges = {
+            tid: (starts_samples[tid], starts_samples[tid] + raw[tid].size) for tid in raw
+        }
+        total_samples = max(end for _, end in active_ranges.values())
+        aligned = {tid: SampleView(raw[tid], -starts_samples[tid], total_samples) for tid in raw}
+
+        step("Removing bleed")
+        result = apply_hybrid_debleed(
+            aligned, sr, profiles=raw_profiles, config=cfg, allocate=scratch.allocate
+        )
+        final_aligned = result.tracks
+        if reconciled_trs is not None:
+            step("Replacing room tone")
+            beds = _load_track_room_tone_beds(project, live_tracks, sr)
+            words_by_track = _aligned_words_by_track(reconciled_trs, starts_samples, sr)
+            apply_off_speaker_room_tone_replacement(
+                final_aligned,
+                words_by_track,
+                sr,
+                raw_tracks=aligned,
+                profiles=raw_profiles,
+                room_tone_beds=beds or None,
+                couplings=result.couplings,
+                active_ranges_samples=active_ranges,
+            )
+
+        now = {t.id: stamped_sha256(p) for t, p in live_tracks}
+        v2_now = _v2_state_digest(project, live_tracks, reconciled_trs)
+        if _config_digest(cfg, now, offsets, sr, v2_digest=v2_now) != cfg_hash:
+            raise CodedValueError(
+                "A recording changed while bleed was being removed; approve or run it again",
+                code="debleed_stale",
+            )
+        step("Writing audio")
+        written = _write_debleed_outputs(
+            project,
+            live_tracks,
+            raw,
+            final_aligned,
+            starts_samples,
+            shas,
+            cfg_hash,
+            result.stage2_regime,
+            sr,
+        )
     return result.stage2_regime, written
 
 

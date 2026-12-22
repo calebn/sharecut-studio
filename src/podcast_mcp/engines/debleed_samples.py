@@ -7,12 +7,20 @@ multi-hour episode share one code path and only the storage behind ``Allocate`` 
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import io
+import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Any, NoReturn, Protocol
+from pathlib import Path
+from types import TracebackType
+from typing import Any, NoReturn, Protocol, cast
 
 import numpy as np
+
+from podcast_mcp.engines.ungated_audio import mono_chunks
 
 COPY_CHUNK = 1 << 20
 FRAME_CHUNK = 6000
@@ -95,6 +103,118 @@ class FrameRepeat:
 
     def __array__(self, *_: object, **__: object) -> np.ndarray:
         refuse_array_conversion(self)
+
+
+class _ScratchArray:
+    """One mono array in an unbuffered scratch file, read and written by slice.
+
+    Reads and writes are ``seek`` plus ``readinto``/``write`` loops. A memory map would
+    count every touched page as resident, and a full disk would end the process with a
+    signal instead of raising ``OSError``.
+    """
+
+    def __init__(self, file: io.RawIOBase, size: int, dtype: np.dtype[Any] | type) -> None:
+        self._file = file
+        self._size = size
+        self._dtype = np.dtype(dtype)
+
+    @property
+    def size(self) -> int:
+        return self._size
+
+    def _span(self, key: slice) -> tuple[int, int]:
+        if not isinstance(key, slice) or key.step not in (None, 1):
+            raise TypeError("scratch samples are read and written by unit-step slice")
+        start, stop, _ = key.indices(self._size)
+        return start, max(start, stop)
+
+    def __getitem__(self, key: slice) -> np.ndarray:
+        start, stop = self._span(key)
+        out = np.empty(stop - start, dtype=self._dtype)
+        view = memoryview(out).cast("B")
+        self._file.seek(start * self._dtype.itemsize)
+        done = 0
+        while done < len(view):
+            got = self._file.readinto(view[done:])
+            if not got:
+                raise OSError(errno.EIO, "De-bleed scratch file ended early")
+            done += got
+        return out
+
+    def __setitem__(self, key: slice, value: np.ndarray) -> None:
+        start, stop = self._span(key)
+        data = np.broadcast_to(np.asarray(value, dtype=self._dtype), (stop - start,))
+        view = memoryview(np.ascontiguousarray(data)).cast("B")
+        self._file.seek(start * self._dtype.itemsize)
+        done = 0
+        while done < len(view):
+            done += self._file.write(view[done:]) or 0
+
+    def close(self) -> None:
+        self._file.close()
+
+    def __array__(self, *_: object, **__: object) -> np.ndarray:
+        refuse_array_conversion(self)
+
+
+class SampleScratch:
+    """Owner of the temporary files that hold full-length audio while de-bleed runs.
+
+    The files live in ``directory`` (the project's own volume, where the outputs go), have no
+    name on disk and vanish when closed or when the process dies.
+    """
+
+    def __init__(self, directory: Path) -> None:
+        self._directory = directory
+        self._arrays: list[_ScratchArray] = []
+
+    def __enter__(self) -> SampleScratch:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        for array in self._arrays:
+            array.close()
+        self._arrays.clear()
+
+    def _open(self) -> io.RawIOBase:
+        return cast(io.RawIOBase, tempfile.TemporaryFile(dir=self._directory, buffering=0))
+
+    def _adopt(self, file: io.RawIOBase, size: int, dtype: np.dtype[Any] | type) -> _ScratchArray:
+        array = _ScratchArray(file, size, dtype)
+        self._arrays.append(array)
+        return array
+
+    def allocate(self, size: int, dtype: np.dtype[Any] | type) -> MutableSamples:
+        """Zeroed samples on disk: the file is sparse until written."""
+        file = self._open()
+        try:
+            file.truncate(size * np.dtype(dtype).itemsize)
+        except BaseException:
+            file.close()
+            raise
+        return self._adopt(file, size, dtype)
+
+    def decode(self, path: Path, sample_rate: int) -> MutableSamples:
+        """:func:`mono_chunks` of ``path``, written straight into scratch as float32."""
+        file = self._open()
+        try:
+            total = 0
+            with contextlib.closing(mono_chunks(path, sample_rate=sample_rate)) as chunks:
+                for chunk in chunks:
+                    data = memoryview(np.ascontiguousarray(chunk, dtype=np.float32)).cast("B")
+                    written = 0
+                    while written < len(data):
+                        written += file.write(data[written:]) or 0
+                    total += chunk.size
+        except BaseException:
+            file.close()
+            raise
+        return self._adopt(file, total, np.float32)
 
 
 def read_edge_padded(samples: Samples, lo: int, hi: int) -> np.ndarray:
