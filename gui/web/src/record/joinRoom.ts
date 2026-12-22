@@ -67,3 +67,14 @@ export function joinNameNote(
     ? null
     : `${present.display_name} is already here. You'll show as ${label}.`;
 }
+
+export function joinSheetRoom(
+  snapshot: RecordSnapshot | null,
+  me: RecordParticipant | null,
+  typed: string,
+) {
+  return {
+    here: joinHere(snapshot, me),
+    nameNote: joinNameNote(snapshot, me, typed),
+  };
+}
