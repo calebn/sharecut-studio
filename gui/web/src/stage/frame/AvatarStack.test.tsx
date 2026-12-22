@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { execute } from "../../commands/execute";
@@ -6,6 +6,7 @@ import { useDawStore } from "../../state/dawStore";
 import { DawProvider } from "../../state/store";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { minimalProject, sessionRoster } from "../../test/fixtures";
+import type { SessionClient } from "../../types/session";
 import { AvatarStack } from "./AvatarStack";
 
 vi.mock("../../commands/execute", () => ({
@@ -75,13 +76,6 @@ describe("AvatarStack", () => {
   });
 
   it("renders a People menu list for collapsed chrome", async () => {
-    const { container } = render(
-      <DawProvider projectPath="/tmp/p.json" initialProject={minimalProject()}>
-        <div role="menu" aria-label="People">
-          <AvatarStack variant="menu" />
-        </div>
-      </DawProvider>,
-    );
     act(() => {
       useDawStore.setState({
         localClientId: "me",
@@ -102,6 +96,13 @@ describe("AvatarStack", () => {
         ]),
       });
     });
+    const { container } = render(
+      <DawProvider projectPath="/tmp/p.json" initialProject={minimalProject()}>
+        <div role="menu" aria-label="People">
+          <AvatarStack variant="menu" />
+        </div>
+      </DawProvider>,
+    );
     expect(screen.getByRole("group", { name: "People" })).toBeTruthy();
     expect(screen.getByRole("group", { name: /^Ada/ })).toBeTruthy();
     await userEvent.click(screen.getByRole("menuitem", { name: "Follow" }));
@@ -205,13 +206,6 @@ describe("AvatarStack", () => {
   });
 
   it("omits the People menu when nobody is followable", () => {
-    const { container } = render(
-      <DawProvider projectPath="/tmp/p.json" initialProject={minimalProject()}>
-        <div role="menu" aria-label="More">
-          <AvatarStack variant="menu" />
-        </div>
-      </DawProvider>,
-    );
     act(() => {
       useDawStore.setState({
         localClientId: "me",
@@ -227,8 +221,125 @@ describe("AvatarStack", () => {
         ]),
       });
     });
+    const { container } = render(
+      <DawProvider projectPath="/tmp/p.json" initialProject={minimalProject()}>
+        <div role="menu" aria-label="More">
+          <AvatarStack variant="menu" />
+        </div>
+      </DawProvider>,
+    );
     expect(screen.queryByRole("group", { name: "People" })).toBeNull();
     expect(container.querySelector(".ui-menu-section")).toBeNull();
+  });
+
+  describe("an open People menu", () => {
+    const person = (id: string, name: string): SessionClient => ({
+      client_id: id,
+      role: "viewer",
+      last_seen_ns: Date.now() * 1e6,
+      meta: { display_name: name, ui: { tab: "impact" } },
+    });
+
+    function roster(...ids: [string, string][]) {
+      act(() => {
+        useDawStore.setState({
+          localClientId: "me",
+          followingClientId: null,
+          stage: "edit",
+          sessionClients: sessionRoster([
+            person("me", "Me"),
+            ...ids.map(([id, name]) => person(id, name)),
+          ]),
+        });
+      });
+    }
+
+    function openMenu() {
+      return render(
+        <DawProvider
+          projectPath="/tmp/p.json"
+          initialProject={minimalProject()}
+        >
+          <div role="menu" aria-label="More">
+            <AvatarStack variant="menu" />
+          </div>
+        </DawProvider>,
+      );
+    }
+
+    const rows = () =>
+      screen.getAllByRole("menuitem").map((item) => item.textContent);
+
+    it("keeps a person who leaves in place, marked Left, with rows that do nothing", async () => {
+      roster(["a", "Ada"], ["b", "Bo"]);
+      const { container } = openMenu();
+      const before = screen.getAllByRole("menuitem").length;
+
+      roster(["b", "Bo"]);
+
+      expect(screen.getAllByRole("menuitem")).toHaveLength(before);
+      const gone = screen.getByRole("group", { name: /^Ada.*Left$/ });
+      expect(screen.getAllByRole("group", { name: /^(Ada|Bo)/ })[0]).toBe(gone);
+      for (const item of within(gone).getAllByRole("menuitem")) {
+        expect(item).toHaveAttribute("aria-disabled", "true");
+        await userEvent.click(item);
+      }
+      expect(execute).not.toHaveBeenCalled();
+      await expectNoA11yViolations(container);
+    });
+
+    it("can still stop following a person who left, and takes them back if they return", async () => {
+      roster(["a", "Ada"]);
+      act(() => {
+        useDawStore.setState({ followingClientId: "a" });
+      });
+      openMenu();
+      act(() => {
+        useDawStore.setState({
+          sessionClients: sessionRoster([person("me", "Me")]),
+        });
+      });
+      await userEvent.click(
+        screen.getByRole("menuitem", { name: "Stop following" }),
+      );
+      // The command toggles: asked to follow the followed person, it stops.
+      expect(execute).toHaveBeenCalledWith("presence.follow", {
+        clientId: "a",
+      });
+      roster(["a", "Ada"]);
+      expect(screen.queryByRole("group", { name: /Left$/ })).toBeNull();
+      expect(
+        screen.getByRole("menuitem", { name: "Follow" }),
+      ).not.toHaveAttribute("aria-disabled");
+    });
+
+    it("adds no rows for a person who arrives, until it is opened again", () => {
+      roster(["a", "Ada"]);
+      const first = openMenu();
+      const before = rows();
+      roster(["a", "Ada"], ["b", "Bo"]);
+      expect(rows()).toEqual(before);
+      first.unmount();
+      openMenu();
+      expect(screen.getByRole("group", { name: /^Bo/ })).toBeTruthy();
+    });
+
+    it("stays without a People section when it opened with nobody else there", () => {
+      roster();
+      openMenu();
+      roster(["a", "Ada"]);
+      expect(screen.queryByRole("group", { name: "People" })).toBeNull();
+    });
+
+    it("keeps its Go to row when the person's place stops being somewhere to go", () => {
+      roster(["a", "Ada"]);
+      openMenu();
+      const before = rows();
+      act(() => {
+        useDawStore.setState({ stage: "review" });
+      });
+      expect(rows()).toEqual(before);
+    });
   });
 
   it("drops a peer that stops heartbeating with no other store change", () => {
