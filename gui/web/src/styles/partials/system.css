@@ -6562,6 +6562,12 @@ button.sys-script-speaker {
   color: var(--color-text-secondary);
   font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
+  opacity: 0;
+}
+
+.sys-script-turn:hover .sys-script-time,
+.sys-script-turn:focus-within .sys-script-time {
+  opacity: 1;
 }
 
 .sys-script-text {
@@ -6753,6 +6759,10 @@ button.sys-script-speaker {
 
   .sys-script-back {
     min-block-size: var(--touch-min);
+  }
+
+  .sys-script-time {
+    opacity: 1;
   }
 
   button.sys-script-speaker,
