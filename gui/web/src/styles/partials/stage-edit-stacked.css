@@ -1,0 +1,48 @@
+/* The stacked Edit frame: how the lanes and the Script share its height.
+   Imported before stage-edit.css, whose later rules override these. */
+
+.edit-workspace--stacked .edit-timeline-col,
+.edit-workspace--stacked .edit-script {
+  flex: 1 1 50%;
+}
+
+/* The lanes' floor never outgrows the workspace: a frame too short for it
+   (folded, and still not tall enough) keeps the lanes inside the body, not
+   clipped under the Player. */
+.edit-workspace--stacked .edit-timeline-col {
+  min-block-size: min(
+    100%,
+    max(
+      var(--stage-stacked-lanes-min),
+      min(
+        var(--stage-stacked-lanes-want),
+        calc(100% - var(--stage-stacked-script-floor))
+      )
+    )
+  );
+}
+
+html[data-frame-short] .edit-workspace--stacked .edit-timeline-col {
+  flex: 0 1 auto;
+  min-block-size: min(
+    var(--stage-stacked-lanes-min),
+    calc(100% - var(--stage-stacked-script-folded-min))
+  );
+}
+
+html[data-frame-short] .edit-workspace--script-hidden .edit-timeline-col {
+  flex-grow: 1;
+}
+
+html[data-frame-short] .edit-workspace--stacked .edit-script {
+  flex: 1 1 0;
+  min-block-size: var(--stage-stacked-script-folded-min);
+}
+
+@container app (max-height: 15rem) {
+  html[data-frame-short] .edit-workspace--stacked .edit-timeline-col,
+  html[data-frame-short] .edit-workspace--stacked .edit-script {
+    flex: 1 1 0;
+    min-block-size: 0;
+  }
+}

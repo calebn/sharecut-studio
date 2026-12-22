@@ -25,7 +25,6 @@ import { currentDocumentSeq } from "../../document/cursor";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import { REFINE_GATE_GUI_MESSAGE } from "../../inspector/TranscriptRefineRecovery";
 import type { BulkProgress } from "../../review/ReviewQueue";
-import type { ReviewIntent } from "../../review/ReviewStage";
 import {
   CHECK_ID,
   checkEntryOf,
@@ -45,6 +44,7 @@ import {
   type WordTarget,
   wordIdOf,
 } from "../../review/reviewItems";
+import type { ReviewIntent } from "../../review/reviewQueueModel";
 import { itemVerb, landPlan } from "../../review/reviewQueueModel";
 import { useReviewSession } from "../../review/reviewSession";
 import {
@@ -95,33 +95,30 @@ import {
   selectReviewWord,
 } from "./handoffSelection";
 import { addUnappliedHeld } from "./reviewHeld";
+import {
+  CHANGED_MESSAGE,
+  CLOSER_LOOK,
+  CUT_AGAIN,
+  GATE_MOVED,
+  HOST_CHECKS_WORD,
+  heldMessage,
+  LEFT_AS_IS,
+  OPEN_CHECK,
+  PICKUP_HANDLED,
+  PICKUP_UNEXPECTED,
+  RELOAD_FAILED,
+  WAIVE_NOTE,
+  WORD_LOADING_REASON,
+} from "./reviewQueueCopy";
 import { useReviewAttention } from "./useReviewAttention";
 import { useReviewComments } from "./useReviewComments";
 
-const WAIVE_NOTE = "Approved after listening in Review";
-const CHANGED_MESSAGE =
-  "The transcript changed after you reviewed it. Review it again, then mark it checked.";
 const changedMessage = (error: unknown) =>
   error instanceof ApiError && error.code === "transcript_changed"
     ? CHANGED_MESSAGE
     : undefined;
-const CLOSER_LOOK = "Needs a closer look in Edit";
 const UNSURE_REASON = "unsure_word";
 const HEAR_PAD_SEC = 2;
-const PICKUP_HANDLED = "This suggestion was already handled.";
-const PICKUP_UNEXPECTED = "The host sent an unexpected reply. Nothing changed.";
-const WORD_LOADING_REASON =
-  "The transcript is loading. Wait for the words to load.";
-const OPEN_CHECK =
-  "The transcript check stays open until every word has loaded.";
-const LEFT_AS_IS = "Left as it is. Nobody is talking over it.";
-const RELOAD_FAILED =
-  "Undone, but the words did not reload. Reload the project to see them.";
-const HOST_CHECKS_WORD = "The host checks the unsure word first.";
-const heldMessage = (count: number) =>
-  `${count === 1 ? "1 edit waits" : `${count} edits wait`} for the transcript check. Cut anyway, or check the transcript first.`;
-const CUT_AGAIN = "The transcript isn't checked yet. Cut again to cut anyway.";
-
 const rangeOf = (e: PendingEditView) =>
   JSON.stringify([e.timeline_start, e.timeline_end, e.timeline_spans]);
 
@@ -130,9 +127,6 @@ type Held = { reason: string; range: string };
 type Wrote = {
   token?: { status: "done" | "waived"; updated_at: string | null };
 };
-
-const GATE_MOVED =
-  "The transcript check was changed since, so it stays as it is.";
 
 type Reply = {
   queued: boolean;

@@ -387,7 +387,7 @@ describe("App styles", () => {
       "utf8",
     );
     const editCss = readFileSync(
-      join(here, "styles/partials/stage-edit.css"),
+      join(here, "styles/partials/stage-edit-stacked.css"),
       "utf8",
     );
     expect(shortCss).toMatch(/html\[data-frame-short\] \.sys-app-header/);

@@ -41,56 +41,6 @@
   flex: 1 1 auto;
 }
 
-.edit-workspace--stacked .edit-timeline-col,
-.edit-workspace--stacked .edit-script {
-  flex: 1 1 50%;
-}
-
-/* The lanes' floor never outgrows the workspace: a frame too short for it
-   (folded, and still not tall enough) keeps the lanes inside the body, not
-   clipped under the Player. */
-.edit-workspace--stacked .edit-timeline-col {
-  min-block-size: min(
-    100%,
-    max(
-      var(--stage-stacked-lanes-min),
-      min(
-        var(--stage-stacked-lanes-want),
-        calc(100% - var(--stage-stacked-script-floor))
-      )
-    )
-  );
-}
-
-/* The lanes give way before the Script's folded floor, which would otherwise
-   run under the Edit dock and the Player. */
-html[data-frame-short] .edit-workspace--stacked .edit-timeline-col {
-  flex: 0 1 auto;
-  min-block-size: min(
-    var(--stage-stacked-lanes-min),
-    calc(100% - var(--stage-stacked-script-folded-min))
-  );
-}
-
-html[data-frame-short] .edit-workspace--script-hidden .edit-timeline-col {
-  flex-grow: 1;
-}
-
-html[data-frame-short] .edit-workspace--stacked .edit-script {
-  flex: 1 1 0;
-  min-block-size: var(--stage-stacked-script-folded-min);
-}
-
-/* Under 15rem tall (a sideways phone at 200% text) whole lanes would leave the
-   Script one line, where the Edit dock then lands: the two share the body. */
-@container app (max-height: 15rem) {
-  html[data-frame-short] .edit-workspace--stacked .edit-timeline-col,
-  html[data-frame-short] .edit-workspace--stacked .edit-script {
-    flex: 1 1 0;
-    min-block-size: 0;
-  }
-}
-
 .edit-script {
   display: flex;
   flex: 0 1 var(--script-width);

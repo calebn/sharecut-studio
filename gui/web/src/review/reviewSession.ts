@@ -8,10 +8,10 @@ import {
 } from "react";
 import { type DecisionPlan, planDecision, stepUndecided } from "./advance";
 import type { ReviewContent } from "./ReviewQueue";
-import type { ReviewIntent } from "./ReviewStage";
 import type { ReviewEntry } from "./reviewItems";
 import {
   type ReviewFilter,
+  type ReviewIntent,
   type ReviewSort,
   speakersOf,
 } from "./reviewQueueModel";
