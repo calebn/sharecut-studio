@@ -58,3 +58,12 @@ def has_meaningful_text(text: str) -> bool:
 def count_noun(n: int, noun: str) -> str:
     """`1 issue` / `2 issues` / `0 issues` (regular English plural: appends `s` unless *n* == 1)."""
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def size_text(count: int) -> str:
+    """A byte count as people read it: ``850 KB``, ``12 MB``, ``4.5 GB``."""
+    if count < 1_000_000:
+        return f"{count // 1000} KB"
+    if count < 1_000_000_000:
+        return f"{count / 1_000_000:.0f} MB"
+    return f"{count / 1_000_000_000:.1f} GB"

@@ -25,6 +25,17 @@ def mark_used(piece: Path) -> None:
         os.utime(piece)
 
 
+def piece_bytes(cache_dir: Path) -> int:
+    """The bytes the rendered pieces in *cache_dir* take now."""
+    total = 0
+    with contextlib.suppress(OSError):
+        for path in cache_dir.iterdir():
+            if _PIECE_NAME.fullmatch(path.name):
+                with contextlib.suppress(OSError):
+                    total += path.lstat().st_size
+    return total
+
+
 def prune_pieces(
     cache_dir: Path, used: Collection[Path], *, disk_usage: DiskUsageFn = shutil.disk_usage
 ) -> None:

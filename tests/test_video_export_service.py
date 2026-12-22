@@ -419,13 +419,14 @@ class TestCheckVideoExportReadiness:
 
         # Disk warning (between 1.0x and 1.2x) and disk blocker (< 1.0x).
         ws_disk = _make_workspace(tmp_path / "d")
-        base_est = check_video_export_readiness(
+        wanted = check_video_export_readiness(
             ws_disk, probe=HW_PROBE, disk_usage=_disk(10**11)
-        ).estimated_output_bytes
+        ).required_disk_bytes
         r_warn = check_video_export_readiness(
-            ws_disk, probe=HW_PROBE, disk_usage=_disk(base_est + 10)
+            ws_disk, probe=HW_PROBE, disk_usage=_disk(wanted - 10)
         )
         assert r_warn.status == "warning"
+        assert r_warn.warnings[0].startswith("Little free disk space: this may need ")
         r_block = check_video_export_readiness(ws_disk, probe=HW_PROBE, disk_usage=_disk(100))
         assert r_block.status == "blocked"
 

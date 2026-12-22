@@ -14,6 +14,7 @@ from typing import Any, Literal, TypeVar
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.video_encoder_tier import EncoderTier, VideoEncoderProbe
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.text import size_text
 
 ExportPhase = (
     Literal["planning", "rendering_chunks", "muxing_master"]
@@ -642,11 +643,14 @@ def evaluate_video_deliver_readiness(
         (p.tier == "none" or not p.encoder, "No compatible video encoder available."),
         (u > 0, f"{u} active program camera angle(s) are not yet time-synced."),
         (m > 0, f"{m} source video file(s) missing or offline."),
-        (av < base_req, f"Insufficient disk: need at least {base_req} bytes, {av} free."),
+        (av < ob, f"Not enough free disk space. Free about {size_text(max(ob - av, 10**6))} more."),
     )
     wp = (
         (p.tier == "openh264", "OpenH264 software encoding is slower and limited to 1080p."),
-        (base_req <= av < req, f"Low disk headroom: recommend {req} bytes, {av} free."),
+        (
+            ob <= av < req,
+            f"Little free disk space: this may need {size_text(req)}, and {size_text(av)} is free.",
+        ),
     )
     b, w = tuple(msg for ok, msg in bp if ok), tuple(msg for ok, msg in wp if ok)
     st: DeliverReadinessStatus = "blocked" if b else ("warning" if w else "ready")

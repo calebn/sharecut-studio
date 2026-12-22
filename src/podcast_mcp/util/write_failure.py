@@ -8,10 +8,15 @@ import sqlite3
 from filelock import Timeout
 
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.process import CalledProcessError
 
 PROJECT_WRITE_FAILED_CODE = "project_write_failed"
 
 _DISK_FULL_ERRNOS = {errno.ENOSPC, errno.EDQUOT}
+#: What FFmpeg prints for the two errors above. macOS spells the second one "Disc".
+_DISK_FULL_WORDS = ("no space left on device", "quota exceeded")
+#: FFmpeg's exit code for ENOSPC, for when its log had no room either.
+_FFMPEG_NO_SPACE_EXIT = 228
 _NOT_WRITABLE_ERRNOS = {errno.EACCES, errno.EPERM, errno.EROFS}
 
 _DISK_FULL_TEXT = (
@@ -28,6 +33,13 @@ _DISK_ERROR_TEXT = (
 
 
 def is_disk_full(exc: BaseException) -> bool:
+    """Whether *exc* is a write, ours or a finished child's (FFmpeg), that found no room."""
+    if isinstance(exc, CalledProcessError):
+        said = exc.stderr or b""
+        text = said.decode("utf-8", "replace") if isinstance(said, bytes) else str(said)
+        return exc.returncode == _FFMPEG_NO_SPACE_EXIT or any(
+            words in text.lower() for words in _DISK_FULL_WORDS
+        )
     return isinstance(exc, OSError) and exc.errno in _DISK_FULL_ERRNOS
 
 

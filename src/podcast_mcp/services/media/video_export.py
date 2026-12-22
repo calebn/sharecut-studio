@@ -42,6 +42,7 @@ from podcast_mcp.services.media._video_master import (
     has_audible_track,
     planned_master,
 )
+from podcast_mcp.services.media._video_piece_cache import piece_bytes
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
@@ -191,15 +192,19 @@ def check_video_export_readiness(
     )
     unsynced, missing = _count_camera_issues(project, ws_root)
     dur = _episode_duration_sec(project)
-    kbps = preset.video_bitrate_kbps + preset.audio_bitrate_kbps
-    est = math.ceil(dur * kbps * 1000 / 8) if dur > 0.0 else 0
+    picture = math.ceil(dur * preset.video_bitrate_kbps * 1000 / 8) if dur > 0.0 else 0
+    sound = math.ceil(dur * preset.audio_bitrate_kbps * 1000 / 8) if dur > 0.0 else 0
+    # The picture is written twice: as pieces, which stay for the next export, and in the file.
+    # How many of them this edit can use again isn't known here, so they only ever warn.
+    pieces = max(0, picture - piece_bytes(ws_root / _DEFAULT_CACHE_DIR_REL))
     r = _vo.evaluate_video_deliver_readiness(
         master_audio_present=has_a,
         encoder_probe=p,
         unsynced_cameras=unsynced,
         missing_media_count=missing,
         available_disk_bytes=int(disk_usage(ws_root).free),
-        estimated_output_bytes=est,
+        estimated_output_bytes=picture + sound,
+        estimated_cache_bytes=pieces,
     )
     av = _vp.resolve_preset_availability(preset, p)
     bl, st = r.blockers, r.status
