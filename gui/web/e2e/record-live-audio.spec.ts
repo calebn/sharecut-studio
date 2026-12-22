@@ -10,7 +10,14 @@ import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openProject } from "./stageNav";
 import { withBrowserPages } from "./twoBrowserPages";
 
-test.use({ launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] } });
+test.use({
+  launchOptions: {
+    args: [
+      ...CHROMIUM_FAKE_MEDIA_ARGS,
+      "--disable-features=WebRtcHideLocalIpsWithMdns",
+    ],
+  },
+});
 
 const HOST_HZ = 500;
 const GUEST_HZ = 1300;

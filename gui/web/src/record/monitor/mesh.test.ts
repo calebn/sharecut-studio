@@ -602,6 +602,37 @@ describe("RecordMesh", () => {
     mesh.dispose();
   });
 
+  it("applies an offer that arrived before the roster listed its sender", async () => {
+    const created: FakePC[] = [];
+    const sent: Array<{ description?: { type: string } }> = [];
+    const mesh = new RecordMesh({
+      localId: "C",
+      role: "guest",
+      localStream: null,
+      send: (payload) => sent.push(payload),
+      onRemoteTrack: () => undefined,
+      onRemoteGone: () => undefined,
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+    await mesh.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "C",
+      description: { type: "offer", sdp: "early" },
+    });
+    expect(created).toHaveLength(0);
+    mesh.syncPeers(["B"]);
+    await flush();
+    await flush();
+    expect(created[0]?.remoteDescription?.sdp).toBe("early");
+    expect(sent.map((row) => row.description?.type)).toEqual(["answer"]);
+    mesh.dispose();
+  });
+
   it("clears reconnecting on dispose so later signals do not reopen", async () => {
     const created: FakePC[] = [];
     const mesh = new RecordMesh({
