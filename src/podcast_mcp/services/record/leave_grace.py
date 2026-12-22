@@ -27,7 +27,7 @@ from podcast_mcp.services.record.state import (
 from podcast_mcp.util.workspace_admission import operation
 
 if TYPE_CHECKING:
-    from podcast_mcp.services.record.state import RecordSnapshot
+    from podcast_mcp.services.record.state import ParticipantState, RecordSnapshot
     from podcast_mcp.util.workspace_admission import WorkspaceRef
 
 log = logging.getLogger(__name__)
@@ -149,12 +149,13 @@ class LeaveGrace:
     def _defer_leave(self, participant_id: str, connection_id: str) -> None:
         leaves = self._leaves
         key = guest_key(self._hub_key, participant_id)
+        snap: RecordSnapshot | None = None
+        person: ParticipantState | None = None
         try:
             snap = self._model()
             person = find_participant(snap, participant_id)
         except Exception:  # a failed read must never leave the person live for good
             log.exception("could not read the room before holding a closed socket")
-            snap = person = None
         recorded = (
             snap is not None
             and person is not None
