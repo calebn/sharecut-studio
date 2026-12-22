@@ -489,7 +489,7 @@ A room mic or a phone recorder puts several people on one file. `podcast speaker
 (MCP `speaker_split_tool`, `SpeakerService.split_speakers`) turns that lane into one
 lane per speaker, so each can be levelled, EQ'd and processed like a multitrack
 episode (#1095). ShareCut Studio runs the same service from Prepare's **Getting ready**
-section, every unsplit Source card (**Split speakers**), the track inspector, or
+section (on a phone, the entry after Sources), every unsplit Source card (**Split speakers**), the track inspector, or
 Commands and shortcuts (**Split speakers…**, below).
 
 ```bash
@@ -545,7 +545,7 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
 
 **In ShareCut Studio.** In the host's **Prepare** stage, every unsplit dialogue
 track with audio offers one-step entry to **Split speakers** from both the
-**Getting ready** entry card and the track's own **Source card**. **Split speakers…**
+**Getting ready** entry card (on a phone the card follows Sources) and the track's own **Source card**. **Split speakers…**
 in the track inspector or Commands and shortcuts (`track.splitSpeakers`) also opens
 **Prepare** straight into the **Split speakers** panel focused on that track. No heuristic
 or warning infers a speaker count from the audio or project.
