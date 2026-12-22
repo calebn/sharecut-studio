@@ -82,6 +82,23 @@ def test_orphaned_snapshot_files_are_removed_so_their_objects_can_go(tmp_path: P
     assert {p.name for p in (workspace / "history" / "snapshots").glob("*.json")} == named
 
 
+def test_orphans_behind_a_linked_snapshot_folder_are_not_deleted(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    workspace = ws.path.parent
+    _edit(ws, 0)
+    outside = tmp_path / "other-project-snapshots"
+    snapshots = workspace / "history" / "snapshots"
+    snapshots.rename(outside)
+    try:
+        snapshots.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    stranger = outside / "0123456789ab.json"
+    stranger.write_text("{}")
+    _sweep(ws)
+    assert stranger.exists()
+
+
 def test_an_object_newer_than_the_grace_survives(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     workspace = ws.path.parent

@@ -94,8 +94,24 @@ def _json_files(directory: Path) -> list[Path]:
         return []
 
 
-def remove_orphan_snapshots(snapshots_dir: Path, history: ProjectHistory) -> int:
+def snapshots_dir_in_workspace(workspace: Path) -> Path | None:
+    """``history/snapshots`` of ``workspace``, or ``None`` (logged) when it resolves elsewhere.
+
+    Nothing may be deleted through a link that leads out of the project folder.
+    """
+    expected = workspace.resolve() / "history" / "snapshots"
+    resolved = (workspace / "history" / "snapshots").resolve()
+    if resolved != expected:
+        log.warning("Skipping pruned history snapshots outside project workspace: %s", resolved)
+        return None
+    return resolved
+
+
+def remove_orphan_snapshots(workspace: Path, history: ProjectHistory) -> int:
     """Delete generated snapshot files no history entry names; return how many went."""
+    snapshots_dir = snapshots_dir_in_workspace(workspace)
+    if snapshots_dir is None:
+        return 0
     named = {Path(entry.snapshot_file).name for entry in history.entries}
     removed = 0
     for path in _json_files(snapshots_dir):
@@ -165,7 +181,7 @@ def sweep_objects(
     if not objects_dir.is_dir():
         return SweepResult(0, 0, 0, 0)
     history_dir = workspace / "history"
-    removed_snapshots = remove_orphan_snapshots(history_dir / "snapshots", history)
+    removed_snapshots = remove_orphan_snapshots(workspace, history)
     marked = mark(project_file, history_dir)
     cutoff = (time.time() if now is None else now) - grace_sec
     removed, size = _sweep_unmarked(objects_dir, marked, cutoff)

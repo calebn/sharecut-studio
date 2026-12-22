@@ -31,7 +31,7 @@ from podcast_mcp.models.history import (
 )
 from podcast_mcp.models.project_format import snapshot_editable_state
 from podcast_mcp.project.invariants import validate_project_invariants
-from podcast_mcp.project.object_sweep import sweep_if_due
+from podcast_mcp.project.object_sweep import snapshots_dir_in_workspace, sweep_if_due
 from podcast_mcp.project.snapshot_objects import (
     attach_workspace_objects,
     read_snapshot_file,
@@ -575,11 +575,8 @@ class ProjectStore:
     def _remove_pruned_snapshots(self, project: EpisodeProject, pruned_ids: set[str]) -> None:
         """Only collect snapshots after the canonical project replacement has landed."""
         index_path = history_index_path(project)
-        snapshots_dir = history_snapshots_dir(index_path).resolve()
-        if snapshots_dir != project.workspace_path() / "history" / "snapshots":
-            log.warning(
-                "Skipping pruned history snapshots outside project workspace: %s", snapshots_dir
-            )
+        snapshots_dir = snapshots_dir_in_workspace(project.workspace_path())
+        if snapshots_dir is None:
             return
         for entry_id in pruned_ids:
             if _GENERATED_SNAPSHOT_ID.fullmatch(entry_id) is None:
