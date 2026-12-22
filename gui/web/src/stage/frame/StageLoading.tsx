@@ -5,6 +5,7 @@ import { StageBar } from "../../system/StageBar";
 import { stageLabel } from "../../system/verbs";
 import type { StageId } from "../../types/stage";
 import { Button } from "../../ui";
+import { useLoadingClock } from "./loadingClock";
 import { STAGE_BODY_ID, StageFrameView } from "./StageFrameView";
 
 export const LOADING_BLANK_MS = 300;
@@ -67,10 +68,14 @@ export type StageLoadingProps = {
 
 function useElapsedPhase(elapsedMs: number | undefined): Phase {
   const controlled = elapsedMs !== undefined;
-  const bar = useAfter(controlled ? null : LOADING_BLANK_MS);
-  const slow = useAfter(controlled ? null : LOADING_SLOW_MS);
+  // The app remounts this screen while it loads; the count must carry on.
+  const waited = useLoadingClock();
+  const bar = useAfter(controlled ? null : LOADING_BLANK_MS - waited);
+  const slow = useAfter(controlled ? null : LOADING_SLOW_MS - waited);
   if (controlled) return phaseOf(elapsedMs);
-  return slow ? "slow" : bar ? "bar" : "blank";
+  return phaseOf(
+    Math.max(waited, slow ? LOADING_SLOW_MS : bar ? LOADING_BLANK_MS : 0),
+  );
 }
 
 /**

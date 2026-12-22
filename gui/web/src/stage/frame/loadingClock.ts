@@ -25,7 +25,7 @@ export function resetLoadingClockForTests() {
 }
 
 /**
- * How long the review link has been loading, for a loading screen's first
+ * How long the page has been loading, for a loading screen's first
  * render. The page swaps one loading screen for another (the Suspense fallback
  * takes over from the screen before it), and a count that began again at each
  * mount would put the blocks back to blank and push "Still loading…" off.

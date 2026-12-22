@@ -111,6 +111,31 @@ describe("StageLoading", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("keeps its count when the app swaps one mount for another", () => {
+    const screenAt = (place: string) => (
+      <div key={place}>
+        <StageLoading stage="prepare" shell="desktop" onRetry={vi.fn()} />
+      </div>
+    );
+    const { container, rerender } = render(screenAt("features"));
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    rerender(screenAt("suspense"));
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(container.querySelector(".sys-skeleton-block")).not.toBeNull();
+    rerender(screenAt("features"));
+    expect(container.querySelector(".sys-skeleton-block")).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(3700);
+    });
+    expect(screen.getByText("Still loading…")).toBeInTheDocument();
+    rerender(screenAt("suspense"));
+    expect(screen.getByText("Still loading…")).toBeInTheDocument();
+  });
+
   it("is axe-clean", async () => {
     vi.useRealTimers();
     const { container } = render(
