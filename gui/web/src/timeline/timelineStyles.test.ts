@@ -101,10 +101,10 @@ describe("timeline styles", () => {
     expect(chrome).toMatch(/background:\s*var\(--color-bg-base\)/);
   });
 
-  it("sizes the Snap magnet in CSS px, 44 on touch at every text size", () => {
+  it("sizes the Snap magnet in CSS px, 44 on touch and never over 44", () => {
     const layout = partial("layout.css");
     expect(rule(layout, ".ui-control.track-headers-snap")).toMatch(
-      /--snap-side:\s*min\(\s*var\(--control-height\),\s*var\(--corner-snap-max,\s*var\(--touch-fixed\)\)\s*\)/,
+      /--snap-side:\s*min\(\s*var\(--control-height\),\s*var\(--touch-fixed\),\s*var\(--corner-snap-max,\s*var\(--touch-fixed\)\)\s*\)/,
     );
     expect(layout).toMatch(
       /@media \(pointer: coarse\)\s*\{\s*\.ui-control\.track-headers-snap\s*\{\s*--snap-side:\s*min\(\s*var\(--touch-fixed\),\s*var\(--corner-snap-max,\s*var\(--touch-fixed\)\)\s*\);/,
