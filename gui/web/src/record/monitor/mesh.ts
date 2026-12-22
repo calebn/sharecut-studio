@@ -8,6 +8,17 @@ import {
   shouldRefreshIceServers,
 } from "../../utils/icePolicy";
 import type { RecordRole } from "../types";
+import {
+  audioSender,
+  capsAllowVideo,
+  dropRemoteVideo,
+  type LocalLiveVideo,
+  type RemoteVideoListener,
+  sameLocalVideo,
+  syncVideoSender,
+  type VideoSlot,
+  watchRemoteVideo,
+} from "./meshVideo";
 import type { RecordSignal, SignalPayload } from "./signalBus";
 
 export { DEFAULT_ICE_SERVERS, type MeshIceDiagnostics, type PeerCandidatePath };
@@ -58,6 +69,7 @@ export type RecordMeshOpts = {
   send: (payload: SignalPayload) => void;
   onRemoteTrack: (peerId: string, stream: MediaStream) => void;
   onRemoteGone: (peerId: string) => void;
+  onRemoteVideo?: RemoteVideoListener;
   onError?: (err: unknown) => void;
   iceServers?: RTCIceServer[];
   iceExpiresAtMs?: number | null;
@@ -82,7 +94,7 @@ type PeerSlot = {
   relayTimer: ReturnType<typeof setTimeout> | null;
   iceTransports: Set<EventListenerTarget>;
   onPairChange: () => void;
-};
+} & VideoSlot;
 
 export class RecordMesh {
   private readonly localId: string;
@@ -90,6 +102,7 @@ export class RecordMesh {
   private readonly send: (payload: SignalPayload) => void;
   private readonly onRemoteTrack: (peerId: string, stream: MediaStream) => void;
   private readonly onRemoteGone: (peerId: string) => void;
+  private readonly onRemoteVideo?: RemoteVideoListener;
   private readonly onError?: (err: unknown) => void;
   private readonly refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
   private readonly onCandidatePath?: (path: PeerCandidatePath) => void;
@@ -101,6 +114,8 @@ export class RecordMesh {
   private iceExpiresAtMs: number | null;
   private refreshInFlight: Promise<void> | null = null;
   private localStream: MediaStream | null;
+  private localVideo: LocalLiveVideo = null;
+  private localVideoStream: MediaStream | null = null;
   private sendEnabled = true;
   private readonly peers = new Map<string, PeerSlot>();
   private readonly wanted = new Set<string>();
@@ -122,6 +137,7 @@ export class RecordMesh {
     this.send = opts.send;
     this.onRemoteTrack = opts.onRemoteTrack;
     this.onRemoteGone = opts.onRemoteGone;
+    this.onRemoteVideo = opts.onRemoteVideo;
     this.onError = opts.onError;
     this.refreshIceServers = opts.refreshIceServers;
     this.onCandidatePath = opts.onCandidatePath;
@@ -145,6 +161,19 @@ export class RecordMesh {
       void this.attachAndMaybeOffer(peerId, slot);
     }
     this.applySendEnabled();
+  }
+
+  /** Offers a camera to every peer at the plan's caps (`null`: audio only). */
+  setLocalVideo(next: LocalLiveVideo): void {
+    const usable = next && capsAllowVideo(next.caps) ? next : null;
+    if (sameLocalVideo(this.localVideo, usable)) return;
+    this.localVideo = usable;
+    if (usable && this.localVideoStream?.getVideoTracks()[0] !== usable.track) {
+      this.localVideoStream = new MediaStream([usable.track]);
+    }
+    for (const [peerId, slot] of this.peers) {
+      void this.attachAndMaybeOffer(peerId, slot);
+    }
   }
 
   setSendEnabled(enabled: boolean): void {
@@ -510,6 +539,9 @@ export class RecordMesh {
       relayAttempts: 0,
       relayTimer: null,
       iceTransports: new Set(),
+      videoSender: null,
+      videoCaps: null,
+      remoteVideo: null,
       onPairChange: () => {
         if (this.isActiveSlot(peerId, slot)) {
           void this.inspectPeerPath(peerId, slot);
@@ -527,6 +559,11 @@ export class RecordMesh {
     };
     pc.ontrack = (ev) => {
       if (this.closed || slot.dead) return;
+      if (ev.track?.kind === "video") {
+        const emit = (v: MediaStream | null) => this.onRemoteVideo?.(peerId, v);
+        watchRemoteVideo(slot, ev.track, () => !this.closed, emit);
+        return;
+      }
       const stream =
         ev.streams[0] ?? new MediaStream(ev.track ? [ev.track] : []);
       this.onRemoteTrack(peerId, stream);
@@ -572,28 +609,34 @@ export class RecordMesh {
     }
     const track = this.localStream.getAudioTracks()[0];
     if (!track) return false;
-    const sender = slot.pc
-      .getSenders()
-      .find((item) => !item.track || item.track.kind === "audio");
+    let attachedNew = false;
+    const sender = audioSender(slot);
     if (sender) {
       if (sender.track !== track) {
-        const wasNull = sender.track == null;
+        attachedNew = sender.track == null;
         await sender.replaceTrack(track);
         this.applySendEnabled();
-        return wasNull;
       }
-      return false;
+    } else {
+      slot.pc.addTrack(track, this.localStream);
+      this.applySendEnabled();
+      attachedNew = true;
     }
-    slot.pc.addTrack(track, this.localStream);
-    this.applySendEnabled();
-    return true;
+    const video = await syncVideoSender(
+      slot,
+      this.localVideo,
+      this.localVideoStream,
+    );
+    return attachedNew || video;
   }
 
+  /** Mic mute and producer silence act on audio senders only. */
   private applySendEnabled(): void {
     const enabled = this.sendEnabled && this.role !== "producer";
     for (const slot of this.peers.values()) {
       if (slot.dead) continue;
       for (const sender of slot.pc.getSenders()) {
+        if (sender === slot.videoSender) continue;
         if (sender.track) sender.track.enabled = enabled;
       }
     }
@@ -750,6 +793,7 @@ export class RecordMesh {
     slot.pc.onnegotiationneeded = null;
     slot.pc.oniceconnectionstatechange = null;
     slot.pc.close();
+    if (dropRemoteVideo(slot)) this.onRemoteVideo?.(peerId, null);
     this.onRemoteGone(peerId);
   }
 }

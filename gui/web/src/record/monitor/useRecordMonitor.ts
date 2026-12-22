@@ -5,6 +5,12 @@ import { audioContextCtor } from "../../utils/audio";
 import type { RecordRole, RecordSnapshot } from "../types";
 import { detachE2eRemote, injectE2eRemote, recordE2eEnabled } from "./e2eHook";
 import {
+  clearRemoteLiveVideo,
+  getLocalLiveVideo,
+  setRemoteLiveVideo,
+  subscribeLocalLiveVideo,
+} from "./liveVideoBridge";
+import {
   type IceServerRefreshResult,
   type MeshIceDiagnostics,
   RecordMesh,
@@ -233,6 +239,9 @@ class MonitorResources {
           message: errorMessage(err, "signal failed"),
         });
       },
+      onRemoteVideo: (peerId, stream) => {
+        if (!cancelled) setRemoteLiveVideo(peerId, stream);
+      },
       onRemoteTrack: (peerId, stream) => {
         if (cancelled) {
           return;
@@ -287,6 +296,10 @@ class MonitorResources {
       },
     });
     this.mesh = mesh;
+    mesh.setLocalVideo(getLocalLiveVideo());
+    const unsubVideo = subscribeLocalLiveVideo(() => {
+      mesh.setLocalVideo(getLocalLiveVideo());
+    });
     void ctx.resume().catch(() => undefined);
     const unsub = subscribeRecordSignal((msg) => {
       void mesh.handleSignal(msg).catch((err: unknown) => {
@@ -300,7 +313,9 @@ class MonitorResources {
     return () => {
       cancelled = true;
       unsub();
+      unsubVideo();
       mesh.dispose();
+      clearRemoteLiveVideo();
       this.mesh = null;
       graph.dispose();
       this.graph = null;

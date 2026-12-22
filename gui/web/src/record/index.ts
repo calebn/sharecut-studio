@@ -84,6 +84,7 @@ export {
   startBrowserVideoCapture,
   type VideoEncoderLike,
 } from "./keeper/browserVideoCapture";
+export { localLiveVideoSendCaps } from "./keeper/liveVideoPolicy";
 export {
   type SealedSegmentDescriptor,
   type VideoWriterSink,
@@ -124,6 +125,11 @@ export {
   MIC_RETRY_LABEL,
   MIC_SAVED_DEVICE_MISSING_COPY,
 } from "./micPermission";
+export {
+  setLocalLiveVideo,
+  useRemoteLiveVideo,
+} from "./monitor/liveVideoBridge";
+export type { LiveVideoSendCaps } from "./monitor/meshVideo";
 export { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
 export { noteItems } from "./noteItems";
 export { recordOrSkipPreRoll } from "./preRoll";

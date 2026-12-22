@@ -593,6 +593,36 @@ separate idea is AEC-style reference cancellation (other close-mic as far-end)
 on a *processed* stem — same adaptive-filter family as AEC3, not N−1 routing,
 and never overwrite dry `raw/`.
 
+### Live room video over the mesh (#6043)
+
+When `PODCAST_VIDEO` is on and the room has the `video` capability, the same
+peer connections also carry live camera video: up to 4 cameras at 360p15,
+peer to peer, with no SFU. The camera never touches the audio path:
+
+- **One camera sender per peer, beside the mic.** The first camera adds a
+  video sender to each peer and renegotiates once. A new camera or new caps
+  swap the track and the encoder limits in place. Audio only empties the
+  sender with no renegotiation (`record/monitor/meshVideo.ts`).
+- **Caps come from the paced plan.** `localLiveVideoSendCaps` reads
+  `planLiveVideoRoom`: the per-peer rate (at most 500 kbps, after the audio and
+  keeper reserve of at least 192 kbps), the frame rate (15, lower under
+  pressure) and a 360-line height that the encoder scales down to. A camera
+  past the 4-camera cap, without consent, in audio-only mode, under critical
+  pressure or without enough uplink sends nothing.
+- **Who sends.** Only a consented recorded person whose camera is on in the
+  room sends. Producers never send. They receive like everyone else.
+- **Audio first.** Mic mute acts on the audio sender only, so it never blanks a
+  camera. A peer's camera arrives on its own stream (`onRemoteVideo`), never
+  through `onRemoteTrack`, so a camera starting or stopping never rebuilds that
+  peer's mix-minus source.
+- **Tiles.** `liveVideoBridge.ts` hands the camera panel's offer to the mesh
+  and each peer's camera back to the room tiles. A tile plays its peer's camera
+  muted, because their voice already plays through the mix. Your own tile keeps
+  your name, and your camera shows in the preview above it.
+
+Not proven yet: real devices and browsers on a real network (Safari and
+Firefox encoder limits, TURN-relayed video, four cameras on a phone).
+
 ## ICE and TURN relay (NAT traversal)
 
 Live monitor audio uses standard WebRTC ICE with `iceTransportPolicy: "all"` (never forced to `"relay"`): direct peer-to-peer paths are preferred whenever NAT traversal succeeds, and TURN is used only as fallback for symmetric NATs or restrictive firewalls (such as UDP-blocked corporate or hotel networks via `turns:` on TCP 443). Full-quality local recordings (keepers) are captured locally and uploaded over HTTPS, so they never transit TURN.
@@ -626,7 +656,7 @@ Host-side ICE settings live in the optional `ice:` section of `relay.yaml` or in
 
 ### Self-hosted coturn vs managed TURN cost comparison
 
-`deploy/relay/docker-compose.turn.yml` and `deploy/relay/turnserver.conf.example` provide an optional `coturn` deployment listening on UDP/TCP 3478 and TLS 443. Because ShareCut live rooms are audio-only Opus (~48 kbps ≈ 6 KB/s ≈ 21.6 MB/hour per directed stream), worst-case full-relay bandwidth is modest even for a full mesh of $N$ recorded participants ($N(N-1)$ directed streams):
+`deploy/relay/docker-compose.turn.yml` and `deploy/relay/turnserver.conf.example` provide an optional `coturn` deployment listening on UDP/TCP 3478 and TLS 443. Live room audio is Opus (~48 kbps ≈ 6 KB/s ≈ 21.6 MB/hour per directed stream), so worst-case full-relay bandwidth is modest even for a full mesh of $N$ recorded participants ($N(N-1)$ directed streams):
 
 | Mesh size ($N$ recorded peers) | Directed streams ($N(N-1)$) | Worst-case relayed egress (48 kbps Opus) | Per-participant relayed egress | Managed TURN at ~$0.05/GB (e.g. Cloudflare Realtime TURN after 1 TB/mo free) | Self-hosted `coturn` (on existing relay VPS or dedicated $6/mo 1 TB VPS) |
 | --- | --- | --- | --- | --- | --- |
@@ -634,7 +664,7 @@ Host-side ICE settings live in the optional `ice:` section of `relay.yaml` or in
 | 3 peers (1 host + 2 guests) | 6 | ~130 MB/hr | ~43 MB/hr | ~$0.006/hr ($0 under 1 TB free tier) | $0 marginal on relay VPS (or $6/mo fixed) |
 | 4 peers (1 host + 3 guests) | 12 | ~259 MB/hr | ~65 MB/hr | ~$0.013/hr (~$1.30 per 100 hrs if over free tier) | $0 marginal on relay VPS (or $6/mo fixed) |
 
-In practice, most home broadband pairs connect directly over STUN, so only a subset of sessions ever consume TURN bytes. Managed TURN (e.g. Cloudflare Realtime TURN via `PODCAST_TURN_PROVIDER_URL`) gives global anycast POPs and port-443 TLS with zero server maintenance; self-hosted `coturn` keeps traffic on operator-controlled infrastructure with predictable fixed hosting cost.
+A room with live video (#6043) adds up to 500 kbps per directed camera stream on top, about ten times the audio, so a relayed video room costs roughly ten times these figures. In practice, most home broadband pairs connect directly over STUN, so only a subset of sessions ever consume TURN bytes. Managed TURN (e.g. Cloudflare Realtime TURN via `PODCAST_TURN_PROVIDER_URL`) gives global anycast POPs and port-443 TLS with zero server maintenance; self-hosted `coturn` keeps traffic on operator-controlled infrastructure with predictable fixed hosting cost.
 
 ## Direct-to-object-storage recording upload
 

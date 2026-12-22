@@ -6,12 +6,14 @@ import {
   cameraGrantFailed,
   canRecordLocalRoomVideo,
   defaultBrowserVideoAdapter,
+  type LiveVideoSendCaps,
   type LocalLiveVideoMode,
   mapRoomToLiveVideo,
   prefersReducedMotionNow,
   type RecordSnapshot,
   recordingClockMs,
   resolveLiveVideoRoomGate,
+  setLocalLiveVideo,
   useCameraPermission,
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
@@ -80,6 +82,7 @@ function RecordRoomLiveVideoActive({
   const [lifecycleError, setLifecycleError] = useState<string | null>(null);
   const [effectiveVideoMode, setEffectiveVideoMode] =
     useState<LocalLiveVideoMode | null>(null);
+  const [sendCaps, setSendCaps] = useState<LiveVideoSendCaps | null>(null);
 
   const camera = useCameraPermission({
     enabled: true,
@@ -191,6 +194,21 @@ function RecordRoomLiveVideoActive({
     cameraStream !== null;
   const takeKey = `${snapshot.session_id}:${String(snapshot.take_index)}`;
 
+  // Live room video (VID-16): offer the camera to peers only while it is on in
+  // the room, consented, and admitted by the paced plan. Audio stays first.
+  const sendTrack =
+    localVideoConsented && cameraActiveInRoom && sendCaps
+      ? (cameraStream?.getVideoTracks()[0] ?? null)
+      : null;
+  useEffect(() => {
+    if (!sendTrack || !sendCaps) {
+      setLocalLiveVideo(null);
+      return;
+    }
+    setLocalLiveVideo({ track: sendTrack, caps: sendCaps });
+    return () => setLocalLiveVideo(null);
+  }, [sendTrack, sendCaps]);
+
   useEffect(() => {
     const nextTarget =
       recordingActive && cameraStream !== null
@@ -300,6 +318,7 @@ function RecordRoomLiveVideoActive({
     <RecordLiveVideoPanel
       headingLevel={headingLevel}
       onEffectiveModeChange={setEffectiveVideoMode}
+      onLocalSendCaps={setSendCaps}
       {...mapRoomToLiveVideo({
         videoEnabled: effectiveVideoEnabled,
         roomCapabilityVideo,

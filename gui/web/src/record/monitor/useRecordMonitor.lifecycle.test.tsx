@@ -4,6 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "../../test/deferred";
 import type { RecordSnapshot } from "../types";
 import { OUTPUT_KEY, useOutputDevice } from "../useOutputDevice";
+import {
+  getLocalLiveVideo,
+  resetLiveVideoBridge,
+  setLocalLiveVideo,
+  useRemoteLiveVideo,
+} from "./liveVideoBridge";
 import type { MeshIceDiagnostics, RecordMeshOpts } from "./mesh";
 import { emitRecordSignal } from "./signalBus";
 import { useRecordMonitor } from "./useRecordMonitor";
@@ -24,6 +30,7 @@ const fixture = vi.hoisted(() => ({
   contexts: [] as ContextProbe[],
   peaks: new Map<string, number>(),
   departOnDispose: [] as string[],
+  localVideos: [] as unknown[],
   tapRead: vi.fn(),
   signal: vi.fn<() => Promise<void>>(),
   updateIceServers: vi.fn(),
@@ -48,6 +55,9 @@ vi.mock("./mesh", () => ({
     }
     syncPeers() {}
     setLocalStream() {}
+    setLocalVideo(next: unknown) {
+      fixture.localVideos.push(next);
+    }
     setSendEnabled() {}
     updateIceServers(
       servers: RTCIceServer[] | undefined,
@@ -162,6 +172,8 @@ beforeEach(() => {
   fixture.contexts.length = 0;
   fixture.peaks.clear();
   fixture.departOnDispose.length = 0;
+  fixture.localVideos.length = 0;
+  resetLiveVideoBridge();
   fixture.tapRead.mockClear();
   fixture.signal.mockReset().mockResolvedValue(undefined);
   fixture.updateIceServers.mockClear();
@@ -514,5 +526,31 @@ describe("monitor resource original lifecycle", () => {
       restartCount: 0,
     });
     unmount();
+  });
+});
+
+describe("monitor live room video", () => {
+  it("hands the panel's camera to the mesh and peers' cameras back, then clears them", () => {
+    const offer = {
+      track: { kind: "video" } as MediaStreamTrack,
+      caps: { maxBitrateBps: 350_000, maxFramerate: 15, maxHeight: 360 },
+    };
+    setLocalLiveVideo(offer);
+    const { unmount } = renderHook(() => {
+      useRecordMonitor(args());
+      return useRemoteLiveVideo();
+    });
+    expect(fixture.localVideos).toEqual([offer]);
+    act(() => setLocalLiveVideo(null));
+    expect(fixture.localVideos.at(-1)).toBeNull();
+
+    const remote = renderHook(() => useRemoteLiveVideo());
+    const cam = stream("cam-peer");
+    act(() => fixture.meshes[0]!.onRemoteVideo?.("peer", cam));
+    expect(remote.result.current.get("peer")).toBe(cam);
+    unmount();
+    expect(remote.result.current.size).toBe(0);
+    expect(getLocalLiveVideo()).toBeNull();
+    remote.unmount();
   });
 });

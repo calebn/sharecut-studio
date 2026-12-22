@@ -27,6 +27,7 @@ vi.mock("./mesh", () => ({
     dispose = fixture.dispose;
     syncPeers = fixture.roster;
     setLocalStream() {}
+    setLocalVideo() {}
     setSendEnabled() {}
     async handleSignal() {}
   },
