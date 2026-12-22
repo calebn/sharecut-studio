@@ -293,6 +293,44 @@ describe("RecordLiveVideoPanel", () => {
     expect(videoEl.srcObject).toBeNull();
   });
 
+  it("does not call memory-held video saved", () => {
+    render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        browserKeeper={{
+          preflight: null,
+          tier: "K2",
+          badge: null,
+          storageMode: "memory",
+          status: {
+            phase: "stopped",
+            tier: "K2",
+            rung: "720p30",
+            reducedRecoveryBadge: false,
+            videoStopped: false,
+            segmentIndex: 1,
+            durableLenBytes: 0,
+            totalDurableBytes: 2_097_152,
+            pendingBytes: 0,
+            pausedReason: null,
+            wakeLockHeld: false,
+            storagePersisted: true,
+            notices: [],
+          },
+          pacerSnapshot: null,
+          audioUploadActive: false,
+          error: null,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/2\.0 MiB/)).toBeTruthy();
+    expect(screen.queryByText(/MiB saved/)).toBeNull();
+  });
+
   it("renders durable bytes saved and sealed segments count in active and stopped keeper states", async () => {
     const { container, rerender } = render(
       <RecordLiveVideoPanel
