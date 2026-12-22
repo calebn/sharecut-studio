@@ -21,6 +21,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.record import guest_attach
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.services.session_sync.service import SessionSyncService
@@ -126,7 +127,7 @@ def test_guest_record_workers_preserve_join_barrier_and_command_order(
     blocked = BlockedCall()
     commands = []
     join = RecordSessionService.join
-    dispatch = record_share.route_record_ws_message
+    dispatch = guest_attach.route_record_ws_message
 
     def joining(self, **kwargs):
         result = join(self, **kwargs)
@@ -142,7 +143,7 @@ def test_guest_record_workers_preserve_join_barrier_and_command_order(
         return result
 
     monkeypatch.setattr(RecordSessionService, "join", joining)
-    monkeypatch.setattr(record_share, "route_record_ws_message", route)
+    monkeypatch.setattr(guest_attach, "route_record_ws_message", route)
     with TestClient(create_app()) as client, ThreadPoolExecutor(max_workers=1) as pool:
 
         def connect():
