@@ -90,13 +90,14 @@ function participant(id: string, generation = 1): RecordParticipant {
 function room(
   sessionId = "room",
   peers: RecordParticipant[] = [],
+  hostGeneration = 1,
 ): RecordSnapshot {
   return {
     session_id: sessionId,
     state: "lobby",
     take_index: 0,
     caps: { recorded: 4, producers: 2 },
-    participants: [participant("p_host"), ...peers],
+    participants: [participant("p_host", hostGeneration), ...peers],
   };
 }
 function snapshot(value: RecordSnapshot) {
@@ -187,11 +188,11 @@ it.each(["same-room", "new-room", "initial-null"])(
   },
 );
 
-it("replaces an old connection generation before its new offer and rejects a stale offer", async () => {
-  mount(room("room", [participant("guest", 1)]));
+it("replaces an old peer connection before its new offer and rejects one for this page's earlier connection", async () => {
+  mount(room("room", [participant("guest", 1)], 2));
   const previous = first(PeerConnection.instances);
   await deliver(
-    snapshot(room("room", [participant("guest", 2)])),
+    snapshot(room("room", [participant("guest", 2)], 2)),
     offer("guest", 1),
     offer("guest", 2),
   );

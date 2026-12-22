@@ -334,7 +334,6 @@ export class RecordMesh {
     return this.enqueue(slot, () => this.applySignal(slot, msg));
   }
 
-  /** A peer can signal before this page's roster lists it; nothing resends it. */
   private holdEarly(msg: RecordSignal): void {
     const held = this.early.get(msg.from) ?? [];
     held.push(msg);

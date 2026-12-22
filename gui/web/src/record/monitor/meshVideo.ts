@@ -183,8 +183,7 @@ function transceiverOf(
  * Sets whether one of this peer's transceivers sends. A stopped camera turns
  * the transceiver to receive only, so the peer's browser mutes the track
  * through negotiation and their tile drops back to the name instead of
- * freezing on the last frame. A mic turns a transceiver that the peer's offer
- * created into a sending one. True when the direction changed.
+ * freezing on the last frame. True when the direction changed.
  */
 export function setSending(
   slot: VideoSlot,
