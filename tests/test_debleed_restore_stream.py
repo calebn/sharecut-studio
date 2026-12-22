@@ -19,6 +19,7 @@ from podcast_mcp.engines.debleed_audio_io import (
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.util.binaries import resolve_ffmpeg
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import run
 
 RATE = 16_000
@@ -201,3 +202,138 @@ def test_a_whole_file_region_over_many_blocks_stays_bounded_and_byte_equal(
     assert out.read_bytes() == _reference_bytes(deb, raw, regions, 0.02, tmp_path)
     assert peak < 100 * block * 8
     assert peak < n * 8 // 2
+
+
+def _pcm16(path: Path, frames: np.ndarray, *, drop_bytes: int = 0) -> Path:
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(frames.shape[1])
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes(frames.astype("<i2").tobytes())
+    if drop_bytes:
+        path.write_bytes(path.read_bytes()[:-drop_bytes])
+    return path
+
+
+def _frames(n: int, channels: int, seed: int) -> np.ndarray:
+    return np.random.default_rng(seed).integers(-32768, 32768, (n, channels)).astype(np.int16)
+
+
+def _read_frames(path: Path) -> np.ndarray:
+    with wave.open(str(path), "rb") as handle:
+        data = handle.readframes(handle.getnframes())
+        return np.frombuffer(data, dtype="<i2").reshape(-1, handle.getnchannels())
+
+
+def _reference_pcm16(
+    deb: np.ndarray, raw: np.ndarray, regions: list[tuple[float, float]], fade_sec: float
+) -> np.ndarray:
+    n = min(len(deb), len(raw))
+    if n == 0:
+        return deb
+    mask = _frozen_mask(n, regions, fade_sec)[:, None]
+    mixed = np.clip(np.rint(deb[:n] * (1.0 - mask) + raw[:n] * mask), -32768, 32767)
+    return np.where(mask > 0, mixed, deb[:n]).astype(np.int16)
+
+
+@pytest.mark.parametrize("channels", [1, 2, 3])
+@pytest.mark.parametrize(
+    ("deb_n", "raw_n", "regions"),
+    [
+        (5000, 5000, [(0.05, 0.2)]),
+        (5000, 4321, [(0.05, 0.15), (0.1, 0.25), (0.24, 9.0)]),
+        (4321, 5000, [(0.0, 9.0)]),
+        (5000, 5000, []),
+        (5000, 0, [(0.05, 0.2)]),
+        (0, 5000, [(0.05, 0.2)]),
+    ],
+)
+def test_pcm16_restore_blends_the_integer_samples_across_blocks(
+    tmp_path: Path, channels: int, deb_n: int, raw_n: int, regions: list[tuple[float, float]]
+) -> None:
+    deb, raw = _frames(deb_n, channels, 1), _frames(raw_n, channels, 2)
+    out = tmp_path / "out.wav"
+    write_restored_debleed_wav(
+        _pcm16(tmp_path / "deb.wav", deb), _pcm16(tmp_path / "raw.wav", raw), regions, out
+    )
+    np.testing.assert_array_equal(_read_frames(out), _reference_pcm16(deb, raw, regions, 0.02))
+
+
+def test_pcm16_restore_uses_the_whole_frames_of_a_cut_off_recording(tmp_path: Path) -> None:
+    deb, raw = _frames(5000, 2, 1), _frames(5000, 2, 2)
+    out = tmp_path / "out.wav"
+    write_restored_debleed_wav(
+        _pcm16(tmp_path / "deb.wav", deb),
+        _pcm16(tmp_path / "raw.wav", raw, drop_bytes=4 * 300),
+        [(0.0, 9.0)],
+        out,
+    )
+    np.testing.assert_array_equal(
+        _read_frames(out), _reference_pcm16(deb, raw[:4700], [(0.0, 9.0)], 0.02)
+    )
+
+
+@pytest.mark.parametrize("riff_short_by", [36, 600, 4000])
+def test_pcm16_restore_stops_where_a_too_small_riff_size_ends(
+    tmp_path: Path, riff_short_by: int
+) -> None:
+    deb, raw = _frames(5000, 1, 1), _frames(5000, 1, 2)
+    raw_path = _pcm16(tmp_path / "raw.wav", raw)
+    data = bytearray(raw_path.read_bytes())
+    data[4:8] = (len(data) - 8 - riff_short_by).to_bytes(4, "little")
+    raw_path.write_bytes(data)
+    out = tmp_path / "out.wav"
+    write_restored_debleed_wav(_pcm16(tmp_path / "deb.wav", deb), raw_path, [(0.0, 9.0)], out)
+    np.testing.assert_array_equal(
+        _read_frames(out),
+        _reference_pcm16(deb, raw[: 5000 - riff_short_by // 2], [(0.0, 9.0)], 0.02),
+    )
+
+
+def test_a_stray_byte_after_the_last_whole_frame_is_ignored(tmp_path: Path) -> None:
+    path = _pcm16(tmp_path / "odd.wav", _frames(5000, 1, 1))
+    data = bytearray(path.read_bytes()) + b"\x01\x00"
+    data[40:44] = (5000 * 2 + 1).to_bytes(4, "little")
+    data[4:8] = (len(data) - 8).to_bytes(4, "little")
+    path.write_bytes(data)
+    assert debleed_audio_io._pcm16_wav_shape(path) == (RATE, 1, 5000)
+
+
+def test_a_payload_cut_inside_a_frame_is_not_read_as_pcm16(tmp_path: Path) -> None:
+    cut = _pcm16(tmp_path / "cut.wav", _frames(5000, 2, 1), drop_bytes=3)
+    assert debleed_audio_io._pcm16_wav_shape(cut) is None
+
+
+def test_pcm16_restore_holds_a_few_blocks_whatever_the_length(tmp_path: Path) -> None:
+    import tracemalloc
+
+    n = 2_000_000
+    deb = _pcm16(tmp_path / "deb.wav", _frames(n, 1, 1))
+    raw = _pcm16(tmp_path / "raw.wav", _frames(n, 1, 2))
+    with patch.object(debleed_audio_io, "PCM_STREAM_CHUNK_FRAMES", 20_000):
+        tracemalloc.start()
+        write_restored_debleed_wav(deb, raw, [(0.0, 1e9)], tmp_path / "out.wav")
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+    assert peak < n
+
+
+def test_pcm16_restore_refuses_a_recording_that_shrinks_while_it_is_read(tmp_path: Path) -> None:
+    deb = _pcm16(tmp_path / "deb.wav", _frames(5000, 1, 1))
+    raw = _pcm16(tmp_path / "raw.wav", _frames(5000, 1, 2))
+    out = tmp_path / "sub" / "out.wav"
+    shape = debleed_audio_io._pcm16_wav_shape
+
+    def then_cut(path: Path) -> tuple[int, int, int] | None:
+        found = shape(path)
+        if path == raw:
+            raw.write_bytes(raw.read_bytes()[:-2000])
+        return found
+
+    with (
+        patch.object(debleed_audio_io, "_pcm16_wav_shape", then_cut),
+        pytest.raises(CodedValueError) as caught,
+    ):
+        write_restored_debleed_wav(deb, raw, [(0.0, 9.0)], out)
+    assert caught.value.code == "audio_changed_while_read"
+    assert list(out.parent.iterdir()) == []

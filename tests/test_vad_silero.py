@@ -57,6 +57,42 @@ def test_speech_probs_low_for_silence():
     assert float(probs.mean()) < 0.1
 
 
+def _bursts(size: int) -> np.ndarray:
+    rng = np.random.default_rng(11)
+    t = np.arange(size) / vad_silero.SileroVAD.SAMPLE_RATE
+    voice = 0.2 * np.sin(2 * np.pi * 140.0 * t) * (np.sin(2 * np.pi * 3.0 * t) > 0)
+    return (voice + 0.01 * rng.standard_normal(size)).astype(np.float32)
+
+
+@pytest.mark.parametrize("batch_windows", [1, 7, 10_000])
+@pytest.mark.parametrize("size", [1, 511, 512, 513, 512 * 7, 512 * 40 + 3])
+def test_speech_probs_equal_faster_whispers_own_run(
+    monkeypatch: pytest.MonkeyPatch, size: int, batch_windows: int
+) -> None:
+    """The session is driven here, so an upgrade that changes its contract must fail this."""
+    vad = vad_silero.SileroVAD()
+    window, context = vad.WINDOW_SAMPLES, vad.CONTEXT_SAMPLES
+    samples = _bursts(size)
+    padded = np.pad(samples, (0, -size % window))
+    whole = vad._model(padded, num_samples=window, context_size_samples=context)
+    monkeypatch.setattr(vad_silero.SileroVAD, "BATCH_WINDOWS", batch_windows)
+    # A batch of another size may round differently in the last bit on some CPUs.
+    np.testing.assert_allclose(vad.speech_probs(samples), np.ravel(whole), rtol=0, atol=1e-5)
+
+
+def test_speech_probs_copy_one_batch_not_the_recording(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tracemalloc
+
+    vad = vad_silero.SileroVAD()
+    monkeypatch.setattr(vad_silero.SileroVAD, "BATCH_WINDOWS", 50)
+    samples = _bursts(vad.SAMPLE_RATE * 60)
+    tracemalloc.start()
+    vad.speech_probs(samples)
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak < samples.nbytes // 4
+
+
 def test_get_shared_vad_returns_singleton():
     first = vad_silero.get_shared_vad()
     second = vad_silero.get_shared_vad()
