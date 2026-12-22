@@ -4,12 +4,10 @@ import {
   type VideoCameraResponse,
   type VideoCollectResponse,
 } from "../api";
+import { useProjectMutation } from "../hooks/useProjectMutation";
 import { formatBytes } from "../models";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { errorMessage } from "../utils/apiError";
-
-const COLLECT_FAILED = "Couldn't collect media. Try again.";
 
 function filesLabel(count: number): string {
   return count === 1 ? "1 file" : `${count} files`;
@@ -99,8 +97,11 @@ export function VideoCollectMedia({
   const basis = outside.join("\n");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [message, setMessage] = useState("");
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    busy: working,
+    error,
+    run: runMutation,
+  } = useProjectMutation("video-collect");
   const abortRef = useRef<AbortController | null>(null);
   const shownPlan =
     plan !== null && plan.basis === basis ? plan.response : null;
@@ -113,39 +114,36 @@ export function VideoCollectMedia({
       if (abortRef.current !== null) return;
       const controller = new AbortController();
       abortRef.current = controller;
-      setWorking(true);
       onWorkingChange(true);
-      setError(null);
       setMessage("");
       try {
-        const body = await collectVideoMedia({
-          projectPath,
-          apply: expected !== null,
-          expectFiles: expected?.would_collect,
-          expectBytes: expected?.bytes_to_copy,
-          signal: controller.signal,
-        });
+        // The shared mutation hook owns busy and error, as for every API call.
+        const body = await runMutation(() =>
+          collectVideoMedia({
+            projectPath,
+            apply: expected !== null,
+            expectFiles: expected?.would_collect,
+            expectBytes: expected?.bytes_to_copy,
+            signal: controller.signal,
+          }),
+        );
         if (controller.signal.aborted) return;
-        if (expected === null) {
+        if (body === undefined) {
+          setPlan(null);
+        } else if (expected === null) {
           setPlan({ response: body, basis });
         } else {
           setPlan(null);
           setMessage(resultLine(body));
           await onCollected();
         }
-      } catch (failure) {
-        if (!controller.signal.aborted) {
-          setPlan(null);
-          setError(errorMessage(failure, COLLECT_FAILED));
-        }
       } finally {
         abortRef.current = null;
         // Always tell the panel, also when an unmount aborted the request.
         onWorkingChange(false);
-        if (!controller.signal.aborted) setWorking(false);
       }
     },
-    [basis, onCollected, onWorkingChange, projectPath],
+    [basis, onCollected, onWorkingChange, projectPath, runMutation],
   );
 
   if (outside.length === 0 && message === "" && error === null) {
