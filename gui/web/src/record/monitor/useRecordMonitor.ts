@@ -22,6 +22,7 @@ import {
   readPeerLevels,
   sameLevels,
 } from "./peerLevels";
+import { holdRemoteStream } from "./remoteSink";
 import { type SignalPayload, subscribeRecordSignal } from "./signalBus";
 
 type Args = {
@@ -114,6 +115,7 @@ class MonitorResources {
   private readonly sources = new Map<string, AudioNode>();
   private readonly oscillators = new Map<string, OscillatorNode>();
   private readonly taps = new Map<string, PeerLevelTap>();
+  private readonly sinks = new Map<string, () => void>();
   private ctx: AudioContext | null = null;
   private mesh: RecordMesh | null = null;
   private readonly goneTimers = new Map<string, number>();
@@ -182,9 +184,14 @@ class MonitorResources {
     const sources = this.sources;
     const oscillators = this.oscillators;
     const taps = this.taps;
+    const sinks = this.sinks;
     const dropTap = (peerId: string) => {
       taps.get(peerId)?.dispose();
       taps.delete(peerId);
+    };
+    const dropSink = (peerId: string) => {
+      sinks.get(peerId)?.();
+      sinks.delete(peerId);
     };
     if (!enabled || !localId || !sessionId) {
       this.mesh?.dispose();
@@ -201,6 +208,9 @@ class MonitorResources {
       }
       for (const id of [...taps.keys()]) {
         dropTap(id);
+      }
+      for (const id of [...sinks.keys()]) {
+        dropSink(id);
       }
       const ctx = this.ctx;
       this.ctx = null;
@@ -261,6 +271,8 @@ class MonitorResources {
         }
         const gen = (gens.get(peerId) ?? 0) + 1;
         gens.set(peerId, gen);
+        dropSink(peerId);
+        sinks.set(peerId, holdRemoteStream(stream));
         const source = ctx.createMediaStreamSource(stream);
         attachRemoteSource(
           graph,
@@ -298,6 +310,7 @@ class MonitorResources {
           }
           detachE2eRemote(sources, oscillators, peerId);
           dropTap(peerId);
+          dropSink(peerId);
           this.observe({ kind: "peer-count", count: sources.size });
         }, holdMs);
         gone.set(peerId, timer);
@@ -337,6 +350,9 @@ class MonitorResources {
       }
       for (const id of [...taps.keys()]) {
         dropTap(id);
+      }
+      for (const id of [...sinks.keys()]) {
+        dropSink(id);
       }
       this.ctx = null;
       void ctx.close();
