@@ -437,7 +437,7 @@ describe("guests and the empty library", () => {
 
 describe("Export", () => {
   const file = (name = "cold-open.sharecutseg") => ({
-    blob: new Blob(["zip"], { type: "application/zip" }),
+    blob: new Blob(["zip"], { type: "application/vnd.sharecut.segment+zip" }),
     filename: name,
   });
 
@@ -514,7 +514,7 @@ describe("Export", () => {
     ];
     const sent = first(shareArg.files);
     expect(sent.name).toBe("cold-open.sharecutseg");
-    expect(sent.type).toBe("application/zip");
+    expect(sent.type).toBe("application/vnd.sharecut.segment+zip");
     expect(click).not.toHaveBeenCalled();
     Reflect.deleteProperty(navigator, "canShare");
     Reflect.deleteProperty(navigator, "share");

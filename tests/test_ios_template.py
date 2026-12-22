@@ -638,11 +638,14 @@ def test_each_exported_type_is_a_zip_with_its_own_extension_and_mime() -> None:
         SEG_ID: ["application/vnd.sharecut.segment+zip"],
         KIT_ID: ["application/vnd.sharecut.kit+zip"],
     }
-    # Studio serves each exported file with the type declared here.
+    # Studio serves each exported file with the type declared here, and the web knows both.
     assert {i: t["public.mime-type"] for i, t in tags.items()} == {
         SEG_ID: [SEGMENT_FILE_TYPE],
         KIT_ID: [KIT_FILE_TYPE],
     }
+    web = (ROOT / "gui/web/src/system/importSheet/classifyBundle.ts").read_text(encoding="utf-8")
+    web_types = dict(re.findall(r'export const (\w+_FILE_TYPE) = "([^"]+)";', web))
+    assert web_types == {"SEGMENT_FILE_TYPE": SEGMENT_FILE_TYPE, "KIT_FILE_TYPE": KIT_FILE_TYPE}
     exts = {e for t in tags.values() for e in t["public.filename-extension"]}
     rust = (TAURI / "src/open_bundle.rs").read_text(encoding="utf-8")
     match = re.search(r"const BUNDLE_EXTENSIONS: \[&str; \d+\] = \[([^\]]*)\]", rust)
