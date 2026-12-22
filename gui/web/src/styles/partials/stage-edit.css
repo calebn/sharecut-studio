@@ -51,6 +51,11 @@
   background: var(--color-bg-base);
 }
 
+/* A folded stacked frame with no room for the Script under the lanes. */
+.edit-script[hidden] {
+  display: none;
+}
+
 .edit-workspace--stacked .edit-script {
   border-inline-start: 0;
   border-block-start: 1px solid var(--color-border);

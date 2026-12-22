@@ -36,6 +36,17 @@ html[data-frame-short] .edit-workspace--stacked .edit-script {
   min-block-size: var(--stage-stacked-script-folded-min);
 }
 
+/* Every lane is whole without the Script's floor under it (useScriptFits): the
+   lanes keep their room and the Script is clipped to the rest. */
+html[data-frame-short] .edit-workspace--lanes-first .edit-timeline-col {
+  min-block-size: min(var(--stage-stacked-lanes-min), 100%);
+}
+
+html[data-frame-short] .edit-workspace--lanes-first .edit-script {
+  min-block-size: 0;
+  overflow: clip;
+}
+
 @container app (max-height: 15rem) {
   html[data-frame-short] .edit-workspace--stacked .edit-timeline-col,
   html[data-frame-short] .edit-workspace--stacked .edit-script {

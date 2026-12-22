@@ -4,6 +4,7 @@ import {
   MARKER_ROW_HEIGHT,
   MAX_FIT_LANE_HEIGHT,
   RULER_HEIGHT,
+  SHRUNK_LANE_MIN_PX,
 } from "../utils/layout";
 import { xAtTime } from "./rulerMath";
 
@@ -12,10 +13,15 @@ const CLIP_SLACK_PX = 6;
 
 type ItemBox = { left: number; width: number };
 
-/** A lane is 72 px at the least and 240 px at the most; anything else, or no number, is the least. */
+/**
+ * A lane is 72 to 240 px; anything else, or no number, is 72. The one exception
+ * is a short touch screen's shrunk lane (from {@link SHRUNK_LANE_MIN_PX}).
+ */
 export function clampLaneHeight(px: number | undefined): number {
-  if (px === undefined || !Number.isFinite(px)) return LANE_HEIGHT;
-  return Math.round(Math.min(MAX_FIT_LANE_HEIGHT, Math.max(LANE_HEIGHT, px)));
+  if (px === undefined || !Number.isFinite(px) || px < SHRUNK_LANE_MIN_PX) {
+    return LANE_HEIGHT;
+  }
+  return Math.round(Math.min(MAX_FIT_LANE_HEIGHT, px));
 }
 
 /** The window start that puts `playhead` at the middle of a `width` px lane, as the phone's fixed playhead does. */

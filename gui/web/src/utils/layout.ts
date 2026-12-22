@@ -7,6 +7,8 @@
  * keeps root fallbacks for chrome outside the timeline.
  */
 export const LANE_HEIGHT = 72;
+/** The shortest shrunk lane on a short touch screen (#4947): its clip is still 44 px tall. */
+export const SHRUNK_LANE_MIN_PX = 64;
 export const RULER_HEIGHT = 24;
 /** Height of one marker row in CSS px at a 16 px root (1.5 rem). */
 export const MARKER_ROW_HEIGHT = 24;

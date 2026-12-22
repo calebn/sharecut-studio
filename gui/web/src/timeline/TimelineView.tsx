@@ -94,6 +94,7 @@ import {
   selectOnTimeline,
   selectSocialOnTimeline,
 } from "./selectOnTimeline";
+import { clearShortLanes, fitShortLanes } from "./shortLaneFit";
 import { snapActive } from "./snapOverlay";
 import {
   FollowPlayheadChip,
@@ -506,17 +507,27 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   });
   const refitLanes = useCallback(() => {
     const inputs = fitInputsRef.current;
-    const next = resolveLaneHeight({
-      mode: inputs.mode,
-      fixedPx: inputs.fixedPx,
-      availablePx:
-        stageHeightRef.current -
-        RULER_HEIGHT -
-        inputs.markerLaneHeightPx -
-        FIT_GUTTER,
-      trackCount: inputs.trackCount,
-      fit: inputs.fit,
-    });
+    const shrunk =
+      inputs.fit.kind === "touchShort"
+        ? fitShortLanes(scrollRef.current, {
+            trackCount: inputs.trackCount,
+            markerLaneHeightPx: inputs.markerLaneHeightPx,
+            floorPx: inputs.fit.floorPx,
+          })
+        : clearShortLanes(scrollRef.current);
+    const next =
+      shrunk ??
+      resolveLaneHeight({
+        mode: inputs.mode,
+        fixedPx: inputs.fixedPx,
+        availablePx:
+          stageHeightRef.current -
+          RULER_HEIGHT -
+          inputs.markerLaneHeightPx -
+          FIT_GUTTER,
+        trackCount: inputs.trackCount,
+        fit: inputs.fit,
+      });
     useDawStore.getState().setDrawnLaneHeightPx(next);
     if (next !== fittedLaneHeightRef.current) {
       fittedLaneHeightRef.current = next;
@@ -597,7 +608,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     stageHeightRef.current = el.clientHeight;
     // Fixed mode ignores the stage height; the layout effect above
     // re-resolves when the mode or fixed px changes.
-    if (fitInputsRef.current.mode === "fit") {
+    const { mode, fit } = fitInputsRef.current;
+    if (mode === "fit" || fit.kind === "touchShort") {
       refitLanes();
     }
     if (useDawStore.getState().followingClientId) {
@@ -635,6 +647,12 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   // Unmounting (shell switch, project close) drops the measured width and
   // drawn lane height, so the next timeline's first render uses the shell
   // estimate and a height step falls back to the saved fixed px.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    return () => {
+      clearShortLanes(el);
+    };
+  }, []);
   useLayoutEffect(
     () => () => {
       const s = useDawStore.getState();

@@ -12,6 +12,7 @@ import {
   markerRows,
   resolveLaneHeight,
   shortTouchFloorPx,
+  shrunkShortLane,
   useGestureStable,
 } from "./timelineMetrics";
 
@@ -158,6 +159,33 @@ describe("resolveLaneHeight", () => {
       expect(shortTouchFloorPx(32)).toBe(104);
       expect(short({ floorPx: shortTouchFloorPx(32) })).toBe(104);
     });
+  });
+});
+
+describe("shrunkShortLane", () => {
+  const fit = (spacePx: number, trackCount = 2, floorPx = 72) =>
+    shrunkShortLane({ spacePx, headerSparePx: 4, trackCount, floorPx });
+
+  it("keeps the floor while every track is whole at it", () => {
+    expect(fit(144)).toBeNull();
+  });
+
+  it("shrinks without the header when the space allows", () => {
+    expect(fit(130)).toEqual({ lanePx: 65, headerTrimPx: 0 });
+  });
+
+  it("trims the header when only that makes every track whole", () => {
+    expect(fit(127)).toEqual({ lanePx: 65, headerTrimPx: 4 });
+    expect(fit(124)).toEqual({ lanePx: 64, headerTrimPx: 4 });
+  });
+
+  it("keeps the floor when a track would still be cut", () => {
+    expect(fit(123)).toBeNull();
+    expect(fit(127, 3)).toBeNull();
+  });
+
+  it("never undercuts a floor that large text raised", () => {
+    expect(fit(150, 2, 78)).toBeNull();
   });
 });
 

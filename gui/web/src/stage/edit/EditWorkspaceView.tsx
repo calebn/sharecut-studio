@@ -16,6 +16,10 @@ export interface EditWorkspaceViewProps {
   scriptHidden: boolean;
   /** Shift+T gives the Script the whole stage. */
   scriptFocus: boolean;
+  /** A folded stacked frame cannot hold the Script under the lanes: it is not drawn. */
+  scriptNoRoom?: boolean;
+  /** The lanes are all whole under their floor: they keep it, and the Script is clipped. */
+  lanesFirst?: boolean;
   scriptWidthRem: number;
   /** In and Out, the occurrence choice and the word handles, when the selection sheet does not carry them. */
   rangeFields?: ReactNode;
@@ -49,6 +53,8 @@ export function EditWorkspaceView({
   guest = false,
   scriptHidden,
   scriptFocus,
+  scriptNoRoom = false,
+  lanesFirst = false,
   scriptWidthRem,
   rangeFields,
   actionBar,
@@ -101,7 +107,8 @@ export function EditWorkspaceView({
         `edit-workspace--${arrangement}`,
         guest ? "edit-workspace--guest" : "",
         scriptFocus ? "edit-workspace--script-focus" : "",
-        scriptShown ? "" : "edit-workspace--script-hidden",
+        scriptShown && !scriptNoRoom ? "" : "edit-workspace--script-hidden",
+        lanesFirst ? "edit-workspace--lanes-first" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -135,7 +142,12 @@ export function EditWorkspaceView({
         </div>
       ) : null}
       {scriptShown ? (
-        <div ref={bindings?.script} className="edit-script" tabIndex={-1}>
+        <div
+          ref={bindings?.script}
+          className="edit-script"
+          hidden={scriptNoRoom}
+          tabIndex={-1}
+        >
           {scriptFocus ? overview : null}
           {script}
         </div>

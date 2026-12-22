@@ -11,6 +11,7 @@ import {
 describe("clampLaneHeight", () => {
   it("holds a lane to 72 through 240 px", () => {
     expect(clampLaneHeight(60)).toBe(72);
+    expect(clampLaneHeight(65)).toBe(65);
     expect(clampLaneHeight(72)).toBe(72);
     expect(clampLaneHeight(104)).toBe(104);
     expect(clampLaneHeight(240)).toBe(240);

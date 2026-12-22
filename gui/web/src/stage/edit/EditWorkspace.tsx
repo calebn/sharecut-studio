@@ -43,6 +43,7 @@ import { useInspectorOpen } from "./useInspectorOpen";
 import { useLargeTextLayout } from "./useLargeTextLayout";
 import { useRevealEditedLane } from "./useRevealEditedLane";
 import { useScriptBarForm } from "./useScriptBarForm";
+import { useScriptFits } from "./useScriptFits";
 import { useScriptFocusHandoff } from "./useScriptFocusHandoff";
 import { useScriptSize } from "./useScriptSize";
 import {
@@ -194,9 +195,11 @@ function EditWorkspaceAdapter({
   const phone = arrangement === "phone";
   const scriptClear = useDawStore((s) => s.scriptHeaderClear);
   const setScriptClear = useDawStore((s) => s.setScriptHeaderClear);
+  const scriptRoom = useScriptFits(root, arrangement === "stacked");
+  const scriptNoRoom = scriptRoom === "hidden" && !scriptFocus;
   const scriptShown = phone
     ? editSurface === "text"
-    : !scriptCollapsed || scriptFocus;
+    : (!scriptCollapsed && !scriptNoRoom) || scriptFocus;
   // Memoized: a new element would re-render the timeline it is slotted into.
   const headers = useMemo(
     () => (
@@ -350,6 +353,8 @@ function EditWorkspaceAdapter({
       guest={guestShare}
       scriptHidden={scriptCollapsed}
       scriptFocus={scriptFocus}
+      scriptNoRoom={scriptNoRoom}
+      lanesFirst={scriptRoom === "clipped"}
       scriptWidthRem={size.widthRem}
       rangeFields={rangeFields}
       actionBar={actionBar}

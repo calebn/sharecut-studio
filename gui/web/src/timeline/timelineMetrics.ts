@@ -22,6 +22,7 @@ import {
   MARKER_LANE_HEIGHT,
   MAX_FIT_LANE_HEIGHT,
   markerRowHeight,
+  SHRUNK_LANE_MIN_PX,
 } from "../utils/layout";
 import type { ClippingFlag } from "./clippingFlags";
 
@@ -144,6 +145,31 @@ const SHORT_TOUCH_FLOOR_REM = 3.25;
  */
 export function shortTouchFloorPx(rootFontPx: number): number {
   return Math.max(LANE_HEIGHT, Math.ceil(rootFontPx * SHORT_TOUCH_FLOOR_REM));
+}
+
+/**
+ * A short touch screen whose tracks almost fit (#4947) draws lanes under the
+ * floor, giving up the header's spare pixels if it must, only when that shows
+ * every track whole. Null keeps the floor and the lanes scroll. A floor that
+ * large text raised for the identity chip is never undercut.
+ */
+export function shrunkShortLane(input: {
+  /** Height under the ruler and marker lane with the header untrimmed. */
+  spacePx: number;
+  headerSparePx: number;
+  trackCount: number;
+  floorPx: number;
+}): { lanePx: number; headerTrimPx: number } | null {
+  const { spacePx, headerSparePx, trackCount, floorPx } = input;
+  if (floorPx > LANE_HEIGHT || trackCount <= 0) return null;
+  if (floorPx * trackCount <= spacePx) return null;
+  for (const headerTrimPx of [0, headerSparePx]) {
+    const each = Math.floor((spacePx + headerTrimPx) / trackCount);
+    if (each >= SHRUNK_LANE_MIN_PX) {
+      return { lanePx: Math.min(each, floorPx), headerTrimPx };
+    }
+  }
+  return null;
 }
 
 /**
