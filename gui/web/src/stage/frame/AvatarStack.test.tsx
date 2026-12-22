@@ -288,24 +288,11 @@ describe("AvatarStack", () => {
       await expectNoA11yViolations(container);
     });
 
-    it("can still stop following a person who left, and takes them back if they return", async () => {
+    it("takes a person who left back if they return", () => {
       roster(["a", "Ada"]);
-      act(() => {
-        useDawStore.setState({ followingClientId: "a" });
-      });
       openMenu();
-      act(() => {
-        useDawStore.setState({
-          sessionClients: sessionRoster([person("me", "Me")]),
-        });
-      });
-      await userEvent.click(
-        screen.getByRole("menuitem", { name: "Stop following" }),
-      );
-      // The command toggles: asked to follow the followed person, it stops.
-      expect(execute).toHaveBeenCalledWith("presence.follow", {
-        clientId: "a",
-      });
+      roster();
+      expect(screen.getByRole("group", { name: /Left$/ })).toBeTruthy();
       roster(["a", "Ada"]);
       expect(screen.queryByRole("group", { name: /Left$/ })).toBeNull();
       expect(
@@ -331,14 +318,26 @@ describe("AvatarStack", () => {
       expect(screen.queryByRole("group", { name: "People" })).toBeNull();
     });
 
-    it("keeps its Go to row when the person's place stops being somewhere to go", () => {
+    it("keeps its Go to row, disabled with a reason, when there is nowhere left to go", async () => {
       roster(["a", "Ada"]);
       openMenu();
-      const before = rows();
+      const before = screen.getAllByRole("menuitem").length;
       act(() => {
         useDawStore.setState({ stage: "review" });
       });
-      expect(rows()).toEqual(before);
+      expect(screen.getAllByRole("menuitem")).toHaveLength(before);
+      const goTo = screen.getByRole("menuitem", {
+        name: "Go to where they are",
+      });
+      expect(goTo).toHaveAttribute("aria-disabled", "true");
+      expect(goTo).toHaveAccessibleDescription("Nowhere to go right now.");
+      await userEvent.click(goTo);
+      expect(execute).not.toHaveBeenCalled();
+
+      act(() => {
+        useDawStore.setState({ stage: "edit" });
+      });
+      expect(goTo).not.toHaveAttribute("aria-disabled");
     });
   });
 

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { expectSurfaceAxeClean } from "./axe";
+import { followPill, openPeopleMenu } from "./follow";
 import { fontsReady } from "./fontsReady";
 import {
   episodeName,
@@ -9,9 +10,11 @@ import {
   SHORT_WINDOW,
   SIZES,
   type Size,
+  seeEveryHint,
   withGuestLink,
   withGuestLinks,
   withGuestPage,
+  withSharedProject,
 } from "./guestLink";
 import {
   afterFrames,
@@ -856,6 +859,67 @@ for (const size of [PHONE, SHORT_WINDOW]) {
     );
   });
 }
+
+// The followed name makes the follower's line longer than the menu, and the
+// line loses it when that person leaves.
+test(`at ${at(PHONE)} with touch, a follower of a long-named person keeps every row in place when that person leaves`, async ({
+  browser,
+}) => {
+  const long = "Christopher Nguyen";
+  const wide = { viewport: { width: DESKTOP.width, height: DESKTOP.height } };
+  const phoneSize = {
+    viewport: { width: PHONE.width, height: PHONE.height },
+    hasTouch: true,
+  };
+  await withSharedProject(
+    browser,
+    [phoneSize, wide, wide],
+    ["editor", "commenter"],
+    async ([, guest, follower, followed], links) => {
+      for (const [page, name] of [
+        [follower!, "Bo"],
+        [followed!, long],
+      ] as const) {
+        await seeEveryHint(page);
+        await page.addInitScript(
+          (chosen) =>
+            localStorage.setItem("podcast-mcp-guest-comment-name", chosen),
+          name,
+        );
+        await openGuestShare(page, links.commenter);
+      }
+      const face = follower!.locator(
+        `.avatar-header .avatar-face[aria-label^="${long}"]`,
+      );
+      const people = await openPeopleMenu(follower!, face);
+      await people.getByRole("menuitem", { name: "Follow" }).click();
+      await expect(followPill(follower!)).toContainText(long);
+
+      await openGuestShare(guest!, links.editor);
+      const menu = await openHeaderMore(guest!);
+      const card = menu.getByRole("group", { name: /^Bo,/ });
+      await expect(card).toHaveAccessibleName(new RegExp(`Following ${long}$`));
+      await expect(
+        menu.getByRole("group", { name: new RegExp(`^${long},`) }),
+      ).toBeVisible();
+      await menu.evaluate((panel) =>
+        Promise.all(panel.getAnimations().map((a) => a.finished)),
+      );
+      const boxes = () =>
+        menu
+          .locator('.avatar-card-head, [role^="menuitem"]')
+          .evaluateAll((items) =>
+            items.map((item) => item.getBoundingClientRect().toJSON()),
+          );
+      const before = await boxes();
+
+      await followed!.close();
+      await expect(card).not.toHaveAccessibleName(/Following/);
+
+      expect(await boxes()).toEqual(before);
+    },
+  );
+});
 
 test.describe("pictures of the header for a person to judge", () => {
   test.skip(!SHOTS_ON, "set GUEST_LOADING_SHOTS to a folder to save them");

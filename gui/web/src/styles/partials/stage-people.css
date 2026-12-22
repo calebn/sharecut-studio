@@ -91,6 +91,20 @@
   font-size: var(--font-size-caption);
 }
 
+/* An open header menu's People rows must not change height while a person's
+   line changes under them. The row's group label carries the full text. */
+.ui-menu-section .avatar-card-name,
+.ui-menu-section .avatar-card-meta {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-menu-section .avatar-card-meta {
+  min-block-size: 1lh;
+}
+
 .avatar-card + .avatar-card {
   border-top: 1px solid var(--color-border-subtle);
 }

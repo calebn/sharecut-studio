@@ -28,6 +28,7 @@ type Handlers = {
 };
 
 const LEFT_REASON = "They left.";
+const NOWHERE_REASON = "Nowhere to go right now.";
 
 function colorStyle(colorIndex: number): CSSProperties {
   return {
@@ -53,7 +54,11 @@ function PersonRows({
 }: Handlers & { card: PersonCard; onSelect: () => void }) {
   return (
     <>
-      <div className="avatar-card-head" aria-hidden="true">
+      <div
+        className="avatar-card-head"
+        aria-hidden="true"
+        title={cardTitle(card)}
+      >
         <span className="avatar-card-who">
           <span className="avatar-card-name">{card.name}</span>
           {isLinkRole(card.roleId) ? (
@@ -63,7 +68,7 @@ function PersonRows({
         <span className="avatar-card-meta">{cardWhere(card)}</span>
       </div>
       <MenuItem
-        disabledReason={card.left && !card.following ? LEFT_REASON : undefined}
+        disabledReason={card.left ? LEFT_REASON : undefined}
         onSelect={() => {
           onFollow(card.id);
           onSelect();
@@ -74,7 +79,9 @@ function PersonRows({
       </MenuItem>
       {card.goTo && onGoTo ? (
         <MenuItem
-          disabledReason={card.left ? LEFT_REASON : undefined}
+          disabledReason={
+            card.left ? LEFT_REASON : card.nowhere ? NOWHERE_REASON : undefined
+          }
           onSelect={() => {
             onGoTo(card.id);
             onSelect();
@@ -270,7 +277,8 @@ export function AvatarStackView({
   const cards = others.map((c) => {
     const card = personCard(c, people, viewer, followingClientId, departed);
     if (!held) return card;
-    const row = { ...card, goTo: held.goTo.has(card.id) };
+    const goTo = held.goTo.has(card.id);
+    const row = { ...card, goTo, nowhere: goTo && !card.goTo };
     return held.left.has(card.id) ? leftCard(row) : row;
   });
 
