@@ -2,7 +2,10 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VideoWriterSink } from "./videoKeeperRuntime";
-import { computeFallbackDigest } from "./videoKeeperWriterHelpers";
+import {
+  computeFallbackDigest,
+  createMemoryWriterSink,
+} from "./videoKeeperWriterHelpers";
 
 const MIB = 1024 * 1024;
 
@@ -38,5 +41,20 @@ describe("computeFallbackDigest", () => {
     const digest = await computeFallbackDigest(zeroWriter([]), 3, 1024);
 
     expect(digest).toBe(bytesToHex(sha256(new Uint8Array(1024))));
+  });
+});
+
+describe("createMemoryWriterSink", () => {
+  it("keeps a segment that holds data and opens the next free index", async () => {
+    const writer = createMemoryWriterSink();
+    await writer.open(0, "avc1");
+    await writer.append(0, new Uint8Array([1, 2]));
+    await writer.append(1, new Uint8Array([3]));
+
+    const index = await writer.open(0, "avc1");
+
+    expect(index).toBe(2);
+    await writer.flush(0);
+    expect(await writer.read(0, 0, 2)).toEqual(new Uint8Array([1, 2]));
   });
 });
