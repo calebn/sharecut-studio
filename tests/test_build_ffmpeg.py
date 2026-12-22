@@ -392,6 +392,34 @@ def test_source_acquisition_atomic_publication(source_delivery, monkeypatch, fai
     assert "=https" in commands[0]
 
 
+@pytest.mark.parametrize("archived", [True, False])
+def test_a_retired_zlib_release_comes_from_the_old_release_folder(
+    source_delivery, monkeypatch, archived
+):
+    builder, policy, cache = source_delivery
+    source = policy["sources"]["zlib"]
+    archive = cache / source["archive"]
+    content = archive.read_bytes()
+    archive.unlink()
+    urls = []
+
+    def download(argv, **kwargs):
+        urls.append(argv[-1])
+        if not (archived and "/fossils/" in argv[-1]):
+            raise RuntimeError("404")
+        Path(argv[argv.index("--output") + 1]).write_bytes(content)
+        return "downloaded"
+
+    monkeypatch.setattr(builder, "_run", download)
+    if archived:
+        assert builder._prepare_sources(cache, download=True)["zlib"].read_bytes() == content
+    else:
+        with pytest.raises(RuntimeError, match="404"):
+            builder._prepare_sources(cache, download=True)
+        assert not archive.exists()
+    assert urls == [source["url"], "https://zlib.net/fossils/" + source["archive"]]
+
+
 def test_local_build_acquires_and_checks_complete_set_before_extraction(
     source_delivery, monkeypatch
 ):
