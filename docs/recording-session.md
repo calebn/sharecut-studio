@@ -1153,7 +1153,16 @@ Recorded peers attach the local send track **before** the first offer
 (`replaceTrack` on a negotiated null sender does not fire remote `ontrack`).
 Inbound `Signal` frames are queued per `(from, to)` pair (up to 64, dropping
 oldest ICE candidates first) and replayed once if they arrive before the mesh
-subscribes. A second offer is not sent after answering when
+subscribes. The mesh also holds a signal from a peer its roster does not list
+yet, and applies it when that peer opens. A signal's `connected_wall_ms` names
+the recipient's connection as the sender saw it: the recipient drops one older
+than its own. A recorded peer adds no transceiver of its own; when a peer's
+offer created the audio transceiver first, the mic goes on it and it turns to
+send. Each remote stream is also held by a muted, playing media element
+(`record/monitor/remoteSink.ts`), because Chromium pulls no audio from a remote
+stream that only Web Audio reads; the mix-minus graph alone reaches the
+speakers. `e2e/record-live-audio.spec.ts` checks that audio arrives both ways
+and at a producer. A second offer is not sent after answering when
 the send track was already included. Others'
 keepers are never touched by a roster change (keeper graph has no dependency
 on remote tracks). Pause/Resume never touches the monitor graph. Test bar
