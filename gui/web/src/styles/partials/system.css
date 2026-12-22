@@ -4078,17 +4078,11 @@ html[data-shell="phone"] .sys-toast-dock {
 }
 
 @container sys-setup (min-width: 40rem) {
-  .sys-setup .sys-card-body {
+  .sys-setup .sys-card-body:not(:has(> .sys-setup-job)) {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-6);
-  }
-
-  .sys-setup .sys-card-body:has(> .sys-setup-job) {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3);
   }
 
   .sys-setup-needed {
