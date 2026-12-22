@@ -155,8 +155,8 @@ export type VideoStudioStubOptions = {
   readonly prepareState?: "building" | "ready" | "cancelled";
 };
 
-export type OverlayPatchCall = {
-  readonly overlayId: string;
+export type OverlayCommandCall = {
+  readonly type: string;
   readonly payload: Record<string, unknown>;
 };
 
@@ -172,7 +172,7 @@ export type AutoReframeCall = {
 export type VideoStudioStubState = {
   readonly overlays: StubOverlayEntry[];
   readonly prepareCalls: PayloadCall[];
-  readonly overlayPatchCalls: OverlayPatchCall[];
+  readonly overlayCommandCalls: OverlayCommandCall[];
   readonly folderDiscoverCalls: PayloadCall[];
   readonly exportRenderCalls: PayloadCall[];
   readonly socialClipRenderCalls: PayloadCall[];
@@ -259,6 +259,15 @@ function strField(
   return typeof val === "string" && val.length > 0 ? val : fallback;
 }
 
+function numField(
+  payload: Record<string, unknown>,
+  key: string,
+  fallback: number,
+): number {
+  const val = payload[key];
+  return typeof val === "number" ? val : fallback;
+}
+
 function patchDocumentEnvelope(
   raw: Record<string, unknown>,
   sections: readonly { readonly key: string; readonly value: unknown }[],
@@ -293,6 +302,53 @@ function patchDocumentEnvelope(
   return next;
 }
 
+/** Apply an overlay command to the stubbed list and name the overlay it changed. */
+function applyOverlayCommand(
+  state: VideoStudioStubState,
+  { type, payload }: OverlayCommandCall,
+): string {
+  if (type === "AddOverlay") {
+    const start = numField(payload, "start", 0);
+    const end = numField(payload, "end", start);
+    const id = `ov-added-${state.overlayCommandCalls.length}`;
+    state.overlays.push({
+      id,
+      kind:
+        payload.kind === "broll" || payload.kind === "still"
+          ? payload.kind
+          : "lower_third",
+      start_sec: start,
+      end_sec: end,
+      duration_sec: end - start,
+      ref: strField(payload, "ref", "speaker-1"),
+      z: numField(payload, "z", 0),
+    });
+    return id;
+  }
+  const id = strField(payload, "overlay_id", "");
+  const at = state.overlays.findIndex((item) => item.id === id);
+  const existing = state.overlays[at];
+  if (!existing) throw new Error(`The stub has no overlay ${id}`);
+  if (type === "RemoveOverlay") {
+    state.overlays.splice(at, 1);
+    return id;
+  }
+  const start = numField(payload, "start", existing.start_sec);
+  const end =
+    type === "MoveOverlay"
+      ? start + existing.duration_sec
+      : numField(payload, "end", existing.end_sec);
+  state.overlays[at] = {
+    ...existing,
+    start_sec: start,
+    end_sec: end,
+    duration_sec: end - start,
+    z: numField(payload, "z", existing.z),
+    ref: strField(payload, "ref", existing.ref),
+  };
+  return id;
+}
+
 export async function enableVideoCapabilityAndStubApi(
   page: Page,
   options: VideoStudioStubOptions = {},
@@ -300,7 +356,7 @@ export async function enableVideoCapabilityAndStubApi(
   const state: VideoStudioStubState = {
     overlays: [...(options.initialOverlays ?? [])],
     prepareCalls: [],
-    overlayPatchCalls: [],
+    overlayCommandCalls: [],
     folderDiscoverCalls: [],
     exportRenderCalls: [],
     socialClipRenderCalls: [],
@@ -383,6 +439,28 @@ export async function enableVideoCapabilityAndStubApi(
       } catch {
         await route.abort().catch(() => undefined);
       }
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === "/api/document/command",
+    async (route) => {
+      const body = parseJsonBody(route.request().postDataJSON());
+      const type = strField(body, "type", "");
+      if (!type.endsWith("Overlay")) {
+        await route.fallback();
+        return;
+      }
+      const call = { type, payload: parseJsonBody(body.payload) };
+      state.overlayCommandCalls.push(call);
+      const overlay_id = applyOverlayCommand(state, call);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          command: { type, payload: { result: { changed: true, overlay_id } } },
+        }),
+      });
     },
   );
 
@@ -615,10 +693,6 @@ export async function enableVideoCapabilityAndStubApi(
     }
 
     if (method === "GET" && pathname === "/api/video/overlays") {
-      const digest =
-        state.overlays.length === 0 && state.overlayPatchCalls.length === 0
-          ? "empty"
-          : `digest-${state.overlayPatchCalls.length}-${state.overlays.length}`;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -630,7 +704,7 @@ export async function enableVideoCapabilityAndStubApi(
           aspect: "16:9",
           width: 1920,
           height: 1080,
-          overlays_digest: digest,
+          overlays_digest: `digest-${state.overlayCommandCalls.length}`,
           brand_template: {
             name: "Default",
             font_family: "IBM Plex Sans",
@@ -643,66 +717,6 @@ export async function enableVideoCapabilityAndStubApi(
             lower_third_duration_sec: 4,
             caption_style_preset: "default",
           },
-        }),
-      });
-      return;
-    }
-
-    if (method === "PATCH" && pathname.startsWith("/api/video/overlays/")) {
-      const encodedId = pathname.slice("/api/video/overlays/".length);
-      const overlayId = decodeURIComponent(encodedId);
-      const payload = parseJsonBody(request.postDataJSON());
-      state.overlayPatchCalls.push({ overlayId, payload });
-      const idx = state.overlays.findIndex((item) => item.id === overlayId);
-      if (idx < 0) {
-        await route.fulfill({
-          status: 404,
-          contentType: "application/json",
-          body: JSON.stringify({ detail: `Overlay ${overlayId} not found.` }),
-        });
-        return;
-      }
-      const existing = state.overlays[idx];
-      const nextStart =
-        typeof payload.move_to_sec === "number"
-          ? payload.move_to_sec
-          : typeof payload.start_sec === "number"
-            ? payload.start_sec
-            : existing.start_sec;
-      const nextEnd =
-        typeof payload.move_to_sec === "number"
-          ? nextStart + (existing.end_sec - existing.start_sec)
-          : typeof payload.end_sec === "number"
-            ? payload.end_sec
-            : existing.end_sec;
-      const nextZ = typeof payload.z === "number" ? payload.z : existing.z;
-      const nextRef =
-        typeof payload.ref === "string" ? payload.ref : existing.ref;
-      const nextMediaPath =
-        typeof payload.media_path === "string"
-          ? payload.media_path
-          : existing.media_path;
-      const updated: StubOverlayEntry = {
-        ...existing,
-        start_sec: nextStart,
-        end_sec: nextEnd,
-        duration_sec: nextEnd - nextStart,
-        z: nextZ,
-        ref: nextRef,
-        ...(nextMediaPath !== undefined ? { media_path: nextMediaPath } : {}),
-      };
-      state.overlays[idx] = updated;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          operation: "update",
-          overlay_id: overlayId,
-          overlay: updated,
-          overlays: state.overlays,
-          total_count: state.overlays.length,
-          overlays_digest: `updated-${state.overlayPatchCalls.length}`,
-          registered_source_id: null,
         }),
       });
       return;

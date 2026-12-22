@@ -89,7 +89,7 @@ A snapshot carries no format version, so every read of a history or named snapsh
 
 Undo/redo restores the snapshot and **`ProjectStore.commit()`** writes `episode.sharecut`.
 
-An edit and the director's re-cut of the window around it (VID-09, auto mode) are one step: `run_mutation` re-cuts after `mutate` returns and before `record(after)`. Undo and redo restore the snapshot and never run the director again. `PinShot` and `UnpinShots` re-cut their own window in the same single step.
+An edit and the director's re-cut of the window around it (VID-09, auto mode) are one step: `run_mutation` re-cuts after `mutate` returns and before `record(after)`. Undo and redo restore the snapshot and never run the director again. `PinShot` and `UnpinShots` re-cut their own window in the same single step. `AddOverlay` and `UpdateOverlay` register a new media source in the overlay's own step, so Undo takes the source out too.
 
 Undo and Redo move consecutive entries together when their operation is in `TOGETHER_OPERATIONS` (`models/history.py`) and their params and author match, across preview renders between them. Recorded video uses it, so all the segments of a take are one Undo ([recording-session.md](recording-session.md)). Each stays a row of its own in History, because a running job merges against the entry id it started from.
 

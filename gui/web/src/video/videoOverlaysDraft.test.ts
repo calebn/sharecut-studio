@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleTrack } from "../test/fixtures";
-import { overlayEntry } from "../test/videoOverlaysFixtures";
 import {
-  buildOverlayPatchOptions,
   extractTrackSpeakerOptions,
   formatPlayheadRange,
   hasControlChars,
@@ -187,78 +185,6 @@ describe("videoOverlaysDraft", () => {
     });
   });
 
-  it("builds PATCH options with moveToSec on duration-preserving moves and omits unchanged fields", () => {
-    const broll = overlayEntry({
-      id: "ov-broll",
-      kind: "broll",
-      ref: "desk-broll",
-      start_sec: 10,
-      end_sec: 14,
-      z: 1,
-    });
-
-    // Duration-preserving earlier shift + z change -> moveToSec, no startSec/endSec, no unchanged ref.
-    const moved = buildOverlayPatchOptions({
-      projectPath: "/ep.sharecut",
-      overlay: broll,
-      ref: "desk-broll",
-      startSec: 5,
-      endSec: 9,
-      z: 2,
-      aspect: "16:9",
-    });
-    expect(moved).toEqual({
-      projectPath: "/ep.sharecut",
-      overlayId: "ov-broll",
-      moveToSec: 5,
-      z: 2,
-      aspect: "16:9",
-      signal: undefined,
-    });
-    expect("startSec" in moved).toBe(false);
-    expect("endSec" in moved).toBe(false);
-    expect("ref" in moved).toBe(false);
-
-    // Same timing, only z changed -> omits timing fields too.
-    const zOnly = buildOverlayPatchOptions({
-      projectPath: "/ep.sharecut",
-      overlay: broll,
-      ref: "desk-broll",
-      startSec: 10,
-      endSec: 14,
-      z: 3,
-      aspect: "9:16",
-    });
-    expect(zOnly).toEqual({
-      projectPath: "/ep.sharecut",
-      overlayId: "ov-broll",
-      z: 3,
-      aspect: "9:16",
-      signal: undefined,
-    });
-
-    // Duration & ref changed -> sends startSec, endSec, and new ref.
-    const resized = buildOverlayPatchOptions({
-      projectPath: "/ep.sharecut",
-      overlay: broll,
-      ref: "wide-broll",
-      startSec: 10,
-      endSec: 16,
-      z: 1,
-      aspect: "16:9",
-    });
-    expect(resized).toEqual({
-      projectPath: "/ep.sharecut",
-      overlayId: "ov-broll",
-      startSec: 10,
-      endSec: 16,
-      z: 1,
-      ref: "wide-broll",
-      aspect: "16:9",
-      signal: undefined,
-    });
-  });
-
   it("computes full-opacity preview seek past fade-in or midpoint for short overlays", () => {
     expect(overlayPreviewSeekSec(2.0, 6.0)).toBe(2.3);
     expect(overlayPreviewSeekSec(0.1, 5.0)).toBe(0.4);
@@ -345,33 +271,5 @@ describe("videoOverlaysDraft", () => {
         { phoneSingleRow: true },
       ),
     ).toEqual({ ok: false, reason: "Enter a speaker ID." });
-
-    const higherRow = overlayEntry({
-      id: "ov-high",
-      kind: "broll",
-      ref: "desk-broll",
-      start_sec: 10,
-      end_sec: 14,
-      z: 2,
-    });
-    expect(
-      buildOverlayPatchOptions({
-        projectPath: "/ep.sharecut",
-        overlay: higherRow,
-        ref: "desk-broll",
-        startSec: 10,
-        endSec: 14,
-        z: 2,
-        aspect: "9:16",
-        phoneSingleRow: true,
-      }),
-    ).toEqual({
-      projectPath: "/ep.sharecut",
-      overlayId: "ov-high",
-      z: 0,
-      phoneSingleRow: true,
-      aspect: "9:16",
-      signal: undefined,
-    });
   });
 });

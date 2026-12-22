@@ -12,6 +12,7 @@ from podcast_mcp.services.document_sync.command_spec import (
 from podcast_mcp.services.document_sync.handlers import video
 
 _HOST_ONLY = "changes the episode's camera Program, which share roles do not direct"
+_OVERLAY_HOST_ONLY = "changes what shows over the episode's picture, which share roles do not edit"
 
 VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
     "SetProgramMode": CommandSpec(
@@ -67,5 +68,50 @@ VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("video_program_tool"),
         cli=named("podcast video program review"),
         agent=Refuse("reviewed means a person watched the shot"),
+    ),
+    "AddOverlay": CommandSpec(
+        payload=p.AddOverlayPayload,
+        handler=video.add_overlay,
+        host_only_reason=_OVERLAY_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_overlay_tool"),
+        cli=named("podcast video overlay add"),
+        agent=HOLD,
+    ),
+    "MoveOverlay": CommandSpec(
+        payload=p.MoveOverlayPayload,
+        handler=video.move_overlay,
+        host_only_reason=_OVERLAY_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_overlay_tool"),
+        cli=named("podcast video overlay move"),
+        agent=HOLD,
+    ),
+    "TrimOverlay": CommandSpec(
+        payload=p.TrimOverlayPayload,
+        handler=video.trim_overlay,
+        host_only_reason=_OVERLAY_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_overlay_tool"),
+        cli=named("podcast video overlay trim"),
+        agent=HOLD,
+    ),
+    "UpdateOverlay": CommandSpec(
+        payload=p.UpdateOverlayPayload,
+        handler=video.update_overlay,
+        host_only_reason=_OVERLAY_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_overlay_tool"),
+        cli=named("podcast video overlay update"),
+        agent=HOLD,
+    ),
+    "RemoveOverlay": CommandSpec(
+        payload=p.RemoveOverlayPayload,
+        handler=video.remove_overlay,
+        host_only_reason=_OVERLAY_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_overlay_tool"),
+        cli=named("podcast video overlay remove"),
+        agent=HOLD,
     ),
 }

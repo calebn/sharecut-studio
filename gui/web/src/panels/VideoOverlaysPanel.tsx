@@ -152,7 +152,7 @@ function OverlayInlineEditForm({
             className="video-overlays-input"
             type="number"
             min="0"
-            step="0.1"
+            step="any"
             value={editDraft.startText}
             onChange={(event) => onSetStartText(event.target.value)}
           />
@@ -164,7 +164,7 @@ function OverlayInlineEditForm({
             className="video-overlays-input"
             type="number"
             min="0"
-            step="0.1"
+            step="any"
             value={editDraft.endText}
             onChange={(event) => onSetEndText(event.target.value)}
           />
@@ -245,8 +245,6 @@ export function VideoOverlaysPanelView({
   const endInputId = useId();
   const zInputId = useId();
   const mediaInputId = useId();
-  const displayNameInputId = useId();
-  const subtitleInputId = useId();
   const alignmentSelectId = useId();
   const layoutTimeInputId = useId();
   const layoutAspectSelectId = useId();
@@ -406,7 +404,7 @@ export function VideoOverlaysPanelView({
               className="video-overlays-input"
               type="number"
               min="0"
-              step="0.1"
+              step="any"
               value={draft.startText}
               onChange={(event) => model.setStartText(event.target.value)}
             />
@@ -418,7 +416,7 @@ export function VideoOverlaysPanelView({
               className="video-overlays-input"
               type="number"
               min="0"
-              step="0.1"
+              step="any"
               value={draft.endText}
               onChange={(event) => model.setEndText(event.target.value)}
             />
@@ -464,10 +462,7 @@ export function VideoOverlaysPanelView({
               <Button
                 key={sp.id}
                 type="button"
-                onClick={() => {
-                  model.setRef(sp.id);
-                  model.setDisplayName(sp.label);
-                }}
+                onClick={() => model.setRef(sp.id)}
               >
                 {sp.label}
               </Button>
@@ -477,29 +472,6 @@ export function VideoOverlaysPanelView({
 
         {isLowerThird ? (
           <div className="video-overlays-row">
-            <label
-              className="video-overlays-field"
-              htmlFor={displayNameInputId}
-            >
-              <span>Display name</span>
-              <input
-                id={displayNameInputId}
-                className="video-overlays-input"
-                type="text"
-                value={draft.displayName}
-                onChange={(event) => model.setDisplayName(event.target.value)}
-              />
-            </label>
-            <label className="video-overlays-field" htmlFor={subtitleInputId}>
-              <span>Subtitle</span>
-              <input
-                id={subtitleInputId}
-                className="video-overlays-input"
-                type="text"
-                value={draft.subtitle}
-                onChange={(event) => model.setSubtitle(event.target.value)}
-              />
-            </label>
             <label className="video-overlays-field" htmlFor={alignmentSelectId}>
               <span>Alignment</span>
               <select
@@ -553,7 +525,7 @@ export function VideoOverlaysPanelView({
               className="video-overlays-input"
               type="number"
               min="0"
-              step="0.1"
+              step="any"
               value={draft.layoutTSecText}
               onChange={(event) => model.setLayoutTSecText(event.target.value)}
             />
@@ -621,6 +593,7 @@ function VideoOverlaysPanelHost({
 }) {
   const viewportIsPhone = useViewportClass() === "phone";
   const project = useDaw((s) => s.project);
+  const historyHead = project?.history?.head_id ?? null;
   const speakerOptions = useMemo(
     () => extractTrackSpeakerOptions(project?.tracks),
     [project?.tracks],
@@ -628,6 +601,7 @@ function VideoOverlaysPanelHost({
   const model = useVideoOverlays({
     enabled: true,
     projectPath,
+    historyHead,
     isPhone: isPhone ?? viewportIsPhone,
   });
   if (!model.visible) {

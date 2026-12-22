@@ -2,11 +2,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  addVideoOverlay,
   fetchVideoOverlays,
   planVideoOverlayLayout,
-  removeVideoOverlay,
-  updateVideoOverlay,
+  submitDocumentCommand,
 } from "../api";
 import { PHONE_MQ } from "../hooks/useViewportClass";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -15,20 +13,18 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
+  overlayCommandReply,
   overlayEntry,
   overlayLayoutPlanResponse,
   overlayListResponse,
-  overlayMutationResponse,
 } from "../test/videoOverlaysFixtures";
 import { VideoOverlaysPanel } from "./VideoOverlaysPanel";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoOverlays: vi.fn(),
-  addVideoOverlay: vi.fn(),
-  removeVideoOverlay: vi.fn(),
   planVideoOverlayLayout: vi.fn(),
-  updateVideoOverlay: vi.fn(),
+  submitDocumentCommand: vi.fn(),
 }));
 
 const PROJECT_PATH = "/episodes/ep-18/episode.sharecut";
@@ -59,10 +55,18 @@ function clearHostProject() {
   useDawStore.setState({ project: null, projectPath: "", guestMode: null });
 }
 
+/** The next reads list these overlays, as after a saved command. */
+function serve(overlays: ReturnType<typeof overlayEntry>[]) {
+  vi.mocked(fetchVideoOverlays).mockResolvedValue(
+    overlayListResponse({ overlays }),
+  );
+}
+
 describe("VideoOverlaysPanel", () => {
   beforeEach(() => {
     clearHostProject();
     vi.mocked(fetchVideoOverlays).mockResolvedValue(overlayListResponse());
+    vi.mocked(submitDocumentCommand).mockResolvedValue(overlayCommandReply());
   });
 
   afterEach(() => {
@@ -140,22 +144,6 @@ describe("VideoOverlaysPanel", () => {
       z: 1,
       media_path: "broll/desk.mp4",
     });
-    vi.mocked(addVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "add",
-        overlay_id: "ov-broll-1",
-        overlay: added,
-        overlays: [added],
-      }),
-    );
-    vi.mocked(removeVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "remove",
-        overlay_id: "ov-broll-1",
-        overlay: null,
-        overlays: [],
-      }),
-    );
     vi.mocked(planVideoOverlayLayout).mockResolvedValue(
       overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
     );
@@ -192,21 +180,26 @@ describe("VideoOverlaysPanel", () => {
 
     await user.clear(endInput);
     await user.type(endInput, "5");
+    serve([added]);
     await user.click(screen.getByRole("button", { name: "Add overlay" }));
 
-    await waitFor(() => {
-      expect(addVideoOverlay).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectPath: PROJECT_PATH,
-          kind: "broll",
-          ref: "desk-broll",
-          mediaPath: "broll/desk.mp4",
-        }),
-      );
-    });
     expect(
-      screen.getByText(/desk-broll · 1\.0s–5\.0s · z:1 · broll\/desk\.mp4/),
+      await screen.findByText(
+        /desk-broll · 1\.0s–5\.0s · z:1 · broll\/desk\.mp4/,
+      ),
     ).toBeInTheDocument();
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      "AddOverlay",
+      {
+        kind: "broll",
+        ref: "desk-broll",
+        start: 0,
+        end: 5,
+        z: 0,
+        media_path: "broll/desk.mp4",
+      },
+    );
 
     await user.selectOptions(screen.getByLabelText("Aspect"), "9:16");
     await user.click(screen.getByRole("button", { name: "Preview layout" }));
@@ -224,20 +217,18 @@ describe("VideoOverlaysPanel", () => {
 
     await expectNoA11yViolations(container);
 
+    serve([]);
     await user.click(
       screen.getByRole("button", { name: "Remove overlay ov-broll-1" }),
     );
-    await waitFor(() => {
-      expect(removeVideoOverlay).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectPath: PROJECT_PATH,
-          overlayId: "ov-broll-1",
-        }),
-      );
-    });
     expect(
-      screen.getByText("No video overlays on this timeline yet."),
+      await screen.findByText("No video overlays on this timeline yet."),
     ).toBeInTheDocument();
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_PATH,
+      "RemoveOverlay",
+      { overlay_id: "ov-broll-1" },
+    );
   });
 
   it("shows error with Retry action when initial load fails", async () => {
@@ -266,7 +257,7 @@ describe("VideoOverlaysPanel", () => {
     });
   });
 
-  it("fills start/end from playhead, quick-picks speakers only on lower third, edits inline via PATCH, and calls onPreviewInMonitor", async () => {
+  it("fills start/end from playhead, quick-picks speakers only on lower third, edits inline in one command, and calls onPreviewInMonitor", async () => {
     setHostProject();
     useDawStore.getState().setPlayheadSec(12.34);
 
@@ -298,14 +289,6 @@ describe("VideoOverlaysPanel", () => {
     vi.mocked(fetchVideoOverlays).mockResolvedValue(
       overlayListResponse({ overlays: [ov1, ov2Short] }),
     );
-    vi.mocked(updateVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "update",
-        overlay_id: "ov-1",
-        overlay: ov1Updated,
-        overlays: [ov1Updated, ov2Short],
-      }),
-    );
 
     const onPreviewInMonitor = vi.fn();
     const user = userEvent.setup();
@@ -321,7 +304,7 @@ describe("VideoOverlaysPanel", () => {
       ).toBeInTheDocument();
     });
 
-    // Speaker quick-pick populates Speaker ID + Display name and hides for broll/still
+    // Speaker quick-pick populates Speaker ID and hides for broll/still
     const speakerGroup = screen.getByRole("group", {
       name: "Speaker quick-pick",
     });
@@ -335,7 +318,6 @@ describe("VideoOverlaysPanel", () => {
       within(speakerGroup).getByRole("button", { name: "Guest" }),
     );
     expect(screen.getByLabelText("Speaker ID")).toHaveValue("grace");
-    expect(screen.getByLabelText("Display name")).toHaveValue("Guest");
 
     await user.click(screen.getByRole("radio", { name: "B-Roll" }));
     expect(
@@ -365,7 +347,7 @@ describe("VideoOverlaysPanel", () => {
     );
     expect(onPreviewInMonitor).toHaveBeenCalledWith(10.2);
 
-    // Open inline edit form, check axe with form open, validate bad bounds, then Save via PATCH
+    // Open inline edit form, check axe with form open, validate bad bounds, then Save
     await user.click(screen.getByRole("button", { name: "Edit overlay ov-1" }));
     const editForm = screen.getByRole("form", { name: "Edit overlay ov-1" });
     await expectNoA11yViolations(container);
@@ -396,24 +378,20 @@ describe("VideoOverlaysPanel", () => {
     await user.type(editEnd2, "9.5");
     await user.clear(editZ);
     await user.type(editZ, "1");
+    serve([ov1Updated, ov2Short]);
     await user.click(within(reopened).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => {
-      expect(updateVideoOverlay).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectPath: PROJECT_PATH,
-          overlayId: "ov-1",
-          ref: "grace",
-          startSec: 4.5,
-          endSec: 9.5,
-          z: 1,
-        }),
-      );
-    });
+    expect(
+      await screen.findByText(/Guest · 4\.5s–9\.5s · z:1/),
+    ).toBeInTheDocument();
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_PATH,
+      "UpdateOverlay",
+      { overlay_id: "ov-1", ref: "grace", start: 4.5, end: 9.5, z: 1 },
+    );
     expect(
       screen.queryByRole("form", { name: "Edit overlay ov-1" }),
     ).toBeNull();
-    expect(screen.getByText(/Guest · 4\.5s–9\.5s · z:1/)).toBeInTheDocument();
   });
 
   it("resolves lower-third speaker names, provides inline edit speaker quick-pick, and supports emptyFallback", async () => {
@@ -449,14 +427,6 @@ describe("VideoOverlaysPanel", () => {
 
     vi.mocked(fetchVideoOverlays).mockResolvedValue(
       overlayListResponse({ overlays: [ltKnown, ltUnknown, brollSameRef] }),
-    );
-    vi.mocked(updateVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "update",
-        overlay_id: "ov-known",
-        overlay: updated,
-        overlays: [updated, ltUnknown, brollSameRef],
-      }),
     );
 
     const user = userEvent.setup();
@@ -509,17 +479,16 @@ describe("VideoOverlaysPanel", () => {
     expect(guestBtn).toHaveAttribute("aria-pressed", "true");
     expect(hostBtn).toHaveAttribute("aria-pressed", "false");
 
+    serve([updated, ltUnknown, brollSameRef]);
     await user.click(within(editForm).getByRole("button", { name: "Save" }));
-    await waitFor(() => {
-      expect(updateVideoOverlay).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectPath: PROJECT_PATH,
-          overlayId: "ov-known",
-          ref: "grace",
-        }),
-      );
-    });
-    expect(screen.getByText(/Guest · 1\.0s–5\.0s · z:0/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Guest · 1\.0s–5\.0s · z:0/),
+    ).toBeInTheDocument();
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_PATH,
+      "UpdateOverlay",
+      expect.objectContaining({ overlay_id: "ov-known", ref: "grace" }),
+    );
   });
 
   it("shows Checking overlays while loading emptyFallback and renders emptyFallback after hidden load settles", async () => {
@@ -570,25 +539,8 @@ describe("VideoOverlaysPanel", () => {
       end_sec: 10,
       z: 2,
     });
-    const flattened = overlayEntry({ ...rowTwo, z: 0 });
     vi.mocked(fetchVideoOverlays).mockResolvedValue(
       overlayListResponse({ overlays: [rowZero, rowTwo] }),
-    );
-    vi.mocked(addVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "add",
-        overlay_id: "ov-new",
-        overlay: rowZero,
-        overlays: [rowZero, rowTwo],
-      }),
-    );
-    vi.mocked(updateVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "update",
-        overlay_id: "ov-z2",
-        overlay: flattened,
-        overlays: [rowZero, flattened],
-      }),
     );
     vi.mocked(planVideoOverlayLayout).mockResolvedValue(
       overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
@@ -622,12 +574,10 @@ describe("VideoOverlaysPanel", () => {
 
       await user.click(screen.getByRole("button", { name: "Add overlay" }));
       await waitFor(() => {
-        expect(addVideoOverlay).toHaveBeenCalledWith(
-          expect.objectContaining({
-            projectPath: PROJECT_PATH,
-            z: 0,
-            phoneSingleRow: true,
-          }),
+        expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+          PROJECT_PATH,
+          "AddOverlay",
+          expect.objectContaining({ z: 0 }),
         );
       });
 
@@ -643,7 +593,7 @@ describe("VideoOverlaysPanel", () => {
         within(editZeroForm).queryByText(/saving moves this overlay to row 0/i),
       ).toBeNull();
 
-      // Editing z > 0 overlay shows move-to-row-0 hint and saves z=0 with phoneSingleRow: true.
+      // Editing z > 0 overlay shows move-to-row-0 hint and saves it on row 0.
       await user.click(
         screen.getByRole("button", { name: "Edit overlay ov-z2" }),
       );
@@ -662,13 +612,10 @@ describe("VideoOverlaysPanel", () => {
         within(editTwoForm).getByRole("button", { name: "Save" }),
       );
       await waitFor(() => {
-        expect(updateVideoOverlay).toHaveBeenCalledWith(
-          expect.objectContaining({
-            projectPath: PROJECT_PATH,
-            overlayId: "ov-z2",
-            z: 0,
-            phoneSingleRow: true,
-          }),
+        expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+          PROJECT_PATH,
+          "UpdateOverlay",
+          { overlay_id: "ov-z2", z: 0 },
         );
       });
 

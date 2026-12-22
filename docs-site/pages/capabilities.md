@@ -246,6 +246,10 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Probe a camera frame | view | `camera_frame_tool` | `podcast video frame` | — | — |
 | Show the camera Program | view | `video_program_tool` | `podcast video program show` | — | — |
 | Change director settings | project | `video_program_tool` | `podcast video program params` | — | — |
+| List overlays | view | `video_overlay_tool` | `podcast video overlay list` | — | — |
+| Add overlay | project | `video_overlay_tool` | `podcast video overlay add` | — | — |
+| Change overlay | project | `video_overlay_tool` | `podcast video overlay update` | — | — |
+| Remove overlay | project | `video_overlay_tool` | `podcast video overlay remove` | — | — |
 
 ## Hub skills
 

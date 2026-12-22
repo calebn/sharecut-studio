@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   useRef,
 } from "react";
-import { capabilityTooltip } from "../capabilities/copy";
+import { capabilityTooltip } from "../capabilities/capabilityCopy";
 import { isCrossfadeJoin, isCutJoin, isJoin } from "../edit/joinRender";
 import { SPACE_PLAYS } from "../keymap/typing";
 import type { CoachHint } from "../system/CoachTip";

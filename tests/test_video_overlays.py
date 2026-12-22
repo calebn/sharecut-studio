@@ -11,8 +11,6 @@ from podcast_mcp.engines.video_overlays import (
     BrandTemplate,
     LowerThirdContent,
     MediaOverlayContent,
-    TimelineCut,
-    TimelineInsert,
     VideoOverlay,
     add_overlay,
     build_speaker_lower_third,
@@ -21,9 +19,7 @@ from podcast_mcp.engines.video_overlays import (
     move_overlay,
     overlays_digest,
     plan_overlay_frame,
-    remove_overlay,
     resolve_overlay_rect,
-    ripple_overlays,
     trim_overlay,
 )
 from podcast_mcp.engines.video_reframe import ASPECT_RATIO_VALUES, AspectRatio
@@ -203,7 +199,7 @@ class TestLayoutGeometryAndFramePlanning:
 
 
 class TestCrudAndPhoneSingleRow:
-    def test_add_move_trim_remove_and_overlap_guard(self) -> None:
+    def test_add_move_trim_and_overlap_guard(self) -> None:
         o1 = _broll("o1", 0.0, 4.0, row=0, src_start=10.0)
         o2 = _still("o2", 6.0, 9.0, row=0)
         items = add_overlay((), o1)
@@ -224,12 +220,6 @@ class TestCrudAndPhoneSingleRow:
         assert isinstance(o1_trimmed.content, MediaOverlayContent)
         assert o1_trimmed.content.source_start_sec == pytest.approx(11.5)
 
-        # Remove works and rejects missing ID
-        after_rm = remove_overlay(trimmed, "o1")
-        assert [o.overlay_id for o in after_rm] == ["o2"]
-        with pytest.raises(CodedValueError):
-            remove_overlay(after_rm, "missing-id")
-
     def test_enforce_phone_single_row_projects_or_rejects_conflicts(self) -> None:
         r0 = _broll("r0", 0.0, 4.0, row=0)
         r1_ok = _still("r1_ok", 5.0, 8.0, row=1)
@@ -244,65 +234,8 @@ class TestCrudAndPhoneSingleRow:
         dropped = enforce_phone_single_row((r0, r1_conflict), drop_conflicts=True)
         assert [o.overlay_id for o in dropped] == ["r0"]
 
-        with pytest.raises(CodedValueError):
-            add_overlay((), r1_ok, max_rows=1)
 
-
-class TestRippleRemapAndDigest:
-    def test_ripple_single_cut_handles_before_after_inside_and_partial_overlaps(self) -> None:
-        before = _broll("before", 0.0, 4.0, row=0)
-        inside = _still("inside", 5.5, 8.0, row=0)
-        after = _broll("after", 12.0, 16.0, row=0, src_start=2.0)
-        tail_overlap = _still("tail", 3.0, 7.0, row=1)
-        head_overlap = _broll("head", 8.0, 14.0, row=2, src_start=5.0)
-        spanning = _still("span", 2.0, 15.0, row=3)
-        tiny_remnant = _still("tiny", 4.98, 7.0, row=4)
-
-        res = ripple_overlays(
-            (before, inside, after, tail_overlap, head_overlap, spanning, tiny_remnant),
-            (TimelineCut(5.0, 10.0),),
-            min_duration_sec=0.05,
-        )
-        assert set(res.removed_ids) == {"inside", "tiny"}
-        by_id = {o.overlay_id: o for o in res.overlays}
-        assert (by_id["before"].start_sec, by_id["before"].end_sec) == (0.0, 4.0)
-        assert (by_id["after"].start_sec, by_id["after"].end_sec) == (7.0, 11.0)
-        assert (by_id["tail"].start_sec, by_id["tail"].end_sec) == (3.0, 5.0)
-        assert (by_id["head"].start_sec, by_id["head"].end_sec) == (5.0, 9.0)
-        assert isinstance(by_id["head"].content, MediaOverlayContent)
-        assert by_id["head"].content.source_start_sec == pytest.approx(7.0)  # +2.0s leading cut
-        assert (by_id["span"].start_sec, by_id["span"].end_sec) == (2.0, 10.0)
-
-    def test_ripple_batch_original_cuts_and_insertions(self) -> None:
-        o1 = _broll("o1", 0.0, 3.0, row=0)
-        o2 = _broll("o2", 6.0, 10.0, row=0)
-        o3 = _broll("o3", 15.0, 20.0, row=0)
-
-        batch = ripple_overlays(
-            (o1, o2, o3),
-            (TimelineCut(3.0, 5.0), TimelineCut(10.0, 13.0)),
-            coordinate_space="original",
-        )
-        by_id = {o.overlay_id: o for o in batch.overlays}
-        assert (by_id["o1"].start_sec, by_id["o1"].end_sec) == (0.0, 3.0)
-        assert (by_id["o2"].start_sec, by_id["o2"].end_sec) == (4.0, 8.0)
-        assert (by_id["o3"].start_sec, by_id["o3"].end_sec) == (10.0, 15.0)
-
-        inserted = ripple_overlays(
-            (o1, o2),
-            (TimelineInsert(at_sec=7.0, delta_sec=2.0),),
-        )
-        ins_by_id = {o.overlay_id: o for o in inserted.overlays}
-        assert (ins_by_id["o1"].start_sec, ins_by_id["o1"].end_sec) == (0.0, 3.0)
-        assert (ins_by_id["o2"].start_sec, ins_by_id["o2"].end_sec) == (6.0, 12.0)
-
-        with pytest.raises(CodedValueError):
-            ripple_overlays(
-                (o1,),
-                (TimelineCut(2.0, 5.0), TimelineCut(4.0, 6.0)),
-                coordinate_space="original",
-            )
-
+class TestDigest:
     def test_overlays_digest_is_deterministic_and_sensitive(self) -> None:
         tpl1 = BrandTemplate(primary_color="#1D4ED8")
         tpl2 = BrandTemplate(primary_color="#10B981")

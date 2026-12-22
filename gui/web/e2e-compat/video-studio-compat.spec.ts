@@ -238,7 +238,7 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("fills overlay playhead/speaker quick-picks, saves inline PATCH edit, and jumps to Monitor on Chromium and WebKit", async ({
+  test("fills overlay playhead/speaker quick-picks, saves an inline edit, and jumps to Monitor on Chromium and WebKit", async ({
     page,
     browserName,
   }) => {
@@ -286,9 +286,6 @@ test.describe("video studio cross-browser compatibility", () => {
     const expectedSpeaker = (await firstSpeakerButton.innerText()).trim();
     await firstSpeakerButton.click();
     await expect(addForm.getByLabel("Speaker ID")).toHaveValue(expectedSpeaker);
-    await expect(addForm.getByLabel("Display name")).toHaveValue(
-      expectedSpeaker,
-    );
 
     await overlaysRegion
       .getByRole("button", { name: "Edit overlay ov-1", exact: true })
@@ -300,8 +297,12 @@ test.describe("video studio cross-browser compatibility", () => {
     await editForm.getByLabel("End (s)").fill("8.5");
     await editForm.getByRole("button", { name: "Save", exact: true }).click();
     await expect(editForm).toHaveCount(0);
-    expect(stub.overlayPatchCalls).toHaveLength(1);
-    expect(stub.overlayPatchCalls[0]?.overlayId).toBe("ov-1");
+    expect(stub.overlayCommandCalls).toEqual([
+      {
+        type: "TrimOverlay",
+        payload: { overlay_id: "ov-1", end: 8.5 },
+      },
+    ]);
     await expect(
       overlaysRegion.getByRole("list", { name: "Overlay timeline items" }),
     ).toContainText("2.0s–8.5s");

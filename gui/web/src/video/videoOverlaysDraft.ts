@@ -1,9 +1,4 @@
-import type {
-  OverlayCanvasAspect,
-  OverlayEntryResponse,
-  OverlayKindWire,
-  UpdateVideoOverlayOptions,
-} from "../api";
+import type { OverlayEntryResponse, OverlayKindWire } from "../api";
 import type { TrackView } from "../types/project";
 
 export type VideoOverlayEditDraft = {
@@ -182,7 +177,6 @@ export function formatPlayheadRange(
   };
 }
 
-const TIMING_EPS_SEC = 1e-6;
 const DEFAULT_PREVIEW_FADE_IN_SEC = 0.25;
 const PREVIEW_FADE_SETTLE_SEC = 0.05;
 
@@ -215,56 +209,4 @@ export function overlayPreviewSeekSec(
     return (safeStart + safeEnd) / 2;
   }
   return rounded;
-}
-
-/**
- * Build PATCH options for an overlay edit so duration-preserving shifts use `moveToSec`
- * (preventing false `trim_overlay` / source-start rejections on b-roll), unchanged
- * timing omits timing fields, and unchanged `ref` avoids re-resolving media.
- */
-export function buildOverlayPatchOptions(params: {
-  readonly projectPath: string;
-  readonly overlay: OverlayEntryResponse;
-  readonly ref: string;
-  readonly startSec: number;
-  readonly endSec: number;
-  readonly z: number;
-  readonly aspect: OverlayCanvasAspect;
-  readonly phoneSingleRow?: boolean;
-  readonly signal?: AbortSignal;
-}): UpdateVideoOverlayOptions {
-  const {
-    projectPath,
-    overlay,
-    ref,
-    startSec,
-    endSec,
-    z,
-    aspect,
-    phoneSingleRow = false,
-    signal,
-  } = params;
-  const effectiveZ = phoneSingleRow ? 0 : z;
-  const origStart = overlay.start_sec;
-  const origEnd = overlay.end_sec;
-  const origDur = origEnd - origStart;
-  const newDur = endSec - startSec;
-  const sameStart = Math.abs(startSec - origStart) <= TIMING_EPS_SEC;
-  const sameEnd = Math.abs(endSec - origEnd) <= TIMING_EPS_SEC;
-  const sameDuration = Math.abs(newDur - origDur) <= TIMING_EPS_SEC;
-
-  return {
-    projectPath,
-    overlayId: overlay.id,
-    ...(sameStart && sameEnd
-      ? {}
-      : sameDuration
-        ? { moveToSec: startSec }
-        : { startSec, endSec }),
-    z: effectiveZ,
-    ...(ref !== overlay.ref ? { ref } : {}),
-    ...(phoneSingleRow ? { phoneSingleRow: true } : {}),
-    aspect,
-    signal,
-  };
 }

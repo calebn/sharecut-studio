@@ -122,6 +122,25 @@
         "host_person": "allow"
       }
     },
+    "AddOverlay": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "AddReply": {
       "agent": {
         "reason": "a note; changes no audio and closes nothing",
@@ -908,6 +927,25 @@
         "host_person": "allow"
       }
     },
+    "MoveOverlay": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "MoveSegment": {
       "agent": {
         "rule": "hold"
@@ -1218,6 +1256,25 @@
       "agent_off": {
         "reason": "applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it",
         "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "RemoveOverlay": {
+      "agent": {
+        "rule": "hold"
       },
       "verdicts": {
         "guest_commenter": "refuse",
@@ -2351,6 +2408,25 @@
         "host_person": "allow"
       }
     },
+    "TrimOverlay": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "UndeleteSnapshot": {
       "agent": {
         "rule": "hold"
@@ -2449,6 +2525,25 @@
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "allow_own",
+        "host_person": "allow"
+      }
+    },
+    "UpdateOverlay": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },

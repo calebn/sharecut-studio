@@ -2280,30 +2280,11 @@ export interface OverlayListResponse {
   brand_template?: BrandTemplateResponse | null;
 }
 
-export interface OverlayMutationResponse {
-  operation: "add" | "update" | "remove";
-  overlay_id: string;
-  overlay?: OverlayEntryResponse | null;
-  overlays: Array<OverlayEntryResponse>;
-  total_count: number;
-  overlays_digest: string;
-  registered_source_id?: string | null;
-}
-
 export interface OverlayRectResponse {
   x: number;
   y: number;
   width: number;
   height: number;
-}
-
-export interface OverlayRippleResponse {
-  coordinate_space: "sequential" | "original";
-  edit_count: number;
-  removed_ids: Array<string>;
-  remaining_count: number;
-  overlays: Array<OverlayEntryResponse>;
-  overlays_digest: string;
 }
 
 /** How ``track_id`` relates to ``peer_id``. */
@@ -4809,7 +4790,6 @@ export interface ApiRouteResponses {
   readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
   readonly "DELETE /api/transcript/glossary/{entry_id}": GlossaryRemoveResponse;
-  readonly "DELETE /api/video/overlays/{overlay_id}": OverlayMutationResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
   readonly "GET /api/clips/{clip_id}/bleed": ClipBleedInspection;
@@ -4932,7 +4912,6 @@ export interface ApiRouteResponses {
   readonly "GET /auth/providers": AuthProvidersResponse;
   readonly "GET /mcp/{token}": McpEndpointDiscoveryResponse;
   readonly "PATCH /api/comments/{comment_id}": CommentResponse;
-  readonly "PATCH /api/video/overlays/{overlay_id}": OverlayMutationResponse;
   readonly "POST /api/bootstrap/cancel": BootstrapJobResponse;
   readonly "POST /api/bootstrap/run": BootstrapRunResponse;
   readonly "POST /api/boundary/audition": BoundaryAudition;
@@ -5077,9 +5056,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
-  readonly "POST /api/video/overlays": OverlayMutationResponse;
   readonly "POST /api/video/overlays/layout": OverlayLayoutPlanResponse;
-  readonly "POST /api/video/overlays/ripple": OverlayRippleResponse;
   readonly "POST /api/video/prepare": VideoPrepareResponse;
   readonly "POST /api/video/prepare/cancel": VideoPrepareResponse;
   readonly "POST /api/video/segments/land": LandVideoSegmentResponse;

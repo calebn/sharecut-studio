@@ -1728,33 +1728,9 @@
     },
     {
       "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_overlays:video_overlays_add",
-      "method": "POST",
-      "path": "/api/video/overlays"
-    },
-    {
-      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_overlays:video_overlays_layout",
       "method": "POST",
       "path": "/api/video/overlays/layout"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_overlays:video_overlays_ripple",
-      "method": "POST",
-      "path": "/api/video/overlays/ripple"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_overlays:video_overlays_remove",
-      "method": "DELETE",
-      "path": "/api/video/overlays/{overlay_id}"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_overlays:video_overlays_update",
-      "method": "PATCH",
-      "path": "/api/video/overlays/{overlay_id}"
     },
     {
       "gate": "host",

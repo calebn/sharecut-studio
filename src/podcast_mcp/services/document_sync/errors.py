@@ -85,6 +85,11 @@ CODED_PAYLOAD_TYPES = frozenset(
         "UnpinShots",
         "SetShotAngle",
         "MarkShotsReviewed",
+        "AddOverlay",
+        "MoveOverlay",
+        "TrimOverlay",
+        "UpdateOverlay",
+        "RemoveOverlay",
     }
 )
 

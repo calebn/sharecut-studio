@@ -72,11 +72,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | Method | Route | Gate | Purpose |
 |---|---|---|---|
 | `GET` | `/api/video/overlays` | `host_gate` | List configured `Overlay` items (`broll`, `still`, `lower_third`) |
-| `POST` | `/api/video/overlays` | `host_gate` | Add an overlay (`broll`, `still`, or `lower_third`) |
-| `POST` | `/api/video/overlays/layout` | `host_gate` | Update overlay layout/z-order or framing |
-| `POST` | `/api/video/overlays/ripple` | `host_gate` | Ripple overlays against timeline edits |
-| `PATCH` | `/api/video/overlays/{overlay_id}` | `host_gate` | Update overlay properties (`start`, `end`, `framing`, text, asset) |
-| `DELETE` | `/api/video/overlays/{overlay_id}` | `host_gate` | Remove an overlay |
+| `POST` | `/api/video/overlays/layout` | `host_gate` | Plan which overlays show at a second, and where (writes nothing) |
 
 ### Export & social clips
 
@@ -114,9 +110,9 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 
 ## Document commands, CLI & MCP
 
-- **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline.
-- **CLI (`podcast video â€¦`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`.
-- **MCP (`mcp/tools/video.py`):** `camera_frame_tool`, `video_program_tool`.
+- **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline. `AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay` and `RemoveOverlay` change its overlays, each in one undo step.
+- **CLI (`podcast video â€¦`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video overlay list|add|move|trim|update|remove`.
+- **MCP (`mcp/tools/video.py`):** `camera_frame_tool`, `video_program_tool`, `video_overlay_tool`.
 
 ## Render & encoder invariants
 

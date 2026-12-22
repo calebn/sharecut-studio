@@ -368,6 +368,11 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "host",
         "refuse",
     ),
+    "AddOverlay": ("AddOverlayPayload", "video.add_overlay", "host", "hold"),
+    "MoveOverlay": ("MoveOverlayPayload", "video.move_overlay", "host", "hold"),
+    "TrimOverlay": ("TrimOverlayPayload", "video.trim_overlay", "host", "hold"),
+    "UpdateOverlay": ("UpdateOverlayPayload", "video.update_overlay", "host", "hold"),
+    "RemoveOverlay": ("RemoveOverlayPayload", "video.remove_overlay", "host", "hold"),
     "ApplyAutoEdits": ("ApplyAutoEditsPayload", "edits.apply_auto_edits", "editor", "hold"),
     "ProposeTighten": (
         "ProposeTightenPayload",
@@ -507,7 +512,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 129
+    assert len(SNAPSHOT) == 134
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -1013,6 +1018,11 @@ def test_every_command_describes_its_payload_for_the_host() -> None:
 def test_the_program_panel_sends_every_program_command_but_the_director_settings(
     command_type: str,
 ) -> None:
+    assert COMMANDS[command_type].gui is GUI_SENT
+
+
+@pytest.mark.parametrize("command_type", sorted(t for t in COMMANDS if t.endswith("Overlay")))
+def test_the_overlays_panel_sends_every_overlay_command(command_type: str) -> None:
     assert COMMANDS[command_type].gui is GUI_SENT
 
 

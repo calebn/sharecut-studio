@@ -7,6 +7,7 @@ export type DocumentCommandType =
   | "AddComment"
   | "AddEffect"
   | "AddGlossaryEntry"
+  | "AddOverlay"
   | "AddReply"
   | "AddSocialClip"
   | "AddTrack"
@@ -47,6 +48,7 @@ export type DocumentCommandType =
   | "MoveByText"
   | "MoveClips"
   | "MoveLaneSpan"
+  | "MoveOverlay"
   | "MoveSegment"
   | "PasteSegment"
   | "PinShot"
@@ -63,6 +65,7 @@ export type DocumentCommandType =
   | "RejectSocialClips"
   | "RemoveEffect"
   | "RemoveGlossaryEntry"
+  | "RemoveOverlay"
   | "RemoveTrack"
   | "RenameProject"
   | "RenameSnapshot"
@@ -120,11 +123,13 @@ export type DocumentCommandType =
   | "SuppressBleed"
   | "SuppressLowAudibility"
   | "TrimClipEdge"
+  | "TrimOverlay"
   | "UndeleteSnapshot"
   | "UndoHistory"
   | "UnpinShots"
   | "UpdateChapter"
   | "UpdateComment"
+  | "UpdateOverlay"
   | "UpdatePendingEdit"
   | "UpdateSegment"
   | "UpdateSocialClip"
@@ -139,6 +144,7 @@ export const DocumentCommand = {
   AddComment: "AddComment",
   AddEffect: "AddEffect",
   AddGlossaryEntry: "AddGlossaryEntry",
+  AddOverlay: "AddOverlay",
   AddReply: "AddReply",
   AddSocialClip: "AddSocialClip",
   AddTrack: "AddTrack",
@@ -179,6 +185,7 @@ export const DocumentCommand = {
   MoveByText: "MoveByText",
   MoveClips: "MoveClips",
   MoveLaneSpan: "MoveLaneSpan",
+  MoveOverlay: "MoveOverlay",
   MoveSegment: "MoveSegment",
   PasteSegment: "PasteSegment",
   PinShot: "PinShot",
@@ -195,6 +202,7 @@ export const DocumentCommand = {
   RejectSocialClips: "RejectSocialClips",
   RemoveEffect: "RemoveEffect",
   RemoveGlossaryEntry: "RemoveGlossaryEntry",
+  RemoveOverlay: "RemoveOverlay",
   RemoveTrack: "RemoveTrack",
   RenameProject: "RenameProject",
   RenameSnapshot: "RenameSnapshot",
@@ -252,11 +260,13 @@ export const DocumentCommand = {
   SuppressBleed: "SuppressBleed",
   SuppressLowAudibility: "SuppressLowAudibility",
   TrimClipEdge: "TrimClipEdge",
+  TrimOverlay: "TrimOverlay",
   UndeleteSnapshot: "UndeleteSnapshot",
   UndoHistory: "UndoHistory",
   UnpinShots: "UnpinShots",
   UpdateChapter: "UpdateChapter",
   UpdateComment: "UpdateComment",
+  UpdateOverlay: "UpdateOverlay",
   UpdatePendingEdit: "UpdatePendingEdit",
   UpdateSegment: "UpdateSegment",
   UpdateSocialClip: "UpdateSocialClip",
@@ -301,6 +311,23 @@ export interface AddEffectPayload {
 export interface AddGlossaryEntryPayload {
   heard: string;
   corrected: string;
+}
+
+export interface AddOverlayPayload {
+  /** broll plays a video clip, still shows an image, lower_third names a speaker. */
+  kind: "broll" | "still" | "lower_third";
+  /** The media source id for broll and still, the speaker or track id for lower_third. */
+  ref: string;
+  /** Timeline second the overlay starts. */
+  start: number;
+  /** Timeline second the overlay ends, after start. */
+  end: number;
+  /** Row. A higher row shows on top; one row holds one at a time. */
+  z?: number;
+  /** A crop for each output aspect. */
+  framing?: Record<string, OverlayFrameBox> | null;
+  /** A media file inside the project folder. The same step adds it as source ref. */
+  media_path?: string | null;
 }
 
 export interface AddReplyPayload {
@@ -762,10 +789,26 @@ export interface MoveLaneSpanPayload {
   source_end: number;
 }
 
+export interface MoveOverlayPayload {
+  /** The overlay to change. */
+  overlay_id: string;
+  /** Timeline second it starts now. It keeps its length. */
+  start: number;
+  /** The row to move it to. */
+  z?: number | null;
+}
+
 export interface MoveSegmentPayload {
   source_start: number;
   source_end: number;
   insert_at: number;
+}
+
+export interface OverlayFrameBox {
+  aspect: "16:9" | "9:16" | "1:1";
+  cx?: number;
+  cy?: number;
+  zoom?: number;
 }
 
 /** Clipboard extract for PasteSegment (opaque dict-compatible fields). */
@@ -932,6 +975,11 @@ export interface RemoveGlossaryEntryPayload {
   entry_id: string;
   match: string;
   replace: string;
+}
+
+export interface RemoveOverlayPayload {
+  /** The overlay to change. */
+  overlay_id: string;
 }
 
 export interface RemoveTrackPayload {
@@ -1370,6 +1418,15 @@ export interface TrimClipEdgePayload {
   override_audio_checks?: boolean;
 }
 
+export interface TrimOverlayPayload {
+  /** The overlay to change. */
+  overlay_id: string;
+  /** New start. Omit it to keep the start. */
+  start?: number | null;
+  /** New end. Omit it to keep the end. */
+  end?: number | null;
+}
+
 export interface UndeleteSnapshotPayload {
   snapshot_id: string;
 }
@@ -1402,6 +1459,20 @@ export interface UpdateCommentPayload {
   track_ids?: Array<string> | null;
   timeline_start?: number | null;
   timeline_end?: number | null;
+}
+
+export interface UpdateOverlayPayload {
+  /** The overlay to change. */
+  overlay_id: string;
+  /** Another media source, speaker or track. */
+  ref?: string | null;
+  /** As in AddOverlay, for a ref the project does not have yet. */
+  media_path?: string | null;
+  /** Replaces every crop. An empty object clears them. */
+  framing?: Record<string, OverlayFrameBox> | null;
+  start?: number | null;
+  end?: number | null;
+  z?: number | null;
 }
 
 export interface UpdatePendingEditPayload {
@@ -1467,6 +1538,7 @@ export type DocumentCommandPayloads = {
   AddComment: AddCommentPayload;
   AddEffect: AddEffectPayload;
   AddGlossaryEntry: AddGlossaryEntryPayload;
+  AddOverlay: AddOverlayPayload;
   AddReply: AddReplyPayload;
   AddSocialClip: AddSocialClipPayload;
   AddTrack: AddTrackPayload;
@@ -1507,6 +1579,7 @@ export type DocumentCommandPayloads = {
   MoveByText: MoveByTextPayload;
   MoveClips: MoveClipsPayload;
   MoveLaneSpan: MoveLaneSpanPayload;
+  MoveOverlay: MoveOverlayPayload;
   MoveSegment: MoveSegmentPayload;
   PasteSegment: PasteSegmentPayload;
   PinShot: PinShotPayload;
@@ -1523,6 +1596,7 @@ export type DocumentCommandPayloads = {
   RejectSocialClips: RejectSocialClipsPayload;
   RemoveEffect: RemoveEffectPayload;
   RemoveGlossaryEntry: RemoveGlossaryEntryPayload;
+  RemoveOverlay: RemoveOverlayPayload;
   RemoveTrack: RemoveTrackPayload;
   RenameProject: RenameProjectPayload;
   RenameSnapshot: RenameSnapshotPayload;
@@ -1580,11 +1654,13 @@ export type DocumentCommandPayloads = {
   SuppressBleed: SuppressBleedPayload;
   SuppressLowAudibility: SuppressLowAudibilityPayload;
   TrimClipEdge: TrimClipEdgePayload;
+  TrimOverlay: TrimOverlayPayload;
   UndeleteSnapshot: UndeleteSnapshotPayload;
   UndoHistory: UndoHistoryPayload;
   UnpinShots: UnpinShotsPayload;
   UpdateChapter: UpdateChapterPayload;
   UpdateComment: UpdateCommentPayload;
+  UpdateOverlay: UpdateOverlayPayload;
   UpdatePendingEdit: UpdatePendingEditPayload;
   UpdateSegment: UpdateSegmentPayload;
   UpdateSocialClip: UpdateSocialClipPayload;

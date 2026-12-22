@@ -41,7 +41,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function resultOf(reply: Readonly<Record<string, unknown>>) {
+/** The handler's own result inside a document command reply; empty when it has none. */
+export function resultOf(reply: Readonly<Record<string, unknown>>) {
   const payload = isRecord(reply.command) ? reply.command.payload : null;
   const result = isRecord(payload) ? payload.result : null;
   return isRecord(result) ? result : {};

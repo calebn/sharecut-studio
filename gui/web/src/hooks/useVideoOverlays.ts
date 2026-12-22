@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  addVideoOverlay,
   type BrandTemplateResponse,
   fetchVideoOverlays,
   type LowerThirdAlignWire,
@@ -8,14 +7,17 @@ import {
   type OverlayEntryResponse,
   type OverlayKindWire,
   type OverlayLayoutPlanResponse,
-  type OverlayMutationResponse,
   planVideoOverlayLayout,
-  removeVideoOverlay,
-  updateVideoOverlay,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import { type ToastKey, toastCopy } from "../utils/toastCatalog";
 import {
-  buildOverlayPatchOptions,
+  type OverlayCommand,
+  overlayEditCommand,
+  sendOverlayCommand,
+} from "../video/overlayCommands";
+import {
   type VideoOverlayEditDraft,
   type VideoOverlaySpeakerOption,
   validateAddInputs,
@@ -24,6 +26,14 @@ import {
 import { useProjectMutation } from "./useProjectMutation";
 
 export type { VideoOverlayEditDraft, VideoOverlaySpeakerOption };
+
+const DONE_TOAST = {
+  add: "overlay.added",
+  move: "overlay.moved",
+  trim: "overlay.trimmed",
+  update: "overlay.changed",
+  remove: "overlay.removed",
+} as const satisfies Record<OverlayCommand["kind"], ToastKey>;
 
 const LOAD_FAILED = "Couldn't read project overlays. Try again.";
 
@@ -34,7 +44,6 @@ type OverlaysSnapshot = {
   readonly brandTemplate: BrandTemplateResponse | null;
   readonly overlaysDigest: string;
   readonly lastLayout: OverlayLayoutPlanResponse | null;
-  readonly lastMutation: OverlayMutationResponse | null;
 };
 
 export type VideoOverlayDraft = {
@@ -43,8 +52,6 @@ export type VideoOverlayDraft = {
   readonly startText: string;
   readonly endText: string;
   readonly mediaPath: string;
-  readonly displayName: string;
-  readonly subtitle: string;
   readonly alignment: LowerThirdAlignWire;
   readonly zText: string;
   readonly layoutTSecText: string;
@@ -56,6 +63,8 @@ export type UseVideoOverlaysOptions = {
   readonly projectPath: string;
   readonly defaultSpeakerId?: string;
   readonly isPhone?: boolean;
+  /** Any edit can move overlays, so the list is read again when this changes. */
+  readonly historyHead?: string | null;
 };
 
 export type VideoOverlaysModel = {
@@ -73,14 +82,11 @@ export type VideoOverlaysModel = {
   readonly editDraft: VideoOverlayEditDraft | null;
   readonly editValidationError: string | null;
   readonly lastLayout: OverlayLayoutPlanResponse | null;
-  readonly lastMutation: OverlayMutationResponse | null;
   readonly setKind: (kind: OverlayKindWire) => void;
   readonly setRef: (ref: string) => void;
   readonly setStartText: (value: string) => void;
   readonly setEndText: (value: string) => void;
   readonly setMediaPath: (value: string) => void;
-  readonly setDisplayName: (value: string) => void;
-  readonly setSubtitle: (value: string) => void;
   readonly setAlignment: (alignment: LowerThirdAlignWire) => void;
   readonly setZText: (value: string) => void;
   readonly setLayoutTSecText: (value: string) => void;
@@ -123,8 +129,6 @@ function defaultDraft(defaultSpeakerId: string): VideoOverlayDraft {
     startText: "0",
     endText: "4",
     mediaPath: "",
-    displayName: "",
-    subtitle: "",
     alignment: "left",
     zText: "0",
     layoutTSecText: "1",
@@ -141,23 +145,6 @@ function sortOverlays(
     if (a.end_sec !== b.end_sec) return a.end_sec - b.end_sec;
     return a.id.localeCompare(b.id);
   });
-}
-
-function applyMutationSnapshot(
-  prev: OverlaysSnapshot | null,
-  targetPath: string,
-  mutResp: OverlayMutationResponse,
-): OverlaysSnapshot {
-  const same = prev?.projectPath === targetPath;
-  return {
-    projectPath: targetPath,
-    visible: same && prev ? prev.visible : true,
-    overlays: sortOverlays(mutResp.overlays),
-    brandTemplate: same && prev ? prev.brandTemplate : null,
-    overlaysDigest: mutResp.overlays_digest,
-    lastLayout: same && prev ? prev.lastLayout : null,
-    lastMutation: mutResp,
-  };
 }
 
 function validateLayoutInput(
@@ -182,7 +169,7 @@ function validateLayoutInput(
 /**
  * Host-only Video Overlays & Lower Thirds hook (`VID-18` Slice 4):
  * loads overlays on active host video projects, enforces `visible === false`
- * sovereignty, and coordinates add/remove/layout preview mutations cleanly.
+ * sovereignty, sends the overlay document commands, and previews the layout.
  */
 export function useVideoOverlays(
   options: UseVideoOverlaysOptions,
@@ -192,6 +179,7 @@ export function useVideoOverlays(
     projectPath,
     defaultSpeakerId = "speaker-1",
     isPhone = false,
+    historyHead = null,
   } = options;
 
   const [snapshot, setSnapshot] = useState<OverlaysSnapshot | null>(null);
@@ -205,8 +193,9 @@ export function useVideoOverlays(
   const [editingIdByPath, setEditingIdByPath] = useState<
     Readonly<Record<string, string>>
   >({});
-  const [editDraftByPath, setEditDraftByPath] = useState<
-    Readonly<Record<string, VideoOverlayEditDraft>>
+  /** Only the fields typed in; the others follow the overlay, which a cut can move. */
+  const [typedByPath, setTypedByPath] = useState<
+    Readonly<Record<string, Partial<VideoOverlayEditDraft>>>
   >({});
 
   const {
@@ -245,10 +234,17 @@ export function useVideoOverlays(
     };
   }, []);
 
+  // Not in the load effect: a command moves the history head before its own
+  // reply is in, and would then cancel itself.
   useEffect(() => {
     projectPathRef.current = projectPath;
-    mutationControllerRef.current?.abort();
-    mutationControllerRef.current = null;
+    return () => {
+      mutationControllerRef.current?.abort();
+      mutationControllerRef.current = null;
+    };
+  }, [active, projectPath]);
+
+  useEffect(() => {
     if (!active) {
       requestIdRef.current += 1;
       loadControllerRef.current?.abort();
@@ -286,8 +282,6 @@ export function useVideoOverlays(
             overlaysDigest: listResp.overlays_digest ?? "",
             lastLayout:
               prev?.projectPath === projectPath ? prev.lastLayout : null,
-            lastMutation:
-              prev?.projectPath === projectPath ? prev.lastMutation : null,
           }));
           setSettledKey(projectPath);
           setErrorOwner(null);
@@ -316,7 +310,7 @@ export function useVideoOverlays(
         loadControllerRef.current = null;
       }
     };
-  }, [active, projectPath, setError]);
+  }, [active, historyHead, projectPath, setError]);
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!active) return;
@@ -350,8 +344,6 @@ export function useVideoOverlays(
         brandTemplate: visible ? (listResp.brand_template ?? null) : null,
         overlaysDigest: listResp.overlays_digest ?? "",
         lastLayout: prev?.projectPath === targetPath ? prev.lastLayout : null,
-        lastMutation:
-          prev?.projectPath === targetPath ? prev.lastMutation : null,
       }));
       setSettledKey(targetPath);
       setErrorOwner(null);
@@ -401,14 +393,6 @@ export function useVideoOverlays(
   );
   const setMediaPath = useCallback(
     (mediaPath: string) => updateDraft({ mediaPath }),
-    [updateDraft],
-  );
-  const setDisplayName = useCallback(
-    (displayName: string) => updateDraft({ displayName }),
-    [updateDraft],
-  );
-  const setSubtitle = useCallback(
-    (subtitle: string) => updateDraft({ subtitle }),
     [updateDraft],
   );
   const setAlignment = useCallback(
@@ -490,7 +474,7 @@ export function useVideoOverlays(
       delete next[targetPath];
       return next;
     });
-    setEditDraftByPath((prev) => {
+    setTypedByPath((prev) => {
       if (!Object.hasOwn(prev, targetPath)) return prev;
       const next = { ...prev };
       delete next[targetPath];
@@ -515,10 +499,14 @@ export function useVideoOverlays(
     [overlays, rawEditingId],
   );
   const editingOverlayId = activeEditingOverlay?.id ?? null;
-  const rawEditDraft = active
-    ? (ownValue(editDraftByPath, projectPath) ?? null)
-    : null;
-  const editDraft = activeEditingOverlay !== null ? rawEditDraft : null;
+  const editDraft = useMemo<VideoOverlayEditDraft | null>(
+    () =>
+      activeEditingOverlay && {
+        ...seedEditDraft(activeEditingOverlay),
+        ...ownValue(typedByPath, projectPath),
+      },
+    [activeEditingOverlay, projectPath, typedByPath],
+  );
 
   const startEditingOverlay = useCallback(
     (overlayId: string) => {
@@ -526,10 +514,7 @@ export function useVideoOverlays(
       const overlay = overlays.find((ov) => ov.id === overlayId);
       if (!overlay) return;
       setEditingIdByPath((prev) => ({ ...prev, [projectPath]: overlay.id }));
-      setEditDraftByPath((prev) => ({
-        ...prev,
-        [projectPath]: seedEditDraft(overlay),
-      }));
+      setTypedByPath((prev) => ({ ...prev, [projectPath]: {} }));
     },
     [active, overlays, projectPath],
   );
@@ -542,11 +527,10 @@ export function useVideoOverlays(
   const updateEditDraft = useCallback(
     (patch: Partial<VideoOverlayEditDraft>) => {
       if (!active || !activeEditingOverlay) return;
-      setEditDraftByPath((prev) => {
-        const base =
-          ownValue(prev, projectPath) ?? seedEditDraft(activeEditingOverlay);
-        return { ...prev, [projectPath]: { ...base, ...patch } };
-      });
+      setTypedByPath((prev) => ({
+        ...prev,
+        [projectPath]: { ...ownValue(prev, projectPath), ...patch },
+      }));
     },
     [active, activeEditingOverlay, projectPath],
   );
@@ -583,6 +567,35 @@ export function useVideoOverlays(
     [activeEditingOverlay, editDraft, isPhone],
   );
 
+  const sendCommand = useCallback(
+    async (command: OverlayCommand): Promise<void> => {
+      let applied = false;
+      await runAction(
+        (targetPath) => sendOverlayCommand(targetPath, command),
+        (targetPath, reply) => {
+          applied = !reply.queued;
+          const { announceStatus } = useDawStore.getState();
+          if (reply.queued) {
+            announceStatus(toastCopy("overlay.queued"));
+          } else if (reply.changed) {
+            announceStatus(toastCopy(DONE_TOAST[command.kind]), {
+              undo: reply.historyHead,
+            });
+          }
+          if (
+            command.kind !== "add" &&
+            ownValue(editingIdByPathRef.current, targetPath) ===
+              command.payload.overlay_id
+          ) {
+            clearEditingForPath(targetPath);
+          }
+        },
+      );
+      if (applied) await refresh();
+    },
+    [clearEditingForPath, refresh, runAction],
+  );
+
   const addOverlay = useCallback(async (): Promise<void> => {
     if (!active) return;
     if (!addValidation.ok) {
@@ -591,45 +604,26 @@ export function useVideoOverlays(
       return;
     }
     const { ref, startSec, endSec, z } = addValidation;
-    await runAction(
-      (targetPath, signal) =>
-        addVideoOverlay({
-          projectPath: targetPath,
-          kind: draft.kind,
-          ref,
-          startSec,
-          endSec,
-          z: isPhone ? 0 : z,
-          phoneSingleRow: isPhone,
-          mediaPath:
-            draft.kind === "lower_third"
-              ? undefined
-              : draft.mediaPath.trim() || undefined,
-          displayName:
-            draft.kind === "lower_third"
-              ? draft.displayName.trim() || undefined
-              : undefined,
-          subtitle: draft.kind === "lower_third" ? draft.subtitle.trim() : "",
-          alignment: draft.kind === "lower_third" ? draft.alignment : "left",
-          aspect: draft.layoutAspect,
-          signal,
-        }),
-      (targetPath, mutResp) => {
-        setSnapshot((prev) => applyMutationSnapshot(prev, targetPath, mutResp));
+    const mediaPath =
+      draft.kind === "lower_third" ? "" : draft.mediaPath.trim();
+    await sendCommand({
+      kind: "add",
+      payload: {
+        kind: draft.kind,
+        ref,
+        start: startSec,
+        end: endSec,
+        z,
+        ...(mediaPath ? { media_path: mediaPath } : {}),
       },
-    );
+    });
   }, [
     active,
     addValidation,
-    draft.alignment,
-    draft.displayName,
     draft.kind,
-    draft.layoutAspect,
     draft.mediaPath,
-    draft.subtitle,
-    isPhone,
     projectPath,
-    runAction,
+    sendCommand,
     setError,
   ]);
 
@@ -642,61 +636,24 @@ export function useVideoOverlays(
       setError(editValidation.reason);
       return;
     }
-    const overlaySnapshot = activeEditingOverlay;
-    const { ref, startSec, endSec, z } = editValidation;
-    await runAction(
-      (targetPath, signal) =>
-        updateVideoOverlay(
-          buildOverlayPatchOptions({
-            projectPath: targetPath,
-            overlay: overlaySnapshot,
-            ref,
-            startSec,
-            endSec,
-            z: isPhone ? 0 : z,
-            aspect: draft.layoutAspect,
-            phoneSingleRow: isPhone,
-            signal,
-          }),
-        ),
-      (targetPath, mutResp) => {
-        setSnapshot((prev) => applyMutationSnapshot(prev, targetPath, mutResp));
-        clearEditingForPath(targetPath);
-      },
-    );
+    const command = overlayEditCommand(activeEditingOverlay, editValidation);
+    if (command) await sendCommand(command);
+    else clearEditingForPath(projectPath);
   }, [
     active,
     activeEditingOverlay,
     clearEditingForPath,
-    draft.layoutAspect,
     editDraft,
     editValidation,
-    isPhone,
     projectPath,
-    runAction,
+    sendCommand,
     setError,
   ]);
 
   const removeOverlay = useCallback(
-    async (overlayId: string): Promise<void> => {
-      await runAction(
-        (targetPath, signal) =>
-          removeVideoOverlay({
-            projectPath: targetPath,
-            overlayId,
-            signal,
-          }),
-        (targetPath, mutResp) => {
-          setSnapshot((prev) =>
-            applyMutationSnapshot(prev, targetPath, mutResp),
-          );
-          if (ownValue(editingIdByPathRef.current, targetPath) === overlayId) {
-            clearEditingForPath(targetPath);
-          }
-        },
-      );
-    },
-    [clearEditingForPath, runAction],
+    (overlayId: string): Promise<void> =>
+      sendCommand({ kind: "remove", payload: { overlay_id: overlayId } }),
+    [sendCommand],
   );
 
   const previewLayout = useCallback(async (): Promise<void> => {
@@ -727,8 +684,6 @@ export function useVideoOverlays(
           brandTemplate: layoutResp.brand_template,
           overlaysDigest: layoutResp.overlays_digest,
           lastLayout: layoutResp,
-          lastMutation:
-            prev?.projectPath === targetPath ? prev.lastMutation : null,
         }));
       },
     );
@@ -764,14 +719,11 @@ export function useVideoOverlays(
     editValidationError:
       editValidation && !editValidation.ok ? editValidation.reason : null,
     lastLayout: visible ? (snapshot?.lastLayout ?? null) : null,
-    lastMutation: visible ? (snapshot?.lastMutation ?? null) : null,
     setKind,
     setRef,
     setStartText,
     setEndText,
     setMediaPath,
-    setDisplayName,
-    setSubtitle,
     setAlignment,
     setZText,
     setLayoutTSecText,

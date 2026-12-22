@@ -37,6 +37,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `AddComment` | `author` (string), `body` (string), `timeline_start` (number) | `action_texts` (array \| null), `edit_decision_id` (string \| null), `timeline_end` (number \| null), `timeline_spans` (array \| null), `track_ids` (array \| null) |
 | `AddEffect` | `track_id` (string) | `effect` (string \| null), `params` (object \| null), `preset` (string \| null) |
 | `AddGlossaryEntry` | `corrected` (string), `heard` (string) | — |
+| `AddOverlay` | `end` (number), `kind` (broll \| still \| lower_third), `ref` (string), `start` (number) | `framing` (object \| null), `media_path` (string \| null), `z` (integer) |
 | `AddReply` | `author` (string), `body` (string), `comment_id` (string) | — |
 | `AddSocialClip` | `end` (number), `start` (number), `track_id` (string) | `title` (string \| null) |
 | `AddTrack` | — | `label` (string \| null), `role` (string \| null), `speaker` (string \| null), `track_id` (string \| null) |
@@ -77,6 +78,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `MoveByText` | `destination_query` (string), `source_query` (string) | `position` (string) |
 | `MoveClips` | `clips` (array[object]) | — |
 | `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
+| `MoveOverlay` | `overlay_id` (string), `start` (number) | `z` (integer \| null) |
 | `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]) |
 | `PinShot` | `cam` (string), `start` (number) | `also` (array[string]), `end` (number \| null) |
@@ -93,6 +95,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `RejectSocialClips` | `ids` (array[string]) | — |
 | `RemoveEffect` | `track_id` (string) | `effect` (string \| null) |
 | `RemoveGlossaryEntry` | `entry_id` (string), `match` (string), `replace` (string) | — |
+| `RemoveOverlay` | `overlay_id` (string) | — |
 | `RemoveTrack` | `track_id` (string) | — |
 | `RenameProject` | `name` (string) | — |
 | `RenameSnapshot` | `name` (string), `snapshot_id` (string) | — |
@@ -150,18 +153,20 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SuppressBleed` | — | `end_sec` (number \| null), `exclude_words` (array \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null), `words` (array \| null) |
 | `SuppressLowAudibility` | — | `speaker` (string \| null), `track_id` (string \| null), `words` (array \| null) |
 | `TrimClipEdge` | `clip_id` (string), `edge` (in \| out), `expected_token` (string), `mode` (ripple \| gap), `source_sec` (number) | `override_audio_checks` (boolean) |
+| `TrimOverlay` | `overlay_id` (string) | `end` (number \| null), `start` (number \| null) |
 | `UndeleteSnapshot` | `snapshot_id` (string) | — |
 | `UndoHistory` | `expected_head_id` (string) | `rerender` (boolean) |
 | `UnpinShots` | — | `end` (number \| null), `shot_ids` (array \| null), `start` (number \| null) |
 | `UpdateChapter` | `old_time` (number), `old_title` (string), `time` (number), `title` (string) | — |
 | `UpdateComment` | `comment_id` (string) | `body` (string \| null), `timeline_end` (number \| null), `timeline_start` (number \| null), `track_ids` (array \| null) |
+| `UpdateOverlay` | `overlay_id` (string) | `end` (number \| null), `framing` (object \| null), `media_path` (string \| null), `ref` (string \| null), `start` (number \| null), `z` (integer \| null) |
 | `UpdatePendingEdit` | `end` (number), `expected` (object), `id` (string), `start` (number) | `override_audio_checks` (boolean), `snap` (boolean), `track_ids` (array \| null) |
 | `UpdateSegment` | `clip_id` (string), `expected_revision` (string), `version` (integer) | — |
 | `UpdateSocialClip` | `end` (number), `id` (string), `start` (number) | — |
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 129 command types._
+_Generated 134 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

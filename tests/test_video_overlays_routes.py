@@ -1,10 +1,10 @@
-"""Host HTTP route tests for video overlays, lower thirds, layout, and ripple routes."""
+"""Host HTTP route tests for the video overlay list and layout routes."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,10 +16,12 @@ from podcast_mcp.models import (
     CameraMedia,
     EpisodeProject,
     FrameBox,
+    Overlay,
     Program,
     SourceRecording,
     Track,
     VideoStreamInfo,
+    load_project,
     save_project,
 )
 from podcast_mcp.models.timeline import MediaAsset
@@ -30,29 +32,8 @@ _ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("GET", "/api/video/overlays", None),
     (
         "POST",
-        "/api/video/overlays",
-        {
-            "kind": "lower_third",
-            "ref": "host",
-            "start_sec": 1.0,
-            "end_sec": 5.0,
-        },
-    ),
-    (
-        "PATCH",
-        "/api/video/overlays/ov_missing",
-        {"move_to_sec": 2.0},
-    ),
-    ("DELETE", "/api/video/overlays/ov_missing", None),
-    (
-        "POST",
         "/api/video/overlays/layout",
         {"t_sec": 2.0, "aspect": "16:9"},
-    ),
-    (
-        "POST",
-        "/api/video/overlays/ripple",
-        {"edits": [{"start_sec": 0.0, "end_sec": 1.0}]},
     ),
 )
 
@@ -121,7 +102,7 @@ def _make_client(*, served_project: Path | None) -> TestClient:
     return TestClient(app)
 
 
-def test_video_disabled_list_hidden_and_mutations_403(
+def test_video_disabled_list_hidden_and_layout_403(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "0")
@@ -141,7 +122,7 @@ def test_video_disabled_list_hidden_and_mutations_403(
         assert resp.headers["X-Sharecut-Error-Code"] == "video_disabled"
 
 
-def test_no_active_project_list_hidden_and_mutations_400(
+def test_no_active_project_list_hidden_and_layout_400(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
@@ -158,7 +139,7 @@ def test_no_active_project_list_hidden_and_mutations_400(
         assert resp.headers["X-Sharecut-Error-Code"] == "no_active_project"
 
 
-def test_audio_only_project_list_hidden_and_mutations_409(
+def test_audio_only_project_list_hidden_and_layout_409(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
@@ -178,89 +159,34 @@ def test_audio_only_project_list_hidden_and_mutations_409(
         assert resp.headers["X-Sharecut-Error-Code"] == "no_video"
 
 
-def test_overlay_crud_layout_and_ripple_lifecycle(
+def test_list_and_layout_read_the_stored_overlays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
-    workspace = tmp_path / "ep_crud"
+    workspace = tmp_path / "ep_read"
     proj_path = _save_project_fixture(workspace, with_video=True)
+    project = load_project(proj_path)
+    project.sources += [
+        SourceRecording(id="asset_broll", path="raw/overlays/broll_clip.mp4"),
+        SourceRecording(id="asset_still", path="raw/overlays/slide.png"),
+    ]
+    project.timeline.program.overlays = [
+        Overlay(id="lt_host", kind="lower_third", start=2.0, end=8.0, ref="host"),
+        Overlay(id="broll_1", kind="broll", start=10.0, end=20.0, ref="asset_broll", z=1),
+        Overlay(
+            id="still_cover",
+            kind="still",
+            start=12.0,
+            end=18.0,
+            ref="asset_still",
+            z=2,
+            framing={"9:16": FrameBox(aspect="9:16", cx=0.5, cy=0.4, zoom=1.2)},
+        ),
+    ]
+    save_project(project, proj_path)
     client = _make_client(served_project=proj_path)
 
-    # 1. Add lower third with custom BrandTemplate
-    add_lt = client.post(
-        "/api/video/overlays",
-        params={"path": str(proj_path)},
-        json={
-            "overlay_id": "lt_host",
-            "kind": "lower_third",
-            "ref": "host",
-            "start_sec": 2.0,
-            "end_sec": 8.0,
-            "z": 0,
-            "display_name": "Alice Host",
-            "subtitle": "Founder",
-            "alignment": "center",
-            "template": {
-                "name": "Show Brand",
-                "font_family": "Space Grotesk",
-                "primary_color": "#2563EB",
-                "secondary_color": "#111827",
-                "text_color": "#FFFFFF",
-                "background_color": "#111827E6",
-                "background_opacity": 0.9,
-                "caption_style_preset": "bold",
-                "corner_radius_px": 10,
-                "lower_third_duration_sec": 4.0,
-            },
-        },
-    )
-    assert add_lt.status_code == 200
-    lt_data = add_lt.json()
-    assert lt_data["operation"] == "add"
-    assert lt_data["overlay_id"] == "lt_host"
-    assert lt_data["total_count"] == 1
-    assert lt_data["overlay"]["media_path"] is None
-
-    # 2. Add broll registering new workspace media_path + single FrameBox
-    add_broll = client.post(
-        "/api/video/overlays",
-        json={
-            "overlay_id": "broll_1",
-            "kind": "broll",
-            "ref": "asset_broll",
-            "start_sec": 10.0,
-            "end_sec": 20.0,
-            "z": 1,
-            "media_path": "raw/overlays/broll_clip.mp4",
-            "framing": {"aspect": "16:9", "cx": 0.5, "cy": 0.5, "zoom": 1.1},
-        },
-    )
-    assert add_broll.status_code == 200
-    br_data = add_broll.json()
-    assert br_data["registered_source_id"] == "asset_broll"
-    assert br_data["overlay"]["media_path"] == "raw/overlays/broll_clip.mp4"
-    assert str(workspace) not in add_broll.text
-
-    # 3. Add still with dict[WireAspect, FrameBox]
-    add_still = client.post(
-        "/api/video/overlays",
-        json={
-            "overlay_id": "still_cover",
-            "kind": "still",
-            "ref": "asset_still",
-            "start_sec": 12.0,
-            "end_sec": 18.0,
-            "z": 2,
-            "media_path": "raw/overlays/slide.png",
-            "framing": {
-                "9:16": {"aspect": "9:16", "cx": 0.5, "cy": 0.4, "zoom": 1.2},
-            },
-        },
-    )
-    assert add_still.status_code == 200
-    assert add_still.json()["total_count"] == 3
-
-    # 4. List overlays with explicit aspect/width/height
+    # List overlays with explicit aspect/width/height
     listed = client.get(
         "/api/video/overlays",
         params={"path": str(proj_path), "aspect": "9:16", "width": 1080, "height": 1920},
@@ -273,25 +199,15 @@ def test_overlay_crud_layout_and_ripple_lifecycle(
     assert list_data["aspect"] == "9:16"
     assert list_data["width"] == 1080
     assert list_data["brand_template"]["name"] == "Default Brand"
+    assert [o["media_path"] for o in list_data["overlays"]] == [
+        None,
+        "raw/overlays/broll_clip.mp4",
+        "raw/overlays/slide.png",
+    ]
+    assert list_data["overlays"][2]["framing"]["9:16"]["zoom"] == 1.2
+    assert str(workspace) not in listed.text
 
-    # 5. Update overlay (trim + framing update + clear_framing)
-    trimmed = client.patch(
-        "/api/video/overlays/broll_1",
-        json={"start_sec": 11.0, "end_sec": 19.0},
-    )
-    assert trimmed.status_code == 200
-    assert trimmed.json()["operation"] == "update"
-    assert trimmed.json()["overlay"]["start_sec"] == pytest.approx(11.0)
-    assert trimmed.json()["overlay"]["end_sec"] == pytest.approx(19.0)
-
-    cleared = client.patch(
-        "/api/video/overlays/broll_1",
-        json={"clear_framing": True},
-    )
-    assert cleared.status_code == 200
-    assert cleared.json()["overlay"]["framing"] is None
-
-    # 6. Layout plan at t_sec=13.0 (desktop rows vs phone single row with drop_conflicts)
+    # Layout plan at t_sec=13.0 (desktop rows vs phone single row with drop_conflicts)
     desktop_layout = client.post(
         "/api/video/overlays/layout",
         json={"t_sec": 13.0, "aspect": "16:9", "width": 1920, "height": 1080},
@@ -328,113 +244,27 @@ def test_overlay_crud_layout_and_ripple_lifecycle(
     assert lt_layout.json()["items"][0]["display_name"] == "Override Name"
     assert lt_layout.json()["items"][0]["subtitle"] == "CEO"
 
-    # 7. Ripple across sequential cut + insert, and original-coordinate cut removing lt_host
-    rip_seq = client.post(
-        "/api/video/overlays/ripple",
-        json={
-            "edits": [
-                {"start_sec": 0.0, "end_sec": 1.0},
-                {"at_sec": 25.0, "delta_sec": 3.0},
-            ],
-            "coordinate_space": "sequential",
-        },
-    )
-    assert rip_seq.status_code == 200
-    assert rip_seq.json()["edit_count"] == 2
 
-    rip_orig = client.post(
-        "/api/video/overlays/ripple",
-        json={
-            "edits": [{"start_sec": 1.0, "end_sec": 9.0}],
-            "coordinate_space": "original",
-        },
-    )
-    assert rip_orig.status_code == 200
-    assert rip_orig.json()["removed_ids"] == ["lt_host"]
-    assert rip_orig.json()["remaining_count"] == 2
-
-    # 8. Delete an existing overlay
-    deleted = client.delete("/api/video/overlays/still_cover")
-    assert deleted.status_code == 200
-    assert deleted.json()["operation"] == "remove"
-    assert deleted.json()["overlay"] is None
-    assert deleted.json()["total_count"] == 1
-
-
-def test_error_mapping_404_409_400_and_host_path_redaction(
+def test_a_layout_refusal_keeps_its_code_and_hides_host_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
-    workspace = tmp_path / "ep_err"
-    proj_path = _save_project_fixture(workspace, with_video=True)
+    proj_path = _save_project_fixture(tmp_path / "ep_err", with_video=True)
     client = _make_client(served_project=proj_path)
 
-    # 404 on missing media file inside workspace and on unknown overlay_id
-    missing_media = client.post(
-        "/api/video/overlays",
-        json={
-            "kind": "broll",
-            "ref": "absent_broll",
-            "start_sec": 1.0,
-            "end_sec": 3.0,
-            "media_path": "raw/overlays/does_not_exist.mp4",
-        },
-    )
-    assert missing_media.status_code == 404
-    assert missing_media.headers["X-Sharecut-Error-Code"] == "missing_media"
-
-    absent_patch = client.patch("/api/video/overlays/missing_id", json={"move_to_sec": 2.0})
-    assert absent_patch.status_code == 404
-    assert absent_patch.headers["X-Sharecut-Error-Code"] == "overlay_absent"
-
-    absent_delete = client.delete("/api/video/overlays/missing_id")
-    assert absent_delete.status_code == 404
-    assert absent_delete.headers["X-Sharecut-Error-Code"] == "overlay_absent"
-
-    # 400 invalid_path on escaping media_path
-    escape = client.post(
-        "/api/video/overlays",
-        json={
-            "kind": "still",
-            "ref": "bad_ref",
-            "start_sec": 1.0,
-            "end_sec": 3.0,
-            "media_path": "../outside.png",
-        },
-    )
-    assert escape.status_code == 400
-    assert escape.headers["X-Sharecut-Error-Code"] == "invalid_path"
-
-    # 409 conflict codes + host-path redaction
-    monkeypatch.setattr(
-        vo_routes,
-        "add_project_overlay",
-        lambda *_a, **_kw: (_ for _ in ()).throw(
-            CodedValueError(f"Overlap on {tmp_path}/raw/clip.mp4", code="overlay_overlap")
-        ),
-    )
-    overlap = client.post(
-        "/api/video/overlays",
-        json={"kind": "lower_third", "ref": "host", "start_sec": 1.0, "end_sec": 3.0},
-    )
-    assert overlap.status_code == 409
-    assert overlap.headers["X-Sharecut-Error-Code"] == "overlay_overlap"
-    assert overlap.json()["detail"] == "Request failed"
-
-    monkeypatch.setattr(
-        vo_routes,
-        "plan_project_overlay_layout",
-        lambda *_a, **_kw: (_ for _ in ()).throw(
-            CodedValueError("Phone single row conflict", code="phone_single_row")
-        ),
-    )
-    phone_conflict = client.post("/api/video/overlays/layout", json={"phone_single_row": True})
-    assert phone_conflict.status_code == 409
-    assert phone_conflict.headers["X-Sharecut-Error-Code"] == "phone_single_row"
-    assert phone_conflict.json()["detail"] == "Phone single row conflict"
+    for message, detail in (
+        ("Rows conflict", "Rows conflict"),
+        (f"Conflict on {tmp_path}/raw/clip.mp4", "Request failed"),
+    ):
+        error = CodedValueError(message, code="invalid_arguments")
+        monkeypatch.setattr(vo_routes, "plan_project_overlay_layout", Mock(side_effect=error))
+        refused = client.post("/api/video/overlays/layout", json={"phone_single_row": True})
+        assert refused.status_code == 400
+        assert refused.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+        assert refused.json()["detail"] == detail
 
 
-def test_scrub_relpath_and_framing_helpers(tmp_path: Path) -> None:
+def test_scrub_relpath(tmp_path: Path) -> None:
     workspace = (tmp_path / "ws").resolve()
     workspace.mkdir()
     inside = workspace / "raw" / "overlays" / "clip.mp4"
@@ -447,76 +277,22 @@ def test_scrub_relpath_and_framing_helpers(tmp_path: Path) -> None:
     assert vo_routes._scrub_relpath("~/secret.png", workspace) == "secret.png"
     assert vo_routes._scrub_relpath("../escape/x.mp4", workspace) == "x.mp4"
     assert vo_routes._scrub_relpath("raw/overlays/slide.png", workspace) == "raw/overlays/slide.png"
-    assert vo_routes._framing_payload(None) is None
 
 
 @pytest.mark.parametrize(
-    ("method", "url", "raw_body"),
-    [
-        (
-            "POST",
-            "/api/video/overlays",
-            json.dumps({"kind": "audio", "ref": "x", "start_sec": 0.0, "end_sec": 2.0}),
-        ),
-        (
-            "POST",
-            "/api/video/overlays",
-            json.dumps({"kind": "lower_third", "ref": "host", "start_sec": True, "end_sec": 2.0}),
-        ),
-        (
-            "POST",
-            "/api/video/overlays",
-            '{"kind":"lower_third","ref":"host","start_sec":0.0,"end_sec":NaN}',
-        ),
-        (
-            "POST",
-            "/api/video/overlays",
-            json.dumps(
-                {
-                    "kind": "lower_third",
-                    "ref": "host",
-                    "start_sec": 0.0,
-                    "end_sec": 2.0,
-                    "unexpected": 1,
-                }
-            ),
-        ),
-        (
-            "PATCH",
-            "/api/video/overlays/ov1",
-            json.dumps({"clear_framing": "yes"}),
-        ),
-        (
-            "PATCH",
-            "/api/video/overlays/ov1",
-            json.dumps({"width": 0}),
-        ),
-        (
-            "POST",
-            "/api/video/overlays/layout",
-            json.dumps({"fit_mode": "stretch"}),
-        ),
-        (
-            "POST",
-            "/api/video/overlays/ripple",
-            json.dumps({"coordinate_space": "invalid"}),
-        ),
-        (
-            "POST",
-            "/api/video/overlays/ripple",
-            json.dumps({"edits": [{"start_sec": 1.0, "end_sec": 2.0, "at_sec": 3.0}]}),
-        ),
-    ],
+    "raw_body", ['{"fit_mode": "stretch"}', '{"t_sec": NaN}', '{"width": 0}', '{"unexpected": 1}']
 )
 def test_hostile_request_payloads_rejected_422(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, url: str, raw_body: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw_body: str
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
     proj_path = _save_project_fixture(tmp_path / "ep_422", with_video=True)
     client = _make_client(served_project=proj_path)
 
-    resp = client.request(
-        method, url, content=raw_body, headers={"Content-Type": "application/json"}
+    resp = client.post(
+        "/api/video/overlays/layout",
+        content=raw_body,
+        headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 422
     assert resp.headers["X-Sharecut-Error-Code"] == "invalid_request"

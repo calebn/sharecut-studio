@@ -5,9 +5,20 @@ from typing import Literal
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.models.video import OverlayKind
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
+from podcast_mcp.services.media import list_project_overlays
 from podcast_mcp.util.coded_error import CodedValueError
+
+_OVERLAY_COMMANDS: dict[str, DocumentCommandType] = {
+    "add": "AddOverlay",
+    "move": "MoveOverlay",
+    "trim": "TrimOverlay",
+    "update": "UpdateOverlay",
+    "remove": "RemoveOverlay",
+}
 
 
 def camera_frame_tool(project_path: str, camera_id: str, at_sec: float) -> str:
@@ -71,6 +82,37 @@ def video_program_tool(
     return to_json(submit_host_command_result(project_path, command, payload))
 
 
+def video_overlay_tool(
+    project_path: str,
+    action: Literal["list", "add", "move", "trim", "update", "remove"],
+    overlay_id: str | None = None,
+    kind: OverlayKind | None = None,
+    ref: str | None = None,
+    start: float | None = None,
+    end: float | None = None,
+    z: int | None = None,
+    framing: dict[str, dict[str, object]] | None = None,
+    media_path: str | None = None,
+) -> str:
+    if action == "list":
+        ws = ProjectWorkspace.open(project_path, adopt=False)
+        return to_json(list_project_overlays(ws).to_dict())
+    if action not in _OVERLAY_COMMANDS:
+        raise CodedValueError(f"unknown action {action}", code="invalid_arguments")
+    given = {
+        "overlay_id": overlay_id,
+        "kind": kind,
+        "ref": ref,
+        "start": start,
+        "end": end,
+        "z": z,
+        "framing": framing,
+        "media_path": media_path,
+    }
+    payload = {k: v for k, v in given.items() if v is not None}
+    return to_json(submit_host_command_result(project_path, _OVERLAY_COMMANDS[action], payload))
+
+
 def register(mcp: MCPServer) -> None:
     mcp.tool(
         description=(
@@ -103,3 +145,25 @@ def register(mcp: MCPServer) -> None:
             "outside the episode), invalid_payload, camera_not_found, camera_unsynced, camera_has_no_media_here, shot_not_found."
         )
     )(video_program_tool)
+    mcp.tool(
+        description=(
+            "Read and change the video overlays: b-roll clips, stills and speaker lower thirds "
+            "that show over the cameras. Times are timeline seconds. action list (read-only): "
+            "every overlay with its id, kind, start_sec, end_sec, ref, row z and media. "
+            "action add: kind (broll, still or lower_third), ref, start, end and optional z, "
+            "framing and media_path. ref is a media source id for broll and still, and a "
+            "speaker or track id for lower_third, which shows that speaker's name. media_path "
+            "names a file inside the project folder and adds it as source ref in the same step. "
+            "The reply names the new overlay_id, and source_id if a source was added. action "
+            "move: overlay_id, start and optional z; it keeps its length. action trim: "
+            "overlay_id and start, end or both; b-roll cannot start earlier this way, so move "
+            "it. action update: overlay_id and any of ref, media_path, framing (a box per "
+            "aspect, {} to clear), start, end and z, all in one step. action remove: "
+            "overlay_id. One row (z) holds one overlay at a time, and a higher row shows on "
+            "top. Overlays move with later cuts and inserts by themselves. Host-only; an "
+            "agent's change waits for the host; each change is one undo step. Codes: "
+            "project_has_no_video, overlay_not_found, missing_media, invalid_path (outside "
+            "the project folder), invalid_payload (a missing or bad field, or end not after "
+            "start), invalid_arguments (the row is taken there, or a trim under 0.05 s)."
+        )
+    )(video_overlay_tool)

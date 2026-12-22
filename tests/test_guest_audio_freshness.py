@@ -437,6 +437,7 @@ def _effect(t: Target) -> dict[str, Any]:
 
 COMMENT = {"body": "c", "author": "a", "timeline_start": 1.0}
 CHAPTER = {"time": 1.0, "title": "One"}
+OVERLAY = {"kind": "lower_third", "ref": "track-0", "start": 1.0, "end": 4.0}
 SOCIAL_CLIP = {"track_id": "host", "start": 1.0, "end": 3.0}
 
 
@@ -514,6 +515,10 @@ def _add_chapter(rig: Rig, t: Target) -> None:
 
 def _add_social_clip(rig: Rig, t: Target) -> None:
     rig.host("AddSocialClip", SOCIAL_CLIP)
+
+
+def _add_overlay(rig: Rig, t: Target) -> None:
+    rig.host("AddOverlay", OVERLAY)
 
 
 def _undone_effect(rig: Rig, t: Target) -> None:
@@ -679,6 +684,10 @@ def _first_comment(rig: Rig) -> str:
 
 def _first_social_clip(rig: Rig) -> str:
     return rig.ws.project.social_clip_candidates[0].id
+
+
+def _overlay(rig: Rig) -> str:
+    return rig.ws.project.timeline.program.overlays[0].id
 
 
 def _import_media_batch_payload(rig: Rig, target: Target) -> dict[str, Any]:
@@ -1148,6 +1157,25 @@ CASES: dict[str, Case] = {
         lambda r, t: {"shot_id": "shot-0001", "cam": "camB"}, build=_open_video_workspace
     ),
     "MarkShotsReviewed": _once(lambda r, t: {}, build=_open_video_workspace),
+    "AddOverlay": _once(lambda r, t: OVERLAY, build=_open_video_workspace),
+    "MoveOverlay": _once(
+        lambda r, t: {"overlay_id": _overlay(r), "start": 5.0},
+        _add_overlay,
+        build=_open_video_workspace,
+    ),
+    "TrimOverlay": _once(
+        lambda r, t: {"overlay_id": _overlay(r), "end": 3.0},
+        _add_overlay,
+        build=_open_video_workspace,
+    ),
+    "UpdateOverlay": _once(
+        lambda r, t: {"overlay_id": _overlay(r), "z": 1},
+        _add_overlay,
+        build=_open_video_workspace,
+    ),
+    "RemoveOverlay": _once(
+        lambda r, t: {"overlay_id": _overlay(r)}, _add_overlay, build=_open_video_workspace
+    ),
 }
 
 
@@ -1166,7 +1194,7 @@ METADATA = "review, chapter, social, feed or naming metadata; no audio input"
 WORD_TEXT = "word text and confidence only; the gate reads neither"
 SNAPSHOT_ONLY = "bookmarks a point in history only; no audio input"
 PENDING = "stages or reviews edit decisions; nothing plays until one is applied"
-PICTURE = "changes only the camera Program; no audio artifact reads it"
+PICTURE = "changes only the picture; no audio artifact reads it"
 CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     **dict.fromkeys(
         [
@@ -1296,6 +1324,11 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "UnpinShots": Cannot(PICTURE),
     "SetShotAngle": Cannot(PICTURE),
     "MarkShotsReviewed": Cannot(PICTURE),
+    "AddOverlay": Cannot(PICTURE),
+    "MoveOverlay": Cannot(PICTURE),
+    "TrimOverlay": Cannot(PICTURE),
+    "UpdateOverlay": Cannot(PICTURE),
+    "RemoveOverlay": Cannot(PICTURE),
 }
 
 

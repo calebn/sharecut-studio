@@ -10,7 +10,6 @@ import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
 import { withBrowserPages } from "../e2e/twoBrowserPages";
 import {
   enableVideoCapabilityAndStubApi,
-  type StubOverlayEntry,
   TINY_PNG,
 } from "./videoStudioFixtures";
 
@@ -85,51 +84,6 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
         ],
       });
 
-      const overlayPostCalls: Record<string, unknown>[] = [];
-      await page.route(
-        (url) => url.pathname === "/api/video/overlays",
-        async (route) => {
-          const request = route.request();
-          if (request.method() !== "POST") {
-            await route.fallback();
-            return;
-          }
-          const payload = parseJsonBody(request.postDataJSON());
-          overlayPostCalls.push(payload);
-          const startSec =
-            typeof payload.start_sec === "number" ? payload.start_sec : 6;
-          const endSec =
-            typeof payload.end_sec === "number" ? payload.end_sec : 10;
-          const added: StubOverlayEntry = {
-            id: `ov-phone-${overlayPostCalls.length}`,
-            kind:
-              payload.kind === "broll" || payload.kind === "still"
-                ? payload.kind
-                : "lower_third",
-            start_sec: startSec,
-            end_sec: endSec,
-            duration_sec: endSec - startSec,
-            ref: typeof payload.ref === "string" ? payload.ref : "speaker-1",
-            z: typeof payload.z === "number" ? payload.z : 0,
-            fade_sec: 0,
-          };
-          stub.overlays.push(added);
-          await route.fulfill({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify({
-              operation: "add",
-              overlay_id: added.id,
-              overlay: added,
-              overlays: stub.overlays,
-              total_count: stub.overlays.length,
-              overlays_digest: `added-${overlayPostCalls.length}`,
-              registered_source_id: null,
-            }),
-          });
-        },
-      );
-
       await openHostProject(page);
       await page.getByRole("button", { name: "Video", exact: true }).click();
 
@@ -155,10 +109,10 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
         .getByRole("button", { name: "Add overlay", exact: true })
         .click();
 
-      await expect.poll(() => overlayPostCalls.length).toBe(1);
-      expect(overlayPostCalls[0]).toMatchObject({
-        phone_single_row: true,
-        z: 0,
+      await expect.poll(() => stub.overlayCommandCalls.length).toBe(1);
+      expect(stub.overlayCommandCalls[0]).toMatchObject({
+        type: "AddOverlay",
+        payload: { z: 0 },
       });
       await expect(
         overlaysRegion.getByText(/speaker-1 · 6\.0s–10\.0s · z:0/),
@@ -182,10 +136,10 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
       }
 
       await editForm.getByRole("button", { name: "Save", exact: true }).click();
-      await expect.poll(() => stub.overlayPatchCalls.length).toBe(1);
-      expect(stub.overlayPatchCalls[0]?.payload).toMatchObject({
-        phone_single_row: true,
-        z: 0,
+      await expect.poll(() => stub.overlayCommandCalls.length).toBe(2);
+      expect(stub.overlayCommandCalls[1]).toEqual({
+        type: "UpdateOverlay",
+        payload: { overlay_id: "ov-high", z: 0 },
       });
       await expect(
         overlaysRegion.getByText(/speaker-1 · 1\.0s–5\.0s · z:0/),

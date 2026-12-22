@@ -705,6 +705,24 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Mark all reviewed",
     tooltip: "Keep every director switch so edits do not re-cut them",
   },
+  "daw.video.overlays": {
+    label: "List overlays",
+    tooltip:
+      "See every b-roll clip, still and lower third with its times and row",
+  },
+  "daw.video.addOverlay": {
+    label: "Add overlay",
+    tooltip: "Show a b-roll clip, a still or a speaker's name over the cameras",
+  },
+  "daw.video.updateOverlay": {
+    label: "Change overlay",
+    tooltip:
+      "Move or trim an overlay, or change its row, media, speaker or crop",
+  },
+  "daw.video.removeOverlay": {
+    label: "Remove overlay",
+    tooltip: "Take an overlay off the picture; its media stays in the project",
+  },
 };
 
 export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
@@ -777,24 +795,3 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "videoProgram.angleStrip": "daw.video.pinGrid",
   shotInspector: "daw.video.reviewShots",
 };
-
-export function capabilityTooltip(
-  idOrGui: string,
-  opts?: { pressed?: boolean },
-): string {
-  const id = CAPABILITY_COPY[idOrGui]
-    ? idOrGui
-    : GUI_SURFACE_TO_CAPABILITY[idOrGui];
-  const row = id ? CAPABILITY_COPY[id] : undefined;
-  if (!row) return idOrGui;
-  if (opts?.pressed && row.tooltip_pressed) return row.tooltip_pressed;
-  return row.tooltip ?? row.label;
-}
-
-export function capabilityLabel(idOrGui: string): string {
-  const id = CAPABILITY_COPY[idOrGui]
-    ? idOrGui
-    : GUI_SURFACE_TO_CAPABILITY[idOrGui];
-  const row = id ? CAPABILITY_COPY[id] : undefined;
-  return row?.label ?? idOrGui;
-}
