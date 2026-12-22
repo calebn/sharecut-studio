@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from tests.fake_s3_server import FakeS3Server, put_url
+from tests.fake_s3_server import FakeS3Server
 
 from podcast_mcp.gui.routes.record_upload_http import record_upload_body_limit
 from podcast_mcp.services.record import upload, upload_direct
@@ -11,8 +11,6 @@ from podcast_mcp.util.body_limits import RECORD_UPLOAD_MAX_PART_BYTES
 from podcast_mcp.util.object_store import (
     MULTIPART_PART_BYTES,
     ObjectStoreClient,
-    part_checksum_b64,
-    upload_part_headers,
 )
 
 SHA = "a1" * 32
@@ -26,9 +24,7 @@ def test_video_caps_constants() -> None:
     assert caps.VIDEO_SEGMENT_MAX_BYTES == 4 * GIB
     assert caps.VIDEO_PART_BYTES == MULTIPART_PART_BYTES == 16 * MIB
     assert caps.VIDEO_MAX_PARTS == 256
-    assert caps.VIDEO_PENDING_QUOTA_FACTOR == 2
     assert caps.VIDEO_PRESIGN_TTL_S == 900
-    assert caps.video_pending_quota(10 * GIB) == 20 * GIB
 
 
 def test_audio_caps_are_pinned_and_untouched_by_video() -> None:
@@ -48,26 +44,15 @@ def test_the_audio_key_helper_still_refuses_video() -> None:
 
 
 def test_a_segment_at_the_limit_passes_and_one_byte_more_is_refused() -> None:
-    quota_room = 100 * GIB
-    caps.check_video_segment(
-        caps.VIDEO_SEGMENT_MAX_BYTES, pending_bytes=0, projected_bytes=quota_room
-    )
+    caps.check_video_declared(caps.VIDEO_SEGMENT_MAX_BYTES)
     with pytest.raises(RecordUploadError, match="video segment too large"):
-        caps.check_video_segment(
-            caps.VIDEO_SEGMENT_MAX_BYTES + 1, pending_bytes=0, projected_bytes=quota_room
-        )
-
-
-def test_pending_plus_declared_over_twice_projected_is_refused() -> None:
-    caps.check_video_segment(GIB, pending_bytes=GIB, projected_bytes=GIB)
-    with pytest.raises(RecordUploadError, match="pending upload quota exceeded"):
-        caps.check_video_segment(GIB + 1, pending_bytes=GIB, projected_bytes=GIB)
+        caps.check_video_declared(caps.VIDEO_SEGMENT_MAX_BYTES + 1)
 
 
 @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "7"])
 def test_declared_size_must_be_a_positive_integer(bad: object) -> None:
     with pytest.raises(RecordUploadError, match="invalid"):
-        caps.check_video_segment(bad, pending_bytes=0, projected_bytes=GIB)  # type: ignore[arg-type]
+        caps.check_video_declared(bad)
 
 
 def test_part_count_rounds_up() -> None:
@@ -80,7 +65,7 @@ def test_part_count_rounds_up() -> None:
 def test_video_key_is_built_and_verified() -> None:
     key = upload_direct.video_segment_object_key(SESSION, PID, 2, 7, SHA)
     assert key == f"rec-uploads/s1/video/p_abc/2/7-{SHA[:16]}.mp4"
-    assert key.startswith(upload_direct.video_session_prefix(SESSION))
+    assert key.startswith(f"rec-uploads/{SESSION}/video/")
     kwargs = {
         "session_id": SESSION,
         "participant_id": PID,
@@ -109,12 +94,8 @@ def test_video_key_refuses_bad_fields(args: tuple[str, str, int, int, str]) -> N
         upload_direct.video_segment_object_key(*args)
 
 
-def plan(
-    client: ObjectStoreClient, *, segment: int = 0, declared: int = 40 * MIB, projected: int = GIB
-):
-    return upload_direct.plan_video_multipart(
-        client, SESSION, PID, 0, segment, declared, projected, SHA
-    )
+def plan(client: ObjectStoreClient, *, segment: int = 0, declared: int = 40 * MIB):
+    return upload_direct.plan_video_multipart(client, SESSION, PID, 0, segment, declared, SHA)
 
 
 def test_plan_opens_one_multipart_upload_with_the_probed_checksum() -> None:
@@ -139,85 +120,19 @@ def test_plan_for_the_same_segment_resumes_the_open_upload() -> None:
         assert len(server.open_uploads()) == 1
 
 
-def test_pending_bytes_come_from_the_store_and_count_against_the_quota() -> None:
-    with FakeS3Server("s3") as server:
-        client = server.client()
-        first = plan(client, segment=0, declared=3 * MIB, projected=3 * MIB)
-        url = client.presign_upload_part(
-            first.object_key,
-            first.upload_id,
-            1,
-            expires_in=60,
-            content_length=3 * MIB,
-            checksum_sha256_b64=part_checksum_b64("sha256", b"x" * (3 * MIB)),
-        )
-        headers = upload_part_headers(
-            checksum_sha256_b64=part_checksum_b64("sha256", b"x" * (3 * MIB))
-        )
-        assert put_url(url, b"x" * (3 * MIB), headers) == 200
-        assert (
-            client.pending_multipart_bytes(upload_direct.video_session_prefix(SESSION)) == 3 * MIB
-        )
-        plan(client, segment=1, declared=3 * MIB, projected=3 * MIB)
-        with pytest.raises(RecordUploadError, match="pending upload quota exceeded"):
-            plan(client, segment=2, declared=3 * MIB + 1, projected=3 * MIB)
-        assert len(server.open_uploads()) == 2
-
-
 def test_a_refused_plan_opens_nothing() -> None:
     with FakeS3Server("s3") as server:
         client = server.client()
         with pytest.raises(RecordUploadError, match="too large"):
-            plan(client, declared=caps.VIDEO_SEGMENT_MAX_BYTES + 1, projected=100 * GIB)
+            plan(client, declared=caps.VIDEO_SEGMENT_MAX_BYTES + 1)
         assert server.open_uploads() == []
-
-
-def put_bytes(client: ObjectStoreClient, planned: upload_direct.VideoMultipartPlan, size: int):
-    data = b"x" * size
-    digest = part_checksum_b64("sha256", data)
-    url = client.presign_upload_part(
-        planned.object_key,
-        planned.upload_id,
-        1,
-        expires_in=60,
-        content_length=size,
-        checksum_sha256_b64=digest,
-    )
-    assert put_url(url, data, upload_part_headers(checksum_sha256_b64=digest)) == 200
-
-
-def test_a_resume_cannot_declare_more_than_the_segment_cap() -> None:
-    with FakeS3Server("s3") as server:
-        client = server.client()
-        first = plan(client, declared=MIB, projected=GIB)
-        for declared in (100 * GIB, caps.VIDEO_SEGMENT_MAX_BYTES + 1):
-            with pytest.raises(RecordUploadError, match="video segment too large"):
-                plan(client, declared=declared, projected=1000 * GIB)
-        again = plan(client, declared=caps.VIDEO_SEGMENT_MAX_BYTES, projected=1000 * GIB)
-        assert again.resumed
-        assert again.upload_id == first.upload_id
-        assert again.part_count == caps.VIDEO_MAX_PARTS
 
 
 @pytest.mark.parametrize("bad", [0, -1, True])
 def test_a_resume_must_declare_a_positive_size(bad: int) -> None:
     with FakeS3Server("s3") as server:
         client = server.client()
-        plan(client, declared=MIB, projected=GIB)
+        plan(client, declared=MIB)
         with pytest.raises(RecordUploadError, match="invalid declared_bytes"):
-            plan(client, declared=bad, projected=GIB)
+            plan(client, declared=bad)
         assert len(server.open_uploads()) == 1
-
-
-def test_a_resume_counts_pending_bytes_minus_its_own_against_the_quota() -> None:
-    with FakeS3Server("s3") as server:
-        client = server.client()
-        first = plan(client, segment=0, declared=3 * MIB, projected=3 * MIB)
-        put_bytes(client, first, 3 * MIB)
-        other = plan(client, segment=1, declared=3 * MIB, projected=3 * MIB)
-        put_bytes(client, other, 3 * MIB)
-        again = plan(client, segment=0, declared=3 * MIB, projected=3 * MIB)
-        assert again.resumed
-        with pytest.raises(RecordUploadError, match="pending upload quota exceeded"):
-            plan(client, segment=0, declared=3 * MIB + 1, projected=3 * MIB)
-        assert len(server.open_uploads()) == 2

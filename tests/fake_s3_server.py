@@ -602,9 +602,10 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
             self._send(200, _xml("ListPartsResult", body))
 
         def _complete(self, key: str, upload_id: str) -> None:
+            body = self._read_all()
             upload = self._upload(key, upload_id)
             try:
-                root = ET.fromstring(self._read_all())
+                root = ET.fromstring(body)
             except ET.ParseError as exc:
                 raise _Abort(400, "MalformedXML") from exc
             claimed: list[tuple[int, str, str]] = []

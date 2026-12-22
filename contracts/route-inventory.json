@@ -714,6 +714,24 @@
     },
     {
       "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.record_video_upload:get_record_video_status",
+      "method": "GET",
+      "path": "/api/rec/{token}/video/segments"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.record_video_upload:post_record_video_complete",
+      "method": "POST",
+      "path": "/api/rec/{token}/video/segments/complete"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.record_video_upload:post_record_video_presign",
+      "method": "POST",
+      "path": "/api/rec/{token}/video/segments/presign"
+    },
+    {
+      "gate": "guest",
       "handler": "podcast_mcp.gui.routes.record_share:record_ws",
       "method": "WS",
       "path": "/api/rec/{token}/ws"

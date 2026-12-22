@@ -54,6 +54,14 @@ HOST_RATE_ROWS = [
         5_000_000_000.0,
     ),
     (
+        "guest_video_upload",
+        "host_guest_video_upload",
+        "PODCAST_RATE_LIMIT_VIDEO_UPLOAD_RPM",
+        120.0,
+        "PODCAST_RATE_LIMIT_VIDEO_UPLOAD_BURST",
+        40.0,
+    ),
+    (
         "guest_ws_presence",
         "host_guest_ws_presence",
         "PODCAST_GUEST_WS_PRESENCE_RPM",
@@ -300,7 +308,7 @@ def test_host_and_relay_limiter_env_name_counts() -> None:
     host |= {r[2] for r in HOST_GATE_ROWS}
     relay = {r[2] for r in RELAY_RATE_ROWS} | {r[4] for r in RELAY_RATE_ROWS}
     relay |= {r[2] for r in RELAY_GATE_ROWS}
-    assert (len(host), len(relay)) == (41, 24)
+    assert (len(host), len(relay)) == (43, 24)
 
 
 @pytest.mark.parametrize(("attr", "bucket", "rpm_env", "rpm", "burst_env", "burst"), HOST_RATE_ROWS)

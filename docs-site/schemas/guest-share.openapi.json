@@ -28156,6 +28156,351 @@
         "title": "VerifyTranscriptPayload",
         "type": "object"
       },
+      "VideoCompleteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "segment_index": {
+            "maximum": 4095.0,
+            "minimum": 0.0,
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "take_index": {
+            "maximum": 4095.0,
+            "minimum": 0.0,
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "take_index",
+          "segment_index",
+          "sha256"
+        ],
+        "title": "VideoCompleteRequest",
+        "type": "object"
+      },
+      "VideoCompleteResponse": {
+        "properties": {
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "VideoCompleteResponse",
+        "type": "object"
+      },
+      "VideoPartDigest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest_b64": {
+            "pattern": "^([A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{22}==)$",
+            "title": "Digest B64",
+            "type": "string"
+          },
+          "n": {
+            "maximum": 256.0,
+            "minimum": 1.0,
+            "title": "N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n",
+          "digest_b64"
+        ],
+        "title": "VideoPartDigest",
+        "type": "object"
+      },
+      "VideoPartUrl": {
+        "properties": {
+          "content_length": {
+            "title": "Content Length",
+            "type": "integer"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "url",
+          "content_length",
+          "headers"
+        ],
+        "title": "VideoPartUrl",
+        "type": "object"
+      },
+      "VideoPresignRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "declared_bytes": {
+            "minimum": 1.0,
+            "title": "Declared Bytes",
+            "type": "integer"
+          },
+          "duration_sec": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 900.0,
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/VideoPartDigest"
+            },
+            "maxItems": 16,
+            "title": "Parts",
+            "type": "array"
+          },
+          "rung_id": {
+            "enum": [
+              "4k60",
+              "4k30",
+              "1080p60",
+              "1080p30",
+              "720p30",
+              "360p30"
+            ],
+            "title": "Rung Id",
+            "type": "string"
+          },
+          "segment_index": {
+            "maximum": 4095.0,
+            "minimum": 0.0,
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "start_session_sec": {
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Start Session Sec",
+            "type": "number"
+          },
+          "take_index": {
+            "maximum": 4095.0,
+            "minimum": 0.0,
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "take_index",
+          "segment_index",
+          "sha256",
+          "declared_bytes",
+          "start_session_sec",
+          "duration_sec",
+          "rung_id"
+        ],
+        "title": "VideoPresignRequest",
+        "type": "object"
+      },
+      "VideoPresignResponse": {
+        "properties": {
+          "checksum": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sha256",
+                  "md5"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "expires_at_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At Ms"
+          },
+          "mode": {
+            "enum": [
+              "direct",
+              "unavailable"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "part_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Bytes"
+          },
+          "part_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Count"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/VideoPartUrl"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "uploaded": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploaded"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "VideoPresignResponse",
+        "type": "object"
+      },
+      "VideoSegmentStatus": {
+        "properties": {
+          "byte_length": {
+            "title": "Byte Length",
+            "type": "integer"
+          },
+          "file_ack": {
+            "title": "File Ack",
+            "type": "boolean"
+          },
+          "file_sha256": {
+            "title": "File Sha256",
+            "type": "string"
+          },
+          "land_failed": {
+            "title": "Land Failed",
+            "type": "boolean"
+          },
+          "landed": {
+            "title": "Landed",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "segment_index": {
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "take_index": {
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "take_index",
+          "segment_index",
+          "state",
+          "file_ack",
+          "landed",
+          "land_failed",
+          "reason",
+          "file_sha256",
+          "byte_length"
+        ],
+        "title": "VideoSegmentStatus",
+        "type": "object"
+      },
+      "VideoStatusResponse": {
+        "properties": {
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/VideoSegmentStatus"
+            },
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "segments"
+        ],
+        "title": "VideoStatusResponse",
+        "type": "object"
+      },
       "ViewProjection": {
         "description": "Closed ProjectView projections \u2014 HTTP ``?phase=`` and WS slices alias these.",
         "enum": [
@@ -29126,6 +29471,212 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecordUploadPresignResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/rec/{token}/video/segments": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Participant",
+            "required": true,
+            "schema": {
+              "title": "X-Record-Participant",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Lease",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Record-Lease"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/rec/{token}/video/segments/complete": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Participant",
+            "required": true,
+            "schema": {
+              "title": "X-Record-Participant",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Lease",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Record-Lease"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoCompleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/rec/{token}/video/segments/presign": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Participant",
+            "required": true,
+            "schema": {
+              "title": "X-Record-Participant",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Lease",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Record-Lease"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoPresignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoPresignResponse"
                 }
               }
             },

@@ -310,7 +310,7 @@ def test_list_parts_paginates_in_order_without_duplicates() -> None:
         assert len(pages) >= 2
 
 
-def test_list_multipart_uploads_and_pending_bytes_paginate() -> None:
+def test_list_multipart_uploads_paginates() -> None:
     with FakeS3Server("s3", list_page_size=2) as server:
         client = server.client()
         ids = []
@@ -323,8 +323,7 @@ def test_list_multipart_uploads_and_pending_bytes_paginate() -> None:
         put_part(client, "review/other.mp4", other, 1, b"b" * 1000, "sha256")
         refs = client.list_multipart_uploads("rec-uploads/s1/video/")
         assert {(r.object_key, r.upload_id) for r in refs} == set(ids)
-        assert client.pending_multipart_bytes("rec-uploads/s1/video/") == 10 + 11 + 12
-        assert client.pending_multipart_bytes("rec-uploads/none/") == 0
+        assert client.list_multipart_uploads("rec-uploads/none/") == []
 
 
 def full_part(number: int, size: int = PART) -> MultipartPart:

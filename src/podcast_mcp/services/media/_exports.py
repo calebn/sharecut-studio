@@ -101,6 +101,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "unique_raw_path": "media_store",
     "cached_guest_cors": "object_store_cors",
     "cached_guest_put_cors": "object_store_cors",
+    "CorsStatus": "object_store_cors",
     "cors_blocked_message": "object_store_cors",
     "cors_rule": "object_store_cors",
     "probe_guest_put_cors": "object_store_cors",

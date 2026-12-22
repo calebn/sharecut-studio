@@ -21,14 +21,17 @@ from podcast_mcp.services.record.upload_direct import (
 from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_MAX_ATTEMPTS,
     VIDEO_OPEN_EXPIRY_S,
+    VIDEO_PARTICIPANT_MAX_ROWS,
     VIDEO_PARTICIPANT_PENDING_BYTES,
     VIDEO_PARTICIPANT_SESSION_BYTES,
     VIDEO_RUNG_ID_MAX_CHARS,
     VIDEO_SESSION_BYTES,
+    VIDEO_SESSION_MAX_ROWS,
     VideoAttemptsExceededError,
     VideoQuotaExceededError,
     VideoSegmentConflictError,
     VideoStoreUnavailableError,
+    VideoUploadNotAbortedError,
     check_video_declared,
     check_video_timing,
     parse_video_index,
@@ -421,6 +424,7 @@ class VideoSegmentStore:
         duration_sec: float,
         rung_id: str,
         now_ns: int | None = None,
+        aborted_upload_id: str | None = None,
     ) -> ReserveResult:
         slot = _checked_key(key)
         digest = _checked_sha(sha256)
@@ -465,8 +469,19 @@ class VideoSegmentStore:
             ):
                 raise VideoAttemptsExceededError("video segment failed too many times")
             if existing is not None and existing.purge_owed:
-                raise VideoStoreUnavailableError("video segment purge is still waiting")
+                raise VideoStoreUnavailableError(
+                    "video segment purge is still waiting", purge_owed=True
+                )
+            if existing is None:
+                self._check_row_caps(slot)
             self._check_quota(slot, declared)
+            if (
+                existing is not None
+                and existing.state in {_S.OPEN, _S.FAILED}
+                and existing.upload_id is not None
+                and existing.upload_id != aborted_upload_id
+            ):
+                raise VideoUploadNotAbortedError(existing)
             if existing is None:
                 self._conn.execute(
                     "INSERT INTO record_video_segments (session_id, take_index, participant_id, "
@@ -489,6 +504,19 @@ class VideoSegmentStore:
             created = self._fetch(slot)
             assert created is not None
             return ReserveResult(created, True, existing)
+
+    def _check_row_caps(self, slot: VideoSegmentKey) -> None:
+        own = self._total(
+            "SELECT COUNT(*) AS total FROM record_video_segments "
+            "WHERE session_id = ? AND participant_id = ?",
+            (slot.session_id, slot.participant_id),
+        )
+        everyone = self._total(
+            "SELECT COUNT(*) AS total FROM record_video_segments WHERE session_id = ?",
+            (slot.session_id,),
+        )
+        if own >= VIDEO_PARTICIPANT_MAX_ROWS or everyone >= VIDEO_SESSION_MAX_ROWS:
+            raise VideoQuotaExceededError("video upload quota exceeded")
 
     def _check_quota(self, slot: VideoSegmentKey, declared: int) -> None:
         usage = self._usage(slot.session_id, slot.participant_id, slot)
@@ -528,11 +556,11 @@ class VideoSegmentStore:
         to_state: VideoSegmentState,
         *,
         reason: VideoSegmentReason | str | None = None,
-        retry_after_ns: int = 0,
         probe_json: str | None = None,
         relpath: str | None = None,
         media_id: str | None = None,
         now_ns: int | None = None,
+        upload_id: str | None = None,
     ) -> TransitionResult:
         slot = _checked_key(key)
         digest = _checked_sha(sha256)
@@ -548,6 +576,7 @@ class VideoSegmentStore:
                 current is None
                 or current.sha256 != digest
                 or current.state != source
+                or (upload_id is not None and current.upload_id != upload_id)
                 or target not in _TRANSITIONS[source]
             ):
                 return TransitionResult(current, False)
@@ -557,7 +586,7 @@ class VideoSegmentStore:
                 return TransitionResult(current, False)
             clearing = (source, target) in _CLEARING_MOVES
             self._conn.execute(
-                "UPDATE record_video_segments SET state = ?, reason = ?, retry_after_ns = ?, "
+                "UPDATE record_video_segments SET state = ?, reason = ?, retry_after_ns = 0, "
                 "attempts = attempts + ?, land_attempts = land_attempts + ?, "
                 "probe_json = CASE WHEN ? THEN NULL ELSE COALESCE(?, probe_json) END, "
                 "relpath = CASE WHEN ? THEN NULL ELSE COALESCE(?, relpath) END, "
@@ -571,7 +600,6 @@ class VideoSegmentStore:
                 (
                     target.value,
                     reason_text,
-                    retry_after_ns,
                     1 if target is _S.FAILED else 0,
                     1 if target is _S.LAND_FAILED else 0,
                     clearing,
@@ -688,6 +716,19 @@ class VideoSegmentStore:
                 (*slot, digest, wanted.value),
             )
             return TransitionResult(self._fetch(slot), cur.rowcount == 1)
+
+    def owe_purge(self, key: VideoSegmentKey, sha256: str) -> bool:
+        slot = _checked_key(key)
+        digest = _checked_sha(sha256)
+        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
+            cur = self._conn.execute(
+                "UPDATE record_video_segments SET purge_owed = 1 "
+                "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
+                "AND segment_index = ? AND sha256 = ? "
+                "AND state IN ('refused', 'discarded', 'expired')",
+                (*slot, digest),
+            )
+        return cur.rowcount == 1
 
     def expire_open(
         self,

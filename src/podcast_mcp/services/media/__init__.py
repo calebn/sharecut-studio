@@ -103,6 +103,7 @@ if TYPE_CHECKING:
         UploadedFile,
     )
     from podcast_mcp.services.media.object_store_cors import (
+        CorsStatus,
         cached_guest_cors,
         cached_guest_put_cors,
         cors_blocked_message,
@@ -438,6 +439,7 @@ __all__ = [
     "ClipFile",
     "CollectResult",
     "CompleteMultipartPartResult",
+    "CorsStatus",
     "DownloadBusy",
     "DownloadCancelled",
     "DownloadHashMismatch",

@@ -475,6 +475,7 @@ def complete_video_multipart(
     target: VideoMultipartSegmentTarget,
     object_key: str,
     upload_id: str,
+    before_complete: Callable[[], None] | None = None,
 ) -> None:
     _sid, _pid, _take, _seg, _sha, declared = _verify_target_and_key(target, object_key)
     clean_upload_id = _clean_upload_id(upload_id)
@@ -486,6 +487,8 @@ def complete_video_multipart(
         stored = {part.part_number for part in ordered}
         if not stored.issuperset(range(1, total_parts + 1)):
             raise VideoPartsMissingError("not every part of the segment is stored yet")
+        if before_complete is not None:
+            before_complete()
         client.complete(object_key, clean_upload_id, ordered, expected_size=declared)
     except MultipartIncompleteError as exc:
         raise VideoPartsMissingError("not every part of the segment is stored yet") from exc

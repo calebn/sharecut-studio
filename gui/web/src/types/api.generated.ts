@@ -4588,6 +4588,10 @@ export interface VideoCollectResponse {
   items: Array<VideoCollectItemResponse>;
 }
 
+export interface VideoCompleteResponse {
+  state: string;
+}
+
 export interface VideoExportReadinessResponse {
   visible?: boolean;
   preset_id?:
@@ -4689,6 +4693,13 @@ export interface VideoManifestStillResponse {
   asset_key: string;
 }
 
+export interface VideoPartUrl {
+  n: number;
+  url: string;
+  content_length: number;
+  headers: Record<string, string>;
+}
+
 export interface VideoPreflightFileResponse {
   path: string;
   size_bytes: number;
@@ -4705,6 +4716,17 @@ export interface VideoPreflightFileResponse {
 export interface VideoPrepareResponse {
   visible?: boolean;
   cameras?: Array<VideoCameraPrepareResponse>;
+}
+
+export interface VideoPresignResponse {
+  mode: "direct" | "unavailable";
+  state?: string | null;
+  checksum?: "sha256" | "md5" | null;
+  part_bytes?: number | null;
+  part_count?: number | null;
+  expires_at_ms?: number | null;
+  uploaded?: Array<number> | null;
+  parts?: Array<VideoPartUrl> | null;
 }
 
 export interface VideoProxyStorageResponse {
@@ -4727,6 +4749,22 @@ export interface VideoProxyStorageResponse {
   other_bytes?: number;
   export_pieces_bytes?: number;
   export_pieces_in_use?: boolean;
+}
+
+export interface VideoSegmentStatus {
+  take_index: number;
+  segment_index: number;
+  state: string;
+  file_ack: boolean;
+  landed: boolean;
+  land_failed: boolean;
+  reason: string | null;
+  file_sha256: string;
+  byte_length: number;
+}
+
+export interface VideoStatusResponse {
+  segments: Array<VideoSegmentStatus>;
 }
 
 export interface VideoStillResponse {
@@ -4866,6 +4904,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/rec/{token}/features": FeaturesManifestResponse;
   readonly "GET /api/rec/{token}/ice-servers": RecordIceServersResponse;
   readonly "GET /api/rec/{token}/upload": RecordUploadStatusResponse;
+  readonly "GET /api/rec/{token}/video/segments": VideoStatusResponse;
   readonly "GET /api/record/ice-servers": RecordIceServersResponse;
   readonly "GET /api/record/sessions": RecordSessionsListResponse;
   readonly "GET /api/record/state": RecordStateResponse;
@@ -5005,6 +5044,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/rec/{token}/upload": RecordUploadPartResponse;
   readonly "POST /api/rec/{token}/upload/commit": RecordUploadPartResponse;
   readonly "POST /api/rec/{token}/upload/presign": RecordUploadPresignResponse;
+  readonly "POST /api/rec/{token}/video/segments/complete": VideoCompleteResponse;
+  readonly "POST /api/rec/{token}/video/segments/presign": VideoPresignResponse;
   readonly "POST /api/record/assign-track": RecordAssignTrackResponse;
   readonly "POST /api/record/command": RecordSnapshotResponse;
   readonly "POST /api/record/discard-take": RecordDiscardTakeResponse;

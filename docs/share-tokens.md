@@ -448,7 +448,7 @@ Re-invite
 the same revoke path still clears it. Prefix↔kind is enforced by
 `lookup_share(..., kind=)`. Recorded clients (`join`) and scoped post-session recovery links (`recover`, bound to `participant_id` without a live-room lease) upload full-quality recording chunks on
 `GET`/`POST /api/rec/{token}/upload` (sha256 + resume); live `join` clients may also
-`DELETE` `kind=room_tone` to revoke an ACK'd bed; the host twin is
+`DELETE` `kind=room_tone` to revoke an ACK'd bed. A `join` link that also has `video` uploads video segments on `/api/rec/{token}/video/segments` (recovery links cannot; see [recording-session.md](recording-session.md)). The host twin is
 `/api/record/upload`. After file ACK, landing copies assembled WAV into `raw/`
 and registers one clip per segment (`POST /api/record/land`,
 `POST /api/record/sessions/{session_id}/land`, `podcast record land`). Record rooms are **link-access only**
