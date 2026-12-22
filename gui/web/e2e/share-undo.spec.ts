@@ -11,7 +11,12 @@ import { expectFeedback } from "./feedback";
 import { hostList } from "./guestLink";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
-import { createReviewShare, openGuestShare } from "./shareNavigation";
+import {
+  createListenLink,
+  createReviewShare,
+  exportEpisode,
+  openGuestShare,
+} from "./shareNavigation";
 import { goToStage, openProject, openProjectDialog } from "./stageNav";
 
 /*
@@ -380,6 +385,10 @@ test.describe("large-text phone Invite toast", () => {
     await openProject(page, projectPath);
     const token = await createReviewShare(page, projectPath, "viewer");
     await createReviewShare(page, projectPath, "commenter");
+    // A made listen link, so the sheet's last action is a local copy. It
+    // plays the latest export, so export first.
+    await exportEpisode(page, projectPath);
+    await createListenLink(page, projectPath);
     await setRootFontSize(page, 32);
     await goToStage(page, "edit");
     await openProjectDialog(page, "share");
@@ -393,7 +402,8 @@ test.describe("large-text phone Invite toast", () => {
     await expect(
       sheet.getByRole("button", { name: "More for Viewer link" }),
     ).toHaveCount(0);
-    const scroll = sheet.locator(".sys-sheet-scroll");
+    // At large text the Invite sheet is a takeover; its body is what scrolls.
+    const scroll = sheet.getByRole("region", { name: "Invite content" });
     await expect
       .poll(() =>
         scroll.evaluate((el) =>
