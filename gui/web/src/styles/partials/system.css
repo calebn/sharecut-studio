@@ -331,7 +331,6 @@
   outline-offset: calc(var(--focus-ring-offset) * -1);
 }
 
-/* The tab bar follows the tapped tab a frame before the stage switches. */
 .sys-stage-bar--tabs .sys-stage-tab[data-current] {
   background: transparent;
   color: var(--color-accent-fg);
