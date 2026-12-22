@@ -1347,6 +1347,78 @@ def test_one_wrong_read_of_a_good_file_still_lands_it_and_sets_nothing_aside(
     assert final.is_file() and not final.with_name(final.name + ".mismatch").exists()
 
 
+def _history(world: World, move: str) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        getattr(HistoryService(ProjectWorkspace.open(world.path)), move)()
+
+
+def test_one_undo_takes_back_every_segment_of_a_take(world: World) -> None:
+    landed_world(world, audio=((0, 0, 8.0),))
+    world.row(0, 0, world.mp4(2.0), start=0.0)
+    world.drain(world.worker())
+    world.row(0, 1, world.mp4(2.0), start=2.0)
+    world.drain(world.worker())
+    landed = world.media()
+    assert len(landed) == 2
+    step = world.project().history.entries[-1]
+    assert (step.operation, step.params) == (
+        "land_video_segment",
+        {"session_id": world.sid, "take_index": 0},
+    )
+    _history(world, "undo")
+    assert world.media() == [] and world.cameras() == []
+    assert world.project().clips, "the take's audio is another step and stays"
+    _history(world, "redo")
+    assert world.media() == landed
+
+
+def test_two_takes_that_land_back_to_back_undo_one_at_a_time(world: World) -> None:
+    world.take(0)
+    world.take(1)
+    world.land_audio()
+    world.row(0, 0, world.mp4(2.0))
+    world.row(1, 0, world.mp4(2.0))
+    world.drain(world.worker())
+    assert len(world.media()) == 2
+    _history(world, "undo")
+    assert len(world.media()) == 1
+    _history(world, "undo")
+    assert world.media() == []
+
+
+def test_a_job_that_started_on_a_landing_still_saves_after_the_next_one(world: World) -> None:
+    landed_world(world, audio=((0, 0, 8.0),))
+    world.row(0, 0, world.mp4(2.0), start=0.0)
+    world.drain(world.worker())
+    job = ProjectWorkspace.open(world.path)
+    job.checkpoint()
+    job.project.meta.name = "Renamed by the job"
+    world.row(0, 1, world.mp4(2.0), start=2.0)
+    world.drain(world.worker())
+    with write_grant(WriteGrantKind.DISPATCHER):
+        job.save_merged()
+    assert world.project().meta.name == "Renamed by the job"
+    assert len(world.media()) == 2
+
+
+def test_an_edit_between_two_segments_keeps_them_in_two_undo_steps(world: World) -> None:
+    landed_world(world, audio=((0, 0, 8.0),))
+    world.row(0, 0, world.mp4(2.0), start=0.0)
+    world.drain(world.worker())
+    first = world.media()
+
+    def rename(project: Any) -> None:
+        project.timeline.tracks[0].label = "Renamed"
+
+    submit_system_mutation(ProjectWorkspace.open(world.path), "rename", rename, client_id="t")
+    world.row(0, 1, world.mp4(2.0), start=2.0)
+    world.drain(world.worker())
+    assert len(world.media()) == 2
+    _history(world, "undo")
+    assert world.media() == first
+    assert world.project().timeline.tracks[0].label == "Renamed"
+
+
 def test_the_file_is_not_read_whole_while_the_land_lock_is_held(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

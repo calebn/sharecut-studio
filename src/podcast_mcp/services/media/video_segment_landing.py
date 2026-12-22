@@ -499,6 +499,7 @@ def _persist_landed_segment(
     rel: str,
     vinfo: VideoStreamInfo,
     new_camera: Camera | None,
+    undo_group: Mapping[str, Any] | None,
 ) -> None:
     m, sy = plan.media, plan.sync
     meta_str = _encode_segment_meta(plan)
@@ -536,7 +537,12 @@ def _persist_landed_segment(
             raise _err(f"Segment landing violated project invariants: {violations[0]}")
 
     msg = f"land segment {m.take_id}#{m.segment_index} on {cam_id}"
-    spec = SystemHistorySpec(before=f"before {msg}", after=msg, operation="land_video_segment")
+    spec = SystemHistorySpec(
+        before=f"before {msg}",
+        after=msg,
+        operation="land_video_segment",
+        params=dict(undo_group or {"take_id": m.take_id}),
+    )
     submit_system_mutation(
         ws, msg, apply, mode="mutate", client_id=_CLIENT_ID, projection="full", history=spec
     )
@@ -550,12 +556,14 @@ def land_video_segment(
     expected_segment_count: int | None = None,
     new_camera: Camera | None = None,
     verified: FileStamp | None = None,
+    undo_group: Mapping[str, Any] | None = None,
 ) -> LandVideoSegmentResult:
     """Verify, continuity-check, and atomically record one landed recording segment.
 
     ``new_camera`` is added in the same undo step as its first segment. ``verified`` is the
     file's stamp from before the caller hashed it to ``segment.sha256``: an unchanged stamp
-    stands in for a second read of the whole file, which can take half a minute.
+    stands in for a second read of the whole file, which can take half a minute. Segments that
+    land one after another with the same ``undo_group`` (by default their take) undo together.
     """
     if not isinstance(segment, VideoSegmentSpec):
         raise _err("segment must be a VideoSegmentSpec.")
@@ -627,7 +635,13 @@ def land_video_segment(
     )
     if vinfo_to_persist is not None:
         _persist_landed_segment(
-            ws, cam_id=cam.id, plan=plan, rel=rel, vinfo=vinfo_to_persist, new_camera=new_camera
+            ws,
+            cam_id=cam.id,
+            plan=plan,
+            rel=rel,
+            vinfo=vinfo_to_persist,
+            new_camera=new_camera,
+            undo_group=undo_group,
         )
     head = (m.media_id, out_src_id, cam.id, m.take_id, m.segment_index, m.rung_id, out_rel)
     sync_out = (method, plan.sync.confidence, plan.sync.status == "synced")
