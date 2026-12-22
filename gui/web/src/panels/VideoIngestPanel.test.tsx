@@ -14,6 +14,7 @@ import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
+import { programCamera } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   videoCameraImportResult,
@@ -22,6 +23,7 @@ import {
   videoFolderDiscoveryResult,
 } from "../test/videoIngestFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import { showEpisode } from "../test/videoReframeFixtures";
 import { VideoIngestPanel, VideoIngestPanelView } from "./VideoIngestPanel";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -449,7 +451,7 @@ describe("VideoIngestPanel", () => {
     unmount();
   });
 
-  it("renders persisted framing_default and non-zero rotation pills, omits 0° rotation, gates share/record paths, and passes axe", async () => {
+  it("renders the saved framing and non-zero rotation pills, omits 0° rotation, gates share/record paths, and passes axe", async () => {
     setHostProject();
     useDawStore.setState({ projectPath: "share:tok-1" });
     const shareRender = renderPanel(true);
@@ -461,14 +463,22 @@ describe("VideoIngestPanel", () => {
     recordRender.unmount();
     expect(fetchVideoCameras).not.toHaveBeenCalled();
 
-    setHostProject();
+    showEpisode(PROJECT_PATH, {
+      cameras: [
+        programCamera("cam-a", {
+          framing_default: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
+        }),
+        programCamera("cam-b", {
+          framing_default: { aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 1 },
+        }),
+      ],
+    });
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
       cameras: [
         videoCamera({
           camera_id: "cam-a",
           label: "Phone Portrait",
-          framing_default: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
           media: [
             videoCameraMedia({
               media_id: "m-a",
@@ -480,7 +490,6 @@ describe("VideoIngestPanel", () => {
         videoCamera({
           camera_id: "cam-b",
           label: "Wide Static",
-          framing_default: { aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 1 },
           media: [
             videoCameraMedia({
               media_id: "m-b",

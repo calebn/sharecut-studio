@@ -2,9 +2,7 @@
   "api_version": 1,
   "comment": "Quoted multi-word \"Never say\" phrases from docs/communication-philosophy.md \u00a7 Terminology that the web app's copy still holds, per phrase and file. A ratchet: counts may only go down. Regenerate with scripts/check_terminology.py --write.",
   "hits": {
-    "add comment|gui/web/src/capabilities/copy.ts": 1,
     "add comment|gui/web/src/commands/catalog.ts": 1,
-    "apply all|gui/web/src/capabilities/copy.ts": 1,
     "blade tool|gui/web/src/system/verbs.ts": 1,
     "context menu|gui/web/src/commands/catalog.ts": 1,
     "guest role|gui/web/src/system/AppHeader.tsx": 1,

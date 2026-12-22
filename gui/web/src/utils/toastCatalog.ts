@@ -19,6 +19,8 @@ export const TOAST_COPY = {
   "approval.failed": (detail: string) => `Couldn't update approval. ${detail}`,
   "approval.hostCleared": "Cleared live approval.",
   "approval.reapproved": "Re-approved the updated cut.",
+  "captions.queued": "Caption change queued. Reconnect to send it.",
+  "captions.saved": "Saved caption settings",
   "chapters.addedAt": (title: string, clock: string) =>
     `Added ${title} at ${clock}`,
   "chapters.needsTitle": (kept: string) =>
@@ -151,6 +153,11 @@ export const TOAST_COPY = {
     `Undid ${undone} of ${total}. Can't undo the rest: the project changed since.`,
   "feedback.undoStale":
     "Can't undo: the project changed since. Nothing was undone.",
+  "framing.cameraCleared": "Cleared camera framing",
+  "framing.cameraSaved": "Saved camera framing",
+  "framing.queued": "Framing change queued. Reconnect to send it.",
+  "framing.shotCleared": "Cleared shot framing",
+  "framing.shotSaved": "Saved shot framing. The shot is pinned.",
   "history.backToNow": "Back to now.",
   "history.goBackOffline": "Go back needs a connection. Nothing changed.",
   "history.goBackStale":

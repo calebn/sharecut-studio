@@ -14,6 +14,7 @@ export function programCamera(
     follows_track_id: `track-${id}`,
     wide: false,
     synced: true,
+    framing_default: null,
     ...overrides,
   };
 }
@@ -37,6 +38,7 @@ export function programShot(
     reason: null,
     locked_by: null,
     held_by_comment: null,
+    framing: [],
     ...overrides,
   };
 }
@@ -53,6 +55,8 @@ export function programView(overrides: Partial<ProgramView> = {}): ProgramView {
     unreviewed_ids: shots
       .filter((s) => s.source === "auto" && !s.reviewed)
       .map((s) => s.id),
+    captions: { enabled: false, style_id: null, max_lines: 2 },
+    outputs: [],
     ...overrides,
   };
 }

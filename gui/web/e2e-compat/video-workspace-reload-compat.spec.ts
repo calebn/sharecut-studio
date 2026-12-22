@@ -203,12 +203,6 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
               {
                 ...STUDIO_CAMERAS[0],
                 label: "Updated Reframe Cam",
-                framing_default: {
-                  aspect: "1:1",
-                  cx: 0.4,
-                  cy: 0.6,
-                  zoom: 1.5,
-                },
               },
             ],
           }),

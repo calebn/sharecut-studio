@@ -1,4 +1,4 @@
-"""Tests for the Format 2.22 video reframe, auto-reframe, and captions service."""
+"""Tests for the auto framing and caption text services."""
 
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ from podcast_mcp.engines.video_reframe import ReframeConfig, SampledFrameDetecti
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
+    CaptionSettings,
     Clip,
     EpisodeProject,
-    FrameBox,
     Program,
     Shot,
     SourceRecording,
@@ -29,17 +29,13 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.timeline import MediaAsset
-from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media import _video_reframe_sample as sample_mod
 from podcast_mcp.services.media.video_reframe import (
     auto_reframe_camera,
-    configure_program_captions,
     render_project_captions,
-    set_camera_reframe,
-    set_shot_reframe,
 )
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
@@ -153,75 +149,17 @@ def _workspace(tmp_path: Path, *, include_video: bool = True) -> ProjectWorkspac
 def test_audio_only_sovereignty_refuses_all_operations(tmp_path: Path) -> None:
     ws = _workspace(tmp_path, include_video=False)
     calls: list[Any] = [
-        lambda: set_camera_reframe(
-            ws, camera_id="cam1", framing=FrameBox(aspect="9:16", cx=0.5, cy=0.5, zoom=1.0)
-        ),
-        lambda: set_shot_reframe(
-            ws, shot_id="s1", framing=FrameBox(aspect="9:16", cx=0.5, cy=0.5, zoom=1.0)
-        ),
         lambda: auto_reframe_camera(ws, camera_id="cam1", detections=[]),
-        lambda: configure_program_captions(ws, enabled=True),
         lambda: render_project_captions(ws),
     ]
     for call in calls:
         with pytest.raises(CodedValueError) as exc:
             call()
-        assert exc.value.code == "no_video"
+        assert exc.value.code == "project_has_no_video"
         assert str(exc.value) == "This project has no video."
 
 
-def test_set_camera_and_shot_reframe_save_clear_and_undo(tmp_path: Path) -> None:
-    ws = _workspace(tmp_path)
-    cam_res = set_camera_reframe(
-        ws, camera_id="cam1", framing={"aspect": "9:16", "cx": 0.42, "cy": 0.36, "zoom": 1.25}
-    )
-    assert cam_res.to_dict()["cx"] == 0.42 and not cam_res.cleared
-    assert ws.project.timeline.cameras[0].framing_default == FrameBox(
-        aspect="9:16", cx=0.42, cy=0.36, zoom=1.25
-    )
-
-    cleared = set_camera_reframe(ws, camera_id="cam1", framing=None)
-    assert cleared.cleared and ws.project.timeline.cameras[0].framing_default is None
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert ws.project.timeline.cameras[0].framing_default is not None
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.redo()
-    assert ws.project.timeline.cameras[0].framing_default is None
-
-    # Shot framing via FrameBox, dict of aspects, partial clear, and full clear
-    s1 = set_shot_reframe(
-        ws, shot_id="s1", framing=FrameBox(aspect="1:1", cx=0.55, cy=0.4, zoom=1.1)
-    )
-    assert s1.aspect == "1:1"
-    s2 = set_shot_reframe(
-        ws,
-        shot_id="s1",
-        framing={
-            "9:16": {"aspect": "9:16", "cx": 0.3, "cy": 0.35, "zoom": 1.0},
-            "1:1": FrameBox(aspect="1:1", cx=0.5, cy=0.5, zoom=1.0),
-            "16:9": FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.0),
-        },
-    )
-    assert s2.aspect == "16:9"
-    assert set((ws.project.timeline.program.shots[0].framing or {}).keys()) == {
-        "9:16",
-        "1:1",
-        "16:9",
-    }
-
-    partial = set_shot_reframe(ws, shot_id="s1", framing=None, aspect="9:16")
-    assert partial.cleared
-    assert list((ws.project.timeline.program.shots[0].framing or {}).keys()) == ["1:1", "16:9"]
-    full_clear = set_shot_reframe(ws, shot_id="s1", framing=None)
-    assert full_clear.cleared and ws.project.timeline.program.shots[0].framing is None
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert "16:9" in (ws.project.timeline.program.shots[0].framing or {})
-    assert project_invariant_violations(ProjectWorkspace.open(ws.path).project) == []
-
-
-def test_auto_reframe_headroom_outliers_two_face_split_and_dry_run(tmp_path: Path) -> None:
+def test_auto_reframe_headroom_outliers_and_two_face_split(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     # Single-face headroom + 1 extreme false-positive outlier across 5 sampled frames
     frames = [
@@ -232,14 +170,13 @@ def test_auto_reframe_headroom_outliers_two_face_split_and_dry_run(tmp_path: Pat
         SampledFrameDetections(2.0, (_face(0.95, 0.85),)),  # MAD outlier rejected
     ]
     res = auto_reframe_camera(ws, camera_id="cam1", detections=frames, aspect="9:16")
-    assert res.source == "face" and res.applied and not res.split_recommended
+    assert res.source == "face" and not res.split_recommended
     assert res.outlier_count == 1
     assert res.face_frames == 5 and res.sampled_frames == 5 and res.face_count_median == 1
     assert abs(res.cx - 0.32) < 0.03
     assert res.pixel_crop["width"] % 2 == 0 and res.pixel_crop["height"] % 2 == 0
     assert res.to_dict()["pixel_crop"] == res.pixel_crop
-    assert ws.project.timeline.cameras[0].framing_default is not None
-    assert project_invariant_violations(ws.project) == []
+    assert ws.project.timeline.cameras[0].framing_default is None  # it only computes
 
     # 3+ unsorted faces: largest two sorted first by (area, score), not input order
     unsorted_three = [
@@ -268,16 +205,11 @@ def test_auto_reframe_headroom_outliers_two_face_split_and_dry_run(tmp_path: Pat
             ),
         ),
     ]
-    multi3 = auto_reframe_camera(
-        ws, camera_id="cam1", detections=unsorted_three, aspect="9:16", apply_to_camera=False
-    )
+    multi3 = auto_reframe_camera(ws, camera_id="cam1", detections=unsorted_three, aspect="9:16")
     assert multi3.split_recommended and multi3.outlier_count == 0
 
     # Rotated 90deg mobile portrait camera (1920x1080 coded -> 1080x1920 display)
-    # 2 comparable speakers too wide for 9:16 -> split_recommended=True, dry-run apply_to_camera=False
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert ws.project.timeline.cameras[0].framing_default is None
+    # 2 comparable speakers too wide for 9:16 -> split_recommended=True
 
     def rotate_cam(project: EpisodeProject) -> None:
         src = project.source_by_id("cam1_src")
@@ -290,7 +222,6 @@ def test_auto_reframe_headroom_outliers_two_face_split_and_dry_run(tmp_path: Pat
         camera_id="cam1",
         detections=[SampledFrameDetections(0.0, (_face(0.5, 0.35),))],
         aspect="9:16",
-        apply_to_camera=False,
     )
     assert rot_res.pixel_crop["width"] == 1080 and rot_res.pixel_crop["height"] == 1920
     with write_grant(WriteGrantKind.DISPATCHER):
@@ -305,31 +236,24 @@ def test_auto_reframe_headroom_outliers_two_face_split_and_dry_run(tmp_path: Pat
         detections=two_speaker,
         aspect="9:16",
         config=ReframeConfig(eye_line_ratio=0.35),
-        apply_to_camera=False,
     )
-    assert dry.split_recommended and not dry.applied and dry.face_frames == 1
-    assert ws.project.timeline.cameras[0].framing_default is None
+    assert dry.split_recommended and dry.face_frames == 1
 
-    # 2 close speakers that DO fit in 16:9 + 4:5 dry-run
+    # 2 close speakers that DO fit in 4:5
     close_two = [SampledFrameDetections(0.0, (_face(0.42, 0.35), _face(0.58, 0.35)))]
-    fit = auto_reframe_camera(
-        ws, camera_id="cam1", detections=close_two, aspect="4:5", apply_to_camera=False
-    )
+    fit = auto_reframe_camera(ws, camera_id="cam1", detections=close_two, aspect="4:5")
     assert fit.aspect == "4:5" and not fit.split_recommended
 
 
-def test_captions_configure_render_ass_srt_vtt_and_digest(tmp_path: Path) -> None:
+def test_captions_render_ass_srt_vtt_and_digest(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     default_ass = render_project_captions(ws, fmt="ass", aspect="16:9")
     assert "Style: Default," in default_ass.text and "RedactedSecret" not in default_ass.text
 
-    cfg_res = configure_program_captions(ws, enabled=True, style_id="PodcastBold", max_lines=2)
-    assert cfg_res.to_dict() == {"enabled": True, "style_id": "PodcastBold", "max_lines": 2}
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert ws.project.timeline.program.captions.enabled is False
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.redo()
+    def style_captions(project: EpisodeProject) -> None:
+        project.timeline.program.captions = CaptionSettings(enabled=True, style_id="PodcastBold")
+
+    submit_system_mutation(ws, "style", style_captions, mode="mutate", client_id="t")
 
     ass_plain = render_project_captions(ws, fmt="ass", aspect="16:9")
     ass_kar = render_project_captions(
@@ -363,49 +287,14 @@ def test_captions_configure_render_ass_srt_vtt_and_digest(tmp_path: Path) -> Non
 def test_reframe_and_captions_hostile_inputs_fail_cleanly(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     bad_obj: Any = 123
-    bad_aspect: Any = "4:5"
-    bad_bool: Any = "yes"
     bad_fmt: Any = "ttml"
     bad_int: Any = 1
     hostile: list[Any] = [
-        lambda: set_camera_reframe(ws, camera_id="", framing=None),
-        lambda: set_camera_reframe(ws, camera_id="missing_cam", framing=None),
-        lambda: set_camera_reframe(ws, camera_id="cam1", framing=bad_obj),
-        lambda: set_camera_reframe(ws, camera_id="cam1", framing={"aspect": "9:16", "extra": 1}),
-        lambda: set_camera_reframe(ws, camera_id="cam1", framing={"aspect": "9:16", "cx": True}),
-        lambda: set_camera_reframe(ws, camera_id="cam1", framing={"aspect": "9:16", "cx": 2.0}),
-        lambda: set_shot_reframe(ws, shot_id="missing_shot", framing=None),
-        lambda: set_shot_reframe(ws, shot_id="s1", framing={}),
-        lambda: set_shot_reframe(ws, shot_id="s1", framing=None, aspect=bad_aspect),
-        lambda: set_shot_reframe(
-            ws,
-            shot_id="s1",
-            framing=FrameBox(aspect="9:16", cx=0.5, cy=0.5, zoom=1.0),
-            aspect="16:9",
-        ),
-        lambda: set_shot_reframe(
-            ws,
-            shot_id="s1",
-            framing={"9:16": FrameBox(aspect="9:16", cx=0.5, cy=0.5, zoom=1.0)},
-            aspect="9:16",
-        ),
-        lambda: set_shot_reframe(
-            ws,
-            shot_id="s1",
-            framing={"9:16": {"aspect": "1:1", "cx": 0.5, "cy": 0.5, "zoom": 1.0}},
-        ),
-        lambda: auto_reframe_camera(ws, camera_id="cam1", detections=[], apply_to_camera=bad_bool),
+        lambda: auto_reframe_camera(ws, camera_id="", detections=[]),
+        lambda: auto_reframe_camera(ws, camera_id="missing_cam", detections=[]),
         lambda: auto_reframe_camera(ws, camera_id="cam1", detections=[], aspect=bad_int),
         lambda: auto_reframe_camera(ws, camera_id="cam1", detections=[], config=bad_obj),
         lambda: auto_reframe_camera(ws, camera_id="cam_nometa", detections=[]),
-        lambda: auto_reframe_camera(
-            ws, camera_id="cam1", detections=[], aspect="4:5", apply_to_camera=True
-        ),
-        lambda: configure_program_captions(ws, enabled=bad_bool),
-        lambda: configure_program_captions(ws, enabled=True, style_id=""),
-        lambda: configure_program_captions(ws, enabled=True, style_id="Bad,Style"),
-        lambda: configure_program_captions(ws, enabled=True, max_lines=True),
-        lambda: configure_program_captions(ws, enabled=True, max_lines=0),
         lambda: render_project_captions(ws, fmt=bad_fmt),
         lambda: render_project_captions(ws, aspect=bad_int),
         lambda: render_project_captions(ws, highlight_active_word=bad_int),
@@ -452,7 +341,7 @@ def _render_synthetic_mp4(
     )
 
 
-def test_auto_reframe_camera_real_ffmpeg_frame_sampling_and_persistence(
+def test_auto_reframe_camera_real_ffmpeg_frame_sampling(
     tmp_path: Path,
 ) -> None:
     try:
@@ -492,18 +381,13 @@ def test_auto_reframe_camera_real_ffmpeg_frame_sampling_and_persistence(
         camera_id="cam1",
         detections=(),
         aspect="9:16",
-        apply_to_camera=True,
         face_detector=_detect_offcenter,
     )
     assert seen_shapes == [(240, 320, 3)] * 5
     assert res.source == "yunet"
-    assert res.applied is True
     assert res.sampled_frames == 5
     assert res.face_frames == 5
     assert abs(res.cx - 0.25) < 0.04
-    persisted = ProjectWorkspace.open(ws.path).project.timeline.cameras[0].framing_default
-    assert persisted is not None
-    assert persisted.cx == res.cx and persisted.cy == res.cy and persisted.zoom == res.zoom
 
     # Real 90-degree displaymatrix-rotated MP4 yields portrait display-oriented BGR frames (H > W).
     from podcast_mcp.engines.video_probe_parser import parse_video_probe_payload
@@ -540,7 +424,6 @@ def test_auto_reframe_camera_real_ffmpeg_frame_sampling_and_persistence(
         camera_id="cam1",
         detections=(),
         aspect="1:1",
-        apply_to_camera=False,
         face_detector=_detect_portrait,
     )
     assert rot_shapes == [(probe_meta.display_height, probe_meta.display_width, 3)] * 5
@@ -557,7 +440,6 @@ def test_auto_reframe_camera_real_ffmpeg_frame_sampling_and_persistence(
         camera_id="cam1",
         detections=[SampledFrameDetections(0.0, (_face(0.75, 0.38),))],
         aspect="9:16",
-        apply_to_camera=False,
         frame_sampler=_never_called,
         face_detector=_never_called,
     )
@@ -582,9 +464,7 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
     save_project(ws.project, ws.path)
 
     # Missing model fails closed to center fallback and NEVER creates cache directories.
-    no_model = auto_reframe_camera(
-        ws, camera_id="cam1", detections=(), aspect="9:16", apply_to_camera=False
-    )
+    no_model = auto_reframe_camera(ws, camera_id="cam1", detections=(), aspect="9:16")
     assert no_model.source == "fallback"
     assert no_model.cx == 0.5
     assert not empty_cache.exists()
@@ -595,7 +475,6 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
         camera_id="cam1",
         detections=(),
         aspect="9:16",
-        apply_to_camera=False,
         model_path=tmp_path / "missing_yunet.onnx",
     )
     assert missing_explicit.source == "fallback"
@@ -608,7 +487,6 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
         camera_id="cam1",
         detections=(),
         aspect="9:16",
-        apply_to_camera=False,
         model_path=corrupt_onnx,
         frame_sampler=lambda _p, _t, _s: ((0.0, np.zeros((16, 16, 3), dtype=np.uint8)),),
     )
@@ -620,7 +498,6 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
         camera_id="cam1",
         detections=(),
         aspect="9:16",
-        apply_to_camera=False,
         face_detector=lambda _frame: (_face(0.2, 0.3),),
     )
     assert bad_media.source == "fallback"
@@ -638,7 +515,6 @@ def test_auto_reframe_camera_graceful_fallbacks_and_read_only_cache(
         camera_id="cam1",
         detections=(),
         aspect="9:16",
-        apply_to_camera=False,
         face_detector=lambda _frame: (_face(0.2, 0.3),),
     )
     assert traversed.source == "fallback"
@@ -700,7 +576,6 @@ def test_auto_reframe_camera_fails_closed_on_yunet_inference_exception(
         camera_id="cam1",
         detections=(),
         aspect="9:16",
-        apply_to_camera=False,
         model_path=fake_onnx,
         frame_sampler=lambda _p, _t, _s: ((0.0, np.zeros((16, 16, 3), dtype=np.uint8)),),
     )

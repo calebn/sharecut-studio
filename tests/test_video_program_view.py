@@ -41,10 +41,20 @@ def test_program_view_lists_cameras_in_order_with_synced_flag() -> None:
     assert isinstance(view, ProgramView)
     assert view.cameras == [
         ProgramCameraView(
-            id="camA", label="camA", follows_track_id="track-0", wide=True, synced=True
+            id="camA",
+            label="camA",
+            follows_track_id="track-0",
+            wide=True,
+            synced=True,
+            framing_default=None,
         ),
         ProgramCameraView(
-            id="camB", label="camB", follows_track_id="track-1", wide=False, synced=False
+            id="camB",
+            label="camB",
+            follows_track_id="track-1",
+            wide=False,
+            synced=False,
+            framing_default=None,
         ),
     ]
 

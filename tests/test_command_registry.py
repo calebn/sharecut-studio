@@ -373,6 +373,10 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "TrimOverlay": ("TrimOverlayPayload", "video.trim_overlay", "host", "hold"),
     "UpdateOverlay": ("UpdateOverlayPayload", "video.update_overlay", "host", "hold"),
     "RemoveOverlay": ("RemoveOverlayPayload", "video.remove_overlay", "host", "hold"),
+    "SetShotFraming": ("SetShotFramingPayload", "video.set_shot_framing", "host", "hold"),
+    "SetCameraFraming": ("SetCameraFramingPayload", "video.set_camera_framing", "host", "hold"),
+    "SetCaptions": ("SetCaptionsPayload", "video.set_captions", "host", "hold"),
+    "SetOutputs": ("SetOutputsPayload", "video.set_outputs", "host", "hold"),
     "ApplyAutoEdits": ("ApplyAutoEditsPayload", "edits.apply_auto_edits", "editor", "hold"),
     "ProposeTighten": (
         "ProposeTightenPayload",
@@ -512,7 +516,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 134
+    assert len(SNAPSHOT) == 138
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -1026,5 +1030,11 @@ def test_the_overlays_panel_sends_every_overlay_command(command_type: str) -> No
     assert COMMANDS[command_type].gui is GUI_SENT
 
 
-def test_no_gui_sends_the_director_settings() -> None:
-    assert COMMANDS["SetDirectorParams"].gui is NO_GUI_SENDER
+@pytest.mark.parametrize("command_type", ["SetShotFraming", "SetCameraFraming", "SetCaptions"])
+def test_the_reframe_panel_sends_framing_and_captions(command_type: str) -> None:
+    assert COMMANDS[command_type].gui is GUI_SENT
+
+
+@pytest.mark.parametrize("command_type", ["SetDirectorParams", "SetOutputs"])
+def test_no_gui_sends_the_director_settings_or_the_outputs(command_type: str) -> None:
+    assert COMMANDS[command_type].gui is NO_GUI_SENDER

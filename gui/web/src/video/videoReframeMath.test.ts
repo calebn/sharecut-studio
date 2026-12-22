@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { CropReframeAspect } from "../api";
+import {
+  programCamera,
+  programShot,
+  programView,
+} from "../test/programFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
   cameraFramingScopeKey,
@@ -7,21 +12,82 @@ import {
   clampNormalizedFrameBox,
   DEFAULT_SOURCE_ASPECT,
   deriveSourceAspect,
+  dropSentEdits,
+  editOver,
   extractCaptionPreviewLines,
   framingToNormalizedBox,
-  hydrateCaptionsDraft,
   MIN_CROP_SPAN,
-  nextCaptionsAfterSave,
   normalizedBoxToFraming,
-  patchCameraFramingDefault,
-  patchCaptionsOverrideMap,
-  resolveSavedCameraFraming,
+  queueSentEdits,
+  savedCameraFraming,
+  savedShotFraming,
+  shownCameraCrop,
+  shownCaptionSettings,
+  shownEdits,
   splitHighlightWord,
   TARGET_ASPECT_RATIOS,
   targetAspectRatio,
 } from "./videoReframeMath";
 
 describe("videoReframeMath", () => {
+  describe("local edits", () => {
+    const saved = { cx: 0.5, cy: 0.5, zoom: 1 };
+    const program = programView();
+    const queued = queueSentEdits<typeof saved>(
+      { k: { values: { zoom: 1.5 } } },
+      "k",
+      { zoom: 1.5 },
+      { values: { ...saved, zoom: 1.5 }, over: program },
+    );
+    const nudged = editOver(queued, "k", program, saved, (cur) => ({
+      cx: cur.cx + 0.1,
+    }));
+
+    it("lays a new change over the queued values", () => {
+      expect(shownEdits(nudged, "k", program)).toEqual({
+        cx: 0.6,
+        cy: 0.5,
+        zoom: 1.5,
+      });
+    });
+
+    it("lets go of the queued values, and keeps the new change, when the Program moves", () => {
+      expect(shownEdits(nudged, "k", programView())).toEqual({ cx: 0.6 });
+    });
+
+    it("keeps a value set back to the saved one while another is queued", () => {
+      const back = editOver(queued, "k", program, saved, () => ({ zoom: 1 }));
+      expect(shownEdits(back, "k", programView())).toEqual({ zoom: 1 });
+    });
+
+    it("keeps only what changed since the send", () => {
+      expect(
+        dropSentEdits<typeof saved>(
+          { k: { values: { cx: 0.6, zoom: 2 } } },
+          "k",
+          {
+            cx: 0.6,
+          },
+        ),
+      ).toEqual({ k: { values: { zoom: 2 } } });
+      expect(dropSentEdits(queued, "k", { zoom: 1.5 })).toEqual({});
+    });
+  });
+
+  it("finds the crop an export takes from a shot", () => {
+    const tall = { aspect: "9:16", cx: 0.4, cy: 0.5, zoom: 1.2 } as const;
+    const square = { ...tall, aspect: "1:1" } as const;
+    const both = programShot("s", 0, 9, "camA", { framing: [square, tall] });
+    expect(savedShotFraming(both, "4:5")).toEqual(tall);
+    expect(savedShotFraming(both, "16:9")).toBeNull();
+    expect(
+      savedShotFraming(
+        programShot("s", 0, 9, "camA", { framing: [square] }),
+        "4:5",
+      ),
+    ).toEqual(square);
+  });
+
   describe("deriveSourceAspect", () => {
     it("returns width / height from the first media entry with finite positive dimensions", () => {
       const cam16x9 = videoCamera({
@@ -382,149 +448,47 @@ describe("videoReframeMath", () => {
     });
   });
 
-  describe("camera framing_default helpers", () => {
-    it("resolves, clamps, scopes, and immutably patches persisted camera framing", () => {
-      expect(cameraFramingScopeKey("/ep.sharecut", "cam-a")).toBe(
-        "/ep.sharecut\0cam-a",
-      );
-      expect(resolveSavedCameraFraming(null)).toBeNull();
-      expect(resolveSavedCameraFraming(videoCamera())).toBeNull();
-      expect(
-        resolveSavedCameraFraming(
-          videoCamera({
-            framing_default: {
-              aspect: "4:5" as "16:9",
-              cx: 0.5,
-              cy: 0.5,
-              zoom: 1,
-            },
-          }),
-        ),
-      ).toBeNull();
-      expect(
-        resolveSavedCameraFraming(
-          videoCamera({
-            framing_default: { aspect: "9:16", cx: 1.4, cy: -0.2, zoom: 6 },
-          }),
-        ),
-      ).toEqual({
-        aspect: "9:16",
-        framing: { cx: 1, cy: 0, zoom: 4 },
-      });
-
-      const list = [
-        videoCamera({ camera_id: "cam-a" }),
-        videoCamera({ camera_id: "cam-b" }),
-      ];
-      const patched = patchCameraFramingDefault(list, "cam-b", {
-        aspect: "1:1",
-        cx: 0.4,
-        cy: 0.6,
-        zoom: 1.75,
-      });
-      expect(patched).not.toBe(list);
-      expect(patched[0]?.framing_default).toBeUndefined();
-      expect(patched[1]?.framing_default).toEqual({
-        aspect: "1:1",
-        cx: 0.4,
-        cy: 0.6,
-        zoom: 1.75,
-      });
-      expect(patchCameraFramingDefault(list, "missing", null)).toBe(list);
+  it("reads a camera's saved framing from the Program and brings it into range", () => {
+    expect(cameraFramingScopeKey("/ep.sharecut", "cam-a")).toBe(
+      "/ep.sharecut\0cam-a",
+    );
+    const framing_default = {
+      aspect: "9:16",
+      cx: 1.4,
+      cy: -0.2,
+      zoom: 6,
+    } as const;
+    const program = programView({
+      cameras: [programCamera("cam-a", { framing_default })],
+    });
+    expect(savedCameraFraming(program, "cam-a")).toBe(framing_default);
+    expect(savedCameraFraming(program, "cam-b")).toBeNull();
+    expect(savedCameraFraming(null, null)).toBeNull();
+    expect(shownCameraCrop(framing_default)).toEqual({
+      aspect: "9:16",
+      cx: 1,
+      cy: 0,
+      zoom: 4,
+    });
+    expect(shownCameraCrop(null)).toEqual({
+      aspect: "9:16",
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
     });
   });
 
-  describe("captions hydration helpers", () => {
-    const defaults = {
-      enabled: true,
+  it("shows saved caption settings within the panel's line limit", () => {
+    expect(shownCaptionSettings(null)).toEqual({
+      enabled: false,
       styleId: "default",
       maxLines: 2,
-      fmt: "ass" as const,
-      highlightActiveWord: false,
-    };
-
-    it("hydrates persisted captions config onto base with clamping and local-only reconciliation", () => {
-      expect(hydrateCaptionsDraft(null, defaults)).toBe(defaults);
-      expect(
-        hydrateCaptionsDraft(
-          { enabled: false, style_id: "  bold_gold ", max_lines: 1 },
-          defaults,
-        ),
-      ).toEqual({
-        enabled: false,
-        styleId: "bold_gold",
-        maxLines: 1,
-        fmt: "ass",
-        highlightActiveWord: false,
-      });
-
-      // Blank/null style falls back to base; out-of-range max_lines clamps to [1, 4].
-      expect(
-        hydrateCaptionsDraft(
-          { enabled: true, style_id: "   ", max_lines: 9 },
-          defaults,
-        ),
-      ).toEqual({
-        enabled: true,
-        styleId: "default",
-        maxLines: 4,
-        fmt: "ass",
-        highlightActiveWord: false,
-      });
-      expect(clampNextCaptionLines(1, -5)).toBe(1);
-      expect(clampNextCaptionLines(3, 5)).toBe(4);
-      expect(clampNextCaptionLines(2, Number.NaN)).toBe(2);
-
-      // Reconcile drops override when local-only fmt/highlightActiveWord match defaults.
-      const saved = { enabled: false, style_id: "clean", max_lines: 3 };
-      expect(
-        nextCaptionsAfterSave(
-          { ...defaults, enabled: false, styleId: "clean", maxLines: 3 },
-          saved,
-          defaults,
-        ),
-      ).toBeNull();
-      expect(
-        patchCaptionsOverrideMap(
-          {
-            "/ep-a": {
-              ...defaults,
-              enabled: false,
-              styleId: "clean",
-              maxLines: 3,
-            },
-          },
-          "/ep-a",
-          saved,
-          defaults,
-        ),
-      ).toEqual({});
-
-      // Preserves non-default fmt / highlightActiveWord while syncing server fields.
-      expect(
-        patchCaptionsOverrideMap(
-          {
-            "/ep-a": {
-              enabled: true,
-              styleId: "stale",
-              maxLines: 1,
-              fmt: "srt",
-              highlightActiveWord: true,
-            },
-          },
-          "/ep-a",
-          saved,
-          defaults,
-        ),
-      ).toEqual({
-        "/ep-a": {
-          enabled: false,
-          styleId: "clean",
-          maxLines: 3,
-          fmt: "srt",
-          highlightActiveWord: true,
-        },
-      });
     });
+    expect(
+      shownCaptionSettings({ enabled: true, style_id: "bold", max_lines: 9 }),
+    ).toEqual({ enabled: true, styleId: "bold", maxLines: 4 });
+    expect(clampNextCaptionLines(1, -5)).toBe(1);
+    expect(clampNextCaptionLines(3, 5)).toBe(4);
+    expect(clampNextCaptionLines(2, Number.NaN)).toBe(2);
   });
 });

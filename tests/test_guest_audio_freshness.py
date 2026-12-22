@@ -1176,6 +1176,18 @@ CASES: dict[str, Case] = {
     "RemoveOverlay": _once(
         lambda r, t: {"overlay_id": _overlay(r)}, _add_overlay, build=_open_video_workspace
     ),
+    "SetShotFraming": _once(
+        lambda r, t: {"shot_id": "shot-0001", "framing": {"aspect": "9:16"}},
+        build=_open_video_workspace,
+    ),
+    "SetCameraFraming": _once(
+        lambda r, t: {"camera_id": "camA", "framing": {"aspect": "9:16"}},
+        build=_open_video_workspace,
+    ),
+    "SetCaptions": _once(lambda r, t: {"enabled": True}, build=_open_video_workspace),
+    "SetOutputs": _once(
+        lambda r, t: {"outputs": [{"aspect": "16:9", "fps_num": 25}]}, build=_open_video_workspace
+    ),
 }
 
 
@@ -1329,6 +1341,10 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "TrimOverlay": Cannot(PICTURE),
     "UpdateOverlay": Cannot(PICTURE),
     "RemoveOverlay": Cannot(PICTURE),
+    "SetShotFraming": Cannot(PICTURE),
+    "SetCameraFraming": Cannot(PICTURE),
+    "SetCaptions": Cannot(PICTURE),
+    "SetOutputs": Cannot(PICTURE),
 }
 
 

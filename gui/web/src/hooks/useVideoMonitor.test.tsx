@@ -9,6 +9,7 @@ import {
   type VideoCamerasSnapshot,
   type VideoManifestResponse,
 } from "../api";
+import { programCamera } from "../test/programFixtures";
 import {
   cutTimeline,
   videoCamera,
@@ -17,6 +18,7 @@ import {
   videoPrepareRow,
   videoStill,
 } from "../test/videoMonitorFixtures";
+import { moveProgram, showEpisode } from "../test/videoReframeFixtures";
 import { useVideoMonitor } from "./useVideoMonitor";
 
 vi.mock("../api", async (importOriginal) => {
@@ -558,16 +560,24 @@ describe("useVideoMonitor", () => {
     expect(result.current.reloadEpoch).toBe(epochBefore + 1);
   });
 
-  it("feeds clamped framing_default and display/rotation dimensions into framePlan sourceUv", async () => {
+  it("feeds saved framing and display/rotation dimensions into framePlan sourceUv, and follows Undo", async () => {
+    showEpisode("/ep-framing", {
+      cameras: [
+        programCamera("cam-a", {
+          framing_default: { aspect: "16:9", cx: 0.25, cy: 0.75, zoom: 2 },
+        }),
+        programCamera("cam-b", {
+          framing_default: { aspect: "9:16", cx: 0.5, cy: 0.2, zoom: 1.5 },
+        }),
+      ],
+    });
     const landscapeCam = videoCamera({
       camera_id: "cam-a",
       label: "Host",
-      framing_default: { aspect: "16:9", cx: 0.25, cy: 0.75, zoom: 2 },
     });
     const uprightCam = videoCamera({
       camera_id: "cam-b",
       label: "Phone",
-      framing_default: { aspect: "9:16", cx: 0.5, cy: 0.2, zoom: 1.5 },
       media: [
         videoCameraMedia({
           media_id: "media-b",
@@ -606,6 +616,13 @@ describe("useVideoMonitor", () => {
     const expectedVSpan = 9 / 16 / (16 / 9) / 1.5;
     expect(phoneUv?.v0).toBeCloseTo(0.2 - expectedVSpan / 2, 6);
     expect(phoneUv?.v1).toBeCloseTo(0.2 + expectedVSpan / 2, 6);
+
+    act(() => {
+      moveProgram({
+        cameras: [programCamera("cam-a"), programCamera("cam-b")],
+      });
+    });
+    expect(result.current.framePlan.slots[0]?.sourceUv?.u0).toBeCloseTo(0, 6);
   });
 
   it("tracks loading through refresh after errors and loads, fences superseded requests, and clears when buildProxies supersedes refresh", async () => {

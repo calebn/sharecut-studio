@@ -1,6 +1,9 @@
 import type { Page } from "@playwright/test";
 import type { OverlayEntryResponse } from "../src/api/videoOverlays";
-import type { ProgramView } from "../src/types/project.generated";
+import type {
+  ProgramFramingView,
+  ProgramView,
+} from "../src/types/project.generated";
 
 export const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
@@ -95,19 +98,6 @@ export type StubOverlayEntry = OverlayEntryResponse & {
   readonly alignment?: "left" | "center" | "right";
 };
 
-export type FramingDefaultStub = {
-  readonly aspect: string;
-  readonly cx: number;
-  readonly cy: number;
-  readonly zoom: number;
-};
-
-export type CaptionsConfigStub = {
-  readonly enabled: boolean;
-  readonly style_id: string;
-  readonly max_lines: number;
-};
-
 export type SocialClipStub = {
   readonly id: string;
   readonly start: number;
@@ -127,6 +117,7 @@ export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
     follows_track_id: cam.follows_track_id,
     wide: cam.wide,
     synced: cam.media.some((m) => m.synced),
+    framing_default: null,
   })),
   shots: [
     {
@@ -141,15 +132,30 @@ export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
       reason: "active_speaker",
       locked_by: null,
       held_by_comment: null,
+      framing: [],
     },
   ],
   unreviewed_ids: ["shot-1"],
+  captions: { enabled: true, style_id: "default", max_lines: 2 },
+  outputs: [],
 };
+
+/** The studio Program with the first camera framed as given. */
+export function framedProgram(
+  framing_default: ProgramFramingView | null,
+  overrides: Partial<ProgramView> = {},
+): ProgramView {
+  return {
+    ...DEFAULT_STUDIO_PROGRAM,
+    cameras: DEFAULT_STUDIO_PROGRAM.cameras.map((cam, idx) =>
+      idx === 0 ? { ...cam, framing_default } : cam,
+    ),
+    ...overrides,
+  };
+}
 
 export type VideoStudioStubOptions = {
   readonly initialOverlays?: readonly StubOverlayEntry[];
-  readonly cameraFramingDefault?: FramingDefaultStub | null;
-  readonly captionsConfig?: CaptionsConfigStub;
   readonly socialClips?: readonly SocialClipStub[];
   readonly programVideo?: ProgramView | null;
   readonly prepareState?: "building" | "ready" | "cancelled";
@@ -177,6 +183,7 @@ export type VideoStudioStubState = {
   readonly exportRenderCalls: PayloadCall[];
   readonly socialClipRenderCalls: PayloadCall[];
   readonly autoReframeCalls: AutoReframeCall[];
+  readonly framingCommandCalls: PayloadCall[];
   manifestFetchCount: number;
   /** What the stubbed host answers about building previews. */
   prepareState: "building" | "ready" | "cancelled";
@@ -361,28 +368,32 @@ export async function enableVideoCapabilityAndStubApi(
     exportRenderCalls: [],
     socialClipRenderCalls: [],
     autoReframeCalls: [],
+    framingCommandCalls: [],
     manifestFetchCount: 0,
     prepareState: options.prepareState ?? "ready",
   };
 
+  const videoSection: { readonly key: string; value: unknown } = {
+    key: "video",
+    value:
+      options.programVideo === undefined
+        ? DEFAULT_STUDIO_PROGRAM
+        : options.programVideo,
+  };
   const docSections: { readonly key: string; readonly value: unknown }[] = [
-    {
-      key: "video",
-      value:
-        options.programVideo === undefined
-          ? DEFAULT_STUDIO_PROGRAM
-          : options.programVideo,
-    },
+    videoSection,
     ...(options.socialClips !== undefined
       ? [{ key: "social_clips", value: options.socialClips }]
       : []),
   ];
+  let documentState: Record<string, unknown> = {};
   await page.route(
     (url) => url.pathname === "/api/document/state",
     async (route) => {
       try {
         const response = await route.fetch();
         const raw = parseJsonBody(await response.json());
+        documentState = raw;
         await route.fulfill({
           response,
           contentType: "application/json",
@@ -411,10 +422,10 @@ export async function enableVideoCapabilityAndStubApi(
           ws.send(message);
           return;
         }
-        const snapshot = patchDocumentEnvelope(
-          parseJsonBody(frame.snapshot),
-          docSections,
-        );
+        const raw = parseJsonBody(frame.snapshot);
+        const { server_seq, state_token } = raw;
+        documentState = { ...documentState, server_seq, state_token };
+        const snapshot = patchDocumentEnvelope(raw, docSections);
         ws.send(JSON.stringify({ ...frame, snapshot }));
       });
     },
@@ -447,6 +458,22 @@ export async function enableVideoCapabilityAndStubApi(
     async (route) => {
       const body = parseJsonBody(route.request().postDataJSON());
       const type = strField(body, "type", "");
+      if (type === "SetCameraFraming") {
+        const payload = parseJsonBody(body.payload);
+        state.framingCommandCalls.push({ payload });
+        videoSection.value = framedProgram(
+          (payload.framing ?? null) as ProgramFramingView | null,
+        );
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            command: { type, payload: { result: { changed: true } } },
+            snapshot: patchDocumentEnvelope(documentState, docSections),
+          }),
+        });
+        return;
+      }
       if (!type.endsWith("Overlay")) {
         await route.fallback();
         return;
@@ -471,18 +498,10 @@ export async function enableVideoCapabilityAndStubApi(
     const pathname = url.pathname;
 
     if (pathname === "/api/video/cameras") {
-      const cameras =
-        options.cameraFramingDefault !== undefined
-          ? STUDIO_CAMERAS.map((cam, idx) =>
-              idx === 0
-                ? { ...cam, framing_default: options.cameraFramingDefault }
-                : cam,
-            )
-          : STUDIO_CAMERAS;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ visible: true, cameras }),
+        body: JSON.stringify({ visible: true, cameras: STUDIO_CAMERAS }),
       });
       return;
     }
@@ -567,7 +586,6 @@ export async function enableVideoCapabilityAndStubApi(
           split_recommended: false,
           outlier_count: 0,
           confidence: 0.94,
-          applied: Boolean(payload.apply_to_camera),
         }),
       });
       return;
@@ -611,21 +629,6 @@ export async function enableVideoCapabilityAndStubApi(
           total_playable_duration_sec: 300,
           remux_required: false,
         }),
-      });
-      return;
-    }
-
-    if (method === "GET" && pathname === "/api/video/captions/config") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(
-          options.captionsConfig ?? {
-            enabled: true,
-            style_id: "default",
-            max_lines: 2,
-          },
-        ),
       });
       return;
     }

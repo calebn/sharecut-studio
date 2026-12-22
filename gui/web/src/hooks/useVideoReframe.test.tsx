@@ -1,21 +1,22 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   autoReframeCamera,
-  configureVideoCaptions,
   fetchVideoCameras,
-  fetchVideoCaptionsConfig,
   renderVideoCaptions,
-  setCameraReframe,
-  setShotReframe,
+  submitDocumentCommand,
   type VideoCamerasSnapshot,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
+import { programCamera } from "../test/programFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
-  captionsConfig,
-  reframeUpdate,
+  moveProgram,
+  pictureHost,
   renderedCaptions,
+  showEpisode,
+  shownProgram,
 } from "../test/videoReframeFixtures";
 import {
   clampNormalizedFrameBox,
@@ -28,12 +29,9 @@ vi.mock("../api", async (importOriginal) => {
   return {
     ...actual,
     fetchVideoCameras: vi.fn(),
-    fetchVideoCaptionsConfig: vi.fn(),
-    setCameraReframe: vi.fn(),
-    setShotReframe: vi.fn(),
     autoReframeCamera: vi.fn(),
-    configureVideoCaptions: vi.fn(),
     renderVideoCaptions: vi.fn(),
+    submitDocumentCommand: vi.fn(),
   };
 });
 
@@ -47,9 +45,42 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-afterEach(() => {
-  vi.clearAllMocks();
+const PATH = "/episodes/v.sharecut";
+const announceStatus = vi.fn();
+
+beforeEach(() => {
+  showEpisode(PATH);
+  useDawStore.setState({ announceStatus });
+  vi.mocked(fetchVideoCameras).mockResolvedValue({
+    visible: true,
+    cameras: [videoCamera(), videoCamera({ camera_id: "cam-b" })],
+  });
+  vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
 });
+
+afterEach(() => {
+  vi.resetAllMocks();
+});
+
+/** The open panel on `PATH`, once its cameras are read. */
+async function openPanel() {
+  const { result } = renderHook(() =>
+    useVideoReframe({
+      enabled: true,
+      projectPath: PATH,
+      shotIds: ["shot-1", "shot-2"],
+    }),
+  );
+  await waitFor(() => expect(result.current.visible).toBe(true));
+  return result;
+}
+
+const saveFraming = (cam: string, framing: unknown) =>
+  moveProgram({
+    cameras: shownProgram().cameras.map((row) =>
+      row.id === cam ? { ...row, framing_default: framing as null } : row,
+    ),
+  });
 
 describe("useVideoReframe", () => {
   it("issues zero requests when disabled or projectPath is empty", () => {
@@ -81,7 +112,6 @@ describe("useVideoReframe", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.visible).toBe(false);
     expect(result.current.cameras).toEqual([]);
-    expect(fetchVideoCaptionsConfig).not.toHaveBeenCalled();
   });
 
   it("clamps FrameBox strictly within [0, 1] and computes zoom/center from normalized box", () => {
@@ -101,66 +131,111 @@ describe("useVideoReframe", () => {
     });
   });
 
-  it("saves camera/shot reframe, runs auto-reframe dry-run vs apply, and updates framing", async () => {
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [videoCamera()],
-    });
-    vi.mocked(setCameraReframe).mockResolvedValue(reframeUpdate());
-    vi.mocked(setShotReframe).mockResolvedValue(
-      reframeUpdate({ target_kind: "shot", target_id: "shot-2" }),
-    );
-    vi.mocked(autoReframeCamera).mockResolvedValue(
-      autoReframeResult({ cx: 0.44, cy: 0.38, zoom: 1.5, applied: false }),
-    );
-
-    const { result } = renderHook(() =>
-      useVideoReframe({
-        enabled: true,
-        projectPath: "/episodes/v.sharecut",
-        shotIds: ["shot-1", "shot-2"],
-      }),
-    );
-
-    await waitFor(() => expect(result.current.visible).toBe(true));
-
+  it("saves and clears a camera framing in one command each, with Undo", async () => {
+    const result = await openPanel();
     act(() => {
       result.current.nudgeCenter(0.1, -0.1);
       result.current.stepZoom(0.5);
     });
+    const box = { aspect: "9:16", cx: 0.6, cy: 0.4, zoom: 1.5 };
     expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.4, zoom: 1.5 });
     expect(
       result.current.cropBox.x + result.current.cropBox.w,
     ).toBeLessThanOrEqual(1);
 
-    await act(async () => {
-      await result.current.saveCameraReframe();
-    });
-    expect(setCameraReframe).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectPath: "/episodes/v.sharecut",
-        cameraId: "cam-a",
-        framing: { aspect: "9:16", cx: 0.6, cy: 0.4, zoom: 1.5 },
-      }),
+    await act(() => result.current.saveCameraReframe());
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PATH,
+      "SetCameraFraming",
+      { camera_id: "cam-a", framing: box },
     );
-
-    act(() => result.current.setSelectedShotId("shot-2"));
-    await act(async () => {
-      await result.current.saveShotReframe();
+    expect(announceStatus).toHaveBeenLastCalledWith("Saved camera framing", {
+      undo: useDawStore.getState().project?.history.head_id,
     });
-    expect(setShotReframe).toHaveBeenCalledWith(
-      expect.objectContaining({
-        shotId: "shot-2",
-        aspect: "9:16",
-      }),
+
+    await act(() => result.current.clearCameraReframe());
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PATH,
+      "SetCameraFraming",
+      { camera_id: "cam-a", clear: true },
     );
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Cleared camera framing",
+      expect.objectContaining({ undo: expect.any(String) }),
+    );
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+  });
 
-    await act(async () => {
-      await result.current.runAutoReframe(false);
+  it("saves and clears one aspect of a shot and shows what the shot holds", async () => {
+    const result = await openPanel();
+    act(() => {
+      result.current.setSelectedShotId("shot-2");
+      result.current.stepZoom(0.5);
     });
-    expect(result.current.autoResult?.applied).toBe(false);
+    expect(result.current.shotFraming).toBeNull();
+
+    const box = { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.5 };
+    await act(() => result.current.saveShotReframe());
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PATH,
+      "SetShotFraming",
+      { shot_id: "shot-2", framing: box },
+    );
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Saved shot framing. The shot is pinned.",
+      expect.objectContaining({ undo: expect.any(String) }),
+    );
+    expect(result.current.shotFraming).toEqual(box);
+    act(() => result.current.setAspect("1:1"));
+    expect(result.current.shotFraming).toBeNull();
+
+    act(() => result.current.setAspect("9:16"));
+    await act(() => result.current.clearShotReframe());
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PATH,
+      "SetShotFraming",
+      { shot_id: "shot-2", clear: "9:16" },
+    );
+    expect(result.current.shotFraming).toBeNull();
+    act(() => result.current.setSelectedShotId("shot-9"));
+    expect(result.current.shotFraming).toBeUndefined();
+  });
+
+  it("previews an auto frame, saves an applied one, and lets go of it on Undo", async () => {
+    vi.mocked(autoReframeCamera).mockResolvedValue(
+      autoReframeResult({ cx: 0.44, cy: 0.38, zoom: 1.5 }),
+    );
+    const result = await openPanel();
+
+    await act(() => result.current.runAutoReframe(false));
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
     expect(result.current.framing).toEqual({ cx: 0.44, cy: 0.38, zoom: 1.5 });
+    expect(result.current.autoResult?.face_frames).toBe(22);
+    expect(result.current.autoApplied).toBe(false);
 
+    await act(() => result.current.runAutoReframe(true));
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "SetCameraFraming",
+      {
+        camera_id: "cam-a",
+        framing: { aspect: "9:16", cx: 0.44, cy: 0.38, zoom: 1.5 },
+      },
+    );
+    expect(result.current.autoApplied).toBe(true);
+
+    act(() => {
+      saveFraming("cam-a", null);
+    });
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.autoResult).toBeNull();
+  });
+
+  it("previews 4:5 and never saves it", async () => {
+    vi.mocked(autoReframeCamera).mockResolvedValue(
+      autoReframeResult({ aspect: "4:5" }),
+    );
+    const result = await openPanel();
     act(() => result.current.setAspect("4:5"));
     expect(result.current.wireAspectSupported).toBe(false);
     await act(async () => {
@@ -168,53 +243,198 @@ describe("useVideoReframe", () => {
       await result.current.clearShotReframe();
       await result.current.runAutoReframe(true);
     });
-    expect(setCameraReframe).toHaveBeenCalledTimes(1);
-    expect(setShotReframe).toHaveBeenCalledTimes(1);
-    expect(autoReframeCamera).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      await result.current.runAutoReframe(false);
-    });
-    expect(autoReframeCamera).toHaveBeenCalledTimes(2);
+    expect(autoReframeCamera).not.toHaveBeenCalled();
+    await act(() => result.current.runAutoReframe(false));
+    expect(autoReframeCamera).toHaveBeenCalledOnce();
+    expect(result.current.autoResult).not.toBeNull();
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
 
-  it("configures and renders captions with line clamping", async () => {
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [videoCamera()],
-    });
-    vi.mocked(configureVideoCaptions).mockResolvedValue(
-      captionsConfig({ style_id: "bold", max_lines: 3 }),
-    );
-    vi.mocked(renderVideoCaptions).mockResolvedValue(
-      renderedCaptions({ fmt: "srt", highlight_active_word: true }),
-    );
-
-    const { result } = renderHook(() =>
-      useVideoReframe({ enabled: true, projectPath: "/episodes/cap.sharecut" }),
-    );
-    await waitFor(() => expect(result.current.visible).toBe(true));
+  it("shows Undo and another window's framing, and keeps only what was changed here", async () => {
+    const result = await openPanel();
+    act(() => result.current.nudgeCenter(0.1, 0));
 
     act(() => {
-      result.current.setCaptionsStyleId("bold");
-      result.current.stepCaptionsMaxLines(1);
-      result.current.stepCaptionsMaxLines(10);
+      saveFraming("cam-a", { aspect: "1:1", cx: 0.2, cy: 0.3, zoom: 2 });
+    });
+    expect(result.current.aspect).toBe("1:1");
+    expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.3, zoom: 2 });
+
+    await act(() => result.current.saveCameraReframe());
+    act(() => {
+      saveFraming("cam-a", { aspect: "1:1", cx: 0.2, cy: 0.3, zoom: 2 });
+    });
+    expect(result.current.framing).toEqual({ cx: 0.2, cy: 0.3, zoom: 2 });
+    expect(fetchVideoCameras).toHaveBeenCalledOnce();
+  });
+
+  it("follows the project again when a nudge is taken back", async () => {
+    const result = await openPanel();
+    act(() => {
+      result.current.nudgeCenter(0.1, 0);
+      result.current.nudgeCenter(-0.1, 0);
+      result.current.setAspect("1:1");
+      result.current.setAspect("9:16");
+    });
+    act(() => {
+      saveFraming("cam-a", { aspect: "16:9", cx: 0.2, cy: 0.3, zoom: 2 });
+    });
+    expect(result.current.aspect).toBe("16:9");
+    expect(result.current.framing).toEqual({ cx: 0.2, cy: 0.3, zoom: 2 });
+  });
+
+  it("keeps the toast and Undo when the history head moves before the reply", async () => {
+    const reply = deferred<Record<string, unknown>>();
+    vi.mocked(submitDocumentCommand).mockReturnValue(reply.promise);
+    const result = await openPanel();
+    let saving!: Promise<void>;
+    act(() => {
+      result.current.stepZoom(0.5);
+    });
+    act(() => {
+      saving = result.current.saveCameraReframe();
+    });
+    let head = "";
+    act(() => {
+      head = saveFraming("cam-a", {
+        aspect: "9:16",
+        cx: 0.5,
+        cy: 0.5,
+        zoom: 1.5,
+      });
+    });
+    expect(result.current.busy).toBe(true);
+    await act(async () => {
+      reply.resolve({
+        command: { payload: { result: { changed: true } } },
+        history_head_id: head,
+      });
+      await saving;
+    });
+    expect(result.current.busy).toBe(false);
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Saved camera framing",
+      { undo: head },
+    );
+  });
+
+  it("queues offline, shows the queued framing until the Program moves, and reads nothing", async () => {
+    const result = await openPanel();
+    vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
+    act(() => result.current.stepZoom(0.5));
+    await act(() => result.current.saveCameraReframe());
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Framing change queued. Reconnect to send it.",
+    );
+    expect(result.current.framing.zoom).toBe(1.5);
+
+    act(() => result.current.stepCaptionsMaxLines(1));
+    await act(() => result.current.saveCaptionsConfig());
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Caption change queued. Reconnect to send it.",
+    );
+    expect(result.current.captions.maxLines).toBe(3);
+    expect(result.current.error).toBeNull();
+    expect(fetchVideoCameras).toHaveBeenCalledOnce();
+
+    act(() => {
+      saveFraming("cam-a", { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.5 });
+    });
+    act(() => {
+      saveFraming("cam-a", null);
+    });
+    expect(result.current.framing.zoom).toBe(1);
+    expect(result.current.captions.maxLines).toBe(2);
+  });
+
+  it("lets go of a queued crop on Undo, and keeps only what was nudged after it", async () => {
+    const result = await openPanel();
+    vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
+    act(() => result.current.stepZoom(0.5));
+    await act(() => result.current.saveCameraReframe());
+    act(() => result.current.nudgeCenter(0.1, 0));
+    expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1.5 });
+
+    act(() => {
+      saveFraming("cam-a", null);
+    });
+    expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
+  });
+
+  it("is quiet when nothing changed and shows a refusal", async () => {
+    const result = await openPanel();
+    vi.mocked(submitDocumentCommand).mockResolvedValueOnce({
+      command: { payload: { result: { changed: false } } },
+    });
+    await act(() => result.current.saveShotReframe());
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("No shot shot-1."),
+    );
+    await act(() => result.current.saveShotReframe());
+    expect(result.current.error).toBe("No shot shot-1.");
+    expect(announceStatus).not.toHaveBeenCalled();
+  });
+
+  it("sends only the caption settings that changed and follows the project for the rest", async () => {
+    showEpisode(PATH, {
+      captions: { enabled: false, style_id: "bold_gold", max_lines: 8 },
+    });
+    vi.mocked(renderVideoCaptions).mockResolvedValue(
+      renderedCaptions({ fmt: "srt" }),
+    );
+    const result = await openPanel();
+    expect(result.current.captions).toEqual({
+      enabled: false,
+      styleId: "bold_gold",
+      maxLines: 4,
+      fmt: "ass",
+      highlightActiveWord: false,
+    });
+    await act(() => result.current.saveCaptionsConfig());
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+
+    act(() => {
       result.current.stepCaptionsMaxLines(-1);
       result.current.setCaptionsFormat("srt");
       result.current.setHighlightActiveWord(true);
     });
-    expect(result.current.captions.maxLines).toBe(3);
-
-    await act(async () => {
-      await result.current.saveCaptionsConfig();
-      await result.current.renderCaptions();
+    act(() => {
+      moveProgram({
+        captions: { enabled: true, style_id: "bold", max_lines: 8 },
+      });
     });
-    expect(configureVideoCaptions).toHaveBeenCalledWith(
-      expect.objectContaining({
-        enabled: true,
-        styleId: "bold",
-        maxLines: 3,
-      }),
+    expect(result.current.captions).toEqual({
+      enabled: true,
+      styleId: "bold",
+      maxLines: 3,
+      fmt: "srt",
+      highlightActiveWord: true,
+    });
+    await act(() => result.current.saveCaptionsConfig());
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "SetCaptions",
+      { max_lines: 3 },
+    );
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Saved caption settings",
+      expect.objectContaining({ undo: expect.any(String) }),
+    );
+    expect(result.current.savedCaptions?.max_lines).toBe(3);
+
+    act(() => {
+      result.current.setCaptionsEnabled(false);
+      result.current.setCaptionsStyleId("clean");
+    });
+    await act(() => result.current.saveCaptionsConfig());
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PATH,
+      "SetCaptions",
+      { enabled: false, style_id: "clean" },
+    );
+    await act(() => result.current.renderCaptions());
+    expect(renderVideoCaptions).toHaveBeenCalledWith(
+      expect.objectContaining({ fmt: "srt", highlightActiveWord: true }),
     );
     expect(result.current.renderedCaptions?.fmt).toBe("srt");
   });
@@ -229,11 +449,11 @@ describe("useVideoReframe", () => {
         : Promise.resolve({ visible: true, cameras: [camB] }),
     );
 
-    const pendingSave = deferred<ReturnType<typeof reframeUpdate>>();
+    const pendingAuto = deferred<ReturnType<typeof autoReframeResult>>();
     let mutationSignal: AbortSignal | undefined;
-    vi.mocked(setCameraReframe).mockImplementation((opts) => {
+    vi.mocked(autoReframeCamera).mockImplementation((opts) => {
       mutationSignal = opts.signal;
-      return pendingSave.promise;
+      return pendingAuto.promise;
     });
 
     const { result, rerender } = renderHook(
@@ -244,7 +464,7 @@ describe("useVideoReframe", () => {
     await waitFor(() => expect(result.current.visible).toBe(true));
 
     act(() => {
-      void result.current.saveCameraReframe();
+      void result.current.runAutoReframe(true);
     });
     expect(result.current.busy).toBe(true);
 
@@ -259,16 +479,20 @@ describe("useVideoReframe", () => {
     await waitFor(() => expect(result.current.visible).toBe(true));
 
     // Record a real error on Project A before Project B's aborted promise settles.
-    vi.mocked(setShotReframe).mockRejectedValueOnce(new Error("Shot locked"));
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("Shot locked"),
+    );
     await act(async () => {
       await result.current.saveShotReframe();
     });
     expect(result.current.error).toBe("Shot locked");
 
     await act(async () => {
-      pendingSave.reject(new DOMException("Aborted", "AbortError"));
+      pendingAuto.resolve(autoReframeResult());
       await Promise.resolve();
     });
+    // The crop computed for the project that was left is not saved.
+    expect(submitDocumentCommand).toHaveBeenCalledOnce();
     expect(result.current.cameras[0]!.camera_id).toBe("cam-a");
     expect(result.current.error).toBe("Shot locked");
   });
@@ -473,268 +697,34 @@ describe("useVideoReframe", () => {
     expect(result.current.framing).toEqual({ cx: 0.45, cy: 0.6, zoom: 2 });
   });
 
-  it("hydrates per-camera framing_default, preserves unsaved drafts until commit, and patches snapshot on save/clear/apply", async () => {
-    const camA = videoCamera({
-      camera_id: "cam-a",
-      label: "Host",
-      framing_default: { aspect: "16:9", cx: 0.35, cy: 0.4, zoom: 1.75 },
-    });
-    const camB = videoCamera({
-      camera_id: "cam-b",
-      label: "Guest",
-      framing_default: { aspect: "1:1", cx: 0.62, cy: 0.48, zoom: 1.25 },
-    });
-    const camC = videoCamera({ camera_id: "cam-c", label: "Wide" });
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [camA, camB, camC],
-    });
-    vi.mocked(setCameraReframe).mockResolvedValue(reframeUpdate());
-    vi.mocked(autoReframeCamera)
-      .mockResolvedValueOnce(
-        autoReframeResult({
-          aspect: "1:1",
-          cx: 0.42,
-          cy: 0.38,
-          zoom: 1.6,
-          applied: false,
+  it("starts each camera from its saved framing and keeps its own unsaved changes", async () => {
+    showEpisode(PATH, {
+      cameras: [
+        programCamera("cam-a", {
+          framing_default: { aspect: "16:9", cx: 0.35, cy: 0.4, zoom: 1.75 },
         }),
-      )
-      .mockResolvedValueOnce(
-        autoReframeResult({
-          aspect: "9:16",
-          cx: 0.48,
-          cy: 0.41,
-          zoom: 1.5,
-          applied: true,
-        }),
-      );
-
-    const { result } = renderHook(() =>
-      useVideoReframe({ enabled: true, projectPath: "/episodes/hyd.sharecut" }),
-    );
-    await waitFor(() => expect(result.current.visible).toBe(true));
-
+        programCamera("cam-b"),
+      ],
+    });
+    const result = await openPanel();
     expect(result.current.aspect).toBe("16:9");
     expect(result.current.framing).toEqual({ cx: 0.35, cy: 0.4, zoom: 1.75 });
 
-    // Local edits start from saved framing_default and stay scoped to cam-a across switches.
     act(() => {
       result.current.nudgeCenter(0.05, 0);
       result.current.setSelectedCameraId("cam-b");
     });
-    expect(result.current.aspect).toBe("1:1");
-    expect(result.current.framing).toEqual({ cx: 0.62, cy: 0.48, zoom: 1.25 });
-
-    act(() => result.current.setSelectedCameraId("cam-c"));
     expect(result.current.aspect).toBe("9:16");
     expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
 
-    // Back to cam-a still has unsaved nudge (0.40) until saved; saving patches snapshot.cameras.
     act(() => result.current.setSelectedCameraId("cam-a"));
     expect(result.current.framing).toEqual({ cx: 0.4, cy: 0.4, zoom: 1.75 });
-    await act(async () => {
-      await result.current.saveCameraReframe();
-    });
-    expect(result.current.cameras[0]?.framing_default).toEqual({
-      aspect: "16:9",
-      cx: 0.4,
-      cy: 0.4,
-      zoom: 1.75,
-    });
-
-    // Dry-run auto-reframe previews without mutating snapshot.cameras; apply=true patches snapshot.
-    await act(async () => {
-      await result.current.runAutoReframe(false);
-    });
-    expect(result.current.framing).toEqual({ cx: 0.42, cy: 0.38, zoom: 1.6 });
-    expect(result.current.cameras[0]?.framing_default?.cx).toBe(0.4);
-
-    act(() => result.current.setAspect("9:16"));
-    await act(async () => {
-      await result.current.runAutoReframe(true);
-    });
-    expect(result.current.cameras[0]?.framing_default).toEqual({
-      aspect: "9:16",
-      cx: 0.48,
-      cy: 0.41,
-      zoom: 1.5,
-    });
-
-    // resetFraming stages DEFAULT_FRAMING before clearing; clearCameraReframe sets framing_default=null.
     act(() => result.current.resetFraming());
     expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
-    expect(result.current.cameras[0]?.framing_default?.zoom).toBe(1.5);
-
-    await act(async () => {
-      await result.current.clearCameraReframe();
-    });
-    expect(result.current.cameras[0]?.framing_default).toBeNull();
-    expect(result.current.aspect).toBe("9:16");
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
 
-  it("hydrates persisted captions config, preserves hydrated fields on edit/save, fails closed, and isolates projects", async () => {
-    const camA = videoCamera({ camera_id: "cam-a" });
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [camA],
-    });
-    vi.mocked(fetchVideoCaptionsConfig)
-      .mockResolvedValueOnce(
-        captionsConfig({
-          enabled: false,
-          style_id: "bold_gold",
-          max_lines: 1,
-        }),
-      )
-      .mockRejectedValueOnce(new Error("Captions store unreadable"));
-    vi.mocked(configureVideoCaptions).mockResolvedValue(
-      captionsConfig({
-        enabled: false,
-        style_id: "bold_gold",
-        max_lines: 3,
-      }),
-    );
-
-    const { result, rerender } = renderHook(
-      ({ path }: { readonly path: string }) =>
-        useVideoReframe({ enabled: true, projectPath: path }),
-      { initialProps: { path: "/episodes/cap-a.sharecut" } },
-    );
-
-    await waitFor(() =>
-      expect(result.current.savedCaptions).toEqual({
-        enabled: false,
-        style_id: "bold_gold",
-        max_lines: 1,
-      }),
-    );
-    expect(result.current.visible).toBe(true);
-    expect(fetchVideoCaptionsConfig).toHaveBeenCalledWith(
-      "/episodes/cap-a.sharecut",
-      expect.any(AbortSignal),
-    );
-    expect(result.current.captions).toEqual({
-      enabled: false,
-      styleId: "bold_gold",
-      maxLines: 1,
-      fmt: "ass",
-      highlightActiveWord: false,
-    });
-
-    // Editing maxLines or local-only render fields preserves hydrated enabled/styleId.
-    act(() => {
-      result.current.stepCaptionsMaxLines(2);
-      result.current.setCaptionsFormat("srt");
-      result.current.setHighlightActiveWord(true);
-    });
-    expect(result.current.captions).toEqual({
-      enabled: false,
-      styleId: "bold_gold",
-      maxLines: 3,
-      fmt: "srt",
-      highlightActiveWord: true,
-    });
-
-    await act(async () => {
-      await result.current.saveCaptionsConfig();
-    });
-    expect(configureVideoCaptions).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectPath: "/episodes/cap-a.sharecut",
-        enabled: false,
-        styleId: "bold_gold",
-        maxLines: 3,
-      }),
-    );
-    expect(result.current.savedCaptions?.max_lines).toBe(3);
-    expect(result.current.captions.fmt).toBe("srt");
-    expect(result.current.captions.highlightActiveWord).toBe(true);
-
-    // Non-abort captions failure on another project fails closed without blocking camera reframing.
-    rerender({ path: "/episodes/cap-fail.sharecut" });
-    await waitFor(() => expect(result.current.visible).toBe(true));
-    await waitFor(() =>
-      expect(fetchVideoCaptionsConfig).toHaveBeenCalledTimes(2),
-    );
-    expect(result.current.error).toBeNull();
-    expect(result.current.savedCaptions).toBeNull();
-    expect(result.current.captions).toEqual({
-      enabled: true,
-      styleId: "default",
-      maxLines: 2,
-      fmt: "ass",
-      highlightActiveWord: false,
-    });
-  });
-
-  it("exposes visible cameras before captions hydration settles and ignores stale hydration after a save", async () => {
-    const camA = videoCamera({ camera_id: "cam-a" });
-    const pendingCaptions = deferred<ReturnType<typeof captionsConfig>>();
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [camA],
-    });
-    vi.mocked(fetchVideoCaptionsConfig).mockReturnValue(
-      pendingCaptions.promise,
-    );
-    vi.mocked(configureVideoCaptions).mockResolvedValue(
-      captionsConfig({
-        enabled: false,
-        style_id: "minimal_dark",
-        max_lines: 1,
-      }),
-    );
-
-    const { result } = renderHook(() =>
-      useVideoReframe({
-        enabled: true,
-        projectPath: "/episodes/cap-race.sharecut",
-      }),
-    );
-    await waitFor(() => expect(result.current.visible).toBe(true));
-    expect(result.current.loading).toBe(false);
-    expect(result.current.savedCaptions).toBeNull();
-
-    act(() => {
-      result.current.setCaptionsEnabled(false);
-      result.current.setCaptionsStyleId("minimal_dark");
-      result.current.stepCaptionsMaxLines(-1);
-    });
-    await act(async () => {
-      await result.current.saveCaptionsConfig();
-    });
-    expect(result.current.savedCaptions).toEqual({
-      enabled: false,
-      style_id: "minimal_dark",
-      max_lines: 1,
-    });
-
-    await act(async () => {
-      pendingCaptions.resolve(
-        captionsConfig({
-          enabled: true,
-          style_id: "stale_server",
-          max_lines: 3,
-        }),
-      );
-      await pendingCaptions.promise;
-    });
-
-    expect(result.current.savedCaptions).toEqual({
-      enabled: false,
-      style_id: "minimal_dark",
-      max_lines: 1,
-    });
-    expect(result.current.captions).toMatchObject({
-      enabled: false,
-      styleId: "minimal_dark",
-      maxLines: 1,
-    });
-  });
-
-  it("tracks loading through refresh() after errors and across overlapping refresh during captions fetch", async () => {
+  it("tracks loading through refresh() after errors and across an overlapping refresh", async () => {
     type CamResp = {
       visible: boolean;
       cameras: ReturnType<typeof videoCamera>[];
@@ -745,16 +735,6 @@ describe("useVideoReframe", () => {
       .mockRejectedValueOnce(new Error("Cameras down"))
       .mockReturnValueOnce(refreshLoad.promise)
       .mockReturnValueOnce(overlap.promise);
-    vi.mocked(fetchVideoCaptionsConfig)
-      .mockImplementationOnce(
-        (_p, sig) =>
-          new Promise((_r, rej) =>
-            sig?.addEventListener("abort", () =>
-              rej(new DOMException("Aborted", "AbortError")),
-            ),
-          ),
-      )
-      .mockResolvedValueOnce(captionsConfig());
 
     const { result } = renderHook(() =>
       useVideoReframe({

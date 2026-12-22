@@ -723,6 +723,22 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Remove overlay",
     tooltip: "Take an overlay off the picture; its media stays in the project",
   },
+  "daw.video.shotFraming": {
+    label: "Frame shot",
+    tooltip: "Crop one shot for one aspect; the shot becomes pinned",
+  },
+  "daw.video.cameraFraming": {
+    label: "Frame camera",
+    tooltip: "Crop every shot of a camera that has no crop of its own",
+  },
+  "daw.video.captions": {
+    label: "Caption settings",
+    tooltip: "Turn burned-in captions on or off and set their style and lines",
+  },
+  "daw.video.outputs": {
+    label: "Export frame rates",
+    tooltip: "Set the frame rate each aspect exports at",
+  },
 };
 
 export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {

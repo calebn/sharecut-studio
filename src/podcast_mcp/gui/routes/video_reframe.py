@@ -1,4 +1,8 @@
-"""Host-only HTTP adapter for video reframe, auto-reframe, and captions routes."""
+"""Host-only HTTP adapter that computes auto framing and caption text.
+
+Framing and caption settings change through the document commands (``SetShotFraming``,
+``SetCameraFraming`` and ``SetCaptions``).
+"""
 
 from __future__ import annotations
 
@@ -7,10 +11,10 @@ from pathlib import Path
 from typing import Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
-from podcast_mcp.models import EpisodeProject, load_project
+from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     FaceDetection,
@@ -19,10 +23,7 @@ from podcast_mcp.services.media import (
     ReframeConfig,
     SampledFrameDetections,
     auto_reframe_camera,
-    configure_program_captions,
     render_project_captions,
-    set_camera_reframe,
-    set_shot_reframe,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -32,7 +33,6 @@ router = APIRouter()
 _T = TypeVar("_T")
 
 _CONFLICT_CODES = frozenset({"no_video", "video_metadata_missing"})
-WireAspect = Literal["16:9", "9:16", "1:1"]
 CropAspect = Literal["16:9", "9:16", "1:1", "4:5"]
 CaptionFmt = Literal["ass", "srt", "vtt"]
 
@@ -43,22 +43,6 @@ class _FromAttr(BaseModel):
 
 class _StrictInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class FrameBoxPayload(_StrictInput):
-    aspect: WireAspect
-    cx: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
-    cy: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
-    zoom: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
-
-
-class CameraReframeRequest(_StrictInput):
-    framing: FrameBoxPayload | None = None
-
-
-class ShotReframeRequest(_StrictInput):
-    framing: FrameBoxPayload | dict[WireAspect, FrameBoxPayload] | None = None
-    aspect: WireAspect | None = None
 
 
 class Point2DPayload(_StrictInput):
@@ -104,13 +88,6 @@ class CameraAutoReframeRequest(_StrictInput):
     detections: list[SampledFrameDetectionsPayload] = Field(default_factory=list)
     aspect: CropAspect = "9:16"
     config: ReframeConfigPayload | None = None
-    apply_to_camera: StrictBool = True
-
-
-class CaptionsConfigRequest(_StrictInput):
-    enabled: StrictBool
-    style_id: StrictStr | None = None
-    max_lines: StrictInt | None = None
 
 
 class CaptionsRenderRequest(_StrictInput):
@@ -119,16 +96,6 @@ class CaptionsRenderRequest(_StrictInput):
     width: StrictInt | None = None
     height: StrictInt | None = None
     highlight_active_word: StrictBool = False
-
-
-class ReframeUpdateResponse(_FromAttr):
-    target_kind: Literal["camera", "shot"]
-    target_id: str
-    aspect: str | None = None
-    cx: float | None = None
-    cy: float | None = None
-    zoom: float | None = None
-    cleared: bool = False
 
 
 class PixelCropResponse(BaseModel):
@@ -152,13 +119,6 @@ class AutoReframeResponse(_FromAttr):
     split_recommended: bool
     outlier_count: int
     confidence: float
-    applied: bool
-
-
-class CaptionsConfigResponse(_FromAttr):
-    enabled: bool
-    style_id: str | None = None
-    max_lines: int
 
 
 class RenderedCaptionsResponse(_FromAttr):
@@ -187,7 +147,7 @@ def _call(fn: Callable[[], _T]) -> _T:
         raise _coded_error(exc) from exc
 
 
-def _require_video_project(request: Request, path: str | None) -> tuple[Path, EpisodeProject]:
+def _require_video_workspace(request: Request, path: str | None) -> ProjectWorkspace:
     if not video_enabled():
         raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
     if path is not None:
@@ -197,14 +157,8 @@ def _require_video_project(request: Request, path: str | None) -> tuple[Path, Ep
         project_path = resolve_project(str(served), request) if served is not None else None
     if project_path is None:
         raise coded_http_error(400, "No active project is open.", code="no_active_project")
-    project = load_project(project_path)
-    if not project.timeline.cameras:
+    if not load_project(project_path).timeline.cameras:
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
-    return project_path, project
-
-
-def _require_video_workspace(request: Request, path: str | None) -> ProjectWorkspace:
-    project_path, _ = _require_video_project(request, path)
     return ProjectWorkspace.open(project_path)
 
 
@@ -254,44 +208,6 @@ def _to_reframe_config(cfg: ReframeConfigPayload | None) -> ReframeConfig | None
     )
 
 
-def _framing_payload(
-    framing: FrameBoxPayload | dict[WireAspect, FrameBoxPayload] | None,
-) -> dict[str, object] | None:
-    if framing is None:
-        return None
-    if isinstance(framing, FrameBoxPayload):
-        return framing.model_dump()
-    return {k: v.model_dump() for k, v in framing.items()}
-
-
-@router.put("/api/video/cameras/{camera_id}/reframe", response_model=ReframeUpdateResponse)
-def video_camera_reframe_set(
-    camera_id: str,
-    body: CameraReframeRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> ReframeUpdateResponse:
-    ws = _require_video_workspace(request, path)
-    framing = body.framing.model_dump() if body.framing is not None else None
-    result = _call(lambda: set_camera_reframe(ws, camera_id=camera_id, framing=framing))
-    return ReframeUpdateResponse.model_validate(result)
-
-
-@router.put("/api/video/shots/{shot_id}/reframe", response_model=ReframeUpdateResponse)
-def video_shot_reframe_set(
-    shot_id: str,
-    body: ShotReframeRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> ReframeUpdateResponse:
-    ws = _require_video_workspace(request, path)
-    framing = _framing_payload(body.framing)
-    result = _call(
-        lambda: set_shot_reframe(ws, shot_id=shot_id, framing=framing, aspect=body.aspect)
-    )
-    return ReframeUpdateResponse.model_validate(result)
-
-
 @router.post(
     "/api/video/cameras/{camera_id}/auto-reframe",
     response_model=AutoReframeResponse,
@@ -313,38 +229,10 @@ def video_camera_auto_reframe(
             detections=detections,
             aspect=body.aspect,
             config=cfg,
-            apply_to_camera=body.apply_to_camera,
         )
         return AutoReframeResponse.model_validate(res)
 
     return _call(_run)
-
-
-@router.get("/api/video/captions/config", response_model=CaptionsConfigResponse)
-def video_captions_config_get(
-    request: Request,
-    path: str | None = Query(None),
-) -> CaptionsConfigResponse:
-    _, project = _require_video_project(request, path)
-    return CaptionsConfigResponse.model_validate(project.timeline.program.captions)
-
-
-@router.put("/api/video/captions/config", response_model=CaptionsConfigResponse)
-def video_captions_config_set(
-    body: CaptionsConfigRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> CaptionsConfigResponse:
-    ws = _require_video_workspace(request, path)
-    result = _call(
-        lambda: configure_program_captions(
-            ws,
-            enabled=body.enabled,
-            style_id=body.style_id,
-            max_lines=body.max_lines,
-        )
-    )
-    return CaptionsConfigResponse.model_validate(result)
 
 
 @router.post("/api/video/captions/render", response_model=RenderedCaptionsResponse)

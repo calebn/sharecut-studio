@@ -1,19 +1,19 @@
-"""Shot/camera reframe, auto-reframe face pass, and captions service (VID-10, #6037).
+"""Camera framing, caption settings, outputs, auto framing and caption text (VID-10, #6037).
 
-All project mutations go atomically through ``submit_system_mutation`` and preserve
-audio-only sovereignty (every operation refuses when ``project.timeline.cameras`` is
-empty with ``CodedValueError(..., code="no_video")``).
+The ``apply_*`` functions change one project in place and say whether they changed it; the
+document command handlers wrap them in a single undo step. ``auto_reframe_camera`` and
+``render_project_captions`` only compute. A project with no cameras is refused with
+``project_has_no_video``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Any
 
 import numpy as np
-from pydantic import ValidationError
 
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
 from podcast_mcp.engines.utterance_runs import transcript_word_runs
@@ -39,7 +39,7 @@ from podcast_mcp.engines.video_reframe import (
     plan_shot_reframe,
 )
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.video import Aspect, Camera, CaptionSettings, FrameBox, Shot
+from podcast_mcp.models.video import Camera, CaptionSettings, FrameBox, ProgramOutput
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_reframe_sample import (
     FaceDetector,
@@ -51,40 +51,21 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 _NO_VIDEO_MSG = "This project has no video."
 _INVALID = "invalid_arguments"
-_WIRE_ASPECTS: frozenset[str] = frozenset({"16:9", "9:16", "1:1"})
-_FRAME_BOX_KEYS: frozenset[str] = frozenset({"aspect", "cx", "cy", "zoom"})
-_T = TypeVar("_T")
 
 __all__ = [
     "AutoReframeResult",
-    "CaptionsConfigResult",
     "FaceDetection",
     "FaceLandmarks",
     "Point2D",
     "ReframeConfig",
-    "ReframeUpdateResult",
     "RenderedCaptionsResult",
     "SampledFrameDetections",
+    "apply_camera_framing",
+    "apply_captions",
+    "apply_outputs",
     "auto_reframe_camera",
-    "configure_program_captions",
     "render_project_captions",
-    "set_camera_reframe",
-    "set_shot_reframe",
 ]
-
-
-@dataclass(frozen=True)
-class ReframeUpdateResult:
-    target_kind: Literal["camera", "shot"]
-    target_id: str
-    aspect: str | None
-    cx: float | None
-    cy: float | None
-    zoom: float | None
-    cleared: bool = False
-
-    def to_dict(self) -> Mapping[str, Any]:
-        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -102,20 +83,9 @@ class AutoReframeResult:
     split_recommended: bool
     outlier_count: int
     confidence: float
-    applied: bool
 
     def to_dict(self) -> Mapping[str, Any]:
         return {**asdict(self), "pixel_crop": dict(self.pixel_crop)}
-
-
-@dataclass(frozen=True)
-class CaptionsConfigResult:
-    enabled: bool
-    style_id: str | None
-    max_lines: int
-
-    def to_dict(self) -> Mapping[str, Any]:
-        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -140,7 +110,7 @@ def _refuse(message: str, code: str = _INVALID) -> CodedValueError:
 
 def _require_video(project: EpisodeProject) -> None:
     if not project.timeline.cameras:
-        raise _refuse(_NO_VIDEO_MSG, code="no_video")
+        raise _refuse(_NO_VIDEO_MSG, code="project_has_no_video")
 
 
 def _require_nonempty_str(value: object, name: str) -> str:
@@ -153,16 +123,8 @@ def _find_camera(project: EpisodeProject, camera_id: str) -> Camera:
     cid = _require_nonempty_str(camera_id, "camera_id")
     cam = next((c for c in project.timeline.cameras if c.id == cid), None)
     if cam is None:
-        raise _refuse(f"Camera {cid!r} is missing from this project.")
+        raise _refuse(f"No camera {cid!r}.", code="camera_not_found")
     return cam
-
-
-def _find_shot(project: EpisodeProject, shot_id: str) -> Shot:
-    sid = _require_nonempty_str(shot_id, "shot_id")
-    shot = next((s for s in project.timeline.program.shots if s.id == sid), None)
-    if shot is None:
-        raise _refuse(f"Shot {sid!r} is missing from this project.")
-    return shot
 
 
 def _camera_dimensions(project: EpisodeProject, camera: Camera) -> tuple[int, int]:
@@ -178,148 +140,44 @@ def _camera_dimensions(project: EpisodeProject, camera: Camera) -> tuple[int, in
     )
 
 
-def _parse_frame_box(value: FrameBox | Mapping[str, Any]) -> FrameBox:
-    if isinstance(value, FrameBox):
-        return value.model_copy()
-    if not isinstance(value, Mapping):
-        raise _refuse("framing must be a FrameBox or mapping.")
-    extra = {k for k in value if k not in _FRAME_BOX_KEYS}
-    if extra:
-        raise _refuse(f"Unknown framing keys: {', '.join(sorted(str(k) for k in extra))}.")
-    if any(isinstance(value.get(k), bool) for k in ("cx", "cy", "zoom")):
-        raise _refuse("framing numeric fields must be numbers, not bool.")
-    try:
-        return FrameBox.model_validate(dict(value))
-    except ValidationError as exc:
-        raise _refuse(f"Invalid framing parameters: {exc.errors()[0]['msg']}") from exc
+def apply_camera_framing(project: EpisodeProject, camera_id: str, box: FrameBox | None) -> bool:
+    """Set the crop a camera's shots use when they have none of their own, or clear it."""
+    _require_video(project)
+    camera = _find_camera(project, camera_id)
+    changed = camera.framing_default != box
+    camera.framing_default = box
+    return changed
 
 
-def _parse_wire_aspect(value: object) -> Aspect:
-    if not isinstance(value, str) or value.strip() not in _WIRE_ASPECTS:
-        raise _refuse("aspect must be one of 16:9, 9:16, or 1:1.", code="invalid_aspect_ratio")
-    clean = value.strip()
-    if clean == "16:9":
-        return "16:9"
-    if clean == "9:16":
-        return "9:16"
-    return "1:1"
+def apply_captions(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
+    """Change the caption settings ``changes`` names and keep the rest."""
+    _require_video(project)
+    program = project.timeline.program
+    wanted = CaptionSettings.model_validate({**program.captions.model_dump(), **changes})
+    changed = program.captions != wanted
+    program.captions = wanted
+    return changed
 
 
-def _submit_mutation(
-    ws: ProjectWorkspace,
-    label_before: str,
-    label_after: str,
-    fn: Callable[[EpisodeProject], _T],
-    *,
-    operation: str,
-) -> _T:
-    from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
-
-    return submit_system_mutation(
-        ws,
-        label_after,
-        fn,
-        mode="mutate",
-        client_id="system:video_reframe",
-        projection="full",
-        history=SystemHistorySpec(before=label_before, after=label_after, operation=operation),
-    )
-
-
-def _summary_from_box(
-    target_kind: Literal["camera", "shot"], target_id: str, box: FrameBox | None
-) -> ReframeUpdateResult:
-    if box is None:
-        return ReframeUpdateResult(target_kind, target_id, None, None, None, None, cleared=True)
-    return ReframeUpdateResult(target_kind, target_id, box.aspect, box.cx, box.cy, box.zoom)
-
-
-def set_camera_reframe(
-    ws: ProjectWorkspace,
-    *,
-    camera_id: str,
-    framing: FrameBox | Mapping[str, Any] | None,
-) -> ReframeUpdateResult:
-    """Set or clear ``Camera.framing_default`` atomically on the project workspace."""
-    _require_video(ws.project)
-    cam = _find_camera(ws.project, camera_id)
-    box = None if framing is None else _parse_frame_box(framing)
-
-    def apply(project: EpisodeProject) -> FrameBox | None:
-        live = _find_camera(project, cam.id)
-        live.framing_default = box
-        return live.framing_default
-
-    saved = _submit_mutation(
-        ws,
-        f"reframe camera {cam.id}",
-        f"reframed camera {cam.id}",
-        apply,
-        operation="set_camera_reframe",
-    )
-    return _summary_from_box("camera", cam.id, saved)
-
-
-def _updated_shot_framing(
-    existing: Mapping[Aspect, FrameBox] | None,
-    framing: FrameBox | Mapping[Any, Any] | None,
-    aspect: Aspect | None,
-) -> tuple[dict[Aspect, FrameBox] | None, FrameBox | None]:
-    current: dict[Aspect, FrameBox] = dict(existing) if existing else {}
-    if framing is None:
-        if aspect is None:
-            return None, None
-        clean_aspect = _parse_wire_aspect(aspect)
-        current.pop(clean_aspect, None)
-        return (current or None), None
-    if isinstance(framing, FrameBox) or (isinstance(framing, Mapping) and "aspect" in framing):
-        box = _parse_frame_box(framing)
-        if aspect is not None and box.aspect != _parse_wire_aspect(aspect):
-            raise _refuse(f"aspect {aspect!r} conflicts with framing.aspect {box.aspect!r}.")
-        current[box.aspect] = box
-        return current, box
-    if not isinstance(framing, Mapping) or not framing:
-        raise _refuse("framing map must be non-empty or None to clear.")
-    if aspect is not None:
-        raise _refuse("Do not pass 'aspect' alongside a multi-aspect framing map.")
-    updated: dict[Aspect, FrameBox] = {}
-    last_box: FrameBox | None = None
-    for key, val in framing.items():
-        wire_key = _parse_wire_aspect(key)
-        box = _parse_frame_box(val)
-        if box.aspect != wire_key:
-            raise _refuse(f"framing key {wire_key!r} does not match box.aspect {box.aspect!r}.")
-        updated[wire_key] = box
-        last_box = box
-    return updated, last_box
-
-
-def set_shot_reframe(
-    ws: ProjectWorkspace,
-    *,
-    shot_id: str,
-    framing: FrameBox | Mapping[Any, Any] | None,
-    aspect: Aspect | None = None,
-) -> ReframeUpdateResult:
-    """Set or clear per-shot framing overrides atomically on the project workspace."""
-    _require_video(ws.project)
-    shot = _find_shot(ws.project, shot_id)
-    if aspect is not None:
-        _parse_wire_aspect(aspect)
-    next_map, reported_box = _updated_shot_framing(shot.framing, framing, aspect)
-
-    def apply(project: EpisodeProject) -> None:
-        live = _find_shot(project, shot.id)
-        live.framing = next_map
-
-    _submit_mutation(
-        ws,
-        f"reframe shot {shot.id}",
-        f"reframed shot {shot.id}",
-        apply,
-        operation="set_shot_reframe",
-    )
-    return _summary_from_box("shot", shot.id, reported_box)
+def apply_outputs(project: EpisodeProject, rows: Sequence[Mapping[str, Any]]) -> bool:
+    """Keep outputs only for the aspects named, at the rates given; the rest of each stays."""
+    _require_video(project)
+    program = project.timeline.program
+    named = {row["aspect"]: row for row in rows}
+    kept = [
+        ProgramOutput.model_validate({**out.model_dump(), **named[out.aspect]})
+        for out in program.outputs
+        if out.aspect in named
+    ]
+    held = {out.aspect for out in kept}
+    wanted = kept + [
+        ProgramOutput.model_validate({"id": aspect, **row})
+        for aspect, row in named.items()
+        if aspect not in held
+    ]
+    changed = program.outputs != wanted
+    program.outputs = wanted
+    return changed
 
 
 def _outlier_axis_flags(values: Sequence[float], mad_scale: float) -> tuple[bool, ...]:
@@ -379,15 +237,12 @@ def auto_reframe_camera(
     detections: Sequence[SampledFrameDetections] = (),
     aspect: AspectRatio = "9:16",
     config: ReframeConfig | None = None,
-    apply_to_camera: bool = True,
     model_path: Path | str | None = None,
     frame_sampler: FrameSampler | None = None,
     face_detector: FaceDetector | None = None,
 ) -> AutoReframeResult:
-    """Compute a robust YuNet landmark crop plan and optionally save it on the camera."""
+    """Compute a robust YuNet landmark crop plan. ``SetCameraFraming`` saves one."""
     _require_video(ws.project)
-    if not isinstance(apply_to_camera, bool):
-        raise _refuse("apply_to_camera must be a bool.")
     if not isinstance(aspect, str):
         raise _refuse("aspect must be a string.", code="invalid_aspect_ratio")
     if config is not None and not isinstance(config, ReframeConfig):
@@ -401,11 +256,6 @@ def auto_reframe_camera(
     cam = _find_camera(ws.project, camera_id)
     src_w, src_h = _camera_dimensions(ws.project, cam)
     parsed_aspect = parse_aspect_ratio(aspect)
-    if apply_to_camera and parsed_aspect not in _WIRE_ASPECTS:
-        raise _refuse(
-            "Persisted camera framing supports 16:9, 9:16, or 1:1.",
-            code="invalid_aspect_ratio",
-        )
     cfg = config if config is not None else ReframeConfig()
     auto_sampled = not detections
     used_detections: Sequence[SampledFrameDetections] = (
@@ -434,22 +284,6 @@ def auto_reframe_camera(
     outliers = _count_outliers(used_detections, src_w, src_h, parsed_aspect, cfg)
     result_source = "yunet" if (auto_sampled and plan.source == "face") else plan.source
 
-    if apply_to_camera:
-        wire_aspect = _parse_wire_aspect(parsed_aspect)
-        box = FrameBox(aspect=wire_aspect, cx=cx, cy=cy, zoom=zoom)
-
-        def apply(project: EpisodeProject) -> None:
-            live = _find_camera(project, cam.id)
-            live.framing_default = box
-
-        _submit_mutation(
-            ws,
-            f"auto-reframe camera {cam.id}",
-            f"auto-reframed camera {cam.id}",
-            apply,
-            operation="auto_reframe_camera",
-        )
-
     return AutoReframeResult(
         camera_id=cam.id,
         aspect=parsed_aspect,
@@ -464,46 +298,7 @@ def auto_reframe_camera(
         split_recommended=plan.split_recommended,
         outlier_count=outliers,
         confidence=plan.confidence,
-        applied=apply_to_camera,
     )
-
-
-def configure_program_captions(
-    ws: ProjectWorkspace,
-    *,
-    enabled: bool,
-    style_id: str | None = None,
-    max_lines: int | None = None,
-) -> CaptionsConfigResult:
-    """Update Format 2.22 ``program.captions`` atomically on the project workspace."""
-    _require_video(ws.project)
-    if not isinstance(enabled, bool):
-        raise _refuse("enabled must be a bool.")
-    clean_style: str | None = None
-    if style_id is not None:
-        clean_style = _require_nonempty_str(style_id, "style_id")
-        if any(ch in clean_style for ch in (",", "{", "}", "\r", "\n")) or any(
-            ord(ch) < 32 or ord(ch) == 127 for ch in clean_style
-        ):
-            raise _refuse("style_id contains invalid ASS style characters.")
-    cur_lines = ws.project.timeline.program.captions.max_lines
-    next_lines = cur_lines if max_lines is None else max_lines
-    if isinstance(next_lines, bool) or not isinstance(next_lines, int) or next_lines < 1:
-        raise _refuse("max_lines must be an integer >= 1.")
-    settings = CaptionSettings(enabled=enabled, style_id=clean_style, max_lines=next_lines)
-
-    def apply(project: EpisodeProject) -> CaptionSettings:
-        project.timeline.program.captions = settings
-        return project.timeline.program.captions
-
-    saved = _submit_mutation(
-        ws,
-        "configure captions",
-        "configured captions",
-        apply,
-        operation="configure_program_captions",
-    )
-    return CaptionsConfigResult(saved.enabled, saved.style_id, saved.max_lines)
 
 
 def _timeline_caption_words(project: EpisodeProject) -> tuple[CaptionWord, ...]:

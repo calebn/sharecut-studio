@@ -22,6 +22,8 @@ overlay_app = typer.Typer(
     help="B-roll, stills and lower thirds: list, add, move, trim, update, remove."
 )
 video_app.add_typer(overlay_app, name="overlay")
+framing_app = typer.Typer(help="Crop the picture: one shot, or every shot of a camera.")
+video_app.add_typer(framing_app, name="framing")
 
 
 @video_app.command("frame")
@@ -278,3 +280,97 @@ def overlay_remove_cmd(
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
     _overlay_edit(project, "RemoveOverlay", "removed", json_out, overlay_id=overlay)
+
+
+def _picture_edit(
+    project: Path,
+    command: DocumentCommandType,
+    done: str,
+    json_out: bool,
+    payload: Mapping[str, object],
+) -> None:
+    given = {k: v for k, v in payload.items() if v is not None}
+    result = submit_host_command_result(project, command, given)
+    if json_out:
+        typer.echo(json.dumps(dict(result), indent=2))
+        return
+    typer.echo(done if result["changed"] else "unchanged")
+
+
+def _crop(aspect: str, cx: float, cy: float, zoom: float) -> dict[str, object]:
+    return {"aspect": aspect, "cx": cx, "cy": cy, "zoom": zoom}
+
+
+_ASPECT = typer.Option(..., "--aspect", help="16:9, 9:16 or 1:1")
+_CX = typer.Option(0.5, "--cx", help="Center across the frame, 0 (left) to 1 (right)")
+_CY = typer.Option(0.5, "--cy", help="Center down the frame, 0 (top) to 1 (bottom)")
+_ZOOM = typer.Option(1.0, "--zoom", help="1 or more")
+
+
+@framing_app.command("shot")
+def framing_shot_cmd(
+    shot: str = typer.Argument(..., help="Shot id. A crop also pins the shot"),
+    project: Path = typer.Option(..., "--project"),
+    aspect: str = _ASPECT,
+    cx: float = _CX,
+    cy: float = _CY,
+    zoom: float = _ZOOM,
+    clear: bool = typer.Option(False, "--clear", help="Remove the shot's crop for this aspect"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    change = {"clear": aspect} if clear else {"framing": _crop(aspect, cx, cy, zoom)}
+    done = f"{'cleared' if clear else 'framed'} {shot} {aspect}"
+    _picture_edit(project, "SetShotFraming", done, json_out, {"shot_id": shot, **change})
+
+
+@framing_app.command("camera")
+def framing_camera_cmd(
+    camera: str = typer.Argument(..., help="Camera id"),
+    project: Path = typer.Option(..., "--project"),
+    aspect: str = typer.Option("16:9", "--aspect", help="16:9, 9:16 or 1:1"),
+    cx: float = _CX,
+    cy: float = _CY,
+    zoom: float = _ZOOM,
+    clear: bool = typer.Option(False, "--clear", help="Remove the camera's crop"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    change = {"clear": True} if clear else {"framing": _crop(aspect, cx, cy, zoom)}
+    done = f"{'cleared' if clear else 'framed'} {camera}"
+    _picture_edit(project, "SetCameraFraming", done, json_out, {"camera_id": camera, **change})
+
+
+@video_app.command("captions")
+def video_captions_cmd(
+    project: Path = typer.Option(..., "--project"),
+    enabled: bool | None = typer.Option(None, "--on/--off", help="Burn captions in"),
+    style: str | None = typer.Option(None, "--style", help="Caption style name"),
+    max_lines: int | None = typer.Option(None, "--max-lines", help="Most lines at once"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Change the burned-in captions; what you leave out stays."""
+    payload = {"enabled": enabled, "style_id": style, "max_lines": max_lines}
+    _picture_edit(project, "SetCaptions", "captions changed", json_out, payload)
+
+
+def _output_rate(text: str) -> dict[str, object]:
+    aspect, _, rate = text.partition("=")
+    num, _, den = rate.partition("/")
+    try:
+        return {"aspect": aspect, "fps_num": int(num), "fps_den": int(den or 1)}
+    except ValueError as exc:
+        raise typer.BadParameter("give ASPECT=FPS, like 16:9=30 or 9:16=30000/1001") from exc
+
+
+@video_app.command("outputs")
+def video_outputs_cmd(
+    rates: list[Any] = typer.Argument(
+        None, parser=_output_rate, help="ASPECT=FPS, like 16:9=30 or 9:16=30000/1001"
+    ),
+    project: Path = typer.Option(..., "--project"),
+    clear: bool = typer.Option(False, "--clear", help="Go back to the preset frame rates"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Set the export frame rate of each aspect. The list replaces the one before."""
+    if clear == bool(rates):
+        raise typer.BadParameter("give at least one ASPECT=FPS, or --clear")
+    _picture_edit(project, "SetOutputs", "outputs changed", json_out, {"outputs": rates or []})

@@ -7,16 +7,21 @@ from typing import Any
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.video import FrameBox
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     OverlayEditOutcome,
     ProgramEditOutcome,
     apply_add_overlay,
+    apply_camera_framing,
+    apply_captions,
     apply_director_params,
     apply_move_overlay,
+    apply_outputs,
     apply_pin_edit,
     apply_program_mode,
     apply_remove_overlay,
+    apply_shot_framing,
     apply_update_overlay,
 )
 
@@ -38,6 +43,12 @@ class OverlayEditReply(TypedDict):
     changed: bool
     overlay_id: str
     source_id: str | None
+    history_head_id: str
+    edit_head_id: str
+
+
+class PictureEditReply(TypedDict):
+    changed: bool
     history_head_id: str
     edit_head_id: str
 
@@ -162,3 +173,51 @@ def update_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
 
 def remove_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
     return _edit_overlay(ws, "remove", apply_remove_overlay, p)
+
+
+def _edit_picture(
+    ws: ProjectWorkspace, what: str, edit: Callable[[EpisodeProject], bool], p: dict[str, Any]
+) -> PictureEditReply:
+    changed = ws.mutate(
+        f"before set {what}",
+        f"after set {what}",
+        edit,
+        operation=f"set_{what.replace(' ', '_')}",
+        params={k: v for k, v in p.items() if v is not None},
+    )
+    return PictureEditReply(
+        changed=changed,
+        history_head_id=ws.project.history.head_id(),
+        edit_head_id=ws.project.history.edit_head_id(),
+    )
+
+
+def _box(p: dict[str, Any]) -> FrameBox | None:
+    return None if p.get("framing") is None else FrameBox.model_validate(p["framing"])
+
+
+def set_shot_framing(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
+    return _edit_picture(
+        ws,
+        "shot framing",
+        lambda project: apply_shot_framing(project, p["shot_id"], _box(p), p.get("clear")),
+        p,
+    )
+
+
+def set_camera_framing(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
+    return _edit_picture(
+        ws,
+        "camera framing",
+        lambda project: apply_camera_framing(project, p["camera_id"], _box(p)),
+        p,
+    )
+
+
+def set_captions(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
+    changes = {k: v for k, v in p.items() if v is not None}
+    return _edit_picture(ws, "captions", lambda project: apply_captions(project, changes), p)
+
+
+def set_outputs(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
+    return _edit_picture(ws, "outputs", lambda project: apply_outputs(project, p["outputs"]), p)

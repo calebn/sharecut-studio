@@ -112,6 +112,8 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SelectSessionTake` | `suggestion_id` (string), `take_index` (integer) | — |
 | `SetActionDone` | `action_id` (string), `by` (string), `comment_id` (string) | `done` (boolean) |
 | `SetAgentReview` | `mode` (required \| off) | — |
+| `SetCameraFraming` | `camera_id` (string) | `clear` (boolean), `framing` (object \| null) |
+| `SetCaptions` | — | `enabled` (boolean \| null), `max_lines` (integer \| null), `style_id` (string \| null) |
 | `SetClipAutoReduction` | `auto_reduction` (boolean), `clip_id` (string), `expected` (object) | — |
 | `SetClipFade` | `clip_id` (string), `expected` (object), `fade_in_ms` (integer), `fade_out_ms` (integer) | `fade_in_curve` (linear \| equal_power \| s \| null), `fade_out_curve` (linear \| equal_power \| s \| null) |
 | `SetClipGain` | `clip_id` (string), `expected` (object), `gain_db` (number) | — |
@@ -127,9 +129,11 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetFeedShow` | `show_id` (string \| null) | — |
 | `SetJoinFadeLimit` | `ms` (integer \| null) | — |
 | `SetJoinMode` | `clip_id` (string), `join_in_mode` (fade \| crossfade \| cut) | — |
+| `SetOutputs` | `outputs` (array[object]) | — |
 | `SetProgramMode` | `mode` (auto \| manual) | — |
 | `SetRecordSessionName` | `name` (string), `session_id` (string) | — |
 | `SetShotAngle` | `cam` (string), `shot_id` (string) | `also` (array[string]) |
+| `SetShotFraming` | `shot_id` (string) | `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null) |
 | `SetTrackDebleed` | `enabled` (boolean), `track_id` (string) | — |
 | `SetTrackFader` | `fader_db` (number), `track_id` (string) | — |
 | `SetTrackMedia` | `rel_path` (string), `track_id` (string) | — |
@@ -166,7 +170,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 134 command types._
+_Generated 138 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

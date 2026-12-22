@@ -42,6 +42,8 @@ const NO_PROGRAM: ProgramView = {
   cameras: [],
   shots: [],
   unreviewed_ids: [],
+  captions: { enabled: false, style_id: null, max_lines: 2 },
+  outputs: [],
 };
 
 export type UseVideoProgramOptions = {

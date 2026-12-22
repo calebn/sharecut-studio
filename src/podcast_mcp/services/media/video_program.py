@@ -28,7 +28,7 @@ from podcast_mcp.engines import video_director as vd
 from podcast_mcp.engines.camera_frame import CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject, Shot
-from podcast_mcp.models.video import ShotSource
+from podcast_mcp.models.video import Aspect, FrameBox, ShotSource
 from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
@@ -520,6 +520,22 @@ def apply_set_shot_angle(
         shot.cam, shot.also, shot.source = cam, list(also), "pinned"
         shot.reason = _layout_reason(also)
     return _outcome(project, before, shot_id=shot.id)
+
+
+def apply_shot_framing(
+    project: EpisodeProject, shot_id: str, box: FrameBox | None, clear: Aspect | None
+) -> bool:
+    """Set one aspect's crop on a shot, or remove it. A crop pins the shot, so no re-cut drops it."""
+    _require_video(project)
+    (shot,) = _pick_shots(project, [shot_id])
+    before = shot.model_dump_json()
+    framing = {k: v for k, v in (shot.framing or {}).items() if k != clear}
+    if box is not None:
+        framing[box.aspect] = box
+        if shot.source != "pinned":
+            shot.source, shot.reason = "pinned", _layout_reason(shot.also)
+    shot.framing = framing or None
+    return shot.model_dump_json() != before
 
 
 def apply_mark_shots_reviewed(

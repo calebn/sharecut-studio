@@ -3,34 +3,46 @@ import {
   type AutoReframeResponse,
   autoReframeCamera,
   type CaptionFormat,
-  type CaptionsConfigResponse,
   type CropReframeAspect,
-  configureVideoCaptions,
-  type FrameBoxPayload,
   fetchVideoCameras,
-  fetchVideoCaptionsConfig,
-  type ReframeUpdateResponse,
   type RenderedCaptionsResponse,
   renderVideoCaptions,
-  setCameraReframe,
-  setShotReframe,
   type VideoCameraResponse,
+  type WireReframeAspect,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
+import { useDaw } from "../state/useDaw";
+import {
+  DocumentCommand,
+  type FramingBox,
+  type SetCaptionsPayload,
+} from "../types/documentCommands.generated";
+import type {
+  ProgramCaptionsView,
+  ProgramFramingView,
+} from "../types/project.generated";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import { type ToastKey, toastCopy } from "../utils/toastCatalog";
+import { announceVideoEdit, sendVideoEdit } from "../video/videoEdits";
 import {
   asWireAspect,
   buildCameraLoadSnapshot,
+  type CaptionRenderOptions,
+  type CaptionSettingsDraft,
   type CaptionsDraft,
   cameraFramingScopeKey,
   clampFramingDraft,
   clampNextCaptionLines,
   clampNormalizedFrameBox,
-  DEFAULT_CAPTIONS,
+  DEFAULT_CAPTION_RENDER,
   DEFAULT_FRAMING,
   deriveSourceAspect,
+  dropSentEdits,
+  editOver,
   type FramingDraft,
   framingToNormalizedBox,
-  hydrateCaptionsDraft,
+  isSameCrop,
+  type LocalEdits,
   MAX_CAPTION_LINES,
   MAX_ZOOM,
   MIN_CAPTION_LINES,
@@ -38,15 +50,18 @@ import {
   type NormalizedFrameBox,
   normalizedBoxToFraming,
   normalizeFocusId,
-  omitRecordKey,
   ownGet,
-  patchCameraFramingDefault,
-  patchCaptionsOverrideMap,
+  queueSentEdits,
   type ReframeSnapshot,
   resolveAppliedAutoBox,
-  resolveSavedCameraFraming,
   resolveSelectedCameraId,
   resolveSelectedShotId,
+  type ShownCrop,
+  savedCameraFraming,
+  savedShotFraming,
+  shownCameraCrop,
+  shownCaptionSettings,
+  shownEdits,
   stepFramingCenter,
   stepFramingZoom,
   syncEchoedFocus,
@@ -67,6 +82,7 @@ export {
   type NormalizedFrameBox,
 };
 
+const programNow = () => useDawStore.getState().project?.video ?? null;
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
 
 export type UseVideoReframeOptions = {
@@ -92,10 +108,13 @@ export type VideoReframeModel = {
   readonly framing: FramingDraft;
   readonly cropBox: NormalizedFrameBox;
   readonly wireAspectSupported: boolean;
-  readonly lastUpdate: ReframeUpdateResponse | null;
+  /** The selected shot's own crop for this aspect; undefined when no shot has that id. */
+  readonly shotFraming: ProgramFramingView | null | undefined;
+  /** The auto-frame result, while the crop on screen is still the one it gave. */
   readonly autoResult: AutoReframeResponse | null;
+  readonly autoApplied: boolean;
   readonly captions: CaptionsDraft;
-  readonly savedCaptions: CaptionsConfigResponse | null;
+  readonly savedCaptions: ProgramCaptionsView | null;
   readonly renderedCaptions: RenderedCaptionsResponse | null;
   readonly setSelectedCameraId: (cameraId: string) => void;
   readonly setSelectedShotId: (shotId: string) => void;
@@ -121,8 +140,9 @@ export type VideoReframeModel = {
 
 /**
  * Host-only state for Video Reframe & Captions (`VID-10` Slice 4):
- * manages project cameras, clamped framing drafts, auto-reframe dry-run vs
- * apply, and captions configuration/rendering with full cross-project isolation.
+ * project cameras, framing and caption edits over what the Program holds, the
+ * document commands that save them, auto framing and caption rendering, with full
+ * cross-project isolation.
  */
 export function useVideoReframe(
   options: UseVideoReframeOptions,
@@ -163,15 +183,16 @@ export function useVideoReframe(
     readonly projectPath: string;
     readonly expected: string | null;
   } | null>(null);
-  const [aspectByScope, setAspectByScope] = useState<
-    Readonly<Record<string, CropReframeAspect>>
+  const [framingEdits, setFramingEdits] = useState<
+    Readonly<Record<string, LocalEdits<ShownCrop>>>
   >({});
-  const [framingByScope, setFramingByScope] = useState<
-    Readonly<Record<string, FramingDraft>>
+  const [captionEdits, setCaptionEdits] = useState<
+    Readonly<Record<string, LocalEdits<CaptionSettingsDraft>>>
   >({});
-  const [captionsByPath, setCaptionsByPath] = useState<
-    Readonly<Record<string, CaptionsDraft>>
+  const [captionRenderByPath, setCaptionRenderByPath] = useState<
+    Readonly<Record<string, CaptionRenderOptions>>
   >({});
+  const program = useDaw((s) => s.project?.video ?? null);
 
   const {
     run: runMutation,
@@ -183,7 +204,6 @@ export function useVideoReframe(
   const requestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
-  const captionsWriteSeqRef = useRef(0);
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
 
@@ -247,28 +267,11 @@ export function useVideoReframe(
       try {
         const camResp = await fetchVideoCameras(targetPath, controller.signal);
         if (!isCurrent()) return;
-        const hasVisibleCameras = camResp.visible && camResp.cameras.length > 0;
         setSnapshot((prev) =>
           buildCameraLoadSnapshot(prev, targetPath, camResp),
         );
         setErrorOwner(null);
         setError(null);
-        if (!hasVisibleCameras) return;
-
-        const writeSeqAtStart = captionsWriteSeqRef.current;
-        const hydratedCaptions = await fetchVideoCaptionsConfig(
-          targetPath,
-          controller.signal,
-        ).catch((captionFailure: unknown) => {
-          if (!isCurrent() || isAbortError(captionFailure)) {
-            throw captionFailure;
-          }
-          return null;
-        });
-        if (!isCurrent() || captionsWriteSeqRef.current !== writeSeqAtStart) {
-          return;
-        }
-        patchSnapshot(targetPath, { savedCaptions: hydratedCaptions });
       } catch (failure: unknown) {
         if (!isCurrent() || isAbortError(failure)) return;
         setErrorOwner(targetPath);
@@ -282,7 +285,7 @@ export function useVideoReframe(
         }
       }
     },
-    [patchSnapshot, setError],
+    [setError],
   );
 
   useEffect(() => {
@@ -343,33 +346,38 @@ export function useVideoReframe(
     (cam) => cam.camera_id === selectedCameraId,
   );
   const activeScope = cameraFramingScopeKey(projectPath, selectedCameraId);
-  const savedFraming = resolveSavedCameraFraming(selectedCamera);
-  const aspect: CropReframeAspect =
-    ownGet(aspectByScope, activeScope) ?? savedFraming?.aspect ?? "9:16";
+  const savedFraming = savedCameraFraming(program, selectedCameraId);
+  const savedCrop = useMemo(
+    () => shownCameraCrop(savedFraming),
+    [savedFraming],
+  );
+  const cropEdits = shownEdits(framingEdits, activeScope, program);
+  const { aspect, ...framing }: ShownCrop = { ...savedCrop, ...cropEdits };
   const sourceAspect = useMemo(
     () => deriveSourceAspect(selectedCamera),
     [selectedCamera],
   );
-  const framing: FramingDraft =
-    ownGet(framingByScope, activeScope) ??
-    savedFraming?.framing ??
-    DEFAULT_FRAMING;
-  const baseCameraFraming = savedFraming?.framing ?? DEFAULT_FRAMING;
-  const savedCaptions = scoped?.savedCaptions ?? null;
-  const baseCaptions = useMemo(
-    () => hydrateCaptionsDraft(savedCaptions, DEFAULT_CAPTIONS),
-    [savedCaptions],
+  const cropBox = framingToNormalizedBox(framing, {
+    targetAspect: aspect,
+    sourceAspect,
+  });
+  const selectedShot = program?.shots.find(
+    (shot) => shot.id === selectedShotId.trim(),
   );
-  const captions: CaptionsDraft =
-    ownGet(captionsByPath, projectPath) ?? baseCaptions;
-  const cropBox = useMemo(
-    () =>
-      framingToNormalizedBox(framing, {
-        targetAspect: aspect,
-        sourceAspect,
-      }),
-    [framing, aspect, sourceAspect],
-  );
+  const shotFraming = selectedShot && savedShotFraming(selectedShot, aspect);
+  const autoResult = scoped?.autoResult ?? null;
+  const autoShown =
+    autoResult?.camera_id === selectedCameraId &&
+    isSameCrop(autoResult, { aspect, ...framing });
+
+  const savedCaptions = program?.captions ?? null;
+  const captionRender =
+    ownGet(captionRenderByPath, projectPath) ?? DEFAULT_CAPTION_RENDER;
+  const captions: CaptionsDraft = {
+    ...shownCaptionSettings(savedCaptions),
+    ...shownEdits(captionEdits, projectPath, program),
+    ...captionRender,
+  };
 
   const setSelectedCameraId = useCallback(
     (cameraId: string) => {
@@ -397,103 +405,98 @@ export function useVideoReframe(
     [active, normalizedInitialShotId, onSelectShot, projectPath],
   );
 
+  const editFraming = useCallback(
+    (change: (cur: ShownCrop) => Partial<ShownCrop>) => {
+      if (!active) return;
+      setFramingEdits((prev) =>
+        editOver(prev, activeScope, program, savedCrop, change),
+      );
+    },
+    [active, activeScope, program, savedCrop],
+  );
+
   const setAspect = useCallback(
-    (next: CropReframeAspect) => {
-      if (!active) return;
-      setAspectByScope((prev) => ({ ...prev, [activeScope]: next }));
-    },
-    [active, activeScope],
+    (next: CropReframeAspect) => editFraming(() => ({ aspect: next })),
+    [editFraming],
   );
-
-  const updateFraming = useCallback(
-    (transform: (cur: FramingDraft) => FramingDraft) => {
-      if (!active) return;
-      setFramingByScope((prev) => ({
-        ...prev,
-        [activeScope]: transform(
-          ownGet(prev, activeScope) ?? baseCameraFraming,
-        ),
-      }));
-    },
-    [active, activeScope, baseCameraFraming],
-  );
-
   const nudgeCenter = useCallback(
     (dx: number, dy: number) =>
-      updateFraming((cur) => stepFramingCenter(cur, dx, dy)),
-    [updateFraming],
+      editFraming((cur) => stepFramingCenter(cur, dx, dy)),
+    [editFraming],
   );
-
   const stepZoom = useCallback(
     (deltaZoom: number) =>
-      updateFraming((cur) => stepFramingZoom(cur, deltaZoom)),
-    [updateFraming],
+      editFraming((cur) => stepFramingZoom(cur, deltaZoom)),
+    [editFraming],
   );
-
   const setNormalizedCropBox = useCallback(
-    (box: NormalizedFrameBox) => {
-      if (!active) return;
-      const next = normalizedBoxToFraming(box, {
-        targetAspect: aspect,
-        sourceAspect,
-      });
-      setFramingByScope((prev) => ({ ...prev, [activeScope]: next }));
-    },
-    [active, activeScope, aspect, sourceAspect],
+    (box: NormalizedFrameBox) =>
+      editFraming(() =>
+        normalizedBoxToFraming(box, { targetAspect: aspect, sourceAspect }),
+      ),
+    [aspect, editFraming, sourceAspect],
+  );
+  const resetFraming = useCallback(
+    () => editFraming(() => DEFAULT_FRAMING),
+    [editFraming],
   );
 
-  const resetFraming = useCallback(() => {
-    if (!active) return;
-    setFramingByScope((prev) => ({ ...prev, [activeScope]: DEFAULT_FRAMING }));
-  }, [active, activeScope]);
-
-  const updateCaptions = useCallback(
-    (patch: Partial<CaptionsDraft>) => {
+  const editCaptions = useCallback(
+    (
+      change: (cur: CaptionSettingsDraft) => Partial<CaptionSettingsDraft>,
+    ): void => {
       if (!active) return;
-      setCaptionsByPath((prev) => ({
+      setCaptionEdits((prev) =>
+        editOver(
+          prev,
+          projectPath,
+          program,
+          shownCaptionSettings(savedCaptions),
+          change,
+        ),
+      );
+    },
+    [active, program, projectPath, savedCaptions],
+  );
+  const setCaptionsEnabled = useCallback(
+    (enabled: boolean) => editCaptions(() => ({ enabled })),
+    [editCaptions],
+  );
+  const setCaptionsStyleId = useCallback(
+    (styleId: string) => editCaptions(() => ({ styleId })),
+    [editCaptions],
+  );
+  const stepCaptionsMaxLines = useCallback(
+    (delta: number) => {
+      if (!Number.isFinite(delta)) return;
+      editCaptions((cur) => ({
+        maxLines: clampNextCaptionLines(cur.maxLines, delta),
+      }));
+    },
+    [editCaptions],
+  );
+
+  const updateCaptionRender = useCallback(
+    (patch: Partial<CaptionRenderOptions>) => {
+      if (!active) return;
+      setCaptionRenderByPath((prev) => ({
         ...prev,
         [projectPath]: {
-          ...(ownGet(prev, projectPath) ?? baseCaptions),
+          ...(ownGet(prev, projectPath) ?? DEFAULT_CAPTION_RENDER),
           ...patch,
         },
       }));
     },
-    [active, baseCaptions, projectPath],
+    [active, projectPath],
   );
-
-  const setCaptionsEnabled = useCallback(
-    (v: boolean) => updateCaptions({ enabled: v }),
-    [updateCaptions],
-  );
-  const setCaptionsStyleId = useCallback(
-    (styleId: string) => updateCaptions({ styleId }),
-    [updateCaptions],
-  );
-
-  const stepCaptionsMaxLines = useCallback(
-    (delta: number) => {
-      if (!active || !Number.isFinite(delta)) return;
-      setCaptionsByPath((prev) => {
-        const cur = ownGet(prev, projectPath) ?? baseCaptions;
-        return {
-          ...prev,
-          [projectPath]: {
-            ...cur,
-            maxLines: clampNextCaptionLines(cur.maxLines, delta),
-          },
-        };
-      });
-    },
-    [active, baseCaptions, projectPath],
-  );
-
   const setCaptionsFormat = useCallback(
-    (fmt: CaptionFormat) => updateCaptions({ fmt }),
-    [updateCaptions],
+    (fmt: CaptionFormat) => updateCaptionRender({ fmt }),
+    [updateCaptionRender],
   );
   const setHighlightActiveWord = useCallback(
-    (v: boolean) => updateCaptions({ highlightActiveWord: v }),
-    [updateCaptions],
+    (highlightActiveWord: boolean) =>
+      updateCaptionRender({ highlightActiveWord }),
+    [updateCaptionRender],
   );
 
   const runAction = useCallback(
@@ -551,187 +554,140 @@ export function useVideoReframe(
     [active, projectPath, runMutation],
   );
 
-  const commitCameraFraming = useCallback(
-    (
+  /** Saves the camera's crop, or clears it, and lets go of the local edits it sent. */
+  const sendCameraFraming = async (
+    computeBox: (
       targetPath: string,
-      cameraId: string,
-      scope: string,
-      persisted: FrameBoxPayload | null,
-      update: ReframeUpdateResponse | null,
-      autoResult?: AutoReframeResponse,
-    ) => {
-      setSnapshot((prev) =>
-        prev && prev.projectPath === targetPath
-          ? {
-              ...prev,
-              cameras: patchCameraFramingDefault(
-                prev.cameras,
-                cameraId,
-                persisted,
-              ),
-              ...(update !== null ? { lastUpdate: update } : {}),
-              ...(autoResult !== undefined ? { autoResult } : {}),
-            }
-          : prev,
-      );
-      setAspectByScope((prev) => omitRecordKey(prev, scope));
-      setFramingByScope((prev) => omitRecordKey(prev, scope));
-    },
-    [],
-  );
-
-  const persistCameraFraming = useCallback(
-    async (box: FrameBoxPayload | null) => {
-      if (!selectedCameraId) return;
-      const camId = selectedCameraId;
-      const scope = activeScope;
-      await runAction(
-        (targetPath, signal) =>
-          setCameraReframe({
-            projectPath: targetPath,
-            cameraId: camId,
-            framing: box,
-            signal,
-          }),
-        (targetPath, update) =>
-          commitCameraFraming(targetPath, camId, scope, box, update),
-      );
-    },
-    [activeScope, commitCameraFraming, runAction, selectedCameraId],
-  );
-
-  const saveCameraReframe = useCallback(async () => {
-    const wire = asWireAspect(aspect);
-    if (!wire) return;
-    await persistCameraFraming({ aspect: wire, ...clampFramingDraft(framing) });
-  }, [aspect, framing, persistCameraFraming]);
-
-  const clearCameraReframe = useCallback(
-    () => persistCameraFraming(null),
-    [persistCameraFraming],
-  );
-
-  const persistShotReframe = useCallback(
-    async (
-      box: FrameBoxPayload | null,
-      wire: NonNullable<ReturnType<typeof asWireAspect>>,
-      explicitShotId?: string,
-    ) => {
-      const targetShot = (explicitShotId ?? selectedShotId).trim();
-      if (!targetShot) return;
-      await runAction(
-        (targetPath, signal) =>
-          setShotReframe({
-            projectPath: targetPath,
-            shotId: targetShot,
-            framing: box,
-            aspect: wire,
-            signal,
-          }),
-        (targetPath, update) =>
-          patchSnapshot(targetPath, { lastUpdate: update }),
-      );
-    },
-    [patchSnapshot, runAction, selectedShotId],
-  );
-
-  const saveShotReframe = useCallback(
-    async (explicitShotId?: string) => {
-      const wire = asWireAspect(aspect);
-      if (!wire) return;
-      await persistShotReframe(
-        { aspect: wire, ...clampFramingDraft(framing) },
-        wire,
-        explicitShotId,
-      );
-    },
-    [aspect, framing, persistShotReframe],
-  );
-
-  const clearShotReframe = useCallback(
-    async (explicitShotId?: string) => {
-      const wire = asWireAspect(aspect);
-      if (!wire) return;
-      await persistShotReframe(null, wire, explicitShotId);
-    },
-    [aspect, persistShotReframe],
-  );
-
-  const runAutoReframe = useCallback(
-    async (applyToCamera: boolean) => {
-      if (!selectedCameraId) return;
-      const requestedWire = asWireAspect(aspect);
-      if (applyToCamera && requestedWire === null) return;
-      const targetCameraId = selectedCameraId;
-      const targetScope = activeScope;
-      await runAction(
-        (targetPath, signal) =>
-          autoReframeCamera({
-            projectPath: targetPath,
-            cameraId: targetCameraId,
-            aspect,
-            applyToCamera,
-            signal,
-          }),
-        (targetPath, result) => {
-          const { framing: applied, box } = resolveAppliedAutoBox(
-            result,
-            requestedWire,
-          );
-          if (applyToCamera && box !== null) {
-            commitCameraFraming(
-              targetPath,
-              targetCameraId,
-              targetScope,
-              box,
-              null,
-              result,
-            );
-            return;
-          }
-          setFramingByScope((prev) => ({
-            ...prev,
-            [targetScope]: applied,
-          }));
-          patchSnapshot(targetPath, { autoResult: result });
-        },
-      );
-    },
-    [
-      activeScope,
-      aspect,
-      commitCameraFraming,
-      patchSnapshot,
-      runAction,
-      selectedCameraId,
-    ],
-  );
-
-  const saveCaptionsConfig = useCallback(async () => {
+      signal: AbortSignal,
+    ) => Promise<FramingBox | null>,
+  ): Promise<void> => {
+    if (!selectedCameraId) return;
+    const camera_id = selectedCameraId;
+    const scope = activeScope;
     await runAction(
-      (targetPath, signal) =>
-        configureVideoCaptions({
-          projectPath: targetPath,
-          enabled: captions.enabled,
-          styleId: captions.styleId,
-          maxLines: captions.maxLines,
-          signal,
-        }),
-      (targetPath, saved) => {
-        captionsWriteSeqRef.current += 1;
-        patchSnapshot(targetPath, { savedCaptions: saved });
-        setCaptionsByPath((prev) =>
-          patchCaptionsOverrideMap(prev, targetPath, saved, DEFAULT_CAPTIONS),
+      async (targetPath, signal) => {
+        const framing = await computeBox(targetPath, signal);
+        signal.throwIfAborted();
+        const reply = await sendVideoEdit(
+          targetPath,
+          DocumentCommand.SetCameraFraming,
+          framing ? { camera_id, framing } : { camera_id, clear: true },
         );
+        return { framing, reply };
+      },
+      (_targetPath, { framing, reply }) => {
+        const values = shownCameraCrop(
+          framing && { ...DEFAULT_FRAMING, ...framing },
+        );
+        const over = programNow();
+        setFramingEdits((prev) =>
+          reply.queued && over
+            ? queueSentEdits(prev, scope, cropEdits, { values, over })
+            : dropSentEdits(prev, scope, cropEdits),
+        );
+        announceVideoEdit(reply, {
+          done: toastCopy(
+            framing ? "framing.cameraSaved" : "framing.cameraCleared",
+          ),
+          queued: toastCopy("framing.queued"),
+        });
       },
     );
-  }, [
-    captions.enabled,
-    captions.maxLines,
-    captions.styleId,
-    patchSnapshot,
-    runAction,
-  ]);
+  };
+
+  const saveCameraReframe = async (): Promise<void> => {
+    const wire = asWireAspect(aspect);
+    if (wire)
+      await sendCameraFraming(async () => ({ aspect: wire, ...framing }));
+  };
+  const clearCameraReframe = () => sendCameraFraming(async () => null);
+
+  const sendShotFraming = async (
+    change: (
+      aspect: WireReframeAspect,
+    ) => { framing: FramingBox } | { clear: WireReframeAspect },
+    done: ToastKey & `framing.shot${string}`,
+    explicitShotId?: string,
+  ): Promise<void> => {
+    const wire = asWireAspect(aspect);
+    const shot_id = (explicitShotId ?? selectedShotId).trim();
+    if (!wire || !shot_id) return;
+    await runAction(
+      (targetPath) =>
+        sendVideoEdit(targetPath, DocumentCommand.SetShotFraming, {
+          shot_id,
+          ...change(wire),
+        }),
+      (_targetPath, reply) =>
+        announceVideoEdit(reply, {
+          done: toastCopy(done),
+          queued: toastCopy("framing.queued"),
+        }),
+    );
+  };
+  const saveShotReframe = (explicitShotId?: string) =>
+    sendShotFraming(
+      (wire) => ({ framing: { aspect: wire, ...framing } }),
+      "framing.shotSaved",
+      explicitShotId,
+    );
+  const clearShotReframe = (explicitShotId?: string) =>
+    sendShotFraming(
+      (wire) => ({ clear: wire }),
+      "framing.shotCleared",
+      explicitShotId,
+    );
+
+  const runAutoReframe = async (applyToCamera: boolean): Promise<void> => {
+    if (!selectedCameraId) return;
+    const cameraId = selectedCameraId;
+    const compute = async (targetPath: string, signal: AbortSignal) => {
+      const result = await autoReframeCamera({
+        projectPath: targetPath,
+        cameraId,
+        aspect,
+        signal,
+      });
+      signal.throwIfAborted();
+      patchSnapshot(targetPath, { autoResult: result });
+      return resolveAppliedAutoBox(result, asWireAspect(aspect));
+    };
+    if (!applyToCamera) {
+      await runAction(compute, (_targetPath, { framing: found }) =>
+        editFraming(() => found),
+      );
+    } else if (asWireAspect(aspect)) {
+      await sendCameraFraming(
+        async (targetPath, signal) => (await compute(targetPath, signal)).box,
+      );
+    }
+  };
+
+  const saveCaptionsConfig = async (): Promise<void> => {
+    const sent = shownEdits(captionEdits, projectPath, program);
+    const payload: SetCaptionsPayload = {
+      ...("enabled" in sent ? { enabled: sent.enabled } : {}),
+      ...("styleId" in sent ? { style_id: sent.styleId } : {}),
+      ...("maxLines" in sent ? { max_lines: sent.maxLines } : {}),
+    };
+    if (Object.keys(payload).length === 0) return;
+    await runAction(
+      (targetPath) =>
+        sendVideoEdit(targetPath, DocumentCommand.SetCaptions, payload),
+      (targetPath, reply) => {
+        const over = programNow();
+        setCaptionEdits((prev) =>
+          reply.queued && over
+            ? queueSentEdits(prev, targetPath, sent, { values: sent, over })
+            : dropSentEdits(prev, targetPath, sent),
+        );
+        announceVideoEdit(reply, {
+          done: toastCopy("captions.saved"),
+          queued: toastCopy("captions.queued"),
+        });
+      },
+    );
+  };
 
   const renderCaptions = useCallback(async () => {
     await runAction(
@@ -767,10 +723,11 @@ export function useVideoReframe(
     framing,
     cropBox,
     wireAspectSupported: asWireAspect(aspect) !== null,
-    lastUpdate: scoped?.lastUpdate ?? null,
-    autoResult: scoped?.autoResult ?? null,
+    shotFraming,
+    autoResult: autoShown ? autoResult : null,
+    autoApplied: autoShown && isSameCrop(savedFraming, { aspect, ...framing }),
     captions,
-    savedCaptions: scoped?.savedCaptions ?? null,
+    savedCaptions,
     renderedCaptions: scoped?.renderedCaptions ?? null,
     setSelectedCameraId,
     setSelectedShotId,

@@ -5,6 +5,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from podcast_mcp.models.video import FrameBox
+
 MAX_TEXT = 160
 SPAN_KEYS: tuple[tuple[str, str], ...] = (
     ("start", "end"),
@@ -225,3 +227,22 @@ def describe_move_lane_span(payload: Mapping[str, Any]) -> Summary:
         f"from lane {payload.get('from_lane')} to lane {payload.get('to_lane')}"
     )
     return Summary(_clip(line), _span(payload), ())
+
+
+def describe_framing(payload: Mapping[str, Any]) -> Summary:
+    shot, framing = payload.get("shot_id"), payload.get("framing")
+    target = f"shot {shot}" if shot else f"camera {payload.get('camera_id')}"
+    if not framing:
+        aspect = f"{payload.get('clear')} " if shot else ""
+        return Summary(_clip(f"Clear the {aspect}framing of {target}"), None, ())
+    box = FrameBox.model_validate(framing)
+    crop = f"center {box.cx:g}, {box.cy:g}, zoom {box.zoom:g}"
+    return Summary(_clip(f"Frame {target} at {box.aspect}: {crop}"), None, ())
+
+
+def describe_set_outputs(payload: Mapping[str, Any]) -> Summary:
+    rates = [
+        f"{row['aspect']} at {row['fps_num'] / row.get('fps_den', 1):.6g} fps"
+        for row in payload.get("outputs") or []
+    ]
+    return Summary(f"Export {', '.join(rates) or 'at the preset frame rates'}", None, ())

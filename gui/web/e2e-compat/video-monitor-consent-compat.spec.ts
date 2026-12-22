@@ -15,6 +15,7 @@ import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
 import { withBrowserPages } from "../e2e/twoBrowserPages";
 import {
   enableVideoCapabilityAndStubApi,
+  framedProgram,
   STUDIO_CAMERAS,
 } from "./videoStudioFixtures";
 
@@ -76,12 +77,6 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
               {
                 ...STUDIO_CAMERAS[0],
                 label: "Studio Desk Cam",
-                framing_default: {
-                  aspect: "16:9",
-                  cx: 0.5,
-                  cy: 0.5,
-                  zoom: 1.5,
-                },
               },
             ],
           }),
@@ -142,7 +137,14 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
     const pageErrors: Error[] = [];
     page.on("pageerror", (error) => pageErrors.push(error));
 
-    await enableVideoCapabilityAndStubApi(page);
+    await enableVideoCapabilityAndStubApi(page, {
+      programVideo: framedProgram({
+        aspect: "16:9",
+        cx: 0.5,
+        cy: 0.5,
+        zoom: 1.5,
+      }),
+    });
 
     let serveCameras = false;
     let camerasCalls = 0;
@@ -169,12 +171,6 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
               {
                 ...STUDIO_CAMERAS[0],
                 label: "Studio Main Cam",
-                framing_default: {
-                  aspect: "16:9",
-                  cx: 0.5,
-                  cy: 0.5,
-                  zoom: 1.5,
-                },
               },
             ],
           }),

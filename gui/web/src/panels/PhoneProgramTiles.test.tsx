@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchVideoCameras,
   fetchVideoManifest,
-  setCameraReframe,
+  submitDocumentCommand,
 } from "../api";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
@@ -24,6 +24,7 @@ import {
   videoCameraMedia,
   videoManifest,
 } from "../test/videoMonitorFixtures";
+import { pictureHost } from "../test/videoReframeFixtures";
 import type { ProgramView } from "../types/project.generated";
 import { sendProgramCommand } from "../video/programCommands";
 import { PhoneVideoControls } from "./PhoneVideoControls";
@@ -36,7 +37,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoCameras: vi.fn(),
   fetchCameraTimelines: async () => ({}),
   fetchVideoManifest: vi.fn(),
-  setCameraReframe: vi.fn(),
+  submitDocumentCommand: vi.fn(),
 }));
 vi.mock("../video/programCommands", () => ({ sendProgramCommand: vi.fn() }));
 
@@ -227,22 +228,16 @@ describe("PhoneProgramTiles", () => {
   });
 
   it("picks the camera to reframe without switching", async () => {
-    vi.mocked(setCameraReframe).mockResolvedValue({
-      target_kind: "camera",
-      target_id: "cam-2",
-      aspect: "16:9",
-      cx: 0.5,
-      cy: 0.5,
-      zoom: 1.25,
-      cleared: false,
-    });
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
     const { user } = await mount(
       programView({ cameras: [HOST, GUEST], shots: SHOTS }),
     );
     await user.click(framed("Guest"));
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(setCameraReframe).toHaveBeenCalledWith(
-      expect.objectContaining({ cameraId: "cam-2" }),
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "SetCameraFraming",
+      expect.objectContaining({ camera_id: "cam-2" }),
     );
     expect(sent).not.toHaveBeenCalled();
   });

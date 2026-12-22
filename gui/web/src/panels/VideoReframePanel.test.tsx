@@ -1,15 +1,13 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   autoReframeCamera,
-  configureVideoCaptions,
   fetchCameraTimelines,
   fetchVideoCameras,
   fetchVideoManifest,
   renderVideoCaptions,
-  setCameraReframe,
-  setShotReframe,
+  submitDocumentCommand,
 } from "../api";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
@@ -25,9 +23,11 @@ import {
 } from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
-  captionsConfig,
-  reframeUpdate,
+  moveProgram,
+  pictureHost,
   renderedCaptions,
+  showEpisode,
+  shownProgram,
 } from "../test/videoReframeFixtures";
 import { VideoReframePanel } from "./VideoReframePanel";
 
@@ -36,10 +36,8 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoCameras: vi.fn(),
   fetchCameraTimelines: vi.fn(async () => ({})),
   fetchVideoManifest: vi.fn(),
-  setCameraReframe: vi.fn(),
-  setShotReframe: vi.fn(),
+  submitDocumentCommand: vi.fn(),
   autoReframeCamera: vi.fn(),
-  configureVideoCaptions: vi.fn(),
   renderVideoCaptions: vi.fn(),
 }));
 
@@ -109,7 +107,7 @@ describe("VideoReframePanel", () => {
   });
 
   it("adjusts framing, saves camera & shot reframe, runs auto-reframe, saves/renders captions, and passes axe", async () => {
-    setHostProject();
+    showEpisode(PROJECT_PATH);
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
       cameras: [
@@ -117,15 +115,9 @@ describe("VideoReframePanel", () => {
         videoCamera({ camera_id: "cam-b", label: "Guest" }),
       ],
     });
-    vi.mocked(setCameraReframe).mockResolvedValue(reframeUpdate());
-    vi.mocked(setShotReframe).mockResolvedValue(
-      reframeUpdate({ target_kind: "shot", target_id: "shot-2" }),
-    );
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
     vi.mocked(autoReframeCamera).mockResolvedValue(
-      autoReframeResult({ applied: true, split_recommended: true }),
-    );
-    vi.mocked(configureVideoCaptions).mockResolvedValue(
-      captionsConfig({ style_id: "bold", max_lines: 3 }),
+      autoReframeResult({ camera_id: "cam-b", split_recommended: true }),
     );
     vi.mocked(renderVideoCaptions).mockResolvedValue(
       renderedCaptions({ fmt: "vtt", cue_count: 8, word_count: 42 }),
@@ -152,26 +144,32 @@ describe("VideoReframePanel", () => {
       within(panel).getByRole("button", { name: "Save camera framing" }),
     );
     await waitFor(() =>
-      expect(setCameraReframe).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectPath: PROJECT_PATH,
-          cameraId: "cam-b",
+      expect(submitDocumentCommand).toHaveBeenCalledWith(
+        PROJECT_PATH,
+        "SetCameraFraming",
+        {
+          camera_id: "cam-b",
           framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
-        }),
+        },
       ),
     );
 
     const shotInput = within(panel).getByLabelText("Shot ID");
     await user.clear(shotInput);
     await user.type(shotInput, "shot-2");
+    expect(
+      within(panel).getByText(
+        "No 9:16 framing on this shot. It uses the camera's.",
+      ),
+    ).toBeInTheDocument();
     await user.click(
       within(panel).getByRole("button", { name: "Save shot framing" }),
     );
-    await waitFor(() =>
-      expect(setShotReframe).toHaveBeenCalledWith(
-        expect.objectContaining({ shotId: "shot-2", aspect: "9:16" }),
+    expect(
+      await within(panel).findByText(
+        "Shot 9:16 framing: cx=0.50 cy=0.50 zoom=1.25x",
       ),
-    );
+    ).toBeInTheDocument();
 
     await user.click(
       within(panel).getByRole("button", { name: "Apply auto-frame" }),
@@ -179,6 +177,7 @@ describe("VideoReframePanel", () => {
     expect(
       await within(panel).findByText("Split view suggested"),
     ).toBeInTheDocument();
+    expect(within(panel).getByText("Auto-frame applied")).toBeInTheDocument();
 
     const capGroup = within(panel).getByRole("group", {
       name: "Program captions",
@@ -189,6 +188,20 @@ describe("VideoReframePanel", () => {
     await user.click(
       within(capGroup).getByRole("button", { name: "Save caption settings" }),
     );
+    expect(
+      await within(capGroup).findByText("Saved captions (off, bold, 3 lines)."),
+    ).toBeInTheDocument();
+    act(() => {
+      moveProgram({
+        captions: { ...shownProgram().captions, enabled: true, max_lines: 1 },
+      });
+    });
+    expect(
+      within(capGroup).getByText("Saved captions (on, bold, 1 lines)."),
+    ).toBeInTheDocument();
+    expect(
+      within(capGroup).getByRole("button", { name: "Captions on" }),
+    ).toHaveAttribute("aria-pressed", "true");
     await user.click(
       within(capGroup).getByRole("button", { name: "Render captions" }),
     );
@@ -250,9 +263,7 @@ describe("VideoReframePanel", () => {
         videoCamera({ camera_id: "cam-b", label: "Guest Cam" }),
       ],
     });
-    vi.mocked(setShotReframe).mockResolvedValue(
-      reframeUpdate({ target_kind: "shot", target_id: "shot-prog-2" }),
-    );
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
 
     const user = userEvent.setup();
     render(
@@ -276,11 +287,13 @@ describe("VideoReframePanel", () => {
       within(panel).getByRole("button", { name: "Save shot framing" }),
     );
     await waitFor(() =>
-      expect(setShotReframe).toHaveBeenCalledWith(
-        expect.objectContaining({
-          shotId: "shot-prog-2",
-          aspect: "9:16",
-        }),
+      expect(submitDocumentCommand).toHaveBeenCalledWith(
+        PROJECT_PATH,
+        "SetShotFraming",
+        {
+          shot_id: "shot-prog-2",
+          framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1 },
+        },
       ),
     );
   });
@@ -506,6 +519,11 @@ describe("VideoReframePanel", () => {
     const capGroup = within(panel).getByRole("group", {
       name: "Program captions",
     });
+    // A new project starts with captions off.
+    expect(cropBox.querySelector(".video-reframe-caption-preview")).toBeNull();
+    await user.click(
+      within(capGroup).getByRole("button", { name: "Captions off" }),
+    );
     const overlay = cropBox.querySelector(
       ".video-reframe-caption-preview",
     ) as HTMLElement;

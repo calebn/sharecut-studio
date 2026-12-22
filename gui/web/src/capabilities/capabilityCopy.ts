@@ -1,4 +1,4 @@
-import { CAPABILITY_COPY, GUI_SURFACE_TO_CAPABILITY } from "./copy";
+import { CAPABILITY_COPY, GUI_SURFACE_TO_CAPABILITY } from "./copy.generated";
 
 export function capabilityTooltip(
   idOrGui: string,

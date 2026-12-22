@@ -938,7 +938,7 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "$ref": "#/components/schemas/OverlayFrameBox"
+                  "$ref": "#/components/schemas/FramingBox"
                 },
                 "propertyNames": {
                   "enum": [
@@ -7318,6 +7318,45 @@
         "title": "Finding",
         "type": "object"
       },
+      "FramingBox": {
+        "additionalProperties": false,
+        "properties": {
+          "aspect": {
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1"
+            ],
+            "title": "Aspect",
+            "type": "string"
+          },
+          "cx": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Cx",
+            "type": "number"
+          },
+          "cy": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Cy",
+            "type": "number"
+          },
+          "zoom": {
+            "default": 1.0,
+            "minimum": 1.0,
+            "title": "Zoom",
+            "type": "number"
+          }
+        },
+        "required": [
+          "aspect"
+        ],
+        "title": "FramingBox",
+        "type": "object"
+      },
       "GeneratingWaveformEntry": {
         "additionalProperties": false,
         "properties": {
@@ -12204,7 +12243,7 @@
         "title": "NoShow",
         "type": "object"
       },
-      "OverlayFrameBox": {
+      "OutputRate": {
         "additionalProperties": false,
         "properties": {
           "aspect": {
@@ -12216,31 +12255,25 @@
             "title": "Aspect",
             "type": "string"
           },
-          "cx": {
-            "default": 0.5,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Cx",
-            "type": "number"
-          },
-          "cy": {
-            "default": 0.5,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Cy",
-            "type": "number"
-          },
-          "zoom": {
-            "default": 1.0,
+          "fps_den": {
+            "default": 1,
+            "maximum": 1001.0,
             "minimum": 1.0,
-            "title": "Zoom",
-            "type": "number"
+            "title": "Fps Den",
+            "type": "integer"
+          },
+          "fps_num": {
+            "maximum": 240000.0,
+            "minimum": 1.0,
+            "title": "Fps Num",
+            "type": "integer"
           }
         },
         "required": [
-          "aspect"
+          "aspect",
+          "fps_num"
         ],
-        "title": "OverlayFrameBox",
+        "title": "OutputRate",
         "type": "object"
       },
       "PasteExtract": {
@@ -12845,6 +12878,16 @@
             "title": "Follows Track Id",
             "type": "string"
           },
+          "framing_default": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgramFramingView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -12867,9 +12910,101 @@
           "label",
           "follows_track_id",
           "wide",
-          "synced"
+          "synced",
+          "framing_default"
         ],
         "title": "ProgramCameraView",
+        "type": "object"
+      },
+      "ProgramCaptionsView": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_lines": {
+            "title": "Max Lines",
+            "type": "integer"
+          },
+          "style_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Id"
+          }
+        },
+        "required": [
+          "enabled",
+          "style_id",
+          "max_lines"
+        ],
+        "title": "ProgramCaptionsView",
+        "type": "object"
+      },
+      "ProgramFramingView": {
+        "properties": {
+          "aspect": {
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1"
+            ],
+            "title": "Aspect",
+            "type": "string"
+          },
+          "cx": {
+            "title": "Cx",
+            "type": "number"
+          },
+          "cy": {
+            "title": "Cy",
+            "type": "number"
+          },
+          "zoom": {
+            "title": "Zoom",
+            "type": "number"
+          }
+        },
+        "required": [
+          "aspect",
+          "cx",
+          "cy",
+          "zoom"
+        ],
+        "title": "ProgramFramingView",
+        "type": "object"
+      },
+      "ProgramOutputView": {
+        "properties": {
+          "aspect": {
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1"
+            ],
+            "title": "Aspect",
+            "type": "string"
+          },
+          "fps_den": {
+            "title": "Fps Den",
+            "type": "integer"
+          },
+          "fps_num": {
+            "title": "Fps Num",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aspect",
+          "fps_num",
+          "fps_den"
+        ],
+        "title": "ProgramOutputView",
         "type": "object"
       },
       "ProgramShotView": {
@@ -12888,6 +13023,13 @@
           "end": {
             "title": "End",
             "type": "number"
+          },
+          "framing": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramFramingView"
+            },
+            "title": "Framing",
+            "type": "array"
           },
           "held_by_comment": {
             "anyOf": [
@@ -12963,7 +13105,8 @@
           "reviewed",
           "reason",
           "locked_by",
-          "held_by_comment"
+          "held_by_comment",
+          "framing"
         ],
         "title": "ProgramShotView",
         "type": "object"
@@ -12977,6 +13120,9 @@
             "title": "Cameras",
             "type": "array"
           },
+          "captions": {
+            "$ref": "#/components/schemas/ProgramCaptionsView"
+          },
           "director": {
             "additionalProperties": true,
             "title": "Director",
@@ -12989,6 +13135,13 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramOutputView"
+            },
+            "title": "Outputs",
+            "type": "array"
           },
           "shots": {
             "items": {
@@ -13016,7 +13169,9 @@
           "summary",
           "cameras",
           "shots",
-          "unreviewed_ids"
+          "unreviewed_ids",
+          "captions",
+          "outputs"
         ],
         "title": "ProgramView",
         "type": "object"
@@ -18634,6 +18789,285 @@
         "title": "SetAgentReviewPayload",
         "type": "object"
       },
+      "SetCameraFramingCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetCameraFramingPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetCameraFraming",
+            "default": "SetCameraFraming",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetCameraFramingCommand",
+        "type": "object"
+      },
+      "SetCameraFramingPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "description": "The camera to frame.",
+            "minLength": 1,
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "clear": {
+            "default": false,
+            "description": "Instead of framing: remove the camera's crop.",
+            "title": "Clear",
+            "type": "boolean"
+          },
+          "framing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FramingBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The crop for this camera's shots that have none of their own."
+          }
+        },
+        "required": [
+          "camera_id"
+        ],
+        "title": "SetCameraFramingPayload",
+        "type": "object"
+      },
+      "SetCaptionsCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetCaptionsPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetCaptions",
+            "default": "SetCaptions",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetCaptionsCommand",
+        "type": "object"
+      },
+      "SetCaptionsPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Burn captions into the picture.",
+            "title": "Enabled"
+          },
+          "max_lines": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Most lines on screen at once.",
+            "title": "Max Lines"
+          },
+          "style_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "pattern": "^[^,{}\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caption style's name.",
+            "title": "Style Id"
+          }
+        },
+        "title": "SetCaptionsPayload",
+        "type": "object"
+      },
       "SetClipAutoReductionCommand": {
         "properties": {
           "causation_id": {
@@ -20657,6 +21091,124 @@
         "title": "SetJoinModePayload",
         "type": "object"
       },
+      "SetOutputsCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetOutputsPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetOutputs",
+            "default": "SetOutputs",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetOutputsCommand",
+        "type": "object"
+      },
+      "SetOutputsPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "outputs": {
+            "description": "The frame rate to export each aspect at, as fps_num over fps_den. Replaces the whole list; an aspect left out exports at its preset's own rate.",
+            "items": {
+              "$ref": "#/components/schemas/OutputRate"
+            },
+            "title": "Outputs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "outputs"
+        ],
+        "title": "SetOutputsPayload",
+        "type": "object"
+      },
       "SetProgramModeCommand": {
         "properties": {
           "causation_id": {
@@ -21024,6 +21576,150 @@
           "cam"
         ],
         "title": "SetShotAnglePayload",
+        "type": "object"
+      },
+      "SetShotFramingCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetShotFramingPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetShotFraming",
+            "default": "SetShotFraming",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetShotFramingCommand",
+        "type": "object"
+      },
+      "SetShotFramingPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "clear": {
+            "anyOf": [
+              {
+                "enum": [
+                  "16:9",
+                  "9:16",
+                  "1:1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of framing: the aspect whose crop to remove.",
+            "title": "Clear"
+          },
+          "framing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FramingBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The crop for its aspect; the shot's other aspects keep theirs. The shot becomes pinned."
+          },
+          "shot_id": {
+            "description": "The shot to frame.",
+            "minLength": 1,
+            "title": "Shot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shot_id"
+        ],
+        "title": "SetShotFramingPayload",
         "type": "object"
       },
       "SetTrackDebleedCommand": {
@@ -26233,7 +26929,7 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "$ref": "#/components/schemas/OverlayFrameBox"
+                  "$ref": "#/components/schemas/FramingBox"
                 },
                 "propertyNames": {
                   "enum": [
@@ -28879,6 +29575,8 @@
                     "SelectSessionTake": "#/components/schemas/SelectSessionTakeCommand",
                     "SetActionDone": "#/components/schemas/SetActionDoneCommand",
                     "SetAgentReview": "#/components/schemas/SetAgentReviewCommand",
+                    "SetCameraFraming": "#/components/schemas/SetCameraFramingCommand",
+                    "SetCaptions": "#/components/schemas/SetCaptionsCommand",
                     "SetClipAutoReduction": "#/components/schemas/SetClipAutoReductionCommand",
                     "SetClipFade": "#/components/schemas/SetClipFadeCommand",
                     "SetClipGain": "#/components/schemas/SetClipGainCommand",
@@ -28894,9 +29592,11 @@
                     "SetFeedShow": "#/components/schemas/SetFeedShowCommand",
                     "SetJoinFadeLimit": "#/components/schemas/SetJoinFadeLimitCommand",
                     "SetJoinMode": "#/components/schemas/SetJoinModeCommand",
+                    "SetOutputs": "#/components/schemas/SetOutputsCommand",
                     "SetProgramMode": "#/components/schemas/SetProgramModeCommand",
                     "SetRecordSessionName": "#/components/schemas/SetRecordSessionNameCommand",
                     "SetShotAngle": "#/components/schemas/SetShotAngleCommand",
+                    "SetShotFraming": "#/components/schemas/SetShotFramingCommand",
                     "SetTrackDebleed": "#/components/schemas/SetTrackDebleedCommand",
                     "SetTrackFader": "#/components/schemas/SetTrackFaderCommand",
                     "SetTrackMedia": "#/components/schemas/SetTrackMediaCommand",
@@ -29229,6 +29929,18 @@
                   },
                   {
                     "$ref": "#/components/schemas/RemoveOverlayCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetShotFramingCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetCameraFramingCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetCaptionsCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetOutputsCommand"
                   },
                   {
                     "$ref": "#/components/schemas/StampReviewGateCommand"

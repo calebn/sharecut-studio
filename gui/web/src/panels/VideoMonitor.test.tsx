@@ -22,6 +22,7 @@ import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
+import { programCamera } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   videoCamera,
@@ -30,6 +31,7 @@ import {
   videoPrepareRow,
   videoStill,
 } from "../test/videoMonitorFixtures";
+import { showEpisode } from "../test/videoReframeFixtures";
 import { VideoMonitor } from "./VideoMonitor";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -395,17 +397,22 @@ describe("VideoMonitor", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("applies persisted camera framing_default to compositor slot media and omits it when unset", async () => {
-    setHostProject();
+  it("applies the camera's saved framing to compositor slot media and omits it when unset", async () => {
+    showEpisode(PROJECT_PATH, {
+      cameras: [
+        programCamera("cam-a", {
+          framing_default: { aspect: "16:9", cx: 0.32, cy: 0.68, zoom: 1.6 },
+        }),
+        programCamera("cam-b"),
+      ],
+    });
     const camA = videoCamera({
       camera_id: "cam-a",
       label: "Host",
-      framing_default: { aspect: "16:9", cx: 0.32, cy: 0.68, zoom: 1.6 },
     });
     const camB = videoCamera({
       camera_id: "cam-b",
       label: "Guest",
-      framing_default: null,
       media: [videoCameraMedia({ media_id: "media-b", quick_fp: "fp-cam-b" })],
     });
     vi.mocked(fetchVideoCameras).mockResolvedValue({

@@ -9,7 +9,6 @@ import {
   type OverlayLayoutPlanResponse,
   planVideoOverlayLayout,
 } from "../api";
-import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { type ToastKey, toastCopy } from "../utils/toastCatalog";
 import {
@@ -17,6 +16,7 @@ import {
   overlayEditCommand,
   sendOverlayCommand,
 } from "../video/overlayCommands";
+import { announceVideoEdit } from "../video/videoEdits";
 import {
   type VideoOverlayEditDraft,
   type VideoOverlaySpeakerOption,
@@ -574,14 +574,10 @@ export function useVideoOverlays(
         (targetPath) => sendOverlayCommand(targetPath, command),
         (targetPath, reply) => {
           applied = !reply.queued;
-          const { announceStatus } = useDawStore.getState();
-          if (reply.queued) {
-            announceStatus(toastCopy("overlay.queued"));
-          } else if (reply.changed) {
-            announceStatus(toastCopy(DONE_TOAST[command.kind]), {
-              undo: reply.historyHead,
-            });
-          }
+          announceVideoEdit(reply, {
+            done: toastCopy(DONE_TOAST[command.kind]),
+            queued: toastCopy("overlay.queued"),
+          });
           if (
             command.kind !== "add" &&
             ownValue(editingIdByPathRef.current, targetPath) ===

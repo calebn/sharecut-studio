@@ -23,7 +23,6 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
     VideoStreamInfo,
-    load_project,
     save_project,
 )
 from podcast_mcp.models.timeline import MediaAsset
@@ -149,11 +148,7 @@ def _make_client(*, served_project: Path | None = None) -> TestClient:
 
 
 _ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
-    ("PUT", "/api/video/cameras/cam1/reframe", {"framing": None}),
-    ("PUT", "/api/video/shots/s1/reframe", {"framing": None}),
     ("POST", "/api/video/cameras/cam1/auto-reframe", {"detections": []}),
-    ("GET", "/api/video/captions/config", None),
-    ("PUT", "/api/video/captions/config", {"enabled": True}),
     ("POST", "/api/video/captions/render", {"fmt": "ass"}),
 )
 
@@ -190,7 +185,7 @@ def test_no_open_project_and_audio_only_sovereignty(
         assert str(tmp_path) not in res.text
 
 
-def test_reframe_auto_reframe_and_captions_lifecycle(
+def test_auto_reframe_and_caption_render_only_compute(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
@@ -199,71 +194,7 @@ def test_reframe_auto_reframe_and_captions_lifecycle(
     client = _make_client(served_project=None)
     params = {"path": str(proj_path)}
 
-    # 1. Camera reframe set & clear.
-    cam_set = client.put(
-        "/api/video/cameras/cam1/reframe",
-        params=params,
-        json={"framing": {"aspect": "9:16", "cx": 0.35, "cy": 0.32, "zoom": 1.25}},
-    )
-    assert cam_set.status_code == 200
-    assert cam_set.json() == {
-        "target_kind": "camera",
-        "target_id": "cam1",
-        "aspect": "9:16",
-        "cx": 0.35,
-        "cy": 0.32,
-        "zoom": 1.25,
-        "cleared": False,
-    }
-    assert load_project(proj_path).timeline.cameras[0].framing_default is not None
-
-    cam_clear = client.put("/api/video/cameras/cam1/reframe", params=params, json={"framing": None})
-    assert cam_clear.status_code == 200
-    assert cam_clear.json()["cleared"] is True
-    assert load_project(proj_path).timeline.cameras[0].framing_default is None
-
-    # 2. Shot reframe: single box, multi-aspect map, single-aspect clear, full clear.
-    shot_one = client.put(
-        "/api/video/shots/s1/reframe",
-        params=params,
-        json={"framing": {"aspect": "9:16", "cx": 0.4, "cy": 0.3, "zoom": 1.1}},
-    )
-    assert shot_one.status_code == 200
-    assert shot_one.json()["target_kind"] == "shot"
-    assert shot_one.json()["aspect"] == "9:16"
-
-    shot_map = client.put(
-        "/api/video/shots/s1/reframe",
-        params=params,
-        json={
-            "framing": {
-                "16:9": {"aspect": "16:9", "cx": 0.5, "cy": 0.5, "zoom": 1.0},
-                "9:16": {"aspect": "9:16", "cx": 0.3, "cy": 0.35, "zoom": 1.2},
-            }
-        },
-    )
-    assert shot_map.status_code == 200
-    assert sorted(load_project(proj_path).timeline.program.shots[0].framing or {}) == [
-        "16:9",
-        "9:16",
-    ]
-
-    shot_clear_one = client.put(
-        "/api/video/shots/s1/reframe",
-        params=params,
-        json={"framing": None, "aspect": "16:9"},
-    )
-    assert shot_clear_one.status_code == 200
-    assert shot_clear_one.json()["cleared"] is True
-    assert list(load_project(proj_path).timeline.program.shots[0].framing or {}) == ["9:16"]
-
-    shot_clear_all = client.put(
-        "/api/video/shots/s1/reframe", params=params, json={"framing": None}
-    )
-    assert shot_clear_all.status_code == 200
-    assert load_project(proj_path).timeline.program.shots[0].framing is None
-
-    # 3. Auto-reframe: dry-run (apply_to_camera=False) and applied with config + landmarks.
+    before = proj_path.read_bytes()
     detections = [
         {"time_sec": 0.0, "detections": [_detection_dict(0.28, 0.32)]},
         {"time_sec": 0.5, "detections": [_detection_dict(0.29, 0.33)]},
@@ -276,46 +207,22 @@ def test_reframe_auto_reframe_and_captions_lifecycle(
             "detections": detections,
             "aspect": "4:5",
             "config": {"eye_line_ratio": 0.35, "min_confidence": 0.6, "zoom": 1.1},
-            "apply_to_camera": False,
         },
     )
     assert dry.status_code == 200
     dry_body = dry.json()
-    assert dry_body["applied"] is False
     assert dry_body["source"] == "face"
     assert dry_body["aspect"] == "4:5"
     assert dry_body["face_frames"] == 3
     assert dry_body["pixel_crop"]["width"] % 2 == 0
-    assert load_project(proj_path).timeline.cameras[0].framing_default is None
 
-    applied = client.post(
+    centered = client.post(
         "/api/video/cameras/cam1/auto-reframe",
         params=params,
-        json={"detections": [], "aspect": "9:16", "apply_to_camera": True},
+        json={"detections": [], "aspect": "9:16"},
     )
-    assert applied.status_code == 200
-    applied_body = applied.json()
-    assert applied_body["applied"] is True
-    assert applied_body["source"] == "fallback"
-    assert load_project(proj_path).timeline.cameras[0].framing_default is not None
-
-    # 4. Captions config read defaults, round-trip PUT -> GET, & render across ASS/SRT/VTT.
-    cfg_default = client.get("/api/video/captions/config", params=params)
-    assert cfg_default.status_code == 200
-    assert cfg_default.json() == {"enabled": False, "style_id": None, "max_lines": 2}
-
-    cfg = client.put(
-        "/api/video/captions/config",
-        params=params,
-        json={"enabled": True, "style_id": "PodcastBold", "max_lines": 2},
-    )
-    assert cfg.status_code == 200
-    assert cfg.json() == {"enabled": True, "style_id": "PodcastBold", "max_lines": 2}
-    assert load_project(proj_path).timeline.program.captions.enabled is True
-
-    cfg_read = client.get("/api/video/captions/config", params=params)
-    assert cfg_read.status_code == 200
-    assert cfg_read.json() == {"enabled": True, "style_id": "PodcastBold", "max_lines": 2}
+    assert centered.status_code == 200
+    assert centered.json()["source"] == "fallback"
 
     ass = client.post(
         "/api/video/captions/render",
@@ -333,7 +240,6 @@ def test_reframe_auto_reframe_and_captions_lifecycle(
     assert ass_body["word_count"] == 2
     assert ass_body["width"] == 1080
     assert len(ass_body["captions_digest"]) == 64
-    assert "PodcastBold" in ass_body["text"]
     assert "Trimmed" not in ass_body["text"]
     assert r"{\k" in ass_body["text"]
 
@@ -341,6 +247,7 @@ def test_reframe_auto_reframe_and_captions_lifecycle(
     assert srt.status_code == 200 and "-->" in srt.json()["text"]
     vtt = client.post("/api/video/captions/render", params=params, json={"fmt": "vtt"})
     assert vtt.status_code == 200 and vtt.json()["text"].startswith("WEBVTT\n")
+    assert proj_path.read_bytes() == before
 
 
 def test_error_mapping_and_host_path_scrubbing(
@@ -350,13 +257,9 @@ def test_error_mapping_and_host_path_scrubbing(
     proj_path = _save_project_fixture(tmp_path / "err_ep", with_video=True)
     client = _make_client(served_project=proj_path)
 
-    missing_cam = client.put("/api/video/cameras/missing/reframe", json={"framing": None})
+    missing_cam = client.post("/api/video/cameras/missing/auto-reframe", json={})
     assert missing_cam.status_code == 400
-    assert missing_cam.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
-
-    empty_map = client.put("/api/video/shots/s1/reframe", json={"framing": {}})
-    assert empty_map.status_code == 400
-    assert empty_map.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+    assert missing_cam.headers["X-Sharecut-Error-Code"] == "camera_not_found"
 
     nometa = client.post(
         "/api/video/cameras/cam_nometa/auto-reframe",
@@ -365,31 +268,15 @@ def test_error_mapping_and_host_path_scrubbing(
     assert nometa.status_code == 409
     assert nometa.headers["X-Sharecut-Error-Code"] == "video_metadata_missing"
 
-    bad_aspect_apply = client.post(
-        "/api/video/cameras/cam1/auto-reframe",
-        json={"detections": [], "aspect": "4:5", "apply_to_camera": True},
-    )
-    assert bad_aspect_apply.status_code == 400
-    assert bad_aspect_apply.headers["X-Sharecut-Error-Code"] == "invalid_aspect_ratio"
-
-    bad_style = client.put(
-        "/api/video/captions/config",
-        json={"enabled": True, "style_id": "Bad,Style", "max_lines": 2},
-    )
-    assert bad_style.status_code == 400
-
-    bad_lines = client.put("/api/video/captions/config", json={"enabled": True, "max_lines": 0})
-    assert bad_lines.status_code == 400
-
     # Errors whose raw text includes host paths are scrubbed before leaving the route.
     monkeypatch.setattr(
         vr_routes,
-        "set_camera_reframe",
+        "auto_reframe_camera",
         lambda *_a, **_kw: (_ for _ in ()).throw(
             CodedValueError(f"failed at {proj_path}", code="invalid_arguments")
         ),
     )
-    leaked = client.put("/api/video/cameras/cam1/reframe", json={"framing": None})
+    leaked = client.post("/api/video/cameras/cam1/auto-reframe", json={})
     assert leaked.status_code == 400
     assert leaked.json()["detail"] == "Request failed"
     assert str(tmp_path) not in leaked.text
@@ -399,31 +286,6 @@ def test_error_mapping_and_host_path_scrubbing(
     ("method", "url", "raw_body"),
     [
         (
-            "PUT",
-            "/api/video/cameras/cam1/reframe",
-            json.dumps({"framing": {"aspect": "4:5", "cx": 0.5, "cy": 0.5, "zoom": 1.0}}),
-        ),
-        (
-            "PUT",
-            "/api/video/cameras/cam1/reframe",
-            json.dumps({"framing": {"aspect": "9:16", "cx": True, "cy": 0.5, "zoom": 1.0}}),
-        ),
-        (
-            "PUT",
-            "/api/video/cameras/cam1/reframe",
-            '{"framing":{"aspect":"9:16","cx":NaN,"cy":0.5,"zoom":1.0}}',
-        ),
-        (
-            "PUT",
-            "/api/video/cameras/cam1/reframe",
-            json.dumps({"framing": None, "unexpected": 1}),
-        ),
-        (
-            "PUT",
-            "/api/video/shots/s1/reframe",
-            json.dumps({"framing": None, "aspect": "4:5"}),
-        ),
-        (
             "POST",
             "/api/video/cameras/cam1/auto-reframe",
             json.dumps({"apply_to_camera": "yes"}),
@@ -432,16 +294,6 @@ def test_error_mapping_and_host_path_scrubbing(
             "POST",
             "/api/video/cameras/cam1/auto-reframe",
             json.dumps({"config": {"min_valid_frames": True}}),
-        ),
-        (
-            "PUT",
-            "/api/video/captions/config",
-            json.dumps({"enabled": "yes"}),
-        ),
-        (
-            "PUT",
-            "/api/video/captions/config",
-            json.dumps({"enabled": True, "max_lines": True}),
         ),
         (
             "POST",
@@ -478,15 +330,13 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     client = _make_client(served_project=proj_a)
 
     # Project pinning refuses another project's path.
-    pinned = client.put(
-        "/api/video/cameras/cam1/reframe",
-        params={"path": str(proj_b)},
-        json={"framing": None},
+    pinned = client.post(
+        "/api/video/cameras/cam1/auto-reframe", params={"path": str(proj_b)}, json={}
     )
     assert pinned.status_code == 403
     assert pinned.headers["X-Sharecut-Error-Code"] == "project_path_not_allowed"
 
-    # Evil Origin / Host / X-Sharecut-Relayed blocked across all 5 routes.
+    # Evil Origin / Host / X-Sharecut-Relayed blocked across all routes.
     for method, url, payload in _ALL_ROUTE_SPECS:
         evil_origin = client.request(
             method, url, json=payload, headers={"Origin": "https://evil.example"}
@@ -505,38 +355,20 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     monkeypatch.setenv("PODCAST_SESSION_TOKEN", "host-secret-token")
     remote_client = TestClient(client.app, client=("203.0.113.10", 50000))
 
-    no_tok = remote_client.put("/api/video/captions/config", json={"enabled": True})
+    no_tok = remote_client.post("/api/video/captions/render", json={})
     assert no_tok.status_code == 403
     assert no_tok.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
-    guest_tok = remote_client.put(
-        "/api/video/captions/config",
-        json={"enabled": True},
-        headers={"X-Podcast-Token": "guest-share-token"},
+    guest_tok = remote_client.post(
+        "/api/video/captions/render", json={}, headers={"X-Podcast-Token": "guest-share-token"}
     )
     assert guest_tok.status_code == 403
     assert guest_tok.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
-    host_tok = remote_client.put(
-        "/api/video/captions/config",
-        json={"enabled": True},
-        headers={"X-Podcast-Token": "host-secret-token"},
+    host_tok = remote_client.post(
+        "/api/video/captions/render", json={}, headers={"X-Podcast-Token": "host-secret-token"}
     )
     assert host_tok.status_code == 200
-    assert host_tok.json()["enabled"] is True
-
-    assert remote_client.get("/api/video/captions/config").status_code == 403
-    assert (
-        remote_client.get(
-            "/api/video/captions/config", headers={"X-Podcast-Token": "guest-share-token"}
-        ).status_code
-        == 403
-    )
-    get_host_tok = remote_client.get(
-        "/api/video/captions/config", headers={"X-Podcast-Token": "host-secret-token"}
-    )
-    assert get_host_tok.status_code == 200
-    assert get_host_tok.json()["enabled"] is True
 
     # Untrusted loopback requires an owner session cookie.
     untrusted_platform = type(
@@ -552,9 +384,6 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     no_cookie = untrusted_client.post("/api/video/captions/render", json={"fmt": "ass"})
     assert no_cookie.status_code == 403
     assert no_cookie.headers["X-Sharecut-Error-Code"] == "authz_denied"
-    no_cookie_get = untrusted_client.get("/api/video/captions/config")
-    assert no_cookie_get.status_code == 403
-    assert no_cookie_get.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
 
 def test_auto_reframe_route_with_empty_detections_uses_yunet_and_falls_back(
@@ -577,16 +406,15 @@ def test_auto_reframe_route_with_empty_detections_uses_yunet_and_falls_back(
     fb = client.post(
         "/api/video/cameras/cam1/auto-reframe",
         params={"path": str(proj_path)},
-        json={"detections": [], "aspect": "9:16", "apply_to_camera": False},
+        json={"detections": [], "aspect": "9:16"},
     )
     assert fb.status_code == 200
     fb_body = fb.json()
     assert fb_body["source"] == "fallback"
     assert fb_body["face_frames"] == 0
-    assert fb_body["applied"] is False
     assert not empty_cache.exists()
 
-    # Empty detections with local YuNet detections reports source=="yunet" & persists.
+    # Empty detections with local YuNet detections reports source=="yunet".
     face = FaceDetection(
         x=0.18,
         y=0.28,
@@ -612,14 +440,10 @@ def test_auto_reframe_route_with_empty_detections_uses_yunet_and_falls_back(
     yn = client.post(
         "/api/video/cameras/cam1/auto-reframe",
         params={"path": str(proj_path)},
-        json={"detections": [], "aspect": "9:16", "apply_to_camera": True},
+        json={"detections": [], "aspect": "9:16"},
     )
     assert yn.status_code == 200
     yn_body = yn.json()
     assert yn_body["source"] == "yunet"
-    assert yn_body["applied"] is True
     assert yn_body["face_frames"] == 2
     assert abs(yn_body["cx"] - 0.25) < 0.04
-    saved_cam = load_project(proj_path).timeline.cameras[0]
-    assert saved_cam.framing_default is not None
-    assert saved_cam.framing_default.cx == yn_body["cx"]

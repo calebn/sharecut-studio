@@ -43,6 +43,7 @@ import {
   slotBadgeAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
+import { savedCameraFraming } from "../video/videoReframeMath";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { ConnectedVideoFilmstripBar } from "./VideoFilmstripBar";
 import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
@@ -193,6 +194,7 @@ export function VideoMonitorPanel({
   readonly playheadSec?: number;
 }) {
   const [showOverlays, setShowOverlays] = useState(true);
+  const program = useDaw((s) => s.project?.video);
   const hasOverlays = overlayBundle.overlays.length > 0;
   const selectedEntry =
     (model.selectedCameraId
@@ -388,7 +390,7 @@ export function VideoMonitorPanel({
                   entry={entry}
                   fit={slot.fit}
                   lipOffsetMs={model.lipOffsetMs}
-                  framing={entry?.camera.framing_default ?? null}
+                  framing={savedCameraFraming(program, slot.cameraId)}
                   sourceUv={slot.sourceUv}
                   reloadEpoch={model.reloadEpoch}
                 />

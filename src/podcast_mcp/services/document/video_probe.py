@@ -16,7 +16,7 @@ from podcast_mcp.edits.program_direct import (
 from podcast_mcp.engines.camera_frame import CameraFrame, Hole, Picture
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject
-from podcast_mcp.models.video import ShotSource
+from podcast_mcp.models.video import Aspect, FrameBox, ShotSource
 from podcast_mcp.services.document.read_only_open import open_read_only
 from podcast_mcp.services.media import ProgramEditOutcome, ProgramMode
 from podcast_mcp.util.coded_error import CodedValueError
@@ -29,6 +29,15 @@ class CameraFrameProbe:
     kind: Literal["frame", "hole"]
     result: CameraFrame | Hole
     picture: Picture
+
+
+class ProgramFramingView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    aspect: Aspect
+    cx: float
+    cy: float
+    zoom: float
 
 
 class ProgramShotView(BaseModel):
@@ -45,6 +54,7 @@ class ProgramShotView(BaseModel):
     reason: str | None
     locked_by: LockedBy | None
     held_by_comment: str | None
+    framing: list[ProgramFramingView]
 
 
 class ProgramCameraView(BaseModel):
@@ -55,6 +65,23 @@ class ProgramCameraView(BaseModel):
     follows_track_id: str
     wide: bool
     synced: bool
+    framing_default: ProgramFramingView | None
+
+
+class ProgramCaptionsView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    enabled: bool
+    style_id: str | None
+    max_lines: int
+
+
+class ProgramOutputView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    aspect: Aspect
+    fps_num: int
+    fps_den: int
 
 
 class ProgramView(BaseModel):
@@ -67,6 +94,8 @@ class ProgramView(BaseModel):
     cameras: list[ProgramCameraView]
     shots: list[ProgramShotView]
     unreviewed_ids: list[str]
+    captions: ProgramCaptionsView
+    outputs: list[ProgramOutputView]
 
 
 def _video_project(project_path: Path | str) -> EpisodeProject:
@@ -94,6 +123,10 @@ def camera_frame_probe(project_path: Path | str, camera_id: str, at_sec: float) 
     )
 
 
+def _framing_view(box: FrameBox) -> ProgramFramingView:
+    return ProgramFramingView(aspect=box.aspect, cx=box.cx, cy=box.cy, zoom=box.zoom)
+
+
 def program_view(project: EpisodeProject) -> ProgramView:
     program = project.timeline.program
     held = locks(project)
@@ -111,6 +144,9 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 follows_track_id=cam.follows_track_id,
                 wide=cam.wide,
                 synced=cam.is_synced,
+                framing_default=(
+                    None if cam.framing_default is None else _framing_view(cam.framing_default)
+                ),
             )
             for cam in project.timeline.cameras
         ],
@@ -127,10 +163,20 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 reason=s.reason,
                 locked_by=held.get(s.id),
                 held_by_comment=commented.get(s.id),
+                framing=[_framing_view(box) for box in (s.framing or {}).values()],
             )
             for s in program.shots
         ],
         unreviewed_ids=[s.id for s in program.shots if s.source == "auto" and not s.reviewed],
+        captions=ProgramCaptionsView(
+            enabled=program.captions.enabled,
+            style_id=program.captions.style_id,
+            max_lines=program.captions.max_lines,
+        ),
+        outputs=[
+            ProgramOutputView(aspect=o.aspect, fps_num=o.fps_num, fps_den=o.fps_den)
+            for o in program.outputs
+        ],
     )
 
 

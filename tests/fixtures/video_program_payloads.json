@@ -13,7 +13,16 @@
       { "shot_id": "s2", "cam": "camA", "also": ["camB", "camD"] }
     ],
     "MarkShotsReviewed": [{ "shot_ids": ["s3", "s4"] }, {}],
-    "UnpinShots": [{ "shot_ids": ["s1"] }, { "start": 2, "end": 9 }]
+    "UnpinShots": [{ "shot_ids": ["s1"] }, { "start": 2, "end": 9 }],
+    "SetShotFraming": [
+      { "shot_id": "s1", "framing": { "aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5 } },
+      { "shot_id": "s1", "clear": "9:16" }
+    ],
+    "SetCameraFraming": [
+      { "camera_id": "camA", "framing": { "aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5 } },
+      { "camera_id": "camA", "clear": true }
+    ],
+    "SetCaptions": [{ "enabled": true }, { "style_id": "bold", "max_lines": 3 }]
   },
   "rejects": {
     "SetProgramMode": [{ "mode": "assisted" }, { "mode": "auto", "extra": 1 }],

@@ -2,7 +2,10 @@ import { devices, expect, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "../e2e/axe";
 import { openHostProject } from "../e2e/overlayReachability";
 import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
-import { enableVideoCapabilityAndStubApi } from "./videoStudioFixtures";
+import {
+  enableVideoCapabilityAndStubApi,
+  framedProgram,
+} from "./videoStudioFixtures";
 
 // Borrow phone viewport and touch traits without overriding each project's pinned engine.
 const { defaultBrowserType: _phoneEngine, ...phone } = devices["iPhone 13"];
@@ -335,8 +338,10 @@ test.describe("video studio cross-browser compatibility", () => {
     page.on("pageerror", (error) => pageErrors.push(error));
 
     const stub = await enableVideoCapabilityAndStubApi(page, {
-      cameraFramingDefault: { aspect: "9:16", cx: 0.35, cy: 0.25, zoom: 1.4 },
-      captionsConfig: { enabled: false, style_id: "bold_gold", max_lines: 1 },
+      programVideo: framedProgram(
+        { aspect: "9:16", cx: 0.35, cy: 0.25, zoom: 1.4 },
+        { captions: { enabled: false, style_id: "bold_gold", max_lines: 1 } },
+      ),
     });
     await openHostProject(page);
 
@@ -656,11 +661,11 @@ test.describe("video studio cross-browser compatibility", () => {
       await dialog
         .getByRole("button", { name: "Auto-frame", exact: true })
         .click();
-      await expect
-        .poll(() => stub.autoReframeCalls.length)
-        .toBeGreaterThanOrEqual(1);
-      expect(stub.autoReframeCalls[0]?.payload).toMatchObject({
-        apply_to_camera: true,
+      await expect.poll(() => stub.framingCommandCalls.length).toBe(1);
+      expect(stub.autoReframeCalls).toHaveLength(1);
+      expect(stub.framingCommandCalls[0]?.payload).toMatchObject({
+        camera_id: "cam-a",
+        framing: { cx: 0.42, cy: 0.31, zoom: 1.35 },
       });
       await expect(phoneCropBox).toHaveAttribute("data-auto-framed", "true");
       await expect(

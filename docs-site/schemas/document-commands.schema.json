@@ -988,7 +988,7 @@
           "anyOf": [
             {
               "additionalProperties": {
-                "$ref": "#/$defs/OverlayFrameBox"
+                "$ref": "#/$defs/FramingBox"
               },
               "propertyNames": {
                 "enum": [
@@ -6124,6 +6124,45 @@
       "title": "FillRoomTonePayload",
       "type": "object"
     },
+    "FramingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "aspect": {
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ],
+          "title": "Aspect",
+          "type": "string"
+        },
+        "cx": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Cx",
+          "type": "number"
+        },
+        "cy": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Cy",
+          "type": "number"
+        },
+        "zoom": {
+          "default": 1.0,
+          "minimum": 1,
+          "title": "Zoom",
+          "type": "number"
+        }
+      },
+      "required": [
+        "aspect"
+      ],
+      "title": "FramingBox",
+      "type": "object"
+    },
     "HistoryEntryTarget": {
       "additionalProperties": false,
       "properties": {
@@ -7682,7 +7721,7 @@
       "title": "MoveSegmentPayload",
       "type": "object"
     },
-    "OverlayFrameBox": {
+    "OutputRate": {
       "additionalProperties": false,
       "properties": {
         "aspect": {
@@ -7694,31 +7733,25 @@
           "title": "Aspect",
           "type": "string"
         },
-        "cx": {
-          "default": 0.5,
-          "maximum": 1,
-          "minimum": 0,
-          "title": "Cx",
-          "type": "number"
-        },
-        "cy": {
-          "default": 0.5,
-          "maximum": 1,
-          "minimum": 0,
-          "title": "Cy",
-          "type": "number"
-        },
-        "zoom": {
-          "default": 1.0,
+        "fps_den": {
+          "default": 1,
+          "maximum": 1001,
           "minimum": 1,
-          "title": "Zoom",
-          "type": "number"
+          "title": "Fps Den",
+          "type": "integer"
+        },
+        "fps_num": {
+          "maximum": 240000,
+          "minimum": 1,
+          "title": "Fps Num",
+          "type": "integer"
         }
       },
       "required": [
-        "aspect"
+        "aspect",
+        "fps_num"
       ],
-      "title": "OverlayFrameBox",
+      "title": "OutputRate",
       "type": "object"
     },
     "PasteExtract": {
@@ -12376,6 +12409,301 @@
       "title": "SetAgentReviewPayload",
       "type": "object"
     },
+    "SetCameraFramingCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetCameraFramingPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetCameraFraming",
+          "default": "SetCameraFraming",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetCameraFramingCommand",
+      "type": "object"
+    },
+    "SetCameraFramingPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "description": "The camera to frame.",
+          "minLength": 1,
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "clear": {
+          "default": false,
+          "description": "Instead of framing: remove the camera's crop.",
+          "title": "Clear",
+          "type": "boolean"
+        },
+        "framing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FramingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The crop for this camera's shots that have none of their own."
+        }
+      },
+      "required": [
+        "camera_id"
+      ],
+      "title": "SetCameraFramingPayload",
+      "type": "object"
+    },
+    "SetCaptionsCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetCaptionsPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetCaptions",
+          "default": "SetCaptions",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetCaptionsCommand",
+      "type": "object"
+    },
+    "SetCaptionsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Burn captions into the picture.",
+          "title": "Enabled"
+        },
+        "max_lines": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Most lines on screen at once.",
+          "title": "Max Lines"
+        },
+        "style_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "^[^,{}\\x00-\\x1f\\x7f]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The caption style's name.",
+          "title": "Style Id"
+        }
+      },
+      "title": "SetCaptionsPayload",
+      "type": "object"
+    },
     "SetClipAutoReductionCommand": {
       "properties": {
         "causation_id": {
@@ -14448,6 +14776,130 @@
       "title": "SetJoinModePayload",
       "type": "object"
     },
+    "SetOutputsCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetOutputsPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetOutputs",
+          "default": "SetOutputs",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetOutputsCommand",
+      "type": "object"
+    },
+    "SetOutputsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "outputs": {
+          "description": "The frame rate to export each aspect at, as fps_num over fps_den. Replaces the whole list; an aspect left out exports at its preset's own rate.",
+          "items": {
+            "$ref": "#/$defs/OutputRate"
+          },
+          "title": "Outputs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "outputs"
+      ],
+      "title": "SetOutputsPayload",
+      "type": "object"
+    },
     "SetProgramModeCommand": {
       "properties": {
         "causation_id": {
@@ -14833,6 +15285,158 @@
         "cam"
       ],
       "title": "SetShotAnglePayload",
+      "type": "object"
+    },
+    "SetShotFramingCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetShotFramingPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetShotFraming",
+          "default": "SetShotFraming",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetShotFramingCommand",
+      "type": "object"
+    },
+    "SetShotFramingPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "clear": {
+          "anyOf": [
+            {
+              "enum": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instead of framing: the aspect whose crop to remove.",
+          "title": "Clear"
+        },
+        "framing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FramingBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The crop for its aspect; the shot's other aspects keep theirs. The shot becomes pinned."
+        },
+        "shot_id": {
+          "description": "The shot to frame.",
+          "minLength": 1,
+          "title": "Shot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shot_id"
+      ],
+      "title": "SetShotFramingPayload",
       "type": "object"
     },
     "SetTrackDebleedCommand": {
@@ -19306,7 +19910,7 @@
           "anyOf": [
             {
               "additionalProperties": {
-                "$ref": "#/$defs/OverlayFrameBox"
+                "$ref": "#/$defs/FramingBox"
               },
               "propertyNames": {
                 "enum": [
@@ -20269,6 +20873,8 @@
       "SelectSessionTake": "#/$defs/SelectSessionTakeCommand",
       "SetActionDone": "#/$defs/SetActionDoneCommand",
       "SetAgentReview": "#/$defs/SetAgentReviewCommand",
+      "SetCameraFraming": "#/$defs/SetCameraFramingCommand",
+      "SetCaptions": "#/$defs/SetCaptionsCommand",
       "SetClipAutoReduction": "#/$defs/SetClipAutoReductionCommand",
       "SetClipFade": "#/$defs/SetClipFadeCommand",
       "SetClipGain": "#/$defs/SetClipGainCommand",
@@ -20284,9 +20890,11 @@
       "SetFeedShow": "#/$defs/SetFeedShowCommand",
       "SetJoinFadeLimit": "#/$defs/SetJoinFadeLimitCommand",
       "SetJoinMode": "#/$defs/SetJoinModeCommand",
+      "SetOutputs": "#/$defs/SetOutputsCommand",
       "SetProgramMode": "#/$defs/SetProgramModeCommand",
       "SetRecordSessionName": "#/$defs/SetRecordSessionNameCommand",
       "SetShotAngle": "#/$defs/SetShotAngleCommand",
+      "SetShotFraming": "#/$defs/SetShotFramingCommand",
       "SetTrackDebleed": "#/$defs/SetTrackDebleedCommand",
       "SetTrackFader": "#/$defs/SetTrackFaderCommand",
       "SetTrackMedia": "#/$defs/SetTrackMediaCommand",
@@ -20619,6 +21227,18 @@
     },
     {
       "$ref": "#/$defs/RemoveOverlayCommand"
+    },
+    {
+      "$ref": "#/$defs/SetShotFramingCommand"
+    },
+    {
+      "$ref": "#/$defs/SetCameraFramingCommand"
+    },
+    {
+      "$ref": "#/$defs/SetCaptionsCommand"
+    },
+    {
+      "$ref": "#/$defs/SetOutputsCommand"
     },
     {
       "$ref": "#/$defs/StampReviewGateCommand"

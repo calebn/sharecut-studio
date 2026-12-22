@@ -9,10 +9,15 @@ from podcast_mcp.services.document_sync.command_spec import (
     CommandSpec,
     named,
 )
+from podcast_mcp.services.document_sync.command_summary import (
+    describe_framing,
+    describe_set_outputs,
+)
 from podcast_mcp.services.document_sync.handlers import video
 
 _HOST_ONLY = "changes the episode's camera Program, which share roles do not direct"
 _OVERLAY_HOST_ONLY = "changes what shows over the episode's picture, which share roles do not edit"
+_PICTURE_HOST_ONLY = "changes how the finished picture looks, which share roles do not edit"
 
 VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
     "SetProgramMode": CommandSpec(
@@ -113,5 +118,44 @@ VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("video_overlay_tool"),
         cli=named("podcast video overlay remove"),
         agent=HOLD,
+    ),
+    "SetShotFraming": CommandSpec(
+        payload=p.SetShotFramingPayload,
+        handler=video.set_shot_framing,
+        host_only_reason=_PICTURE_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_picture_tool"),
+        cli=named("podcast video framing shot"),
+        agent=HOLD,
+        describe=describe_framing,
+    ),
+    "SetCameraFraming": CommandSpec(
+        payload=p.SetCameraFramingPayload,
+        handler=video.set_camera_framing,
+        host_only_reason=_PICTURE_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_picture_tool"),
+        cli=named("podcast video framing camera"),
+        agent=HOLD,
+        describe=describe_framing,
+    ),
+    "SetCaptions": CommandSpec(
+        payload=p.SetCaptionsPayload,
+        handler=video.set_captions,
+        host_only_reason=_PICTURE_HOST_ONLY,
+        gui=GUI_SENT,
+        mcp=named("video_picture_tool"),
+        cli=named("podcast video captions"),
+        agent=HOLD,
+    ),
+    "SetOutputs": CommandSpec(
+        payload=p.SetOutputsPayload,
+        handler=video.set_outputs,
+        host_only_reason=_PICTURE_HOST_ONLY,
+        gui=NO_GUI_SENDER,
+        mcp=named("video_picture_tool"),
+        cli=named("podcast video outputs"),
+        agent=HOLD,
+        describe=describe_set_outputs,
     ),
 }
