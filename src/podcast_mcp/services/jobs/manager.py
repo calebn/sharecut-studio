@@ -34,6 +34,7 @@ from podcast_mcp.services.jobs.job import (
 from podcast_mcp.services.jobs.job_results import JobSnapshot
 from podcast_mcp.services.jobs.kind_runners import KIND_RUNNERS
 from podcast_mcp.services.jobs.reporter import JobProgressReporter, SsePublishReporter
+from podcast_mcp.services.jobs.restore_job import refuse_while_restoring, run_restore, start_restore
 from podcast_mcp.services.jobs.status_results import JobsStatus
 from podcast_mcp.services.media import (
     BounceRequest,
@@ -196,6 +197,9 @@ class JobManager:
         return self._spawn(
             project_path, kind="render_preview", label="Render preview", origin=JobOrigin(share_id)
         )
+
+    def start_restore(self, project_path: Path) -> str | None:
+        return start_restore(self._catalog, self._spawn, project_path)
 
     def start_analyze(self, project_path: Path, *, apply: bool) -> Job:
         """Heuristic Analyze via ``analyze_working_set`` (same single-flight slot as pipeline)."""
@@ -690,6 +694,7 @@ class JobManager:
         workspace_ref: WorkspaceRef | None = None,
     ) -> Job:
         busy = VIDEO_BUSY if kind == "video_export" else SLOT_BUSY
+        refuse_while_restoring(self._catalog, project_path, kind)
         self._catalog.assert_slot_available(project_path, kind, busy_message=busy)
         with operation(workspace_ref or project_path.parent) as workspace:
             assert_job_workspace_admitted(project_path)
@@ -844,6 +849,8 @@ class JobManager:
             raise CancelledProgress(cancelled_copy(job.kind))
         if job.kind == "video_export":
             return run_video_export(ws, job, cancel_check)
+        if job.kind == "storage_restore":
+            return run_restore(ws, cancel_check)
         if job.kind == "bounce":
             return run_bounce(ws, job, cancel_check)
         if job.kind == "split_speakers":

@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import partial
+from pathlib import Path
+
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs.catalog import JobCatalog
+from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
+from podcast_mcp.services.jobs.job import Job, JobSlotBusyError
+from podcast_mcp.services.media import SourceRestoringError, run_restore_job
+
+
+def _live_job(catalog: JobCatalog) -> Job | None:
+    with catalog._lock:
+        job = catalog._job
+    return job if job is not None and job.status in LIVE_JOB_STATUSES else None
+
+
+def start_restore(catalog: JobCatalog, spawn: Callable[..., Job], project_path: Path) -> str | None:
+    current = _live_job(catalog)
+    if current is None:
+        start = partial(spawn, project_path, kind="storage_restore", label="Fetch originals")
+        try:
+            return start().id
+        except JobSlotBusyError:
+            current = _live_job(catalog)
+    if current is None or current.project_path != str(project_path.resolve()):
+        return None
+    return current.id
+
+
+def refuse_while_restoring(catalog: JobCatalog, project_path: Path, kind: str) -> None:
+    job = _live_job(catalog)
+    if (
+        kind != "storage_restore"
+        and job is not None
+        and job.kind == "storage_restore"
+        and job.project_path == str(project_path.resolve())
+    ):
+        raise SourceRestoringError(
+            "Your originals are being fetched back from your bucket. Try again in a moment.",
+            job_id=job.id,
+        )
+
+
+def run_restore(ws: ProjectWorkspace, cancel_check: Callable[[], bool]) -> tuple[str, None]:
+    run_restore_job(ws, cancel_check)
+    return "Originals are back on this computer", None

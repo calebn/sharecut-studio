@@ -202,6 +202,8 @@ export {
   HOST_KEY,
   isHostProjectKey,
   NETWORK_ERROR_CODE,
+  type RestoreHold,
+  setRestoreHolder,
 } from "./api/http";
 export { dropInboxFile, fetchInboxFile } from "./api/inbox";
 export { openJobStream } from "./api/jobStream";
@@ -271,6 +273,7 @@ export {
 } from "./api/mediaImport";
 export {
   audioUrl,
+  ensureRecordingHere,
   loadProxyManifest,
   loadSessionMeta,
   loadSessionState,

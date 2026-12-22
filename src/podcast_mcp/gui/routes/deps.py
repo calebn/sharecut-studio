@@ -58,6 +58,7 @@ logger = logging.getLogger(__name__)
 ERROR_CODE_HEADER = "X-Sharecut-Error-Code"
 NO_STORE = {"Cache-Control": "no-store"}
 RESTORING_RETRY_AFTER_SEC = "2"
+RESTORE_JOB_HEADER = "X-Sharecut-Restore-Job"
 SHARE_LOGIN_PATH = "/auth/login"
 PROJECT_NOT_FOUND_CODE = "project_not_found"
 STUDIO_PERSON = HostPerson("studio", "host-gui")
@@ -207,12 +208,18 @@ async def project_busy_exception_handler(request: Request, exc: Exception) -> Re
 
 
 def source_restoring_error(exc: SourceRestoringError, *, for_guest: bool = False) -> HTTPException:
-    """503 ``source_restoring`` with ``Retry-After``: freed originals are downloading."""
+    """503 ``source_restoring`` with ``Retry-After``: freed originals are downloading.
+
+    The host also gets the job to follow and cancel.
+    """
+    headers = {**NO_STORE, "Retry-After": RESTORING_RETRY_AFTER_SEC}
+    if exc.job_id is not None and not for_guest:
+        headers[RESTORE_JOB_HEADER] = exc.job_id
     return coded_http_error(
         503,
         exc.guest_message() if for_guest else str(exc),
         code=exc.code,
-        headers={**NO_STORE, "Retry-After": RESTORING_RETRY_AFTER_SEC},
+        headers=headers,
     )
 
 

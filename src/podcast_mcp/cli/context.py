@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
+
+import typer
 
 from podcast_mcp.util.progress import (
     NullProgress,
@@ -26,8 +28,13 @@ def cli_session(
     reporter = make_progress_reporter(enabled=enabled, json_mode=json_progress)
     prompts = _prompts_allowed.set(not (no_input or json_progress))
     own = _reporter.set(reporter)
+    from podcast_mcp.services.media import announcing_restores
+
+    announce: AbstractContextManager[None] = nullcontext()
+    if enabled and not json_progress:
+        announce = announcing_restores(lambda line: typer.echo(line, err=True))
     try:
-        with bind_progress(reporter):
+        with bind_progress(reporter), announce:
             yield reporter
     finally:
         _reporter.reset(own)

@@ -227,6 +227,9 @@ KIND_META: dict[str, KindMeta] = {
     "bounce": KindMeta("Bounce cancelled", "Bounce", frozenset({"bounce"})),
     "export": KindMeta("Export cancelled", "Export", frozenset({"export"})),
     "render_preview": KindMeta("Render preview cancelled", "Render preview", frozenset({"render"})),
+    "storage_restore": KindMeta(
+        "Stopped fetching your originals", "Fetch originals", frozenset({"storage-fetch"})
+    ),
     "analyze": KindMeta(
         "Analyze cancelled", "Analyze", frozenset({"analyze_health", "analyze_silence"})
     ),

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import shutil
 import threading
 from collections.abc import Callable, Iterator
@@ -25,16 +26,17 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import (
     SourceRestoringError,
     restore_freed,
-    restore_on_demand,
     storage_release,
     storage_restore,
     storage_sync,
 )
 from podcast_mcp.services.media.storage_profiles import ByoCredentials, ByoProfile, ByoProfileStore
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.workspace_paths import SourceReleasedError
 from polling import wait_for
 from source_review_helpers import _cut
@@ -116,7 +118,7 @@ def _source(path: Path) -> SourceRecording:
 
 
 def _settle() -> None:
-    assert wait_for(lambda: not restore_on_demand._running, timeout=60)
+    assert wait_for(lambda: not shared_job_manager().status()["running"], timeout=60)
 
 
 def _untouched(freed: Freed, store: MemStore) -> None:
@@ -463,3 +465,220 @@ def test_reads_say_whether_originals_are_freed_and_download_nothing(
     assert view.status_code == 200
     assert view.json()["render_status"]["released_originals"] is True
     _untouched(freed, store)
+
+
+JOB_HEADER = "X-Sharecut-Restore-Job"
+
+
+class _Gate:
+    def __init__(self, store: MemStore, *, after: int = 2000) -> None:
+        self.reached = threading.Event()
+        self.open = threading.Event()
+        real = store.download_file
+
+        def download(key: str, dest: Any) -> None:
+            written = 0
+            gate = self
+
+            class Sink:
+                def write(self, data: bytes) -> int:
+                    nonlocal written
+                    if written >= after:
+                        gate.reached.set()
+                        assert gate.open.wait(30)
+                    written += len(data)
+                    return dest.write(data)
+
+            real(key, Sink())
+
+        store.download_file = download  # type: ignore[method-assign]
+
+
+def _raw_query(path: Path) -> dict[str, str]:
+    return {"path": str(path), "kind": "raw", "track_id": "host"}
+
+
+def _job(api: TestClient, path: Path, job_id: str) -> dict[str, Any]:
+    status = api.get("/api/pipeline/status", params={"path": str(path)}).json()
+    return next(job for job in status["jobs"] if job["id"] == job_id)
+
+
+def test_a_restore_job_reports_its_bytes_and_file(
+    api: TestClient, freed: Freed, store: MemStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, _, data = freed
+    ticks = itertools.count()
+    monkeypatch.setattr("podcast_mcp.util.progress.task._update_clock", lambda: float(next(ticks)))
+    gate = _Gate(store)
+
+    job_id = api.get("/api/audio", params=_raw_query(path)).headers[JOB_HEADER]
+    assert gate.reached.wait(30)
+    running = _job(api, path, job_id)
+    gate.open.set()
+    _settle()
+
+    assert (running["kind"], running["status"], running["total"]) == (
+        "storage_restore",
+        "running",
+        len(data),
+    )
+    assert 0 < running["current"] <= len(data)
+    assert running["message"].startswith("Fetching original 1 of 1: orig.wav")
+    assert _job(api, path, job_id)["status"] == "ok"
+
+
+def test_cancelling_a_restore_leaves_no_partial_file_and_it_can_start_again(
+    api: TestClient, freed: Freed, store: MemStore
+) -> None:
+    path, original, _ = freed
+    gate = _Gate(store)
+
+    job_id = api.get("/api/audio", params=_raw_query(path)).headers[JOB_HEADER]
+    assert gate.reached.wait(30)
+    assert api.post("/api/pipeline/cancel", json={"job_id": job_id}).status_code == 200
+    gate.open.set()
+    _settle()
+
+    assert _job(api, path, job_id)["status"] == "cancelled"
+    assert not original.exists() and _leftovers(original) == [] and _released(path)
+
+    again = api.get("/api/audio", params=_raw_query(path))
+    _settle()
+
+    assert again.status_code == 503 and again.headers[JOB_HEADER] != job_id
+    assert original.exists()
+
+
+def test_a_guest_does_not_restart_a_restore_the_host_cancelled(
+    api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
+) -> None:
+    path, original, _ = freed
+    project = load_project(path)
+    project.edit_decisions = [_cut("c1", 0.3, 0.5)]
+    save_project(project)
+    url = f"/api/review/{_share_token(path, sample_wav)}/daw/pending-preview"
+    params = {"edit_id": "c1", "mode": "current"}
+    gate = _Gate(store)
+
+    first = api.get(url, params=params)
+    assert gate.reached.wait(30)
+    assert JOB_HEADER not in first.headers
+    assert shared_job_manager().cancel() is not None
+    gate.open.set()
+    _settle()
+    again = api.get(url, params=params)
+
+    assert again.headers["X-Sharecut-Error-Code"] == "source_released"
+    assert not original.exists()
+
+
+def test_other_jobs_wait_for_a_restore_instead_of_refusing_as_busy(
+    api: TestClient, freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    gate = _Gate(store)
+
+    job_id = api.get("/api/audio", params=_raw_query(path)).headers[JOB_HEADER]
+    assert gate.reached.wait(30)
+    reply = api.post("/api/export/deliverables", json={"path": str(path)})
+    gate.open.set()
+    _settle()
+
+    assert reply.status_code == 503, reply.text
+    assert reply.headers[JOB_HEADER] == job_id
+
+
+def test_cancel_keeps_the_verified_files_and_leaves_the_rest_released(
+    freed: Freed, store: MemStore, profiles: ByoProfileStore, sample_wav: Path
+) -> None:
+    path = freed[0]
+    restore_freed(ProjectWorkspace.open(path))
+    made = load_project(path)
+    second = made.raw_dir() / "second.wav"
+    shutil.copyfile(sample_wav, second)
+    made.sources.append(SourceRecording(id="second", path="raw/second.wav"))
+    save_project(made)
+    _sync(path, profiles, store)
+    assert _release(path, profiles, store).wire()["released"] == 2
+
+    seen: list[int] = []
+    with pytest.raises(CancelledProgress):
+        storage_restore.restore_local(
+            str(path),
+            on_step=lambda step: seen.append(step.index),
+            cancel_check=lambda: bool(seen) and seen[-1] == 2,
+        )
+
+    assert (made.raw_dir() / "orig.wav").is_file()
+    assert not second.exists()
+    assert _remote(path, "orig").released is False
+    assert _remote(path, "second").released is True
+    assert [p for p in second.parent.iterdir() if p.name.startswith(".")] == []
+
+
+def test_ctrl_c_during_a_cli_restore_leaves_a_consistent_project(
+    freed: Freed, store: MemStore
+) -> None:
+    path, original, _ = freed
+    real = store.download_file
+
+    def interrupted(key: str, dest: Any) -> None:
+        dest.write(b"part")
+        raise KeyboardInterrupt
+
+    store.download_file = interrupted  # type: ignore[method-assign]
+    runner.invoke(app, ["pipeline", "bounce", "--project", str(path)])
+
+    assert not original.exists() and _leftovers(original) == [] and _released(path)
+
+    store.download_file = real  # type: ignore[method-assign]
+    restore_freed(ProjectWorkspace.open(path))
+
+    assert original.exists() and not _released(path)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [("pipeline", "bounce", "--project"), ("storage", "restore-local")],
+    ids=["render", "restore-local"],
+)
+def test_the_cli_prints_one_line_per_fetched_file(words: tuple[str, ...], freed: Freed) -> None:
+    result = runner.invoke(app, [*words, str(freed[0])])
+
+    assert result.exit_code == 0, result.output
+    lines = [line for line in result.stderr.splitlines() if line.startswith("Fetching original")]
+    assert len(lines) == 1 and lines[0].startswith("Fetching original 1 of 1: orig.wav")
+
+
+def test_cancelling_an_export_job_stops_its_restore(
+    api: TestClient, freed: Freed, store: MemStore
+) -> None:
+    path, original, _ = freed
+    gate = _Gate(store)
+
+    job = api.post("/api/export/bounce", json={"path": str(path), "formats": ["wav"]})
+    assert job.status_code == 200, job.text
+    assert gate.reached.wait(30)
+    shared_job_manager().cancel()
+    gate.open.set()
+    _settle()
+
+    assert not original.exists() and _leftovers(original) == [] and _released(path)
+
+
+def test_the_proxy_manifest_fetches_only_when_the_person_asks_to_play(
+    api: TestClient, freed: Freed, store: MemStore
+) -> None:
+    query = {"path": str(freed[0]), "mode": "edited"}
+
+    opened = api.get("/api/proxy/manifest", params=query)
+
+    assert opened.status_code == 404, opened.text
+    _untouched(freed, store)
+
+    asked = api.get("/api/proxy/manifest", params={**query, "restore": "true"})
+    _settle()
+    done = api.get("/api/proxy/manifest", params=query)
+
+    assert (asked.status_code, done.status_code) == (503, 200), done.text
+    _restored(freed, store)

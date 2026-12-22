@@ -29,6 +29,8 @@ MODULE_BY_NAME: dict[str, str] = {
     "RestoreResult": "storage_restore",
     "restore_local": "storage_restore",
     "restore_freed": "restore_on_demand",
+    "run_restore_job": "restore_on_demand",
+    "announcing_restores": "storage_restore",
     "released_paths": "storage_record",
     "SourceRestoringError": "restore_on_demand",
     "StorageSyncError": "storage_sync",

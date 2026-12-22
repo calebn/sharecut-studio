@@ -62,7 +62,8 @@ const waitInWords = (ms: number): string =>
 /**
  * No reply came back from the host: nothing answered, or a relay in between
  * said the host did not. A busy host (`project_busy`) did answer, and so did one
- * still measuring room tone (`room_tone_measuring`).
+ * still measuring room tone (`room_tone_measuring`) or fetching originals
+ * (`source_restoring`).
  */
 export function noAnswerStatus(
   status: number | null,
@@ -74,6 +75,7 @@ export function noAnswerStatus(
     status === 504 ||
     (status === 503 &&
       code !== "project_busy" &&
+      code !== "source_restoring" &&
       code !== "room_tone_measuring")
   );
 }

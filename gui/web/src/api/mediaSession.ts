@@ -20,6 +20,7 @@ import { apiFetch, apiSend } from "./http";
 export async function loadProxyManifest(
   projectPath: string,
   mode: ProxyManifestMode = "edited",
+  restore = false,
 ): Promise<ProxyManifest | null> {
   if (isShareProjectKey(projectPath)) {
     if (!shareTokenFromKey(projectPath)) {
@@ -34,6 +35,7 @@ export async function loadProxyManifest(
     return (await res.json()) as ProxyManifest;
   }
   const params = new URLSearchParams({ path: projectPath, mode });
+  if (restore) params.set("restore", "true");
   const res = await apiSend(projectPath, {
     host: `/api/proxy/manifest?${params.toString()}`,
   });
@@ -84,6 +86,20 @@ export function audioUrl(
     params.set("token", st);
   }
   return `/api/audio?${params.toString()}`;
+}
+
+export async function ensureRecordingHere(
+  projectPath: string,
+  trackId: string,
+  sourceId: string | null,
+): Promise<void> {
+  const url = audioUrl(
+    projectPath,
+    "raw",
+    trackId,
+    sourceId === null ? {} : { sourceId },
+  );
+  await apiFetch(projectPath, { url }, { headers: { Range: "bytes=0-0" } });
 }
 
 export async function loadSessionMeta(

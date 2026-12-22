@@ -29,17 +29,20 @@ export function useToastProgress(
       reference.projectPath === s.projectPath &&
       reference.id === activityJob?.id &&
       reference.projectPath === activityJob.project_path &&
-      activityJob.kind === "bounce" &&
+      (activityJob.kind === "bounce" ||
+        activityJob.kind === "storage_restore") &&
       (activityJob.status === "queued" || activityJob.status === "running")
       ? activityJob
       : null;
   });
   const percent = pipelineProgressPercent(job);
-  const message = job?.message ?? "Starting export…";
+  const restoring = job?.kind === "storage_restore";
+  const message =
+    job?.message ?? (restoring ? "Starting download…" : "Starting export…");
   const phase = message.startsWith("Stem ") ? "Rendering stems…" : message;
   const bucket = percent === null ? null : Math.floor(percent / 25) * 25;
   const milestone = job
-    ? `${phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
+    ? `${restoring ? "Downloading" : phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
     : null;
   const previous = useRef<{ id: number; milestone: string } | null>(null);
   useEffect(() => {
@@ -61,5 +64,6 @@ export function useToastProgress(
         ? `${phase} · Elapsed ${formatTimeShort(job.elapsed_sec)}`
         : phase,
     percent,
+    label: restoring ? "Download progress" : "Export progress",
   };
 }

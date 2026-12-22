@@ -2,23 +2,32 @@
 
 A render entry point calls ``restore_freed`` first, outside any project or render lock. It runs
 the verified ``restore-local`` for the originals ``release-local`` freed and returns the
-reloaded project. A request route passes ``wait=False``: the restore runs on a thread and the
-call raises ``source_restoring`` until it is done.
+reloaded project. A request route passes ``wait=False``: the restore runs as a Studio job and
+the call raises ``source_restoring``, naming that job, until it is done.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+
+from filelock import Timeout
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_record import released_paths
-from podcast_mcp.services.media.storage_restore import restore_local, restore_lock
+from podcast_mcp.services.media.storage_restore import RestoreStep, restore_local, restore_lock
 from podcast_mcp.services.media.storage_sync import StorageSyncError
 from podcast_mcp.util.coded_error import CodedError
-from podcast_mcp.util.progress import resolve_progress_task
+from podcast_mcp.util.progress import (
+    CancelledProgress,
+    ProgressTask,
+    raise_if_cancel_requested,
+    resolve_progress_task,
+)
 from podcast_mcp.util.workspace_paths import SourceReleasedError, resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -33,13 +42,19 @@ _REASONS = {
     "storage_restore_local_changed": "local_changed",
 }
 
+_LOCK_POLL_SEC = 0.25
+
 _guard = threading.Lock()
-_running: dict[Path, threading.Thread] = {}
 _failed: dict[Path, SourceReleasedError] = {}
+_cancelled: set[Path] = set()
 
 
 class SourceRestoringError(CodedError):
     code = "source_restoring"
+
+    def __init__(self, message: str, *, job_id: str | None = None) -> None:
+        super().__init__(message)
+        self.job_id = job_id
 
 
 def _missing(project: EpisodeProject) -> set[str]:
@@ -60,10 +75,21 @@ def _failure(reason: str) -> SourceReleasedError:
     )
 
 
-def _restore(project_file: Path, paths: set[str]) -> str:
+def _report(task: ProgressTask, step: RestoreStep) -> None:
+    task.advance_to(step.done_bytes, total=step.total_bytes, message=step.message())
+
+
+def _restore(project_file: Path, paths: set[str], cancel_check: Callable[[], bool] | None) -> str:
     try:
-        with resolve_progress_task("storage-fetch", "Fetching your originals from the bucket"):
-            result = restore_local(str(project_file), only_paths=paths)
+        with resolve_progress_task("storage-fetch", "Fetching your originals") as task:
+            result = restore_local(
+                str(project_file),
+                only_paths=paths,
+                cancel_check=cancel_check,
+                on_step=lambda step: _report(task, step),
+            )
+    except CancelledProgress:
+        raise
     except StorageSyncError:
         return "profile_unavailable"
     except Exception as exc:
@@ -73,48 +99,74 @@ def _restore(project_file: Path, paths: set[str]) -> str:
     return _REASONS.get(next(errors, ""), "failed")
 
 
-def _restore_missing(ws: ProjectWorkspace) -> None:
-    with restore_lock(ws.project):
+@contextmanager
+def _locked(project: EpisodeProject, cancel_check: Callable[[], bool] | None) -> Iterator[None]:
+    while True:
+        raise_if_cancel_requested(cancel_check)
+        lock = restore_lock(project, timeout=_LOCK_POLL_SEC)
+        try:
+            lock.__enter__()
+        except Timeout:
+            continue
+        break
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def _restore_missing(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None) -> None:
+    with _locked(ws.project, cancel_check):
         paths = _missing(ws.reload())
         if not paths:
             return
-        reason = _restore(ws.path, paths)
+        reason = _restore(ws.path, paths, cancel_check)
         if _missing(ws.reload()):
             raise _failure(reason)
 
 
-def _background(project_file: Path) -> None:
+def run_restore_job(ws: ProjectWorkspace, cancel_check: Callable[[], bool]) -> None:
     try:
-        _restore_missing(ProjectWorkspace.open(project_file))
+        _restore_missing(ws, cancel_check)
     except SourceReleasedError as exc:
         with _guard:
-            _failed[project_file] = exc
-    except Exception as exc:
-        log.warning("storage fetch failed: %s", type(exc).__name__)
+            _failed[ws.path] = exc
+        raise
+    except CancelledProgress:
         with _guard:
-            _failed[project_file] = _failure("failed")
-    finally:
-        with _guard:
-            _running.pop(project_file, None)
+            _cancelled.add(ws.path)
+        raise
 
 
-def _start(project_file: Path) -> None:
+def _request_restore(project_file: Path, *, guest: bool) -> None:
+    from podcast_mcp.services.jobs import shared_job_manager
+
     with _guard:
-        if project_file in _running:
-            return
         failed = _failed.pop(project_file, None)
         if failed is not None:
             raise failed
-        thread = threading.Thread(target=_background, args=(project_file,), daemon=True)
-        _running[project_file] = thread
-        thread.start()
+        if not guest:
+            _cancelled.discard(project_file)
+        elif project_file in _cancelled:
+            raise _failure("cancelled")
+    raise SourceRestoringError(
+        "Your originals are being fetched back from your bucket. Try again in a moment.",
+        job_id=shared_job_manager().start_restore(project_file),
+    )
 
 
-def restore_freed(ws: ProjectWorkspace, *, wait: bool = True) -> EpisodeProject:
+def restore_freed(
+    ws: ProjectWorkspace,
+    *,
+    wait: bool = True,
+    guest: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
+) -> EpisodeProject:
     """Return the project with no freed original missing, else raise.
 
     Raises ``source_released`` with why the restore failed, or, with ``wait=False``,
-    ``source_restoring`` while a background restore runs.
+    ``source_restoring`` while a restore job runs. A ``guest`` request does not restart a
+    restore the host cancelled. ``cancel_check`` stops a waiting restore.
     """
     project = ws.project
     if any(not (project.workspace_path() / s.path).is_file() for s in project.sources):
@@ -122,14 +174,12 @@ def restore_freed(ws: ProjectWorkspace, *, wait: bool = True) -> EpisodeProject:
     if not _missing(project):
         with _guard:
             _failed.pop(ws.path, None)
+            _cancelled.discard(ws.path)
         return project
     if not wait:
-        _start(ws.path)
-        raise SourceRestoringError(
-            "Your originals are being fetched back from your bucket. Try again in a moment."
-        )
-    _restore_missing(ws)
+        _request_restore(ws.path, guest=guest)
+    _restore_missing(ws, cancel_check)
     return ws.reload()
 
 
-__all__ = ["SourceRestoringError", "restore_freed"]
+__all__ = ["SourceRestoringError", "restore_freed", "run_restore_job"]

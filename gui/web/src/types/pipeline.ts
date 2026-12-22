@@ -47,6 +47,7 @@ export interface PipelineJobSnapshot {
   kind?:
     | "pipeline"
     | "render_preview"
+    | "storage_restore"
     | "bounce"
     | "export"
     | "analyze"

@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ensureRecordingHere } from "../api";
 import {
   loadWordTimingContext,
   saveWordTiming,
@@ -25,7 +26,7 @@ import type {
 } from "../types/project";
 import { Button, InlineError } from "../ui";
 import { useResizeObserver } from "../ui/useResizeObserver";
-import { errorMessage } from "../utils/apiError";
+import { errorMessage, isAbortError } from "../utils/apiError";
 import { WORD_RUN_MAX_SEC } from "./wordRun";
 
 type Bounds = { start: number; end: number };
@@ -186,7 +187,7 @@ function TimingEditor({
   useEffect(() => {
     initialize();
   }, []);
-  const hear = () => {
+  const hear = async () => {
     const latest = stateRef.current;
     if (latest.kind !== "ready" || !valid()) return;
     const { context, draft } = latest;
@@ -195,6 +196,21 @@ function TimingEditor({
     const start = Math.max(0, draft.start - 0.15);
     const end = Math.min(duration, draft.end + 0.15);
     if (!(end > start)) return;
+    const store = useDawStore.getState();
+    if (store.project?.render_status.released_originals) {
+      try {
+        await ensureRecordingHere(
+          store.projectPath,
+          context.target.track_id,
+          context.target.source_id,
+        );
+      } catch (error) {
+        if (valid() && !isAbortError(error))
+          setState({ kind: "error", message: errorMessage(error) });
+        return;
+      }
+      if (!valid()) return;
+    }
     useDawStore.getState().beginSourcePreview({
       ownerId,
       media: {

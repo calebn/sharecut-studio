@@ -132,7 +132,11 @@ if TYPE_CHECKING:
         proxy_manifest_payload,
     )
     from podcast_mcp.services.media.range_audio import render_range_audio
-    from podcast_mcp.services.media.restore_on_demand import SourceRestoringError, restore_freed
+    from podcast_mcp.services.media.restore_on_demand import (
+        SourceRestoringError,
+        restore_freed,
+        run_restore_job,
+    )
     from podcast_mcp.services.media.results import (
         GeneratingWaveformEntry,
         ReadyWaveformEntry,
@@ -186,7 +190,11 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.storage_record import released_paths
     from podcast_mcp.services.media.storage_release import ReleaseResult, release_local
-    from podcast_mcp.services.media.storage_restore import RestoreResult, restore_local
+    from podcast_mcp.services.media.storage_restore import (
+        RestoreResult,
+        announcing_restores,
+        restore_local,
+    )
     from podcast_mcp.services.media.storage_sync import (
         StorageSyncError,
         SyncResult,
@@ -530,6 +538,7 @@ __all__ = [
     "accepted_proxy_chunk_path",
     "active_features",
     "admin_config_path",
+    "announcing_restores",
     "applied_report",
     "apply_add_overlay",
     "apply_camera_framing",
@@ -636,6 +645,7 @@ __all__ = [
     "restore_freed",
     "restore_local",
     "review_guest_audio_path",
+    "run_restore_job",
     "schedule_stem_waveforms",
     "schedule_track_waveforms",
     "segment_media_take_id",

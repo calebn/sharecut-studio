@@ -1,3 +1,12 @@
+const pauses = new WeakMap<AbortSignal, () => () => void>();
+
+export function pauseAbortTimeout(
+  signal: AbortSignal | null | undefined,
+): () => void {
+  const pause = signal ? pauses.get(signal) : undefined;
+  return pause ? pause() : () => {};
+}
+
 /**
  * Run `fn` with a signal that aborts after `ms` with a `TimeoutError`
  * DOMException carrying `message`. The timer is cleared once `fn` settles, so
@@ -18,10 +27,18 @@ export async function withAbortTimeout<T>(
   cancel?: AbortSignal,
 ): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(new DOMException(message, "TimeoutError")),
-    ms,
-  );
+  const start = () =>
+    setTimeout(
+      () => controller.abort(new DOMException(message, "TimeoutError")),
+      ms,
+    );
+  let timer = start();
+  pauses.set(controller.signal, () => {
+    clearTimeout(timer);
+    return () => {
+      timer = start();
+    };
+  });
   const onCancel = () => controller.abort(cancel?.reason);
   if (cancel?.aborted) onCancel();
   else cancel?.addEventListener("abort", onCancel, { once: true });

@@ -165,7 +165,10 @@ export function pipelineChromeLabel(
   if (headline) {
     parts.push(headline);
   }
-  const units = pipelineUnitsLabel(job, pipelineUnitNoun(job.kind));
+  const units =
+    job.kind === "storage_restore"
+      ? null
+      : pipelineUnitsLabel(job, pipelineUnitNoun(job.kind));
   if (units) {
     parts.push(units);
   }

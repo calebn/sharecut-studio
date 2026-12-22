@@ -362,6 +362,11 @@ export const TOAST_COPY = {
         ? "Not set: a take is under way."
         : "Not set: this room has ended.",
   "record.takeNotOnTimeline": "That take is not on the timeline yet.",
+  "restore.guest": "The recording is being prepared",
+  "restore.host": "Fetching your originals before this can play or export",
+  "restore.stopFailed": (detail: string) => `Couldn't stop. ${detail}`,
+  "restore.stopped": "Stopped fetching your originals.",
+  "restore.waitStopped": "Stopped waiting for the recording.",
   "review.dropCutFailed": "Could not drop your cut. Try again.",
   "review.droppedCut": (at: string) => `Dropped your cut at ${at}`,
   "review.findMoreFailed": "Could not find more suggestions.",

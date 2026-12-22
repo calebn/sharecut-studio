@@ -53,6 +53,7 @@ import type { LoadFailure } from "./stage/hosts/hostModels";
 import { StageHost } from "./stage/hosts/StageHost";
 import { ShareFlowProvider } from "./stage/hosts/shareFlow";
 import { useDawStore } from "./state/dawStore";
+import "./services/restoreWait";
 import { selectPublishKey } from "./state/publishKey";
 import { requestSavedCopyReopen, useReadsSavedCopy } from "./state/savedCopy";
 import type { DawState } from "./state/types";
