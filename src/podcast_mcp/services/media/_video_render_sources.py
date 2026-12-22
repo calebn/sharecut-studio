@@ -19,13 +19,12 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
     compute_composite_tile_rects,
     compute_tile_cover_crop,
 )
-from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSec
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Shot
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media._video_export_pieces import camera_lead_track_id
 from podcast_mcp.services.media.video_export import (
     _resolve_contained_path,
     normalize_shot_cameras,
@@ -44,6 +43,7 @@ _WINDOW_EPS = 1e-9
 _PTS_CONT_TOL_SEC = 1e-3
 
 _SpanOrHole = CameraSpan | HoleSpan | None
+_Window = tuple[str, str | None, float, float]  # camera, fallback source, start, end
 _ExpandedEntry = tuple[tuple[str, ...], str | None, tuple[_SpanOrHole, ...], float, float]
 
 
@@ -122,16 +122,16 @@ def _fallback_camera_source(
     sources: Mapping[str, Path],
     camera_id: str,
     fallback_source_id: str | None = None,
-) -> tuple[Path, str, float | None]:
+) -> tuple[Path, str]:
     cam = next((c for c in project.timeline.cameras if c.id == camera_id), None)
     if cam is not None:
         if fallback_source_id is not None and fallback_source_id in sources:
-            return sources[fallback_source_id], fallback_source_id, None
+            return sources[fallback_source_id], fallback_source_id
         if cam.media and cam.media[0].source_id in sources:
             sid = cam.media[0].source_id
-            return sources[sid], sid, None
+            return sources[sid], sid
     if fallback_source_id is not None and fallback_source_id in sources:
-        return sources[fallback_source_id], fallback_source_id, None
+        return sources[fallback_source_id], fallback_source_id
     first = next(iter(sources.items()), None)
     if first is None:
         raise CodedValueError(
@@ -139,7 +139,7 @@ def _fallback_camera_source(
             code="missing_media",
         )
     first_sid, first_path = first
-    return first_path, first_sid, None
+    return first_path, first_sid
 
 
 def _slice_pts_from_span(
@@ -168,26 +168,19 @@ def _slice_pts_from_span(
                 max(0.0, float(sp.pts_at(sample_t)) - base_pts),
                 mode,
             )
-    if (
-        isinstance(sp, HoleSpan)
-        and sp.hole.reason != "unsynced"
-        and cam is not None
-        and any(row.usable for m in cam.media for row in m.sync)
-    ):
-        fb_path, fb_id, _pts = _fallback_camera_source(project, sources, cam_id, fb_sid)
-        return fb_path, fb_id, None, "slate"
-    fb_path, fb_id, pts = _fallback_camera_source(project, sources, cam_id, fb_sid)
-    return fb_path, fb_id, pts, "play"
+    # Nothing says where a file belongs without a sync, so playing it would be a guess.
+    fb_path, fb_id = _fallback_camera_source(project, sources, cam_id, fb_sid)
+    return fb_path, fb_id, None, "slate"
 
 
 def _fill_shot_gaps(
-    ordered_windows: Sequence[tuple[str, str | None, float, float]],
+    ordered_windows: Sequence[_Window],
     w_start: float,
     w_end: float,
     fallback_cam: tuple[str, str | None],
-) -> list[tuple[str, str | None, float, float]]:
+) -> list[_Window]:
     fb_cam_id, fb_sid = fallback_cam
-    out: list[tuple[str, str | None, float, float]] = []
+    out: list[_Window] = []
     cursor = w_start
     for cam_id, sid, raw_s0, raw_s1 in ordered_windows:
         if raw_s1 <= cursor + _WINDOW_EPS or raw_s0 >= w_end - _WINDOW_EPS:
@@ -202,6 +195,24 @@ def _fill_shot_gaps(
     if cursor < w_end - _WINDOW_EPS or not out:
         out.append((fb_cam_id, fb_sid, cursor, w_end))
     return out
+
+
+def _picture_windows(
+    timeline: SessionTimeline, planned: Sequence[_Window], start: float, end: float
+) -> list[_Window]:
+    """The camera the edit shows over time, as the preview picks it.
+
+    A shot whose camera has no picture for a while shows another angle. Where no camera has one,
+    the *planned* windows stay, so the slice says why it is black.
+    """
+    out: list[_Window] = []
+    for shown in timeline.picture_spans(start, end):
+        for cam_id, sid, s0, s1 in planned:
+            a, b = max(s0, shown.start), min(s1, shown.end)
+            if b > a + _WINDOW_EPS:
+                cam = shown.camera_id
+                out.append((cam_id, sid, a, b) if cam is None else (cam, None, a, b))
+    return out or list(planned)
 
 
 def _camera_source_dims(project: EpisodeProject, source_id: str) -> tuple[int, int] | None:
@@ -229,7 +240,7 @@ def _unique_shot_cameras(
 
 def _split_windows_by_shot_also(
     project: EpisodeProject,
-    windows: Sequence[tuple[str, str | None, float, float]],
+    windows: Sequence[_Window],
 ) -> list[tuple[tuple[str, ...], str | None, float, float]]:
     shots = project.timeline.program.shots
     if not any(sh.also for sh in shots):
@@ -253,7 +264,7 @@ def _split_windows_by_shot_also(
 def _expand_camera_spans(
     project: EpisodeProject,
     timeline: SessionTimeline,
-    windows: Sequence[tuple[str, str | None, float, float]],
+    windows: Sequence[_Window],
 ) -> list[_ExpandedEntry]:
     known_cams = {c.id for c in project.timeline.cameras}
     cam_windows = _split_windows_by_shot_also(project, windows)
@@ -371,8 +382,7 @@ def _resolve_composite_tile(
     cam = next((c for c in project.timeline.cameras if c.id == cid), None)
     if cam is None:
         return CompositeTileSlice(cid, None, "", None, "slate", None)
-    has_usable_sync = any(row.usable for m in cam.media for row in m.sync)
-    if sp is None and (has_usable_sync or not (cam.media and cam.media[0].source_id in sources)):
+    if sp is None:
         return CompositeTileSlice(cid, None, "", None, "slate", None)
     if isinstance(sp, CameraSpan):
         media = next((m for m in cam.media if m.id == sp.media_id), None)
@@ -448,7 +458,7 @@ def _build_resolved_slices(
     project: EpisodeProject,
     sources: Mapping[str, Path],
     timeline: SessionTimeline,
-    windows: Sequence[tuple[str, str | None, float, float]],
+    windows: Sequence[_Window],
     base_spec: tuple[float, int, _vp.FrameRate, str],
     *,
     canvas: tuple[int, int, str] | None = None,
@@ -532,38 +542,6 @@ def _build_resolved_slices(
     return _coalesce_slices(slices)
 
 
-def _spec_overlaps_entry(
-    project: EpisodeProject,
-    timeline: SessionTimeline,
-    spec: _vo.ExportChunkSpec,
-    entry: _vo.IncrementalChunkEntry,
-) -> bool:
-    for sp in spec.shot_spans:
-        if sp.crop_key.endswith("|gap"):
-            tl_a = spec.start_sec + sp.source_start_sec
-            tl_b = spec.start_sec + sp.source_end_sec
-            if tl_b > entry.start_sec + _WINDOW_EPS and tl_a < entry.end_sec - _WINDOW_EPS:
-                return True
-            continue
-        track_id = camera_lead_track_id(project, sp.camera_id)
-        if track_id and timeline.lane_clip_spans(track_id):
-            mapped = timeline.map_source_spans(
-                track_id, [(SourceSec(sp.source_start_sec), SourceSec(sp.source_end_sec))]
-            )
-            for tl_a, tl_b in mapped[0]:
-                if (
-                    float(tl_b) > entry.start_sec + _WINDOW_EPS
-                    and float(tl_a) < entry.end_sec - _WINDOW_EPS
-                ):
-                    return True
-        elif (
-            sp.source_end_sec > entry.start_sec + _WINDOW_EPS
-            and sp.source_start_sec < entry.end_sec - _WINDOW_EPS
-        ):
-            return True
-    return False
-
-
 def resolve_chunk_shot_slices(
     project: EpisodeProject,
     sources: Mapping[str, Path],
@@ -573,17 +551,15 @@ def resolve_chunk_shot_slices(
     *,
     canvas: tuple[int, int, str] | None = None,
 ) -> tuple[ResolvedSlice, ...]:
-    """Fill gaps, expand intra-shot ``camera_spans``, quantize to CFR, and resolve slices."""
+    """What the edit shows during *entry*, cut into slices of whole frames."""
     cams = project.timeline.cameras
     fb_cam = (cams[0].id, None) if cams else (spec.shot_spans[0].camera_id, None)
-    if project.timeline.program.shots and _spec_overlaps_entry(project, timeline, spec, entry):
-        ordered = [
-            (sh.cam, None if cams else spec.shot_spans[0].source_id, sh.start, sh.end)
-            for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id))
-        ]
-    else:
-        ordered = []
-    windows = _fill_shot_gaps(ordered, entry.start_sec, entry.end_sec, fb_cam)
+    ordered = [
+        (sh.cam, None if cams else spec.shot_spans[0].source_id, sh.start, sh.end)
+        for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id))
+    ]
+    planned = _fill_shot_gaps(ordered, entry.start_sec, entry.end_sec, fb_cam)
+    windows = _picture_windows(timeline, planned, entry.start_sec, entry.end_sec)
     preset = _vp.VIDEO_EXPORT_PRESETS.get(spec.preset_id)
     eff_canvas = canvas or (
         spec.width,
@@ -616,7 +592,8 @@ def resolve_social_shot_slices(
         (sh.cam, None, sh.start, sh.end)
         for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id))
     ]
-    windows = _fill_shot_gaps(ordered, clip_plan.start_sec, clip_plan.end_sec, fb_cam)
+    planned = _fill_shot_gaps(ordered, clip_plan.start_sec, clip_plan.end_sec, fb_cam)
+    windows = _picture_windows(timeline, planned, clip_plan.start_sec, clip_plan.end_sec)
     total_nf = max(1, round(Fraction(str(clip_plan.duration_sec)) * fps.fraction))
     chunk_hash = str(clip_plan.plan.sidecar.get("subplan_hash", "0" * 64))
     preset = _vp.VIDEO_EXPORT_PRESETS.get(clip_plan.preset_id)

@@ -360,7 +360,7 @@ class VideoRenderService:
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
         cache_dir = (ws_root / cache_rel).resolve()
-        timeline = SessionTimeline(ws.project)
+        timeline = SessionTimeline(ws.project, frozen=True)
         with resolve_progress_task(
             "video_render",
             "Rendering project video",
@@ -435,7 +435,7 @@ class VideoRenderService:
         slices = resolve_social_shot_slices(
             ws.project,
             sources,
-            SessionTimeline(ws.project),
+            SessionTimeline(ws.project, frozen=True),
             clip_plan,
             fps,
             canvas=(avail.effective_width, avail.effective_height, preset.aspect),
@@ -490,6 +490,13 @@ class VideoRenderService:
 
         plan(opts.master_audio_path)
         resolve_camera_sources(ws, ws.path.parent.expanduser().resolve())
+        shown = SessionTimeline(ws.project, frozen=True).picture_spans(start_sec, end_sec)
+        covered = any(
+            ov.kind in ("broll", "still") and ov.start < end_sec and ov.end > start_sec
+            for ov in ws.project.timeline.program.overlays
+        )
+        if not covered and all(span.camera_id is None for span in shown):
+            raise _err("No synced camera recorded this part of the episode.", "missing_media")
         check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
         return _ClipRender(opts, tpl, plan)
 
