@@ -118,6 +118,8 @@
   /* The app toast floats over shell chrome and menus, under modal dialogs. */
   --z-toast: 70;
   --z-command-palette: 80;
+  /* The keyboard tooltip names the focused control over everything, palette included. */
+  --z-tooltip: 90;
 
   /* Layout — rem chrome; px canvas (lane/ruler/marker px in utils/layout.ts) */
   /* stylelint-disable-next-line meowtec/no-px -- user-approved: canvas lane height */

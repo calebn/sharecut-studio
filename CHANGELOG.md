@@ -25,6 +25,7 @@
 
 ### Fixes
 
+* Tooltips now show for keyboard users (#6510). When Tab lands on a control that has a tooltip, such as Undo, Play or a stage tab, its tooltip appears under it with the key to press, and Escape hides it. Tooltips still appear on mouse hover as before; text fields don't get one.
 * Shortcuts read the same everywhere (#6510). Tooltips, menus and the palette now all write a key as `Ctrl+Shift+Z` (or `⌘⇧Z` on a Mac), where tooltips used to say "Ctrl Z" or the screen-reader spelling. Stage tabs name their key in the tooltip ("Prepare (Ctrl+2)") and to assistive tech.
 * Record room screen-reader fixes (#6510). "Quiet please. Recording starts in 3 seconds." leaves the page once the take starts, for the host and for guests, so it is not read again mid-take. A dialog's content area is a keyboard stop only while it scrolls, so Tab no longer stops on an empty box between Close and the join sheet's name field.
 * Keyboard and screen reader fixes from the UI sweep (#6510). In Deliver, Tab from an output row now reaches that row's quick action (Add chapter, Copy notes, Find clips), on the landing too. The page title names the stage first ("Deliver | Episode 142").
