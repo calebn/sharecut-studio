@@ -50,6 +50,11 @@ export function useRovingRows(
     const changed = lastKey.current !== openKey;
     lastKey.current = openKey;
     if (changed || !root.current?.contains(document.activeElement)) reset();
+    // Focus is inside and the stop stays where the arrows put it; a verb that
+    // mounted since takes its row's stop, not the one its props gave it.
+    else
+      for (const control of controlsIn(root.current))
+        setStop(control, control.tabIndex === 0);
   });
 
   const keyDown = (event: KeyboardEvent<HTMLElement>) => {

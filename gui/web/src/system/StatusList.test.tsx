@@ -223,6 +223,47 @@ describe("StatusList as a roving nav", () => {
     expect(screen.getByRole("button", { name: "Verb a" })).toHaveFocus();
   });
 
+  it("gives a verb that mounts while focus is inside its row's stop (#6510 DA-02)", async () => {
+    function Late() {
+      const [shown, setShown] = useState(false);
+      return (
+        <StatusList label="Deliver outputs" as="nav" roving={{ openKey: "a" }}>
+          {(["a", "b"] as const).map((id) => (
+            <StatusRow
+              key={id}
+              state="done"
+              title={`Row ${id}`}
+              current={id === "a"}
+              onOpen={() => setShown(true)}
+              action={
+                id === "a" || shown
+                  ? {
+                      label: `Verb ${id}`,
+                      onAction: () => {},
+                      tabIndex: id === "a" ? 0 : -1,
+                    }
+                  : undefined
+              }
+            />
+          ))}
+        </StatusList>
+      );
+    }
+    render(<Late />);
+    control(/^Row a/).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(control(/^Row b/)).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Verb b" })).toHaveAttribute(
+      "tabindex",
+      "0",
+    );
+    expect(screen.getByRole("button", { name: "Verb a" })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+  });
+
   it("hands the tab stop back to the open row when focus leaves", async () => {
     render(<Rail />);
     control(/^Chapters/).focus();
