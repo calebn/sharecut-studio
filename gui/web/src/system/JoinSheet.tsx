@@ -118,12 +118,14 @@ function Consent({
   }
   return (
     <div className="sys-join-consent">
-      {take ? (
-        <p className="sys-join-line" role="status">
-          {lateTakeLine(host, take)}
-        </p>
-      ) : null}
-      <p className="sys-join-line">{consentLine(host, videoCapable)}</p>
+      <div className="sys-join-lines">
+        <div role="status">
+          {take ? (
+            <p className="sys-join-line">{lateTakeLine(host, take)}</p>
+          ) : null}
+        </div>
+        <p className="sys-join-line">{consentLine(host, videoCapable)}</p>
+      </div>
       <Button
         variant="link"
         aria-expanded={open}
