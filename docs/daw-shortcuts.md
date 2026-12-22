@@ -153,6 +153,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 
 | Command | Id | When | Notes |
 |---------|----|------|-------|
+| Select word | `edit.selectWord` | editStage | Select in the phone action dock, after a tap on a Script word |
 | Restore original audio | `edit.restoreClipBleed` | Loaded host project | Restore the selected automatic region in this clip. Host only. |
 | Roll clip join | `edit.rollClipJoin` | Host or shared edit mode | Join diamond + transcript boundary roll both edges |
 | Set clip gain | `edit.setClipGain` | Host or shared edit mode | Gain field in the clip inspector (-60 to +12 dB, 0.5 dB steps); with several clips selected it adjusts each by the relative delta |
