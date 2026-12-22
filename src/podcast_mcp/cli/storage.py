@@ -13,6 +13,7 @@ from podcast_mcp.services.media import (
     ByoProfile,
     ByoProfileStore,
     check_profile,
+    collect_media,
     list_profiles,
     parse_mode,
     parse_target,
@@ -171,6 +172,44 @@ def release_local_cmd(
                 "Run again with --apply to free them."
             )
         for warning in wire["warnings"]:
+            typer.echo(f"Warning: {warning}")
+    if result.failed_run:
+        raise typer.Exit(1)
+
+
+@storage_app.command("collect")
+def collect_cmd(
+    project: str = _PROJECT,
+    apply: bool = typer.Option(False, "--apply", help="Copy the files; without it, only show it"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Collect media: copy files kept in place into the project, so it moves as one folder.
+
+    A dry run unless --apply. Each original must still match what was recorded at import, and the
+    whole run must fit on the project's disk, or nothing is copied. Each copy is checked by sha256
+    before the project points at it, in one undo step. Originals are never changed or deleted. An
+    offline original needs relinking first. Exits 1 if a file with --apply is not collected.
+    """
+    result = collect_media(project, apply=apply)
+    wire = result.wire()
+    if as_json:
+        typer.echo(_json(wire))
+    else:
+        for item in wire["items"]:
+            line = f"{item['path']}: {item['status']}"
+            if item["dest"]:
+                line += f" -> {item['dest']}"
+            typer.echo(f"{line} [{item['error']}]" if item["error"] else line)
+        if not wire["items"]:
+            typer.echo("Every file is already inside the project.")
+        elif apply:
+            typer.echo(f"Copied {wire['bytes_copied']} bytes from {wire['collected']} file(s).")
+        else:
+            typer.echo(
+                f"Would copy {wire['bytes_to_copy']} bytes from {wire['would_collect']} file(s). "
+                "Run again with --apply to copy them."
+            )
+        for warning in result.warnings:
             typer.echo(f"Warning: {warning}")
     if result.failed_run:
         raise typer.Exit(1)

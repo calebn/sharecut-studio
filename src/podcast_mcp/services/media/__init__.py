@@ -148,6 +148,7 @@ if TYPE_CHECKING:
         applied_report,
         preview_report,
     )
+    from podcast_mcp.services.media.storage_collect import CollectResult, collect_media
     from podcast_mcp.services.media.storage_modes import (
         StorageModeError,
         StorageStatus,
@@ -379,6 +380,7 @@ __all__ = [
     "CameraContinuityAuditResult",
     "CameraVideoSource",
     "CaptionsConfigResult",
+    "CollectResult",
     "CompleteMultipartPartResult",
     "DownloadBusy",
     "DownloadCancelled",
@@ -525,6 +527,7 @@ __all__ = [
     "check_video_export_readiness",
     "cleanup_staged_batch_best_effort",
     "coerce_enrollment",
+    "collect_media",
     "configure_program_captions",
     "cors_blocked_message",
     "cors_rule",
