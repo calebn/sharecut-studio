@@ -10,6 +10,7 @@ import {
 import { SRC_ROOT } from "../test/sourceFiles";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
+  autoFrameAspect,
   cameraFramingScopeKey,
   clampNextCaptionLines,
   clampNormalizedFrameBox,
@@ -271,6 +272,21 @@ describe("videoReframeMath", () => {
       expect(clamped.y + clamped.h).toBeLessThanOrEqual(1);
     });
   });
+
+  it.each([
+    ["16:9", "9:16", 16 / 9, "9:16"],
+    ["9:16", "16:9", 16 / 9, "9:16"],
+    ["1:1", "16:9", 16 / 9, "1:1"],
+    ["9:16", "16:9", 9 / 16, "16:9"],
+    ["9:16", "9:16", 16 / 9, "9:16"],
+  ] as const)(
+    "auto-frames a crop saved at %s and shown at %s from a %f picture at %s",
+    (saved, shown, source, expected) => {
+      expect(autoFrameAspect<CropReframeAspect>(saved, shown, source)).toBe(
+        expected,
+      );
+    },
+  );
 
   describe("framingToNormalizedBox", () => {
     it("keeps 1-arg backward compatibility with 16:9 on 16:9", () => {

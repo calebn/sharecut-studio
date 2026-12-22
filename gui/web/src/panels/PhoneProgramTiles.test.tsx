@@ -115,8 +115,12 @@ const framed = (name: string) =>
   within(
     screen.getByRole("radiogroup", { name: "Camera to reframe" }),
   ).getByRole("radio", { name });
-const previewed = () =>
-  within(screen.getByRole("region", { name: "Phone video preview" }));
+/** The name under the picture. */
+const previewed = (name: string) =>
+  within(screen.getByRole("region", { name: "Phone video preview" })).getByText(
+    name,
+    { selector: ".pill" },
+  );
 
 describe("PhoneProgramTiles", () => {
   beforeEach(() => {
@@ -190,16 +194,17 @@ describe("PhoneProgramTiles", () => {
       "true",
     );
     expect(sent).not.toHaveBeenCalled();
-    expect(previewed().getByText("Guest")).toBeVisible();
+    expect(previewed("Guest")).toBeVisible();
 
-    // The grid leads with the live camera, and the framed camera stays put.
+    // The grid leads with the live camera, and the preview shows it.
     await user.click(framed("Host"));
     await user.click(tiles.getByRole("button", { name: "Grid (2-up)" }));
     expect(useDawStore.getState().programSession?.livePin?.pick).toEqual({
       cam: "cam-2",
       also: ["cam-1"],
     });
-    expect(framed("Host")).toBeChecked();
+    expect(framed("Show")).toBeChecked();
+    expect(previewed("Guest")).toBeVisible();
   });
 
   it("switches to the wide and to a grid", async () => {
@@ -244,19 +249,19 @@ describe("PhoneProgramTiles", () => {
     const playTo = (playheadSec: number) =>
       act(() => useDawStore.setState({ playheadSec }));
     expect(framed("Show")).toBeChecked();
-    expect(previewed().getByText("Host")).toBeVisible();
+    expect(previewed("Host")).toBeVisible();
     playTo(7);
-    expect(previewed().getByText("Guest")).toBeVisible();
+    expect(previewed("Guest")).toBeVisible();
     await expectNoA11yViolations(container);
 
     await user.click(framed("Host"));
     expect(framed("Show")).not.toBeChecked();
-    expect(previewed().getByText("Host")).toBeVisible();
+    expect(previewed("Host")).toBeVisible();
 
     await user.click(framed("Show"));
-    expect(previewed().getByText("Guest")).toBeVisible();
+    expect(previewed("Guest")).toBeVisible();
     playTo(2);
-    expect(previewed().getByText("Host")).toBeVisible();
+    expect(previewed("Host")).toBeVisible();
   });
 
   it("reframes the camera on screen while it follows the show", async () => {

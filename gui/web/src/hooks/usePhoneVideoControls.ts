@@ -12,10 +12,13 @@ import {
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { DocumentCommand } from "../types/documentCommands.generated";
-import type { ProgramFramingView } from "../types/project.generated";
+import type {
+  ProgramFramingView,
+  ProgramView,
+} from "../types/project.generated";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { toastCopy } from "../utils/toastCatalog";
-import { type CameraTimeline, fileSecOf } from "../video/cameraTimeline";
+import { fileSecOf } from "../video/cameraTimeline";
 import type {
   PhoneMonitorSize,
   PhoneSheetDetent,
@@ -24,6 +27,14 @@ import type {
   FrameSourceTierDecision,
   MonitorInteractionMode,
 } from "../video/frameSourceTiers";
+import {
+  type AspectPress,
+  type CropOf,
+  camerasOutOfSight,
+  leadShotCrop,
+  planMonitorFrame,
+  showAspectOf,
+} from "../video/monitorFrame";
 import {
   dropProjectKeys,
   needsNewManifest,
@@ -44,9 +55,13 @@ import {
   planPhoneAngleSheet,
   resolvePhoneEditorVideoTier,
 } from "../video/phoneEditControls";
+import { gridOf } from "../video/programGrids";
 import { announceVideoEdit, sendVideoEdit } from "../video/videoEdits";
 import { programShown } from "../video/videoProgramViewModel";
 import {
+  autoFrameAspect,
+  deriveSourceAspect,
+  holdEdits,
   isSameCrop,
   type LocalEdits,
   resolveAppliedAutoBox,
@@ -59,6 +74,7 @@ import {
   useShownPicture,
 } from "./useCameraTimelines";
 import { useProjectMutation } from "./useProjectMutation";
+import type { CameraMonitorState, MonitorFrame } from "./useVideoMonitor";
 import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
 const LOAD_FAILED = "Couldn't read project cameras. Try again.";
@@ -86,14 +102,20 @@ export type PhoneVideoControlsModel = {
   readonly busy: boolean;
   readonly error: string | null;
   readonly cameras: readonly VideoCameraResponse[];
+  /** The camera to reframe; null while the show has none on screen. */
   readonly activeCamera: VideoCameraResponse | null;
   readonly activeCameraId: string | null;
   /** The active camera is the one the show has on screen, until one is picked. */
   readonly followsShow: boolean;
-  readonly activeQuickFp: string | null;
+  readonly activeEntry: CameraMonitorState | null;
   readonly activeManifest: VideoManifestResponse | null;
-  readonly activeTimeline: CameraTimeline | null | undefined;
+  /** The show as it is cut, to preview while no camera is picked. */
+  readonly showFrame: MonitorFrame | null;
+  /** The shot on screen has a crop of its own, which the reframe buttons leave as it is. */
+  readonly shotHasOwnCrop: boolean;
   readonly manifestLoading: boolean;
+  /** Cameras whose picture is not known yet. */
+  readonly loadingCameraIds: readonly string[];
   readonly prepare: VideoPrepareModel;
   readonly monitorSize: PhoneMonitorSize;
   readonly sheetDetent: PhoneSheetDetent;
@@ -115,7 +137,10 @@ export type PhoneVideoControlsModel = {
 
 const readPlayheadSec = () => useDawStore.getState().playheadSec;
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
-const INITIAL_REFRAME = createCompactReframeState();
+const NO_PRESSES: readonly AspectPress[] = [];
+const NO_SHOTS: ProgramView["shots"] = [];
+
+type FramingEdit = { readonly framing: ProgramFramingView | null };
 
 function ownGet<T>(
   map: Readonly<Record<string, T>>,
@@ -153,6 +178,26 @@ function asWireAspect(aspect: string): WireReframeAspect {
 
 function cameraHasSyncedMedia(cam: VideoCameraResponse): boolean {
   return cam.media.some((m) => m.synced);
+}
+
+function phoneTierOf(
+  camera: VideoCameraResponse | null,
+  manifest: VideoManifestResponse | null,
+  mode: MonitorInteractionMode,
+  online: boolean,
+): FrameSourceTierDecision {
+  return resolvePhoneEditorVideoTier({
+    mode,
+    hasCameraMedia: (camera?.media.length ?? 0) > 0,
+    online,
+    availableTiers: {
+      proxy360p: manifestTierSegments(manifest, "proxy_360p").length > 0,
+      proxy540p: false,
+      proxy1080pLocal: false,
+      fullResStill: (manifest?.stills.length ?? 0) > 0,
+      spriteScrub: (manifest?.sprites.length ?? 0) > 0,
+    },
+  });
 }
 
 /**
@@ -193,9 +238,13 @@ export function usePhoneVideoControls(
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
   >({});
-  /** Crops sent while offline; a saved one shows from the Program. */
-  const [queuedByKey, setQueuedByKey] = useState<
-    Readonly<Record<string, LocalEdits<CompactReframeState>>>
+  /** Newest first, each once. */
+  const [aspectPressesByPath, setAspectPressesByPath] = useState<
+    Readonly<Record<string, readonly AspectPress[]>>
+  >({});
+  /** Crops being saved or sent while offline; a saved one shows from the Program. */
+  const [editsByKey, setEditsByKey] = useState<
+    Readonly<Record<string, LocalEdits<FramingEdit>>>
   >({});
   const [lastAutoReframeByKey, setLastAutoReframeByKey] = useState<
     Readonly<Record<string, AutoReframeResponse>>
@@ -215,23 +264,22 @@ export function usePhoneVideoControls(
 
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
-  const manifestReqIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
-  const manifestControllerRef = useRef<AbortController | null>(null);
+  const manifestLoadsRef = useRef(new Map<string, AbortController>());
   const mutationControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
 
   useEffect(() => {
+    const manifestLoads = manifestLoadsRef.current;
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       requestIdRef.current += 1;
-      manifestReqIdRef.current += 1;
       loadControllerRef.current?.abort();
       loadControllerRef.current = null;
-      manifestControllerRef.current?.abort();
-      manifestControllerRef.current = null;
+      for (const controller of manifestLoads.values()) controller.abort();
+      manifestLoads.clear();
       mutationControllerRef.current?.abort();
       mutationControllerRef.current = null;
     };
@@ -327,7 +375,7 @@ export function usePhoneVideoControls(
       });
       setManifestByKey((prev) => dropProjectKeys(prev, targetPath));
       setManifestFailedKeys((prev) => dropProjectKeys(prev, targetPath));
-      setQueuedByKey((prev) => dropProjectKeys(prev, targetPath));
+      setEditsByKey((prev) => dropProjectKeys(prev, targetPath));
       setLastAutoReframeByKey((prev) => dropProjectKeys(prev, targetPath));
       setSettledKey(targetPath);
       setErrorOwner(null);
@@ -412,173 +460,204 @@ export function usePhoneVideoControls(
     projectPath,
     reloadEpoch,
   );
-  const leadId = useShownPicture(
+  const shownPicture = useShownPicture(
     followsShow ? program : null,
     picture,
     readPlayheadSec,
-  )?.cameras[0];
-  const activeCamera =
-    cameras.find((cam) => cam.camera_id === leadId) ?? fixedCamera;
+  );
+  const leadId = shownPicture?.cameras[0];
+  const activeCamera = followsShow
+    ? (cameras.find((cam) => cam.camera_id === leadId) ?? null)
+    : fixedCamera;
   const activeCameraId = activeCamera?.camera_id ?? null;
-  const primaryFp = visible ? syncedQuickFp(activeCamera) : null;
 
-  const scopedKey =
-    active && activeCameraId !== null
-      ? cameraScopedKey(projectPath, activeCameraId)
-      : null;
-  const savedFraming = savedCameraFraming(program, activeCameraId);
+  /** The crop each camera shows, with what is not saved yet. */
+  const framings = useMemo(
+    () =>
+      new Map(
+        cameras.map(({ camera_id }) => {
+          const key = cameraScopedKey(projectPath, camera_id);
+          const saved = { framing: savedCameraFraming(program, camera_id) };
+          const shown = { ...saved, ...shownEdits(editsByKey, key, program) };
+          return [camera_id, shown.framing] as const;
+        }),
+      ),
+    [cameras, editsByKey, program, projectPath],
+  );
+  const showAspect = showAspectOf(
+    ownGet(aspectPressesByPath, projectPath) ?? NO_PRESSES,
+    framings,
+    program?.shots ?? NO_SHOTS,
+  );
   const autoReframe =
-    scopedKey !== null
-      ? (ownGet(lastAutoReframeByKey, scopedKey) ?? null)
+    activeCameraId !== null
+      ? (ownGet(
+          lastAutoReframeByKey,
+          cameraScopedKey(projectPath, activeCameraId),
+        ) ?? null)
       : null;
+  const activeFraming = framings.get(activeCameraId ?? "") ?? null;
+  const savedAspect = activeFraming?.aspect ?? showAspect;
   const reframeState = useMemo<CompactReframeState>(() => {
-    if (scopedKey === null) return INITIAL_REFRAME;
-    const shown = {
-      ...compactReframeOf(savedFraming),
-      ...shownEdits(queuedByKey, scopedKey, program),
-    };
+    const own = compactReframeOf(activeFraming);
     const autoFramed = isSameCrop(autoReframe, {
-      aspect: shown.aspectRatio,
-      cx: shown.focalX,
-      cy: shown.focalY,
-      zoom: shown.zoom,
+      aspect: own.aspectRatio,
+      cx: own.focalX,
+      cy: own.focalY,
+      zoom: own.zoom,
     });
-    return { ...shown, autoFramed, isDirty: shown.isDirty || autoFramed };
-  }, [autoReframe, program, queuedByKey, savedFraming, scopedKey]);
+    return createCompactReframeState({
+      aspectRatio: followsShow ? showAspect : savedAspect,
+      focalX: own.focalX,
+      focalY: own.focalY,
+      zoom: own.zoom,
+      autoFramed,
+    });
+  }, [activeFraming, autoReframe, followsShow, savedAspect, showAspect]);
   const lastAutoReframe = reframeState.autoFramed ? autoReframe : null;
 
+  const previewOn = active && visible && effectiveMonitorSize !== "off";
   const shownFiles = useShownFiles(timelines, readPlayheadSec);
-  const activeTimeline =
-    timelines && activeCameraId !== null ? timelines[activeCameraId] : null;
-  const activeQuickFp =
-    primaryFp !== null && activeCameraId !== null
-      ? (shownFiles[activeCameraId] ?? primaryFp)
-      : primaryFp;
-  const manifestScopeKey =
-    active &&
-    visible &&
-    effectiveMonitorSize !== "off" &&
-    activeQuickFp !== null
-      ? cameraScopedKey(projectPath, activeQuickFp)
-      : null;
-
-  useEffect(() => {
-    if (!manifestScopeKey || !activeQuickFp) {
-      manifestReqIdRef.current += 1;
-      manifestControllerRef.current?.abort();
-      manifestControllerRef.current = null;
-      return;
-    }
-    if (
-      ownGet(manifestByKey, manifestScopeKey) !== undefined ||
-      ownGet(manifestFailedKeys, manifestScopeKey) === true
-    ) {
-      return;
-    }
-
-    manifestControllerRef.current?.abort();
-    const controller = new AbortController();
-    manifestControllerRef.current = controller;
-    manifestReqIdRef.current += 1;
-    const reqId = manifestReqIdRef.current;
-    const targetPath = projectPath;
-    const targetScopeKey = manifestScopeKey;
-
-    const isCurrent = () =>
-      mountedRef.current &&
-      manifestReqIdRef.current === reqId &&
-      !controller.signal.aborted &&
-      projectPathRef.current === targetPath;
-
-    fetchVideoManifest(targetPath, activeQuickFp, controller.signal)
-      .then(
-        (manifest) => {
-          if (!isCurrent()) return;
-          setManifestByKey((prev) => ({ ...prev, [targetScopeKey]: manifest }));
-        },
-        (failure: unknown) => {
-          if (!isCurrent() || isAbortError(failure)) return;
-          setManifestFailedKeys((prev) => ({
-            ...prev,
-            [targetScopeKey]: true,
-          }));
-        },
-      )
-      .finally(() => {
-        if (manifestControllerRef.current === controller) {
-          manifestControllerRef.current = null;
-        }
+  const entries = useMemo<readonly CameraMonitorState[]>(() => {
+    const wanted = shownPicture
+      ? [...shownPicture.cameras, ...shownPicture.near]
+      : [activeCameraId];
+    return cameras
+      .filter((camera) => wanted.includes(camera.camera_id))
+      .map((camera) => {
+        const syncedFp = syncedQuickFp(camera);
+        const quickFp = syncedFp && (shownFiles[camera.camera_id] ?? syncedFp);
+        const manifest =
+          (previewOn &&
+            quickFp &&
+            ownGet(manifestByKey, cameraScopedKey(projectPath, quickFp))) ||
+          null;
+        return {
+          camera,
+          quickFp,
+          manifest,
+          still: null,
+          tierDecision: phoneTierOf(camera, manifest, mode, online),
+          timeline: timelines && timelines[camera.camera_id],
+        };
       });
-
-    return () => {
-      manifestReqIdRef.current += 1;
-      controller.abort();
-      if (manifestControllerRef.current === controller) {
-        manifestControllerRef.current = null;
-      }
-    };
   }, [
-    activeQuickFp,
+    activeCameraId,
+    cameras,
     manifestByKey,
-    manifestFailedKeys,
-    manifestScopeKey,
+    mode,
+    online,
+    previewOn,
     projectPath,
+    shownFiles,
+    shownPicture,
+    timelines,
   ]);
+  const activeEntry =
+    entries.find((entry) => entry.camera === activeCamera) ?? null;
+  const activeManifest = activeEntry?.manifest ?? null;
+  const tierDecision =
+    activeEntry?.tierDecision ?? phoneTierOf(null, null, mode, online);
 
-  const activeManifest =
-    manifestScopeKey !== null
-      ? (ownGet(manifestByKey, manifestScopeKey) ?? null)
-      : null;
+  const shotCrop = useMemo(
+    () => leadShotCrop(program, shownPicture, showAspect),
+    [program, showAspect, shownPicture],
+  );
+  const showFrame = useMemo<MonitorFrame | null>(() => {
+    if (!shownPicture || !previewOn) return null;
+    const cropOf: CropOf = (cameraId, isLead) =>
+      (isLead ? shotCrop : null) ?? framings.get(cameraId) ?? null;
+    const framePlan = planMonitorFrame({
+      layout: gridOf(shownPicture.cameras.length) ?? "single",
+      aspectRatio: showAspect,
+      cameraIds: shownPicture.cameras,
+      cameras: entries,
+      cropOf,
+    });
+    const hiddenCameraIds = camerasOutOfSight(framePlan, shownPicture.near);
+    return { cameras: entries, framePlan, hiddenCameraIds, cropOf };
+  }, [entries, framings, previewOn, shotCrop, showAspect, shownPicture]);
+
+  const previewFps = useMemo(
+    () => (previewOn ? entries.flatMap((entry) => entry.quickFp ?? []) : []),
+    [entries, previewOn],
+  );
+  useEffect(() => {
+    const loads = manifestLoadsRef.current;
+    const wanted = new Map(
+      previewFps.map((fp) => [cameraScopedKey(projectPath, fp), fp]),
+    );
+    for (const [key, controller] of loads) {
+      if (wanted.has(key)) continue;
+      controller.abort();
+      loads.delete(key);
+    }
+    for (const [key, fp] of wanted) {
+      if (
+        loads.has(key) ||
+        Object.hasOwn(manifestByKey, key) ||
+        Object.hasOwn(manifestFailedKeys, key)
+      ) {
+        continue;
+      }
+      const controller = new AbortController();
+      const { signal } = controller;
+      loads.set(key, controller);
+      fetchVideoManifest(projectPath, fp, signal)
+        .then(
+          (manifest) => {
+            if (signal.aborted) return;
+            // One that `onPreviewsBuilt` stored meanwhile is newer.
+            setManifestByKey((prev) =>
+              Object.hasOwn(prev, key) ? prev : { ...prev, [key]: manifest },
+            );
+          },
+          (failure: unknown) => {
+            if (signal.aborted || isAbortError(failure)) return;
+            setManifestFailedKeys((prev) => ({ ...prev, [key]: true }));
+          },
+        )
+        .finally(() => {
+          if (loads.get(key) === controller) loads.delete(key);
+        });
+    }
+  }, [manifestByKey, manifestFailedKeys, previewFps, projectPath]);
+
   const onPreviewsBuilt = useCallback(
     async (row: VideoCameraPrepareResponse, signal: AbortSignal) => {
       const fp = row.quick_fp;
       const scopeKey = cameraScopedKey(projectPath, fp);
       const loaded = ownGet(manifestByKey, scopeKey) ?? null;
-      // Another angle's list is loaded when that angle is first picked.
-      if (loaded === null && fp !== activeQuickFp) return;
+      // Another camera's list is loaded when the preview first needs it.
+      if (loaded === null && !previewFps.includes(fp)) return;
       const targetSec = fileSecOf(timelines, fp, readPlayheadSec());
       if (!needsNewManifest(loaded, row, targetSec)) return;
       const manifest = await fetchVideoManifest(projectPath, fp, signal);
       if (signal.aborted) return;
       setManifestByKey((prev) => ({ ...prev, [scopeKey]: manifest }));
     },
-    [activeQuickFp, manifestByKey, projectPath, timelines],
+    [manifestByKey, previewFps, projectPath, timelines],
   );
+  const mediaKey = cameras.map(syncedQuickFp).filter(Boolean).join("\n");
   const prepare = useVideoPrepare({
-    enabled: manifestScopeKey !== null,
+    enabled: previewOn && mediaKey !== "",
     projectPath,
-    mediaKey: cameras.map(syncedQuickFp).filter(Boolean).join("\n"),
+    mediaKey,
     getTargetSec: readPlayheadSec,
     onProgress: onPreviewsBuilt,
   });
-  const manifestLoading =
-    manifestScopeKey !== null &&
-    activeManifest === null &&
-    ownGet(manifestFailedKeys, manifestScopeKey) !== true;
-
-  const tierDecision = useMemo(() => {
-    const hasCameraMedia = (activeCamera?.media.length ?? 0) > 0;
-    const hasProxy360p =
-      activeManifest !== null &&
-      manifestTierSegments(activeManifest, "proxy_360p").length > 0;
-    const hasFullResStill =
-      activeManifest !== null && activeManifest.stills.length > 0;
-    const hasSpriteScrub =
-      activeManifest !== null && activeManifest.sprites.length > 0;
-
-    return resolvePhoneEditorVideoTier({
-      mode,
-      hasCameraMedia,
-      online,
-      availableTiers: {
-        proxy360p: hasProxy360p,
-        proxy540p: false,
-        proxy1080pLocal: false,
-        fullResStill: hasFullResStill,
-        spriteScrub: hasSpriteScrub,
-      },
-    });
-  }, [activeCamera, activeManifest, mode, online]);
+  const awaitsManifest = ({ quickFp, manifest }: CameraMonitorState) =>
+    previewOn &&
+    quickFp !== null &&
+    manifest === null &&
+    !Object.hasOwn(manifestFailedKeys, cameraScopedKey(projectPath, quickFp));
+  const loadingCameraIds = entries
+    .filter(
+      (entry) =>
+        awaitsManifest(entry) ||
+        (entry.timeline === null && timelineError === null),
+    )
+    .map((entry) => entry.camera.camera_id);
 
   const reframeRow = useMemo(
     () =>
@@ -592,10 +671,15 @@ export function usePhoneVideoControls(
 
   const reframeButtons = useMemo(
     () =>
-      reframeRow.buttons.filter(
-        (btn) => btn.kind !== "aspect" || WIRE_ASPECTS.has(btn.label),
-      ),
-    [reframeRow.buttons],
+      reframeRow.buttons
+        .filter((btn) => btn.kind !== "aspect" || WIRE_ASPECTS.has(btn.label))
+        .map((btn) =>
+          // The row has the show's aspect, which can be another camera's.
+          btn.kind === "reset"
+            ? { ...btn, disabled: activeFraming === null }
+            : btn,
+        ),
+    [activeFraming, reframeRow.buttons],
   );
 
   const setMonitorSize = useCallback(
@@ -603,9 +687,6 @@ export function usePhoneVideoControls(
       if (!active) return;
       setMonitorSizeByPath((prev) => ({ ...prev, [projectPath]: size }));
       if (size === "off") {
-        manifestReqIdRef.current += 1;
-        manifestControllerRef.current?.abort();
-        manifestControllerRef.current = null;
         setManifestByKey((prev) => dropProjectKeys(prev, projectPath));
         setManifestFailedKeys((prev) => dropProjectKeys(prev, projectPath));
       }
@@ -658,6 +739,16 @@ export function usePhoneVideoControls(
       const targetPath = projectPath;
       const targetCameraId = activeCamera.camera_id;
       const targetKey = cameraScopedKey(targetPath, targetCameraId);
+      if (action.type === "set_aspect") {
+        const press = { cameraId: targetCameraId, aspect: action.aspectRatio };
+        setAspectPressesByPath((prev) => {
+          const older = (ownGet(prev, targetPath) ?? NO_PRESSES).filter(
+            ({ cameraId, aspect }) =>
+              cameraId !== press.cameraId || aspect !== press.aspect,
+          );
+          return { ...prev, [targetPath]: [press, ...older] };
+        });
+      }
 
       const controller = new AbortController();
       mutationControllerRef.current = controller;
@@ -672,14 +763,19 @@ export function usePhoneVideoControls(
           try {
             let framing: ProgramFramingView | null = null;
             if (action.type === "auto_frame_face") {
-              const aspect = asWireAspect(reframeState.aspectRatio);
-              const result = await autoReframeCamera({
+              const aspect = asWireAspect(savedAspect);
+              const found = await autoReframeCamera({
                 projectPath: targetPath,
                 cameraId: targetCameraId,
-                aspect,
+                aspect: autoFrameAspect(
+                  aspect,
+                  asWireAspect(reframeState.aspectRatio),
+                  deriveSourceAspect(activeCamera),
+                ),
                 signal: controller.signal,
               });
               controller.signal.throwIfAborted();
+              const result = { ...found, aspect };
               setLastAutoReframeByKey((prev) => ({
                 ...prev,
                 [targetKey]: result,
@@ -688,35 +784,44 @@ export function usePhoneVideoControls(
             } else if (action.type !== "reset") {
               const next = applyCompactReframeAction(reframeState, action);
               framing = {
-                aspect: asWireAspect(next.aspectRatio),
+                aspect: asWireAspect(
+                  action.type === "set_aspect" ? next.aspectRatio : savedAspect,
+                ),
                 cx: next.focalX,
                 cy: next.focalY,
                 zoom: next.zoom,
               };
             }
             const camera_id = targetCameraId;
-            const reply = await sendVideoEdit(
-              targetPath,
-              DocumentCommand.SetCameraFraming,
-              framing ? { camera_id, framing } : { camera_id, clear: true },
-            );
-            if (isCurrentTarget()) {
-              const over = useDawStore.getState().project?.video;
-              if (reply.queued && over) {
-                const values = compactReframeOf(framing);
-                setQueuedByKey((prev) => ({
-                  ...prev,
-                  [targetKey]: { values: {}, queued: { values, over } },
-                }));
+            const sent: FramingEdit = { framing };
+            let queued: LocalEdits<FramingEdit>["queued"];
+            setEditsByKey((prev) => holdEdits(prev, targetKey, sent));
+            try {
+              const reply = await sendVideoEdit(
+                targetPath,
+                DocumentCommand.SetCameraFraming,
+                framing ? { camera_id, framing } : { camera_id, clear: true },
+              );
+              if (isCurrentTarget()) {
+                const over = useDawStore.getState().project?.video;
+                if (reply.queued && over) queued = { values: sent, over };
+                announceVideoEdit(reply, {
+                  done: toastCopy(
+                    framing ? "framing.cameraSaved" : "framing.cameraCleared",
+                  ),
+                  queued: toastCopy("framing.queued"),
+                });
               }
-              announceVideoEdit(reply, {
-                done: toastCopy(
-                  framing ? "framing.cameraSaved" : "framing.cameraCleared",
-                ),
-                queued: toastCopy("framing.queued"),
-              });
+              return reply;
+            } finally {
+              setEditsByKey((prev) => ({
+                ...prev,
+                [targetKey]: {
+                  values: {},
+                  queued: queued ?? ownGet(prev, targetKey)?.queued,
+                },
+              }));
             }
-            return reply;
           } catch (failure: unknown) {
             if (
               isAbortError(failure) ||
@@ -746,7 +851,15 @@ export function usePhoneVideoControls(
         }
       }
     },
-    [active, activeCamera, projectPath, reframeState, runMutation, setError],
+    [
+      active,
+      activeCamera,
+      projectPath,
+      reframeState,
+      runMutation,
+      savedAspect,
+      setError,
+    ],
   );
 
   const busy = active && busyPath === projectPath;
@@ -764,10 +877,12 @@ export function usePhoneVideoControls(
     activeCamera,
     activeCameraId,
     followsShow,
-    activeQuickFp,
+    activeEntry,
     activeManifest,
-    activeTimeline,
-    manifestLoading,
+    showFrame,
+    shotHasOwnCrop: shotCrop !== null,
+    manifestLoading: activeEntry !== null && awaitsManifest(activeEntry),
+    loadingCameraIds,
     prepare,
     monitorSize,
     sheetDetent,

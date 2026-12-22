@@ -35,7 +35,10 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoPrepare: async () => [],
   startVideoPrepare: async () => [],
   fetchVideoCameras: vi.fn(),
-  fetchCameraTimelines: async () => ({ cameras: {}, picture: [] }),
+  fetchCameraTimelines: async () => ({
+    cameras: {},
+    picture: [[0, 60, "cam-a", []]],
+  }),
   fetchVideoManifest: vi.fn(),
   submitDocumentCommand: vi.fn(),
 }));
@@ -420,6 +423,7 @@ describe("PhoneVideoControls", () => {
     const preview = await screen.findByRole("region", {
       name: "Phone video preview",
     });
+    await user.click(screen.getByRole("button", { name: "Host cam camera" }));
     const stage = preview.querySelector(
       ".phone-video-preview-stage",
     ) as HTMLElement | null;
@@ -477,6 +481,8 @@ describe("PhoneVideoControls", () => {
 
     // Rotated 90deg vertical camera (effective 9:16 source) cropped to 16:9 updates height ratio.
     await user.click(screen.getByRole("button", { name: "Phone cam camera" }));
+    expect(preview).toHaveAttribute("data-aspect", "9:16");
+    await user.click(screen.getByRole("button", { name: "Aspect 16:9" }));
     await user.click(screen.getByRole("button", { name: "Auto-frame" }));
     await waitFor(() => {
       expect(

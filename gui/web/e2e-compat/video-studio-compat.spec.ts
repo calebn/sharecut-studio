@@ -629,7 +629,7 @@ test.describe("video studio cross-browser compatibility", () => {
       expect(pageErrors).toEqual([]);
     });
 
-    test("renders Phone preview crop box and triggers Auto-frame on Chromium and WebKit", async ({
+    test("Auto-frame crops the show in the Phone preview, and a picked camera shows its crop box on Chromium and WebKit", async ({
       page,
       browserName,
     }) => {
@@ -647,16 +647,15 @@ test.describe("video studio cross-browser compatibility", () => {
       const previewStage = dialog.locator(".phone-video-preview-stage");
       const phoneCropBox = dialog.locator(".phone-video-crop-box");
       await expect(previewStage).toBeVisible();
-      await expect(phoneCropBox).toBeVisible();
+      const picture = previewStage.locator(".video-monitor-media");
+      await expect(picture).toHaveCount(1);
+      await expect(picture).not.toHaveAttribute("data-framed", "true");
+      await expect(phoneCropBox).toHaveCount(0);
 
       const stageBox = await previewStage.boundingBox();
-      const cropBox = await phoneCropBox.boundingBox();
       expect(stageBox).not.toBeNull();
-      expect(cropBox).not.toBeNull();
-      expect(stageBox!.width).toBeGreaterThan(0);
       expect(stageBox!.height).toBeGreaterThan(0);
-      expect(cropBox!.width).toBeGreaterThan(0);
-      expect(cropBox!.height).toBeGreaterThan(0);
+      expect(stageBox!.width / stageBox!.height).toBeCloseTo(16 / 9, 1);
 
       await dialog
         .getByRole("button", { name: "Auto-frame", exact: true })
@@ -667,10 +666,22 @@ test.describe("video studio cross-browser compatibility", () => {
         camera_id: "cam-a",
         framing: { cx: 0.42, cy: 0.31, zoom: 1.35 },
       });
-      await expect(phoneCropBox).toHaveAttribute("data-auto-framed", "true");
       await expect(
         dialog.getByText(/Auto-framed \(face detection · 22\/24 frames\)/),
       ).toBeVisible();
+      // The new crop is the picture itself while the preview plays the show.
+      await expect(picture).toHaveAttribute("data-framed", "true");
+      await expect(phoneCropBox).toHaveCount(0);
+
+      await dialog
+        .getByRole("radiogroup", { name: "Camera to reframe" })
+        .getByRole("radio", { name: "Host camera", exact: true })
+        .click();
+      await expect(phoneCropBox).toHaveAttribute("data-auto-framed", "true");
+      const cropBox = await phoneCropBox.boundingBox();
+      expect(cropBox).not.toBeNull();
+      expect(cropBox!.width).toBeGreaterThan(0);
+      expect(cropBox!.height).toBeGreaterThan(0);
 
       await expectNoHorizontalOverflow(page);
       if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
