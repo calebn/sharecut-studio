@@ -58,3 +58,10 @@ html
 .sys-sheet-takeover .sys-role {
   padding-inline: var(--space-1);
 }
+
+/* A toast over the takeover's tail: the last row scrolls clear (toastDock.ts). */
+.sys-sheet-takeover > .command-palette-body {
+  --toast-sheet-clearance: 0rem;
+  padding-block-end: var(--toast-sheet-clearance);
+  scroll-padding-block-end: var(--toast-sheet-clearance);
+}

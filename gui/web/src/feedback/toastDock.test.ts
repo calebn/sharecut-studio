@@ -251,6 +251,12 @@ describe("sheetToastClearancePx", () => {
     expect(sheetToastClearancePx(scroll, toast, 88, 16)).toBe(227);
   });
 
+  it("counts a toast that leaves less than a touch target below it", () => {
+    expect(
+      sheetToastClearancePx(scroll, { ...toast, bottom: 442 }, 88, 16),
+    ).toBe(227);
+  });
+
   it.each([
     ["below the body", { ...toast, top: 479, bottom: 552 }],
     ["above the tail", { ...toast, bottom: 400 }],

@@ -3,7 +3,7 @@ import { lastPressedRect } from "../ui/pressedControl";
 
 const ROOM_DOCK = ".sys-room-view-dock";
 const SHEET_SCROLL =
-  ".bottom-sheet:not(.bottom-sheet--column, .bottom-sheet--panel-scroll) .sys-sheet-scroll, .sys-inspector--phone:not([data-dragging]) .sys-inspector-scroll";
+  ".bottom-sheet:not(.bottom-sheet--column, .bottom-sheet--panel-scroll) .sys-sheet-scroll, .sys-sheet-takeover > .command-palette-body, .sys-inspector--phone:not([data-dragging]) .sys-inspector-scroll";
 const SHEET_CLEARANCE = "--toast-sheet-clearance";
 
 /**
@@ -41,6 +41,9 @@ type VerticalSpan = Readonly<{ top: number; bottom: number }>;
 type HorizontalSpan = Readonly<{ left: number; right: number }>;
 type MeasuredRect = VerticalSpan & HorizontalSpan;
 
+/** The fixed touch floor (`--touch-fixed`): no control fits in a thinner strip. */
+const TOUCH_FIXED_PX = 44;
+
 /** When the floating toast covers the scrollport's lower edge, allow the
  * last row to scroll entirely above it. Where no touch row fits in that band,
  * adding scroll space cannot resolve the overlap. */
@@ -55,7 +58,7 @@ export function sheetToastClearancePx(
     scroll.left < toast.right &&
     scroll.right > toast.left &&
     toast.top < scroll.bottom &&
-    toast.bottom >= scroll.bottom - gapPx;
+    toast.bottom >= scroll.bottom - Math.max(gapPx, TOUCH_FIXED_PX);
   return coversTail && clearBand >= touchRowPx + gapPx
     ? scroll.bottom - toast.top + gapPx
     : 0;
