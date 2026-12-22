@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -364,6 +365,36 @@ def _load_history_snapshot_validated(path: Path, snapshot_file: str) -> ProjectS
     return snap
 
 
+def drop_orphaned_history(project: EpisodeProject) -> bool:
+    """Reset ``project.history`` in memory when its ``history/`` folder is gone.
+
+    Every recorded step and saved snapshot lives in files under ``history/``. When that
+    folder is missing, as in a duplicate or a project file copied on its own (#6580), the
+    index points at nothing, so undo and the next edit would fail on a missing file.
+    Resetting to an empty history lets the next edit start a new one; nothing on disk
+    changes until that edit is saved. A ``history`` link to a drive that is not mounted
+    still counts as present, so a history that is only out of reach is kept. Returns
+    whether the history was dropped.
+    """
+    history = project.history
+    history_dir = project.history_dir()
+    if (history.is_empty() and not history.snapshots) or os.path.lexists(history_dir):
+        return False
+    workspace = str(project.workspace_path())
+    with _ORPHANED_HISTORY_LOCK:
+        first = workspace not in _ORPHANED_HISTORY_LOGGED
+        _ORPHANED_HISTORY_LOGGED.add(workspace)
+    if first:
+        log.warning("History folder missing for %s; starting a new history", workspace)
+    project.history = ProjectHistory()
+    return True
+
+
+# Workspaces already warned about, so a GUI poll does not repeat the warning.
+_ORPHANED_HISTORY_LOGGED: set[str] = set()
+_ORPHANED_HISTORY_LOCK = threading.Lock()
+
+
 def read_history_snapshot(project: EpisodeProject, entry: HistoryEntry) -> ProjectStateSnapshot:
     """``entry``'s snapshot file parsed (the one reader of history snapshots).
 
@@ -688,7 +719,11 @@ class ProjectStore:
         state (``match_history_to_project``). An index a commit left ahead of the saved
         project before dying is ignored with a warning, and the next commit rewrites it
         from the project's history (#576). A corrupt index raises ``ValueError``.
+
+        A history whose ``history/`` folder is missing (a duplicate or a project file
+        moved without it, #6580) is dropped first, so the next edit starts a new one.
         """
+        drop_orphaned_history(project)
         if not project.history.is_empty():
             return False
         index_path = history_index_path(project)
