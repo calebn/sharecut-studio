@@ -1,11 +1,10 @@
 import type { CSSProperties, ReactNode, Ref } from "react";
+import type { EditArrangement } from "../../utils/editArrangement";
 
 /**
  * Side by side from 1000 px, stacked on a narrower tablet, one surface at a
  * time on a phone (spec-edit, main surface).
  */
-export type EditArrangement = "side" | "stacked" | "phone";
-
 export type EditWorkspaceState = "loading" | "ingest" | "arrange";
 
 export interface EditWorkspaceViewProps {
@@ -26,6 +25,8 @@ export interface EditWorkspaceViewProps {
   /** Zoom, eye and Script toggle over the lanes. */
   corner: ReactNode;
   divider: ReactNode;
+  /** The show's picture, above the Script where the two are side by side. */
+  picture?: ReactNode;
   script: ReactNode;
   /** The whole-episode strip: on a phone inside `phone`, in Script focus above the Script. */
   overview?: ReactNode;
@@ -56,6 +57,7 @@ export function EditWorkspaceView({
   timeline,
   corner,
   divider,
+  picture,
   script,
   overview,
   phone,
@@ -137,6 +139,7 @@ export function EditWorkspaceView({
       {scriptShown ? (
         <div ref={bindings?.script} className="edit-script" tabIndex={-1}>
           {scriptFocus ? overview : null}
+          {arrangement === "side" ? picture : null}
           {script}
         </div>
       ) : null}

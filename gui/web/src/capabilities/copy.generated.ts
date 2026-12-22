@@ -697,6 +697,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Next switch",
     tooltip: "Go on to the next unreviewed switch without marking this one",
   },
+  "daw.video.togglePicture": {
+    label: "Show or hide picture",
+    tooltip: "Show or hide the picture above the Script",
+  },
   "daw.video.endReview": {
     label: "Done reviewing",
     tooltip: "Stop stepping through the director's switches",
@@ -764,7 +768,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   trackHeadersWell: "daw.track.deselectAll",
   "trackHeaders.soloChip": "daw.track.clearSolo",
   trackMix: "daw.track.clearSolo",
-  editCorner: "daw.range.arm",
+  editCorner: "daw.video.togglePicture",
   "timeline.followPill": "daw.view.followPlayhead",
   "actionBar.revealSelection": "daw.view.revealSelection",
   stageBar: "daw.stage.deliver",
@@ -810,4 +814,5 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "prepare.applyWordList": "daw.transcript.applyWordList",
   "videoProgram.angleStrip": "daw.video.pinGrid",
   shotInspector: "daw.video.reviewShots",
+  editPicture: "daw.video.togglePicture",
 };

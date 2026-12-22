@@ -24,6 +24,7 @@ describe("programSession slice", () => {
       reviewRoster: [],
       inFlightShotIds: [],
       studioOpen: false,
+      editPictureShown: false,
       studioIntent: null,
     });
   });

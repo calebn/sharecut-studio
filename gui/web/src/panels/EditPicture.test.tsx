@@ -1,0 +1,221 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fetchCameraTimelines,
+  fetchVideoCameras,
+  fetchVideoManifest,
+} from "../api";
+import { execute } from "../commands/execute";
+import { registerDawCommands } from "../commands/register";
+import { type ModelsApi, ModelsContext } from "../models/useModels";
+import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
+import { expectNoA11yViolations } from "../test/a11y";
+import { programCamera } from "../test/programFixtures";
+import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import { videoCamera, videoManifest } from "../test/videoMonitorFixtures";
+import { showEpisode } from "../test/videoReframeFixtures";
+import { stubViewportShell } from "../test/viewportShell";
+import { editPicture } from "../video/editPicturePref";
+import { EditPicture } from "./EditPicture";
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  cancelVideoPrepare: async () => [],
+  fetchVideoPrepare: vi.fn(async () => []),
+  startVideoPrepare: vi.fn(async () => []),
+  fetchVideoStill: vi.fn(async () => {
+    throw new Error("no still");
+  }),
+  fetchCameraTimelines: vi.fn(),
+  fetchVideoCameras: vi.fn(),
+  fetchVideoManifest: vi.fn(),
+}));
+
+const announceStatus = vi.fn();
+const PATH = "/episodes/ep/episode.sharecut";
+const models: ModelsApi = {
+  ...modelsApi({ status: modelStatus(registryRows()) }),
+  video: true,
+};
+const picture = () => screen.findByRole("region", { name: "Picture" });
+const hidden = () =>
+  waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Picture" })).toBeNull(),
+  );
+const show = () =>
+  render(
+    <ModelsContext.Provider value={models}>
+      <EditPicture />
+    </ModelsContext.Provider>,
+  );
+
+describe("EditPicture", () => {
+  beforeEach(() => {
+    registerDawCommands();
+    localStorage.clear();
+    editPicture.set(true);
+    // The monitor in the Video studio was left on one camera.
+    localStorage.setItem("sharecut:videoMonitor:layout", "single");
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera(), videoCamera({ camera_id: "cam-b" })],
+    });
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_path, quickFp) =>
+      videoManifest({ quick_fp: quickFp }),
+    );
+    vi.mocked(fetchCameraTimelines).mockResolvedValue({
+      cameras: {},
+      picture: [[0, 60, "cam-a", ["cam-b"]]],
+    });
+    showEpisode(PATH);
+    useDawStore.setState({
+      announceStatus,
+      stage: "edit",
+      guestMode: null,
+      playheadSec: 5,
+      isPlaying: false,
+      scriptCollapsed: false,
+      scriptFocus: false,
+      shellBreakpoint: "desktop",
+      programSession: emptyProgramSession(PATH),
+    });
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    act(() =>
+      useDawStore.setState({
+        project: null,
+        projectPath: "",
+        programSession: null,
+      }),
+    );
+  });
+
+  it("plays the show, whatever the Video studio was left on, and passes axe", async () => {
+    const { container } = show();
+    await picture();
+    await waitFor(() =>
+      expect(
+        container
+          .querySelector(".video-monitor-stage")
+          ?.getAttribute("data-layout"),
+      ).not.toBe("single"),
+    );
+    await expectNoA11yViolations(container);
+  });
+
+  it("hides and comes back, brings a hidden Script back, and says so", async () => {
+    const user = userEvent.setup();
+    show();
+    await picture();
+    await user.click(screen.getByRole("button", { name: "Hide picture" }));
+    await hidden();
+    expect(editPicture.get()).toBe(false);
+
+    useDawStore.setState({ scriptCollapsed: true });
+    await act(() => execute("video.togglePicture"));
+    await picture();
+    expect(useDawStore.getState().scriptCollapsed).toBe(false);
+    expect(announceStatus).toHaveBeenLastCalledWith("Picture shown");
+  });
+
+  it("leaves the picture to the Video studio while that is open, and offers camera previews while shown", async () => {
+    show();
+    await picture();
+    const session = () => useDawStore.getState().programSession;
+    expect(session()?.editPictureShown).toBe(true);
+    const preview = () => execute("video.previewAngle", { index: 1, on: true });
+    expect(await preview()).toMatchObject({ status: "ok" });
+    expect(session()?.previewIndex).toBe(1);
+    act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));
+    await hidden();
+    expect(session()?.editPictureShown).toBe(false);
+    act(() =>
+      useDawStore.getState().patchProgramSession({ studioOpen: false }),
+    );
+    await picture();
+    await act(() => execute("video.togglePicture"));
+    await hidden();
+    expect(await preview()).not.toMatchObject({ status: "ok" });
+  });
+
+  it("keeps the keyboard's place in the Script after Hide picture", async () => {
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models}>
+        <div className="edit-script" tabIndex={-1} data-testid="script">
+          <EditPicture />
+        </div>
+      </ModelsContext.Provider>,
+    );
+    (await screen.findByRole("button", { name: "Hide picture" })).focus();
+    await user.keyboard("{Enter}");
+    await hidden();
+    expect(screen.getByTestId("script")).toHaveFocus();
+  });
+
+  it("shows one camera on a project without a Program", async () => {
+    localStorage.setItem("sharecut:videoMonitor:layout", "pip");
+    act(() =>
+      showEpisode(PATH, {
+        cameras: [
+          programCamera("cam-a", { synced: false }),
+          programCamera("cam-b", { synced: false }),
+        ],
+        shots: [],
+      }),
+    );
+    const { container } = show();
+    await picture();
+    expect(
+      container
+        .querySelector(".video-monitor-stage")
+        ?.getAttribute("data-layout"),
+    ).toBe("single");
+  });
+
+  it("says when the cameras could not be read, and tries again", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchVideoCameras).mockRejectedValueOnce(new Error("offline"));
+    show();
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await picture();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+    );
+  });
+
+  it("offers another try when only the edited show could not be read", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchCameraTimelines).mockRejectedValueOnce(new Error("offline"));
+    show();
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+    );
+    expect(fetchCameraTimelines).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers Shift+V only where the picture has a place", async () => {
+    act(() => useDawStore.setState({ shellBreakpoint: "tablet" }));
+    stubViewportShell("tablet", { wide: false });
+    expect(await execute("video.togglePicture")).not.toMatchObject({
+      status: "ok",
+    });
+    expect(editPicture.get()).toBe(true);
+    stubViewportShell("tablet", { wide: true });
+    expect(await execute("video.togglePicture")).toMatchObject({
+      status: "ok",
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for nothing on a project without cameras", () => {
+    act(() => showEpisode(PATH, { cameras: [], shots: [] }));
+    const { container } = show();
+    expect(container).toBeEmptyDOMElement();
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+  });
+});

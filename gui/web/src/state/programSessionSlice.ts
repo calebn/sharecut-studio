@@ -21,6 +21,8 @@ export type ProgramSession = Readonly<{
   /** One entry per command still being sent. */
   inFlightShotIds: readonly string[];
   studioOpen: boolean;
+  /** Edit draws the picture above the Script now. */
+  editPictureShown: boolean;
   studioIntent: StudioIntent | null;
 }>;
 
@@ -42,6 +44,7 @@ export function emptyProgramSession(hostPath: string): ProgramSession {
     reviewRoster: [],
     inFlightShotIds: [],
     studioOpen: false,
+    editPictureShown: false,
     studioIntent: null,
   };
 }

@@ -5714,6 +5714,30 @@
       }
     },
     {
+      "id": "daw.video.togglePicture",
+      "label": "Show or hide picture",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "pictureInEdit"
+      ],
+      "surfaces": {
+        "command": "video.togglePicture",
+        "gui": [
+          "editPicture",
+          "editCorner"
+        ],
+        "keyboard": "Shift+V"
+      },
+      "omit": {},
+      "tooltip": "Show or hide the picture above the Script",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.video.endReview",
       "label": "Done reviewing",
       "effect": "view",

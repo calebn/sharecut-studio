@@ -2,9 +2,8 @@ import { vi } from "vitest";
 import { SHORT_VIEWPORT_MQ } from "../hooks/useShortViewport";
 import { PHONE_MQ, TABLET_MQ } from "../hooks/useViewportClass";
 import type { ShellBreakpoint } from "../state/types";
+import { SIDE_BY_SIDE_MQ } from "../utils/editArrangement";
 import { COARSE_POINTER_MQ } from "../utils/handheldScreen";
-
-const SIDE_BY_SIDE_MQ = "(min-width: 62.5rem)";
 
 /** Stub layout media queries for the shell, Edit arrangement, short height and handheld landscape. */
 export function stubViewportShell(

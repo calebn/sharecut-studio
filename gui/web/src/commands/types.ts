@@ -68,6 +68,7 @@ export type ContextPredicateId =
   | "stageHandoffReady"
   | "canUndo"
   | "canRedo"
+  | "pictureInEdit"
   | "programShown"
   | "programKeysActive"
   | "programPreviewActive"

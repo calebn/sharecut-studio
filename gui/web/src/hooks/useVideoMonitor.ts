@@ -93,6 +93,8 @@ export type UseVideoMonitorOptions = {
   readonly initialCameraId?: string | null;
   /** Open on `initialCameraId` alone where the monitor would play the show. */
   readonly startOnCamera?: boolean;
+  /** Play the show wherever there is one, whatever layout the monitor was left on. */
+  readonly followShow?: boolean;
   readonly onSelectCamera?: (cameraId: string) => void;
 };
 
@@ -200,6 +202,7 @@ export function useVideoMonitor(
     online = true,
     initialCameraId = null,
     startOnCamera = false,
+    followShow = false,
     onSelectCamera,
   } = options;
   const normalizedInitialCameraId = normalizeFocusId(initialCameraId);
@@ -409,15 +412,15 @@ export function useVideoMonitor(
   const offersProgram = programShown(program);
   const playsShow =
     offersProgram &&
-    chosenLayout === "program" &&
-    cameraViewPath !== projectPath;
+    (followShow ||
+      (chosenLayout === "program" && cameraViewPath !== projectPath));
   const shownPicture = useShownPicture(
     playsShow ? program : null,
     picture,
     readTargetSec,
   );
   const cameraLayout = layoutForCameras(
-    chosenLayout === "program" ? "single" : chosenLayout,
+    followShow || chosenLayout === "program" ? "single" : chosenLayout,
     scoped?.visible ? scoped.cameras.length : 0,
   );
   const cameraTiles = isGrid(cameraLayout) ? gridSize(cameraLayout) : 1;

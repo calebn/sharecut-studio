@@ -1,10 +1,4 @@
-import {
-  type CSSProperties,
-  type ReactNode,
-  useCallback,
-  useMemo,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { seekTransport } from "../commands/seek";
 import {
   type CameraMonitorState,
@@ -24,13 +18,8 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import type {
-  AspectRatio,
-  CompositorSlotPlan,
-  FitMode,
-} from "../video/compositorLayout";
+import type { AspectRatio, FitMode } from "../video/compositorLayout";
 import { useFullHdPreviews } from "../video/fullHdPreviewPref";
-import { slotPlaceVars } from "../video/monitorFrame";
 import type { MonitorLayout } from "../video/monitorHelpers";
 import {
   EMPTY_MONITOR_OVERLAY_BUNDLE,
@@ -45,11 +34,10 @@ import {
 } from "../video/monitorSlotMedia";
 import { pictureSec } from "../video/pictureClock";
 import { gridLabel, gridsFor } from "../video/programGrids";
-import { MonitorCameraSlots } from "./MonitorCameraSlots";
+import { MonitorStage } from "./MonitorStage";
 import { PictureSyncControls } from "./PictureSyncControls";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { ConnectedVideoFilmstripBar } from "./VideoFilmstripBar";
-import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
 import { VideoPrepareStatus } from "./VideoPrepareStatus";
 
 const SECTION_LABEL = "Video monitor";
@@ -91,13 +79,6 @@ const BADGE_META: Record<
   offline_slate: { label: "Offline", tone: "warning" },
   no_video: { label: "No video yet", tone: "neutral" },
   no_picture: { label: "No picture here", tone: "neutral" },
-};
-
-const SLATE_LABELS: Record<string, string> = {
-  no_camera: "No camera assigned",
-  offline: "Camera offline",
-  preparing_video: "Preparing video",
-  hole_hatch: "No signal in gap",
 };
 
 function createSpriteUrlResolver(
@@ -167,32 +148,6 @@ function CaptureFrameButton({
     >
       {model.busy ? "Capturing frame…" : "Capture frame"}
     </Button>
-  );
-}
-
-function SlateSlot({
-  model,
-  slot,
-}: {
-  readonly model: VideoMonitorModel;
-  readonly slot: Extract<CompositorSlotPlan, { kind: "slate" }>;
-}) {
-  const label = SLATE_LABELS[slot.slate] ?? "No camera";
-  const camera = model.cameras.find(
-    (entry) => entry.camera.camera_id === slot.cameraId,
-  )?.camera;
-  return (
-    <div
-      className="video-monitor-slot"
-      data-slot-kind="slate"
-      data-slate={slot.slate}
-      style={slotPlaceVars(slot, model.framePlan) as CSSProperties}
-    >
-      <div className="video-monitor-slot-top">
-        <span>{camera ? camera.label.trim() || camera.camera_id : label}</span>
-        <Pill tone="warning">{label}</Pill>
-      </div>
-    </div>
   );
 }
 
@@ -302,7 +257,6 @@ export function VideoMonitorPanel({
   }
 
   const layouts = layoutOptions(model);
-  const slates = model.framePlan.slots.filter((slot) => slot.kind === "slate");
 
   return (
     <section
@@ -397,35 +351,15 @@ export function VideoMonitorPanel({
         </div>
       </div>
 
-      <div className="video-monitor-stage-frame">
-        <div
-          className="video-monitor-stage"
-          data-aspect={model.aspectRatio}
-          data-layout={model.framePlan.layout}
-          role="region"
-          aria-label="Compositor viewport"
-        >
-          {slates.map((slot) => (
-            <SlateSlot key={slot.slotIndex} model={model} slot={slot} />
-          ))}
-          <MonitorCameraSlots
-            frame={model}
-            reloadEpoch={model.reloadEpoch}
-            selectedCameraId={model.selectedCameraId}
-          >
-            {(entry, slot) => (
-              <CameraSlotLabels model={model} entry={entry} fit={slot.fit} />
-            )}
-          </MonitorCameraSlots>
-          {hasOverlays && showOverlays ? (
-            <ConnectedVideoMonitorOverlayLayers
-              bundle={overlayBundle}
-              aspectRatio={model.aspectRatio}
-              explicitPlayheadSec={playheadSec}
-            />
-          ) : null}
-        </div>
-      </div>
+      <MonitorStage
+        model={model}
+        overlays={hasOverlays && showOverlays ? overlayBundle : null}
+        playheadSec={playheadSec}
+      >
+        {(entry, slot) => (
+          <CameraSlotLabels model={model} entry={entry} fit={slot.fit} />
+        )}
+      </MonitorStage>
 
       {selectedEntry && selectedEntry.timeline !== null ? (
         <ConnectedVideoFilmstripBar

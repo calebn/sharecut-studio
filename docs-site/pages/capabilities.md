@@ -194,6 +194,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Review switches | view | `video.review` | — (The Program bar's Review button) | — | `programBar` | — | — | — | — | none · none |
 | Previous switch | view | `video.reviewPrev` | `ArrowLeft` | — | `programBar` | — | — | — | — | none · none |
 | Next switch | view | `video.reviewNext` | `ArrowRight` | — | `programBar` | — | — | — | — | none · none |
+| Show or hide picture | view | `video.togglePicture` | `Shift+V` | — | `editPicture`, `editCorner` | — | — | — | — | none · none |
 | Done reviewing | view | `video.endReview` | `Escape` | — | `programBar` | — | — | — | — | none · none |
 | Mark all reviewed | project | `video.markAllReviewed` | — (A button on the Program bar; one press marks every switch) | — | `programBar` | `video_program_tool` | `podcast video program review` | — | — | none · none |
 
