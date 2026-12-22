@@ -638,3 +638,39 @@ def test_many_cuts_do_not_add_up_to_lost_frames(tmp_path: Path, rate: tuple[int,
         assert abs(shown / fps.fps - start) <= 0.5 / fps.fps + 1e-6
         shown += frames
     assert shown == round(at * fps.fps)
+
+
+def test_changing_one_shot_renders_only_the_pieces_it_is_in(tmp_path: Path) -> None:
+    ws = _setup_240s_ws(tmp_path / "ep_recut")
+    project = ws.project
+    (ws.path.parent / "raw" / "cam_b.mp4").write_bytes(b"other-camera-bytes")
+    first = project.timeline.cameras[0]
+    project.sources.append(
+        project.sources[1].model_copy(update={"id": "src_cam_b", "path": "raw/cam_b.mp4"})
+    )
+    sync = first.media[0].sync[0].model_copy(update={"id": "sync_b", "offset_sec": 7.3})
+    media = CameraMedia(id="cam_b_m1", source_id="src_cam_b", sync=[sync])
+    project.timeline.cameras.append(
+        first.model_copy(update={"id": "cam_b", "label": "Cam B", "media": [media]})
+    )
+    project.timeline.program.shots = [
+        Shot(id=f"s{n}", start=n * 12.0, end=(n + 1) * 12.0, cam="cam_b" if n % 2 else "cam_a")
+        for n in range(20)
+    ]
+    save_project(project, ws.path)
+
+    def export() -> tuple[int, int, int]:
+        done = VideoRenderService(
+            ffmpeg_bin="ffmpeg", probe=_SW_PROBE, runner=_fake_runner([])
+        ).render_project_video(
+            ProjectWorkspace.open(ws.path), options=VideoRenderOptions(preset_id="youtube_1080p")
+        )
+        return done.total_chunks, done.cache_hits, done.chunks_rendered
+
+    assert export() == (4, 0, 4)
+    for shot in (0, 7, 19):
+        edit = ProjectWorkspace.open(ws.path)
+        changed = edit.project.timeline.program.shots[shot]
+        changed.cam = "cam_a" if changed.cam == "cam_b" else "cam_b"
+        save_project(edit.project, edit.path)
+        assert export() == (4, 3, 1), changed.id
