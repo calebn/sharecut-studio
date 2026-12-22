@@ -86,7 +86,11 @@ export function useAutoRefreshMix(enabled: boolean): void {
   const [recheck, setRecheck] = useState(0);
   const breakdown = useStaleRenderBreakdown(project);
   const key =
-    project && projectHasSourceAudio(project) ? mixRebuildKey(breakdown) : null;
+    project &&
+    projectHasSourceAudio(project) &&
+    !project.render_status.released_originals
+      ? mixRebuildKey(breakdown)
+      : null;
   const editHead = project ? editHeadOf(project) : null;
   const epochRef = useRef<number>(projectEpoch);
   const lastKey = useRef<string | null>(null);

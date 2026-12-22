@@ -55,6 +55,7 @@ from podcast_mcp.util.progress import (
 )
 from podcast_mcp.util.source_spans import source_span_timeline_bounds
 from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path, track_audio_path
+from podcast_mcp.util.workspace_paths import raise_if_released
 
 _LOG = logging.getLogger(__name__)
 
@@ -180,10 +181,8 @@ def build_track_rms_caches(
 
     identity = None
     if track_ids is None and window is None:
-        try:
+        with contextlib.suppress(OSError, CalledProcessError, ValueError):
             identity = audio_identity(project, unprocessed=unprocessed, defaults=defaults)
-        except (OSError, CalledProcessError, ValueError):
-            identity = None
     degraded = False
     caches: dict[str, TrackRmsCache] = {}
     sources: dict[Path, np.ndarray] = {}
@@ -216,6 +215,7 @@ def build_track_rms_caches(
                 caches[tid] = readers[tid]()
                 continue
             except (OSError, CalledProcessError, NoAudioDecodedError, ValueError) as exc:
+                raise_if_released(exc)
                 # No unprocessed render: the track's evidence stays as before, processed.
                 degraded = True
                 _LOG.warning(
@@ -238,7 +238,8 @@ def build_track_rms_caches(
                 if spans
                 else [track_audio_path(project, tid).resolve()]
             )
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            raise_if_released(exc)
             continue
         raw_tracks[tid] = spans, paths
 

@@ -1008,6 +1008,8 @@ def test_play_cli_paths_cover_misses(tmp_path, monkeypatch):
     project = tmp_path / "episode.sharecut"
     project.write_text("{}")
 
+    monkeypatch.setattr("podcast_mcp.cli.play.restore_freed", lambda _ws: None)
+
     class FakeWS:
         @staticmethod
         def open(path):

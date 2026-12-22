@@ -19,6 +19,7 @@ from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.pipeline.helpers import ffmpeg
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.range_audio import append_range_gap
+from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progress_task
@@ -143,6 +144,7 @@ class BounceService:
         cancel_check: Callable[[], bool] | None = None,
     ) -> list[Path]:
         req = req or BounceRequest()
+        restore_freed(self.ws)
         with self.ws.transaction():
             tracks = self.validate(req)
             project = snapshot_project(self.ws.project)

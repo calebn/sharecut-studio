@@ -38,6 +38,7 @@ from podcast_mcp.services.document.warm_preview_results import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 log = logging.getLogger(__name__)
 
@@ -302,7 +303,7 @@ class SessionSuggestionService:
             try:
                 self.preview(suggestion_id, mode=mode, dry_run=True, lock_timeout=lock_timeout)
                 sides[mode] = "ready"
-            except (CodedValueError, KeyError, ValueError):
+            except (CodedValueError, KeyError, SourceReleasedError, ValueError):
                 log.debug("session %s not warmed for %s", mode, suggestion_id, exc_info=True)
                 sides[mode] = "unavailable"
             except OSError:

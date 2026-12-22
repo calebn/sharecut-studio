@@ -16,10 +16,12 @@ import logging
 import os
 import stat
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
+from filelock import Timeout
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ObjectStoreConfig
@@ -29,6 +31,7 @@ from podcast_mcp.models.video import RemoteCopy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
 from podcast_mcp.services.media.storage_record import clear_released, record_release
+from podcast_mcp.services.media.storage_restore import restore_lock
 from podcast_mcp.services.media.storage_sync import (
     SHA256_METADATA,
     ClientFactory,
@@ -78,9 +81,11 @@ RECORD_FAILED = "storage_release_record_failed"
 UNLINK_FAILED = "storage_release_unlink_failed"
 UNKNOWN_SOURCE = "storage_release_unknown_source"
 VIDEO_SKIPPED = "storage_release_video_not_synced"
-NEEDS_RESTORE = (
-    "storage_release_needs_restore: a freed original is not on this computer. Run "
-    "podcast storage restore-local before you play, export, share or transcribe it."
+RESTORING = "storage_release_restoring"
+ON_DEMAND = (
+    "storage_release_on_demand: a freed original is fetched back from your bucket when you play, "
+    "export or render, so your bucket must be reachable then. podcast storage restore-local "
+    "brings every freed original back now."
 )
 
 
@@ -375,11 +380,19 @@ def release_local(
             f"The project has no source at {', '.join(unknown)}.", code=UNKNOWN_SOURCE
         )
     run = _Run(ws, name, client_factory or ObjectStoreClient, config, apply, store)
-    for path in wanted:
-        run.visit(path, grouped[path])
+    try:
+        with restore_lock(ws.project, timeout=0) if apply else nullcontext():
+            for path in wanted:
+                run.visit(path, grouped[path])
+    except Timeout as exc:
+        raise StorageReleaseError(
+            "A restore of this project's originals is running, so nothing was freed. "
+            "Run this again when it finishes.",
+            code=RESTORING,
+        ) from exc
     warnings = list(run.warnings)
     if any(i["status"] in ("would_release", "released", "already_released") for i in run.items):
-        warnings.append(NEEDS_RESTORE)
+        warnings.append(ON_DEMAND)
     return ReleaseResult(name, apply, run.items, warnings)
 
 

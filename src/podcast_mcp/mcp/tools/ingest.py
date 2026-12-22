@@ -11,6 +11,7 @@ from podcast_mcp.services.document import PlayRequest, PlayService
 from podcast_mcp.services.media import (
     IngestService,
     import_folder_report_to_dict,
+    restore_freed,
     suggest_alignment_for_manifest,
     suggest_result_to_dict,
     verify_result_to_dict,
@@ -87,6 +88,7 @@ def play_compare_tool(
 ) -> str:
     """Play each dialogue track then premix for the same timeline range."""
     ws = ProjectWorkspace.open(project_path)
+    restore_freed(ws)
     result = PlayService(ws).play(
         PlayRequest(
             source="premix",

@@ -82,6 +82,7 @@ from podcast_mcp.services.document_sync import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,
     parse_view_projection,
 )
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.services.session_sync import is_loopback_host
 from podcast_mcp.util.coded_error import CodedError, GuardRefusal
 from podcast_mcp.util.process import SPAWN_ERRORS
@@ -630,6 +631,8 @@ def get_audio(
     if review_version_id:
         transport_kind = f"review:{review_version_id}"
         transport_track = None
+    if rerender or transport_kind.strip().lower() in ("raw", "track"):
+        restore_freed(ws, wait=False)
     with operation(project_ref(ws.project)) as workspace:
         try:
             transport = resolve_viewer_transport(

@@ -40,6 +40,7 @@ from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.pipeline.helpers import ffmpeg
 from podcast_mcp.pipeline.results import StepReuseReporter
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.services.pipeline.export_config import (
     ExportSettingsEvidence,
     canonical_export_defaults,
@@ -268,6 +269,7 @@ class PipelineService:
         defaults = (
             dict(merge_pipeline_config(config)) if config is not None else self._run_defaults()
         )
+        restore_freed(self.ws)
         with merge_base_marker(self.ws.project):
             return self._run_effective(
                 defaults=copy.deepcopy(defaults),
@@ -290,6 +292,7 @@ class PipelineService:
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
     ) -> PipelineRunResult:
+        restore_freed(self.ws)
         with merge_base_marker(self.ws.project):
             return self._run_effective(
                 defaults=copy.deepcopy(intent.config),
@@ -550,6 +553,7 @@ class PipelineService:
         so the job's done no longer includes the transcript reconcile.
         """
         if rerender:
+            restore_freed(self.ws)
             reserved_fp: str | None = None
             result: PreviewRender | None = None
 
@@ -597,6 +601,7 @@ class PipelineService:
     def render_final(self) -> Path:
         # Lock, then checkpoint: the wait can last minutes and the render must see the
         # project as saved when it ends (#482). The steps' own render_lock re-enters this hold.
+        restore_freed(self.ws)
         persist = self._save_merged_callback("render final")
         with merge_base_marker(self.ws.project), render_lock(self.ws.project):
             self.ws.checkpoint()
@@ -615,6 +620,7 @@ class PipelineService:
         *,
         cancel_check: Callable[[], bool] | None = None,
     ) -> AudioExportResult:
+        restore_freed(self.ws)
         defaults = canonical_export_defaults(self._run_defaults(), formats)
         captured: list[tuple[ExportFormatSpec, ...]] = []
         persist = self._save_merged_callback("export audio")
@@ -682,6 +688,7 @@ class PipelineService:
         ``artifacts/export_parts.json`` for staleness. An overwrite an earlier process left half done
         is rolled back or finished first (``recover_replace_journals``).
         """
+        restore_freed(self.ws)
         defaults = canonical_export_defaults(self._run_defaults(), formats)
         with resolve_progress_task(
             "export_part", "Exporting a part", total=2, prefer_parent=True
@@ -753,6 +760,7 @@ class PipelineService:
                 code="export_variant_storage_invalid",
             )
 
+        restore_freed(self.ws)
         with (
             resolve_progress_task(
                 "export_variant",

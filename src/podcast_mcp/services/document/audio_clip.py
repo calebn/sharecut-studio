@@ -23,6 +23,7 @@ from podcast_mcp.services.document.play import PlayRequest, PlayService
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import track_audio_path, track_has_audio
 from podcast_mcp.util.wav import pcm_wav_header
+from podcast_mcp.util.workspace_paths import raise_if_freed
 
 MAX_AUDIO_CLIP_SEC = 6.0
 DEFAULT_AUDIO_CLIP_SR = 16_000
@@ -181,6 +182,7 @@ def _load_clip_samples(
         if track is None:
             raise CodedValueError(f"Unknown track_id: {track_id}", code="track_not_found")
         path = track_audio_path(ws.project, track_id)
+        raise_if_freed(ws.project, path, f"track {track_id}")
         if path is None or not path.is_file():
             raise CodedValueError(
                 f"Track {track_id} has no readable source audio", code="audio_unavailable"

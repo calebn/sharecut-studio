@@ -14,6 +14,7 @@ from podcast_mcp.services.document import (
     extract_bounded_audio_clip,
     to_mcp_audio_content,
 )
+from podcast_mcp.services.media import restore_freed
 
 
 def play_audio_tool(
@@ -32,6 +33,7 @@ def play_audio_tool(
 ) -> str:
     """Extract and optionally play audio (processed:<id>, track:<id>, premix, export)."""
     ws = ProjectWorkspace.open(project_path)
+    restore_freed(ws)
     result = PlayService(ws).play(
         PlayRequest(
             source=source,
@@ -97,6 +99,7 @@ def play_transcript_query_tool(
             },
         )
     source = f"processed:{m.track_id}" if processed else f"track:{m.track_id}"
+    restore_freed(ws)
     result = PlayService(ws).play(
         PlayRequest(
             source=source,
@@ -150,6 +153,7 @@ def play_compose_tool(
     timeline (session) seconds. Does not change mute/solo/FX on the project.
     """
     ws = ProjectWorkspace.open(project_path)
+    restore_freed(ws)
     result = PlayService(ws).play_compose(
         track_ids,
         start_sec,
@@ -266,6 +270,7 @@ def play_ab_tool(
     Leaves the history cursor on ``after_index``. Default gap is 0.4s.
     """
     ws = ProjectWorkspace.open(project_path)
+    restore_freed(ws)
     result = PlayService(ws).play_history_ab(
         before_index,
         after_index,
@@ -339,6 +344,7 @@ def play_pending_preview_tool(
     Does not mutate the project.
     """
     ws = ProjectWorkspace.open(project_path)
+    restore_freed(ws)
     result = PlayService(ws).play_pending_preview(
         edit_id,
         mode=mode,

@@ -1395,6 +1395,10 @@
       "reason": "Download name of the export archive, streamed to the browser and never written to disk"
     },
     {
+      "literal": "storage-restore.lock",
+      "reason": "Empty lock file held by a restore of freed originals, never read"
+    },
+    {
       "literal": "graph.json",
       "reason": "FFmpeg filter-graph scratch passed to a render subprocess, never kept"
     },

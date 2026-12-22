@@ -225,8 +225,9 @@ def review_preview_session_suggestion_cmd(
     changes, and a replace that would remove another track's speech still plays.
     """
     from podcast_mcp.services.document import SessionSuggestionService
+    from podcast_mcp.services.media import restore_freed
 
-    ws = ProjectWorkspace.open(project)
+    restore_freed(ws := ProjectWorkspace.open(project))
     try:
         result = SessionSuggestionService(ws).preview(
             suggestion_id,

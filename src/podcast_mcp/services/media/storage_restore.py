@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Collection
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Literal, get_args
@@ -41,6 +42,7 @@ from podcast_mcp.services.media.storage_sync import (
     sha256_of,
 )
 from podcast_mcp.util.atomic_file import NoClobberUnsupported, atomic_create_new
+from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.object_store import ByteSink, ObjectStoreClient
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -297,27 +299,49 @@ def restore_local(
     client_factory: ClientFactory | None = None,
     verify_only: bool = False,
     features: Collection[str] | None = None,
+    only_paths: Collection[str] | None = None,
 ) -> RestoreResult:
     """Download the originals this computer lacks from the project's bucket, checked by sha256.
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
     bucket that this computer can use. ``verify_only`` reports what would be restored and writes
     nothing. A failed file is reported and the rest continue; run it again to retry. A freed
-    source verified back on this computer is recorded as no longer released.
+    source verified back on this computer is recorded as no longer released. ``only_paths``
+    limits the run to those source paths.
     """
     store = profiles or ByoProfileStore()
+    project = ProjectWorkspace.open(project_path, adopt=False).project
+    with nullcontext() if verify_only else restore_lock(project):
+        return _restore(project_path, store, client_factory, verify_only, features, only_paths)
+
+
+def restore_lock(project: EpisodeProject, *, timeout: float = -1) -> AbstractContextManager[object]:
+    """One holder per project across threads and processes; ``release-local`` takes it too."""
+    return hold_shared_file_lock(project.artifacts_dir() / "storage-restore.lock", timeout=timeout)
+
+
+def _restore(
+    project_path: str,
+    store: ByoProfileStore,
+    client_factory: ClientFactory | None,
+    verify_only: bool,
+    features: Collection[str] | None,
+    only_paths: Collection[str] | None,
+) -> RestoreResult:
     project = ProjectWorkspace.open(project_path, adopt=False).project
     name, config = byo_target(project.storage, store, features)
     entries, warnings = read_ledger(ledger_path(project))
     run = _Run(project, name, client_factory or ObjectStoreClient, config, verify_only)
-    if not verify_only and adopt_missing_copies(
-        project_path, project, name, entries, run.client, store
+    if (
+        not verify_only
+        and only_paths is None
+        and adopt_missing_copies(project_path, project, name, entries, run.client, store)
     ):
         project = ProjectWorkspace.open(project_path, adopt=False).project
         run.project = project
     seen: set[str] = set()
     for source in project.sources:
-        if source.path in seen:
+        if source.path in seen or (only_paths is not None and source.path not in only_paths):
             continue
         seen.add(source.path)
         reference = source.storage is not None and source.storage.mode == "reference"
