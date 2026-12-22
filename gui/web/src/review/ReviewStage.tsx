@@ -89,8 +89,8 @@ export type ReviewStageProps = {
   /** A promise that resolves to false says the decision failed. */
   onDecide: (intent: ReviewIntent) => void | Promise<boolean | void>;
   onHold?: (count: number) => void;
-  /** The transcript gate is shut, card or not: a never-transcribed episode has no check card. */
-  gateOpen?: boolean;
+  /** A transcript check is pending: a never-transcribed episode has one and no card. */
+  checkPending?: boolean;
   /** Episode length in seconds. */
   duration: number;
   peaks?: readonly number[];
@@ -159,7 +159,7 @@ export function ReviewStage({
   onEngage,
   onDecide,
   onHold,
-  gateOpen = false,
+  checkPending = false,
   duration,
   peaks,
   guest = false,
@@ -208,7 +208,7 @@ export function ReviewStage({
   }, [phone]);
   const [seen, setSeen] = useState(selectedId);
   const hasCheckCard = openOf(items, "check").some((i) => i.transcript);
-  const hasCheck = gateOpen || hasCheckCard;
+  const hasCheck = checkPending || hasCheckCard;
   const [hadCheck, setHadCheck] = useState(hasCheck);
   const root = useRef<HTMLDivElement>(null);
   const engaged = useRef(false);

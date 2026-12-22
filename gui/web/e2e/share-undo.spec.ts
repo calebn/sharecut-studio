@@ -14,7 +14,6 @@ import { withShareableProject } from "./shareableProject";
 import {
   createListenLink,
   createReviewShare,
-  exportEpisode,
   openGuestShare,
 } from "./shareNavigation";
 import { goToStage, openProject, openProjectDialog } from "./stageNav";
@@ -385,9 +384,6 @@ test.describe("large-text phone Invite toast", () => {
     await openProject(page, projectPath);
     const token = await createReviewShare(page, projectPath, "viewer");
     await createReviewShare(page, projectPath, "commenter");
-    // A made listen link, so the sheet's last action is a local copy. It
-    // plays the latest export, so export first.
-    await exportEpisode(page, projectPath);
     await createListenLink(page, projectPath);
     await setRootFontSize(page, 32);
     await goToStage(page, "edit");
