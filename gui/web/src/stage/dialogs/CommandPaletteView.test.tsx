@@ -283,7 +283,8 @@ describe("CommandPaletteView", () => {
       await user.keyboard("{Tab}");
       expect(inside()).toBe(true);
       expect(closeButton()).not.toHaveFocus();
-      await user.keyboard("{Tab}");
+      // The body is a stop of its own only while it scrolls (#6510); jsdom lays
+      // nothing out, so Tab from Close reaches Search at once.
       expect(searchBox()).toHaveFocus();
       for (let i = 0; i < 8; i++) {
         await user.keyboard("{Tab}");

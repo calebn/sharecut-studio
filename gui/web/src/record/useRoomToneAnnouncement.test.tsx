@@ -9,10 +9,12 @@ import {
 import { Suspense, startTransition, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { RoomAlert } from "../system/RoomAlert";
+import { PRE_ROLL_ANNOUNCEMENT } from "./preRollClock";
 import type { RoomToneStatus } from "./roomTone";
 import { roomToneCapturingAlert, roomToneClock } from "./roomTone";
 import {
   ROOM_TONE_START_ANNOUNCEMENT,
+  usePreRollAnnouncement,
   useRoomToneAnnouncement,
 } from "./useRoomToneAnnouncement";
 
@@ -143,5 +145,19 @@ describe("room tone announcements", () => {
     expect(tick).toHaveTextContent("Stay quiet · 0:42");
     expect(tick.closest('[aria-live="polite"]')).toBeNull();
     act(() => undefined);
+  });
+});
+
+describe("the Quiet please line (#6510 REC-04)", () => {
+  it("leaves the page once the countdown's round closes", () => {
+    const { result, rerender } = renderHook(
+      ({ round }: { round: number | null }) =>
+        usePreRollAnnouncement(round, true),
+      { initialProps: { round: null as number | null } },
+    );
+    rerender({ round: 1 });
+    expect(result.current?.text).toBe(PRE_ROLL_ANNOUNCEMENT);
+    rerender({ round: null });
+    expect(result.current).toBeNull();
   });
 });

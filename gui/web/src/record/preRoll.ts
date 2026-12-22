@@ -38,6 +38,23 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let opening = false;
 let visibilityBound = false;
 
+/**
+ * When the held countdown ends, by Start, a skip, a cancel or a snapshot that
+ * closed it, its spoken line leaves the status region: a screen reader browsing
+ * the page mid-take must not still read "Quiet please" (#6510 REC-04). A newer
+ * line someone announced since is left alone.
+ */
+let lineClearBound = false;
+function bindLineClear(): void {
+  if (lineClearBound) return;
+  lineClearBound = true;
+  useRecordHostStore.subscribe((state, previous) => {
+    if (previous.preRoll === null || state.preRoll !== null) return;
+    if (useDawStore.getState().statusAnnouncement === PRE_ROLL_ANNOUNCEMENT)
+      useDawStore.setState({ statusAnnouncement: "" });
+  });
+}
+
 function clearTimer(): void {
   if (timer !== null) {
     clearTimeout(timer);
@@ -180,6 +197,7 @@ function arm(snapshot: RecordSnapshot, receivedAtMs: number): void {
   // The response left the server after the command applied, so this is never early.
   const dueAtMs = receivedAtMs + Math.max(0, left);
   clearTimer();
+  bindLineClear();
   useRecordHostStore.getState().setPreRoll({
     round,
     sessionId: snapshot.session_id,

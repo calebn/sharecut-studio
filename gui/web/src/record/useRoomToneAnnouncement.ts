@@ -47,7 +47,9 @@ export function useRoomToneAnnouncement(
  * The one polite line when a "Quiet please" countdown opens, for a guest or a
  * producer (the host's tab speaks it from the command). Keyed on the round; a
  * round already in the first snapshot this page sees is not spoken, because
- * joining mid-count is not an event. The numerals are never live.
+ * joining mid-count is not an event. The numerals are never live. Once the round
+ * closes (the take started or the count was cancelled) the line leaves the page,
+ * so it is not read again mid-take (#6510 REC-04).
  */
 export function usePreRollAnnouncement(
   round: number | null,
@@ -68,7 +70,9 @@ export function usePreRollAnnouncement(
             text: PRE_ROLL_ANNOUNCEMENT,
             seq: (observation.line?.seq ?? 0) + 1,
           }
-        : observation.line,
+        : round === null
+          ? null
+          : observation.line,
     });
   }
   return observation.line;

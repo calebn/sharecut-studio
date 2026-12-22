@@ -89,6 +89,17 @@ describe("recordOrSkipPreRoll", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(startCalls()).toHaveLength(1);
     expect(useRecordHostStore.getState().preRoll).toBeNull();
+    // The spoken line leaves the status region once the take starts (#6510 REC-04).
+    expect(useDawStore.getState().statusAnnouncement).toBe("");
+  });
+
+  it("keeps a newer line someone announced during the count", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    useDawStore.getState().announceStatus("Ben joined", { toast: false });
+    postHost.mockResolvedValueOnce(recording());
+    await vi.advanceTimersByTimeAsync(3001);
+    expect(useDawStore.getState().statusAnnouncement).toBe("Ben joined");
   });
 
   it("prepares keeper storage when the host's mic is on", async () => {
