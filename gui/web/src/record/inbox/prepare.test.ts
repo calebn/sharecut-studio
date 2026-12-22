@@ -11,7 +11,7 @@ import {
 } from "../../test/inbox/keeperRig";
 import { keeperFileFingerprint } from "../keeper/fingerprint";
 import { MemorySink, writeKeeperMeta } from "../keeper/store";
-import { createAttemptStore, type LinkRecord } from "./attemptStore";
+import { createAttemptStore } from "./attemptStore";
 import { digestWav } from "./digest.worker";
 import { createDigestClient, type DigestWorker } from "./digestClient";
 import { constantTimeEqual, headerHash, originMac } from "./keys";
@@ -20,6 +20,7 @@ import {
   prepareAttempt,
   UnusableSourceError,
 } from "./prepare";
+import type { LinkRecord } from "./records";
 import { listSources, probeLocalCopy, type Source } from "./source";
 import {
   encodeManifestBody,
@@ -34,6 +35,7 @@ import {
 const inputs = vector().inputs;
 
 const link: LinkRecord = {
+  key: "link",
   capabilityId: inputs.capability_id_hex,
   linkSecret: bytes(inputs.link_secret_hex),
   inboxPk: bytes(inputs.inbox_pk_hex),
@@ -41,8 +43,7 @@ const link: LinkRecord = {
   sessionId: SESSION,
   participantId: PARTICIPANT,
   accepted: { textSha256: "t", atMs: 0 },
-  withdrawnTakes: [],
-  createdAtMs: 0,
+  openedAtMs: 0,
 };
 
 function deps(sink: MemorySink, inputDevice = "usb-mic_1"): PrepareDeps {
@@ -52,6 +53,7 @@ function deps(sink: MemorySink, inputDevice = "usb-mic_1"): PrepareDeps {
     store: createAttemptStore(new IDBFactory()),
     random: (size) => crypto.getRandomValues(new Uint8Array(size)),
     inputDevice,
+    now: () => 0,
   };
 }
 
@@ -266,16 +268,10 @@ describe("preparing an attempt", () => {
     const sink = new MemorySink();
     await seedKeeper(sink);
     const source = await only(sink);
-    const d = deps(sink);
-    const first = await prepareAttempt(d, link, source, null);
+    const first = await prepareAttempt(deps(sink), link, source, null);
     if (first === "absent" || !first.won) throw new Error("not prepared");
-    const second = await prepareAttempt(
-      d,
-      link,
-      source,
-      first.attempt.headerHash,
-    );
-    if (second === "absent" || !second.won) throw new Error("not replaced");
+    const second = await prepareAttempt(deps(sink), link, source, null);
+    if (second === "absent" || !second.won) throw new Error("not prepared");
     expect(second.attempt.sealing?.ck).not.toEqual(first.attempt.sealing?.ck);
     expect(second.attempt.frozen.envelopeId).toEqual(
       first.attempt.frozen.envelopeId,

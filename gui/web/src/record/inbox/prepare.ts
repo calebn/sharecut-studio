@@ -6,7 +6,7 @@
 import { pcmWavHeader } from "../../audio/wavHeader";
 import { serializeClipRegions } from "../keeper/clipRegions";
 import type { ByteSink } from "../keeper/store";
-import type { AttemptStore, Freeze, LinkRecord } from "./attemptStore";
+import type { AttemptStore, Freeze } from "./attemptStore";
 import type { DigestWav } from "./digestClient";
 import {
   envelopeIdFor,
@@ -15,6 +15,7 @@ import {
   savedCommitFor,
   takeRefFor,
 } from "./keys";
+import type { LinkRecord } from "./records";
 import { makeHeader } from "./seal";
 import { readWav, type Source } from "./source";
 import {
@@ -47,6 +48,7 @@ export type PrepareDeps = {
   store: AttemptStore;
   random: (size: number) => Uint8Array;
   inputDevice: string;
+  now: () => number;
 };
 
 export function segmentKeyFor(
@@ -164,6 +166,7 @@ export async function prepareAttempt(
       frozen: {
         v: 1,
         capabilityId: link.capabilityId,
+        linkKey: link.key,
         segmentKey: segmentKeyFor(
           link,
           { takeIndex, segmentIndex },
@@ -182,5 +185,6 @@ export async function prepareAttempt(
       sealing: { ck, manifest, partSha256: digest.partSha256 },
     },
     replaces,
+    deps.now(),
   );
 }

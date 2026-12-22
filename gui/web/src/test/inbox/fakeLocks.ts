@@ -1,4 +1,4 @@
-import type { LeaseLocks } from "../../record/inbox/inbox";
+import type { LeaseLocks } from "../../record/inbox/ports";
 
 /** Exclusive, queued named locks, shared by the clients given the same instance. */
 export class FakeLocks implements LeaseLocks {

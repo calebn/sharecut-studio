@@ -7,13 +7,11 @@ import {
   createAttemptStore,
 } from "../../record/inbox/attemptStore";
 import { digestWav } from "../../record/inbox/digest.worker";
-import {
-  createGuestInbox,
-  type GuestInbox,
-  type InboxDeps,
-} from "../../record/inbox/inbox";
+import { createGuestInbox, type GuestInbox } from "../../record/inbox/inbox";
+import type { InboxDeps } from "../../record/inbox/ports";
 import { browserChannel } from "../../record/inbox/ports";
 import { disclosureText } from "../../record/inbox/receipt";
+import type { Signal } from "../../record/inbox/schedule";
 import { encodeFragment, toHex } from "../../record/inbox/wire";
 import { MemorySink } from "../../record/keeper/store";
 import { FakeBroker, type LinkKeys } from "./fakeBroker";
@@ -59,8 +57,28 @@ export function createRig() {
     capturing: false,
     hostReachable: false,
   };
-  const wakes: (() => void)[] = [];
   const clients: GuestInbox[] = [];
+  const heard = new Set<{ flag: keyof Flags; run: () => void }>();
+  const files = new Set<() => void>();
+  const notify = (flag: keyof Flags) => {
+    for (const entry of [...heard]) if (entry.flag === flag) entry.run();
+  };
+  const listen = (set: Set<() => void>, run: () => void): (() => void) => {
+    set.add(run);
+    return () => {
+      set.delete(run);
+    };
+  };
+  const signal = (flag: keyof Flags): Signal => ({
+    get: () => flags[flag],
+    subscribe(run) {
+      const entry = { flag, run };
+      heard.add(entry);
+      return () => {
+        heard.delete(entry);
+      };
+    },
+  });
 
   const client = (
     overrides: Partial<InboxDeps> = {},
@@ -78,38 +96,17 @@ export function createRig() {
       channel: null,
       sessionId: SESSION,
       participantId: PARTICIPANT,
-      online: () => flags.online,
-      visible: () => flags.visible,
-      capturing: () => flags.capturing,
-      hostReachable: () => flags.hostReachable,
+      online: signal("online"),
+      visible: signal("visible"),
+      capturing: signal("capturing"),
+      hostReachable: signal("hostReachable"),
+      filesChanged: { subscribe: (run) => listen(files, run) },
       inputDevice: () => "usb-mic_1",
       persist: async () => true,
-      wake: {
-        subscribe(wake) {
-          wakes.push(wake);
-          return () => {
-            wakes.splice(wakes.indexOf(wake), 1);
-          };
-        },
-      },
       ...overrides,
     });
     clients.push(inbox);
     return Object.assign(inbox, { store });
-  };
-
-  /** A started client that has opened the link and accepted the disclosure. */
-  const accepted = async (overrides: Partial<InboxDeps> = {}) => {
-    const inbox = client(overrides);
-    await inbox.openLink(fragmentOf(LINK));
-    await inbox.acceptDisclosure(
-      toHex(LINK.capabilityId),
-      "Sam",
-      DISCLOSURE_SHA,
-    );
-    await inbox.start();
-    await inbox.tick();
-    return inbox;
   };
 
   const fingerprint = () =>
@@ -120,13 +117,18 @@ export function createRig() {
   /** Waits for work already started, and starts none. */
   const settle = async (): Promise<void> => {
     let last = "";
-    for (let still = 0; still < 4; ) {
-      await new Promise((resolve) => setTimeout(resolve, 3));
+    for (let still = 0; still < 2; ) {
+      await Promise.all(clients.map((inbox) => inbox.whenIdle()));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const now = fingerprint();
       still = now === last ? still + 1 : 0;
       last = now;
     }
   };
+
+  /** Lets work get on while a test holds some of it back. */
+  const pause = (): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, 40));
 
   /** Moves the clock, one timer at a time, waiting for each one's work. */
   const run = async (ms: number): Promise<void> => {
@@ -144,24 +146,30 @@ export function createRig() {
 
   return {
     settle,
+    pause,
     run,
     browserChannel: (name: string): Partial<InboxDeps> => ({
       channel: browserChannel(name),
     }),
+    /** Changes what the page knows and tells the clients that listen. */
     set: (changes: Partial<Flags>) => {
       Object.assign(flags, changes);
+      for (const flag of Object.keys(changes)) notify(flag as keyof Flags);
     },
-    filesChanged: () => {},
+    filesChanged: () => {
+      for (const run of [...files]) run();
+    },
     sink,
     factory,
     clock,
     broker,
     flags,
+    /** The page came back to the front, or the network did. */
     wake: () => {
-      for (const wake of [...wakes]) wake();
+      notify("online");
+      notify("visible");
     },
     client,
-    accepted,
     stopAll: () => {
       for (const inbox of clients) inbox.stop();
     },

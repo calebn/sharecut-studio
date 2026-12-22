@@ -3,8 +3,9 @@ import { bytes, vector } from "../../test/inbox/fixtures";
 import { seedKeeper, seedRoomTone } from "../../test/inbox/keeperRig";
 import { createKeeperReclaimTracker } from "../keeper/reclaim";
 import { MemorySink } from "../keeper/store";
-import type { Attempt, LinkRecord } from "./attemptStore";
+
 import { savedMacFor } from "./keys";
+import type { Attempt, LinkRecord } from "./records";
 import { releaseSaved } from "./release";
 import { fromHex } from "./wire";
 

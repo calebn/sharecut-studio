@@ -1,16 +1,18 @@
-/** Fails the Nth call across every wrapped port, before or after its effect. */
+/** Fails the Nth call of one port method, before or after its effect. */
 export type Faults = {
-  calls: number;
+  name: string;
   at: number;
   when: "before" | "after";
+  calls: number;
   fired: boolean;
 };
 
 export function createFaults(
-  at = 0,
-  when: "before" | "after" = "before",
+  name: string,
+  at: number,
+  when: "before" | "after",
 ): Faults {
-  return { calls: 0, at, when, fired: false };
+  return { name, at, when, calls: 0, fired: false };
 }
 
 /** `failure` is what the port does instead: throw, or answer with a value. */
@@ -26,6 +28,7 @@ export function withFaults<T extends object>(
       port,
     );
     const call = async (...args: unknown[]) => {
+      if (name !== faults.name) return real(...args);
       faults.calls += 1;
       if (faults.calls !== faults.at) return real(...args);
       faults.fired = true;

@@ -9,7 +9,7 @@ import type { FakeLocks } from "./fakeLocks";
 import { createRig, DISCLOSURE_SHA, fragmentOf, LINK, type Rig } from "./rig";
 
 /** Builds rigs for a test file and stops their clients after each test. */
-export function useRigs(): () => Rig {
+export function setupRigs(): () => Rig {
   const made: Rig[] = [];
   afterEach(() => {
     for (const rig of made.splice(0)) rig.stopAll();
@@ -65,7 +65,7 @@ export function tabs(r: Rig, locks: FakeLocks | null = null) {
     channel = createFakeChannels();
     channels.set(r, channel);
   }
-  return { locks, channel: channel() };
+  return { locks, channel };
 }
 
 export function items(inbox: GuestInbox) {
@@ -145,7 +145,8 @@ export function unprovenSaved(r: Rig): () => void {
 /** Send again, as the screen calls it for the row it showed. */
 export function sendAgain(
   inbox: GuestInbox,
-  row: { segmentKey: string },
+  row: { attemptId: string | null },
 ): Promise<void> {
-  return inbox.sendAgain(row.segmentKey);
+  if (!row.attemptId) throw new Error("that row has no attempt");
+  return inbox.sendAgain(row.attemptId);
 }

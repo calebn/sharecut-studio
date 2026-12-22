@@ -174,6 +174,8 @@ export function decodePresigned(value: unknown): PresignedPut | undefined {
 }
 
 const UNREADABLE = { kind: "unreachable", retryAfterMs: null } as const;
+/** However long a broker asks, the client looks again within this. */
+const MAX_RETRY_AFTER_MS = 15 * 60_000;
 
 /** `decodeValue` returns undefined when the value of an `ok` reply is wrong. */
 export function decodeReply<T>(
@@ -185,7 +187,10 @@ export function decodeReply<T>(
   if (!raw) return UNREADABLE;
   if (raw.kind === "unreachable") {
     return isCount(raw.retryAfterMs)
-      ? { kind: "unreachable", retryAfterMs: raw.retryAfterMs }
+      ? {
+          kind: "unreachable",
+          retryAfterMs: Math.min(raw.retryAfterMs, MAX_RETRY_AFTER_MS),
+        }
       : UNREADABLE;
   }
   const snapshot = decodeSnapshot(raw.snapshot, expected);

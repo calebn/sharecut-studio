@@ -1,7 +1,7 @@
-/** What one stored attempt reads as on screen, given what this page knows. */
+/** What the stored records and the sending tab's facts read as on screen. Pure. */
 
-import type { Attempt, LinkRecord } from "./attemptStore";
-import type { LocalCopy, Refused } from "./policy";
+import { guestOf, withdrawalKey } from "./attemptStore";
+import type { LocalCopy, NextAttempt, Refused } from "./policy";
 import {
   type GuestReceipt,
   guestReceipt,
@@ -10,10 +10,25 @@ import {
   refusalReceipt,
   stagedBytes,
 } from "./receipt";
+import type {
+  Attempt,
+  ItemStatus,
+  LinkRecord,
+  SendingStatus,
+  Withdrawal,
+} from "./records";
+import { pastUploading } from "./reduce";
+import { finalRefusal, mayReplace } from "./renewal";
+import type { FileFact, FileProbe } from "./source";
 import type { ManifestKind } from "./wire";
+
+/** A silence shorter than this leaves the last receipt on screen. */
+export const UNREACHABLE_AFTER_MS = 10_000;
 
 export type InboxItem = {
   segmentKey: string;
+  /** What Send again takes; null while the file has no attempt. */
+  attemptId: string | null;
   takeIndex: number;
   segmentIndex: number;
   kind: ManifestKind;
@@ -22,15 +37,22 @@ export type InboxItem = {
   withdrawPending: boolean;
 };
 
-export type ViewContext = {
-  localCopy: LocalCopy;
-  /** The broker has been silent long enough to say so. */
-  unreachable: boolean;
-  /** The refusal this page is waiting out. */
-  refused: Refused | null;
-  /** Parts stored by this page that no snapshot has reported yet. */
-  confirmed: ReadonlySet<number>;
-  withdrawConfirmed: boolean;
+export type ViewWorld = {
+  nowMs: number;
+  online: boolean;
+  /** Since when the browser has said it is offline. */
+  offlineSince: number | null;
+  hostReachable: boolean;
+  guest: string;
+  links: readonly LinkRecord[];
+  linkInForce: LinkRecord | null;
+  attempts: readonly Attempt[];
+  current: ReadonlyMap<string, string>;
+  files: readonly FileFact[];
+  withdrawals: ReadonlyMap<string, Withdrawal>;
+  restarts: ReadonlySet<string>;
+  probes: ReadonlyMap<string, FileProbe>;
+  status: SendingStatus;
 };
 
 function refusedFor(reason: Refused["reason"]): Refused {
@@ -50,14 +72,44 @@ export function unsavedReceipt(localCopy: LocalCopy): GuestReceipt {
   );
 }
 
+function lasted(since: number | null | undefined, nowMs: number): boolean {
+  if (since === null || since === undefined) return false;
+  return nowMs - since >= UNREACHABLE_AFTER_MS || nowMs < since;
+}
+
+/** Silent long enough to say so, or offline with nothing heard since. */
+function unreachable(world: ViewWorld, item: ItemStatus): boolean {
+  const { nowMs, online, offlineSince, status } = world;
+  const since = [status.silentSince, item.silentSince];
+  if (since.some((at) => lasted(at, nowMs))) return true;
+  if (online) return false;
+  const heard = status.answeredAtMs;
+  return heard === null || (offlineSince !== null && heard <= offlineSince);
+}
+
+type Facts = {
+  localCopy: LocalCopy;
+  quiet: boolean;
+  silent: boolean;
+  item: ItemStatus;
+};
+
 function receiptOf(
+  world: ViewWorld,
   attempt: Attempt,
   link: LinkRecord,
-  view: ViewContext,
+  facts: Facts,
 ): GuestReceipt {
-  const { localCopy, refused } = view;
+  const { localCopy, item } = facts;
   const state = attempt.last?.state ?? null;
-  const next = attempt.last?.next;
+  const stored = attempt.last?.next;
+  const otherLink =
+    world.linkInForce !== null && world.linkInForce.key !== link.key;
+  /* An old link's answer says nothing about the link now in force. */
+  const next: NextAttempt | undefined =
+    otherLink && stored?.kind === "refused" && !finalRefusal(stored)
+      ? { kind: "grant" }
+      : stored;
   const context: ReceiptContext = {
     linkSecret: link.linkSecret,
     envelopeId: attempt.frozen.envelopeId,
@@ -69,54 +121,161 @@ function receiptOf(
   if (attempt.ended === "source_changed") {
     return receiptFor("waiting_host", localCopy, refusedFor("part_invalid"));
   }
-  if (state && state.kind !== "uploading") return guestReceipt(state, context);
-  if (attempt.ended) return refusalReceipt(attempt.ended, state, context);
-  if (view.unreachable) {
-    const answer = { kind: "unreachable" } as const;
+  const settled = pastUploading(state) || attempt.ended !== null;
+  const out = settled ? facts.silent || facts.quiet : facts.quiet;
+  const answer = { kind: "unreachable" } as const;
+  const nextAttempt: NextAttempt =
+    out && context.nextAttempt.kind === "grant" ? answer : context.nextAttempt;
+  if (state && state.kind !== "uploading") {
+    return guestReceipt(state, { ...context, nextAttempt });
+  }
+  if (attempt.ended) {
+    return refusalReceipt(attempt.ended, state, { ...context, nextAttempt });
+  }
+  if (out) {
     return refusalReceipt(answer, state, {
       ...context,
       nextAttempt: next ?? answer,
     });
   }
-  if (refused) {
-    return refusalReceipt(refused, state, {
+  if (item.refused) {
+    return refusalReceipt(item.refused, state, {
       ...context,
-      nextAttempt: refused,
+      nextAttempt: item.refused,
     });
+  }
+  if (lasted(item.putFailingSince, world.nowMs)) {
+    return receiptFor("retrying", localCopy, refusedFor("presign_unavailable"));
   }
   if (state) return guestReceipt(state, context);
   if (next?.kind === "refused") return refusalReceipt(next, null, context);
   return receiptFor("uploading", localCopy, context.nextAttempt);
 }
 
-export function itemOf(
+/** A cold receipt carries the bytes already stored. */
+function withBytes(
+  receipt: GuestReceipt,
   attempt: Attempt,
-  link: LinkRecord,
-  view: ViewContext,
-): InboxItem {
-  const { frozen } = attempt;
-  const state = attempt.last?.state ?? null;
-  const receipt = receiptOf(attempt, link, view);
-  const parts = new Set(view.confirmed);
+  item: ItemStatus,
+): GuestReceipt {
+  if (receipt.phase !== "uploading" && receipt.phase !== "paused") {
+    return receipt;
+  }
+  const state = attempt.last?.state;
+  const parts = new Set(item.parts);
   if (state?.kind === "uploading")
     for (const seq of state.parts) parts.add(seq);
+  const bytesStaged = stagedBytes([...parts], attempt.frozen.wavByteLength);
+  return { ...receipt, bytesStaged };
+}
+
+/** Null when nothing is shown: the direct route delivered the file. */
+function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
+  const { frozen, headerHash } = attempt;
+  const link = world.links.find((l) => l.key === frozen.linkKey);
+  const probe = world.probes.get(headerHash) ?? "unknown";
+  if (!link || (probe === "reclaimed" && !attempt.proven)) return null;
+  const item = world.status.items[headerHash] ?? {};
+  const facts: Facts = {
+    localCopy: probe === "reclaimed" ? "absent" : probe,
+    quiet: unreachable(world, item),
+    silent: world.status.silentSince !== null || item.silentSince !== undefined,
+    item,
+  };
+  let receipt = receiptOf(world, attempt, link, facts);
+  const withdrawn = world.withdrawals.get(
+    withdrawalKey(guestOf(frozen.segmentKey), frozen.takeIndex),
+  );
+  const restarting =
+    world.restarts.has(headerHash) &&
+    mayReplace(attempt, world.linkInForce?.key ?? frozen.linkKey, true);
+  if (receipt.offersRetry && (facts.silent || withdrawn || restarting)) {
+    receipt = { ...receipt, offersRetry: false, hint: "" };
+  }
+  const state = attempt.last?.state;
   const settled =
-    state?.kind === "saved" ||
-    (state?.kind === "closed" && state.cause === "withdrawn");
+    attempt.proven || (state?.kind === "closed" && state.cause === "withdrawn");
   return {
     segmentKey: frozen.segmentKey,
+    attemptId: headerHash,
     takeIndex: frozen.takeIndex,
     segmentIndex: frozen.segmentIndex,
     kind: frozen.kind,
-    receipt:
-      receipt.phase === "uploading" || receipt.phase === "paused"
-        ? {
-            ...receipt,
-            bytesStaged: stagedBytes([...parts], frozen.wavByteLength),
-          }
-        : receipt,
+    receipt: withBytes(receipt, attempt, item),
     wavByteLength: frozen.wavByteLength,
     withdrawPending:
-      attempt.withdrawRequested && !settled && !view.withdrawConfirmed,
+      withdrawn !== undefined &&
+      !settled &&
+      !withdrawn.confirmed.includes(frozen.linkKey),
   };
+}
+
+/** A listed file with no attempt yet, shown before it is hashed. */
+function fileRow(world: ViewWorld, file: FileFact): InboxItem | null {
+  const { source } = file;
+  const key = withdrawalKey(world.guest, source.takeIndex);
+  if (!world.linkInForce || world.withdrawals.has(key)) return null;
+  const unusable = world.status.unusable[source.wavPath] !== undefined;
+  if (!unusable && world.hostReachable) return null;
+  let receipt = unusableReceipt();
+  if (!unusable) {
+    if (unreachable(world, {})) {
+      receipt = receiptFor("unreachable", "present", { kind: "unreachable" });
+    } else if (source.unreadable) receipt = unsavedReceipt("unknown");
+    else receipt = receiptFor("uploading", "present", { kind: "grant" });
+  }
+  return {
+    segmentKey: file.segmentKey ?? source.wavPath,
+    attemptId: null,
+    takeIndex: source.takeIndex,
+    segmentIndex: source.segmentIndex,
+    kind: source.kind,
+    receipt,
+    wavByteLength: file.size,
+    withdrawPending: false,
+  };
+}
+
+export function itemsOf(world: ViewWorld): InboxItem[] {
+  const current = world.attempts.filter(
+    (a) => world.current.get(a.frozen.segmentKey) === a.headerHash,
+  );
+  const covered = (file: FileFact): boolean =>
+    current.some(
+      (a) =>
+        a.frozen.wavPath === file.source.wavPath &&
+        (file.segmentKey === null || file.segmentKey === a.frozen.segmentKey),
+    );
+  const rows = [
+    ...current.map((attempt) => attemptRow(world, attempt)),
+    ...world.files
+      .filter((file) => !covered(file))
+      .map((file) => fileRow(world, file)),
+  ];
+  return rows
+    .filter((row) => row !== null)
+    .sort(
+      (a, b) => a.takeIndex - b.takeIndex || a.segmentIndex - b.segmentIndex,
+    );
+}
+
+/** The newest opened link, when it still waits to be accepted. */
+export function needsAcceptance(links: readonly LinkRecord[]): string | null {
+  /* Two rows opened in the same instant ask, rather than not. */
+  const newest = [...links].sort(
+    (a, b) =>
+      b.openedAtMs - a.openedAtMs ||
+      Number(a.accepted !== null) - Number(b.accepted !== null),
+  )[0];
+  return newest && !newest.accepted ? newest.capabilityId : null;
+}
+
+/** The link in force: the newest acceptance. */
+export function linkInForce(links: readonly LinkRecord[]): LinkRecord | null {
+  return (
+    links
+      .filter((link) => link.accepted)
+      .sort((a, b) => (b.accepted?.atMs ?? 0) - (a.accepted?.atMs ?? 0))[0] ??
+    null
+  );
 }

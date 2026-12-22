@@ -16,10 +16,10 @@ import {
   L2,
   openAndAccept,
   sendAgain,
+  setupRigs,
   started,
   swapped,
   tabs,
-  useRigs,
   view,
 } from "../../test/inbox/scenarios";
 import { createAttemptStore } from "./attemptStore";
@@ -27,7 +27,7 @@ import { decodeReply } from "./broker";
 import { COPY_SAVED } from "./receipt";
 import { PCM_PART_BYTES, toHex } from "./wire";
 
-const rig = useRigs();
+const rig = setupRigs();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -86,12 +86,12 @@ describe("11: Send again replaces only the attempt that was on screen", () => {
       await held;
       return put(url, body);
     };
-    void sendAgain(inbox, item(inbox));
-    await r.settle();
+    await sendAgain(inbox, item(inbox));
+    await r.pause();
     expect(item(inbox).receipt.offersRetry).toBe(false);
-    void sendAgain(inbox, stale);
-    void sendAgain(other, stale);
-    await r.settle();
+    await sendAgain(inbox, stale);
+    await sendAgain(other, stale);
+    await r.pause();
     release();
     await r.run(HOUR);
     expect(r.broker.envelopes.size).toBe(2);
