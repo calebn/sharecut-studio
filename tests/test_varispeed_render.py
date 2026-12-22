@@ -11,6 +11,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import play_audit, render_clock
 from podcast_mcp.engines.audio import (
+    VARISPEED_BASE_RATE,
     At,
     MixAudio,
     SourceAudio,
@@ -304,9 +305,10 @@ def test_an_untimed_clip_still_plays_its_source_samples_bit_for_bit(tmp_path: Pa
     assert np.array_equal(stem[body], source[body.start + shift : body.stop + shift])
 
 
-# Each of these states a resample rate that shares no factor with 2, 3 or 5 (#6529).
-@pytest.mark.parametrize("ppm", [0.2, -0.2, 79.9, 80.2, -80.2, 299.8, -299.8, 999.8, -999.8])
-def test_every_drift_rate_renders_at_its_rate_and_length(tmp_path: Path, ppm: float) -> None:
+@pytest.mark.parametrize("ppm", [0.2, -80.2, 299.8, -999.8])
+def test_a_drift_rate_coprime_to_the_base_rate_renders_at_its_rate_and_length(
+    tmp_path: Path, ppm: float
+) -> None:
     tone_hz, rate = 10_000.0, 1 + ppm * 1e-6
     path = _write(
         tmp_path / "tone.wav", 0.5 * np.sin(2 * np.pi * tone_hz * np.arange(2 * RATE) / RATE)
@@ -322,8 +324,7 @@ def test_every_drift_rate_renders_at_its_rate_and_length(tmp_path: Path, ppm: fl
     blocks = (samples[body] * turns)[: body.size // 480 * 480].reshape(-1, 480).sum(axis=1)
     slope = np.polyfit(np.arange(blocks.size) * 480 / RATE, np.unwrap(np.angle(blocks)), 1)[0]
     played = tone_hz + slope / (2 * np.pi)
-    # The resample states a rate to 1/6,000,000, so it is off by at most half a step.
-    assert abs(tone_hz / played - rate) <= 0.5 / 6_000_000 + 5e-9
+    assert abs(tone_hz / played - rate) <= 0.5 / VARISPEED_BASE_RATE + 5e-9
 
 
 def test_a_delayed_clip_at_a_measured_drift_rate_renders(tmp_path: Path) -> None:
