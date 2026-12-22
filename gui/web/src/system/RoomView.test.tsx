@@ -658,6 +658,30 @@ describe("RoomView on a phone", () => {
     expect(screen.getByLabelText("Add a comment")).toBeInTheDocument();
   });
 
+  it("yields the comments sheet to a pending start prompt, and a press on Comments waits instead", async () => {
+    const onWait = vi.fn();
+    const startPrompt = {
+      open: true,
+      text: "Jon hasn't joined and won't be recorded.",
+      actionLabel: "Start without Jon",
+      onWait,
+      onStartWithout: vi.fn(),
+    };
+    renderRoom({
+      viewerWidth: "phone",
+      seat: "host",
+      phase: { kind: "waiting" },
+      defaultNotesOpen: true,
+      onStartTake: vi.fn(),
+      onStopTake: vi.fn(),
+      startPrompt,
+    });
+    const peek = document.querySelector(".sys-room-view-peek") as HTMLElement;
+    expect(peek).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(peek);
+    expect(onWait).toHaveBeenCalledTimes(1);
+  });
+
   it("posts a comment from the sheet with the live clock time", async () => {
     const { onSendNote } = renderRoom({ viewerWidth: "phone" });
     await userEvent.click(

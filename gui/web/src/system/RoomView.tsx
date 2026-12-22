@@ -361,8 +361,10 @@ export function RoomView({
       host.removeEventListener("scroll", onScroll);
     };
   }, [embedded]);
+  const promptPending = startPrompt?.open === true;
   const commentsSheetOpen =
     model.sheetOpen && !declined && !loading && !hostScrolledAway;
+  const sheetShowing = commentsSheetOpen && !promptPending;
   useRoomSheetFloor(rootRef, commentsSheetOpen, embedded);
   const unread = useUnreadNotes({
     notes,
@@ -370,7 +372,7 @@ export function RoomView({
     loading,
     sheetOpen: model.sheetOpen,
     commentsShowing:
-      commentsSheetOpen && (takes === undefined || railTab === "comments"),
+      sheetShowing && (takes === undefined || railTab === "comments"),
     store: phone ? unreadStore : undefined,
   });
 
@@ -611,7 +613,7 @@ export function RoomView({
           className="sys-room-view-peek"
           inert={declined ? true : undefined}
           aria-haspopup="dialog"
-          aria-expanded={commentsSheetOpen}
+          aria-expanded={sheetShowing}
           onClick={() => {
             if (embedded) {
               const host = rootRef.current?.closest<HTMLElement>(".stage-host");
@@ -620,6 +622,7 @@ export function RoomView({
                 setScrolledAway(false);
               }
             }
+            if (promptPending) startPrompt.onWait();
             setRailTab("comments");
             setNotesChoice(true);
           }}
@@ -691,6 +694,12 @@ export function RoomView({
           onPause={onPause}
           onStop={onStopPaused}
           onNotes={() => {
+            if (promptPending) {
+              startPrompt.onWait();
+              setRailTab("comments");
+              setNotesChoice(true);
+              return;
+            }
             if (model.notesOpen && takes !== undefined && railTab === "takes") {
               setRailTab("comments");
               return;
@@ -716,7 +725,11 @@ export function RoomView({
           form="bottom"
           title={panelsLabel}
           open={commentsSheetOpen}
-          panelClassName="sys-room-comments"
+          panelClassName={
+            promptPending
+              ? "sys-room-comments sys-room-comments--yield"
+              : "sys-room-comments"
+          }
           onClose={closeSheet}
           detent={detent}
           onDetentChange={setDetent}

@@ -21,6 +21,10 @@ html:is([data-shell="phone"], [data-shell="tablet"]) .bottom-sheet-root {
   bottom: var(--frame-bottom-chrome);
 }
 
+.bottom-sheet-root:has(> .bottom-sheet.sys-room-comments--yield) {
+  visibility: hidden;
+}
+
 /* The Comments sheet rests on the Room dock. The column rule zeroes the end
    padding so the panel meets the dock edge; the row rule keeps it for the notch
    clearance. The keyboard rule below wins while the keyboard is up. */
