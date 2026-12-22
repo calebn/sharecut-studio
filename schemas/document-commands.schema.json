@@ -869,6 +869,197 @@
       "title": "AddGlossaryEntryPayload",
       "type": "object"
     },
+    "AddOverlayCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/AddOverlayPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "AddOverlay",
+          "default": "AddOverlay",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "AddOverlayCommand",
+      "type": "object"
+    },
+    "AddOverlayPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "description": "Timeline second the overlay ends, after start.",
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "framing": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/OverlayFrameBox"
+              },
+              "propertyNames": {
+                "enum": [
+                  "16:9",
+                  "9:16",
+                  "1:1"
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A crop for each output aspect.",
+          "title": "Framing"
+        },
+        "kind": {
+          "description": "broll plays a video clip, still shows an image, lower_third names a speaker.",
+          "enum": [
+            "broll",
+            "still",
+            "lower_third"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "media_path": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A media file inside the project folder. The same step adds it as source ref.",
+          "title": "Media Path"
+        },
+        "ref": {
+          "description": "The media source id for broll and still, the speaker or track id for lower_third.",
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        },
+        "start": {
+          "description": "Timeline second the overlay starts.",
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "z": {
+          "default": 0,
+          "description": "Row. A higher row shows on top; one row holds one at a time.",
+          "minimum": 0,
+          "title": "Z",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "start",
+        "end"
+      ],
+      "title": "AddOverlayPayload",
+      "type": "object"
+    },
     "AddReplyCommand": {
       "properties": {
         "causation_id": {
@@ -7219,6 +7410,149 @@
       "title": "MoveLaneSpanPayload",
       "type": "object"
     },
+    "MoveOverlayCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/MoveOverlayPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "MoveOverlay",
+          "default": "MoveOverlay",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "MoveOverlayCommand",
+      "type": "object"
+    },
+    "MoveOverlayPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "overlay_id": {
+          "description": "The overlay to change.",
+          "minLength": 1,
+          "title": "Overlay Id",
+          "type": "string"
+        },
+        "start": {
+          "description": "Timeline second it starts now. It keeps its length.",
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The row to move it to.",
+          "title": "Z"
+        }
+      },
+      "required": [
+        "overlay_id",
+        "start"
+      ],
+      "title": "MoveOverlayPayload",
+      "type": "object"
+    },
     "MoveSegmentCommand": {
       "properties": {
         "causation_id": {
@@ -7346,6 +7680,45 @@
         "insert_at"
       ],
       "title": "MoveSegmentPayload",
+      "type": "object"
+    },
+    "OverlayFrameBox": {
+      "additionalProperties": false,
+      "properties": {
+        "aspect": {
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ],
+          "title": "Aspect",
+          "type": "string"
+        },
+        "cx": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Cx",
+          "type": "number"
+        },
+        "cy": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Cy",
+          "type": "number"
+        },
+        "zoom": {
+          "default": 1.0,
+          "minimum": 1,
+          "title": "Zoom",
+          "type": "number"
+        }
+      },
+      "required": [
+        "aspect"
+      ],
+      "title": "OverlayFrameBox",
       "type": "object"
     },
     "PasteExtract": {
@@ -9714,6 +10087,128 @@
         "replace"
       ],
       "title": "RemoveGlossaryEntryPayload",
+      "type": "object"
+    },
+    "RemoveOverlayCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/RemoveOverlayPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "RemoveOverlay",
+          "default": "RemoveOverlay",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "RemoveOverlayCommand",
+      "type": "object"
+    },
+    "RemoveOverlayPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "overlay_id": {
+          "description": "The overlay to change.",
+          "minLength": 1,
+          "title": "Overlay Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "overlay_id"
+      ],
+      "title": "RemoveOverlayPayload",
       "type": "object"
     },
     "RemoveTrackCommand": {
@@ -17822,6 +18317,156 @@
       "title": "TrimClipEdgePayload",
       "type": "object"
     },
+    "TrimOverlayCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/TrimOverlayPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "TrimOverlay",
+          "default": "TrimOverlay",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "TrimOverlayCommand",
+      "type": "object"
+    },
+    "TrimOverlayPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "New end. Omit it to keep the end.",
+          "title": "End"
+        },
+        "overlay_id": {
+          "description": "The overlay to change.",
+          "minLength": 1,
+          "title": "Overlay Id",
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "New start. Omit it to keep the start.",
+          "title": "Start"
+        }
+      },
+      "required": [
+        "overlay_id"
+      ],
+      "title": "TrimOverlayPayload",
+      "type": "object"
+    },
     "UndeleteSnapshotCommand": {
       "properties": {
         "causation_id": {
@@ -18533,6 +19178,218 @@
         "comment_id"
       ],
       "title": "UpdateCommentPayload",
+      "type": "object"
+    },
+    "UpdateOverlayCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/UpdateOverlayPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "UpdateOverlay",
+          "default": "UpdateOverlay",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "UpdateOverlayCommand",
+      "type": "object"
+    },
+    "UpdateOverlayPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "framing": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/OverlayFrameBox"
+              },
+              "propertyNames": {
+                "enum": [
+                  "16:9",
+                  "9:16",
+                  "1:1"
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Replaces every crop. An empty object clears them.",
+          "title": "Framing"
+        },
+        "media_path": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "As in AddOverlay, for a ref the project does not have yet.",
+          "title": "Media Path"
+        },
+        "overlay_id": {
+          "description": "The overlay to change.",
+          "minLength": 1,
+          "title": "Overlay Id",
+          "type": "string"
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Another media source, speaker or track.",
+          "title": "Ref"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z"
+        }
+      },
+      "required": [
+        "overlay_id"
+      ],
+      "title": "UpdateOverlayPayload",
       "type": "object"
     },
     "UpdatePendingEditCommand": {
@@ -19337,6 +20194,7 @@
       "AddComment": "#/$defs/AddCommentCommand",
       "AddEffect": "#/$defs/AddEffectCommand",
       "AddGlossaryEntry": "#/$defs/AddGlossaryEntryCommand",
+      "AddOverlay": "#/$defs/AddOverlayCommand",
       "AddReply": "#/$defs/AddReplyCommand",
       "AddSocialClip": "#/$defs/AddSocialClipCommand",
       "AddTrack": "#/$defs/AddTrackCommand",
@@ -19377,6 +20235,7 @@
       "MoveByText": "#/$defs/MoveByTextCommand",
       "MoveClips": "#/$defs/MoveClipsCommand",
       "MoveLaneSpan": "#/$defs/MoveLaneSpanCommand",
+      "MoveOverlay": "#/$defs/MoveOverlayCommand",
       "MoveSegment": "#/$defs/MoveSegmentCommand",
       "PasteSegment": "#/$defs/PasteSegmentCommand",
       "PinShot": "#/$defs/PinShotCommand",
@@ -19393,6 +20252,7 @@
       "RejectSocialClips": "#/$defs/RejectSocialClipsCommand",
       "RemoveEffect": "#/$defs/RemoveEffectCommand",
       "RemoveGlossaryEntry": "#/$defs/RemoveGlossaryEntryCommand",
+      "RemoveOverlay": "#/$defs/RemoveOverlayCommand",
       "RemoveTrack": "#/$defs/RemoveTrackCommand",
       "RenameProject": "#/$defs/RenameProjectCommand",
       "RenameSnapshot": "#/$defs/RenameSnapshotCommand",
@@ -19450,11 +20310,13 @@
       "SuppressBleed": "#/$defs/SuppressBleedCommand",
       "SuppressLowAudibility": "#/$defs/SuppressLowAudibilityCommand",
       "TrimClipEdge": "#/$defs/TrimClipEdgeCommand",
+      "TrimOverlay": "#/$defs/TrimOverlayCommand",
       "UndeleteSnapshot": "#/$defs/UndeleteSnapshotCommand",
       "UndoHistory": "#/$defs/UndoHistoryCommand",
       "UnpinShots": "#/$defs/UnpinShotsCommand",
       "UpdateChapter": "#/$defs/UpdateChapterCommand",
       "UpdateComment": "#/$defs/UpdateCommentCommand",
+      "UpdateOverlay": "#/$defs/UpdateOverlayCommand",
       "UpdatePendingEdit": "#/$defs/UpdatePendingEditCommand",
       "UpdateSegment": "#/$defs/UpdateSegmentCommand",
       "UpdateSocialClip": "#/$defs/UpdateSocialClipCommand",
@@ -19742,6 +20604,21 @@
     },
     {
       "$ref": "#/$defs/MarkShotsReviewedCommand"
+    },
+    {
+      "$ref": "#/$defs/AddOverlayCommand"
+    },
+    {
+      "$ref": "#/$defs/MoveOverlayCommand"
+    },
+    {
+      "$ref": "#/$defs/TrimOverlayCommand"
+    },
+    {
+      "$ref": "#/$defs/UpdateOverlayCommand"
+    },
+    {
+      "$ref": "#/$defs/RemoveOverlayCommand"
     },
     {
       "$ref": "#/$defs/StampReviewGateCommand"

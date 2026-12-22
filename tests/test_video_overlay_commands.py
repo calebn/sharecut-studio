@@ -1,0 +1,436 @@
+"""The overlay document commands: one undo step each, host only, agents held (VID-18, #6045)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.video_fixtures import strip_video, talk_project
+from typer.testing import CliRunner
+
+from actors import HOST_AGENT, HOST_PERSON, guest_actor
+from podcast_mcp.cli.main import app
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+from podcast_mcp.mcp.tools.video import video_overlay_tool
+from podcast_mcp.models import (
+    EpisodeProject,
+    Overlay,
+    SourceRecording,
+    load_project,
+    save_project,
+)
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
+
+BOX = {"16:9": {"aspect": "16:9", "cx": 0.4, "zoom": 1.5}}
+EDITS: list[tuple[str, dict[str, Any]]] = [
+    ("AddOverlay", {"kind": "lower_third", "ref": "track-0", "start": 40.0, "end": 44.0}),
+    ("MoveOverlay", {"overlay_id": "clip", "start": 30.0}),
+    ("TrimOverlay", {"overlay_id": "clip", "end": 28.0}),
+    ("UpdateOverlay", {"overlay_id": "clip", "framing": BOX}),
+    ("RemoveOverlay", {"overlay_id": "clip"}),
+]
+
+
+def _saved(tmp_path: Path, project: EpisodeProject) -> Path:
+    project.meta.workspace_dir = str(tmp_path.resolve())
+    for name in ("desk.mp4", "wide.mp4", "card.png"):
+        (tmp_path / "raw").mkdir(exist_ok=True)
+        (tmp_path / "raw" / name).write_bytes(b"media")
+    return save_project(project)
+
+
+def _episode(tmp_path: Path) -> Path:
+    """Row 0 holds b-roll "clip" at 20 to 26 s and still "card" at 50 to 55 s."""
+    project = talk_project(enabled=False)
+    project.sources += [
+        SourceRecording(id="desk", path="raw/desk.mp4"),
+        SourceRecording(id="card", path="raw/card.png"),
+        SourceRecording(id="gone", path="raw/gone.mp4"),
+    ]
+    project.timeline.program.overlays = [
+        Overlay(id="clip", kind="broll", start=20.0, end=26.0, ref="desk"),
+        Overlay(id="card", kind="still", start=50.0, end=55.0, ref="card"),
+    ]
+    return _saved(tmp_path, project)
+
+
+def _send(path: Path, command: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    return dict(submit_host_command_result(path, command, payload))
+
+
+def _overlays(path: Path) -> dict[str, Overlay]:
+    return {o.id: o for o in load_project(path).timeline.program.overlays}
+
+
+def _span(path: Path, overlay_id: str = "clip") -> tuple[float, float, int]:
+    overlay = _overlays(path)[overlay_id]
+    return overlay.start, overlay.end, overlay.z
+
+
+def _state(path: Path) -> tuple[str, list[str]]:
+    project = load_project(path)
+    return project.timeline.program.model_dump_json(), [s.id for s in project.sources]
+
+
+def _undo(path: Path) -> None:
+    head = load_project(path).history.head_id()
+    _send(path, "UndoHistory", {"expected_head_id": head})
+
+
+def _submit(path: Path, command: Any, payload: dict[str, Any], role: Any, actor: Any) -> None:
+    DocumentSyncService.open(str(path)).submit(
+        DocumentCommand(type=command, payload=payload, client_id=role, client_seq=None, role=role),
+        actor=actor,
+    )
+
+
+@pytest.mark.parametrize(("command", "payload"), EDITS)
+def test_each_edit_is_one_labelled_undo_step(
+    tmp_path: Path, command: str, payload: dict[str, Any]
+) -> None:
+    path = _episode(tmp_path)
+    before = _state(path)
+
+    reply = _send(path, command, payload)
+
+    assert set(reply) == {"changed", "overlay_id", "source_id", "history_head_id", "edit_head_id"}
+    assert reply["changed"] is True
+    assert _state(path) != before
+    history = load_project(path).history
+    verb = {"UpdateOverlay": "change"}.get(command, command.removesuffix("Overlay").lower())
+    assert [e.label for e in history.entries][-1] == f"after {verb} overlay"
+    assert reply["history_head_id"] == history.head_id()
+    _undo(path)
+    assert _state(path) == before
+
+
+def test_add_registers_a_new_source_in_the_same_undo_step(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    before = _state(path)
+
+    reply = _send(
+        path,
+        "AddOverlay",
+        {
+            "kind": "broll",
+            "ref": "wide shot",
+            "start": 20.0,
+            "end": 24.0,
+            "z": 1,
+            "media_path": str(tmp_path / "raw/wide.mp4"),
+            "framing": BOX,
+        },
+    )
+
+    assert (reply["overlay_id"], reply["source_id"]) == ("broll-wide-shot-20000", "wide shot")
+    project = load_project(path)
+    source = project.source_by_id("wide shot")
+    assert source is not None and source.path == "raw/wide.mp4"
+    # The project never names a place on the host's disk.
+    assert str(tmp_path) not in project.history.model_dump_json()
+    added = _overlays(path)[reply["overlay_id"]]
+    assert (added.start, added.end, added.z, added.ref) == (20.0, 24.0, 1, "wide shot")
+    assert added.framing is not None and added.framing["16:9"].zoom == 1.5
+    _undo(path)
+    assert _state(path) == before
+
+
+def test_add_reuses_a_known_source_and_gives_each_overlay_its_own_id(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    again = {"kind": "broll", "ref": "desk", "start": 30.0, "end": 31.0}
+    first = _send(path, "AddOverlay", {**again, "media_path": "raw/desk.mp4"})
+    second = _send(path, "AddOverlay", {**again, "z": 1})
+
+    assert (first["source_id"], second["source_id"]) == (None, None)
+    assert [first["overlay_id"], second["overlay_id"]] == ["broll-desk-30000", "broll-desk-30000-2"]
+    assert [s.id for s in load_project(path).sources].count("desk") == 1
+
+
+def test_move_keeps_the_length_and_can_change_the_row(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    _send(path, "MoveOverlay", {"overlay_id": "clip", "start": 1.5, "z": 2})
+    assert _span(path) == (1.5, 7.5, 2)
+
+
+def test_trim_changes_one_edge_or_both(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    _send(path, "TrimOverlay", {"overlay_id": "clip", "start": 21.0})
+    assert _span(path) == (21.0, 26.0, 0)
+    _send(path, "TrimOverlay", {"overlay_id": "card", "start": 48.0, "end": 60.0})
+    assert _span(path, "card") == (48.0, 60.0, 0)
+
+
+def test_update_changes_everything_it_names_in_one_step(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    before = _state(path)
+
+    reply = _send(
+        path,
+        "UpdateOverlay",
+        {
+            "overlay_id": "clip",
+            "ref": "wide",
+            "media_path": "raw/wide.mp4",
+            "framing": BOX,
+            "start": 48.0,
+            "end": 60.0,
+            "z": 1,
+        },
+    )
+
+    assert reply["source_id"] == "wide"
+    assert _span(path) == (48.0, 60.0, 1)
+    assert _overlays(path)["clip"].ref == "wide"
+    _undo(path)
+    assert _state(path) == before
+
+
+def test_update_replaces_and_clears_framing_and_keeps_the_rest(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    _send(path, "UpdateOverlay", {"overlay_id": "clip", "framing": BOX})
+    framing = _overlays(path)["clip"].framing
+    assert framing is not None and framing["16:9"].cx == 0.4
+    _send(path, "MoveOverlay", {"overlay_id": "clip", "start": 30.0})
+    assert _overlays(path)["clip"].framing == framing
+    _send(path, "UpdateOverlay", {"overlay_id": "clip", "framing": {}})
+    assert _overlays(path)["clip"].framing is None
+    assert _span(path) == (30.0, 36.0, 0)
+
+
+def test_update_names_another_speaker(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    name = {"kind": "lower_third", "ref": "track-0", "start": 1.0, "end": 5.0}
+    overlay_id = _send(path, "AddOverlay", name)["overlay_id"]
+    _send(path, "UpdateOverlay", {"overlay_id": overlay_id, "ref": "track-1"})
+    assert _overlays(path)[overlay_id].ref == "track-1"
+
+
+@pytest.mark.parametrize(
+    ("command", "payload"),
+    [
+        ("MoveOverlay", {"overlay_id": "clip", "start": 20.0}),
+        ("TrimOverlay", {"overlay_id": "clip", "end": 26.0}),
+        ("UpdateOverlay", {"overlay_id": "clip", "ref": "desk", "z": 0, "framing": {}}),
+    ],
+)
+def test_an_edit_that_changes_nothing_records_no_step(
+    tmp_path: Path, command: str, payload: dict[str, Any]
+) -> None:
+    path = _episode(tmp_path)
+    _send(path, "RemoveOverlay", {"overlay_id": "card"})
+    entries = len(load_project(path).history.entries)
+    assert _send(path, command, payload)["changed"] is False
+    assert len(load_project(path).history.entries) == entries
+
+
+def _add(**changes: Any) -> dict[str, Any]:
+    return {"kind": "broll", "ref": "desk", "start": 1.0, "end": 3.0, **changes}
+
+
+@pytest.mark.parametrize(
+    ("command", "payload", "code"),
+    [
+        ("MoveOverlay", {"overlay_id": "nope", "start": 1.0}, "overlay_not_found"),
+        ("TrimOverlay", {"overlay_id": "nope", "end": 1.0}, "overlay_not_found"),
+        ("UpdateOverlay", {"overlay_id": "nope", "z": 1}, "overlay_not_found"),
+        ("RemoveOverlay", {"overlay_id": "nope"}, "overlay_not_found"),
+        ("AddOverlay", _add(ref="unknown"), "missing_media"),
+        ("AddOverlay", _add(ref="gone"), "missing_media"),
+        ("AddOverlay", _add(ref="new", media_path="raw/absent.mp4"), "missing_media"),
+        ("UpdateOverlay", {"overlay_id": "clip", "ref": "unknown"}, "missing_media"),
+        ("AddOverlay", _add(ref="new", media_path="../outside.mp4"), "invalid_path"),
+        ("AddOverlay", _add(media_path="raw/wide.mp4"), "invalid_arguments"),
+        (
+            "AddOverlay",
+            _add(kind="lower_third", ref="track-0", media_path="raw/card.png"),
+            "invalid_arguments",
+        ),
+        ("AddOverlay", _add(ref="bad\nref"), "invalid_arguments"),
+        ("AddOverlay", _add(start=25.0, end=27.0), "invalid_arguments"),
+        ("MoveOverlay", {"overlay_id": "clip", "start": 47.0}, "invalid_arguments"),
+        ("TrimOverlay", {"overlay_id": "clip", "end": 51.0}, "invalid_arguments"),
+        ("TrimOverlay", {"overlay_id": "clip", "end": 20.01}, "invalid_arguments"),
+        ("TrimOverlay", {"overlay_id": "clip", "end": 10.0}, "invalid_arguments"),
+        ("TrimOverlay", {"overlay_id": "clip", "start": 18.0}, "invalid_arguments"),
+        ("AddOverlay", _add(end=1.0), "invalid_payload"),
+        ("AddOverlay", _add(start=-1.0), "invalid_payload"),
+        ("AddOverlay", _add(z=-1), "invalid_payload"),
+        ("AddOverlay", _add(kind="sticker"), "invalid_payload"),
+        ("AddOverlay", _add(overlay_id="mine"), "invalid_payload"),
+        ("AddOverlay", _add(framing={"9:16": {"aspect": "16:9"}}), "invalid_payload"),
+        ("AddOverlay", _add(framing={"16:9": {"aspect": "16:9", "x": 1}}), "invalid_payload"),
+        ("TrimOverlay", {"overlay_id": "clip"}, "invalid_payload"),
+        ("TrimOverlay", {"overlay_id": "clip", "start": 5.0, "end": 4.0}, "invalid_payload"),
+        ("UpdateOverlay", {"overlay_id": "clip"}, "invalid_payload"),
+        ("RemoveOverlay", {"overlay_id": ""}, "invalid_payload"),
+    ],
+)
+def test_a_bad_edit_is_refused_and_changes_nothing(
+    tmp_path: Path, command: str, payload: dict[str, Any], code: str
+) -> None:
+    path = _episode(tmp_path)
+    before = _state(path)
+    with pytest.raises(CodedError) as refused:
+        _send(path, command, payload)
+    assert refused.value.code == code
+    assert _state(path) == before
+
+
+@pytest.mark.parametrize(("command", "payload"), EDITS)
+def test_an_audio_only_project_is_refused(
+    tmp_path: Path, command: str, payload: dict[str, Any]
+) -> None:
+    path = _saved(tmp_path, strip_video(talk_project()))
+    before = path.read_bytes()
+    with pytest.raises(CodedError) as refused:
+        _send(path, command, payload)
+    assert refused.value.code == "project_has_no_video"
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(("command", "payload"), EDITS)
+def test_an_agent_edit_waits_until_the_host_approves_it(
+    tmp_path: Path, command: str, payload: dict[str, Any]
+) -> None:
+    path = _episode(tmp_path)
+    before = _state(path)
+
+    _submit(path, command, payload, "agent", HOST_AGENT)
+
+    assert _state(path) == before
+    (held,) = [e for e in load_project(path).edit_decisions if e.command_proposal is not None]
+    _submit(path, "ApproveEdits", {"ids": [held.id]}, "host", HOST_PERSON)
+    assert _state(path) != before
+
+
+@pytest.mark.parametrize("command", ["AddOverlay", "UpdateOverlay"])
+def test_an_approved_agent_edit_does_not_keep_where_the_media_lies_on_the_host(
+    tmp_path: Path, command: str
+) -> None:
+    path = _episode(tmp_path)
+    media = {"ref": "wide", "media_path": str(tmp_path / "raw/wide.mp4")}
+    target = _add() if command == "AddOverlay" else {"overlay_id": "clip"}
+    _submit(path, command, {**target, **media}, "agent", HOST_AGENT)
+    (held,) = [e for e in load_project(path).edit_decisions if e.command_proposal is not None]
+    _submit(path, "ApproveEdits", {"ids": [held.id]}, "host", HOST_PERSON)
+
+    log = load_project(path).editorial.edit_log
+    assert "media_path wide.mp4" in log[-1].reason
+    # Guests read these reasons.
+    assert not [row.reason for row in log if str(tmp_path) in row.reason]
+
+
+@pytest.mark.parametrize(("command", "payload"), EDITS)
+@pytest.mark.parametrize("role", ["viewer", "commenter", "editor"])
+def test_a_share_role_cannot_edit_overlays(
+    tmp_path: Path, role: str, command: str, payload: dict[str, Any]
+) -> None:
+    path = _episode(tmp_path)
+    with pytest.raises(PermissionError) as refused:
+        _submit(path, command, payload, "guest", guest_actor(capabilities_for_role(role)))
+    assert getattr(refused.value, "code", None) == "share_capability_required"
+
+
+def test_overlays_move_with_a_cut_and_an_insert_and_undo_puts_them_back(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    added = {"kind": "lower_third", "ref": "track-0", "start": 30.0, "end": 34.0}
+    overlay_id = _send(path, "AddOverlay", added)["overlay_id"]
+    _send(
+        path,
+        "StampReviewGate",
+        {
+            "gate": "refine",
+            "status": "done",
+            "text": "checked",
+            "expected_fingerprint": REFINE_GATE.fingerprint(load_project(path)),
+        },
+    )
+    placed = _state(path)
+    cut = {"mode": "ripple", "use_inaudible_opt": False, "override_audio_checks": True}
+
+    _send(path, "CutRange", {"start": 5.0, "end": 8.0, **cut})
+    assert _span(path, overlay_id) == pytest.approx((27.0, 31.0, 0))
+    _send(path, "InsertGap", {"at_time": 5.0, "duration_sec": 2.0})
+    assert _span(path, overlay_id) == pytest.approx((29.0, 33.0, 0))
+    _undo(path)
+    _undo(path)
+    assert _state(path) == placed
+
+    _send(path, "CutRange", {"start": 29.0, "end": 35.0, **cut})
+    assert overlay_id not in _overlays(path)
+    _undo(path)
+    assert _state(path) == placed
+
+
+def _tool(path: Path, action: Any, **given: Any) -> dict[str, Any]:
+    return json.loads(video_overlay_tool(str(path), action, **given))
+
+
+def test_the_mcp_tool_lists_and_edits(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    entries = len(load_project(path).history.entries)
+    listed = _tool(path, "list")
+    assert [o["id"] for o in listed["overlays"]] == ["clip", "card"]
+    assert listed["overlays"][0]["media_path"] == "raw/desk.mp4"
+    assert len(load_project(path).history.entries) == entries
+
+    added = _tool(
+        path, "add", kind="still", ref="new", media_path="raw/card.png", start=1.0, end=2.0, z=1
+    )
+    assert added["source_id"] == "new"
+    _tool(path, "move", overlay_id="clip", start=30.0)
+    _tool(path, "trim", overlay_id="clip", end=33.0)
+    _tool(path, "update", overlay_id="clip", framing=BOX, z=1)
+    assert _span(path) == (30.0, 33.0, 1)
+    _tool(path, "remove", overlay_id="card")
+    assert list(_overlays(path)) == [added["overlay_id"], "clip"]
+
+
+def test_the_mcp_tool_refuses_a_field_the_action_does_not_take(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    with pytest.raises(CodedValueError) as extra:
+        _tool(path, "move", overlay_id="clip", start=1.0, end=2.0)
+    assert extra.value.code == "invalid_payload"
+    with pytest.raises(CodedValueError) as unknown:
+        _tool(path, "ripple")
+    assert unknown.value.code == "invalid_arguments"
+
+
+def _cli(path: Path, *args: str) -> str:
+    result = CliRunner().invoke(app, ["video", "overlay", *args, "--project", str(path)])
+    assert result.exit_code == 0, result.output
+    return result.stdout
+
+
+def test_the_cli_lists_and_edits(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    assert "clip · broll desk · 20s to 26s · row 0" in _cli(path, "list")
+    span = ("--start", "1", "--end", "2")
+    media = ("--media", "raw/card.png", "--framing", json.dumps(BOX))
+    added = json.loads(_cli(path, "add", "still", "new", *span, "--row", "1", *media, "--json"))
+    assert added["overlay_id"] == "still-new-1000"
+    assert _cli(path, "move", "clip", "--start", "30") == "moved clip\n"
+    assert _cli(path, "trim", "clip", "--end", "33") == "trimmed clip\n"
+    assert _cli(path, "update", "clip", "--ref", "desk", "--row", "1") == "changed clip\n"
+    assert _cli(path, "update", "clip", "--row", "1") == "unchanged clip\n"
+    assert _span(path) == (30.0, 33.0, 1)
+    assert _cli(path, "update", "still-new-1000", "--framing", "{}") == "changed still-new-1000\n"
+    assert _overlays(path)["still-new-1000"].framing is None
+    for overlay_id in list(_overlays(path)):
+        _cli(path, "remove", overlay_id)
+    assert _cli(path, "list") == "no overlays\n"
+    assert json.loads(_cli(path, "list", "--json"))["total_count"] == 0
+
+
+def test_the_cli_says_when_framing_is_not_json(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    args = ["video", "overlay", "update", "clip", "--framing", "{", "--project", str(path)]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 2
+    assert "not JSON" in result.output

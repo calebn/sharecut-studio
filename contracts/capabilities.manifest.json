@@ -5763,6 +5763,102 @@
         "cursor": "none",
         "follow": "none"
       }
+    },
+    {
+      "id": "daw.video.overlays",
+      "label": "List overlays",
+      "effect": "view",
+      "service": "list_project_overlays",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video overlay list",
+        "mcp": [
+          "video_overlay_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "The Video studio's Overlays tab lists them; CLI and MCP"
+      },
+      "tooltip": "See every b-roll clip, still and lower third with its times and row",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.addOverlay",
+      "label": "Add overlay",
+      "effect": "project",
+      "service": "video_overlays.apply_add_overlay (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video overlay add",
+        "mcp": [
+          "video_overlay_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "A form in the Video studio's Overlays tab; CLI and MCP"
+      },
+      "tooltip": "Show a b-roll clip, a still or a speaker's name over the cameras",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.updateOverlay",
+      "label": "Change overlay",
+      "effect": "project",
+      "service": "video_overlays.apply_update_overlay (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video overlay update",
+        "mcp": [
+          "video_overlay_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Edit in the Video studio's Overlays tab; CLI and MCP"
+      },
+      "tooltip": "Move or trim an overlay, or change its row, media, speaker or crop",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.removeOverlay",
+      "label": "Remove overlay",
+      "effect": "project",
+      "service": "video_overlays.apply_remove_overlay (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video overlay remove",
+        "mcp": [
+          "video_overlay_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Remove in the Video studio's Overlays tab; CLI and MCP"
+      },
+      "tooltip": "Take an overlay off the picture; its media stays in the project",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
     }
   ]
 }

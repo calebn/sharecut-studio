@@ -587,7 +587,6 @@ export {
   fetchNativeCaptureBackend,
 } from "./api/videoNativeCapture";
 export type {
-  AddVideoOverlayOptions,
   BrandTemplateResponse,
   FetchVideoOverlaysOptions,
   LowerThirdAlignWire,
@@ -599,26 +598,13 @@ export type {
   OverlayLayoutItemResponse,
   OverlayLayoutPlanResponse,
   OverlayListResponse,
-  OverlayMutationResponse,
   OverlayRectResponse,
-  OverlayRippleCoordSpace,
-  OverlayRippleEditInput,
-  OverlayRippleResponse,
-  OverlayTimelineCutInput,
-  OverlayTimelineInsertInput,
   OverlayWireAspect,
   PlanVideoOverlayLayoutOptions,
-  RemoveVideoOverlayOptions,
-  RippleVideoOverlaysOptions,
-  UpdateVideoOverlayOptions,
 } from "./api/videoOverlays";
 export {
-  addVideoOverlay,
   fetchVideoOverlays,
   planVideoOverlayLayout,
-  removeVideoOverlay,
-  rippleVideoOverlays,
-  updateVideoOverlay,
 } from "./api/videoOverlays";
 export type {
   AutoReframeCameraOptions,

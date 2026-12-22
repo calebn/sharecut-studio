@@ -561,6 +561,25 @@ director cuts on every audio edit already on the timeline (a join where the
 source jumps), and a dialogue track with no transcript words counts its clips as
 speech.
 
+Built in VID-18: overlays (b-roll, stills and speaker lower thirds in
+`Program.overlays`) change only through document commands, each one undo step.
+`AddOverlay` puts one on a row (`z`) from `start` to `end`. `ref` is a media source for
+b-roll and stills, and a speaker or track for a lower third, whose name comes from the
+track. With `media_path`, a file inside the project folder, the same step registers the
+source `ref`, so Undo takes both back. `MoveOverlay` keeps the length, `TrimOverlay`
+changes one or both edges, and `RemoveOverlay` takes the overlay off and leaves its source
+in the project. `UpdateOverlay` changes any of the source or speaker, the framing, the times
+and the row together: the panel's edit form holds them all, so one Save is one undo step.
+One row holds one overlay at a time, and an edit that would overlap is refused. A b-roll clip
+always plays from its first frame, so trimming its start later does not skip into the clip,
+and a trim cannot start it earlier; move it instead. The rules live in
+`services/media/video_overlays.py` over the pure `engines/video_overlays.py`, and
+`edits/program_remap.py` moves overlays with every cut, insert and replace. The Overlays
+tab sends a move or a trim when that is all a Save did, else an update
+(`video/overlayCommands.ts`), shows a toast with Undo, and reads the list again whenever the
+history moves. A phone edits row 0 only. All five are host only and an agent's edit waits for
+the host.
+
 Built in VID-09 slice 4a: the Program reaches the host GUI as document state and
 the GUI has schema-true payload types for its commands, and the Video studio Program panel works from them.
 `ProjectView.video` is the one `ProgramView` that MCP, the CLI and the GUI read
@@ -762,8 +781,8 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
 | Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_multipart.py`, `video_native_capture.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
-| Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed` commands and record upload caps |
-| Adapters | `src/podcast_mcp/cli/video.py`, `src/podcast_mcp/mcp/tools/video.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `camera_frame_tool` / `video_program_tool` MCP tools, `/api/video/*` FastAPI routers |
+| Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed` and `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` commands and record upload caps |
+| Adapters | `src/podcast_mcp/cli/video.py`, `src/podcast_mcp/mcp/tools/video.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
 
 ## Background preview preparation
@@ -906,11 +925,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/openh264/disable` | `host_gate` | `video_openh264:openh264_disable` |
 | `POST` | `/api/video/openh264/uninstall` | `host_gate` | `video_openh264:openh264_uninstall` |
 | `GET` | `/api/video/overlays` | `host_gate` | `video_overlays:video_overlays_list` |
-| `POST` | `/api/video/overlays` | `host_gate` | `video_overlays:video_overlays_add` |
 | `POST` | `/api/video/overlays/layout` | `host_gate` | `video_overlays:video_overlays_layout` |
-| `POST` | `/api/video/overlays/ripple` | `host_gate` | `video_overlays:video_overlays_ripple` |
-| `PATCH` | `/api/video/overlays/{overlay_id}` | `host_gate` | `video_overlays:video_overlays_update` |
-| `DELETE` | `/api/video/overlays/{overlay_id}` | `host_gate` | `video_overlays:video_overlays_remove` |
 
 ## Studio & Guest UI surfaces
 

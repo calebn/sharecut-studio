@@ -12,6 +12,7 @@ SPAN_KEYS: tuple[tuple[str, str], ...] = (
     ("source_start", "source_end"),
 )
 OVERRIDE_KEY = "override_audio_checks"
+_ON_HOST_DISK = re.compile(r"[\\/~]|[A-Za-z]:|file:", re.IGNORECASE)
 HIDDEN_KEYS = ("stage_id",)
 HIDDEN_PREFIXES = ("expected",)
 HIDDEN_SUFFIXES = ("_token",)
@@ -66,6 +67,9 @@ def _field(key: str, value: object) -> str | None:
         return (
             f"{key}: {len(value)} ({', '.join(map(str, ids))})" if ids else f"{key}: {len(value)}"
         )
+    if isinstance(value, str) and key.endswith("path") and _ON_HOST_DISK.match(value):
+        # Guests read this text once the command is approved, so it names the file and not its place.
+        value = re.split(r"[\\/]", value)[-1]
     if _is_number(value) or isinstance(value, str | bool):
         return f"{key} {value}"
     return None

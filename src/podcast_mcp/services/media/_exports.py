@@ -180,11 +180,10 @@ for _mod, _syms in (
     ),
     (
         "video_overlays",
-        "BrandTemplate TimelineCut TimelineInsert OverlayAddOptions OverlayUpdateSpec "
-        "OverlayPlanOptions OverlayEntryView OverlayListResult OverlayMutationResult "
-        "OverlayLayoutItemView OverlayLayoutPlanResult OverlayRippleResult list_project_overlays "
-        "add_project_overlay update_project_overlay remove_project_overlay "
-        "plan_project_overlay_layout ripple_project_overlays",
+        "BrandTemplate OverlayEditOutcome OverlayPlanOptions OverlayEntryView OverlayListResult "
+        "OverlayLayoutItemView OverlayLayoutPlanResult apply_add_overlay apply_move_overlay "
+        "apply_remove_overlay apply_update_overlay list_project_overlays "
+        "plan_project_overlay_layout",
     ),
     (
         "video_prepare",

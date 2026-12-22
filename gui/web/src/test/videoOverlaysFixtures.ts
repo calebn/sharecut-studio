@@ -3,8 +3,6 @@ import type {
   OverlayEntryResponse,
   OverlayLayoutPlanResponse,
   OverlayListResponse,
-  OverlayMutationResponse,
-  OverlayRippleResponse,
 } from "../api";
 
 export function brandTemplateResponse(
@@ -60,20 +58,13 @@ export function overlayListResponse(
   };
 }
 
-export function overlayMutationResponse(
-  overrides: Partial<OverlayMutationResponse> = {},
-): OverlayMutationResponse {
-  const entry =
-    overrides.overlay === undefined ? overlayEntry() : overrides.overlay;
-  const overlays = overrides.overlays ?? (entry !== null ? [entry] : []);
+/** The reply `submitDocumentCommand` gives for an applied overlay command. */
+export function overlayCommandReply(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
   return {
-    operation: "add",
-    overlay_id: entry?.id ?? "ov-1",
-    overlay: entry,
-    overlays,
-    total_count: overlays.length,
-    overlays_digest: "digest-overlays-2",
-    registered_source_id: null,
+    command: { payload: { result: { changed: true, overlay_id: "ov-1" } } },
+    history_head_id: "head-2",
     ...overrides,
   };
 }
@@ -105,23 +96,6 @@ export function overlayLayoutPlanResponse(
     ],
     overlays_digest: "digest-overlays-1",
     brand_template: brandTemplateResponse(),
-    ...overrides,
-  };
-}
-
-export function overlayRippleResponse(
-  overrides: Partial<OverlayRippleResponse> = {},
-): OverlayRippleResponse {
-  const overlays = overrides.overlays ?? [
-    overlayEntry({ start_sec: 1.0, end_sec: 5.0 }),
-  ];
-  return {
-    coordinate_space: "sequential",
-    edit_count: 1,
-    removed_ids: [],
-    remaining_count: overlays.length,
-    overlays,
-    overlays_digest: "digest-overlays-3",
     ...overrides,
   };
 }

@@ -1,5 +1,5 @@
 import { type MouseEvent, useRef } from "react";
-import { capabilityTooltip } from "../capabilities/copy";
+import { capabilityTooltip } from "../capabilities/capabilityCopy";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { useRem } from "../system/useRem";

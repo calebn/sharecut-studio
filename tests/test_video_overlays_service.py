@@ -1,9 +1,11 @@
-"""Tests for video overlays, lower thirds, layout planning, and ripple service (VID-18, #6194)."""
+"""Tests for overlay media registration, listing and layout planning (VID-18, #6194, #6045).
+
+``tests/test_video_overlay_commands.py`` covers the edits through their document commands.
+"""
 
 from __future__ import annotations
 
 import json
-import math
 import struct
 from pathlib import Path
 from typing import Any
@@ -11,13 +13,12 @@ from typing import Any
 import pytest
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.video_overlays import BrandTemplate, TimelineCut, TimelineInsert
+from podcast_mcp.engines.video_overlays import BrandTemplate
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
     EpisodeProject,
-    FrameBox,
     Overlay,
     Program,
     Shot,
@@ -26,26 +27,19 @@ from podcast_mcp.models import (
     VideoStreamInfo,
 )
 from podcast_mcp.models.timeline import MediaAsset
-from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media.video_overlays import (
-    OverlayAddOptions,
-    OverlayEntryView,
+    OverlayEditOutcome,
     OverlayLayoutItemView,
     OverlayLayoutPlanResult,
     OverlayListResult,
-    OverlayMutationResult,
     OverlayPlanOptions,
-    OverlayRippleResult,
-    OverlayUpdateSpec,
-    add_project_overlay,
+    apply_add_overlay,
+    apply_update_overlay,
     list_project_overlays,
     plan_project_overlay_layout,
-    remove_project_overlay,
-    ripple_project_overlays,
-    update_project_overlay,
 )
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
@@ -168,20 +162,26 @@ def _workspace(tmp_path: Path, *, include_video: bool = True) -> ProjectWorkspac
     return ws
 
 
-def test_audio_only_sovereignty_refuses_all_operations(tmp_path: Path) -> None:
+def _edit(ws: ProjectWorkspace, edit: Any, **payload: Any) -> OverlayEditOutcome:
+    return submit_system_mutation(
+        ws,
+        "edit overlay",
+        lambda p: edit(p, ws.path.parent, payload),
+        mode="mutate",
+        client_id="system:test",
+    )
+
+
+def test_audio_only_project_is_refused(tmp_path: Path) -> None:
     ws = _workspace(tmp_path, include_video=False)
     calls: list[Any] = [
         lambda: list_project_overlays(ws),
-        lambda: add_project_overlay(ws, kind="lower_third", ref="host", start_sec=1.0, end_sec=5.0),
-        lambda: update_project_overlay(ws, overlay_id="ov1", update=OverlayUpdateSpec(z=1)),
-        lambda: remove_project_overlay(ws, overlay_id="ov1"),
         lambda: plan_project_overlay_layout(ws, t_sec=1.0),
-        lambda: ripple_project_overlays(ws, edits=[TimelineCut(1.0, 2.0)]),
     ]
     for call in calls:
         with pytest.raises(CodedValueError) as exc:
             call()
-        assert exc.value.code == "no_video"
+        assert exc.value.code == "project_has_no_video"
         assert str(exc.value) == "This project has no video."
 
 
@@ -229,143 +229,7 @@ def test_list_project_overlays_empty_sorting_counts_and_digest(tmp_path: Path) -
     assert bad_asp.value.code == "invalid_aspect_ratio"
 
 
-def test_add_overlay_broll_still_lower_third_media_and_undo_redo(tmp_path: Path) -> None:
-    ws = _workspace(tmp_path)
-    ws_root = ws.path.parent
-    new_broll = _touch_media(ws_root, "raw/broll/drone.mp4")
-    _touch_media(ws_root, "raw/broll/other.mp4")
-
-    # 1. Add broll registering a brand-new SourceRecording via media_path + FrameBox copy check
-    orig_box = FrameBox(aspect="9:16", cx=0.4, cy=0.5, zoom=1.25)
-    add1 = add_project_overlay(
-        ws,
-        kind="broll",
-        ref="broll_drone",
-        start_sec=0.0,
-        end_sec=4.0,
-        options=OverlayAddOptions(
-            media_path=new_broll.as_uri(),
-            framing=orig_box,
-            phone_single_row=True,
-        ),
-    )
-    assert isinstance(add1, OverlayMutationResult)
-    assert add1.operation == "add"
-    assert add1.registered_source_id == "broll_drone"
-    assert isinstance(add1.overlay, OverlayEntryView)
-    assert add1.overlay.media_path == "raw/broll/drone.mp4"
-    assert add1.overlay.framing is not None and add1.overlay.framing["9:16"]["zoom"] == 1.25
-    assert project_invariant_violations(ws.project) == []
-    assert json.loads(json.dumps(add1.to_dict()))["registered_source_id"] == "broll_drone"
-
-    # Mutating caller FrameBox does not affect persisted project
-    orig_box.zoom = 2.0
-    assert ws.project.timeline.program.overlays[0].framing is not None
-    assert ws.project.timeline.program.overlays[0].framing["9:16"].zoom == 1.25
-
-    # Undo removes both overlay and newly registered SourceRecording; redo restores both
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert ws.project.timeline.program.overlays == []
-    assert ws.project.source_by_id("broll_drone") is None
-    assert project_invariant_violations(ws.project) == []
-
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.redo()
-    assert len(ws.project.timeline.program.overlays) == 1
-    assert ws.project.source_by_id("broll_drone") is not None
-    assert project_invariant_violations(ws.project) == []
-
-    # 2. Reuse existing SourceRecording with identical media_path (no duplicate source created)
-    add2 = add_project_overlay(
-        ws,
-        kind="broll",
-        ref="broll_drone",
-        start_sec=5.0,
-        end_sec=8.0,
-        options=OverlayAddOptions(media_path="raw/broll/drone.mp4", overlay_id="broll_reuse"),
-    )
-    assert add2.registered_source_id is None
-    assert add2.overlay_id == "broll_reuse"
-    assert sum(1 for s in ws.project.sources if s.id == "broll_drone") == 1
-
-    # Conflicting media_path for already-registered source_id is refused
-    with pytest.raises(CodedValueError) as conflict:
-        add_project_overlay(
-            ws,
-            kind="broll",
-            ref="broll_drone",
-            start_sec=9.0,
-            end_sec=11.0,
-            options=OverlayAddOptions(media_path="raw/broll/other.mp4"),
-        )
-    assert conflict.value.code == "invalid_arguments"
-
-    # 3. Add still referencing existing project source without media_path, with multi-aspect framing
-    add_still = add_project_overlay(
-        ws,
-        kind="still",
-        ref="still_slide1",
-        start_sec=-0.0,
-        end_sec=3.0,
-        options=OverlayAddOptions(
-            z=1,
-            framing={
-                "16:9": {"aspect": "16:9", "cx": 0.5, "cy": 0.5, "zoom": 1.0},
-                "1:1": FrameBox(aspect="1:1", cx=0.6, cy=0.4, zoom=1.1),
-            },
-        ),
-    )
-    assert add_still.registered_source_id is None
-    assert add_still.overlay is not None and add_still.overlay.start_sec == 0.0
-    assert set((add_still.overlay.framing or {}).keys()) == {"16:9", "1:1"}
-
-    # 4. Add lower_third with auto-id collision disambiguation + speaker name inference
-    tpl = BrandTemplate(name="Studio", primary_color="#22C55E")
-    lt1 = add_project_overlay(
-        ws,
-        kind="lower_third",
-        ref="host",
-        start_sec=1.0,
-        end_sec=5.0,
-        options=OverlayAddOptions(z=2, subtitle="Producer", alignment="center", template=tpl),
-    )
-    lt2 = add_project_overlay(
-        ws,
-        kind="lower_third",
-        ref="host",
-        start_sec=1.0,
-        end_sec=5.0,
-        options=OverlayAddOptions(z=3, display_name="Alice R."),
-    )
-    assert lt1.overlay_id == "lt-host-1000"
-    assert lt2.overlay_id == "lt-host-1000-2"
-
-    # Third collision increments to -3; punctuation-only ref falls back to kind slug
-    lt3 = add_project_overlay(
-        ws,
-        kind="lower_third",
-        ref="host",
-        start_sec=1.0,
-        end_sec=5.0,
-        options=OverlayAddOptions(z=4),
-    )
-    assert lt3.overlay_id == "lt-host-1000-3"
-
-    # Track with control chars in speaker/label falls back cleanly to ref
-    lt_ctrl = add_project_overlay(
-        ws,
-        kind="lower_third",
-        ref="ctrl_spk",
-        start_sec=6.0,
-        end_sec=9.0,
-        options=OverlayAddOptions(z=2),
-    )
-    assert lt_ctrl.overlay is not None and lt_ctrl.overlay.ref == "ctrl_spk"
-    assert project_invariant_violations(ws.project) == []
-
-
-def test_add_overlay_security_containment_and_missing_media(tmp_path: Path) -> None:
+def test_add_overlay_keeps_media_inside_the_project_folder(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     ws_root = ws.path.parent
     outside = tmp_path / "outside.mp4"
@@ -375,454 +239,48 @@ def test_add_overlay_security_containment_and_missing_media(tmp_path: Path) -> N
     sym_dir = ws_root / "raw" / "sym_dir"
     sym_dir.symlink_to(ws_root / "raw" / "broll")
 
-    bad_paths: list[Any] = [
+    bad_paths = [
         "file:raw/broll/city.mp4",  # opaque file: URI
         "file://remote/raw/broll/city.mp4",  # remote netloc
         f"{(ws_root / 'raw/broll/city.mp4').as_uri()}?q=1",  # query
         "https://example.com/clip.mp4",  # unsupported scheme
         "../outside.mp4",  # parent traversal
-        outside,  # escape outside workspace
-        ws_root / "raw" / "broll",  # directory
-        sym_leaf,  # symlink leaf (absolute)
+        str(outside),  # escape outside workspace
+        str(ws_root / "raw" / "broll"),  # directory
+        str(sym_leaf),  # symlink leaf (absolute)
         "raw/broll/sym_leaf.mp4",  # symlink leaf (relative)
-        sym_dir / "city.mp4",  # symlink parent (absolute)
+        str(sym_dir / "city.mp4"),  # symlink parent (absolute)
         "raw/sym_dir/city.mp4",  # symlink parent (relative)
         "",  # empty
         "raw/\nbad.mp4",  # control char
-        123,  # non-path
     ]
     for bad in bad_paths:
         with pytest.raises(CodedValueError) as exc:
-            add_project_overlay(
+            _edit(
                 ws,
+                apply_add_overlay,
                 kind="broll",
                 ref="bad_src",
-                start_sec=0.0,
-                end_sec=2.0,
-                options=OverlayAddOptions(media_path=bad),
+                start=0.0,
+                end=2.0,
+                media_path=bad,
             )
         assert exc.value.code == "invalid_path", f"Expected invalid_path for {bad!r}"
-
-    # Absent file on disk via media_path -> missing_media
-    with pytest.raises(CodedValueError) as miss_file:
-        add_project_overlay(
-            ws,
-            kind="broll",
-            ref="absent_file",
-            start_sec=0.0,
-            end_sec=2.0,
-            options=OverlayAddOptions(media_path="raw/broll/absent.mp4"),
-        )
-    assert miss_file.value.code == "missing_media"
-
-    # Absent source_id without media_path -> missing_media
-    with pytest.raises(CodedValueError) as miss_src:
-        add_project_overlay(ws, kind="still", ref="unknown_src", start_sec=0.0, end_sec=2.0)
-    assert miss_src.value.code == "missing_media"
-
-    # Registered source whose disk file was deleted -> missing_media
-    submit_system_mutation(
-        ws,
-        "add broken source",
-        lambda p: p.sources.append(SourceRecording(id="ghost_src", path="raw/broll/ghost.mp4")),
-        mode="mutate",
-        client_id="system:test",
-    )
-    with pytest.raises(CodedValueError) as miss_disk:
-        add_project_overlay(ws, kind="broll", ref="ghost_src", start_sec=0.0, end_sec=2.0)
-    assert miss_disk.value.code == "missing_media"
-
-
-def test_add_overlay_validation_and_row_overlap_refusals(tmp_path: Path) -> None:
-    ws = _workspace(tmp_path)
-    add_project_overlay(
-        ws,
-        kind="broll",
-        ref="broll_city",
-        start_sec=2.0,
-        end_sec=6.0,
-        options=OverlayAddOptions(overlay_id="ov1", z=0),
-    )
-
-    any_invalid: Any = "invalid"
-    any_bad: Any = "bad"
-    any_yes: Any = "yes"
-    bad_calls: list[tuple[Any, str]] = [
-        (
-            lambda: add_project_overlay(
-                ws, kind=any_invalid, ref="broll_city", start_sec=0, end_sec=1
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(ws, kind="broll", ref="", start_sec=0, end_sec=1),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws, kind="broll", ref="broll_city", start_sec=True, end_sec=2.0
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws, kind="broll", ref="broll_city", start_sec=-1.0, end_sec=2.0
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws, kind="broll", ref="broll_city", start_sec=math.nan, end_sec=2.0
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws, kind="broll", ref="broll_city", start_sec=5.0, end_sec=5.0
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws, kind="broll", ref="broll_city", start_sec=0.0, end_sec=1.0, options=any_bad
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=0.0,
-                end_sec=1.0,
-                options=OverlayAddOptions(z=-1),
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=0.0,
-                end_sec=1.0,
-                options=OverlayAddOptions(z=True),
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=0.0,
-                end_sec=1.0,
-                options=OverlayAddOptions(phone_single_row=any_yes),
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=0.0,
-                end_sec=1.0,
-                options=OverlayAddOptions(z=1, phone_single_row=True),
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=4.0,
-                end_sec=8.0,
-                options=OverlayAddOptions(z=0),
-            ),
-            "invalid_arguments",
-        ),  # overlap on row 0
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=7.0,
-                end_sec=9.0,
-                options=OverlayAddOptions(overlay_id="ov1"),
-            ),
-            "invalid_arguments",
-        ),  # dup id
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="lower_third",
-                ref="host",
-                start_sec=0.0,
-                end_sec=2.0,
-                options=OverlayAddOptions(media_path="raw/broll/city.mp4"),
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=0.0,
-                end_sec=1.0,
-                options=OverlayAddOptions(framing=any_bad),
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=0.0,
-                end_sec=1.0,
-                options=OverlayAddOptions(framing={}),
-            ),
-            "invalid_arguments",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=0.0,
-                end_sec=1.0,
-                options=OverlayAddOptions(framing={"4:5": FrameBox(aspect="16:9")}),
-            ),
-            "invalid_aspect_ratio",
-        ),
-        (
-            lambda: add_project_overlay(
-                ws,
-                kind="broll",
-                ref="broll_city",
-                start_sec=0.0,
-                end_sec=1.0,
-                options=OverlayAddOptions(framing={"9:16": FrameBox(aspect="16:9")}),
-            ),
-            "invalid_arguments",
-        ),
-    ]
-    for fn, code in bad_calls:
-        with pytest.raises(CodedValueError) as exc:
-            fn()
-        assert exc.value.code == code
-
-
-def test_update_and_remove_overlay_move_trim_ref_framing_and_undo(tmp_path: Path) -> None:
-    ws = _workspace(tmp_path)
-    ws_root = ws.path.parent
-    _touch_media(ws_root, "raw/stills/slide2.png")
-
-    add_project_overlay(
-        ws,
-        kind="broll",
-        ref="broll_city",
-        start_sec=2.0,
-        end_sec=6.0,
-        options=OverlayAddOptions(
-            overlay_id="ov_broll",
-            z=0,
-            framing=FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=1.0),
-        ),
-    )
-    add_project_overlay(
-        ws,
-        kind="lower_third",
-        ref="host",
-        start_sec=1.0,
-        end_sec=5.0,
-        options=OverlayAddOptions(overlay_id="ov_lt", z=1),
-    )
-
-    # Absent overlay refused with overlay_absent
-    with pytest.raises(CodedValueError) as missing_upd:
-        update_project_overlay(ws, overlay_id="ghost", update=OverlayUpdateSpec(z=0))
-    assert missing_upd.value.code == "overlay_absent"
-    assert "not found" not in str(missing_upd.value).lower()
-
-    # Move preserves duration + updates z
-    moved = update_project_overlay(
-        ws,
-        overlay_id="ov_broll",
-        update=OverlayUpdateSpec(move_to_sec=10.0, z=2),
-    )
-    assert moved.overlay is not None
-    assert (moved.overlay.start_sec, moved.overlay.end_sec, moved.overlay.z) == (10.0, 14.0, 2)
-
-    # Trim inward leading edge + trailing extend + move back to row 0 with phone_single_row?
-    # Note: ov_lt is still on z=1, so phone_single_row=True refuses while row 1 exists.
-    with pytest.raises(CodedValueError) as phone_fail:
-        update_project_overlay(
-            ws,
-            overlay_id="ov_broll",
-            update=OverlayUpdateSpec(start_sec=11.0, end_sec=15.0, z=0, phone_single_row=True),
-        )
-    assert phone_fail.value.code == "invalid_arguments"
-
-    # Trim inward leading edge + z=0 without phone_single_row succeeds
-    trimmed = update_project_overlay(
-        ws,
-        overlay_id="ov_broll",
-        update=OverlayUpdateSpec(start_sec=11.0, end_sec=15.0, z=0),
-    )
-    assert trimmed.overlay is not None
-    assert (trimmed.overlay.start_sec, trimmed.overlay.end_sec, trimmed.overlay.z) == (
-        11.0,
-        15.0,
-        0,
-    )
-
-    # Trim without z change
-    trimmed2 = update_project_overlay(
-        ws, overlay_id="ov_broll", update=OverlayUpdateSpec(end_sec=14.5)
-    )
-    assert trimmed2.overlay is not None and trimmed2.overlay.end_sec == 14.5
-
-    # Outward leading-edge extend on broll refused by trim_overlay
-    with pytest.raises(CodedValueError) as bad_trim:
-        update_project_overlay(ws, overlay_id="ov_broll", update=OverlayUpdateSpec(start_sec=10.0))
-    assert bad_trim.value.code == "invalid_arguments"
-
-    # Move lower_third without changing ref, then update z + ref on lower_third
-    lt_moved = update_project_overlay(
-        ws, overlay_id="ov_lt", update=OverlayUpdateSpec(move_to_sec=1.5)
-    )
-    assert lt_moved.overlay is not None and lt_moved.overlay.start_sec == 1.5
-    lt_upd = update_project_overlay(
-        ws, overlay_id="ov_lt", update=OverlayUpdateSpec(z=2, ref="guest")
-    )
-    assert lt_upd.overlay is not None and lt_upd.overlay.z == 2 and lt_upd.overlay.ref == "guest"
-
-    # Update ref + register new media_path + merge framing on broll
-    broll_ref = update_project_overlay(
-        ws,
-        overlay_id="ov_broll",
-        update=OverlayUpdateSpec(
-            ref="slide2_src",
-            media_path="raw/stills/slide2.png",
-            framing={"aspect": "9:16", "cx": 0.45, "cy": 0.5, "zoom": 1.2},
-        ),
-    )
-    assert broll_ref.registered_source_id == "slide2_src"
-    assert broll_ref.overlay is not None
-    assert broll_ref.overlay.ref == "slide2_src"
-    assert set((broll_ref.overlay.framing or {}).keys()) == {"16:9", "9:16"}
-
-    # Clear framing
-    cleared = update_project_overlay(
-        ws, overlay_id="ov_broll", update=OverlayUpdateSpec(clear_framing=True)
-    )
-    assert cleared.overlay is not None and cleared.overlay.framing is None
-    assert project_invariant_violations(ws.project) == []
-
-    # Undo clear framing restores framing; redo clears again
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert (
-        next(o for o in ws.project.timeline.program.overlays if o.id == "ov_broll").framing
-        is not None
-    )
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.redo()
-    assert (
-        next(o for o in ws.project.timeline.program.overlays if o.id == "ov_broll").framing is None
-    )
-
-    # Update validation refusals
-    any_bad: Any = "bad"
-    any_y: Any = "y"
-    bad_updates: list[Any] = [
-        lambda: update_project_overlay(ws, overlay_id="ov_broll", update=any_bad),
-        lambda: update_project_overlay(ws, overlay_id="ov_broll", update=OverlayUpdateSpec()),
-        lambda: update_project_overlay(
-            ws, overlay_id="ov_broll", update=OverlayUpdateSpec(clear_framing=any_y)
-        ),
-        lambda: update_project_overlay(
-            ws,
-            overlay_id="ov_broll",
-            update=OverlayUpdateSpec(clear_framing=True, framing=FrameBox(aspect="16:9")),
-        ),
-        lambda: update_project_overlay(
-            ws,
-            overlay_id="ov_broll",
-            update=OverlayUpdateSpec(move_to_sec=1.0, start_sec=2.0),
-        ),
-        lambda: update_project_overlay(ws, overlay_id="ov_broll", update=OverlayUpdateSpec(z=-1)),
-        lambda: update_project_overlay(
-            ws,
-            overlay_id="ov_lt",
-            update=OverlayUpdateSpec(media_path="raw/broll/city.mp4"),
-        ),
-    ]
-    for fn in bad_updates:
-        with pytest.raises(CodedValueError) as exc:
-            fn()
-        assert exc.value.code == "invalid_arguments"
-
-    # Remove overlay + absent refusal + undo/redo
-    with pytest.raises(CodedValueError) as missing_rem:
-        remove_project_overlay(ws, overlay_id="ghost")
-    assert missing_rem.value.code == "overlay_absent"
-
-    removed = remove_project_overlay(ws, overlay_id="ov_lt")
-    assert removed.operation == "remove"
-    assert removed.overlay is None
-    assert removed.total_count == 1
-    assert [o.id for o in removed.overlays] == ["ov_broll"]
-    assert project_invariant_violations(ws.project) == []
-
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert len(ws.project.timeline.program.overlays) == 2
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.redo()
-    assert len(ws.project.timeline.program.overlays) == 1
-
-    # Now only ov_broll on row 0 remains: phone_single_row=True update succeeds!
-    ok_phone = update_project_overlay(
-        ws, overlay_id="ov_broll", update=OverlayUpdateSpec(phone_single_row=True)
-    )
-    assert ok_phone.overlay is not None and ok_phone.overlay.z == 0
 
 
 def test_plan_project_overlay_layout_rects_rotation_phone_and_validation(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
-    # broll_city has 1080x1920 with rotation=90 -> effective display 1920x1080
-    add_project_overlay(
-        ws,
-        kind="broll",
-        ref="broll_city",
-        start_sec=0.0,
-        end_sec=10.0,
-        options=OverlayAddOptions(overlay_id="ov_broll", z=0),
-    )
-    # still_slide1 is 1000x1000 square; active at t=3.0 on row 1
-    add_project_overlay(
-        ws,
-        kind="still",
-        ref="still_slide1",
-        start_sec=2.0,
-        end_sec=6.0,
-        options=OverlayAddOptions(overlay_id="ov_still", z=1),
-    )
-    # lower_third on row 2 overlapping at t=3.0
-    add_project_overlay(
-        ws,
-        kind="lower_third",
-        ref="host",
-        start_sec=2.9,
-        end_sec=7.0,
-        options=OverlayAddOptions(overlay_id="ov_lt", z=2),
-    )
 
+    # broll_city has 1080x1920 with rotation=90 -> effective display 1920x1080. still_slide1 is a
+    # 1000x1000 square; all three are active at t=3.0.
+    def seed(project: EpisodeProject) -> None:
+        project.timeline.program.overlays = [
+            Overlay(id="ov_broll", kind="broll", start=0.0, end=10.0, ref="broll_city", z=0),
+            Overlay(id="ov_still", kind="still", start=2.0, end=6.0, ref="still_slide1", z=1),
+            Overlay(id="ov_lt", kind="lower_third", start=2.9, end=7.0, ref="host", z=2),
+        ]
+
+    submit_system_mutation(ws, "seed overlays", seed, mode="mutate", client_id="system:test")
     plan = plan_project_overlay_layout(
         ws,
         t_sec=3.0,
@@ -895,90 +353,6 @@ def test_plan_project_overlay_layout_rects_rotation_phone_and_validation(tmp_pat
         assert exc.value.code == "invalid_arguments"
 
 
-def test_ripple_project_overlays_sequential_original_framing_and_undo(tmp_path: Path) -> None:
-    ws = _workspace(tmp_path)
-    add_project_overlay(
-        ws,
-        kind="broll",
-        ref="broll_city",
-        start_sec=0.0,
-        end_sec=3.0,
-        options=OverlayAddOptions(
-            overlay_id="ov_before",
-            z=0,
-            framing=FrameBox(aspect="9:16", cx=0.35, cy=0.5, zoom=1.1),
-        ),
-    )
-    add_project_overlay(
-        ws,
-        kind="still",
-        ref="still_slide1",
-        start_sec=4.0,
-        end_sec=6.0,
-        options=OverlayAddOptions(overlay_id="ov_covered", z=0),
-    )
-    add_project_overlay(
-        ws,
-        kind="lower_third",
-        ref="host",
-        start_sec=8.0,
-        end_sec=12.0,
-        options=OverlayAddOptions(overlay_id="ov_after", z=0),
-    )
-
-    # Sequential cut [3.5, 7.0) deletes ov_covered and shifts ov_after left by 3.5s, then insert +1.0s at 2.0s
-    rip = ripple_project_overlays(
-        ws,
-        edits=[TimelineCut(3.5, 7.0), TimelineInsert(2.0, 1.0)],
-        coordinate_space="sequential",
-    )
-    assert isinstance(rip, OverlayRippleResult)
-    assert rip.coordinate_space == "sequential"
-    assert rip.edit_count == 2
-    assert rip.removed_ids == ("ov_covered",)
-    assert rip.remaining_count == 2
-    by_id = {o.id: o for o in rip.overlays}
-    assert by_id["ov_before"].start_sec == pytest.approx(0.0)
-    assert by_id["ov_before"].end_sec == pytest.approx(4.0)
-    assert by_id["ov_before"].framing is not None
-    assert by_id["ov_before"].framing["9:16"]["cx"] == 0.35
-    assert by_id["ov_after"].start_sec == pytest.approx(5.5)
-    assert by_id["ov_after"].end_sec == pytest.approx(9.5)
-    assert project_invariant_violations(ws.project) == []
-    assert json.loads(json.dumps(rip.to_dict()))["removed_ids"] == ["ov_covered"]
-
-    # Undo restores ov_covered and pre-ripple timestamps; redo reapplies cleanly
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.undo()
-    assert [o.id for o in ws.project.timeline.program.overlays] == [
-        "ov_before",
-        "ov_covered",
-        "ov_after",
-    ]
-    assert project_invariant_violations(ws.project) == []
-
-    # Original coordinate-space batch cuts
-    rip_orig = ripple_project_overlays(
-        ws,
-        edits=[TimelineCut(3.5, 6.5), TimelineCut(7.0, 8.0)],
-        coordinate_space="original",
-    )
-    assert rip_orig.removed_ids == ("ov_covered",)
-    by_orig = {o.id: o for o in rip_orig.overlays}
-    assert by_orig["ov_after"].start_sec == pytest.approx(4.0)
-    assert by_orig["ov_after"].end_sec == pytest.approx(8.0)
-
-    # Validation refusals
-    bad_seq_arg: Any = "not-a-seq"
-    bad_item_arg: Any = ["bad"]
-    with pytest.raises(CodedValueError) as bad_seq:
-        ripple_project_overlays(ws, edits=bad_seq_arg)
-    assert bad_seq.value.code == "invalid_arguments"
-    with pytest.raises(CodedValueError) as bad_item:
-        ripple_project_overlays(ws, edits=bad_item_arg)
-    assert bad_item.value.code == "invalid_arguments"
-
-
 def _png_bytes(w: int, h: int) -> bytes:
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr)) + b"IHDR" + ihdr + b"\x00" * 4
@@ -1022,35 +396,39 @@ def test_still_auto_probe_and_update_produce_exact_layout_rects(tmp_path: Path) 
     _touch_media(ws_root, "raw/stills/square_l.webp", _webp_vp8l_bytes(500, 500))
     _touch_media(ws_root, "raw/stills/square_x.webp", _webp_vp8x_bytes(500, 500))
 
-    add_project_overlay(
+    _edit(
         ws,
+        apply_add_overlay,
         kind="still",
         ref="still_png",
-        start_sec=0.0,
-        end_sec=2.0,
-        options=OverlayAddOptions(overlay_id="ov_png", media_path="raw/stills/portrait.png"),
+        start=0.0,
+        end=2.0,
+        media_path="raw/stills/portrait.png",
     )
-    add_project_overlay(
+    _edit(
         ws,
+        apply_add_overlay,
         kind="still",
         ref="still_jpg",
-        start_sec=3.0,
-        end_sec=5.0,
-        options=OverlayAddOptions(overlay_id="ov_jpg", media_path="raw/stills/photo.jpg"),
+        start=3.0,
+        end=5.0,
+        media_path="raw/stills/photo.jpg",
     )
-    add_project_overlay(
+    _edit(
         ws,
+        apply_add_overlay,
         kind="still",
         ref="still_webpl",
-        start_sec=6.0,
-        end_sec=8.0,
-        options=OverlayAddOptions(overlay_id="ov_webpl", media_path="raw/stills/square_l.webp"),
+        start=6.0,
+        end=8.0,
+        media_path="raw/stills/square_l.webp",
     )
-    # Also verify update_project_overlay registers VideoStreamInfo on new media_path
-    update_project_overlay(
+    _edit(
         ws,
-        overlay_id="ov_webpl",
-        update=OverlayUpdateSpec(ref="still_webpx", media_path="raw/stills/square_x.webp"),
+        apply_update_overlay,
+        overlay_id="still-still_webpl-6000",
+        ref="still_webpx",
+        media_path="raw/stills/square_x.webp",
     )
 
     s_png = ws.project.source_by_id("still_png")
@@ -1119,13 +497,14 @@ def test_real_ffmpeg_broll_auto_probe_and_rotated_layout(tmp_path: Path) -> None
         check=True,
     )
 
-    add_project_overlay(
+    _edit(
         ws,
+        apply_add_overlay,
         kind="broll",
         ref="broll_rot",
-        start_sec=1.0,
-        end_sec=3.0,
-        options=OverlayAddOptions(overlay_id="ov_rot", media_path=broll_rel),
+        start=1.0,
+        end=3.0,
+        media_path=broll_rel,
     )
     src = ws.project.source_by_id("broll_rot")
     assert src is not None and src.video is not None
@@ -1160,13 +539,14 @@ def test_dummy_bytes_graceful_fallback_and_legacy_still_layout_containment(tmp_p
     outside_png = tmp_path / "outside.png"
     outside_png.write_bytes(_png_bytes(400, 800))
 
-    add_project_overlay(
+    _edit(
         ws,
+        apply_add_overlay,
         kind="still",
         ref="still_bad",
-        start_sec=0.0,
-        end_sec=2.0,
-        options=OverlayAddOptions(overlay_id="ov_bad", media_path="raw/stills/corrupt.png"),
+        start=0.0,
+        end=2.0,
+        media_path="raw/stills/corrupt.png",
     )
     bad_src = ws.project.source_by_id("still_bad")
     assert bad_src is not None and bad_src.video is None

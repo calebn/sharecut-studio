@@ -1,34 +1,42 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  addVideoOverlay,
   fetchVideoOverlays,
   planVideoOverlayLayout,
-  removeVideoOverlay,
-  updateVideoOverlay,
+  submitDocumentCommand,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
 import {
+  overlayCommandReply,
   overlayEntry,
   overlayLayoutPlanResponse,
   overlayListResponse,
-  overlayMutationResponse,
 } from "../test/videoOverlaysFixtures";
 import { useVideoOverlays } from "./useVideoOverlays";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoOverlays: vi.fn(),
-  addVideoOverlay: vi.fn(),
-  removeVideoOverlay: vi.fn(),
   planVideoOverlayLayout: vi.fn(),
-  updateVideoOverlay: vi.fn(),
+  submitDocumentCommand: vi.fn(),
 }));
 
 const PROJECT_A = "/episodes/ep-a/episode.sharecut";
 const PROJECT_B = "/episodes/ep-b/episode.sharecut";
 
+const announceStatus = vi.fn();
+
+/** The next reads list these overlays, as after a saved command. */
+function serve(overlays: ReturnType<typeof overlayEntry>[]) {
+  vi.mocked(fetchVideoOverlays).mockResolvedValue(
+    overlayListResponse({ overlays }),
+  );
+}
+
 describe("useVideoOverlays", () => {
   beforeEach(() => {
+    vi.mocked(submitDocumentCommand).mockResolvedValue(overlayCommandReply());
+    useDawStore.setState({ announceStatus });
     vi.mocked(fetchVideoOverlays).mockResolvedValue(overlayListResponse());
   });
 
@@ -67,50 +75,27 @@ describe("useVideoOverlays", () => {
   });
 
   it("loads overlays, sorts deterministically, and executes add/remove/layout preview", async () => {
-    vi.mocked(fetchVideoOverlays).mockResolvedValue(
-      overlayListResponse({
-        overlays: [
-          overlayEntry({ id: "ov-late", z: 1, start_sec: 5, end_sec: 9 }),
-          overlayEntry({ id: "ov-early", z: 0, start_sec: 1, end_sec: 4 }),
-        ],
-      }),
-    );
-    vi.mocked(addVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "add",
-        overlay_id: "ov-new",
-        overlay: overlayEntry({
-          id: "ov-new",
-          kind: "broll",
-          ref: "clip-broll",
-          start_sec: 10,
-          end_sec: 15,
-          z: 0,
-        }),
-        overlays: [
-          overlayEntry({ id: "ov-early", z: 0, start_sec: 1, end_sec: 4 }),
-          overlayEntry({
-            id: "ov-new",
-            kind: "broll",
-            ref: "clip-broll",
-            start_sec: 10,
-            end_sec: 15,
-            z: 0,
-          }),
-          overlayEntry({ id: "ov-late", z: 1, start_sec: 5, end_sec: 9 }),
-        ],
-      }),
-    );
-    vi.mocked(removeVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "remove",
-        overlay_id: "ov-early",
-        overlay: null,
-        overlays: [
-          overlayEntry({ id: "ov-late", z: 1, start_sec: 5, end_sec: 9 }),
-        ],
-      }),
-    );
+    const late = overlayEntry({
+      id: "ov-late",
+      z: 1,
+      start_sec: 5,
+      end_sec: 9,
+    });
+    const early = overlayEntry({
+      id: "ov-early",
+      z: 0,
+      start_sec: 1,
+      end_sec: 4,
+    });
+    const added = overlayEntry({
+      id: "ov-new",
+      kind: "broll",
+      ref: "clip-broll",
+      start_sec: 10,
+      end_sec: 15,
+      z: 0,
+    });
+    serve([late, early]);
     vi.mocked(planVideoOverlayLayout).mockResolvedValue(
       overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
     );
@@ -135,34 +120,44 @@ describe("useVideoOverlays", () => {
       result.current.setEndText("15");
       result.current.setMediaPath("broll/desk.mp4");
     });
+    serve([late, early, added]);
     await act(async () => {
       await result.current.addOverlay();
     });
-    expect(addVideoOverlay).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "AddOverlay",
+      {
         kind: "broll",
         ref: "clip-broll",
-        startSec: 10,
-        endSec: 15,
-        mediaPath: "broll/desk.mp4",
-      }),
+        start: 10,
+        end: 15,
+        z: 0,
+        media_path: "broll/desk.mp4",
+      },
     );
+    expect(announceStatus).toHaveBeenLastCalledWith("Added overlay", {
+      undo: "head-2",
+    });
     expect(result.current.overlays.map((ov) => ov.id)).toEqual([
       "ov-early",
       "ov-new",
       "ov-late",
     ]);
 
+    serve([late, added]);
     await act(async () => {
       await result.current.removeOverlay("ov-early");
     });
-    expect(removeVideoOverlay).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
-        overlayId: "ov-early",
-      }),
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "RemoveOverlay",
+      { overlay_id: "ov-early" },
     );
+    expect(result.current.overlays.map((ov) => ov.id)).toEqual([
+      "ov-new",
+      "ov-late",
+    ]);
 
     act(() => {
       result.current.setLayoutAspect("9:16");
@@ -193,7 +188,7 @@ describe("useVideoOverlays", () => {
     await act(async () => {
       await result.current.addOverlay();
     });
-    expect(addVideoOverlay).not.toHaveBeenCalled();
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
     expect(result.current.error).toBe(
       "Overlay end time must be after start time.",
     );
@@ -209,7 +204,7 @@ describe("useVideoOverlays", () => {
 
   it("isolates inflight mutation rejections and drafts across project switches", async () => {
     let rejectAdd!: (err: Error) => void;
-    vi.mocked(addVideoOverlay).mockImplementation(
+    vi.mocked(submitDocumentCommand).mockImplementation(
       () =>
         new Promise((_, reject) => {
           rejectAdd = reject;
@@ -245,7 +240,7 @@ describe("useVideoOverlays", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("supports inline edit validation, PATCH save, cancel, remove cleanup, and path isolation", async () => {
+  it("supports inline edit validation, save, cancel, remove cleanup, and path isolation", async () => {
     const initialA = overlayEntry({
       id: "ov-1",
       kind: "lower_third",
@@ -279,28 +274,12 @@ describe("useVideoOverlays", () => {
       z: 0,
     });
 
+    let servedA = [initialA, otherA];
     vi.mocked(fetchVideoOverlays).mockImplementation(async ({ projectPath }) =>
-      projectPath === PROJECT_A
-        ? overlayListResponse({ overlays: [initialA, otherA] })
-        : overlayListResponse({ overlays: [overlayB] }),
-    );
-    vi.mocked(updateVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "update",
-        overlay_id: "ov-1",
-        overlay: updatedA,
-        overlays: [otherA, updatedA],
+      overlayListResponse({
+        overlays: projectPath === PROJECT_A ? servedA : [overlayB],
       }),
     );
-    vi.mocked(removeVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "remove",
-        overlay_id: "ov-2",
-        overlay: null,
-        overlays: [updatedA],
-      }),
-    );
-
     const { result, rerender } = renderHook(
       ({ path }: { readonly path: string }) =>
         useVideoOverlays({ enabled: true, projectPath: path }),
@@ -322,7 +301,7 @@ describe("useVideoOverlays", () => {
       ref: "speaker-1",
     });
 
-    // Invalid bounds & bad z & control chars are blocked without calling PATCH
+    // Invalid bounds & bad z & control chars are blocked without sending a command
     act(() => {
       result.current.setEditStartText("7");
       result.current.setEditEndText("6");
@@ -333,7 +312,7 @@ describe("useVideoOverlays", () => {
     await act(async () => {
       await result.current.saveOverlayEdit();
     });
-    expect(updateVideoOverlay).not.toHaveBeenCalled();
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
     expect(result.current.error).toBe(
       "Overlay end time must be after start time.",
     );
@@ -363,25 +342,23 @@ describe("useVideoOverlays", () => {
       "Target ID cannot contain control characters.",
     );
 
-    // Valid edit saves via PATCH and clears editing state
+    // A valid edit saves as one command and clears editing state
     act(() => {
       result.current.setEditRef("speaker-2");
     });
     expect(result.current.editValidationError).toBeNull();
+    servedA = [otherA, updatedA];
     await act(async () => {
       await result.current.saveOverlayEdit();
     });
-    expect(updateVideoOverlay).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
-        overlayId: "ov-1",
-        startSec: 3,
-        endSec: 8,
-        z: 2,
-        ref: "speaker-2",
-        aspect: "16:9",
-      }),
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_A,
+      "UpdateOverlay",
+      { overlay_id: "ov-1", ref: "speaker-2", start: 3, end: 8, z: 2 },
     );
+    expect(announceStatus).toHaveBeenLastCalledWith("Changed overlay", {
+      undo: "head-2",
+    });
     expect(result.current.editingOverlayId).toBeNull();
     expect(result.current.editDraft).toBeNull();
     expect(result.current.overlays.map((o) => o.ref)).toEqual([
@@ -404,6 +381,7 @@ describe("useVideoOverlays", () => {
     act(() => {
       result.current.startEditingOverlay("ov-2");
     });
+    servedA = [updatedA];
     await act(async () => {
       await result.current.removeOverlay("ov-2");
     });
@@ -423,7 +401,7 @@ describe("useVideoOverlays", () => {
     expect(result.current.editDraft).toBeNull();
   });
 
-  it("uses moveToSec and omits unchanged ref on duration-preserving b-roll shifts", async () => {
+  it("sends a move when a b-roll keeps its length", async () => {
     const broll = overlayEntry({
       id: "ov-broll",
       kind: "broll",
@@ -432,23 +410,7 @@ describe("useVideoOverlays", () => {
       end_sec: 14,
       z: 1,
     });
-    const shifted = overlayEntry({
-      ...broll,
-      start_sec: 5,
-      end_sec: 9,
-      z: 0,
-    });
-    vi.mocked(fetchVideoOverlays).mockResolvedValue(
-      overlayListResponse({ overlays: [broll] }),
-    );
-    vi.mocked(updateVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "update",
-        overlay_id: "ov-broll",
-        overlay: shifted,
-        overlays: [shifted],
-      }),
-    );
+    serve([broll]);
 
     const { result } = renderHook(() =>
       useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
@@ -469,21 +431,119 @@ describe("useVideoOverlays", () => {
       await result.current.saveOverlayEdit();
     });
 
-    const callArg = vi.mocked(updateVideoOverlay).mock.calls[0]?.[0];
-    expect(callArg).toEqual(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
-        overlayId: "ov-broll",
-        moveToSec: 5,
-        z: 0,
-      }),
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_A,
+      "MoveOverlay",
+      { overlay_id: "ov-broll", start: 5, z: 0 },
     );
-    expect(callArg?.startSec).toBeUndefined();
-    expect(callArg?.endSec).toBeUndefined();
-    expect(callArg?.ref).toBeUndefined();
   });
 
-  it("enforces phoneSingleRow z=0 on add/edit, passes dropPhoneConflicts on preview, and handles desktop↔phone flips", async () => {
+  it("reads the list again when the history moves, so an Undo shows", async () => {
+    const { result, rerender } = renderHook(
+      ({ historyHead }: { readonly historyHead: string }) =>
+        useVideoOverlays({
+          enabled: true,
+          projectPath: PROJECT_A,
+          historyHead,
+        }),
+      { initialProps: { historyHead: "head-2" } },
+    );
+    await waitFor(() => expect(result.current.overlays).toHaveLength(1));
+
+    serve([]);
+    rerender({ historyHead: "head-1" });
+    await waitFor(() => expect(result.current.overlays).toHaveLength(0));
+    expect(result.current.visible).toBe(true);
+  });
+
+  it("follows a cut in the open edit form, and finishes a save whose reply moves the history", async () => {
+    serve([overlayEntry({ id: "ov-1", start_sec: 20, end_sec: 26 })]);
+    const { result, rerender } = renderHook(
+      ({ historyHead }: { readonly historyHead: string }) =>
+        useVideoOverlays({
+          enabled: true,
+          projectPath: PROJECT_A,
+          historyHead,
+        }),
+      { initialProps: { historyHead: "head-1" } },
+    );
+    await waitFor(() => expect(result.current.overlays).toHaveLength(1));
+    act(() => result.current.startEditingOverlay("ov-1"));
+    act(() => result.current.setEditRef("guest"));
+
+    serve([overlayEntry({ id: "ov-1", start_sec: 17, end_sec: 23 })]);
+    rerender({ historyHead: "head-2" });
+    await waitFor(() => expect(result.current.overlays[0]?.start_sec).toBe(17));
+    expect(result.current.editDraft).toMatchObject({
+      startText: "17",
+      endText: "23",
+      ref: "guest",
+    });
+
+    // Studio takes in the new project before the command's own reply is in.
+    let answer: (reply: ReturnType<typeof overlayCommandReply>) => void = () =>
+      undefined;
+    vi.mocked(submitDocumentCommand).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    let saving: Promise<void> = Promise.resolve();
+    act(() => {
+      saving = result.current.saveOverlayEdit();
+    });
+    rerender({ historyHead: "head-3" });
+    await act(async () => {
+      answer(overlayCommandReply());
+      await saving;
+    });
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_A,
+      "UpdateOverlay",
+      { overlay_id: "ov-1", ref: "guest" },
+    );
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith("Changed overlay", {
+      undo: "head-2",
+    });
+    expect(result.current.editingOverlayId).toBeNull();
+  });
+
+  it("says a change is queued offline, stays quiet when nothing changed, and shows a refusal", async () => {
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    const remove = () =>
+      act(async () => {
+        await result.current.removeOverlay("ov-1");
+      });
+
+    vi.mocked(submitDocumentCommand).mockResolvedValueOnce({ queued: true });
+    vi.mocked(fetchVideoOverlays).mockRejectedValue(new Error("Offline"));
+    await remove();
+    expect(result.current.error).toBeNull();
+    vi.mocked(fetchVideoOverlays).mockResolvedValue(overlayListResponse());
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Overlay change queued. Reconnect to send it.",
+    );
+
+    announceStatus.mockClear();
+    vi.mocked(submitDocumentCommand).mockResolvedValueOnce({
+      command: { payload: { result: { changed: false } } },
+    });
+    await remove();
+    expect(announceStatus).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("No overlay 'ov-1'."),
+    );
+    await remove();
+    expect(announceStatus).not.toHaveBeenCalled();
+    expect(result.current.error).toBe("No overlay 'ov-1'.");
+  });
+
+  it("sends row 0 for a phone add and edit, passes dropPhoneConflicts on preview, and handles desktop↔phone flips", async () => {
     const highRow = overlayEntry({
       id: "ov-high",
       kind: "lower_third",
@@ -492,25 +552,8 @@ describe("useVideoOverlays", () => {
       end_sec: 6,
       z: 2,
     });
-    const flattened = overlayEntry({ ...highRow, z: 0 });
     vi.mocked(fetchVideoOverlays).mockResolvedValue(
       overlayListResponse({ overlays: [highRow] }),
-    );
-    vi.mocked(addVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "add",
-        overlay_id: "ov-added",
-        overlay: flattened,
-        overlays: [flattened, highRow],
-      }),
-    );
-    vi.mocked(updateVideoOverlay).mockResolvedValue(
-      overlayMutationResponse({
-        operation: "update",
-        overlay_id: "ov-high",
-        overlay: flattened,
-        overlays: [flattened],
-      }),
     );
     vi.mocked(planVideoOverlayLayout).mockResolvedValue(
       overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
@@ -539,15 +582,13 @@ describe("useVideoOverlays", () => {
     await act(async () => {
       await result.current.addOverlay();
     });
-    expect(addVideoOverlay).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
-        z: 0,
-        phoneSingleRow: true,
-      }),
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "AddOverlay",
+      expect.objectContaining({ z: 0 }),
     );
 
-    // Editing a z>0 overlay on phone allows immediate save to z=0 with phoneSingleRow: true.
+    // Editing a z>0 overlay on phone allows an immediate save to row 0.
     act(() => {
       result.current.startEditingOverlay("ov-high");
     });
@@ -555,13 +596,10 @@ describe("useVideoOverlays", () => {
     await act(async () => {
       await result.current.saveOverlayEdit();
     });
-    expect(updateVideoOverlay).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
-        overlayId: "ov-high",
-        z: 0,
-        phoneSingleRow: true,
-      }),
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "UpdateOverlay",
+      { overlay_id: "ov-high", z: 0 },
     );
 
     await act(async () => {

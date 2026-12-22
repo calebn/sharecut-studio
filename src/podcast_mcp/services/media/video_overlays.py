@@ -1,7 +1,8 @@
-"""Video overlays, lower thirds, layout planning, and ripple service (VID-18, #6194).
+"""Video overlay edits, listing and layout planning (VID-18, #6194, #6045).
 
-All project mutations go atomically through ``submit_system_mutation`` and preserve
-audio-only sovereignty (refusing empty ``project.timeline.cameras`` with ``code="no_video"``).
+The ``apply_*`` functions change one project in place; the document command handlers wrap them
+in a single undo step. A project with no cameras is refused with ``project_has_no_video``.
+Overlays move with cuts and inserts in ``edits/program_remap.py``.
 """
 
 from __future__ import annotations
@@ -11,12 +12,12 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_image_probe import probe_image_file
-from podcast_mcp.engines.video_overlays import BrandTemplate, TimelineCut, TimelineInsert
+from podcast_mcp.engines.video_overlays import BrandTemplate
 from podcast_mcp.engines.video_probe_parser import (
     effective_display_dimensions,
     parse_video_probe_payload,
@@ -24,17 +25,14 @@ from podcast_mcp.engines.video_probe_parser import (
 )
 from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
 from podcast_mcp.models import EpisodeProject, SourceRecording, VideoStreamInfo
-from podcast_mcp.models.video import Aspect, FrameBox, Overlay, OverlayKind
+from podcast_mcp.models.video import Aspect, Overlay, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.video_export import _resolve_contained_path
-from podcast_mcp.services.media.video_reframe import _parse_frame_box
 from podcast_mcp.util.coded_error import CodedValueError
 
-_CLIENT_ID = "system:video_overlays"
-_KINDS: dict[str, OverlayKind] = {"broll": "broll", "still": "still", "lower_third": "lower_third"}
-_WIRE: dict[str, Aspect] = {"16:9": "16:9", "9:16": "9:16", "1:1": "1:1"}
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_SAME_LENGTH_SEC = 1e-6
 
 
 class _DictResult:
@@ -49,41 +47,6 @@ class _DictResult:
             return asdict(v) if isinstance(v, _vo.OverlayRect) else v
 
         return {f.name: p(getattr(self, f.name)) for f in fields(self)}
-
-
-@dataclass(frozen=True)
-class OverlayAddOptions:
-    overlay_id: str | None = None
-    z: int = 0
-    framing: FrameBox | Mapping[Any, Any] | None = None
-    media_path: Path | str | None = None
-    phone_single_row: bool = False
-    display_name: str | None = None
-    subtitle: str = ""
-    alignment: _vo.LowerThirdAlign = "left"
-    fade_sec: float = 0.25
-    template: BrandTemplate | None = None
-    aspect: Aspect = "16:9"
-    width: int = 1920
-    height: int = 1080
-
-
-@dataclass(frozen=True)
-class OverlayUpdateSpec:
-    start_sec: float | None = None
-    end_sec: float | None = None
-    move_to_sec: float | None = None
-    z: int | None = None
-    ref: str | None = None
-    media_path: Path | str | None = None
-    framing: FrameBox | Mapping[Any, Any] | None = None
-    clear_framing: bool = False
-    phone_single_row: bool = False
-    min_duration_sec: float = _vo.DEFAULT_MIN_OVERLAY_DURATION_SEC
-    template: BrandTemplate | None = None
-    aspect: Aspect = "16:9"
-    width: int = 1920
-    height: int = 1080
 
 
 @dataclass(frozen=True)
@@ -123,14 +86,12 @@ class OverlayListResult(_DictResult):
 
 
 @dataclass(frozen=True)
-class OverlayMutationResult(_DictResult):
-    operation: Literal["add", "update", "remove"]
+class OverlayEditOutcome:
+    """What one overlay edit did; ``source_id`` names a media source the edit registered."""
+
     overlay_id: str
-    overlay: OverlayEntryView | None
-    overlays: tuple[OverlayEntryView, ...]
-    total_count: int
-    overlays_digest: str
-    registered_source_id: str | None = None
+    changed: bool = True
+    source_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -161,23 +122,13 @@ class OverlayLayoutPlanResult(_DictResult):
     brand_template: Mapping[str, Any]
 
 
-@dataclass(frozen=True)
-class OverlayRippleResult(_DictResult):
-    coordinate_space: _vo.RippleCoordSpace
-    edit_count: int
-    removed_ids: tuple[str, ...]
-    remaining_count: int
-    overlays: tuple[OverlayEntryView, ...]
-    overlays_digest: str
-
-
 def _err(msg: str, code: str = "invalid_arguments") -> CodedValueError:
     return CodedValueError(msg, code=code)
 
 
 def _require_video(project: EpisodeProject) -> None:
     if not project.timeline.cameras:
-        raise _err("This project has no video.", "no_video")
+        raise _err("This project has no video.", "project_has_no_video")
 
 
 def _safe_id(value: object, name: str) -> str:
@@ -202,27 +153,6 @@ def _tpl_aspect(
     if not isinstance(aspect, str):
         raise _err("aspect must be a string.", "invalid_aspect_ratio")
     return (template if template is not None else BrandTemplate()), parse_aspect_ratio(aspect)
-
-
-def _merge_framing(
-    existing: Mapping[Aspect, FrameBox] | None, framing: FrameBox | Mapping[Any, Any]
-) -> Mapping[Aspect, FrameBox]:
-    cur = {k: v.model_copy() for k, v in existing.items()} if existing else {}
-    if isinstance(framing, FrameBox) or (isinstance(framing, Mapping) and "aspect" in framing):
-        box = _parse_frame_box(framing)
-        cur[box.aspect] = box
-        return cur
-    if not isinstance(framing, Mapping) or not framing:
-        raise _err("framing map must be non-empty.")
-    out: dict[Aspect, FrameBox] = {}
-    for key, val in framing.items():
-        if not isinstance(key, str) or key.strip() not in _WIRE:
-            raise _err("aspect must be one of 16:9, 9:16, or 1:1.", "invalid_aspect_ratio")
-        wk, box = _WIRE[key.strip()], _parse_frame_box(val)
-        if box.aspect != wk:
-            raise _err(f"framing key {wk!r} does not match box.aspect {box.aspect!r}.")
-        out[wk] = box
-    return out
 
 
 def _probe_overlay_source_video(kind: OverlayKind, media_file: Path) -> VideoStreamInfo | None:
@@ -323,70 +253,6 @@ def _to_engine(
     return tuple(out)
 
 
-def _to_models(
-    overlays: Sequence[_vo.VideoOverlay], f_map: Mapping[str, Mapping[Aspect, FrameBox]]
-) -> tuple[Overlay, ...]:
-    rows: list[Overlay] = []
-    for o in overlays:
-        c = o.content
-        ref = c.speaker_id if isinstance(c, _vo.LowerThirdContent) else c.asset_id
-        raw = f_map.get(o.overlay_id)
-        fr = {k: v.model_copy() for k, v in raw.items()} if raw else None
-        rows.append(
-            Overlay(
-                id=o.overlay_id,
-                kind=o.kind,
-                start=o.start_sec,
-                end=o.end_sec,
-                ref=ref,
-                z=o.row,
-                framing=fr,
-            )
-        )
-    return tuple(sorted(rows, key=_sort_key))
-
-
-def _persist(
-    ws: ProjectWorkspace,
-    next_models: Sequence[Overlay],
-    labels: tuple[str, str, str],
-    new_source: SourceRecording | None = None,
-) -> tuple[OverlayEntryView, ...]:
-    from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
-
-    before, after, op = labels
-
-    def apply(project: EpisodeProject) -> tuple[OverlayEntryView, ...]:
-        _require_video(project)
-        if new_source is not None and project.source_by_id(new_source.id) is None:
-            project.sources.append(new_source.model_copy(deep=True))
-        project.timeline.program.overlays = [o.model_copy(deep=True) for o in next_models]
-        ordered = sorted(project.timeline.program.overlays, key=_sort_key)
-        return tuple(_entry_view(project, o) for o in ordered)
-
-    spec = SystemHistorySpec(before=before, after=after, operation=op)
-    return submit_system_mutation(
-        ws, after, apply, mode="mutate", client_id=_CLIENT_ID, projection="full", history=spec
-    )
-
-
-def _commit_mutation(
-    ws: ProjectWorkspace,
-    op: Literal["add", "update", "remove"],
-    oid: str,
-    eng: Sequence[_vo.VideoOverlay],
-    fr: Mapping[str, Mapping[Aspect, FrameBox]],
-    tail: tuple[str, SourceRecording | None],
-) -> OverlayMutationResult:
-    dig, new_src = tail
-    past = {"add": "added", "update": "updated", "remove": "removed"}[op]
-    lbl = (f"{op} overlay {oid}", f"{past} overlay {oid}", f"{op}_project_overlay")
-    views = _persist(ws, _to_models(eng, fr), lbl, new_src)
-    hit = None if op == "remove" else next(v for v in views if v.id == oid)
-    reg = new_src.id if new_src else None
-    return OverlayMutationResult(op, oid, hit, views, len(views), dig, reg)
-
-
 def list_project_overlays(
     ws: ProjectWorkspace,
     *,
@@ -412,185 +278,133 @@ def _unique_id(base: str, used: frozenset[str]) -> str:
     return cand
 
 
-def _build_added(
-    ws: ProjectWorkspace,
-    kind: OverlayKind,
-    ref: str,
-    span: tuple[float, float],
-    o: OverlayAddOptions,
-) -> tuple[_vo.VideoOverlay, SourceRecording | None]:
-    s0, s1 = span
-    if isinstance(o.z, bool) or not isinstance(o.z, int) or o.z < 0:
-        raise _err("z must be an integer >= 0.")
-    used = frozenset(x.id for x in ws.project.timeline.program.overlays)
-    eid = None if o.overlay_id is None else _safe_id(o.overlay_id, "overlay_id")
+def _find_overlay(project: EpisodeProject, overlay_id: str) -> Overlay:
+    _require_video(project)
+    for overlay in project.timeline.program.overlays:
+        if overlay.id == overlay_id:
+            return overlay
+    raise _err(f"No overlay {overlay_id!r}.", "overlay_not_found")
+
+
+def _store(
+    project: EpisodeProject, overlays: Sequence[Overlay], source: SourceRecording | None = None
+) -> None:
+    if source is not None:
+        project.sources.append(source)
+    project.timeline.program.overlays = sorted(overlays, key=_sort_key)
+
+
+def apply_add_overlay(
+    project: EpisodeProject, ws_root: Path, payload: Mapping[str, Any]
+) -> OverlayEditOutcome:
+    """Add an overlay, registering ``media_path`` as source ``ref`` when the project lacks it."""
+    _require_video(project)
+    kind, ref = payload["kind"], _safe_id(payload["ref"], "ref")
+    start, end, z = payload["start"], payload["end"], payload.get("z", 0)
+    media_path = payload.get("media_path")
+    source: SourceRecording | None = None
     if kind == "lower_third":
-        if o.media_path is not None:
+        if media_path is not None:
             raise _err("lower_third overlays do not accept media_path.")
-        nm = o.display_name if o.display_name is not None else _speaker_name(ws.project, ref)
-        lt = _vo.build_speaker_lower_third(
-            ref,
-            nm,
-            o.subtitle,
-            start_sec=s0,
-            template=o.template,
-            duration_sec=s1 - s0,
-            overlay_id=eid,
-            row=o.z,
-            alignment=o.alignment,
-            fade_sec=o.fade_sec,
+        added = _vo.build_speaker_lower_third(
+            ref, _speaker_name(project, ref), start_sec=start, duration_sec=end - start, row=z
         )
-        return (
-            replace(lt, overlay_id=_unique_id(lt.overlay_id, used)) if eid is None else lt
-        ), None
-    new_src = _resolve_media(ws.project, ws.path.parent, kind, ref, o.media_path)
-    slug = _SLUG_RE.sub("-", ref).strip("-") or kind
-    oid = _unique_id(f"{kind}-{slug}-{round(s0 * 1000)}", used) if eid is None else eid
-    return _vo.VideoOverlay(oid, kind, o.z, s0, s1, _vo.MediaOverlayContent(ref)), new_src
-
-
-def add_project_overlay(
-    ws: ProjectWorkspace,
-    *,
-    kind: OverlayKind,
-    ref: str,
-    start_sec: float,
-    end_sec: float,
-    options: OverlayAddOptions | None = None,
-) -> OverlayMutationResult:
-    """Validate and add a timed overlay to ``program.overlays`` atomically."""
-    _require_video(ws.project)
-    if options is not None and not isinstance(options, OverlayAddOptions):
-        raise _err("options must be OverlayAddOptions or None.")
-    o = options if options is not None else OverlayAddOptions()
-    if not isinstance(kind, str) or kind not in _KINDS:
-        raise _err(f"Unsupported overlay kind {kind!r}.")
-    if not isinstance(o.phone_single_row, bool):
-        raise _err("phone_single_row must be a bool.")
-    ck, cr = _KINDS[kind], _safe_id(ref, "ref")
-    s0, s1 = _finite_sec(start_sec, "start_sec"), _finite_sec(end_sec, "end_sec")
-    if s1 <= s0:
-        raise _err(f"end_sec ({s1}) must be > start_sec ({s0}).")
-    tpl, asp = _tpl_aspect(o.template, o.aspect)
-    pframe = None if o.framing is None else _merge_framing(None, o.framing)
-    cand, new_src = _build_added(ws, ck, cr, (s0, s1), o)
-    mr = _vo.PHONE_MAX_OVERLAY_ROWS if o.phone_single_row else None
-    cur_ovs = ws.project.timeline.program.overlays
-    eng = _vo.add_overlay(_to_engine(ws.project, cur_ovs), cand, max_rows=mr)
-    dig = _vo.overlays_digest(eng, tpl, asp, o.width, o.height)
-    fr: dict[str, Mapping[Aspect, FrameBox]] = {x.id: x.framing for x in cur_ovs if x.framing}
-    if pframe is not None:
-        fr[cand.overlay_id] = pframe
-    return _commit_mutation(ws, "add", cand.overlay_id, eng, fr, (dig, new_src))
-
-
-def _apply_timing_and_ref(
-    ws: ProjectWorkspace, target: Overlay, u: OverlayUpdateSpec, tpl: BrandTemplate
-) -> tuple[tuple[_vo.VideoOverlay, ...], SourceRecording | None]:
-    ex = _to_engine(ws.project, ws.project.timeline.program.overlays)
-    mr = _vo.PHONE_MAX_OVERLAY_ROWS if u.phone_single_row else None
-    if u.z is not None and (isinstance(u.z, bool) or not isinstance(u.z, int) or u.z < 0):
-        raise _err("z must be an integer >= 0.")
-    tid = target.id
-    if u.move_to_sec is not None:
-        eng = _vo.move_overlay(ex, tid, new_start_sec=u.move_to_sec, new_row=u.z, max_rows=mr)
-    elif u.start_sec is not None or u.end_sec is not None:
-        eng = _vo.trim_overlay(
-            ex,
-            tid,
-            new_start_sec=u.start_sec,
-            new_end_sec=u.end_sec,
-            min_duration_sec=u.min_duration_sec,
-        )
-        if u.z is not None or u.phone_single_row:
-            s0 = next(o.start_sec for o in eng if o.overlay_id == tid)
-            eng = _vo.move_overlay(eng, tid, new_start_sec=s0, new_row=u.z, max_rows=mr)
-    elif u.z is not None or u.phone_single_row:
-        eng = _vo.move_overlay(ex, tid, new_start_sec=target.start, new_row=u.z, max_rows=mr)
     else:
-        eng = ex
-    nref, new_src = (target.ref if u.ref is None else _safe_id(u.ref, "ref")), None
-    if target.kind == "lower_third":
-        if u.media_path is not None:
-            raise _err("lower_third overlays do not accept media_path.")
-        if u.ref is not None:
-            cur = next(o for o in eng if o.overlay_id == tid)
-            nm = _speaker_name(ws.project, nref)
-            _vo.build_speaker_lower_third(
-                nref,
-                nm,
-                start_sec=cur.start_sec,
-                template=tpl,
-                duration_sec=cur.duration_sec,
-                overlay_id=tid,
-                row=cur.row,
-            )
-    elif u.ref is not None or u.media_path is not None:
-        new_src = _resolve_media(ws.project, ws.path.parent, target.kind, nref, u.media_path)
-    if nref == target.ref:
-        return eng, new_src
-    nm = _speaker_name(ws.project, nref)
-    out = [
-        ov
-        if ov.overlay_id != tid
-        else replace(
-            ov,
-            content=replace(ov.content, speaker_id=nref, display_name=nm)
-            if isinstance(ov.content, _vo.LowerThirdContent)
-            else replace(ov.content, asset_id=nref),
+        source = _resolve_media(project, ws_root, kind, ref, media_path)
+        slug = _SLUG_RE.sub("-", ref).strip("-") or kind
+        added = _vo.VideoOverlay(
+            f"{kind}-{slug}-{round(start * 1000)}",
+            kind,
+            z,
+            start,
+            end,
+            _vo.MediaOverlayContent(ref),
         )
-        for ov in eng
-    ]
-    return tuple(out), new_src
+    overlays = project.timeline.program.overlays
+    overlay_id = _unique_id(added.overlay_id, frozenset(o.id for o in overlays))
+    _vo.add_overlay(_to_engine(project, overlays), replace(added, overlay_id=overlay_id))
+    row = Overlay(
+        id=overlay_id,
+        kind=kind,
+        start=start,
+        end=end,
+        ref=ref,
+        z=z,
+        framing=payload.get("framing") or None,
+    )
+    _store(project, [*overlays, row], source)
+    return OverlayEditOutcome(overlay_id, source_id=source.id if source else None)
 
 
-def update_project_overlay(
-    ws: ProjectWorkspace, *, overlay_id: str, update: OverlayUpdateSpec
-) -> OverlayMutationResult:
-    """Update timing, row, ref/media, or framing of an existing overlay atomically."""
-    _require_video(ws.project)
-    if not isinstance(update, OverlayUpdateSpec):
-        raise _err("update must be an OverlayUpdateSpec.")
-    u = update
-    if not isinstance(u.clear_framing, bool) or not isinstance(u.phone_single_row, bool):
-        raise _err("clear_framing and phone_single_row must be bools.")
-    if u.clear_framing and u.framing is not None:
-        raise _err("Cannot set both clear_framing and framing.")
-    if u.move_to_sec is not None and (u.start_sec is not None or u.end_sec is not None):
-        raise _err("Cannot combine move_to_sec with start_sec or end_sec.")
-    touched = (u.start_sec, u.end_sec, u.move_to_sec, u.z, u.ref, u.media_path, u.framing)
-    if not any(v is not None for v in touched) and not (u.clear_framing or u.phone_single_row):
-        raise _err("OverlayUpdateSpec must specify at least one change.")
-    oid, cur_ovs = _safe_id(overlay_id, "overlay_id"), ws.project.timeline.program.overlays
-    target = next((o for o in cur_ovs if o.id == oid), None)
-    if target is None:
-        raise _err(f"Overlay {oid!r} is absent from this project.", "overlay_absent")
-    tpl, asp = _tpl_aspect(u.template, u.aspect)
-    eng, new_src = _apply_timing_and_ref(ws, target, u, tpl)
-    dig = _vo.overlays_digest(eng, tpl, asp, u.width, u.height)
-    fr: dict[str, Mapping[Aspect, FrameBox]] = {x.id: x.framing for x in cur_ovs if x.framing}
-    if u.clear_framing:
-        fr.pop(oid, None)
-    elif u.framing is not None:
-        fr[oid] = _merge_framing(target.framing, u.framing)
-    return _commit_mutation(ws, "update", oid, eng, fr, (dig, new_src))
+def _check_place(
+    project: EpisodeProject, target: Overlay, start: float, end: float, z: int
+) -> None:
+    """Move ``target`` when its length is kept, else trim it, then check its row is free there."""
+    others = tuple(
+        o
+        for o in _to_engine(project, project.timeline.program.overlays)
+        if o.overlay_id != target.id
+    )
+    current = _to_engine(project, [target])
+    if abs((end - start) - (target.end - target.start)) <= _SAME_LENGTH_SEC:
+        (placed,) = _vo.move_overlay(current, target.id, new_start_sec=start, new_row=z)
+    else:
+        (placed,) = _vo.trim_overlay(current, target.id, new_start_sec=start, new_end_sec=end)
+        placed = replace(placed, row=z)
+    _vo.add_overlay(others, placed)
 
 
-def remove_project_overlay(
-    ws: ProjectWorkspace, *, overlay_id: str, template: BrandTemplate | None = None
-) -> OverlayMutationResult:
-    """Remove an overlay from ``program.overlays`` atomically via ``remove_overlay``."""
-    _require_video(ws.project)
-    tpl, _ = _tpl_aspect(template, "16:9")
-    oid, cur_ovs = _safe_id(overlay_id, "overlay_id"), ws.project.timeline.program.overlays
-    if not any(o.id == oid for o in cur_ovs):
-        raise _err(f"Overlay {oid!r} is absent from this project.", "overlay_absent")
-    rem = _vo.remove_overlay(_to_engine(ws.project, cur_ovs), oid)
-    dig = _vo.overlays_digest(rem, tpl, "16:9", 1920, 1080)
-    fr: dict[str, Mapping[Aspect, FrameBox]] = {
-        x.id: x.framing for x in cur_ovs if x.framing and x.id != oid
-    }
-    return _commit_mutation(ws, "remove", oid, rem, fr, (dig, None))
+def apply_update_overlay(
+    project: EpisodeProject, ws_root: Path, payload: Mapping[str, Any]
+) -> OverlayEditOutcome:
+    """Change what ``payload`` names on one overlay; an empty ``framing`` clears it."""
+    target = _find_overlay(project, payload["overlay_id"])
+
+    def wanted(key: str) -> Any:
+        value = payload.get(key)
+        return getattr(target, key) if value is None else value
+
+    ref, media_path = _safe_id(wanted("ref"), "ref"), payload.get("media_path")
+    source: SourceRecording | None = None
+    if target.kind == "lower_third":
+        if media_path is not None:
+            raise _err("lower_third overlays do not accept media_path.")
+    elif ref != target.ref or media_path is not None:
+        source = _resolve_media(project, ws_root, target.kind, ref, media_path)
+    start, end, z = wanted("start"), wanted("end"), wanted("z")
+    _check_place(project, target, start, end, z)
+    row = Overlay(
+        id=target.id,
+        kind=target.kind,
+        start=start,
+        end=end,
+        ref=ref,
+        z=z,
+        framing=wanted("framing") or None,
+    )
+    if row == target and source is None:
+        return OverlayEditOutcome(target.id, changed=False)
+    others = [o for o in project.timeline.program.overlays if o.id != target.id]
+    _store(project, [*others, row], source)
+    return OverlayEditOutcome(target.id, source_id=source.id if source else None)
+
+
+def apply_move_overlay(
+    project: EpisodeProject, ws_root: Path, payload: Mapping[str, Any]
+) -> OverlayEditOutcome:
+    """Start an overlay at another time, and optionally on another row, keeping its length."""
+    target = _find_overlay(project, payload["overlay_id"])
+    start = payload["start"]
+    end = target.end if start == target.start else start + (target.end - target.start)
+    return apply_update_overlay(project, ws_root, {**payload, "end": end})
+
+
+def apply_remove_overlay(
+    project: EpisodeProject, _ws_root: Path, payload: Mapping[str, Any]
+) -> OverlayEditOutcome:
+    target = _find_overlay(project, payload["overlay_id"])
+    _store(project, [o for o in project.timeline.program.overlays if o.id != target.id])
+    return OverlayEditOutcome(target.id)
 
 
 def _overlay_source_dims(
@@ -661,35 +475,4 @@ def plan_project_overlay_layout(
         items.append(OverlayLayoutItemView(*head, r.alpha, r.rect, dn, sub))
     return OverlayLayoutPlanResult(
         ct, asp, width, height, o.phone_single_row, len(items), tuple(items), dig, asdict(tpl)
-    )
-
-
-def ripple_project_overlays(
-    ws: ProjectWorkspace,
-    *,
-    edits: Sequence[_vo.TimelineEdit],
-    coordinate_space: _vo.RippleCoordSpace = "sequential",
-    min_duration_sec: float = _vo.DEFAULT_MIN_OVERLAY_DURATION_SEC,
-    template: BrandTemplate | None = None,
-) -> OverlayRippleResult:
-    """Ripple ``program.overlays`` across audio timeline cuts/inserts atomically."""
-    _require_video(ws.project)
-    tpl, _ = _tpl_aspect(template, "16:9")
-    if isinstance(edits, str | bytes | bytearray) or not isinstance(edits, Sequence):
-        raise _err("edits must be a sequence of TimelineCut or TimelineInsert.")
-    if any(not isinstance(ed, TimelineCut | TimelineInsert) for ed in edits):
-        raise _err("edits entries must be TimelineCut or TimelineInsert instances.")
-    cur_ovs = ws.project.timeline.program.overlays
-    rip = _vo.ripple_overlays(
-        _to_engine(ws.project, cur_ovs),
-        edits,
-        min_duration_sec=min_duration_sec,
-        coordinate_space=coordinate_space,
-    )
-    dig = _vo.overlays_digest(rip.overlays, tpl, "16:9", 1920, 1080)
-    fr: dict[str, Mapping[Aspect, FrameBox]] = {x.id: x.framing for x in cur_ovs if x.framing}
-    lbl = ("ripple video overlays", "rippled video overlays", "ripple_project_overlays")
-    views = _persist(ws, _to_models(rip.overlays, fr), lbl)
-    return OverlayRippleResult(
-        coordinate_space, len(edits), rip.removed_ids, len(views), views, dig
     )

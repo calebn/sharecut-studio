@@ -1,15 +1,23 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
+    OverlayEditOutcome,
     ProgramEditOutcome,
+    apply_add_overlay,
     apply_director_params,
+    apply_move_overlay,
     apply_pin_edit,
     apply_program_mode,
+    apply_remove_overlay,
+    apply_update_overlay,
 )
 
 
@@ -24,6 +32,14 @@ class ProgramEditReply(TypedDict):
 
 class UnpinReply(ProgramEditReply):
     still_locked: list[str]
+
+
+class OverlayEditReply(TypedDict):
+    changed: bool
+    overlay_id: str
+    source_id: str | None
+    history_head_id: str
+    edit_head_id: str
 
 
 def _reply(ws: ProjectWorkspace, outcome: ProgramEditOutcome) -> ProgramEditReply:
@@ -103,3 +119,46 @@ def mark_shots_reviewed(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditR
         params={k: v for k, v in p.items() if v is not None},
     )
     return _reply(ws, outcome)
+
+
+def _edit_overlay(
+    ws: ProjectWorkspace,
+    verb: str,
+    edit: Callable[[EpisodeProject, Path, Mapping[str, Any]], OverlayEditOutcome],
+    p: dict[str, Any],
+) -> OverlayEditReply:
+    outcome = ws.mutate(
+        f"before {verb} overlay",
+        f"after {verb} overlay",
+        lambda project: edit(project, ws.path.parent, p),
+        operation=f"{verb}_overlay",
+        # The source keeps its path inside the project; the one asked for can name the host's disk.
+        params={k: v for k, v in p.items() if v is not None and k != "media_path"},
+    )
+    return OverlayEditReply(
+        changed=outcome.changed,
+        overlay_id=outcome.overlay_id,
+        source_id=outcome.source_id,
+        history_head_id=ws.project.history.head_id(),
+        edit_head_id=ws.project.history.edit_head_id(),
+    )
+
+
+def add_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
+    return _edit_overlay(ws, "add", apply_add_overlay, p)
+
+
+def move_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
+    return _edit_overlay(ws, "move", apply_move_overlay, p)
+
+
+def trim_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
+    return _edit_overlay(ws, "trim", apply_update_overlay, p)
+
+
+def update_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
+    return _edit_overlay(ws, "change", apply_update_overlay, p)
+
+
+def remove_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
+    return _edit_overlay(ws, "remove", apply_remove_overlay, p)

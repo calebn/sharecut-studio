@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { capabilityLabel } from "../capabilities/copy";
+import { capabilityLabel } from "../capabilities/capabilityCopy";
 import { paletteCommands } from "../stage/dialogs/commandPaletteRows";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";

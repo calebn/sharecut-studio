@@ -213,6 +213,12 @@ export const TOAST_COPY = {
   "models.removeFailed": (name: string, detail: string) =>
     `Couldn't remove ${name}. ${detail}`,
   "models.removed": (name: string) => `${name} removed.`,
+  "overlay.added": "Added overlay",
+  "overlay.changed": "Changed overlay",
+  "overlay.moved": "Moved overlay",
+  "overlay.queued": "Overlay change queued. Reconnect to send it.",
+  "overlay.removed": "Removed overlay",
+  "overlay.trimmed": "Trimmed overlay",
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,
   "pending.appliedFallback": "Applied the suggestion",

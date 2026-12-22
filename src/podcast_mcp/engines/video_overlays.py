@@ -1,8 +1,8 @@
-"""Pure video overlays, lower thirds, brand template, and ripple remap engine (VID-18, #6045).
+"""Pure video overlays, lower thirds and brand template engine (VID-18, #6045).
 
 Composes with :mod:`podcast_mcp.engines.video_reframe` for ``broll``, ``still``, and
 ``lower_third`` overlays: aspect-aware even-aligned layout, deterministic z-order and
-fade alpha, CRUD + Phone single-row enforcement, audio-cut ripple remap, and SHA-256 digest.
+fade alpha, add/move/trim checks, Phone single-row enforcement, and SHA-256 digest.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from podcast_mcp.util.coded_error import CodedValueError
 OverlayKind = Literal["broll", "still", "lower_third"]
 ImageFitMode = Literal["contain", "cover"]
 LowerThirdAlign = Literal["left", "center", "right"]
-RippleCoordSpace = Literal["sequential", "original"]
 
 DEFAULT_LOWER_THIRD_DURATION_SEC = 4.0
 DEFAULT_MIN_OVERLAY_DURATION_SEC = 0.05
@@ -223,43 +222,6 @@ class ActiveOverlayRender:
     z_index: int
 
 
-@dataclass(frozen=True, slots=True)
-class TimelineCut:
-    """Audio timeline deletion ``[start_sec, end_sec)`` to ripple overlays across."""
-
-    start_sec: float
-    end_sec: float
-
-    def __post_init__(self) -> None:
-        s, e = _flt(self.start_sec, "start_sec"), _flt(self.end_sec, "end_sec")
-        if e <= s:
-            raise _invalid(f"TimelineCut.end_sec ({e}) must be > start_sec ({s})")
-        _set_attrs(self, start_sec=s, end_sec=e)
-
-
-@dataclass(frozen=True, slots=True)
-class TimelineInsert:
-    """Audio timeline insertion of ``delta_sec`` seconds at ``at_sec``."""
-
-    at_sec: float
-    delta_sec: float
-
-    def __post_init__(self) -> None:
-        a, d = _flt(self.at_sec, "at_sec"), _flt(self.delta_sec, "delta_sec", positive=True)
-        _set_attrs(self, at_sec=a, delta_sec=d)
-
-
-TimelineEdit = TimelineCut | TimelineInsert
-
-
-@dataclass(frozen=True, slots=True)
-class RippleResult:
-    """Result of remapping overlays across one or more audio timeline edits."""
-
-    overlays: tuple[VideoOverlay, ...]
-    removed_ids: tuple[str, ...]
-
-
 def build_speaker_lower_third(
     speaker_id: str,
     display_name: str,
@@ -430,10 +392,10 @@ def _find_overlay_index(overlays: Sequence[VideoOverlay], overlay_id: str) -> in
 
 
 def add_overlay(
-    overlays: Sequence[VideoOverlay], overlay: VideoOverlay, *, max_rows: int | None = None
+    overlays: Sequence[VideoOverlay], overlay: VideoOverlay
 ) -> tuple[VideoOverlay, ...]:
-    """Add ``overlay`` enforcing unique IDs, row bounds, and no same-row overlap."""
-    return _validate_overlays([*overlays, overlay], max_rows=max_rows)
+    """Add ``overlay`` enforcing unique IDs and no same-row overlap."""
+    return _validate_overlays([*overlays, overlay])
 
 
 def move_overlay(
@@ -442,7 +404,6 @@ def move_overlay(
     *,
     new_start_sec: float,
     new_row: int | None = None,
-    max_rows: int | None = None,
 ) -> tuple[VideoOverlay, ...]:
     """Move ``overlay_id`` to ``new_start_sec`` (and optional ``new_row``), preserving duration."""
     idx = _find_overlay_index(overlays, overlay_id)
@@ -451,7 +412,7 @@ def move_overlay(
     row = ov.row if new_row is None else _int(new_row, "new_row", minimum=0)
     updated = list(overlays)
     updated[idx] = replace(ov, row=row, start_sec=start, end_sec=start + ov.duration_sec)
-    return _validate_overlays(updated, max_rows=max_rows)
+    return _validate_overlays(updated)
 
 
 def trim_overlay(
@@ -481,12 +442,6 @@ def trim_overlay(
     return _validate_overlays(updated)
 
 
-def remove_overlay(overlays: Sequence[VideoOverlay], overlay_id: str) -> tuple[VideoOverlay, ...]:
-    """Remove ``overlay_id`` from ``overlays``; raises if the overlay is missing."""
-    idx = _find_overlay_index(overlays, overlay_id)
-    return _validate_overlays([*overlays[:idx], *overlays[idx + 1 :]])
-
-
 def enforce_phone_single_row(
     overlays: Sequence[VideoOverlay], *, drop_conflicts: bool = False
 ) -> tuple[VideoOverlay, ...]:
@@ -505,82 +460,6 @@ def enforce_phone_single_row(
             raise _invalid(f"overlay {ov.overlay_id!r} conflicts on single phone row (row=0)")
         projected.append(cand)
     return _validate_overlays(projected, max_rows=PHONE_MAX_OVERLAY_ROWS)
-
-
-def _apply_cut_to_overlay(
-    ov: VideoOverlay, cut: TimelineCut, min_dur: float
-) -> VideoOverlay | None:
-    cut_dur = cut.end_sec - cut.start_sec
-    s, e = ov.start_sec, ov.end_sec
-    if e <= cut.start_sec + _EPS:
-        return ov
-    if s >= cut.end_sec - _EPS:
-        return replace(ov, start_sec=max(0.0, s - cut_dur), end_sec=max(0.0, e - cut_dur))
-    if s >= cut.start_sec - _EPS and e <= cut.end_sec + _EPS:
-        return None
-    if s < cut.start_sec and e > cut.end_sec:
-        new_s, new_e, lead_cut = s, e - cut_dur, 0.0
-    elif s < cut.start_sec:
-        new_s, new_e, lead_cut = s, cut.start_sec, 0.0
-    else:
-        lead_cut = cut.end_sec - s
-        new_s, new_e = cut.start_sec, e - cut_dur
-    if new_e - new_s < min_dur - _EPS:
-        return None
-    content = ov.content
-    if lead_cut > 0.0 and ov.kind == "broll" and isinstance(content, MediaOverlayContent):
-        content = replace(content, source_start_sec=content.source_start_sec + lead_cut)
-    return replace(ov, start_sec=max(0.0, new_s), end_sec=max(0.0, new_e), content=content)
-
-
-def ripple_overlays(
-    overlays: Sequence[VideoOverlay],
-    edits: Sequence[TimelineEdit],
-    *,
-    min_duration_sec: float = DEFAULT_MIN_OVERLAY_DURATION_SEC,
-    coordinate_space: RippleCoordSpace = "sequential",
-) -> RippleResult:
-    """Remap overlays deterministically across audio timeline cuts and insertions."""
-    min_dur = _flt(min_duration_sec, "min_duration_sec", positive=True)
-    if coordinate_space not in ("sequential", "original"):
-        raise _invalid(f"unsupported coordinate_space {coordinate_space!r}")
-
-    ordered_edits = list(edits)
-    if coordinate_space == "original":
-        if any(not isinstance(ed, TimelineCut) for ed in ordered_edits):
-            raise _invalid("coordinate_space='original' supports batch TimelineCut edits only")
-        cuts = sorted(
-            (ed for ed in ordered_edits if isinstance(ed, TimelineCut)), key=lambda c: c.start_sec
-        )
-        if any(cuts[i + 1].start_sec < cuts[i].end_sec - _EPS for i in range(len(cuts) - 1)):
-            raise _invalid("batch original-coordinate cuts must not overlap")
-        ordered_edits = list(reversed(cuts))
-
-    current = list(_validate_overlays(overlays))
-    removed: list[str] = []
-    for edit in ordered_edits:
-        if isinstance(edit, TimelineInsert):
-            at, dt = edit.at_sec, edit.delta_sec
-            current = [
-                ov
-                if ov.end_sec <= at + _EPS
-                else replace(ov, start_sec=ov.start_sec + dt, end_sec=ov.end_sec + dt)
-                if ov.start_sec >= at - _EPS
-                else replace(ov, end_sec=ov.end_sec + dt)
-                for ov in current
-            ]
-            continue
-        if not isinstance(edit, TimelineCut):
-            raise _invalid(f"unsupported timeline edit {edit!r}")
-        next_items: list[VideoOverlay] = []
-        for ov in current:
-            mapped = _apply_cut_to_overlay(ov, edit, min_dur)
-            if mapped is None:
-                removed.append(ov.overlay_id)
-            else:
-                next_items.append(mapped)
-        current = next_items
-    return RippleResult(_validate_overlays(current), tuple(removed))
 
 
 def overlays_digest(
@@ -619,11 +498,6 @@ __all__ = [
     "MediaOverlayContent",
     "OverlayKind",
     "OverlayRect",
-    "RippleCoordSpace",
-    "RippleResult",
-    "TimelineCut",
-    "TimelineEdit",
-    "TimelineInsert",
     "VideoOverlay",
     "add_overlay",
     "build_speaker_lower_third",
@@ -632,8 +506,6 @@ __all__ = [
     "move_overlay",
     "overlays_digest",
     "plan_overlay_frame",
-    "remove_overlay",
     "resolve_overlay_rect",
-    "ripple_overlays",
     "trim_overlay",
 ]

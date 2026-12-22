@@ -1,0 +1,118 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { submitDocumentCommand } from "../api";
+import {
+  overlayCommandReply,
+  overlayEntry,
+} from "../test/videoOverlaysFixtures";
+import {
+  type OverlayCommand,
+  overlayEditCommand,
+  sendOverlayCommand,
+} from "./overlayCommands";
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  submitDocumentCommand: vi.fn(),
+}));
+
+const PATH = "/ep.sharecut";
+const broll = overlayEntry({
+  id: "ov-broll",
+  kind: "broll",
+  ref: "desk",
+  start_sec: 10,
+  end_sec: 14,
+  z: 1,
+});
+const kept = { ref: "desk", startSec: 10, endSec: 14, z: 1 };
+
+afterEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("overlayEditCommand", () => {
+  it.each<[string, Partial<typeof kept>, OverlayCommand | null]>([
+    ["sends nothing when nothing changed", {}, null],
+    [
+      "moves when the length is kept",
+      { startSec: 5, endSec: 9, z: 0 },
+      { kind: "move", payload: { overlay_id: "ov-broll", start: 5, z: 0 } },
+    ],
+    [
+      "trims the end that changed",
+      { endSec: 16 },
+      { kind: "trim", payload: { overlay_id: "ov-broll", end: 16 } },
+    ],
+    // Times that nobody touched stay out, because a cut can move them first.
+    [
+      "updates only the row",
+      { z: 3 },
+      { kind: "update", payload: { overlay_id: "ov-broll", z: 3 } },
+    ],
+    [
+      "updates only the media",
+      { ref: "wide" },
+      { kind: "update", payload: { overlay_id: "ov-broll", ref: "wide" } },
+    ],
+    [
+      "updates the length and the row in one step",
+      { endSec: 16, z: 0 },
+      { kind: "update", payload: { overlay_id: "ov-broll", end: 16, z: 0 } },
+    ],
+    [
+      "updates the media and the place in one step",
+      { ref: "wide", startSec: 5, endSec: 9 },
+      {
+        kind: "update",
+        payload: { overlay_id: "ov-broll", ref: "wide", start: 5, end: 9 },
+      },
+    ],
+  ])("%s", (_name, change, expected) => {
+    expect(overlayEditCommand(broll, { ...kept, ...change })).toEqual(expected);
+  });
+});
+
+describe("sendOverlayCommand", () => {
+  it("sends each kind as its document command", async () => {
+    vi.mocked(submitDocumentCommand).mockResolvedValue(overlayCommandReply());
+    const overlay_id = "ov-1";
+    const commands: OverlayCommand[] = [
+      {
+        kind: "add",
+        payload: { kind: "still", ref: "card", start: 1, end: 2 },
+      },
+      { kind: "move", payload: { overlay_id, start: 3 } },
+      { kind: "trim", payload: { overlay_id, end: 4 } },
+      { kind: "update", payload: { overlay_id, ref: "wide" } },
+      { kind: "remove", payload: { overlay_id } },
+    ];
+    for (const command of commands) await sendOverlayCommand(PATH, command);
+    expect(vi.mocked(submitDocumentCommand).mock.calls).toEqual([
+      [PATH, "AddOverlay", commands[0]?.payload],
+      [PATH, "MoveOverlay", commands[1]?.payload],
+      [PATH, "TrimOverlay", commands[2]?.payload],
+      [PATH, "UpdateOverlay", commands[3]?.payload],
+      [PATH, "RemoveOverlay", commands[4]?.payload],
+    ]);
+  });
+
+  it("reads what changed, the undo target, and a queued reply", async () => {
+    const command: OverlayCommand = {
+      kind: "remove",
+      payload: { overlay_id: "ov-1" },
+    };
+    vi.mocked(submitDocumentCommand)
+      .mockResolvedValueOnce(overlayCommandReply())
+      .mockResolvedValueOnce({ queued: true });
+    expect(await sendOverlayCommand(PATH, command)).toEqual({
+      changed: true,
+      queued: false,
+      historyHead: "head-2",
+    });
+    expect(await sendOverlayCommand(PATH, command)).toEqual({
+      changed: false,
+      queued: true,
+      historyHead: null,
+    });
+  });
+});

@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { capabilityTooltip } from "../../capabilities/copy";
+import { capabilityTooltip } from "../../capabilities/capabilityCopy";
 import { runPointerCommand } from "../../commands/pointer";
 import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
 import { canEditMix, canIngestMedia } from "../../shareMode";

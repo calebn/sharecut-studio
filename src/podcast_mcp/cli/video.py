@@ -8,14 +8,20 @@ from typing import Any
 
 import typer
 
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
-from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
+from podcast_mcp.services.media import list_project_overlays
 
 video_app = typer.Typer(help="Camera and picture probes.")
 program_app = typer.Typer(
     help="Direct the camera Program: show it, set mode or settings, pin, unpin, angle, review."
 )
 video_app.add_typer(program_app, name="program")
+overlay_app = typer.Typer(
+    help="B-roll, stills and lower thirds: list, add, move, trim, update, remove."
+)
+video_app.add_typer(overlay_app, name="overlay")
 
 
 @video_app.command("frame")
@@ -140,3 +146,135 @@ def program_review_cmd(
 ) -> None:
     payload = {"shot_ids": shot or None}
     _echo("reviewed", submit_host_command_result(project, "MarkShotsReviewed", payload), json_out)
+
+
+def _overlay_edit(
+    project: Path, command: DocumentCommandType, done: str, json_out: bool, **given: object
+) -> None:
+    payload = {k: v for k, v in given.items() if v is not None}
+    result = submit_host_command_result(project, command, payload)
+    if json_out:
+        typer.echo(json.dumps(dict(result), indent=2))
+        return
+    typer.echo(f"{done if result['changed'] else 'unchanged'} {result['overlay_id']}")
+
+
+def _framing(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"not JSON: {exc}") from exc
+
+
+_FRAMING_HELP = """A crop per aspect, as JSON: {"16:9": {"aspect": "16:9", "zoom": 1.2}}"""
+
+
+@overlay_app.command("list")
+def overlay_list_cmd(
+    project: Path = typer.Option(..., "--project"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    found = list_project_overlays(ProjectWorkspace.open(project, adopt=False))
+    if json_out:
+        typer.echo(json.dumps(found.to_dict(), indent=2))
+        return
+    for item in found.overlays:
+        typer.echo(
+            f"{item.id} · {item.kind} {item.ref} · "
+            f"{item.start_sec:g}s to {item.end_sec:g}s · row {item.z}"
+        )
+    if not found.overlays:
+        typer.echo("no overlays")
+
+
+@overlay_app.command("add")
+def overlay_add_cmd(
+    kind: str = typer.Argument(..., help="broll, still or lower_third"),
+    ref: str = typer.Argument(..., help="Media source id, or speaker or track id"),
+    project: Path = typer.Option(..., "--project"),
+    start: float = typer.Option(..., "--start", help="Timeline seconds"),
+    end: float = typer.Option(..., "--end", help="Timeline seconds"),
+    z: int | None = typer.Option(None, "--row", help="Row; a higher row shows on top"),
+    media: str | None = typer.Option(
+        None, "--media", help="File inside the project folder to add as this source"
+    ),
+    framing: Any = typer.Option(None, "--framing", parser=_framing, help=_FRAMING_HELP),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    _overlay_edit(
+        project,
+        "AddOverlay",
+        "added",
+        json_out,
+        kind=kind,
+        ref=ref,
+        start=start,
+        end=end,
+        z=z,
+        media_path=media,
+        framing=framing,
+    )
+
+
+@overlay_app.command("move")
+def overlay_move_cmd(
+    overlay: str = typer.Argument(..., help="Overlay id"),
+    project: Path = typer.Option(..., "--project"),
+    start: float = typer.Option(..., "--start", help="Timeline seconds"),
+    z: int | None = typer.Option(None, "--row", help="Row; a higher row shows on top"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    _overlay_edit(project, "MoveOverlay", "moved", json_out, overlay_id=overlay, start=start, z=z)
+
+
+@overlay_app.command("trim")
+def overlay_trim_cmd(
+    overlay: str = typer.Argument(..., help="Overlay id"),
+    project: Path = typer.Option(..., "--project"),
+    start: float | None = typer.Option(None, "--start", help="Timeline seconds"),
+    end: float | None = typer.Option(None, "--end", help="Timeline seconds"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    _overlay_edit(
+        project, "TrimOverlay", "trimmed", json_out, overlay_id=overlay, start=start, end=end
+    )
+
+
+@overlay_app.command("update")
+def overlay_update_cmd(
+    overlay: str = typer.Argument(..., help="Overlay id"),
+    project: Path = typer.Option(..., "--project"),
+    ref: str | None = typer.Option(None, "--ref", help="Media source id, or speaker or track id"),
+    media: str | None = typer.Option(
+        None, "--media", help="File inside the project folder to add as this source"
+    ),
+    framing: Any = typer.Option(
+        None, "--framing", parser=_framing, help=f"{_FRAMING_HELP}; {{}} clears it"
+    ),
+    start: float | None = typer.Option(None, "--start", help="Timeline seconds"),
+    end: float | None = typer.Option(None, "--end", help="Timeline seconds"),
+    z: int | None = typer.Option(None, "--row", help="Row; a higher row shows on top"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    _overlay_edit(
+        project,
+        "UpdateOverlay",
+        "changed",
+        json_out,
+        overlay_id=overlay,
+        ref=ref,
+        media_path=media,
+        framing=framing,
+        start=start,
+        end=end,
+        z=z,
+    )
+
+
+@overlay_app.command("remove")
+def overlay_remove_cmd(
+    overlay: str = typer.Argument(..., help="Overlay id"),
+    project: Path = typer.Option(..., "--project"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    _overlay_edit(project, "RemoveOverlay", "removed", json_out, overlay_id=overlay)
