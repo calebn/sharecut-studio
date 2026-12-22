@@ -187,24 +187,51 @@ function nameList(names: string[]): string {
   return `${names.slice(0, 2).join(", ")} and ${rest} others`;
 }
 
+type HereName = { person: PersonData; given?: string };
+
+function clashes(names: string[], index: number): boolean {
+  const name = names[index]?.toLowerCase();
+  return names.some(
+    (other, at) => at !== index && other.toLowerCase() === name,
+  );
+}
+
+function withInitial(name: string): string {
+  const [first = "", ...rest] = name.trim().split(/\s+/);
+  const last = rest.at(-1);
+  return last ? `${first} ${last.charAt(0).toUpperCase()}.` : first;
+}
+
+function shortNames(here: HereName[]): string[] {
+  const first = here.map((entry) =>
+    firstName(entry.given ?? entry.person.name),
+  );
+  const initialed = here.map((entry, index) =>
+    clashes(first, index)
+      ? withInitial(entry.given ?? entry.person.name)
+      : (first[index] ?? ""),
+  );
+  return here.map((entry, index) =>
+    clashes(initialed, index) ? entry.person.name : (initialed[index] ?? ""),
+  );
+}
+
 /** The sheet's title: who is already in the room. */
-export function joinHeadline(here: { person: PersonData }[]): string {
-  const names = here
-    .map((entry) => firstName(entry.person.name))
-    .filter((name) => name !== "");
+export function joinHeadline(here: HereName[]): string {
+  const names = shortNames(here).filter((name) => name !== "");
   if (names.length === 0) return "Join the room";
   return `${nameList(names)} ${names.length === 1 ? "is" : "are"} here`;
 }
 
 /** "Rosa is listening and won't be recorded", for the Details disclosure. */
 export function listenersLine(
-  here: { person: PersonData; role: RoomRole }[],
+  here: (HereName & { role: RoomRole })[],
   lookingIn = 0,
 ): string | null {
-  const names = here
-    .filter((entry) => entry.role === "producer")
-    .map((entry) => firstName(entry.person.name))
-    .filter((name) => name !== "");
+  const short = shortNames(here);
+  const names = short.filter(
+    (name, index) => name !== "" && here[index]?.role === "producer",
+  );
   const listening =
     names.length === 0
       ? null

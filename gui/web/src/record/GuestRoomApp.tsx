@@ -38,7 +38,6 @@ import {
   guestRoomPhase,
   holdsJoinSheet,
   hostGoneMidTake,
-  joinHere,
   joinMic,
   lostTakeDockLine,
   storageSeenBy,
@@ -47,6 +46,7 @@ import { guestTabTitle } from "./guestTabTitle";
 import { coversLocalTakes, deviceWork, ownSaving } from "./guestTakeOutcome";
 import { tookPart } from "./guestTakeRoster";
 import { headphonesRule, readHeadphonesEnv } from "./headphonesRule";
+import { joinHere, joinNameNote } from "./joinRoom";
 import { type ByteSink, createOpfsSink } from "./keeper/store";
 import { LeaveUnsentDialog } from "./LeaveUnsentDialog";
 import {
@@ -825,6 +825,7 @@ function GuestRoomSession({
         <JoinSheet
           seat={producer ? "producer" : "guest"}
           here={joinHere(snapshot, me)}
+          nameNote={joinNameNote(snapshot, me, name)}
           host={host}
           lookingIn={lookingIn}
           seenByRoom={seenByRoom}

@@ -65,6 +65,8 @@ class RecordParticipantStateResponse(BaseModel):
     joined_wall_ms: int
     connected_wall_ms: int | None = None
     removed: bool = False
+    named_wall_ms: int | None = None
+    display_label: str | None = None
     #: Read-time only: a recorded guest whose socket closed, held as Reconnecting… for 30 s.
     reconnecting_since_wall_ms: int | None = None
 
@@ -203,6 +205,7 @@ class RecordSessionParticipantResponse(BaseModel):
 
     participant_id: str
     display_name: str
+    display_label: str | None = None
     role: str
     track_id: str | None
     recovery_status: RecoveryStatus

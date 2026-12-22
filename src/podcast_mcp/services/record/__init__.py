@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.record.landing_results import RoomToneAsk
     from podcast_mcp.services.record.landing_room_tone import room_tone_waits_on_host
+    from podcast_mcp.services.record.names import display_labels
     from podcast_mcp.services.record.preflight import (
         Unsaved,
         describe_unsaved_takes,
@@ -304,6 +305,7 @@ __all__ = [
     "connection_holds",
     "describe_unsaved_takes",
     "direct_upload_object_key",
+    "display_labels",
     "drain_workspace_runtime",
     "filter_record_event_for_guest",
     "find_participant",
@@ -386,6 +388,7 @@ _MODULE_BY_NAME = {
     "RecordRole": "state",
     "find_participant": "state",
     "guest_upload_consented": "state",
+    "display_labels": "names",
     "take_consent_bounds": "state",
     "owed_segments": "state",
     "recording_ms_at": "state",

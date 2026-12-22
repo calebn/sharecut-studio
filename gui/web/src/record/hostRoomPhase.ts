@@ -1,5 +1,6 @@
 import type { RoomPhase } from "../system/roomPhase";
 import { recordingClockMs } from "./clock";
+import { participantName } from "./participantName";
 import {
   PRE_ROLL_HOLD_MS,
   preRollLeftMs,
@@ -77,9 +78,12 @@ function problemsText(
   snapshot: RecordSnapshot,
   fold: ReturnType<typeof takeSaveFold>,
 ): string {
-  const nameOf = (id: string) =>
-    snapshot.participants.find((person) => person.participant_id === id)
-      ?.display_name ?? id;
+  const nameOf = (id: string) => {
+    const found = snapshot.participants.find(
+      (person) => person.participant_id === id,
+    );
+    return found ? participantName(found) : id;
+  };
   return [
     ...fold.notRecordedIds.map((id) => `${nameOf(id)}: nothing recorded`),
     ...fold.partialIds.map((id) => `${nameOf(id)}: part missing`),

@@ -25,6 +25,7 @@ from podcast_mcp.services.record.landing_math import (
     record_source_prefix,
     session_landed_before,
 )
+from podcast_mcp.services.record.names import named_wall, with_labels
 from podcast_mcp.services.record.recovery_results import RecoveryLinkSummary
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.sessions_room_tone import session_upload_facts, with_room_tone
@@ -40,6 +41,7 @@ from podcast_mcp.services.record.state import (
     find_participant,
     owed_segments,
     parse_session_target,
+    paused_ms_at,
     recording_ms_at,
 )
 from podcast_mcp.services.record.upload import (
@@ -156,16 +158,6 @@ def _load_summaries(workspace: Path) -> Mapping[str, dict[str, Any]]:
     return _read_summaries(workspace) or {}
 
 
-def _paused_ms_at(take: TakeState, *, wall_ms: int) -> int:
-    end = take.stopped_wall_ms if take.stopped_wall_ms is not None else wall_ms
-    clamped = min(max(wall_ms, take.session_start_wall_ms), end)
-    paused = 0
-    for entry in take.pauses:
-        pause_end = entry.resume_wall_ms if entry.resume_wall_ms is not None else clamped
-        paused += max(0, min(pause_end, clamped) - entry.pause_wall_ms)
-    return paused
-
-
 def _persisted_takes(snap: Mapping[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for raw in snap.get("takes") or []:
@@ -180,7 +172,7 @@ def _persisted_takes(snap: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "session_start_wall_ms": take.session_start_wall_ms,
                 "session_start_iso": take.session_start_iso,
                 "stopped_wall_ms": take.stopped_wall_ms,
-                "paused_ms": _paused_ms_at(take, wall_ms=wall),
+                "paused_ms": paused_ms_at(take, wall_ms=wall),
                 "pauses": [entry.model_dump() for entry in take.pauses],
                 "consented_participants": consented,
                 "consented_participant_ids": consented,
@@ -218,6 +210,7 @@ def _persisted_participants(
                 "consented_wall_ms": None if consented_wall is None else int(consented_wall),
                 "consented_takes": consented_takes,
                 "joined_wall_ms": int(person.get("joined_wall_ms") or 0),
+                **named_wall(person),
             }
         )
     return out
@@ -379,6 +372,7 @@ def _snapshot_from_summary(
                 consented=None if consented_val is None else bool(consented_val),
                 consented_wall_ms=None if consented_wall is None else int(consented_wall),
                 joined_wall_ms=int(raw.get("joined_wall_ms") or 0),
+                named_wall_ms=raw.get("named_wall_ms"),
                 removed=bool(raw.get("removed", False)),
             )
         )
@@ -714,6 +708,7 @@ def list_record_sessions(
             )
         elif saved:
             typed_snap, _ = _snapshot_from_summary(sid, saved)
+        base_people = with_labels(base_people, typed_snap)
         consented_by_pid = _consented_takes_by_participant(snap, saved, tombstoned)
         people = with_room_tone(
             _attach_recovery_fields(

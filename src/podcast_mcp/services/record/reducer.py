@@ -6,6 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from podcast_mcp.services.record.commands import RecordCommand
+from podcast_mcp.services.record.names import normalize_name
 from podcast_mcp.services.record.state import (
     HOST_OFFLINE_PAUSE_MS,
     HOST_PARTICIPANT_ID,
@@ -162,6 +163,12 @@ def _recorded_join_full(snap: RecordSnapshot, role: str) -> bool:
     return False
 
 
+def _rename(person: ParticipantState, name: str, *, now_wall_ms: int) -> None:
+    if normalize_name(name) != normalize_name(person.display_name):
+        person.named_wall_ms = now_wall_ms
+    person.display_name = name
+
+
 def _join(snap: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> RecordSnapshot:
     pid = cmd.participant_id
     if not pid:
@@ -185,6 +192,7 @@ def _join(snap: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> Reco
             consented_wall_ms=now_wall_ms if cmd.role == "host" else None,
             joined_wall_ms=now_wall_ms,
             connected_wall_ms=now_wall_ms,
+            named_wall_ms=now_wall_ms,
         )
         snap.participants.append(person)
         if cmd.role == "host":
@@ -204,7 +212,7 @@ def _join(snap: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> Reco
         existing.connected_wall_ms = now_wall_ms
     existing.role = cmd.role
     if display_name and not cmd.payload.get("placeholder"):
-        existing.display_name = display_name
+        _rename(existing, display_name, now_wall_ms=now_wall_ms)
     if cmd.role == "host":
         existing.participant_id = existing.participant_id or HOST_PARTICIPANT_ID
         # The host may have turned their own mic off; a reconnect keeps that choice.
@@ -311,7 +319,11 @@ def apply_record_command(
         return out
     if ctype == "UpdateName":
         person = _require_self(out, cmd)
-        person.display_name = str(cmd.payload.get("display_name") or person.display_name)
+        _rename(
+            person,
+            str(cmd.payload.get("display_name") or person.display_name),
+            now_wall_ms=now_wall_ms,
+        )
         return out
     if ctype == "Heartbeat":
         if cmd.role != "host":

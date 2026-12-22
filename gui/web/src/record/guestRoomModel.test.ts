@@ -20,13 +20,12 @@ import {
   guestTakes,
   holdsJoinSheet,
   hostGoneMidTake,
-  joinHere,
   joinMic,
-  joinNameNote,
   storageSeenBy,
 } from "./guestRoomModel";
 import type { OwnTakeOutcome } from "./guestTakeOutcome";
 import { onTakeRoster, tookAnyTake, tookPart } from "./guestTakeRoster";
+import { joinHere, joinNameNote } from "./joinRoom";
 import { roomPeople } from "./roomPeople";
 import type { SegmentAckRow } from "./saveStatus";
 import type { LocalKeeper } from "./upload/useLocalKeeper";

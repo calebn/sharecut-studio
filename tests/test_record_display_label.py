@@ -76,8 +76,14 @@ def test_a_person_who_typed_a_numbered_name_is_not_duplicated() -> None:
     snap = _join(_lobby(), "p_1", "Ava (2)", now=1)
     snap = _join(snap, "p_2", "Ava", now=2)
     snap = _join(snap, "p_3", "Ava", now=3)
-    snap = _join(snap, "p_4", "Ava (2)", now=4)
-    assert _named(snap) == ["Ava (2)", "Ava", "Ava (3)", "Ava (2) (2)"]
+    assert _named(snap) == ["Ava (2)", "Ava", "Ava (3)"]
+
+
+def test_a_numbered_name_typed_after_the_number_is_given_out_moves_on() -> None:
+    snap = _join(_lobby(), "p_1", "Ava", now=1)
+    snap = _join(snap, "p_2", "Ava", now=2)
+    snap = _join(snap, "p_3", "Ava (2)", now=3)
+    assert _named(snap) == ["Ava", "Ava (2)", "Ava (2) (2)"]
 
 
 def test_a_removed_person_still_holds_their_number() -> None:

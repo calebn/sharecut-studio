@@ -1200,7 +1200,9 @@ describe("JoinSheet with a name already in the room", () => {
 
   it("says so politely under the name field and still lets you join", async () => {
     const { container } = render(<Harness {...READY} nameNote={note} />);
-    expect(screen.getByText(note).closest('[role="status"]')).not.toBeNull();
+    expect(
+      screen.getByText(note).closest('[aria-live="polite"]'),
+    ).not.toBeNull();
     expect(primary("Join and record")).toBeEnabled();
     await expectNoA11yViolations(container);
   });

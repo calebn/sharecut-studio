@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { lookingInCount, lookingInLine } from "../system/roomViewModel";
 import { MARKER_BODY } from "./liveCommentQueue";
+import { participantName } from "./participantName";
 import { preRollOpen } from "./preRollClock";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import type { RecordParticipant, RecordSnapshot } from "./types";
@@ -126,7 +127,7 @@ function observeRoster(
   if (!snapshot || !meId) return before;
   const names = new Map(before.names);
   for (const person of snapshot.participants) {
-    names.set(person.participant_id, person.display_name);
+    names.set(person.participant_id, participantName(person));
   }
   const nameOf = (id: string) => names.get(id) || "Someone";
   const people = liveIds(snapshot.participants, meId);
@@ -256,7 +257,10 @@ export function useHostRosterAnnouncer(snapshot: RecordSnapshot | null): {
       setSeen({
         people,
         names: new Map(
-          snapshot.participants.map((p) => [p.participant_id, p.display_name]),
+          snapshot.participants.map((p) => [
+            p.participant_id,
+            participantName(p),
+          ]),
         ),
         room,
         announcement: "",
@@ -265,7 +269,7 @@ export function useHostRosterAnnouncer(snapshot: RecordSnapshot | null): {
     } else if (!seen.people || !sameOrder(seen.people, people)) {
       const names = new Map(seen.names);
       for (const person of snapshot.participants) {
-        names.set(person.participant_id, person.display_name);
+        names.set(person.participant_id, participantName(person));
       }
       const lines = rosterLines(
         seen.people,

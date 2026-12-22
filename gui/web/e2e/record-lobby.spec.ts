@@ -3159,9 +3159,9 @@ test.describe("two people with the same name", () => {
           await expect
             .poll(async () =>
               (await readSavedProject(projectPath)).timeline.tracks
-                .map((track) => track.label)
+                .map((track) => track.label ?? "")
                 .filter((label) => label.startsWith("Ava"))
-                .sort(),
+                .sort((a, b) => a.localeCompare(b)),
             )
             .toEqual(["Ava", "Ava (2)"]);
         },

@@ -20,6 +20,7 @@ from podcast_mcp.services.record.landing_room_tone import (
     room_tone_raw_rel,
     session_bed_asks,
 )
+from podcast_mcp.services.record.names import display_labels
 from podcast_mcp.services.record.sessions import load_session_recovery_state
 from podcast_mcp.services.record.track_match import resolve_session_tracks
 from podcast_mcp.services.record.upload import (
@@ -60,7 +61,7 @@ def session_bed_target(
         tid = match.track_id if match is not None else None
     track = project.track_by_id(tid) if tid is not None else None
     label = (track.label if track is not None else None) or (
-        person.display_name if person is not None else None
+        display_labels(people)[person.participant_id] if person is not None else None
     )
     return SessionBedTarget(tid, label or participant_id)
 

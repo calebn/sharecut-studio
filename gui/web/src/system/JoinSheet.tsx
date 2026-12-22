@@ -48,7 +48,7 @@ import { SheetRow } from "./SheetRow";
 import { SKELETON_RETRY_MS } from "./Skeleton";
 import { SystemIcon } from "./SystemIcon";
 
-type JoinHere = { person: PersonData; role: RoomRole };
+type JoinHere = { person: PersonData; role: RoomRole; given?: string };
 type PendingHeadphonesReveal = {
   target: HTMLElement;
   body: HTMLElement;
@@ -59,6 +59,7 @@ export type JoinSheetProps = {
   seat: "guest" | "producer";
   /** Who is in the room now, the host included. */
   here: JoinHere[];
+  nameNote?: string | null;
   host: string;
   lookingIn: number;
   name: string;
@@ -252,6 +253,7 @@ export function JoinSheet({
   mediaServer = false,
   onJoin,
   onDecline,
+  nameNote,
 }: JoinSheetProps) {
   const producerLineId = useId();
   const producerSeenId = useId();
@@ -451,6 +453,12 @@ export function JoinSheet({
     />
   );
 
+  const nameStatus = (
+    <p className="sys-join-name-note" aria-live="polite">
+      {nameNote}
+    </p>
+  );
+
   return (
     <Dialog
       open
@@ -509,7 +517,10 @@ export function JoinSheet({
             {blocker ? (
               <SheetRow row={rowOf("storage")} onAction={act} />
             ) : null}
-            <SheetRow row={rowOf("name")}>{nameField}</SheetRow>
+            <SheetRow row={rowOf("name")}>
+              {nameField}
+              {nameStatus}
+            </SheetRow>
             <SheetRow row={rowOf("mic")} onAction={act}>
               <MicRow
                 mic={mic}
@@ -546,6 +557,7 @@ export function JoinSheet({
             <p className="sr-only" aria-live="polite">
               {seenByRoom && seenPhase !== "done" ? JOIN_TEXT.producerSeen : ""}
             </p>
+            {nameStatus}
             {notice ? (
               <p role="alert" className="sys-join-reason">
                 {notice}

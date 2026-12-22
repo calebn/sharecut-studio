@@ -283,6 +283,8 @@ flowchart TD
    status and **Retry** after denial. macOS and Windows point to system
    microphone privacy settings; Linux identifies its WebKit prompt and directs
    blocked users to the supported browser recording path.
+   If the name typed is that of someone already in the room, the sheet says
+   "Ava is already here. You'll show as Ava (2)." and Join stays available.
 3. Room tone is started by the host, not by the guest: when the host fires the
    countdown ("Stay quiet · 1:00"), a guest who has joined records one minute
    automatically and the bed is sent to the host. While it records, the alert row
