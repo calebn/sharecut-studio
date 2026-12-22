@@ -65,6 +65,22 @@
       "note": "Imported recordings and extracted room-tone beds; a folder named history, _build or artifacts anywhere below is dropped on duplicate."
     },
     {
+      "id": "video-segments",
+      "scope": "project",
+      "paths": [
+        "media/video_segments/**"
+      ],
+      "owner": "src/podcast_mcp/services/record/upload_direct.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "media"
+      ],
+      "note": "Guest video segments recorded in the room, including files set aside as .mismatch after a failed hash check."
+    },
+    {
       "id": "asr-cache",
       "scope": "project",
       "paths": [
@@ -187,7 +203,8 @@
         "artifacts/play_cache/.cache.lock",
         "artifacts/deliver/.grounded_copy.lock",
         "artifacts/record/land-*.lock",
-        "artifacts/record/room.lock"
+        "artifacts/record/room.lock",
+        "artifacts/record/video-landing.lock"
       ],
       "owner": "src/podcast_mcp/util/project_state.py",
       "role": "derived",
@@ -199,6 +216,7 @@
         ".cache.lock",
         ".grounded_copy.lock",
         "room.lock",
+        "video-landing.lock",
         "render.lock",
         "transcript_context.yaml.lock"
       ],
