@@ -20,17 +20,28 @@ def test_camera_frame_limits_are_the_contract_limits() -> None:
 
 
 @pytest.mark.parametrize("layout", sorted(DATA["layouts"]))
-def test_every_layout_tiles_the_frame_in_both_orientations(layout: str) -> None:
-    for slots in DATA["layouts"][layout].values():
+def test_every_layout_fills_its_grid_but_the_ends_of_the_last_row(layout: str) -> None:
+    for grid in DATA["layouts"][layout].values():
+        cols, rows = grid["units"]
         cells = [
-            (col, row) for x, y, w, h in slots for col in range(x, x + w) for row in range(y, y + h)
+            (col, row)
+            for x, y, w, h in grid["cells"]
+            for col in range(x, x + w)
+            for row in range(y, y + h)
         ]
-        assert sorted(cells) == [(0, 0), (0, 1), (1, 0), (1, 1)]
+        assert len(cells) == len(set(cells))
+        empty = {(c, r) for c in range(cols) for r in range(rows)} - set(cells)
+        assert {r for _, r in empty} <= {rows - 1}
+        assert sorted(c for c, _ in empty) == sorted(cols - 1 - c for c, _ in empty)
 
 
-def test_layout_slot_counts_are_one_to_four() -> None:
-    counts = {name: {len(s) for s in table.values()} for name, table in DATA["layouts"].items()}
-    assert counts == {"single": {1}, "split_2up": {2}, "grid_3up": {3}, "grid_4up": {4}}
+def test_layout_slot_counts_are_one_to_nine() -> None:
+    counts = {
+        name: {len(grid["cells"]) for grid in table.values()}
+        for name, table in DATA["layouts"].items()
+    }
+    names = ["single", "split_2up", *(f"grid_{n}up" for n in range(3, 10))]
+    assert counts == {name: {n} for n, name in enumerate(names, start=1)}
 
 
 @pytest.mark.parametrize("probe", DATA["probes"], ids=lambda p: f"{p['golden']}@{p['frame']}")

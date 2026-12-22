@@ -331,8 +331,8 @@ def test_refusals_carry_codes() -> None:
     bare = plan_project(30.0)
     bare.sources = [s for s in bare.sources if s.video is None]
     assert coded(bare) == "plan_no_video"
-    crowded = plan_project(30.0, cameras=5)
-    crowded.timeline.program.shots[0].also = ["cam1", "cam2", "cam3", "cam4"]
+    crowded = plan_project(30.0, cameras=10)
+    crowded.timeline.program.shots[0].also = [f"cam{c}" for c in range(1, 10)]
     assert coded(crowded) == "plan_too_many_layers"
 
 

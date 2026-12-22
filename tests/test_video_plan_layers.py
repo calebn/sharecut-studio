@@ -23,8 +23,9 @@ def stream(width: int = 1920, height: int = 1080, rotation: int = 0) -> VideoStr
 
 def test_layouts_follow_the_camera_count() -> None:
     assert [layout_for(n) for n in (1, 2, 3, 4)] == ["single", "split_2up", "grid_3up", "grid_4up"]
+    assert [layout_for(n) for n in range(5, 10)] == [f"grid_{n}up" for n in range(5, 10)]
     with pytest.raises(CodedValueError) as raised:
-        layout_for(5)
+        layout_for(10)
     assert raised.value.code == "plan_too_many_layers"
 
 
@@ -38,6 +39,15 @@ def test_slots_match_the_compositor_grid() -> None:
         Rect(540, 960, 540, 960),
     )
     assert slot_rects("grid_4up", 1920, 1080)[3] == Rect(960, 540, 960, 540)
+
+
+def test_grids_past_four_center_the_short_last_row() -> None:
+    assert slot_rects("grid_5up", 1920, 1080)[3:] == (
+        Rect(320, 540, 640, 540),
+        Rect(960, 540, 640, 540),
+    )
+    assert slot_rects("grid_9up", 1920, 1080)[8] == Rect(1280, 720, 640, 360)
+    assert slot_rects("grid_9up", 1080, 1920)[8] == Rect(270, 1536, 540, 384)
 
 
 def test_a_full_frame_slot_crops_nothing() -> None:

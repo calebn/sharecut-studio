@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fractions import Fraction
-from typing import Literal, NamedTuple, get_args
+from typing import Literal, NamedTuple, TypedDict, get_args
 
 from podcast_mcp.engines.video_reframe import NormalizedRect
 from podcast_mcp.models import Camera, Shot
@@ -9,9 +9,29 @@ from podcast_mcp.models.video import Aspect, FrameBox, ProgramOutput, VideoStrea
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.contracts import load_contract
 
-Layout = Literal["single", "split_2up", "grid_3up", "grid_4up"]
+Layout = Literal[
+    "single",
+    "split_2up",
+    "grid_3up",
+    "grid_4up",
+    "grid_5up",
+    "grid_6up",
+    "grid_7up",
+    "grid_8up",
+    "grid_9up",
+]
 LAYOUTS: tuple[Layout, ...] = get_args(Layout)
-_SLOTS: dict[str, dict[str, list[list[int]]]] = load_contract("video-plan.json")["layouts"]
+MAX_SHOT_CAMERAS = len(LAYOUTS)
+
+
+class LayoutGrid(TypedDict):
+    """A layout's cells as ``[x, y, w, h]`` in whole units of a ``units`` = ``[cols, rows]`` grid."""
+
+    units: list[int]
+    cells: list[list[int]]
+
+
+_SLOTS: dict[str, dict[str, LayoutGrid]] = load_contract("video-plan.json")["layouts"]
 
 
 class Rect(NamedTuple):
@@ -30,11 +50,19 @@ def layout_for(count: int) -> Layout:
     return LAYOUTS[count - 1]
 
 
+def layout_grid(layout: Layout, *, portrait: bool) -> LayoutGrid:
+    """Return the contract grid for ``layout``; a square frame uses the landscape grid."""
+    return _SLOTS[layout]["portrait" if portrait else "landscape"]
+
+
 def slot_rects(layout: Layout, out_w: int, out_h: int) -> tuple[Rect, ...]:
-    xs = (0, out_w // 2, out_w)
-    ys = (0, out_h // 2, out_h)
-    cells = _SLOTS[layout]["portrait" if out_h > out_w else "landscape"]
-    return tuple(Rect(xs[x], ys[y], xs[x + w] - xs[x], ys[y + h] - ys[y]) for x, y, w, h in cells)
+    grid = layout_grid(layout, portrait=out_h > out_w)
+    cols, rows = grid["units"]
+    xs = [out_w * i // cols for i in range(cols + 1)]
+    ys = [out_h * j // rows for j in range(rows + 1)]
+    return tuple(
+        Rect(xs[x], ys[y], xs[x + w] - xs[x], ys[y + h] - ys[y]) for x, y, w, h in grid["cells"]
+    )
 
 
 def framing_for(

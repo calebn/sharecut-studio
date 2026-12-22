@@ -173,8 +173,8 @@ describe("parseRenderPlan refuses", () => {
 describe("layout slot counts", () => {
   it("match the contract", () => {
     const counts = Object.fromEntries(
-      Object.entries<{ landscape: unknown[] }>(CONTRACT.layouts).map(
-        ([name, slots]) => [name, slots.landscape.length],
+      Object.entries<{ landscape: { cells: unknown[] } }>(CONTRACT.layouts).map(
+        ([name, grid]) => [name, grid.landscape.cells.length],
       ),
     );
     const seen = new Set<string>();

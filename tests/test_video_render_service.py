@@ -2717,7 +2717,7 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
     assert [t.source_mode for t in mid_slices[0].tiles] == ["play", "play", "play"]
     assert [t.source_mode for t in mid_slices[1].tiles] == ["play", "slate", "play"]
 
-    # Window splitting by Shot.also + cap at 4 unique cameras + coalescing continuity
+    # Window splitting by Shot.also + cap at 9 unique cameras + coalescing continuity
     ws.project.timeline.program.shots = [
         Shot(id="sh_a", start=0.0, end=1.0, cam="cam_a", also=[]),
         Shot(
@@ -2725,13 +2725,13 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
             start=1.0,
             end=2.0,
             cam="cam_a",
-            also=["cam_b", "cam_c", "cam_d", "cam_e"],
+            also=[f"cam_{c}" for c in "bcdefghij"],
         ),
     ]
     split_win = vsrc._split_windows_by_shot_also(ws.project, [("cam_a", None, 0.0, 2.0)])
     assert split_win == [
         (("cam_a",), None, 0.0, 1.0),
-        (("cam_a", "cam_b", "cam_c", "cam_d"), None, 1.0, 2.0),
+        (tuple(f"cam_{c}" for c in "abcdefghi"), None, 1.0, 2.0),
     ]
     t_base = mid_slices[0].tiles
     c_a = mid_slices[0].chunk

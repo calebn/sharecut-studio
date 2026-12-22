@@ -27,19 +27,17 @@ from podcast_mcp.engines.video_export_presets import (
     VideoExportPreset,
     parse_frame_rate,
 )
+from podcast_mcp.engines.video_plan_layers import MAX_SHOT_CAMERAS, layout_for, layout_grid
 from podcast_mcp.engines.video_reframe import (
     NormalizedRect,
     PixelCrop,
 )
 
-_MAX_COMPOSITE_TILES = 4
 _ASPECT_TOL = 1e-3
 
 
-def _even_split(total: int) -> tuple[int, int, int]:
-    half_a = (total // 2) - ((total // 2) % 2)
-    half_b = total - half_a
-    return half_a, half_b, half_a
+def _even_cuts(total: int, units: int) -> list[int]:
+    return [(total * i // units) & ~1 for i in range(units)] + [total]
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +63,7 @@ class CompositeTileRect:
 
 @dataclass(frozen=True, slots=True)
 class CompositeTileInput:
-    """One camera tile participating in a composite (2-up/3-up/4-up) slice render."""
+    """One camera tile participating in a composite (2-up to 9-up) slice render."""
 
     camera_id: str
     source_path: str | Path | None = None
@@ -105,34 +103,21 @@ def compute_composite_tile_rects(
     canvas_width: int,
     canvas_height: int,
 ) -> tuple[CompositeTileRect, ...]:
-    """Return non-overlapping even-aligned tile rectangles for 2-, 3-, or 4-camera grids."""
-    count = _int(tile_count, "tile_count", minimum=2, maximum=_MAX_COMPOSITE_TILES)
+    """Return non-overlapping even-aligned tile rectangles for a 2- to 9-camera grid.
+
+    The cells are the render plan contract's (``layout_grid``), so export draws the
+    grid the plan describes; a square canvas takes the landscape grid.
+    """
+    count = _int(tile_count, "tile_count", minimum=2, maximum=MAX_SHOT_CAMERAS)
     cw_raw = _int(canvas_width, "canvas_width", minimum=4)
     ch_raw = _int(canvas_height, "canvas_height", minimum=4)
     cw, ch = cw_raw - (cw_raw % 2), ch_raw - (ch_raw % 2)
-    wa, wb, xb = _even_split(cw)
-    ha, hb, yb = _even_split(ch)
-    if count == 2:
-        if cw >= ch:
-            return (CompositeTileRect(0, 0, wa, ch), CompositeTileRect(xb, 0, wb, ch))
-        return (CompositeTileRect(0, 0, cw, ha), CompositeTileRect(0, yb, cw, hb))
-    if count == 3:
-        if cw >= ch:
-            return (
-                CompositeTileRect(0, 0, wa, ch),
-                CompositeTileRect(xb, 0, wb, ha),
-                CompositeTileRect(xb, yb, wb, hb),
-            )
-        return (
-            CompositeTileRect(0, 0, cw, ha),
-            CompositeTileRect(0, yb, wa, hb),
-            CompositeTileRect(xb, yb, wb, hb),
-        )
-    return (
-        CompositeTileRect(0, 0, wa, ha),
-        CompositeTileRect(xb, 0, wb, ha),
-        CompositeTileRect(0, yb, wa, hb),
-        CompositeTileRect(xb, yb, wb, hb),
+    grid = layout_grid(layout_for(count), portrait=ch > cw)
+    cols, rows = grid["units"]
+    xs, ys = _even_cuts(cw, cols), _even_cuts(ch, rows)
+    return tuple(
+        CompositeTileRect(xs[x], ys[y], xs[x + w] - xs[x], ys[y + h] - ys[y])
+        for x, y, w, h in grid["cells"]
     )
 
 
@@ -202,10 +187,8 @@ def build_composite_chunk_render_args(
     """Build video-only multi-camera split/grid chunk render argv with overlays & ASS."""
     if isinstance(tiles, (str, bytes)) or not isinstance(tiles, Sequence):
         raise _invalid("tiles must be a sequence of CompositeTileInput")
-    if not 2 <= len(tiles) <= _MAX_COMPOSITE_TILES:
-        raise _invalid(
-            f"composite chunk requires 2..{_MAX_COMPOSITE_TILES} tiles, got {len(tiles)}"
-        )
+    if not 2 <= len(tiles) <= MAX_SHOT_CAMERAS:
+        raise _invalid(f"composite chunk requires 2..{MAX_SHOT_CAMERAS} tiles, got {len(tiles)}")
     for item in tiles:
         if not isinstance(item, CompositeTileInput):
             raise _invalid("every tiles element must be a CompositeTileInput")
