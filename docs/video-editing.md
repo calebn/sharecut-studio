@@ -942,7 +942,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   gives, the same rule as guest review. A shot whose camera stopped, or
   has no sync, shows another angle. The picture is black where no synced camera
   recorded, as under an inserted ad, and a social clip with no camera, B-roll or
-  still in it is refused. The OTIO and FCPXML hand-off still lists each shot's own camera.
+  still in it is refused. The OTIO and FCPXML
+  hand-off lists the same cameras. There a stretch no camera recorded is a gap, and a
+  camera without any sync sits at its own time for the editor to line up.
 - **Frame count (#6038):** a slice has its planned number of frames, so many short shots
   never drift from the sound. Each output frame shows the camera frame on screen at that
   moment (`fps=…:round=up`), and a camera that ends during a slice holds its last frame.

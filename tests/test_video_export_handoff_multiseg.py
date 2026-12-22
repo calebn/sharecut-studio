@@ -240,15 +240,20 @@ def test_multiseg_camera_resolves_second_segment_and_splits_across_boundary(
         Shot(id="sh_cross", start=8.0, end=13.0, cam="cam1", also=["cam2"]),
         Shot(id="sh_seg1", start=13.0, end=18.0, cam="cam1", also=["cam2"]),
     ]
+    # Around the shots the edit still shows a camera, as the exported video does.
+    before = ("angle_0", "src_cam1_0", 0.0, 8.0, 0.0)
+    after = ("angle_3", "src_cam1_1", 18.0, 2.0, 8.0)
 
     spec = build_handoff_spec(ws.project, ws.path.parent, None)
     assert [
         (c.clip_id, c.asset_id, c.timeline_start_sec, c.duration_sec, c.source_start_sec)
         for c in spec.video_clips
     ] == [
+        before,
         ("sh_cross", "src_cam1_0", 8.0, 2.0, 8.0),
         ("sh_cross__part2", "src_cam1_1", 10.0, 3.0, 0.0),
         ("sh_seg1", "src_cam1_1", 13.0, 5.0, 3.0),
+        after,
     ]
     assert len(spec.extra_video_tracks) == 1
     assert [
@@ -268,6 +273,11 @@ def test_multiseg_camera_resolves_second_segment_and_splits_across_boundary(
     v2_clips = [
         c for c in otio_doc["tracks"]["children"][1]["children"] if c["OTIO_SCHEMA"] == "Clip.2"
     ]
+    assert [v1_clips[0]["metadata"]["clip_id"], v1_clips[-1]["metadata"]["clip_id"]] == [
+        before[0],
+        after[0],
+    ]
+    v1_clips = v1_clips[1:-1]
     assert [(c["metadata"]["clip_id"], c["metadata"]["asset_id"]) for c in v1_clips] == [
         ("sh_cross", "src_cam1_0"),
         ("sh_cross__part2", "src_cam1_1"),
@@ -290,7 +300,7 @@ def test_multiseg_camera_resolves_second_segment_and_splits_across_boundary(
     )
     id_by_name = {el.attrib["name"]: el.attrib["id"] for el in root.findall("./resources/asset")}
     spine_clips = root.findall("./library/event/project/sequence/spine/asset-clip")
-    assert [el.attrib["ref"] for el in spine_clips] == [
+    assert [el.attrib["ref"] for el in spine_clips[1:-1]] == [
         id_by_name["Cam1 Seg0"],
         id_by_name["Cam1 Seg1"],
         id_by_name["Cam1 Seg1"],
@@ -429,8 +439,9 @@ def test_lip_offset_ms_multi_anchor_sync_steps_and_clamping(tmp_path: Path) -> N
     spec = build_handoff_spec(ws.project, ws.path.parent, None)
 
     by_id = {c.clip_id: c for c in spec.video_clips}
-    # At tl=1..3s cam2 has offset=-5.0 - 0.25 -> HoleSpan, clamped lower to 0.0 (not fallback tl_s0=1.0).
-    assert by_id["sh_clamp"].source_start_sec == pytest.approx(0.0)
+    # At tl=1..3s cam2 had not started (offset -5.25), so cam1 shows, as in the exported video.
+    assert "sh_clamp" not in by_id
+    assert [c.camera_id for c in spec.video_clips if c.timeline_start_sec < 4.0] == ["cam1"] * 3
     # At tl=4.0, lead=2.0+4.0=6.0 (<10.0 step): 6.0 + 1.0 + 0.04 = 7.04s.
     assert by_id["sh_early"].source_start_sec == pytest.approx(7.04)
     # Step at lead=10.0 falls at timeline=8.0, splitting sh_step [7.0, 11.0) at 8.0.
@@ -494,5 +505,8 @@ def test_unclipped_project_applies_offset_lip_offset_ms_and_upper_clamping(tmp_p
     spec = build_handoff_spec(ws.project, ws.path.parent, None)
     by_id = {c.clip_id: c for c in spec.video_clips}
     assert by_id["sh_unclipped_lip"].source_start_sec == pytest.approx(6.04)
-    # Asset duration is 10.0, clip duration is 2.0 -> max clamped start is 8.0 (not fallback 6.0).
-    assert by_id["sh_upper_clamp"].source_start_sec == pytest.approx(8.0)
+    # cam2's 10 s file ended before 6.0 on the timeline, so cam1 shows instead.
+    assert "sh_upper_clamp" not in by_id
+    [stand_in] = [c for c in spec.video_clips if c.timeline_start_sec == pytest.approx(6.0)]
+    assert stand_in.camera_id == "cam1"
+    assert stand_in.source_start_sec == pytest.approx(8.04)
