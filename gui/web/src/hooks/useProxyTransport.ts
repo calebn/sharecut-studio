@@ -49,6 +49,7 @@ import type { ProjectView } from "../types/project";
 import {
   ApiError,
   errorMessage,
+  isFreedSourceFailure,
   PROXY_ARTIFACT_DAMAGED_CODE,
 } from "../utils/apiError";
 import { audioContextCtor } from "../utils/audio";
@@ -142,6 +143,8 @@ export function useProxyTransport(): boolean {
   const manifestByModeRef = useRef(new Map<string, ProxyManifest>());
   const acceptedKeyRef = useRef<string | null>(null);
   const ownedErrorRef = useRef<string | null>(null);
+  const freedRef = useRef(false);
+  const restoreNextRef = useRef(false);
   const engineFaultRef = useRef<{ retryable: boolean } | null>(null);
   const engineScopeRef = useRef("");
   const ctxRef = useRef<{ scope: string; ctx: AudioContext } | null>(null);
@@ -191,6 +194,7 @@ export function useProxyTransport(): boolean {
     if (!state.sourcePreview) state.setIsPlaying(false);
     const message = errorMessage(error, WAITING_FOR_SNAPSHOT);
     ownedErrorRef.current = message;
+    freedRef.current = isFreedSourceFailure(error);
     state.setAudioError(message);
     manifestByModeRef.current.clear();
     acceptedKeyRef.current = null;
@@ -318,6 +322,7 @@ export function useProxyTransport(): boolean {
       useDawStore.getState().setIsPlaying(false);
       return;
     }
+    restoreNextRef.current = freedRef.current;
     setRefresh((value) => value + 1);
   });
   useEffect(() => {
@@ -478,7 +483,13 @@ export function useProxyTransport(): boolean {
         if (!manifest || keyOf(manifest.project_basis) !== basisKey) {
           setUpdating(true);
           try {
-            const raw = await loadProxyManifest(projectPath, proxyMode);
+            const restore = restoreNextRef.current;
+            restoreNextRef.current = false;
+            const raw = await loadProxyManifest(
+              projectPath,
+              proxyMode,
+              restore,
+            );
             if (!current()) return;
             if (raw === null) throw new Error("Audio proxy is unavailable.");
             manifest = parseProxyManifest(raw);

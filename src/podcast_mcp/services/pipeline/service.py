@@ -269,7 +269,7 @@ class PipelineService:
         defaults = (
             dict(merge_pipeline_config(config)) if config is not None else self._run_defaults()
         )
-        restore_freed(self.ws)
+        restore_freed(self.ws, cancel_check=cancel_check)
         with merge_base_marker(self.ws.project):
             return self._run_effective(
                 defaults=copy.deepcopy(defaults),
@@ -292,7 +292,7 @@ class PipelineService:
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
     ) -> PipelineRunResult:
-        restore_freed(self.ws)
+        restore_freed(self.ws, cancel_check=cancel_check)
         with merge_base_marker(self.ws.project):
             return self._run_effective(
                 defaults=copy.deepcopy(intent.config),
@@ -553,7 +553,7 @@ class PipelineService:
         so the job's done no longer includes the transcript reconcile.
         """
         if rerender:
-            restore_freed(self.ws)
+            restore_freed(self.ws, cancel_check=cancel_check)
             reserved_fp: str | None = None
             result: PreviewRender | None = None
 
@@ -620,7 +620,7 @@ class PipelineService:
         *,
         cancel_check: Callable[[], bool] | None = None,
     ) -> AudioExportResult:
-        restore_freed(self.ws)
+        restore_freed(self.ws, cancel_check=cancel_check)
         defaults = canonical_export_defaults(self._run_defaults(), formats)
         captured: list[tuple[ExportFormatSpec, ...]] = []
         persist = self._save_merged_callback("export audio")
@@ -688,7 +688,7 @@ class PipelineService:
         ``artifacts/export_parts.json`` for staleness. An overwrite an earlier process left half done
         is rolled back or finished first (``recover_replace_journals``).
         """
-        restore_freed(self.ws)
+        restore_freed(self.ws, cancel_check=cancel_check)
         defaults = canonical_export_defaults(self._run_defaults(), formats)
         with resolve_progress_task(
             "export_part", "Exporting a part", total=2, prefer_parent=True
@@ -760,7 +760,7 @@ class PipelineService:
                 code="export_variant_storage_invalid",
             )
 
-        restore_freed(self.ws)
+        restore_freed(self.ws, cancel_check=cancel_check)
         with (
             resolve_progress_task(
                 "export_variant",

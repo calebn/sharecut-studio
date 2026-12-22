@@ -49,6 +49,7 @@ export type ToastState = {
 export type ToastProgress = {
   detail: string;
   percent: number | null;
+  label?: string;
 };
 
 type Props = {
@@ -346,7 +347,7 @@ function ToastCard({
         <div
           className="ui-toast-progress"
           role="progressbar"
-          aria-label="Export progress"
+          aria-label={progress.label ?? "Export progress"}
           aria-valuenow={progress.percent}
         >
           <div

@@ -2171,7 +2171,7 @@ def share_selected_range_audio(token: str, target: ExactRangeTarget) -> Path:
 
     row, ws = require_share_cap(token, CAP_VIEW)
     _sp.refuse_frozen_or_paused(row, ws, "Playing a selected range")
-    restore_freed(ws, wait=False)
+    restore_freed(ws, wait=False, guest=True)
     mix = share_daw_audio_path(token, kind="premix")
     defaults = ws.effective_config()
     with ws.transaction() as project:
@@ -2300,7 +2300,7 @@ def share_pending_preview_wav(
     premix = premix_path(ws.project)
     if not premix.is_file():
         raise CodedFileNotFoundError("premix.wav not found", code="no_mix")
-    restore_freed(ws, wait=False)
+    restore_freed(ws, wait=False, guest=True)
     result = PlayService(ws).play_pending_preview(
         edit_id,
         mode=kind,

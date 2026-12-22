@@ -33,6 +33,7 @@ from podcast_mcp.services.media import (
     original_proxy_chunk_path,
     original_proxy_manifest,
     proxy_manifest_payload,
+    restore_freed,
 )
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.workspace_admission import operation, project_ref
@@ -77,11 +78,16 @@ def get_proxy_manifest(
     mode: Literal["edited", "original"] = Query(
         "edited", description="edited: the FX stems; original: the raw recordings, same clips"
     ),
+    restore: bool = Query(
+        False, description="The person asked to play: fetch freed originals back first"
+    ),
 ) -> Mapping[str, Any]:
     """Per-track proxy chunks for the host transport, built or reused like the share's."""
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
     query = urlencode({"path": str(project_path)})
+    if restore:
+        restore_freed(ws, wait=False)
 
     def chunk_url(track_id: str, proxy_hash: str, index: int) -> str:
         return f"/api/proxy/{track_id}/{proxy_hash}/{index}?{query}"

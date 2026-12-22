@@ -144,7 +144,7 @@ class BounceService:
         cancel_check: Callable[[], bool] | None = None,
     ) -> list[Path]:
         req = req or BounceRequest()
-        restore_freed(self.ws)
+        restore_freed(self.ws, cancel_check=cancel_check)
         with self.ws.transaction():
             tracks = self.validate(req)
             project = snapshot_project(self.ws.project)

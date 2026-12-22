@@ -2294,7 +2294,11 @@ describe("useProxyTransport", () => {
       const { result } = renderHook(() => useProxyTransport());
       await ready();
       expect(result.current).toBe(true);
-      expect(loadProxyManifest).toHaveBeenCalledWith(HOST_PATH, "edited");
+      expect(loadProxyManifest).toHaveBeenCalledWith(
+        HOST_PATH,
+        "edited",
+        false,
+      );
       expect(mergeOfflineSnapshot).not.toHaveBeenCalled();
       expect(pruneLinkAudio).not.toHaveBeenCalled();
 
@@ -2320,7 +2324,11 @@ describe("useProxyTransport", () => {
       act(() => useDawStore.getState().setIsPlaying(true));
       act(() => useDawStore.getState().setAuditionMode("raw"));
       await vi.waitFor(() =>
-        expect(loadProxyManifest).toHaveBeenCalledWith(HOST_PATH, "original"),
+        expect(loadProxyManifest).toHaveBeenCalledWith(
+          HOST_PATH,
+          "original",
+          false,
+        ),
       );
       await vi.waitFor(() =>
         expect(engine.setSnapshot.mock.calls.at(-1)?.[0].manifest.mode).toBe(
@@ -2406,7 +2414,11 @@ describe("useProxyTransport", () => {
       await vi.waitFor(() =>
         expect(loadProxyManifest).toHaveBeenCalledTimes(2),
       );
-      expect(loadProxyManifest).toHaveBeenLastCalledWith(HOST_PATH, "original");
+      expect(loadProxyManifest).toHaveBeenLastCalledWith(
+        HOST_PATH,
+        "original",
+        false,
+      );
       await vi.waitFor(() =>
         expect(useDawStore.getState().audioError).toBeNull(),
       );
@@ -2423,6 +2435,53 @@ describe("useProxyTransport", () => {
         expect(useDawStore.getState().audioError).toBe(
           "Source recording could not be decoded.",
         ),
+      );
+    });
+
+    it("asks to fetch freed originals only once the person presses Play", async () => {
+      const proj = hostProject();
+      useDawStore.getState().hydrate(HOST_PATH, proj);
+      vi.mocked(loadProxyManifest).mockRejectedValueOnce(
+        new ApiError("freed", "source_released", 404),
+      );
+      vi.mocked(loadProxyManifest).mockRejectedValueOnce(
+        new DOMException("stopped", "AbortError"),
+      );
+      vi.mocked(loadProxyManifest).mockImplementation(async (_path, mode) => ({
+        ...manifestFor(proj),
+        mode: mode ?? "edited",
+      }));
+
+      renderHook(() => useProxyTransport());
+      await vi.waitFor(() =>
+        expect(useDawStore.getState().audioError).toBe("freed"),
+      );
+      expect(loadProxyManifest).toHaveBeenLastCalledWith(
+        HOST_PATH,
+        "edited",
+        false,
+      );
+      act(() => useDawStore.getState().setIsPlaying(true));
+
+      await vi.waitFor(() =>
+        expect(loadProxyManifest).toHaveBeenLastCalledWith(
+          HOST_PATH,
+          "edited",
+          true,
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(useDawStore.getState().audioError).not.toBe("freed"),
+      );
+      act(() => useDawStore.getState().setIsPlaying(true));
+
+      await vi.waitFor(() =>
+        expect(loadProxyManifest).toHaveBeenCalledTimes(3),
+      );
+      expect(loadProxyManifest).toHaveBeenLastCalledWith(
+        HOST_PATH,
+        "edited",
+        true,
       );
     });
 
@@ -2470,7 +2529,11 @@ describe("useProxyTransport", () => {
       vi.mocked(loadProxyManifest).mockClear();
       act(() => useDawStore.getState().setProject(emptied));
       await vi.waitFor(() =>
-        expect(loadProxyManifest).toHaveBeenCalledWith(HOST_PATH, "edited"),
+        expect(loadProxyManifest).toHaveBeenCalledWith(
+          HOST_PATH,
+          "edited",
+          false,
+        ),
       );
       await vi.waitFor(() => expect(result.current).toBe(true));
     });

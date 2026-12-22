@@ -15,12 +15,13 @@ import {
   noteReviewTransportFailure,
   setHostReachProbe,
 } from "../state/hostReach";
-import { withAbortTimeout } from "../utils/abortTimeout";
+import { pauseAbortTimeout, withAbortTimeout } from "../utils/abortTimeout";
 import {
   ApiError,
   ERROR_CODE_HEADER,
   isAbortError,
   readApiFailure,
+  SOURCE_RESTORING_CODE,
 } from "../utils/apiError";
 import {
   endedRequestError,
@@ -101,8 +102,57 @@ function resolve(
   return [`${audience.base(audience.token)}${route.guest}`, init];
 }
 
+const RESTORE_JOB_HEADER = "X-Sharecut-Restore-Job";
+
+export type RestoreHold = {
+  wait: (jobId: string | null, retryAfterSec: number) => Promise<void>;
+  end: () => void;
+};
+
+type RestoreHolder = (
+  projectKey: string,
+  signal: AbortSignal | null | undefined,
+) => RestoreHold;
+
+let restoreHolder: RestoreHolder | null = null;
+
+export function setRestoreHolder(holder: RestoreHolder | null): void {
+  restoreHolder = holder;
+}
+
 /** The response as the server sent it, ok or not. Transport errors are not mapped. */
 export async function apiSend(
+  projectKey: string,
+  route: ApiRoute,
+  init?: RequestInit,
+): Promise<Response> {
+  let hold: RestoreHold | null = null;
+  try {
+    for (;;) {
+      const res = await sendOnce(projectKey, route, init);
+      if (
+        restoreHolder === null ||
+        res.status !== 503 ||
+        res.headers.get(ERROR_CODE_HEADER) !== SOURCE_RESTORING_CODE
+      )
+        return res;
+      hold ??= restoreHolder(projectKey, init?.signal);
+      const resume = pauseAbortTimeout(init?.signal);
+      try {
+        await hold.wait(
+          res.headers.get(RESTORE_JOB_HEADER),
+          Number(res.headers.get("Retry-After")) || 2,
+        );
+      } finally {
+        resume();
+      }
+    }
+  } finally {
+    hold?.end();
+  }
+}
+
+async function sendOnce(
   projectKey: string,
   route: ApiRoute,
   init?: RequestInit,

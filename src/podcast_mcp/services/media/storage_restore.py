@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Collection
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Collection, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Literal, get_args
@@ -45,6 +46,7 @@ from podcast_mcp.util.atomic_file import NoClobberUnsupported, atomic_create_new
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.object_store import ByteSink, ObjectStoreClient
+from podcast_mcp.util.progress import CancelledProgress, raise_if_cancel_requested
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -74,6 +76,33 @@ OUTSIDE_WORKSPACE = "storage_restore_source_outside_workspace"
 NOT_SYNCED = "storage_restore_not_synced"
 PUBLISH_UNSUPPORTED = "storage_restore_publish_unsupported"
 RECORD_FAILED = "storage_restore_record_failed"
+
+
+_announce: ContextVar[Callable[[str], None] | None] = ContextVar("restore_announce", default=None)
+
+
+@contextmanager
+def announcing_restores(line: Callable[[str], None]) -> Iterator[None]:
+    token = _announce.set(line)
+    try:
+        yield
+    finally:
+        _announce.reset(token)
+
+
+@dataclass(frozen=True)
+class RestoreStep:
+    index: int
+    files: int
+    path: str
+    done_bytes: int
+    total_bytes: int
+
+    def message(self) -> str:
+        return (
+            f"Fetching original {self.index} of {self.files}: {Path(self.path).name}, "
+            f"{self.done_bytes / 1e6:.1f} of {self.total_bytes / 1e6:.1f} MB"
+        )
 
 
 class RestoreItem(TypedDict):
@@ -151,8 +180,9 @@ class _Mismatch(Exception):
 
 
 class _HashingWriter:
-    def __init__(self, out: ByteSink, limit: int) -> None:
+    def __init__(self, out: ByteSink, limit: int, on_bytes: Callable[[int], None]) -> None:
         self._out = out
+        self._on_bytes = on_bytes
         self._limit = limit
         self._digest = hashlib.sha256()
         self.total = 0
@@ -162,7 +192,9 @@ class _HashingWriter:
         if self.total > self._limit:
             raise _Mismatch
         self._digest.update(data)
-        return self._out.write(data)
+        written = self._out.write(data)
+        self._on_bytes(len(data))
+        return written
 
     def hexdigest(self) -> str:
         return self._digest.hexdigest()
@@ -211,7 +243,16 @@ class _Run:
         make_client: ClientFactory,
         config: ObjectStoreConfig,
         verify_only: bool,
+        cancel_check: Callable[[], bool] | None,
+        on_step: Callable[[RestoreStep], None] | None,
     ) -> None:
+        self._cancel_check = cancel_check
+        self._on_step = on_step
+        self.files = 0
+        self.total_bytes = 0
+        self._index = 0
+        self._done_bytes = 0
+        self._path = ""
         self.project = project
         self.profile = profile
         self.verify_only = verify_only
@@ -227,6 +268,40 @@ class _Run:
 
     def add(self, path: str, status: RestoreStatus, key: str | None, error: str | None) -> None:
         self.items.append(RestoreItem(path=path, status=status, key=key, error=error))
+
+    def stop_if_cancelled(self) -> None:
+        raise_if_cancel_requested(self._cancel_check)
+
+    def expect(self, path: str, reference: bool, target: _Target | None) -> None:
+        if reference or target is None or target.profile != self.profile:
+            return
+        try:
+            local = resolve_under_workspace(self.project, path)
+        except ValueError:
+            return
+        if not local.exists():
+            self.files += 1
+            self.total_bytes += target.size_bytes
+
+    def _report(self) -> None:
+        if self._on_step is not None:
+            self._on_step(self._step())
+
+    def _step(self) -> RestoreStep:
+        return RestoreStep(self._index, self.files, self._path, self._done_bytes, self.total_bytes)
+
+    def _received(self, size: int) -> None:
+        self._done_bytes += size
+        self._report()
+        self.stop_if_cancelled()
+
+    def _begin(self, path: str) -> None:
+        self._index += 1
+        self._path = path
+        announce = _announce.get()
+        if announce is not None:
+            announce(self._step().message())
+        self._report()
 
     def visit(self, path: str, reference: bool, target: _Target | None) -> None:
         key = target.key if target is not None else None
@@ -263,12 +338,13 @@ class _Run:
             return self.add(path, "checksum_mismatch", key, CHECKSUM_MISMATCH)
         if self.verify_only:
             return self.add(path, "would_restore", key, None)
+        self._begin(path)
         status, error = self.download(local, target)
         self.add(path, status, key, error)
 
     def download(self, local: Path, target: _Target) -> tuple[RestoreStatus, str | None]:
         def write(handle: IO[bytes]) -> None:
-            writer = _HashingWriter(handle, target.size_bytes)
+            writer = _HashingWriter(handle, target.size_bytes, self._received)
             try:
                 self.client().download_file(target.key, writer)
             except FileNotFoundError as exc:
@@ -286,6 +362,8 @@ class _Run:
             return "local_changed", LOCAL_CHANGED
         except NoClobberUnsupported:
             return "failed", PUBLISH_UNSUPPORTED
+        except CancelledProgress:
+            raise
         except Exception as exc:
             log.warning("storage restore download failed: %s", type(exc).__name__)
             return "failed", DOWNLOAD_FAILED
@@ -300,6 +378,8 @@ def restore_local(
     verify_only: bool = False,
     features: Collection[str] | None = None,
     only_paths: Collection[str] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    on_step: Callable[[RestoreStep], None] | None = None,
 ) -> RestoreResult:
     """Download the originals this computer lacks from the project's bucket, checked by sha256.
 
@@ -307,12 +387,22 @@ def restore_local(
     bucket that this computer can use. ``verify_only`` reports what would be restored and writes
     nothing. A failed file is reported and the rest continue; run it again to retry. A freed
     source verified back on this computer is recorded as no longer released. ``only_paths``
-    limits the run to those source paths.
+    limits the run to those source paths. ``cancel_check`` stops between chunks: the file in
+    flight is discarded, files already verified stay, and ``CancelledProgress`` is raised.
     """
     store = profiles or ByoProfileStore()
     project = ProjectWorkspace.open(project_path, adopt=False).project
     with nullcontext() if verify_only else restore_lock(project):
-        return _restore(project_path, store, client_factory, verify_only, features, only_paths)
+        return _restore(
+            project_path,
+            store,
+            client_factory,
+            verify_only,
+            features,
+            only_paths,
+            cancel_check,
+            on_step,
+        )
 
 
 def restore_lock(project: EpisodeProject, *, timeout: float = -1) -> AbstractContextManager[object]:
@@ -327,11 +417,21 @@ def _restore(
     verify_only: bool,
     features: Collection[str] | None,
     only_paths: Collection[str] | None,
+    cancel_check: Callable[[], bool] | None,
+    on_step: Callable[[RestoreStep], None] | None,
 ) -> RestoreResult:
     project = ProjectWorkspace.open(project_path, adopt=False).project
     name, config = byo_target(project.storage, store, features)
     entries, warnings = read_ledger(ledger_path(project))
-    run = _Run(project, name, client_factory or ObjectStoreClient, config, verify_only)
+    run = _Run(
+        project,
+        name,
+        client_factory or ObjectStoreClient,
+        config,
+        verify_only,
+        cancel_check,
+        on_step,
+    )
     if (
         not verify_only
         and only_paths is None
@@ -339,13 +439,22 @@ def _restore(
     ):
         project = ProjectWorkspace.open(project_path, adopt=False).project
         run.project = project
-    seen: set[str] = set()
+    visits: dict[str, tuple[bool, _Target | None]] = {}
     for source in project.sources:
-        if source.path in seen or (only_paths is not None and source.path not in only_paths):
+        if source.path in visits or (only_paths is not None and source.path not in only_paths):
             continue
-        seen.add(source.path)
         reference = source.storage is not None and source.storage.mode == "reference"
-        run.visit(source.path, reference, _target_of(source.path, source.storage, entries))
+        visits[source.path] = (reference, _target_of(source.path, source.storage, entries))
+    if not verify_only:
+        for path, (reference, target) in visits.items():
+            run.expect(path, reference, target)
+    try:
+        for path, (reference, target) in visits.items():
+            run.stop_if_cancelled()
+            run.visit(path, reference, target)
+    except (CancelledProgress, KeyboardInterrupt):
+        _record_present(project_path, project, run.items, store)
+        raise
     items = run.items if verify_only else _record_present(project_path, project, run.items, store)
     return RestoreResult(name, verify_only, items, warnings)
 
@@ -377,5 +486,7 @@ __all__ = [
     "RestoreResult",
     "RestoreResultWire",
     "RestoreStatus",
+    "RestoreStep",
+    "announcing_restores",
     "restore_local",
 ]

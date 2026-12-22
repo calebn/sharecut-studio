@@ -49,7 +49,6 @@ from podcast_mcp.services.document.boundary import (
 from podcast_mcp.services.document.edit import EditService
 from podcast_mcp.services.document.review_triage import ReviewTriageService
 from podcast_mcp.services.jobs import studio_job_manager
-from podcast_mcp.services.media import restore_on_demand
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.workspace_paths import SourceReleasedError
 from polling import wait_for
@@ -329,7 +328,7 @@ def _settle() -> None:
     """Wait out the jobs and background downloads a call started."""
     jobs = studio_job_manager()
     assert wait_for(
-        lambda: not restore_on_demand._running and (jobs is None or not jobs.status()["running"]),
+        lambda: jobs is None or not jobs.status()["running"],
         timeout=60,
     )
 

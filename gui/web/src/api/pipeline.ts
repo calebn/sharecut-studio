@@ -441,6 +441,7 @@ export async function waitForPipelineJob(
   opts?: {
     timeoutMs?: number;
     signal?: AbortSignal;
+    onJob?: (job: PipelineJobSnapshot) => void;
   },
 ): Promise<PipelineJobSnapshot> {
   const timeoutMs = opts?.timeoutMs ?? 600_000;
@@ -502,9 +503,9 @@ export async function waitForPipelineJob(
           recheck: { check: fromStatus, onResult: (job) => finish(job) },
           onFrame: (data) => {
             const job = data.job;
-            if (job?.id === jobId && isTerminalJobStatus(job.status)) {
-              finish(job);
-            }
+            if (job?.id !== jobId) return;
+            opts?.onJob?.(job);
+            if (isTerminalJobStatus(job.status)) finish(job);
           },
           onError: (es) => {
             if (settled) return;

@@ -3917,6 +3917,7 @@ export interface SlotJobSnapshot {
   kind:
     | "pipeline"
     | "render_preview"
+    | "storage_restore"
     | "bounce"
     | "daw_export"
     | "export"
