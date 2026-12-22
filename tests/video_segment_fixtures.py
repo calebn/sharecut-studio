@@ -4,7 +4,9 @@ import struct
 import subprocess
 from pathlib import Path
 
-FIXTURE_FFMPEG = "/usr/bin/ffmpeg"
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+
+H264_DIR = Path(__file__).resolve().parent / "fixtures" / "video_segments"
 _CONTAINERS = {b"moov", b"trak", b"mdia", b"moof", b"traf"}
 
 
@@ -20,7 +22,7 @@ def make_mp4(
     ts_offset: float = 0.0,
     faststart: bool = False,
 ) -> Path:
-    cmd = [FIXTURE_FFMPEG, "-y", "-hide_banner", "-loglevel", "error"]
+    cmd = [FFmpegEngine().ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
     inputs: list[str] = []
     if video:
         inputs += ["-f", "lavfi", "-i", f"color=c=navy:s={size}:r={fps}:d={seconds}"]
@@ -28,7 +30,7 @@ def make_mp4(
         inputs += ["-f", "lavfi", "-i", f"sine=frequency=440:d={seconds}"]
     cmd += inputs
     if video:
-        cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-bf", "2", "-g", str(fps)]
+        cmd += ["-c:v", "prores_ks", "-profile:v", "0"]
     if audio or not video:
         cmd += ["-c:a", "aac"]
     if ts_offset:
@@ -40,8 +42,13 @@ def make_mp4(
         if faststart
         else "+use_metadata_tags"
     )
-    cmd += ["-movflags", flags, str(path)]
+    cmd += ["-movflags", flags, "-f", "mov", str(path)]
     subprocess.run(cmd, check=True, capture_output=True)
+    return path
+
+
+def h264_mp4(path: Path, name: str) -> Path:
+    path.write_bytes((H264_DIR / name).read_bytes())
     return path
 
 

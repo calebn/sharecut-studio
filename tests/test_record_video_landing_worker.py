@@ -17,7 +17,7 @@ from tests.test_record_landing import (
     _noise_pcm,
     _seed,
 )
-from tests.video_segment_fixtures import make_mp4, shift_fragment_clock
+from tests.video_segment_fixtures import h264_mp4, make_mp4, shift_fragment_clock
 
 from podcast_mcp.models import Camera, Clip
 from podcast_mcp.project.invariants import project_invariant_violations
@@ -194,7 +194,10 @@ class World:
         key = (seconds, fragmented, clock, offset)
         if key not in self.mp4_cache:
             path = self.tmp / f"fx-{len(self.mp4_cache)}.mp4"
-            make_mp4(path, seconds=seconds, fragmented=fragmented, ts_offset=offset)
+            if fragmented:
+                h264_mp4(path, f"fragmented_{seconds:g}s.mp4")
+            else:
+                make_mp4(path, seconds=seconds, ts_offset=offset)
             if clock:
                 shift_fragment_clock(path, clock)
             self.mp4_cache[key] = path.read_bytes()

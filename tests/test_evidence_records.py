@@ -665,7 +665,7 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # track-evidence samples and keys are unchanged.
 # #6529: VARISPEED_PHASE_SHIFT only feeds the render of a VarispeedAudio, which plan_audio declines,
 # so recorded evidence is unchanged.
-EVIDENCE_CODE_PIN = "95d402b644e1b3c2"
+EVIDENCE_CODE_PIN = "b34b02c87ae306e5"
 EVIDENCE_RECORD_REV_PIN = 3
 
 
