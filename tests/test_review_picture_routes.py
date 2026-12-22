@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.review_shares import create_listen_share
+from podcast_mcp.services.collaboration.review_shares import create_listen_share, shares_path
 from podcast_mcp.services.collaboration.review_versions import (
     TIMELINE_SNAPSHOT_NAME,
     review_artifacts_dir,
@@ -33,6 +34,7 @@ from podcast_mcp.services.collaboration.review_versions import (
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY
 from podcast_mcp.services.collaboration.share_pause import set_share_paused
+from podcast_mcp.services.collaboration.share_registry import get_share_registry
 from podcast_mcp.services.media import VideoProxyService
 from podcast_mcp.services.remote_mcp.limits import (
     get_host_limiters,
@@ -506,6 +508,100 @@ def test_a_version_without_a_readable_plan_still_opens(
     save_project(proj, ws.path)
 
     assert _pictures(TestClient(create_app(static_dir=_dist(tmp_path))), token) == expected
+
+
+def _swap_camera_file(ws: ProjectWorkspace, quick_fp: str) -> None:
+    proj = load_project(ws.path)
+    camera_file = next(src for src in proj.sources if src.id == "src_cam_a")
+    camera_file.storage = MediaStorage(mode="copy", quick_fp=quick_fp)
+    save_project(proj, ws.path)
+
+
+@pytest.fixture
+def swapped_link(
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> tuple[ProjectWorkspace, str, TestClient]:
+    """A published link, and an edit whose camera has another file since."""
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    ws = _seed_camera_episode(minimal_project, sample_wav)
+    _populate_cache(ws)
+    ver = ReviewService(ws).publish(label="Cut 1")
+    token = ShareService(ws).create(review_version_id=ver["id"], follow_latest=False)["token"]
+    _swap_camera_file(ws, FP_OTHER)
+    return ws, token, TestClient(create_app(static_dir=_dist(tmp_path), served_project=ws.path))
+
+
+def _clear_cache(client: TestClient) -> list[str]:
+    """What the status offered to clear must be what clearing removed."""
+    offered = client.get("/api/video/storage").json()["reclaimable_bytes"]
+    res = client.post("/api/video/storage/evict", json={"target_bytes": 0})
+    assert res.status_code == 200
+    assert res.json()["bytes_freed"] == offered
+    evicted: list[str] = res.json()["evicted_quick_fps"]
+    return evicted
+
+
+def test_clearing_the_cache_keeps_what_a_published_link_still_shows(
+    swapped_link: tuple[ProjectWorkspace, str, TestClient],
+) -> None:
+    ws, token, client = swapped_link
+    assert _clear_cache(client) == []
+    assert _pictures(client, token) == [(0.0, 10.0, 0.0)]
+    ShareService(ws).revoke(token)
+    assert _clear_cache(client) == [FP_A]
+
+
+def test_clearing_the_cache_spares_a_link_whose_revoke_can_be_undone(
+    swapped_link: tuple[ProjectWorkspace, str, TestClient],
+) -> None:
+    ws, token, client = swapped_link
+    revoked = datetime.now(UTC)
+    shares = ShareService(ws)
+    shares.revoke(token, restorable_for=10.0, now=revoked)
+    assert _clear_cache(client) == []
+    shares.restore(token, now=revoked + timedelta(seconds=5))
+    assert _pictures(client, token) == [(0.0, 10.0, 0.0)]
+
+    shares.revoke(token, restorable_for=10.0, now=revoked - timedelta(seconds=60))
+    assert _clear_cache(client) == [FP_A]
+
+
+def test_a_link_to_the_latest_edit_holds_only_what_it_was_paused_on(
+    swapped_link: tuple[ProjectWorkspace, str, TestClient],
+) -> None:
+    ws, token, client = swapped_link
+    shares = ShareService(ws)
+    version = str(ws.project.review.versions[-1].id)
+    latest = shares.create(review_version_id=version, follow_latest=True)["token"]
+    shares.revoke(token)
+    ws = ProjectWorkspace.open(ws.path)
+    assert ReviewService(ws).shared_picture_files() == frozenset()
+    assert _clear_cache(client) == [FP_A]
+
+    set_share_paused(ws, latest, paused=True)
+    _swap_camera_file(ws, "eeee5555ffff6666")
+    assert ReviewService(ProjectWorkspace.open(ws.path)).shared_picture_files() == {FP_OTHER}
+
+
+def test_clearing_the_cache_goes_by_the_links_that_open(
+    swapped_link: tuple[ProjectWorkspace, str, TestClient],
+) -> None:
+    ws, token, client = swapped_link
+    shares_path(ws.project).unlink()
+    assert _clear_cache(client) == []
+    assert _pictures(client, token) == [(0.0, 10.0, 0.0)]
+
+
+def test_a_link_this_computer_does_not_know_holds_no_previews(
+    swapped_link: tuple[ProjectWorkspace, str, TestClient],
+) -> None:
+    _ws, token, client = swapped_link
+    get_share_registry().release_claim(token)
+    assert _clear_cache(client) == [FP_A]
 
 
 def test_a_camera_added_later_stays_off_links_published_without_one(
