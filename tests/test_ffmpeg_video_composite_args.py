@@ -114,6 +114,30 @@ def test_compute_composite_tile_rects_layouts_and_guards() -> None:
             bad_call()
 
 
+def _old_two_three_four(count: int, w: int, h: int) -> tuple[CompositeTileRect, ...]:
+    cw, ch = w - w % 2, h - h % 2
+    wa, ha = (cw // 2) & ~1, (ch // 2) & ~1
+    wb, hb = cw - wa, ch - ha
+    rect = CompositeTileRect
+    if count == 2:
+        if cw >= ch:
+            return (rect(0, 0, wa, ch), rect(wa, 0, wb, ch))
+        return (rect(0, 0, cw, ha), rect(0, ha, cw, hb))
+    if count == 3:
+        if cw >= ch:
+            return (rect(0, 0, wa, ch), rect(wa, 0, wb, ha), rect(wa, ha, wb, hb))
+        return (rect(0, 0, cw, ha), rect(0, ha, wa, hb), rect(wa, ha, wb, hb))
+    return (rect(0, 0, wa, ha), rect(wa, 0, wb, ha), rect(0, ha, wa, hb), rect(wa, ha, wb, hb))
+
+
+@pytest.mark.parametrize("size", [(1080, 1350), (1366, 768), (854, 480), (1081, 1081), (722, 1282)])
+@pytest.mark.parametrize("count", [2, 3, 4])
+def test_two_to_four_tiles_draw_as_before_on_odd_half_sizes(
+    count: int, size: tuple[int, int]
+) -> None:
+    assert compute_composite_tile_rects(count, *size) == _old_two_three_four(count, *size)
+
+
 def test_grids_past_four_center_a_short_last_row() -> None:
     r5 = compute_composite_tile_rects(5, 1920, 1080)
     assert r5 == (

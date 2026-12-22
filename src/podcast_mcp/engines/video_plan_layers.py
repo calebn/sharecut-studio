@@ -21,7 +21,8 @@ Layout = Literal[
     "grid_9up",
 ]
 LAYOUTS: tuple[Layout, ...] = get_args(Layout)
-MAX_SHOT_CAMERAS = len(LAYOUTS)
+MAX_SHOT_CAMERAS = 9
+assert len(LAYOUTS) == MAX_SHOT_CAMERAS, "one layout per camera count"
 
 
 class LayoutGrid(TypedDict):

@@ -105,8 +105,9 @@ def compute_composite_tile_rects(
 ) -> tuple[CompositeTileRect, ...]:
     """Return non-overlapping even-aligned tile rectangles for a 2- to 9-camera grid.
 
-    The cells are the render plan contract's (``layout_grid``), so export draws the
-    grid the plan describes; a square canvas takes the landscape grid.
+    The cells are the render plan contract's (``layout_grid``); a square canvas takes
+    the landscape grid. Edges round down to even pixels, so a tile can be 1 px smaller
+    than the plan's ``slot_rects`` where a cut falls on an odd pixel.
     """
     count = _int(tile_count, "tile_count", minimum=2, maximum=MAX_SHOT_CAMERAS)
     cw_raw = _int(canvas_width, "canvas_width", minimum=4)

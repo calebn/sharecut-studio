@@ -50,7 +50,7 @@ _ExpandedEntry = tuple[tuple[str, ...], str | None, tuple[_SpanOrHole, ...], flo
 
 @dataclass(frozen=True)
 class CompositeTileSlice:
-    """One camera tile resolved inside a composite (2-up/3-up/4-up) slice."""
+    """One camera tile resolved inside a composite (2-up to 9-up) slice."""
 
     camera_id: str
     src_file: Path | None
