@@ -860,7 +860,6 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
   }
 
   it("uploads a segment one pacer task per part so queued audio goes before the next part", async () => {
-    const calls: unknown[][] = [];
     const order: string[] = [];
     let releaseAudio!: () => void;
     const audioGate = new Promise<void>((resolve) => {
@@ -870,10 +869,9 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
       useVideoKeeperCapture({
         ...hookOptions(),
         writer: makeMemoryWriter(),
-        uploadSegment: async (...args: unknown[]) => {
-          calls.push(args);
+        uploadSegment: async () => {
           order.push("video");
-          if (calls.length === 1) {
+          if (order.length === 1) {
             void result.current.enqueueUpload!({
               lane: "audio",
               id: "audio-part",
