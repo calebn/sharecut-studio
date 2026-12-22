@@ -342,7 +342,10 @@ Generated from `contracts/persistent-stores.json`; edit the contract and run
 `uv run python scripts/export_persistent_stores.py`. `tests/test_persistent_store_catalog.py` fails
 when the source names a store the contract does not list. **Role** is `authoritative` when losing
 the store loses a decision or data nothing else holds, and `derived` when it is rebuilt from
-other stores. **Deletable** means deleting it loses no editorial data (a gate resets to pending).
+other stores. **Deletable** means deleting it loses no editorial data (a gate resets to pending). The two are
+independent: a derived store is always deletable, and an authoritative store is deletable only when
+losing it merely resets a gate or proposal (or host preference state), never an editorial decision
+or a frozen artifact.
 **Duplicate** is `copy_relocated_workspace` with `WORKSPACE_COPY_IGNORE` (`artifacts`, `history`,
 `_build`, `.git` at any depth); **Move** renames the whole folder, so every project path travels
 and only the host stores that name a workspace are repointed. The golden-ear scratch copy is a
@@ -403,8 +406,8 @@ registry backup's and the desktop app's own folders.
 | `mastered-render` | project | `artifacts/mastered.wav`<br>`artifacts/mastered.hash` | `engines/play_audit.py` | derived | yes | no | yes | Mastered render and its input hash. |
 | `export-render-record` | project | `artifacts/export_render.json` | `export/render_record.py` | derived | yes | no | yes | Edit head and file stamps of the last canonical export; never copied with a workspace. |
 | `export-parts` | project | `artifacts/export_parts.json`<br>`artifacts/parts/**` | `export/part_record.py` | derived | yes | no | yes | Record and work folder for exported Parts. |
-| `review-versions` | project | `artifacts/review/*/timeline.json`<br>`artifacts/review/*/peaks.json`<br>`artifacts/review/*/mix.*` | `services/collaboration/review_versions.py` | derived | yes | no | yes | Published review versions: guest timeline snapshot, peaks and mixed audio. |
-| `review-paused` | project | `artifacts/review/paused/**` | `services/collaboration/share_pause.py` | derived | yes | no | yes | Frozen copy served while a live review link is paused. |
+| `review-versions` | project | `artifacts/review/*/timeline.json`<br>`artifacts/review/*/peaks.json`<br>`artifacts/review/*/mix.*` | `services/collaboration/review_versions.py` | authoritative | no | no | yes | Published review versions: guest timeline snapshot, peaks and mixed audio are immutable and never pruned; deleting one makes pinned Listen links refuse with 409 frozen_review_view_unavailable or review_media_not_found. |
+| `review-paused` | project | `artifacts/review/paused/**` | `services/collaboration/share_pause.py` | authoritative | no | no | yes | Frozen copy taken at pause time and served while a live review link is paused; it cannot be rebuilt, and deleting it makes the paused link fail with 409 paused_review_view_unavailable. |
 | `review-staging` | project | `artifacts/review/.staging-review-*/**`<br>`artifacts/review/.failed-review-*/**` | `services/collaboration/review_versions.py` | derived | yes | no | yes | Publication staging and failure quarantine. |
 | `studio-host` | project | `artifacts/studio-host.json` | `services/app/studio_host.py` | derived | yes | no | yes | Ephemeral pointer to a running Studio; stale after a Move until the Studio announces again. |
 | `storage-sync-ledger` | project | `artifacts/storage/sync-ledger.json` | `services/media/storage_sync.py` | derived | yes | no | yes | Per-original upload state; deleting it only costs a HEAD per file. |
