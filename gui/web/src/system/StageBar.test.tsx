@@ -1,6 +1,6 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
 import { takeUserStageSwitch } from "../commands/userStageSwitch";
@@ -8,6 +8,7 @@ import { useStageBarProps } from "../stage/frame/useStageBarProps";
 import { useDawStore } from "../state/dawStore";
 import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
 import { minimalProject } from "../test/fixtures";
+import type { StageId } from "../types/stage";
 import { StageBar, type StageBarProps } from "./StageBar";
 import { StageMenu } from "./StageMenu";
 
@@ -208,5 +209,132 @@ describe("stage keys on the tabs (#6510 ONB-06)", () => {
     expect(prepare.getAttribute("aria-keyshortcuts")).toMatch(
       /^(Control|Meta)\+2$/,
     );
+  });
+});
+
+describe("the phone tab bar paints a tap before it switches", () => {
+  const current = () =>
+    screen
+      .getAllByRole("tab")
+      .filter((tab) => tab.hasAttribute("data-current"))
+      .map((tab) => tab.querySelector(".sys-stage-label")?.textContent);
+  const tap = (name: string) =>
+    fireEvent.click(screen.getByRole("tab", { name }));
+  const frame = () => act(() => void vi.advanceTimersByTime(20));
+
+  function bar(onTabSelect = vi.fn(), active: StageId = "edit") {
+    const view = render(
+      <StageBar
+        active={active}
+        onSelect={vi.fn()}
+        onTabSelect={onTabSelect}
+        form="tabs"
+      />,
+    );
+    return { ...view, onTabSelect };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("highlights the tapped tab, then runs the command once", () => {
+    const { onTabSelect } = bar();
+    expect(current()).toEqual(["Edit"]);
+    tap("Review");
+    expect(current()).toEqual(["Review"]);
+    expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Review" })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+    expect(onTabSelect).not.toHaveBeenCalled();
+    frame();
+    act(() => void vi.advanceTimersByTime(500));
+    expect(onTabSelect.mock.calls).toEqual([["review"]]);
+  });
+
+  it("runs only the last of several quick taps", () => {
+    const { onTabSelect } = bar();
+    tap("Prepare");
+    tap("Review");
+    tap("Deliver");
+    expect(current()).toEqual(["Deliver"]);
+    act(() => void vi.advanceTimersByTime(500));
+    expect(onTabSelect.mock.calls).toEqual([["deliver"]]);
+  });
+
+  it("drops the pick when the stage changes from elsewhere", () => {
+    const { onTabSelect, rerender } = bar();
+    tap("Review");
+    rerender(
+      <StageBar
+        active="deliver"
+        onSelect={vi.fn()}
+        onTabSelect={onTabSelect}
+        form="tabs"
+      />,
+    );
+    expect(current()).toEqual(["Deliver"]);
+    act(() => void vi.advanceTimersByTime(500));
+    expect(onTabSelect).not.toHaveBeenCalled();
+  });
+
+  it("keeps the tap when the bar unmounts before the switch", () => {
+    const { onTabSelect, unmount } = bar();
+    tap("Review");
+    unmount();
+    act(() => void vi.advanceTimersByTime(500));
+    expect(onTabSelect.mock.calls).toEqual([["review"]]);
+  });
+
+  it("returns the highlight to the real stage when the switch is refused", () => {
+    const { onTabSelect } = bar();
+    tap("Review");
+    frame();
+    expect(onTabSelect).toHaveBeenCalledTimes(1);
+    expect(current()).toEqual(["Edit"]);
+  });
+
+  it("runs the active tab's command at once", () => {
+    const { onTabSelect } = bar();
+    tap("Edit");
+    expect(onTabSelect.mock.calls).toEqual([["edit"]]);
+  });
+
+  it("only cancels a waiting pick when the active tab is tapped", () => {
+    const { onTabSelect } = bar();
+    tap("Review");
+    tap("Edit");
+    expect(current()).toEqual(["Edit"]);
+    act(() => void vi.advanceTimersByTime(500));
+    expect(onTabSelect).not.toHaveBeenCalled();
+  });
+
+  it("switches without an animation frame, as in a hidden tab", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+    const { onTabSelect } = bar();
+    tap("Review");
+    act(() => void vi.advanceTimersByTime(99));
+    expect(onTabSelect).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(1));
+    expect(onTabSelect.mock.calls).toEqual([["review"]]);
+  });
+
+  it("switches at once in the header form", () => {
+    const onTabSelect = vi.fn();
+    render(
+      <StageBar active="edit" onSelect={vi.fn()} onTabSelect={onTabSelect} />,
+    );
+    tap("Review");
+    expect(onTabSelect.mock.calls).toEqual([["review"]]);
+    expect(current()).toEqual([]);
   });
 });

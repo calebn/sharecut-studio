@@ -26,6 +26,7 @@ import {
 import { expectFitsViewport } from "./overlayReachability";
 import { openPhoneMix } from "./phoneMix";
 import { openPhoneTimeline } from "./phoneTimeline";
+import { expectPlaybackProgress } from "./playback";
 import { readyPodcastListing } from "./podcastListingFixture";
 import { setRootFontSize } from "./rootFontSize";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
@@ -61,6 +62,7 @@ import {
   waitForLanding,
 } from "./stageNav";
 import { setTheme, withAppearance } from "./theme";
+import { parseTimecodeSec } from "./timecode";
 import { openScript } from "./transcriptEdit";
 import { withBrowserPages, withTwoBrowserPages } from "./twoBrowserPages";
 
@@ -1612,6 +1614,66 @@ test.describe("Stage shell on a phone", () => {
     await expectNoHorizontalScroll(page);
     await goToStage(page, "edit");
     await expectPageAxeClean(page);
+  });
+
+  test("a tapped tab highlights during playback before its stage mounts", async ({
+    page,
+    isolatedProject,
+  }) => {
+    await renderPreview(page, isolatedProject);
+    await openStageProject(page, isolatedProject);
+    const play = player(page).getByRole("button", { name: /^(Play|Pause)$/ });
+    const clock = page.locator(".sys-player-now").first();
+    await play.tap();
+    await expect(play).toHaveAttribute("aria-label", /Pause/);
+    await expectPlaybackProgress(clock, 0);
+    const seen = await page.evaluateHandle(() => {
+      const states = new Set<string>();
+      const sample = () => {
+        const tabs = document.querySelector(
+          '.stage-frame-tabs [role="tablist"]',
+        );
+        const body = document.getElementById("stage-body");
+        const host =
+          body
+            ?.querySelector("[data-stage-host]")
+            ?.getAttribute("data-stage-host") ??
+          (body?.querySelector(".edit-workspace") ? "edit" : "none");
+        states.add(
+          [
+            tabs?.querySelector("[data-current] .sys-stage-label")?.textContent,
+            tabs?.querySelector('[aria-selected="true"] .sys-stage-label')
+              ?.textContent,
+            host,
+          ].join(" "),
+        );
+      };
+      new MutationObserver(sample).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+      });
+      return states;
+    });
+
+    await stageTab(page, "review").tap();
+    await expect(stageTab(page, "review")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(
+      page.locator('#stage-body [data-stage-host="review"]'),
+    ).toBeVisible();
+
+    const states = await seen.evaluate((set) => [...set]);
+    expect(states).toContain("Review Edit edit");
+    expect(states).toContain("Review Review review");
+    expect(states.filter((state) => state.endsWith(" none"))).toEqual([]);
+    await expect(play).toHaveAttribute("aria-label", /Pause/);
+    await expectPlaybackProgress(
+      clock,
+      parseTimecodeSec(await clock.innerText()),
+    );
   });
 
   test("Skip to player works without shifting layout or clipping", async ({
