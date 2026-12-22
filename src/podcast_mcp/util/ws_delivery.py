@@ -53,6 +53,10 @@ class SerializedWsWriter(Generic[T]):
     def closed(self) -> bool:
         return self._closed
 
+    @property
+    def busy(self) -> bool:
+        return self._lock.locked()
+
     async def send(self, payload: T) -> None:
         try:
             async with asyncio.timeout(self._queue_timeout):

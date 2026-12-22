@@ -25,6 +25,7 @@ from podcast_mcp.gui.response_schemas_record import (
 )
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_ws_error
 from podcast_mcp.gui.routes.guest_ws_common import (
+    GuestWsGuard,
     admit_guest_ws,
     guest_ws_reject,
     guest_ws_share_row,
@@ -96,6 +97,9 @@ router = APIRouter()
 log = logging.getLogger(__name__)
 
 _INVITE_CLOSED_FRAME = {"plane": "record", "type": "Error", "code": "invite_closed"}
+_KEEPALIVE_FRAME = {"plane": "record", "type": "Keepalive"}
+
+RECORD_KEEPALIVE_S = 3.0
 
 
 @router.get(
@@ -168,6 +172,14 @@ def _guest_frame(text: str) -> Any:
     ):
         raise ValueError("frame too large")
     return msg
+
+
+async def _keepalive(guard: GuestWsGuard, send_lock: asyncio.Lock) -> None:
+    while not guard.closed:
+        await asyncio.sleep(RECORD_KEEPALIVE_S)
+        async with send_lock:
+            if not guard.sending:
+                await guard.send_json(_KEEPALIVE_FRAME)
 
 
 @router.websocket("/api/rec/{token}/ws")
@@ -245,9 +257,8 @@ async def record_ws(
         return attachment.connection_valid(lambda: _record_still_valid(token))
 
     def _closed_invite_frame() -> dict[str, Any] | None:
-        if not attachment.refused_by_closed_invite(lambda: _record_still_valid(token)):
-            return None
-        return dict(_INVITE_CLOSED_FRAME)
+        refused = attachment.refused_by_closed_invite(lambda: _record_still_valid(token))
+        return dict(_INVITE_CLOSED_FRAME) if refused else None
 
     try:
         attachment.record = await participant.run_in_threadpool(
@@ -314,6 +325,7 @@ async def record_ws(
                 raise
 
         conn.spawn(_pump())
+        conn.spawn(_keepalive(guard, send_lock))
 
         while not guard.closed and not participant.is_draining and participant.is_admitting():
             try:

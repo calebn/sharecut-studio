@@ -280,7 +280,6 @@ export function useRecordSync(
         sendRef.current = ctx.send;
         phaseRef.current = "open";
         joinSentRef.current = false;
-        setConnected(true);
         setEchoed(false);
         if (keepErrorOnOpenRef.current) {
           keepErrorOnOpenRef.current = false;
@@ -290,6 +289,11 @@ export function useRecordSync(
         if (modeRef.current === "join") {
           sendJoin();
         }
+      },
+      liveness: {
+        isBeat: (msg) => msg.type === "Keepalive",
+        onLive: () => setConnected(true),
+        onQuiet: () => setConnected(false),
       },
       onReceive: (msg) => applyServerClock(msg.snapshot?.server_time_ns),
       onMalformed: () =>

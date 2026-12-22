@@ -76,6 +76,10 @@ class GuestWsGuard:
     def closed(self) -> bool:
         return self._writer.closed
 
+    @property
+    def sending(self) -> bool:
+        return self._writer.busy
+
     async def _send_json(self, payload: Mapping[str, Any]) -> None:
         if isinstance(self._validation, GuestWsClose):
             return
