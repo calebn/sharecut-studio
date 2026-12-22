@@ -7,7 +7,12 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { createKeeperReclaimTracker } from "../keeper/reclaim";
 import type { ByteSink } from "../keeper/store";
-import type { Attempt, AttemptStore, LinkRecord } from "./attemptStore";
+import type {
+  Attempt,
+  AttemptStore,
+  LinkRecord,
+  SendingStatus,
+} from "./attemptStore";
 import type { Auth, InboxBroker, Reply } from "./broker";
 import type { DigestWav } from "./digestClient";
 import { capTokenFor } from "./keys";
@@ -130,6 +135,15 @@ function landedCount(attempt: Attempt | "lost"): number {
     : 0;
 }
 
+function disclosureOf(hostName: string): {
+  text: string;
+  textSha256: string;
+} {
+  const text = disclosureText(hostName);
+  const textSha256 = toHex(sha256(new TextEncoder().encode(text)));
+  return { text, textSha256 };
+}
+
 export function createGuestInbox(deps: InboxDeps) {
   const { clock, store } = deps;
   const memory = new Map<string, Memory>();
@@ -161,6 +175,10 @@ export function createGuestInbox(deps: InboxDeps) {
   let pollAt = 0;
   let pollStep = 0;
   let unusable: Unusable[] = [];
+  /** The status record as this tab last wrote it. */
+  let written: string | null = null;
+  let shownSince: number | null = null;
+  const guest = `${deps.sessionId}/${deps.participantId}`;
 
   const answered = (reply: Reply<unknown>): void => {
     if (reply.kind === "unreachable") return;
@@ -170,7 +188,9 @@ export function createGuestInbox(deps: InboxDeps) {
   };
   async function note<T>(sent: Promise<Reply<T>>): Promise<Reply<T>> {
     const reply = await sent;
+    const wasSilent = failingSince !== null;
     answered(reply);
+    if (wasSilent) await share();
     return reply;
   }
   const broker: InboxBroker = {
@@ -188,6 +208,27 @@ export function createGuestInbox(deps: InboxDeps) {
     withdraw: (auth, takeRef, signal) =>
       note(deps.broker.withdraw(auth, takeRef, signal)),
   };
+
+  const sending = (): SendingStatus => ({
+    failingSince,
+    held: Object.fromEntries(
+      [...memory].flatMap(([hash, mine]) =>
+        mine.refused ? [[hash, mine.refused]] : [],
+      ),
+    ),
+    unusable,
+  });
+
+  /** Only the sending tab writes, so waiting tabs read one consistent view. */
+  async function share(): Promise<void> {
+    if (!leader) return;
+    const status = sending();
+    const text = JSON.stringify(status);
+    if (text === written) return;
+    await store.putStatus(guest, status);
+    written = text;
+    deps.channel?.post();
+  }
 
   const silent = (retryAfterMs: number | null): void => {
     failingSince ??= clock.now();
@@ -331,6 +372,7 @@ export function createGuestInbox(deps: InboxDeps) {
         mine.replay,
       );
       await settle(attempt.headerHash, result);
+      await share();
       sent = true;
     }
     return sent;
@@ -416,9 +458,18 @@ export function createGuestInbox(deps: InboxDeps) {
   };
 
   const publish = async ({ links, attempts }: Loaded): Promise<void> => {
+    await share();
+    const seen = leader
+      ? sending()
+      : ((await store.status(guest)) ?? {
+          failingSince: null,
+          held: {},
+          unusable: [],
+        });
+    shownSince = seen.failingSince;
     const quiet =
-      failingSince !== null &&
-      clock.now() - failingSince >= UNREACHABLE_AFTER_MS;
+      shownSince !== null &&
+      (clock.now() - shownSince >= UNREACHABLE_AFTER_MS || !deps.online());
     const items: InboxItem[] = [];
     for (const attempt of attempts) {
       const link = links.find(
@@ -430,14 +481,14 @@ export function createGuestInbox(deps: InboxDeps) {
       const localCopy = await probeLocalCopy(deps.sink, wavPath, wavByteLength);
       const item = itemOf(attempt, link, {
         localCopy,
-        unreachable: quiet || (failingSince !== null && !deps.online()),
-        refused: mine.refused,
+        unreachable: quiet,
+        refused: seen.held[attempt.headerHash] ?? null,
         confirmed: mine.confirmed,
         withdrawConfirmed: mine.withdrawn,
       });
       items.push(item);
     }
-    for (const found of unusable) {
+    for (const found of seen.unusable) {
       if (items.some((item) => item.segmentKey === found.segmentKey)) continue;
       items.push({
         ...found,
@@ -455,16 +506,19 @@ export function createGuestInbox(deps: InboxDeps) {
   const arm = (attempts: Attempt[]): void => {
     clock.clearTimeout(timer);
     timer = null;
-    if (lifetime.signal.aborted || !leader) return;
+    if (lifetime.signal.aborted) return;
     const now = clock.now();
-    const due = [queueAt];
-    if (failingSince !== null) due.push(failingSince + UNREACHABLE_AFTER_MS);
-    if (blocked) due.push(retryBlockedAt);
-    for (const attempt of attempts) {
-      const mine = remember(attempt.headerHash);
-      if (sendable(attempt) && !mine.stuck) due.push(mine.at);
+    const due: number[] = [];
+    if (shownSince !== null) due.push(shownSince + UNREACHABLE_AFTER_MS);
+    if (leader) {
+      due.push(queueAt);
+      if (blocked) due.push(retryBlockedAt);
+      for (const attempt of attempts) {
+        const mine = remember(attempt.headerHash);
+        if (sendable(attempt) && !mine.stuck) due.push(mine.at);
+      }
+      if (deps.visible() && attempts.some(waitingOnHost)) due.push(pollAt);
     }
-    if (deps.visible() && attempts.some(waitingOnHost)) due.push(pollAt);
     const later = due.filter((at) => at > now);
     if (later.length) {
       timer = clock.setTimeout(() => void tick(), Math.min(...later) - now);
@@ -478,6 +532,8 @@ export function createGuestInbox(deps: InboxDeps) {
       // Read first: a lock handed over just now is seen by the check below.
       let loaded: Loaded = await load();
       if (leader) {
+        // First: replaces whatever an earlier sending tab left behind.
+        await share();
         if (!pruned) {
           await store.prune(clock.now());
           pruned = true;
@@ -543,6 +599,7 @@ export function createGuestInbox(deps: InboxDeps) {
     deps.locks
       .request(name, { signal }, async () => {
         leader = true;
+        written = null;
         const released = new Promise((resolve) =>
           signal.addEventListener("abort", resolve, { once: true }),
         );
@@ -581,17 +638,17 @@ export function createGuestInbox(deps: InboxDeps) {
       await tick();
     },
 
-    disclosure(hostName: string): { text: string; textSha256: string } {
-      const text = disclosureText(hostName);
-      const textSha256 = toHex(sha256(new TextEncoder().encode(text)));
-      return { text, textSha256 };
-    },
+    disclosure: disclosureOf,
 
     /** The only way sending starts. It binds the link's id and both keys. */
     async acceptDisclosure(
       capabilityId: string,
+      hostName: string,
       textSha256: string,
     ): Promise<void> {
+      if (textSha256 !== disclosureOf(hostName).textSha256) {
+        throw new Error("that hash is not of the disclosure for this host");
+      }
       const record =
         pending.get(capabilityId) ??
         (await ours()).find((link) => link.capabilityId === capabilityId);

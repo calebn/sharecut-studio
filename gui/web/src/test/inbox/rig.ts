@@ -101,7 +101,11 @@ export function createRig() {
   const accepted = async (overrides: Partial<InboxDeps> = {}) => {
     const inbox = client(overrides);
     await inbox.openLink(fragmentOf(LINK));
-    await inbox.acceptDisclosure(toHex(LINK.capabilityId), DISCLOSURE_SHA);
+    await inbox.acceptDisclosure(
+      toHex(LINK.capabilityId),
+      "Sam",
+      DISCLOSURE_SHA,
+    );
     await inbox.start();
     await inbox.tick();
     return inbox;

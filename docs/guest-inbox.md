@@ -248,7 +248,7 @@ The guest client reaches the broker through one port, `InboxBroker` in `gui/web/
 
 `createGuestInbox` in `gui/web/src/record/inbox/inbox.ts`. It has no React and nothing imports it yet.
 
-- **Acceptance.** `acceptDisclosure` is the only way sending starts, and it binds the capability id and both public keys. A link with the same capability id and different keys waits until it is accepted.
+- **Acceptance.** `acceptDisclosure` is the only way sending starts, it takes the host name and the hash of the text shown, refuses a hash that is not of `disclosure_text` for that name, and binds the capability id and both public keys. A link with the same capability id and different keys waits until it is accepted.
 - **What is sent.** Every finished keeper segment, oldest take first, then room tone. Each file is hashed once in a worker, one part at a time, and its header, manifest and content key are stored before the first broker call. A part whose bytes no longer match the stored digest ends the attempt.
 - **One attempt.** `status`, `intent` when the state is null, each missing part (seal, `presign`, `put`), the manifest, then `complete`. Three parts are in flight, one while the guest is capturing. No new part starts while the host can be reached, so the direct route runs.
 - **Temporary problems** retry with full jitter from 1 s to 60 s. A **paused** upload (link expired, no entitlement, quota, capacity, budget or scope) replays its intent after 1 minute, doubling to 15 minutes, and resumes by itself once it is granted. A **stuck** one (`part_invalid`, `unknown_suite`) has no timer: it is tried once per page load or when the guest asks.
@@ -257,7 +257,7 @@ The guest client reaches the broker through one port, `InboxBroker` in `gui/web/
 - **Closed** never restarts by itself, except when the stored record was lost or a newly accepted link covers a file whose attempt ended as expired, abandoned, part conflict, key retired or link revoked. Send again starts a new header.
 - **Release.** The local WAV is deleted only after a `saved` state whose mac verifies, through `reclaimKeeperWav`, which hashes the file again. Not while capturing. Room tone is kept.
 - **Withdraw** stops the take's uploads at once and keeps asking the broker until it confirms. Withdrawn shows only when the broker's state says so.
-- **Tabs.** One tab sends, under a Web Lock named for the session and participant; another takes over when it closes. Without a lock API every tab may send: they reuse one stored record, so their bytes are identical.
+- **Tabs.** One tab sends, under a Web Lock named for the session and participant; another takes over when it closes. Without a lock API every tab may send: they reuse one stored record, so their bytes are identical. The sending tab stores what no attempt record says (the refusals it is waiting out, since when the broker has been silent, and files it cannot send) and broadcasts the change, so a waiting tab reads the same receipts.
 - **Storage.** IndexedDB `sharecut-guest-inbox`. It keeps `link_secret`, which lets a reload verify Saved and send remaining segments. This is accepted: the same origin already holds the plaintext audio. The content key is deleted once nothing is left to upload. `inboxSupported()` requires a secure context, WebCrypto, IndexedDB and OPFS; without them the guest stays on the free path.
 
 ## Entitlement and the no-cloud-write rule
