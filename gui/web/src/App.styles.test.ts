@@ -400,10 +400,13 @@ describe("App styles", () => {
       /\.edit-workspace--stacked \.edit-timeline-col\s*\{\s*min-block-size:\s*min\(\s*100%,/,
     );
     expect(editCss).toMatch(
-      /html\[data-frame-short\] \.edit-workspace--stacked \.edit-timeline-col\s*\{\s*flex:\s*0 1 auto;\s*min-block-size:\s*min\(var\(--stage-stacked-lanes-min\),\s*100%\)/,
+      /html\[data-frame-short\] \.edit-workspace--stacked \.edit-timeline-col\s*\{\s*flex:\s*0 1 auto;\s*min-block-size:\s*min\(\s*var\(--stage-stacked-lanes-min\),\s*calc\(100% - var\(--stage-stacked-script-folded-min\)\)\s*\)/,
     );
     expect(editCss).toMatch(
       /html\[data-frame-short\] \.edit-workspace--stacked \.edit-script\s*\{\s*flex:\s*1 1 0;\s*min-block-size:\s*var\(--stage-stacked-script-folded-min\)/,
+    );
+    expect(editCss).toMatch(
+      /@container app \(max-height:\s*15rem\)\s*\{[^{}]*\.edit-timeline-col,[^{}]*\.edit-script\s*\{\s*flex:\s*1 1 0;\s*min-block-size:\s*0;/,
     );
   });
 
