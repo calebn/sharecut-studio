@@ -49,7 +49,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     wrap_info,
 )
 
-VECTOR = Path(__file__).parent / "data" / "guest_inbox_suite1_vector.json"
+VECTOR = Path(__file__).parent / "fixtures" / "guest_inbox" / "suite1_vector.json"
 CK = b"k" * 32
 SMALL_WAV = 44 + 10
 

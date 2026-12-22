@@ -1,0 +1,54 @@
+{
+  "suite_id": 1,
+  "header_hex": "534349420101000078f9a975f07f1de05da84ae4224c636f63fc07931cf10faab89bc0f90a839f575a46ae2c639fb68eb6ca23265c7c587b00000002000000000057e814c7d322db7ff344b0bae396977b0ef5a72cf9a99d2cf13e3d339944b0f13c009a17a7f0e0fde18314ab03b34f9c55cc0e4be0d0eb13691ef3a78bd7b101dff565328d69d86a1cb39b488e209ce82abe49914a0241a0009dcd2ebddf8f4806374e2e895d79f211014e9fe92eccd49e215d87e8c7e8017f7284479f40f2f38c08c9af917af3d2b4b1443034c6ff92bb327baf0fcef18a6f06808cfd574cd48c826708dc86ff953b0ce32009991e1c956f8f8b03a49486b2e7521f06ed2f4d7aadf533735020c8bb83f6f99d2bffd74f6359",
+  "wrap_info_hex": "73686172656375742f696e626f782f76312f777261706a64cc59dc47a3c9718bce13ebcf6675bb69b9ece2a4aa49f792c93c913e2cc8",
+  "envelope_id_hex": "78f9a975f07f1de05da84ae4224c636f",
+  "origin_mac_hex": "33d90a6a629b3ae993eef850602f9c67152309b1be56d8a7d03019d7e1dd83c4",
+  "saved_mac_hex": "a4eb5be03d998dd61b2af0b5e6e75fac4ee5d2b07c0aa8f18cb4afdd1dae879f",
+  "file_sha256_hex": "b110ada713f2c47b6febf54fd53c753ecc5902f332072132588388fef57455b7",
+  "part_ciphertext_sha256_hex": [
+    "f1aeae5cb6f672651911fbab653013bbef404fb5c688939bdd5e7027664cac31",
+    "30b5b78207195d1de0d219a611aa05d2bcc0745d4026d15125ef311d0533b45b",
+    "3c51b026bbce614eac93c7e4b9bc2fc71b4733a701e13030a89a8496b1cd198b"
+  ],
+  "part_ciphertext_lengths": [
+    2880016,
+    2880016,
+    1016
+  ],
+  "manifest_ciphertext_hex": "128839f874deca1ea9309b624be4bf66decbf3e836e9cbd1ea9ffa469512f14225af2f2f9a29d649fcc00a6dcb2310fa1edb2de46c6f53a5961bdf52a7d844fc5a0b90c8377e4416e8a2fdcfa75d9c4d664ea4ff5060507556fec672523090f87e8fc163ab5313124fb1fc19d34594cbc4437983fb61fc6fb0dca976b1370e0ff637d0fe6d9129d5610bb94b70207f8eec61bbb01363d76e416a267f72340a4822ed0ad7de546a1af9a3c65dcb7efdc398ec09398ff53816640b9c2964170a785f70ef273a6052f136e8e209497c2743e51be77a81b9ac3e8f3c742378c94ea8700d687d49fcf1aaf4b4684616523e08131e4ba3c1bed475591095b7340e62572cd601d4b5e2efb2605cafb08898da8e",
+  "inputs": {
+    "recovery_seed_hex": "1c66c3f5f60147fe41dbdd74ff95823537c533190403405ec00d906cf3e179a8",
+    "link_secret_hex": "a3859e29c6be83b0cf50e730fc040fc85b71b9855fab924b6ab726befdd48f8c",
+    "inbox_sk_hex": "cba7f7576ffd1320957848e77e5bbbb083bb34bae70565de87a5213a6094846e",
+    "inbox_pk_hex": "7cbb10d209790cfdb69a6d9a71fbe73f087884e128888c59e8d64600ea7ce31e",
+    "recovery_sk_hex": "6058b5c40abf13b8f3f04bad7fa2a50ad3f4cf5c0b72213d5dffa68d2d6ca7fb",
+    "recovery_pk_hex": "2fa9474d427f33ed0d4f22c44717d6176668d90f46882435d41182eaa2258f4a",
+    "ck_hex": "ce949ee1b80e2a95d071feb6e1ca5ac0030a6f80eac328bca8b5e6feabb27935",
+    "capability_id_hex": "63fc07931cf10faab89bc0f90a839f57",
+    "take_ref_hex": "5a46ae2c639fb68eb6ca23265c7c587b",
+    "cap_token_hex": "70b0535e2e3f37c3cdd3a67b313c485e94be3c91d00b4196c7732f3e0758d3ca",
+    "segment_index": 2,
+    "wav_byte_length": 5761044,
+    "pcm": {
+      "xof": "shake256",
+      "seed": "sharecut-guest-inbox-golden/pcm",
+      "length": 5761000
+    },
+    "manifest": {
+      "kind": "keeper",
+      "take_index": 3,
+      "join_offset_ms": 1500,
+      "session_id": "sess-golden.1",
+      "participant_id": "p_1a2b3c4d",
+      "input_device": "usb-mic_1",
+      "clipping": "100-250,900-1000",
+      "clipping_truncated": true,
+      "part_sha256_hex": [
+        "9c66e242b412408df977741ffa80448801fdf0d6bae75b8ec7f94a0d283468d4",
+        "e8dc3f6caa4ffc190e38b7796375bd8152c7f4454eff7343b57635693dca64bc",
+        "ca5370d0fb70dbb108cce7e5afa9f57cf40b40bdff9c35f13861f026351690f3"
+      ]
+    }
+  }
+}
