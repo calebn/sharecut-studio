@@ -685,7 +685,7 @@ project they stay unbound and the video rows stay out of Commands and shortcuts.
 | Key | What it does |
 | --- | --- |
 | 1 to 9 | Switch to that camera, by key position (the number pad and AZERTY too). While playing it starts or moves a live switch; paused it pins from the playhead to the next cut; with a range selected it pins over the range; while reviewing or with a shot selected it sets that shot's angle. The family cannot be remapped. |
-| Alt+1 to 9 | Show that camera alone in the Monitor while held, in any layout, only while the Video studio is open (Edit has no picture to preview into until VID-08). On release the Monitor goes back to what it showed. Writes nothing, ends when the last digit pressed or Alt is released and ignores key repeat. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
+| Alt+1 to 9 | Show that camera alone in the Monitor while held, in any layout, while a picture is on screen: in Edit, or with the Video studio open. On release the Monitor goes back to what it showed. Writes nothing, ends when the last digit pressed or Alt is released and ignores key repeat. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
 | W, G | The wide, and a grid (G again cycles 2-up, 3-up and 4-up), with the same targets as the digits. They remap like any single-key row. 5-up to 9-up are in the selected shot's **Angle** buttons, once that many cameras are synced. |
 | Esc | Ends the live switch, then review, then the selection. Inside the Video studio sheet the same keys work, and Esc ends the live switch, then review, before it closes the sheet. |
 | Left, Right, Enter | While reviewing: previous switch, next switch (neither marks), and mark reviewed. Stepping goes by start time from the shot under review, so a re-angle does not lose the place; at either end it says First switch or Last switch. Marking the last switch wraps to the earliest unreviewed one, or ends review when none is left. |
@@ -840,7 +840,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 
 ## Background preview preparation
 
-Opening a video surface (the desktop monitor, or the phone monitor while it is
+Opening a video surface (the picture in Edit, the desktop monitor, or the phone monitor while it is
 on) posts to `/api/video/prepare`. The host answers at once and builds what the
 cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
 
@@ -956,6 +956,16 @@ keeps the newest 24 of these stills per camera file and gives none of them to gu
 frame** makes a still that stays and that a review link can show. Without a playback file there
 yet, the monitor shows the closest still. The badge on each picture names what is on screen,
 and "No video yet" where nothing is ready.
+
+### The picture in Edit
+
+On a computer, Edit shows the show's picture above the Script on a project with cameras
+(`panels/EditPicture.tsx`, #6035). It plays the edited show like the **Program** layout, whatever
+layout the monitor was left on, and shows the first camera on a project without a Program. It has
+no controls but **Hide picture**. Shift+V, the eye menu's **Picture** and Commands and shortcuts
+show and hide it, and this browser remembers. It sits in the Script's column, so showing it brings
+a hidden Script back. It takes at most 40% of the window's height. A narrow window, a narrow
+tablet and a phone show none and leave out the chip, and while the Video studio is open only the studio's monitor plays.
 
 ## Chunked FFmpeg render engine
 

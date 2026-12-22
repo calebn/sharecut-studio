@@ -432,6 +432,8 @@ export const TOAST_COPY = {
   "transcript.ignored": (ignored: boolean, suffix: string = "") =>
     `${ignored ? "Ignored selection" : "Restored selection"}${suffix}`,
   "view.followingPlayhead": "Following the playhead",
+  "view.pictureVisibility": (shown: boolean) =>
+    `Picture ${shown ? "shown" : "hidden"}`,
   "view.scriptFocus": (on: boolean) => `Script focus ${on ? "on" : "off"}`,
   "view.scriptVisibility": (shown: boolean) =>
     `Script ${shown ? "shown" : "hidden"}`,

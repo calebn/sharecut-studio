@@ -26,6 +26,14 @@ export const VIDEO_KEY_BINDINGS: readonly KeyBinding[] = [
       "Alt+1–9. Chrome on Linux may keep Alt+1–8 for tab switching (desktop app unaffected)",
   },
   {
+    id: "video.togglePicture",
+    keys: ["V"],
+    bareKey: true,
+    requireShift: true,
+    noRepeat: true,
+    notes: "Shift+V: Edit stage, on a project with video",
+  },
+  {
     id: "video.wide",
     keys: ["W"],
     requireShift: false,
@@ -72,6 +80,8 @@ export const VIDEO_KEY_BINDINGS: readonly KeyBinding[] = [
 ];
 
 export const VIDEO_SHEET_SHORTCUTS: readonly string[] = [
-  ...VIDEO_KEY_BINDINGS.map((cmd) => cmd.id),
+  ...VIDEO_KEY_BINDINGS.map((cmd) => cmd.id).filter(
+    (id) => id !== "video.togglePicture",
+  ),
   "transport.togglePlay",
 ];

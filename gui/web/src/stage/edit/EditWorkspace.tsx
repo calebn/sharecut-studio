@@ -3,12 +3,12 @@ import { useShallow } from "zustand/react/shallow";
 import { execute } from "../../commands/execute";
 import { runPointerCommand } from "../../commands/pointer";
 import {
-  matchesMedia,
   mediaQuerySubscription,
   useMediaQueryStore,
 } from "../../hooks/useMediaQueryStore";
 import { useTimelineFocusRegion } from "../../hooks/useTimelineFocusRegion";
 import { useViewportClass } from "../../hooks/useViewportClass";
+import { EditPicture } from "../../panels/EditPicture";
 import { canEditMix, canIngestMedia, isGuestSession } from "../../shareMode";
 import { announceStartFailure } from "../../stages/prepare/announceStartFailure";
 import { useDawStore } from "../../state/dawStore";
@@ -16,6 +16,11 @@ import { mediaKeyOf } from "../../state/jobMedia";
 import { Skeleton } from "../../system/Skeleton";
 import { RangeFields } from "../../timeline/RangeFields";
 import { TimelineView } from "../../timeline/TimelineView";
+import {
+  editArrangement,
+  readSideBySide,
+  SIDE_BY_SIDE_MQ,
+} from "../../utils/editArrangement";
 import { requestAutoRun, takeAutoRun } from "../../utils/openIntent";
 import { isPipelineSlotBusy } from "../../utils/pipeline";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -26,7 +31,7 @@ import { EditActionBar } from "./EditActionBar";
 import { EditComposer } from "./EditComposer";
 import { EditCorner } from "./EditCorner";
 import { EditOverview } from "./EditOverview";
-import { type EditArrangement, EditWorkspaceView } from "./EditWorkspaceView";
+import { EditWorkspaceView } from "./EditWorkspaceView";
 import { EmptySession } from "./EmptySession";
 import { InspectorHost } from "./InspectorHost";
 import { PhoneEditSurfaceView } from "./PhoneEditSurfaceView";
@@ -50,9 +55,7 @@ import {
   type ViewAnchorAvailability,
 } from "./useViewAnchor";
 
-const SIDE_BY_SIDE_MQ = "(min-width: 62.5rem)";
 const subscribeSide = mediaQuerySubscription([SIDE_BY_SIDE_MQ]);
-const readSide = () => matchesMedia(SIDE_BY_SIDE_MQ, true);
 
 export type EditWorkspaceProps = {
   viewAnchor?: ViewAnchorAvailability;
@@ -108,13 +111,8 @@ function EditWorkspaceAdapter({
     })),
   );
   const shell = useViewportClass();
-  const wide = useMediaQueryStore(subscribeSide, readSide, () => true);
-  const arrangement: EditArrangement =
-    shell === "phone"
-      ? "phone"
-      : shell === "tablet" && !wide
-        ? "stacked"
-        : "side";
+  const wide = useMediaQueryStore(subscribeSide, readSideBySide, () => true);
+  const arrangement = editArrangement(shell, wide);
   const overviewGuest = isGuestSession(projectPath, guestMode, guestShare);
   const size = useScriptSize();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -363,6 +361,7 @@ function EditWorkspaceAdapter({
           onReset={size.reset}
         />
       }
+      picture={<EditPicture />}
       script={script}
       overview={
         <ScriptFocusBar

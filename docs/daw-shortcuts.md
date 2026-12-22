@@ -138,7 +138,8 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | Shortcut | Command | When | Notes |
 |----------|---------|------|-------|
 | `1–9` | Switch to camera (`video.switchAngle`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | 1–9 by key position, number pad too. Where that key types a shortcut on your layout (AZERTY -), hold Shift for the camera. Playing: from the playhead until the next key, a pause, a seek or Esc. Paused: from the playhead to the next cut. With a range selected: over the range. While reviewing or with a shot selected: that shot's angle |
-| `Alt+1–9` | Preview camera while held (`video.previewAngle`) | A project with cameras and the Video studio open (desktop or tablet) | Alt+1–9. Chrome on Linux may keep Alt+1–8 for tab switching (desktop app unaffected) |
+| `Alt+1–9` | Preview camera while held (`video.previewAngle`) | A project with cameras and its picture on screen, in Edit or in the Video studio | Alt+1–9. Chrome on Linux may keep Alt+1–8 for tab switching (desktop app unaffected) |
+| `Shift+V` | Show or hide picture (`video.togglePicture`) | A project with cameras, in Edit with the Script beside the timeline | Shift+V: Edit stage, on a project with video |
 | `W` | Switch to the wide (`video.wide`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | Same rules as 1–9 |
 | `G` | Switch to a grid (`video.grid`) | A project with cameras, in Edit or with the Video studio open (desktop or tablet) | G again cycles 2-up, 3-up, 4-up |
 | `Escape` | End live switch (`video.endLivePin`) | A live camera switch is running | Keeps what was switched up to the playhead |

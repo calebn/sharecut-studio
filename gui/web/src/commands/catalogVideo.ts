@@ -1,6 +1,14 @@
 import type { CommandDef } from "./types";
 
 export const VIDEO_COMMANDS: Record<string, CommandDef> = {
+  "video.togglePicture": {
+    id: "video.togglePicture",
+    category: "video",
+    label: "Show or hide picture",
+    keywords: ["camera", "monitor", "viewer", "preview", "video"],
+    when: "pictureInEdit",
+    notes: "Shift+V: the show's picture above the Script in Edit",
+  },
   "video.switchAngle": {
     id: "video.switchAngle",
     category: "video",

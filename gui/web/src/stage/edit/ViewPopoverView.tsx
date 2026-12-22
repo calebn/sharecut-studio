@@ -55,6 +55,8 @@ export interface ViewPopoverViewProps {
   onScaleChange: (scale: WaveformScaleMode) => void;
   amp: number;
   onAmpChange: (amp: number) => void;
+  /** The picture above the Script; absent on a project without video. */
+  picture?: { readonly shown: boolean; readonly onToggle: () => void };
   /** false for share viewers: no Prosody chip. */
   hostLayers?: boolean;
 }
@@ -103,6 +105,7 @@ export function ViewPopoverView({
   onScaleChange,
   amp,
   onAmpChange,
+  picture,
   hostLayers = true,
 }: ViewPopoverViewProps) {
   const localPanelRef = useRef<HTMLDivElement | null>(null);
@@ -192,6 +195,18 @@ export function ViewPopoverView({
         >
           <SystemIcon name="sliders-horizontal" size={20} />
         </ToggleButton>
+        {picture ? (
+          <ToggleButton
+            quiet
+            className="view-popover-chip"
+            pressed={picture.shown}
+            title="Picture"
+            aria-label="Picture"
+            onClick={picture.onToggle}
+          >
+            <SystemIcon name="camera" size={20} />
+          </ToggleButton>
+        ) : null}
       </div>
       <SegmentedControl label="Waveform scale" className="view-popover-scales">
         {WAVEFORM_SCALES.map((m) => (

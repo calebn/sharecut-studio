@@ -69,7 +69,9 @@ const WHEN_HINTS: Record<string, string> = {
   programKeysActive:
     "A project with cameras, in Edit or with the Video studio open (desktop or tablet)",
   programPreviewActive:
-    "A project with cameras and the Video studio open (desktop or tablet)",
+    "A project with cameras and its picture on screen, in Edit or in the Video studio",
+  pictureInEdit:
+    "A project with cameras, in Edit with the Script beside the timeline",
   programLivePin: "A live camera switch is running",
   shotSelected: "A shot selected in a project with cameras",
   programReviewing:

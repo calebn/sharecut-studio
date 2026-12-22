@@ -1,4 +1,5 @@
 import type { DawStore, ShellBreakpoint } from "../state/types";
+import { pictureOffered } from "../video/editPicturePref";
 import {
   canDirect,
   hasUnreviewed,
@@ -10,6 +11,8 @@ export type ProgramContext = {
   programVideo: boolean;
   programShown: boolean;
   programStudioOpen: boolean;
+  programPictureOffered: boolean;
+  programPictureShown: boolean;
   programLivePin: boolean;
   shotSelected: boolean;
   programReviewing: boolean;
@@ -18,6 +21,7 @@ export type ProgramContext = {
 };
 
 const PROGRAM_PREDICATES = [
+  "pictureInEdit",
   "programShown",
   "programKeysActive",
   "programPreviewActive",
@@ -44,6 +48,9 @@ export function programContext(s: DawStore): ProgramContext {
     programVideo: session !== null && video != null,
     programShown: session !== null && programShown(video),
     programStudioOpen: session?.studioOpen ?? false,
+    programPictureOffered: pictureOffered(s),
+    programPictureShown:
+      (session?.studioOpen || session?.editPictureShown) ?? false,
     programLivePin: session?.livePin != null,
     shotSelected:
       session !== null &&
@@ -76,6 +83,17 @@ export function evaluateProgramWhen(
   when: ProgramPredicateId,
   ctx: ProgramGateContext,
 ): Gate {
+  if (when === "pictureInEdit") {
+    if (!ctx.programVideo) {
+      return { ok: false, reason: "This project has no video" };
+    }
+    return ctx.stage === "edit" && ctx.programPictureOffered
+      ? { ok: true }
+      : {
+          ok: false,
+          reason: "The picture needs a camera, and Edit in a wider window",
+        };
+  }
   if (!ctx.programShown) {
     return { ok: false, reason: "This project has no Program to switch" };
   }
@@ -90,9 +108,9 @@ export function evaluateProgramWhen(
             reason: "Open Edit or the Video studio to switch cameras",
           };
     case "programPreviewActive":
-      return onProgramSurface(ctx) && ctx.programStudioOpen
+      return onProgramSurface(ctx) && ctx.programPictureShown
         ? { ok: true }
-        : { ok: false, reason: "Open the Video studio to preview a camera" };
+        : { ok: false, reason: "Show the picture to preview a camera" };
     case "shotSelected":
       return ctx.shotSelected
         ? { ok: true }

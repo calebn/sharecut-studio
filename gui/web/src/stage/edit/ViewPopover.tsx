@@ -1,6 +1,13 @@
+import { runPointerCommand } from "../../commands/pointer";
 import { announceWaveformAmp } from "../../commands/view";
 import { isShareProjectKey } from "../../shareMode";
+import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
+import {
+  editPicture,
+  pictureColumnShown,
+  pictureOffered,
+} from "../../video/editPicturePref";
 import type { ViewPopoverSlotProps } from "./EditCornerView";
 import { ViewPopoverView } from "./ViewPopoverView";
 
@@ -22,6 +29,9 @@ export function ViewPopover({
     stopFollow: st.stopFollow,
     projectPath: st.projectPath,
   }));
+  const pictureOn = editPicture.use();
+  const columnShown = useDawStore(pictureColumnShown);
+  const hasPicture = useDawStore(pictureOffered);
   const onAmpChange = (amp: number) => {
     s.stopFollow("local");
     s.setWaveformAmpZoom(amp);
@@ -40,6 +50,14 @@ export function ViewPopover({
       onScaleChange={s.setWaveformScale}
       amp={s.amp}
       onAmpChange={onAmpChange}
+      picture={
+        hasPicture
+          ? {
+              shown: pictureOn && columnShown,
+              onToggle: () => runPointerCommand("video.togglePicture"),
+            }
+          : undefined
+      }
       hostLayers={!isShareProjectKey(s.projectPath)}
     />
   );
