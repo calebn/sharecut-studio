@@ -41,8 +41,6 @@ test("keeps desktop feedback above the Player with a long note in the side compo
     await runPaletteCommand(page, "Refresh mix");
     const toast = page.locator(".ui-toast-region--app .ui-toast");
     await expect(toast).toBeVisible();
-    // The card reaches over the timeline's corner buttons, which sit just above
-    // the Player, so it rests the same gap above them instead.
     const corner = page.locator(".edit-timeline-col > .edit-corner");
     await expect
       .poll(
