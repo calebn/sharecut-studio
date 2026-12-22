@@ -50,7 +50,7 @@ type BenchmarkShape = {
 type ProjectJson = {
   meta: { name: string };
   timeline: { clips: { id: string; timeline_start: number }[] };
-  transcripts: { combined: { utterances: unknown[] } | null };
+  transcripts: { combined: { count: number } | null };
   history?: { entries: unknown[] };
 };
 
@@ -72,7 +72,7 @@ function readBenchmarkShape(): BenchmarkShape {
     name: project.meta.name,
     firstClipId: clips[0].id,
     lastClipId: clips[clips.length - 1].id,
-    utterances: project.transcripts.combined?.utterances.length ?? 0,
+    utterances: project.transcripts.combined?.count ?? 0,
     historyEntries: project.history?.entries.length ?? 0,
   };
 }

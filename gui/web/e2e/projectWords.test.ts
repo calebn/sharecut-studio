@@ -9,6 +9,7 @@ import {
   replaceWords,
   type StoredProject,
   setWordConfidence,
+  setWordText,
 } from "./projectWords";
 
 function workspace(): { dir: string; project: StoredProject; file: string } {
@@ -53,6 +54,15 @@ describe("projectWords", () => {
     expect(after.sha256).not.toBe(before);
     expect(fs.existsSync(path.join(dir, "objects", after.sha256))).toBe(true);
     expect(countWords(project)).toBe(4);
+  });
+
+  it("rewrites the text of an active word past a cut one", () => {
+    const { dir, project, file } = workspace();
+    project.transcripts.per_track[0].archived = [[1, 1, 1]];
+    setWordText(project, dir, "host", [1], "z");
+    fs.writeFileSync(file, JSON.stringify(project));
+    expect(activeWordText(file, "host", 0)).toBe("a");
+    expect(activeWordText(file, "host", 1)).toBe("z");
   });
 
   it("clears every track and the combined transcript", () => {
