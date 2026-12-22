@@ -1,12 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
-import { installAudioTap, TapRecorder } from "./audioTap";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
   createRecordRoom,
   joinAsGuest,
   joinAsProducer,
   openHostRecordRoom,
-  roomPill,
 } from "./recordRoom";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openProject } from "./stageNav";
@@ -20,6 +18,32 @@ const HEARD = 0.05;
 const LAPTOP = { viewport: { width: 1280, height: 800 } };
 
 type SinkWindow = Window & { liveSinks?: HTMLMediaElement[] };
+type MeterWindow = Window & { speakerMeters?: AnalyserNode[] };
+
+async function meterSpeakers(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as MeterWindow;
+    w.speakerMeters = [];
+    const meters = new Map<BaseAudioContext, AnalyserNode>();
+    const connect = AudioNode.prototype.connect as (...a: unknown[]) => unknown;
+    AudioNode.prototype.connect = function (
+      this: AudioNode,
+      ...args: unknown[]
+    ) {
+      const target = args[0];
+      if (target instanceof AudioDestinationNode) {
+        let meter = meters.get(target.context);
+        if (!meter) {
+          meter = new AnalyserNode(target.context, { fftSize: 4096 });
+          meters.set(target.context, meter);
+          w.speakerMeters?.push(meter);
+        }
+        connect.call(this, meter);
+      }
+      return connect.apply(this, args);
+    } as typeof AudioNode.prototype.connect;
+  });
+}
 
 async function toneMicrophone(page: Page, hz: number): Promise<void> {
   await page.addInitScript((frequency) => {
@@ -50,24 +74,26 @@ async function watchSinks(page: Page): Promise<void> {
   });
 }
 
-function amplitude(samples: number[], hz: number, rate: number): number {
-  let re = 0;
-  let im = 0;
-  for (let i = 0; i < samples.length; i += 1) {
-    const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / samples.length);
-    const phase = (2 * Math.PI * hz * i) / rate;
-    re += samples[i]! * window * Math.cos(phase);
-    im += samples[i]! * window * Math.sin(phase);
-  }
-  return (4 * Math.hypot(re, im)) / samples.length;
-}
-
+/** Amplitude (0 to 1) of `hz` in what this page sends to its speakers now. */
 async function heard(page: Page, hz: number): Promise<number> {
-  const tap = await new TapRecorder(page).pull();
-  return Math.max(
-    0,
-    ...tap.frames.slice(-10).map((f) => amplitude(f, hz, tap.sampleRate)),
-  );
+  return page.evaluate((frequency) => {
+    let loudest = 0;
+    for (const meter of (window as MeterWindow).speakerMeters ?? []) {
+      if (meter.context.state !== "running") continue;
+      const samples = new Float32Array(meter.fftSize);
+      meter.getFloatTimeDomainData(samples);
+      const step = (2 * Math.PI * frequency) / meter.context.sampleRate;
+      let re = 0;
+      let im = 0;
+      for (const [i, sample] of samples.entries()) {
+        const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / samples.length);
+        re += sample * hann * Math.cos(step * i);
+        im += sample * hann * Math.sin(step * i);
+      }
+      loudest = Math.max(loudest, (4 * Math.hypot(re, im)) / samples.length);
+    }
+    return loudest;
+  }, hz);
 }
 
 async function expectHears(page: Page, hz: number, who: string) {
@@ -95,7 +121,7 @@ test("people in a record room hear each other, and a producer hears them", async
         const guest = guestPage!;
         const producer = producerPage!;
         for (const page of [host, guest, producer]) {
-          await installAudioTap(page);
+          await meterSpeakers(page);
           await watchSinks(page);
         }
         await toneMicrophone(host, HOST_HZ);
@@ -124,10 +150,21 @@ test("people in a record room hear each other, and a producer hears them", async
         await guest.getByRole("button", { name: /^Unmute/ }).click();
         await expectHears(host, GUEST_HZ, "host hears the guest again");
 
-        await guest.reload();
-        await expect(roomPill(guest)).toBeVisible();
-        await expectHears(guest, HOST_HZ, "reloaded guest hears the host");
-        await expectHears(host, GUEST_HZ, "host hears the reloaded guest");
+        await joinAsGuest(guest, room.guest.token, "Sam");
+        await expectHears(guest, HOST_HZ, "rejoined guest hears the host");
+        await expectHears(host, GUEST_HZ, "host hears the rejoined guest");
+
+        await joinAsProducer(producer, room.producer.token, "Pat");
+        await expectHears(
+          producer,
+          HOST_HZ,
+          "rejoined producer hears the host",
+        );
+        await expectHears(
+          producer,
+          GUEST_HZ,
+          "rejoined producer hears the guest",
+        );
       },
     );
   }, switchE2eProject);

@@ -180,13 +180,17 @@ function transceiverOf(
 }
 
 /**
- * Sets whether this peer's camera transceiver sends. A stopped camera turns
+ * Sets whether one of this peer's transceivers sends. A stopped camera turns
  * the transceiver to receive only, so the peer's browser mutes the track
  * through negotiation and their tile drops back to the name instead of
- * freezing on the last frame. True when the direction changed.
+ * freezing on the last frame. A mic turns a transceiver that the peer's offer
+ * created into a sending one. True when the direction changed.
  */
-function setCameraSending(slot: VideoSlot, sending: boolean): boolean {
-  const sender = slot.videoSender;
+export function setSending(
+  slot: VideoSlot,
+  sender: RTCRtpSender | null,
+  sending: boolean,
+): boolean {
   const transceiver = sender ? transceiverOf(slot, sender) : undefined;
   // A transceiver the peer rejected (no common codec) is stopped for good,
   // and setting its direction throws; leave it so the answer still goes out.
@@ -228,7 +232,7 @@ export async function syncVideoSender(
   if (!wanted) {
     if (existing?.track) await existing.replaceTrack(null);
     slot.videoCaps = null;
-    renegotiate = setCameraSending(slot, false);
+    renegotiate = setSending(slot, existing, false);
   } else if (!existing) {
     const added = slot.pc.addTrack(
       wanted.track,
@@ -243,7 +247,7 @@ export async function syncVideoSender(
       await existing.replaceTrack(wanted.track);
       slot.videoCaps = null;
     }
-    renegotiate = setCameraSending(slot, true);
+    renegotiate = setSending(slot, existing, true);
     await capSender(slot, existing, wanted.caps);
   }
   if (renegotiate) slot.videoWant += 1;
