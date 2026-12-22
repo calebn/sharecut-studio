@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import builtins
 import json
 import os
 import shutil
@@ -7,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 import pytest
@@ -35,6 +36,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import stamped_sha256
 from podcast_mcp.util.progress import CancelledProgress
 from test_debleed_pipeline import _build_v2_pipeline_project, _make_lab_bleed_workspace
+from test_guest_document_gate import COMMENTER, pending_baseline
 from test_held_debleed import _set_review
 
 
@@ -608,3 +610,126 @@ def test_a_same_size_rewrite_with_its_time_restored_is_hashed_again(tmp_path: Pa
     path.write_bytes(b"two")
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     assert stamped_sha256(path) == hashing.sha256_file(path) != first
+
+
+def _windows_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        debleed_pipeline,
+        "str",
+        lambda x="": builtins.str(PureWindowsPath(x) if isinstance(x, PurePath) else x),
+        raising=False,
+    )
+
+
+def test_a_debleed_prepared_where_paths_use_backslashes_applies(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cell = _cell(lab, tmp_path, drop_plan=True)
+    _windows_paths(monkeypatch)
+    prepare_debleed(ProjectWorkspace.open(cell), "DebleedTracks", {"force": False})
+    _apply(cell)
+    stored = [t.debleed.path for t in ProjectWorkspace.open(cell).project.tracks if t.debleed]
+    assert stored
+    assert not any("\\" in path for path in stored)
+
+
+def test_a_stored_backslash_path_still_names_the_prepared_audio(lab: Path, tmp_path: Path) -> None:
+    cell = _cell(lab, tmp_path)
+    plan = next((cell.parent / "artifacts" / "debleed").glob("plan_*.json"))
+    data = json.loads(plan.read_text())
+    for meta in filter(None, data["tracks"].values()):
+        meta["path"] = meta["path"].replace("/", "\\")
+    plan.write_text(json.dumps(data))
+    _apply(cell)
+    assert any(_applied(cell).values())
+    with write_grant(WriteGrantKind.DISPATCHER):
+        outcomes = apply_prepared_debleed(ProjectWorkspace.open(cell).project, load_defaults())
+    assert "cached" in {o.status for o in outcomes}
+    ws = ProjectWorkspace.open(cell)
+    for track in ws.project.tracks:
+        assert track.debleed is None or debleed_pipeline.current_debleed_path(ws.project, track)
+
+
+def _suggest_mute(svc: DocumentSyncService) -> str:
+    before = {e.id for e in svc.ws.project.edit_decisions}
+    _as_commenter(
+        svc,
+        "SuggestPendingEdit",
+        {"track_id": "host", "start": 53.2, "end": 53.6, "edit_type": "mute"},
+    )
+    (new,) = {e.id for e in svc.ws.project.edit_decisions} - before
+    return new
+
+
+def _as_commenter(svc: DocumentSyncService, command_type: str, payload: dict[str, Any]) -> None:
+    command = DocumentCommand(
+        type=command_type,  # type: ignore[arg-type]
+        payload=payload,
+        client_id="guest",
+        client_seq=None,
+        role="guest",
+    )
+    svc.submit(command, actor=guest_actor(COMMENTER, "share:s1"), intent="apply")
+
+
+def _retime(cell: Path, item: str) -> None:
+    other = DocumentSyncService.open(cell)
+    _as_commenter(
+        other,
+        "UpdatePendingEdit",
+        {
+            "id": item,
+            "start": 53.1,
+            "end": 55.8,
+            "snap": False,
+            "expected": pending_baseline(other.ws.project, item),
+        },
+    )
+
+
+def _resave(item: str) -> Callable[[Path, str], None]:
+    def resave(cell: Path, _mute: str) -> None:
+        ws = ProjectWorkspace.open(cell)
+        edit = next(e for e in ws.project.edit_decisions if e.command_proposal and e.id == item)
+        assert edit.command_proposal is not None
+        edit.command_proposal = edit.command_proposal.model_copy(
+            update={"summary": f"{edit.command_proposal.summary} (changed)"}
+        )
+        with write_grant(WriteGrantKind.DISPATCHER):
+            ws.save()
+
+    return resave
+
+
+@pytest.mark.parametrize("changed", ["suggestion", "debleed", "later_command"])
+def test_an_item_edited_during_the_prepare_stays_pending(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    cell = _cell(lab, tmp_path, drop_plan=True)
+    svc = DocumentSyncService.open(cell)
+    debleed = hold(svc, "DebleedTracks", force=False)
+    mute = _suggest_mute(svc)
+    later = hold(svc, "SetExpectedSpeakerCount")
+    items = [debleed, mute, later]
+    target, edit = {
+        "suggestion": (mute, _retime),
+        "debleed": (debleed, _resave(debleed)),
+        "later_command": (later, _resave(later)),
+    }[changed]
+    entered, gate = _fake_dsp(monkeypatch)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(host, svc, "ApproveEdits", ids=items)
+        try:
+            assert entered.wait(30)
+            edit(cell, mute)
+        finally:
+            gate.set()
+        result = future.result(60)
+    assert [(h["id"], h["code"]) for h in result["held"]] == [(target, "pending_edit_changed")]
+    assert result["approved_ids"] == [i for i in items if i != target]
+    assert result["unknown_ids"] == []
+    svc.ws.reload()
+    assert [e.id for e in svc.ws.project.edit_decisions if e.id in items] == [target]
+    host(svc, "ApproveEdits", ids=[target])
+    svc.ws.reload()
+    assert target not in {e.id for e in svc.ws.project.edit_decisions}

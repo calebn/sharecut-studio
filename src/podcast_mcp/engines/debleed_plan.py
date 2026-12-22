@@ -154,7 +154,7 @@ def _ready_plan(project: EpisodeProject, inputs: DebleedInputs) -> DebleedPlan |
         wav = debleed_wav_path(project, tid, inputs.cfg_hash)
         if meta is not None and not (
             wav.is_file()
-            and meta.path == workspace_relpath(project, wav)
+            and meta.path.replace("\\", "/") == workspace_relpath(project, wav)
             and (meta.config_hash, meta.source_sha256) == (inputs.cfg_hash, inputs.shas.get(tid))
         ):
             return None

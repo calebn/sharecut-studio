@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from pydantic import ValidationError
 
 from podcast_mcp.edits.command_proposals import settle_command
+from podcast_mcp.edits.cut_labels import cut_label
+from podcast_mcp.edits.decisions import PendingEditChangedError
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.models.actor import (
     DEFAULT_AGENT_SLUG,
@@ -143,6 +145,7 @@ class _Report:
     known: set[str] = field(default_factory=set)
     decided: set[str] = field(default_factory=set)
     approved: set[str] = field(default_factory=set)
+    seen: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _result_of(reply: Any) -> Mapping[str, Any]:
@@ -200,7 +203,8 @@ def _approve_each(
     """Replay the requested items in order, up to the next one to prepare off the locks.
 
     An earlier item can change what a de-bleed reads, so each is prepared only once the items
-    before it have landed. ``ready`` is the one just prepared.
+    before it have landed. ``ready`` is the one just prepared. An item someone else edited while
+    the locks were free stays pending.
     """
     outer = dict(validate_payload("ApproveEdits", command.payload))
     requested = list(dict.fromkeys(map(str, outer["ids"])))
@@ -208,7 +212,23 @@ def _approve_each(
     report.known = {e.id for e in project.edit_decisions} | {
         i for record in project.editorial.edit_log for i in record.decision_ids
     }
-    todo = [e for e in project.edit_decisions if e.id in requested and e.id not in report.decided]
+    todo: list[EditDecision] = []
+    for item in project.edit_decisions:
+        if item.id not in requested or item.id in report.decided:
+            continue
+        if item.id in report.seen and report.seen[item.id] != item.model_dump(mode="json"):
+            report.decided.add(item.id)
+            report.held.append(
+                {
+                    "id": item.id,
+                    "label": cut_label(project, item),
+                    "reason": "This edit changed while the approval was running. Review it and "
+                    "approve it again",
+                    "code": PendingEditChangedError.code,
+                }
+            )
+            continue
+        todo.append(item)
     waiting = next((e for e in todo if e.id != ready and is_prepared(e)), None)
     if waiting is not None:
         todo = todo[: todo.index(waiting)]
@@ -255,6 +275,11 @@ def _approve_each(
     after = {e.id for e in svc.ws.project.edit_decisions}
     stayed = {h["id"] for h in report.held} | set(report.asked.get("confirm_ids") or [])
     report.approved |= {e.id for e in todo} - after - stayed
+    report.seen = {
+        e.id: e.model_dump(mode="json")
+        for e in svc.ws.project.edit_decisions
+        if e.id in requested and e.id not in report.decided
+    }
     return waiting
 
 
