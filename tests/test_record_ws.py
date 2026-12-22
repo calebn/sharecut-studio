@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import queue
+import threading
 from pathlib import Path
 
 import pytest
@@ -3960,3 +3962,45 @@ def test_producer_without_comment_cap_forbidden_on_set_guests_see_notes_ws(
         prod.send_json(_record_command("SetGuestsSeeNotes", {"enabled": True}, seq=2))
         err = _drain_until(prod, lambda m: m.get("type") == "Error")
         assert err == {"plane": "record", "type": "Error", "code": "forbidden"}
+
+
+def _frame_types(wsock, *, until: str, timeout: float = 5.0) -> list[str]:
+    seen: queue.Queue[str] = queue.Queue()
+
+    def read():
+        try:
+            while True:
+                kind = str(wsock.receive_json().get("type"))
+                seen.put(kind)
+                if kind == until:
+                    return
+        except Exception:
+            return
+
+    threading.Thread(target=read, daemon=True).start()
+    kinds: list[str] = []
+    while until not in kinds:
+        try:
+            kinds.append(seen.get(timeout=timeout))
+        except queue.Empty:
+            break
+    return kinds
+
+
+def test_quiet_record_socket_keeps_sending_a_keepalive(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.record_share.RECORD_KEEPALIVE_S", 0.05, raising=False
+    )
+    token = room["guest"]["token"]
+    with client.websocket_connect(f"/api/rec/{token}/ws") as sock:
+        _join(sock, name="Ava")
+        _drain_until(sock, lambda m: m.get("type") == "Snapshot")
+        record = RecordSessionService(ws.project, session_id=room["session_id"])
+        before = record.snapshot()
+        assert "Keepalive" in _frame_types(sock, until="Keepalive")
+        assert "Keepalive" in _frame_types(sock, until="Keepalive")
+        after = record.snapshot()
+        assert after["participants"] == before["participants"]
