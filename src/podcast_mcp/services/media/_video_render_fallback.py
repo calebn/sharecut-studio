@@ -226,14 +226,14 @@ def render_chunks_with_fallback(
     while True:
         ass_cb = tier_idx.target.chunk_ass_cb(ass_dir)
         fallback_tag = (
-            "" if job.active_tier_index == 0 else f"Fallback ({tier_idx.candidate.encoder_name}): "
+            "" if job.active_tier_index == 0 else f"With {tier_idx.candidate.encoder_name}: "
         )
         restarted = False
         for idx in range(total):
             pos = idx + 1
             raise_if_cancel_requested(ctx.cancel_check, "Video render cancelled")
             if idx in job.cached_chunk_indices:
-                msg = f"{fallback_tag}Reused cached chunk {pos} of {total}"
+                msg = f"{fallback_tag}Part {pos} of {total} was already rendered"
                 done_prog = _advance_chunk_step(
                     ctx.prog, done_prog, pos, detail=msg, advance_label=msg
                 )
@@ -242,7 +242,7 @@ def render_chunks_with_fallback(
                 continue
             rel = tier_idx.rel_by_idx[idx]
             cpath = _resolve_contained_path(ctx.ws_root, rel, label="chunk_path")
-            ctx.prog.set_phase("render_chunks", f"{fallback_tag}Rendering chunk {pos} of {total}")
+            ctx.prog.set_phase("render_chunks", f"{fallback_tag}Rendering part {pos} of {total}")
             try:
                 render_slices_to_dest(
                     ctx.runner,
@@ -274,14 +274,14 @@ def render_chunks_with_fallback(
                 restarted = True
                 break
             job = _veo.advance_chunk_complete(job, idx, rel)
-            rendered_msg = f"{fallback_tag}Rendered chunk {pos} of {total}"
+            rendered_msg = f"{fallback_tag}Rendered part {pos} of {total}"
             done_prog = _advance_chunk_step(
                 ctx.prog, done_prog, pos, detail=rendered_msg, advance_label=rendered_msg
             )
         if not restarted:
             if job.phase != "muxing_master":
                 raise CodedValueError(
-                    "Video export did not complete all chunks.", code="invalid_state"
+                    "Video export did not finish every part.", code="invalid_state"
                 )
             break
 
@@ -321,7 +321,7 @@ def render_social_clip_with_fallback(
             phase_msg = (
                 "Rendering social clip video"
                 if i == 0
-                else f"Fallback ({cand.encoder_name}): rendering social clip video"
+                else f"With {cand.encoder_name}: rendering social clip video"
             )
             ctx.prog.set_phase("render", phase_msg)
             try:
