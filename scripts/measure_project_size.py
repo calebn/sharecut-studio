@@ -16,6 +16,7 @@ temp folder (or ``--out``) and is removed unless ``--keep`` is given.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import random
 import shutil
@@ -142,10 +143,10 @@ AUDIBILITY = ("audible", "audible", "audible", "bleed", "quiet")
 def _load_builder() -> Any:
     sys.path.insert(0, str(SCRIPTS))
     try:
-        import build_large_project_fixture  # type: ignore[import-not-found]
+        module = importlib.import_module("build_large_project_fixture")
     finally:
         sys.path.remove(str(SCRIPTS))
-    return build_large_project_fixture
+    return module
 
 
 def _word_text(rng: random.Random) -> str:
