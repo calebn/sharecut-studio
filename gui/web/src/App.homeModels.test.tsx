@@ -3,9 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { resetFeaturesCache } from "./extensions/features";
+import "./stages/home/HomeScreen";
 import { useDawStore } from "./state/dawStore";
 import { modelRow, modelStatus, registryRows } from "./test/renderWithModels";
 import { urlOf } from "./test/urlOf";
+
+vi.mock("./dawApp", () => ({ DawApp: () => null }));
 
 const json = (body: unknown, status = 200, code?: string) =>
   new Response(JSON.stringify(body), {

@@ -4,6 +4,9 @@ import App from "./App";
 import { resetFeaturesCache } from "./extensions/features";
 import { urlOf } from "./test/urlOf";
 
+vi.mock("./dawApp", () => ({ DawApp: () => null }));
+vi.mock("./stages/home/HomeScreen", () => ({ HomeScreen: () => null }));
+
 function stubFetch() {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = urlOf(input);

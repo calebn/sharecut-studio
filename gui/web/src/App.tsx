@@ -1,5 +1,6 @@
 import {
   lazy,
+  type ReactElement,
   Suspense,
   useCallback,
   useEffect,
@@ -40,12 +41,11 @@ import {
   retireOfflineSnapshot,
 } from "./services/offlineQueue/offlineStore";
 import { isShareProjectKey, shareProjectKey } from "./shareMode";
-import { parseShareRoute } from "./shareRoute";
+import { projectPathAt, type ShareRoute, shareRouteAt } from "./shareRoute";
 import { GuestLoadingScreen } from "./stage/frame/GuestLoadingScreen";
 import { ReviewLoadingScreen } from "./stage/frame/ReviewLoadingScreen";
 import { StageLoading } from "./stage/frame/StageLoading";
 import { GuestPageCover, NotServedCover } from "./stage/frame/StatusCovers";
-import { HomeScreen } from "./stages/home/HomeScreen";
 import { composerPatch, initialSession } from "./state/composerSession";
 import { useDawStore } from "./state/dawStore";
 import { useHostBackCount } from "./state/hostReach";
@@ -67,8 +67,11 @@ import type { ProjectView } from "./types/project";
 import { ErrorScreen } from "./ui";
 import { peekOpenStage } from "./utils/openIntent";
 import { projectNameFromPath } from "./utils/projectUrl";
+import { entryOf, shouldPrefetchStudio } from "./utils/studioPrefetch";
 
-void import("./dawApp");
+if (shouldPrefetchStudio(window.location, readNotServed() !== null)) {
+  void import("./dawApp");
+}
 
 const DawApp = lazy(() =>
   import("./dawApp").then((m) => ({ default: m.DawApp })),
@@ -79,21 +82,11 @@ const GuestRoomApp = lazy(() =>
 );
 
 function projectPathFromQuery(): string | null {
-  const params = new URLSearchParams(window.location.search);
-  return params.get("project");
+  return projectPathAt(window.location.search);
 }
 
-function shareRouteFromLocation(): {
-  kind: "review" | "record";
-  token: string;
-} | null {
-  const parsed = parseShareRoute(window.location.pathname);
-  if (parsed) {
-    return parsed;
-  }
-  const params = new URLSearchParams(window.location.search);
-  const review = params.get("review");
-  return review ? { kind: "review", token: review } : null;
+function shareRouteFromLocation(): ShareRoute | null {
+  return shareRouteAt(window.location.pathname, window.location.search);
 }
 
 type BootstrapError =
@@ -133,6 +126,32 @@ type BootstrapOutcome =
   | { kind: "online"; guest: GuestAccess }
   | { kind: "cached"; guest: GuestAccess; cached: CachedGuestProject }
   | { kind: "error"; error: BootstrapError };
+
+type HomeScreenState =
+  | { status: "loading" }
+  | { status: "ready"; element: ReactElement }
+  | { status: "failed" };
+
+/**
+ * Home once its chunk loads. Not `lazy`, because a Suspense fallback holds for
+ * 300 ms and would delay Home on every load. The studio prefetch waits for Home
+ * so the two do not share a slow connection.
+ */
+function useHomeScreen(wanted: boolean): HomeScreenState {
+  const [state, setState] = useState<HomeScreenState>({ status: "loading" });
+  useEffect(() => {
+    if (!wanted) return;
+    void import("./stages/home/HomeScreen").then(
+      (m) => {
+        setState({ status: "ready", element: <m.HomeScreen /> });
+        // A failed prefetch is retried by the normal lazy load.
+        import("./dawApp").catch(() => {});
+      },
+      () => setState({ status: "failed" }),
+    );
+  }, [wanted]);
+  return state;
+}
 
 function isHostAccessDenial(error: unknown): boolean {
   return (
@@ -290,6 +309,7 @@ function AppInner({ bootName }: { bootName: string | null }) {
   const retryFeatures = useRetryFeatures();
   const shareRoutesEnabled = useHasFeature(FEATURE_SHARE_UI_ROUTES);
   const projectPath = projectPathFromQuery();
+  const home = useHomeScreen(entryOf(window.location) === "home");
   const [attempt, setAttempt] = useState(0);
   const input: BootstrapRequest = {
     projectPath,
@@ -712,7 +732,16 @@ function AppInner({ bootName }: { bootName: string | null }) {
   }
 
   if (!projectPath) {
-    return <HomeScreen />;
+    if (home.status === "failed") {
+      return (
+        <ErrorScreen
+          message="ShareCut couldn't open the home screen."
+          hint="Check that ShareCut is still running on this computer, then reload this page."
+          action={{ label: "Reload", onClick: () => window.location.reload() }}
+        />
+      );
+    }
+    return home.status === "ready" ? home.element : projectLoading();
   }
 
   return (

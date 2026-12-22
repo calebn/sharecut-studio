@@ -21,3 +21,20 @@ export function recordApiBase(token: string): string {
 export function reviewApiBase(token: string): string {
   return `/api/review/${encodeURIComponent(token)}`;
 }
+
+/** The review or record link a page address opens, or null. `?review=` is the older review form. */
+export function shareRouteAt(
+  pathname: string,
+  search: string,
+): ShareRoute | null {
+  const parsed = parseShareRoute(pathname);
+  if (parsed) {
+    return parsed;
+  }
+  const review = new URLSearchParams(search).get("review");
+  return review ? { kind: "review", token: review } : null;
+}
+
+export function projectPathAt(search: string): string | null {
+  return new URLSearchParams(search).get("project");
+}
