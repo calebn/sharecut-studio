@@ -200,6 +200,21 @@ def _layouts() -> Case:
     return with_output(lane_project(clips, cameras=rigs, shots=shots)), {}
 
 
+def _layouts_5_to_9() -> Case:
+    shots = [
+        Shot(
+            id=f"s{n}",
+            start=2.0 * i,
+            end=2.0 * (i + 1),
+            cam="cam0",
+            also=[f"cam{c}" for c in range(1, n)],
+        )
+        for i, n in enumerate(range(5, 10))
+    ]
+    clips = [lane_clip("c1", 0.0, 0.0, 10.0)]
+    return with_output(lane_project(clips, cameras=_rigs(9), shots=shots)), {}
+
+
 def _vertical() -> Case:
     project = plan_project(10.0)
     with_output(project, aspect="9:16", preset="social_vertical")
@@ -248,6 +263,7 @@ GOLDEN_CASES: dict[str, Callable[[], Case]] = {
     "no_camera_slate": _no_camera_slate,
     "pad_continuity": _pad_continuity,
     "layouts_2_3_4": _layouts,
+    "layouts_5_to_9": _layouts_5_to_9,
     "vertical_9x16": _vertical,
     "vfr_and_2997": _vfr_and_2997,
     "drift_ppm": _drift_ppm,

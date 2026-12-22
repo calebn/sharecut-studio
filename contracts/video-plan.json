@@ -9,148 +9,706 @@
   },
   "layouts": {
     "single": {
-      "landscape": [
-        [
-          0,
-          0,
+      "landscape": {
+        "units": [
           2,
           2
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            2
+          ]
         ]
-      ],
-      "portrait": [
-        [
-          0,
-          0,
+      },
+      "portrait": {
+        "units": [
           2,
           2
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            2
+          ]
         ]
-      ]
+      }
     },
     "split_2up": {
-      "landscape": [
-        [
-          0,
-          0,
-          1,
+      "landscape": {
+        "units": [
+          2,
           2
         ],
-        [
-          1,
-          0,
-          1,
+        "cells": [
+          [
+            0,
+            0,
+            1,
+            2
+          ],
+          [
+            1,
+            0,
+            1,
+            2
+          ]
+        ]
+      },
+      "portrait": {
+        "units": [
+          2,
           2
-        ]
-      ],
-      "portrait": [
-        [
-          0,
-          0,
-          2,
-          1
         ],
-        [
-          0,
-          1,
-          2,
-          1
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ]
         ]
-      ]
+      }
     },
     "grid_3up": {
-      "landscape": [
-        [
-          0,
-          0,
-          1,
+      "landscape": {
+        "units": [
+          2,
           2
         ],
-        [
-          1,
-          0,
-          1,
-          1
-        ],
-        [
-          1,
-          1,
-          1,
-          1
+        "cells": [
+          [
+            0,
+            0,
+            1,
+            2
+          ],
+          [
+            1,
+            0,
+            1,
+            1
+          ],
+          [
+            1,
+            1,
+            1,
+            1
+          ]
         ]
-      ],
-      "portrait": [
-        [
-          0,
-          0,
+      },
+      "portrait": {
+        "units": [
           2,
-          1
+          2
         ],
-        [
-          0,
-          1,
-          1,
-          1
-        ],
-        [
-          1,
-          1,
-          1,
-          1
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            1,
+            1,
+            1,
+            1
+          ]
         ]
-      ]
+      }
     },
     "grid_4up": {
-      "landscape": [
-        [
-          0,
-          0,
-          1,
-          1
+      "landscape": {
+        "units": [
+          2,
+          2
         ],
-        [
-          1,
-          0,
-          1,
-          1
-        ],
-        [
-          0,
-          1,
-          1,
-          1
-        ],
-        [
-          1,
-          1,
-          1,
-          1
+        "cells": [
+          [
+            0,
+            0,
+            1,
+            1
+          ],
+          [
+            1,
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            1,
+            1,
+            1,
+            1
+          ]
         ]
-      ],
-      "portrait": [
-        [
-          0,
-          0,
-          1,
-          1
+      },
+      "portrait": {
+        "units": [
+          2,
+          2
         ],
-        [
-          1,
-          0,
-          1,
-          1
-        ],
-        [
-          0,
-          1,
-          1,
-          1
-        ],
-        [
-          1,
-          1,
-          1,
-          1
+        "cells": [
+          [
+            0,
+            0,
+            1,
+            1
+          ],
+          [
+            1,
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            1,
+            1,
+            1,
+            1
+          ]
         ]
-      ]
+      }
+    },
+    "grid_5up": {
+      "landscape": {
+        "units": [
+          6,
+          2
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            4,
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            1,
+            2,
+            1
+          ],
+          [
+            3,
+            1,
+            2,
+            1
+          ]
+        ]
+      },
+      "portrait": {
+        "units": [
+          4,
+          3
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            2,
+            1
+          ]
+        ]
+      }
+    },
+    "grid_6up": {
+      "landscape": {
+        "units": [
+          6,
+          2
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            4,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            4,
+            1,
+            2,
+            1
+          ]
+        ]
+      },
+      "portrait": {
+        "units": [
+          4,
+          3
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            0,
+            2,
+            2,
+            1
+          ],
+          [
+            2,
+            2,
+            2,
+            1
+          ]
+        ]
+      }
+    },
+    "grid_7up": {
+      "landscape": {
+        "units": [
+          6,
+          3
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            4,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            4,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            2,
+            2,
+            1
+          ]
+        ]
+      },
+      "portrait": {
+        "units": [
+          4,
+          4
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            0,
+            2,
+            2,
+            1
+          ],
+          [
+            2,
+            2,
+            2,
+            1
+          ],
+          [
+            1,
+            3,
+            2,
+            1
+          ]
+        ]
+      }
+    },
+    "grid_8up": {
+      "landscape": {
+        "units": [
+          6,
+          3
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            4,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            4,
+            1,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            2,
+            1
+          ],
+          [
+            3,
+            2,
+            2,
+            1
+          ]
+        ]
+      },
+      "portrait": {
+        "units": [
+          4,
+          4
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            0,
+            2,
+            2,
+            1
+          ],
+          [
+            2,
+            2,
+            2,
+            1
+          ],
+          [
+            0,
+            3,
+            2,
+            1
+          ],
+          [
+            2,
+            3,
+            2,
+            1
+          ]
+        ]
+      }
+    },
+    "grid_9up": {
+      "landscape": {
+        "units": [
+          6,
+          3
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            4,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            4,
+            1,
+            2,
+            1
+          ],
+          [
+            0,
+            2,
+            2,
+            1
+          ],
+          [
+            2,
+            2,
+            2,
+            1
+          ],
+          [
+            4,
+            2,
+            2,
+            1
+          ]
+        ]
+      },
+      "portrait": {
+        "units": [
+          4,
+          5
+        ],
+        "cells": [
+          [
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            1
+          ],
+          [
+            2,
+            1,
+            2,
+            1
+          ],
+          [
+            0,
+            2,
+            2,
+            1
+          ],
+          [
+            2,
+            2,
+            2,
+            1
+          ],
+          [
+            0,
+            3,
+            2,
+            1
+          ],
+          [
+            2,
+            3,
+            2,
+            1
+          ],
+          [
+            1,
+            4,
+            2,
+            1
+          ]
+        ]
+      }
     }
   },
   "golden_digests": {
@@ -164,6 +722,7 @@
       "no_camera_slate": "36726a459e209ca5d68c08597d22d89e07191c1d0619ad9bdcf7391efad6eb9a",
       "pad_continuity": "941f3e8ee6f30a9547c1d35ab5cd7d5206623394e8ef506a9d48a93ef75903c0",
       "layouts_2_3_4": "4ed3e8f75c89c572d75c31ca87587b37fc538b1edc1b82a41d3da3e33c5be176",
+      "layouts_5_to_9": "4f83f83892a2cd88301d074ac9956dcf6c1964d08ec2a20002b79486dbdb4ef1",
       "vertical_9x16": "0a079c8474abaef35f355c60e3d6e45f17dfcca7344b0da017acc49b22c93ebc",
       "vfr_and_2997": "7775884c94ad2a236ac1b1924713f8a4bc693e57cac140dcf2c1e302b19af75c",
       "drift_ppm": "b7934c224e2214dc19fb204d0c24f6bf3f3a9b0c9696a44d4af39a6d85721a72",
@@ -232,6 +791,15 @@
     {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 480000, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 480000, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 480000, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 480000, "z": 3}], "overlays": []}, "frame": 240, "golden": "layouts_2_3_4"},
     {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 528048, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 528048, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 528048, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 528048, "z": 3}], "overlays": []}, "frame": 270, "golden": "layouts_2_3_4"},
     {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 670494, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 670494, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 670494, "z": 2}, {"dest": [960, 540, 960, 540], "slate": "no_camera", "z": 3}], "overlays": []}, "frame": 359, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 96000, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 96000, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [320, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 96000, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [960, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 96000, "z": 4}], "overlays": []}, "frame": 0, "golden": "layouts_5_to_9"},
+    {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 144048, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 144048, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 144048, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [320, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 144048, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [960, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 144048, "z": 4}], "overlays": []}, "frame": 30, "golden": "layouts_5_to_9"},
+    {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 190494, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 190494, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 190494, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [320, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 190494, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [960, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 190494, "z": 4}], "overlays": []}, "frame": 59, "golden": "layouts_5_to_9"},
+    {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 192000, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 192000, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 192000, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [0, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 192000, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [640, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 192000, "z": 4}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 540, 640, 540], "mediaKey": "qfp:fp-cam5-m0", "sourceTick": 192000, "z": 5}], "overlays": []}, "frame": 60, "golden": "layouts_5_to_9"},
+    {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 240048, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 240048, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 240048, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [0, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 240048, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [640, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 240048, "z": 4}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 540, 640, 540], "mediaKey": "qfp:fp-cam5-m0", "sourceTick": 240048, "z": 5}], "overlays": []}, "frame": 90, "golden": "layouts_5_to_9"},
+    {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 286494, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 286494, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 286494, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [0, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 286494, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [640, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 286494, "z": 4}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 540, 640, 540], "mediaKey": "qfp:fp-cam5-m0", "sourceTick": 286494, "z": 5}], "overlays": []}, "frame": 119, "golden": "layouts_5_to_9"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 640, 360], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 288000, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [640, 0, 640, 360], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 288000, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [1280, 0, 640, 360], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 288000, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [0, 360, 640, 360], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 288000, "z": 3}, {"crop": [0, 0, 1920, 1080], "dest": [640, 360, 640, 360], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 288000, "z": 4}, {"crop": [0, 0, 1920, 1080], "dest": [1280, 360, 640, 360], "mediaKey": "qfp:fp-cam5-m0", "sourceTick": 288000, "z": 5}, {"crop": [0, 0, 1920, 1080], "dest": [640, 720, 640, 360], "mediaKey": "qfp:fp-cam6-m0", "sourceTick": 288000, "z": 6}], "overlays": []}, "frame": 120, "golden": "layouts_5_to_9"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 640, 360], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 336048, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [640, 0, 640, 360], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 336048, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [1280, 0, 640, 360], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 336048, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [0, 360, 640, 360], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 336048, "z": 3}, {"crop": [0, 0, 1920, 1080], "dest": [640, 360, 640, 360], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 336048, "z": 4}, {"crop": [0, 0, 1920, 1080], "dest": [1280, 360, 640, 360], "mediaKey": "qfp:fp-cam5-m0", "sourceTick": 336048, "z": 5}, {"crop": [0, 0, 1920, 1080], "dest": [640, 720, 640, 360], "mediaKey": "qfp:fp-cam6-m0", "sourceTick": 336048, "z": 6}], "overlays": []}, "frame": 150, "golden": "layouts_5_to_9"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 640, 360], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574494, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [640, 0, 640, 360], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 574494, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [1280, 0, 640, 360], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 574494, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [0, 360, 640, 360], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 574494, "z": 3}, {"crop": [0, 0, 1920, 1080], "dest": [640, 360, 640, 360], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 574494, "z": 4}, {"crop": [0, 0, 1920, 1080], "dest": [1280, 360, 640, 360], "mediaKey": "qfp:fp-cam5-m0", "sourceTick": 574494, "z": 5}, {"crop": [0, 0, 1920, 1080], "dest": [0, 720, 640, 360], "mediaKey": "qfp:fp-cam6-m0", "sourceTick": 574494, "z": 6}, {"crop": [0, 0, 1920, 1080], "dest": [640, 720, 640, 360], "mediaKey": "qfp:fp-cam7-m0", "sourceTick": 574494, "z": 7}, {"crop": [0, 0, 1920, 1080], "dest": [1280, 720, 640, 360], "mediaKey": "qfp:fp-cam8-m0", "sourceTick": 574494, "z": 8}], "overlays": []}, "frame": 299, "golden": "layouts_5_to_9"},
     {"expected": {"captions": [], "layers": [{"crop": [272, 0, 608, 1080], "dest": [0, 0, 1080, 1920], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "vertical_9x16"},
     {"expected": {"captions": [], "layers": [{"crop": [272, 0, 608, 1080], "dest": [0, 0, 1080, 1920], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 336240, "z": 0}], "overlays": []}, "frame": 150, "golden": "vertical_9x16"},
     {"expected": {"captions": [], "layers": [{"crop": [272, 0, 608, 1080], "dest": [0, 0, 1080, 1920], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574878, "z": 0}], "overlays": []}, "frame": 299, "golden": "vertical_9x16"},

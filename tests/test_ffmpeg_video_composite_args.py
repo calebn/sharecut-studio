@@ -104,13 +104,53 @@ def test_compute_composite_tile_rects_layouts_and_guards() -> None:
 
     for bad_call in (
         lambda: compute_composite_tile_rects(1, 1920, 1080),
-        lambda: compute_composite_tile_rects(5, 1920, 1080),
+        lambda: compute_composite_tile_rects(10, 1920, 1080),
+        lambda: compute_composite_tile_rects(9, 4, 4),
         lambda: compute_composite_tile_rects(2, 2, 1080),
         lambda: CompositeTileRect(1, 0, 100, 100),
         lambda: CompositeTileRect(0, 0, 101, 100),
     ):
         with pytest.raises(CodedValueError):
             bad_call()
+
+
+def test_grids_past_four_center_a_short_last_row() -> None:
+    r5 = compute_composite_tile_rects(5, 1920, 1080)
+    assert r5 == (
+        CompositeTileRect(0, 0, 640, 540),
+        CompositeTileRect(640, 0, 640, 540),
+        CompositeTileRect(1280, 0, 640, 540),
+        CompositeTileRect(320, 540, 640, 540),
+        CompositeTileRect(960, 540, 640, 540),
+    )
+    r9 = compute_composite_tile_rects(9, 1920, 1080)
+    assert {(r.width, r.height) for r in r9} == {(640, 360)}
+    assert r9[-1] == CompositeTileRect(1280, 720, 640, 360)
+    r7_vert = compute_composite_tile_rects(7, 1080, 1920)
+    assert r7_vert[-1] == CompositeTileRect(270, 1440, 540, 480)
+    assert compute_composite_tile_rects(6, 1080, 1080)[3] == CompositeTileRect(0, 540, 360, 540)
+    for count in range(5, 10):
+        for w, h in ((1920, 1080), (1080, 1920), (1080, 1080), (1080, 1350), (1282, 722)):
+            rects = compute_composite_tile_rects(count, w, h)
+            assert len(rects) == count
+            _assert_non_overlapping_even(rects, w, h)
+
+
+def test_build_composite_chunk_render_args_lays_out_nine_tiles() -> None:
+    probe = _hw_probe()
+    preset = VIDEO_EXPORT_PRESETS["youtube_1080p"]
+    avail = resolve_preset_availability(preset, probe, fps=30)
+    chunk = plan_export_chunks(1.0, chunk_duration_sec=1.0, fps=30).chunks[0]
+    tiles = [
+        CompositeTileInput(f"cam_{i}", f"raw/cam_{i}.mp4", 0.0, source_dims=(1920, 1080))
+        for i in range(9)
+    ]
+    argv = build_composite_chunk_render_args(
+        tiles, "c.mp4", preset=preset, availability=avail, chunk=chunk, probe=probe
+    )
+    graph = argv[argv.index("-filter_complex") + 1]
+    assert sum(f"raw/cam_{i}.mp4" in argv for i in range(9)) == 9
+    assert "overlay=x=1280:y=720" in graph
 
 
 def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None:
@@ -252,7 +292,7 @@ def test_composite_input_validation_errors() -> None:
             [t_ok], "c.mp4", preset=preset, availability=avail, chunk=chunk, probe=probe
         ),
         lambda: build_composite_chunk_render_args(
-            [t_ok, t_ok, t_ok, t_ok, t_ok],
+            [t_ok] * 10,
             "c.mp4",
             preset=preset,
             availability=avail,

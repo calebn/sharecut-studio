@@ -654,6 +654,42 @@ class TestExportVideoHandoff:
             export_video_handoff(ws_abs_aud)
         assert exc_stale_art.value.code == "missing_media"
 
+    def test_handoff_gives_a_six_camera_grid_a_track_per_camera(self, tmp_path: Path) -> None:
+        ws = _make_workspace(tmp_path / "ep_grid6", duration_sec=30.0, with_shots=False)
+        extra = [f"cam{n}" for n in range(3, 7)]
+        for cam_id in extra:
+            (ws.path.parent / "raw" / "video" / f"{cam_id}.mp4").write_bytes(b"video-bytes")
+            ws.project.sources.append(
+                SourceRecording(
+                    id=f"src_{cam_id}",
+                    path=f"raw/video/{cam_id}.mp4",
+                    label=cam_id,
+                    duration_sec=30.0,
+                    video=VideoStreamInfo(
+                        codec="h264", width=1920, height=1080, fps_num=30, duration_sec=30.0
+                    ),
+                )
+            )
+            ws.project.timeline.cameras.append(
+                Camera(
+                    id=cam_id,
+                    label=cam_id,
+                    follows_track_id="t_host",
+                    media=[CameraMedia(id=f"{cam_id}_m1", source_id=f"src_{cam_id}")],
+                )
+            )
+        ws.project.timeline.program.shots = [
+            Shot(id="s1", start=0.0, end=30.0, cam="cam1", also=["cam2", *extra])
+        ]
+
+        res = export_video_handoff(ws, fmt="otio", output_path="grid6.otio")
+        tracks = json.loads(Path(res.output_path).read_text(encoding="utf-8"))["tracks"]
+        video = [t for t in tracks["children"] if t["kind"] == "Video"]
+        assert [t["name"] for t in video] == [f"V{n}" for n in range(1, 7)]
+        firsts = [t["children"][0]["metadata"]["sharecut"] for t in video]
+        assert {m["layout"] for m in firsts} == {"grid_6up"}
+        assert [m["camera_id"] for m in firsts] == ["cam1", "cam2", *extra]
+
     def test_handoff_preserves_multicam_overlays_framing_and_containment(
         self, tmp_path: Path
     ) -> None:
@@ -1123,7 +1159,7 @@ def test_plan_subplan_hash_tracks_shot_also_normalization_and_cap(
 ) -> None:
     monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda: HW_PROBE)
     ws = _make_workspace(tmp_path / "ep_also", duration_sec=20.0, with_shots=False)
-    for idx in range(3, 6):
+    for idx in range(3, 12):
         cam_id = f"cam{idx}"
         src_id = f"src_{cam_id}"
         ws.project.sources.append(
@@ -1174,10 +1210,11 @@ def test_plan_subplan_hash_tracks_shot_also_normalization_and_cap(
     assert (lay_bc, lay_cb) == ("split:cam2,cam3", "split:cam3,cam2")
     assert h_bc != h_cb
 
-    lay_cap3, h_cap3, _ = _plan_with(["cam2", "cam3", "cam4"])
-    lay_cap5, h_cap5, _ = _plan_with(["cam2", "cam2", "cam3", "cam4", "cam5"])
-    assert lay_cap3 == "split:cam2,cam3,cam4"
-    assert (lay_cap5, h_cap5) == (lay_cap3, h_cap3)
+    nine = [f"cam{n}" for n in range(2, 10)]
+    lay_cap9, h_cap9, _ = _plan_with(nine)
+    lay_cap11, h_cap11, _ = _plan_with(["cam2", *nine, "cam10", "cam11"])
+    assert lay_cap9 == "split:" + ",".join(nine)
+    assert (lay_cap11, h_cap11) == (lay_cap9, h_cap9)
 
 
 def test_plan_subplan_hash_tracks_co_camera_framing_default_and_single_invariance(

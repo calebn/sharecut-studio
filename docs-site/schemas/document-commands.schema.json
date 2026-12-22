@@ -7710,7 +7710,7 @@
       "additionalProperties": false,
       "properties": {
         "also": {
-          "description": "Cameras shown beside cam, for a 2-up, 3-up or 4-up layout.",
+          "description": "Cameras shown beside cam, for a split or a grid of up to 9 cameras.",
           "items": {
             "minLength": 1,
             "type": "string"
@@ -14312,7 +14312,7 @@
       "additionalProperties": false,
       "properties": {
         "also": {
-          "description": "Cameras shown beside cam, for a split or grid layout.",
+          "description": "Cameras shown beside cam, for a split or a grid of up to 9 cameras.",
           "items": {
             "minLength": 1,
             "type": "string"

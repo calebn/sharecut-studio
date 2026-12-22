@@ -37,7 +37,16 @@ export type PlanPiece = Readonly<{
   t_in: number;
   t_out: number;
   frames: number;
-  layout: "single" | "split_2up" | "grid_3up" | "grid_4up";
+  layout:
+    | "single"
+    | "split_2up"
+    | "grid_3up"
+    | "grid_4up"
+    | "grid_5up"
+    | "grid_6up"
+    | "grid_7up"
+    | "grid_8up"
+    | "grid_9up";
   layers: readonly PlanLayer[];
   captions: readonly CaptionRow[];
   overlays: readonly OverlayRow[];
@@ -120,6 +129,11 @@ const LAYOUT_SLOTS: Readonly<Record<PlanPiece["layout"], number>> = {
   split_2up: 2,
   grid_3up: 3,
   grid_4up: 4,
+  grid_5up: 5,
+  grid_6up: 6,
+  grid_7up: 7,
+  grid_8up: 8,
+  grid_9up: 9,
 };
 
 const isPicture = (layer: PlanLayer): layer is PictureLayer => "media" in layer;

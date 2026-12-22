@@ -66,7 +66,7 @@ class PinShotPayload(BaseModel):
     )
     also: list[_Name] = Field(
         default_factory=list,
-        description="Cameras shown beside cam, for a 2-up, 3-up or 4-up layout.",
+        description="Cameras shown beside cam, for a split or a grid of up to 9 cameras.",
     )
 
     @model_validator(mode="after")
@@ -107,7 +107,8 @@ class SetShotAnglePayload(BaseModel):
     shot_id: str = Field(min_length=1, description="The shot to re-angle. It becomes pinned.")
     cam: str = Field(min_length=1, description="The camera the shot shows.")
     also: list[_Name] = Field(
-        default_factory=list, description="Cameras shown beside cam, for a split or grid layout."
+        default_factory=list,
+        description="Cameras shown beside cam, for a split or a grid of up to 9 cameras.",
     )
 
     @model_validator(mode="after")

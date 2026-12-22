@@ -805,7 +805,7 @@ export interface PinShotPayload {
   start: number;
   /** Timeline second the pin ends, after start. Omit it to pin to the next cut: the end of the shot under start, else the next shot's start, else the episode end. */
   end?: number | null;
-  /** Cameras shown beside cam, for a 2-up, 3-up or 4-up layout. */
+  /** Cameras shown beside cam, for a split or a grid of up to 9 cameras. */
   also?: Array<string>;
 }
 
@@ -1167,7 +1167,7 @@ export interface SetShotAnglePayload {
   shot_id: string;
   /** The camera the shot shows. */
   cam: string;
-  /** Cameras shown beside cam, for a split or grid layout. */
+  /** Cameras shown beside cam, for a split or a grid of up to 9 cameras. */
   also?: Array<string>;
 }
 

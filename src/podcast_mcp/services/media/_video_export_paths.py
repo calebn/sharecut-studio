@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from podcast_mcp.engines.video_plan_layers import MAX_SHOT_CAMERAS
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Aspect, FrameBox
 from podcast_mcp.util.coded_error import CodedValueError
@@ -147,7 +148,7 @@ def _framing_key(
 
 
 def normalize_shot_cameras(
-    cam_id: str, also: Sequence[str], *, max_cameras: int = 4
+    cam_id: str, also: Sequence[str], *, max_cameras: int = MAX_SHOT_CAMERAS
 ) -> tuple[str, ...]:
     """Return ordered unique non-blank camera IDs for a shot, capped at ``max_cameras``."""
     ordered: list[str] = [cam_id]
