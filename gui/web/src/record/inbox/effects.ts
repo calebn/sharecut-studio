@@ -65,6 +65,11 @@ export function createEffects(context: EffectContext) {
 
   /** Notes, for one item, whether each call was answered. */
   const noting = (mine: ItemMemory): InboxBroker => {
+    /* A granted replay or presign: what refused this upload before is over. */
+    function granted<T>(reply: Reply<T>): Reply<T> {
+      if (reply.kind === "ok") mine.refused = null;
+      return note(reply);
+    }
     function note<T>(reply: Reply<T>): Reply<T> {
       memory.heard([reply]);
       if (reply.kind !== "unreachable") mine.silentSince = null;
@@ -72,8 +77,8 @@ export function createEffects(context: EffectContext) {
       return reply;
     }
     return {
-      intent: async (...args) => note(await deps.broker.intent(...args)),
-      presign: async (...args) => note(await deps.broker.presign(...args)),
+      intent: async (...args) => granted(await deps.broker.intent(...args)),
+      presign: async (...args) => granted(await deps.broker.presign(...args)),
       complete: async (...args) => note(await deps.broker.complete(...args)),
       withdraw: async (...args) => note(await deps.broker.withdraw(...args)),
       status: async (...args) => (await deps.broker.status(...args)).map(note),

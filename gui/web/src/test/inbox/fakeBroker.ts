@@ -86,6 +86,7 @@ export class FakeBroker implements InboxBroker {
   putAnswer: PutResult | null = null;
   readonly log: { method: string; values: unknown[] }[] = [];
   readonly bucket = new Map<string, Uint8Array>();
+  private readonly digests = new WeakMap<Uint8Array, string>();
   readonly envelopes = new Map<string, Stored>();
   private readonly capabilities = new Map<string, Registered>();
   private readonly grants = new Map<string, Grant>();
@@ -392,7 +393,7 @@ export class FakeBroker implements InboxBroker {
     for (const [key, body] of this.bucket) {
       if (!key.startsWith(prefix)) continue;
       const name = key.slice(prefix.length);
-      const found = { ct_len: body.length, ct_sha256: toHex(sha256(body)) };
+      const found = { ct_len: body.length, ct_sha256: this.digestOf(body) };
       this.advance(
         attempt,
         name === "m.bin"
@@ -404,6 +405,16 @@ export class FakeBroker implements InboxBroker {
             },
       );
     }
+  }
+
+  /** Every status reconciles; a stored object is hashed once. */
+  private digestOf(body: Uint8Array): string {
+    let digest = this.digests.get(body);
+    if (!digest) {
+      digest = toHex(sha256(body));
+      this.digests.set(body, digest);
+    }
+    return digest;
   }
 
   private reply<T>(

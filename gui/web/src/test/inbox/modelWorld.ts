@@ -15,7 +15,6 @@ import {
 import type { InboxBroker } from "../../record/inbox/broker";
 import { digestWav } from "../../record/inbox/digest.worker";
 import { takeRefFor } from "../../record/inbox/keys";
-import { COPY_WITHDRAWN } from "../../record/inbox/receipt";
 import type { Attempt } from "../../record/inbox/records";
 import { stateRank } from "../../record/inbox/reduce";
 import { listSources } from "../../record/inbox/source";
@@ -41,10 +40,9 @@ import {
   STORE_PORTS,
   takeKey,
 } from "./modelPorts";
+import { type Client, checkRows, pathOf, watchBytes } from "./modelRows";
 import { createRig, fragmentOf, INBOX_SK } from "./rig";
 import { hexBytes, openAndAccept, swapped, tabs } from "./scenarios";
-
-type Client = ReturnType<ReturnType<typeof createRig>["client"]>;
 
 export async function createModelWorld(options: {
   locks: boolean;
@@ -77,6 +75,9 @@ export async function createModelWorld(options: {
   let tones = 0;
   const digests = new Map<string, string>();
   const ranks = new Map<string, number>();
+  const madeFor = new Map<string, string>();
+  /** Files changed behind their marker: they can only be saved or re-taken. */
+  const spoiled = new Set<string>();
   const superseded = new Set<string>();
   const takes = new Map<string, string>();
   const withdrawnAtBroker = new Set<string>();
@@ -190,6 +191,19 @@ export async function createModelWorld(options: {
     return outer;
   };
 
+  /* One Blob per stored file: copying a long take on each pass is the test's
+   * slowest part and checks nothing. */
+  const blobs = new WeakMap<Uint8Array, Blob>();
+  const copy = r.sink.readBlob.bind(r.sink);
+  r.sink.readBlob = async (path) => {
+    const bytes = r.sink.files.get(path);
+    const held = bytes && blobs.get(bytes);
+    if (held) return held;
+    const blob = await copy(path);
+    if (bytes && blob) blobs.set(bytes, blob);
+    return blob;
+  };
+
   const sink = Object.create(r.sink) as typeof r.sink;
   Object.assign(
     sink,
@@ -255,6 +269,7 @@ export async function createModelWorld(options: {
       channel: shared,
     });
     clients.push({ guest, inbox });
+    watchBytes(inbox, violations);
     void inbox.start().catch(() => undefined);
   };
 
@@ -341,6 +356,7 @@ export async function createModelWorld(options: {
         ranks.get(attempt.headerHash) ?? 0,
       );
       ranks.set(attempt.headerHash, rank);
+      madeFor.set(attempt.headerHash, attempt.frozen.wavPath);
       const guest = segmentKey.split("/", 2).join("/");
       if (resolved.has(takeKey(guest, takeIndex))) {
         expect(attempt.sealing, "a key kept after withdraw").toBeNull();
@@ -365,44 +381,22 @@ export async function createModelWorld(options: {
         1 + again,
       );
     }
-    await checkRows(attempts);
-  };
-
-  const checkRows = async (attempts: Attempt[]): Promise<void> => {
-    const byHash = new Map(attempts.map((a) => [a.headerHash, a]));
-    for (const { guest, inbox } of live()) {
-      const snapshot = inbox.getSnapshot();
-      if (!options.channel && !snapshot.leader) continue;
-      const status = await truth.status(guestKey(guest));
-      for (const row of snapshot.items) {
-        const attempt = byHash.get(row.attemptId ?? "");
-        if (row.receipt.phase === "saved") {
-          expect(landed.has(attempt?.frozen.wavPath ?? "")).toBe(true);
-        }
-        if (row.receipt.text === COPY_WITHDRAWN) {
-          const key = takeKey(guestKey(guest), row.takeIndex);
-          expect(withdrawnAtBroker.has(key), "Withdrawn unasked").toBe(true);
-          const held = r.broker.view(row.attemptId ?? "")?.kind;
-          /* A later Saved proof replaces it at the next poll. */
-          expect(
-            ["uploading", "staged", "picked_up", "needs_review"],
-            "Withdrawn while held",
-          ).not.toContain(held);
-        }
-        if (!row.receipt.offersRetry || snapshot.blocked) continue;
-        const kind = attempt?.last?.state?.kind;
-        expect([
-          "uploading",
-          "staged",
-          "picked_up",
-          "needs_review",
-        ]).not.toContain(kind);
-        const alone = live().filter((c) => c.guest === guest).length === 1;
-        if (snapshot.leader && (locks || alone)) {
-          expect(status?.silentSince ?? null, "retry while silent").toBeNull();
-        }
-      }
-    }
+    await checkRows(
+      {
+        r,
+        truth,
+        locks: locks !== null,
+        channel: options.channel,
+        live,
+        madeFor,
+        landed,
+        locked,
+        resolved,
+        asked,
+        withdrawnAtBroker,
+      },
+      attempts,
+    );
   };
 
   /** Faults stop, the page is in front, the host is away, a link is good. */
@@ -419,6 +413,7 @@ export async function createModelWorld(options: {
       capturing: false,
     });
     r.broker.offline = false;
+    r.broker.presignRefusal = null;
     for (const [guest] of GUESTS.entries()) {
       if (!tab(guest, 0)) await open(guest);
       const inbox = tab(guest, 0) as Client;
@@ -443,10 +438,18 @@ export async function createModelWorld(options: {
     for (const source of sources) {
       const { takeIndex, segmentIndex, wavPath } = source;
       const key = takeKey(guestKey(guest), takeIndex);
-      if (withdrawals.some((w) => w.key === key)) continue;
       const bytes = r.sink.files.get(wavPath);
       /* The direct route took it. */
       if (!bytes) continue;
+      if (withdrawals.some((w) => w.key === key)) {
+        const shown = rows.some(
+          (item) =>
+            item.takeIndex === takeIndex && item.segmentIndex === segmentIndex,
+        );
+        expect(shown, `a withdrawn take vanished: ${wavPath}`).toBe(true);
+        continue;
+      }
+      if (spoiled.has(wavPath)) continue;
       const segmentKey = `${guestKey(guest)}/${takeIndex}/${segmentIndex}/${toHex(sha256(bytes))}`;
       const hash = currents.get(segmentKey);
       const attempt = attempts.find((a) => a.headerHash === hash);
@@ -481,7 +484,8 @@ export async function createModelWorld(options: {
         }
         if (currents.get(segmentKey) !== attempt.headerHash) continue;
         const present = r.sink.files.has(wavPath);
-        if (attempt.proven && attempt.frozen.kind === "keeper") {
+        const keeper = attempt.frozen.kind === "keeper";
+        if (attempt.proven && keeper && !spoiled.has(wavPath)) {
           expect(present, `not released: ${wavPath}`).toBe(false);
         }
       }
@@ -700,6 +704,20 @@ export async function createModelWorld(options: {
       held.shift()?.();
       await settle();
     },
+    async refusePresigns(reason: string | null): Promise<void> {
+      r.broker.presignRefusal = reason;
+      await settle();
+    },
+    async spoil(guest: number, take: number): Promise<void> {
+      const path = pathOf(guest, take, 0);
+      const bytes = r.sink.files.get(path)?.slice();
+      if (!bytes) return;
+      bytes[50] = (bytes[50] ?? 0) ^ 1;
+      spoiled.add(path);
+      await r.sink.write(path, bytes);
+      r.filesChanged();
+      await settle();
+    },
     async lock(guest: number): Promise<void> {
       const who = GUESTS[guest] as (typeof GUESTS)[number];
       const path = keeperWavPath({ ...who, takeIndex: 0, segmentIndex: 0 });
@@ -715,18 +733,20 @@ export async function createModelWorld(options: {
       }
       await settle();
     },
-    async directRoute(guest: number, take: number): Promise<void> {
-      const who = GUESTS[guest] as (typeof GUESTS)[number];
-      const path = keeperWavPath({
-        ...who,
-        takeIndex: take,
-        segmentIndex: 0,
-      });
-      if (!r.flags.hostReachable) return;
+    /** The host is reachable for long enough to take a file and go again. */
+    async directRoute(
+      guest: number,
+      take: number,
+      segment: number,
+    ): Promise<void> {
+      const path = pathOf(guest, take, segment);
       if (!(await r.sink.read(keeperMetaPath(path)))) return;
+      const away = !r.flags.hostReachable;
+      if (away) await world.flip("hostReachable");
       r.sink.files.delete(path);
       r.filesChanged();
       await settle();
+      if (away) await world.flip("hostReachable");
     },
     async jump(ms: number): Promise<void> {
       /* A wall clock is wrong by days or years, but not from before 1970. */

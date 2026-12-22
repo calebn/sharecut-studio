@@ -172,9 +172,17 @@ const roomTone = named("roomTone", [guest], (w, g) => w.roomTone(g));
 const release = named("release", [], (w) => w.release());
 const lock = named("lockFile", [guest], (w, g) => w.lock(g));
 const closeDatabase = named("closeDatabase", [], (w) => w.closeDatabase());
-const direct = named("directRoute", [guest, take], (w, g, t) =>
-  w.directRoute(g, t),
+const direct = named(
+  "directRoute",
+  [guest, take, fc.constantFrom(0, 0, 1)],
+  (w, g, t, segment) => w.directRoute(g, t, segment),
 );
+const refuse = named(
+  "refusePresigns",
+  [fc.constantFrom("expired", "no_entitlement", null, null)],
+  (w, reason) => w.refusePresigns(reason),
+);
+const spoil = named("spoil", [guest, take], (w, g, t) => w.spoil(g, t));
 const jump = named(
   "jump",
   [fc.constantFrom(-400 * 24 * HOUR, -HOUR, HOUR, 40 * 24 * HOUR)],
@@ -210,6 +218,8 @@ const COMMANDS = [
   lock,
   closeDatabase,
   direct,
+  refuse,
+  spoil,
   jump,
   long,
 ];

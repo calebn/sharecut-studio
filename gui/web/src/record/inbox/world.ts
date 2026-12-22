@@ -25,7 +25,7 @@ async function factOf(
   if (source.unreadable) return unknown;
   try {
     const blob = await readWav(deps.sink, source.wavPath);
-    if (!blob) return unknown;
+    if (!blob) return { ...unknown, gone: true };
     const modified =
       (await deps.sink.modifiedAt?.(source.wavPath)) ??
       (blob as File).lastModified ??

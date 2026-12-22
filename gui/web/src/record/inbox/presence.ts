@@ -13,20 +13,27 @@ export type PageFact = (typeof FACTS)[number];
 /** True when the fact holds in any tab of this guest. */
 export type PageFacts = Record<PageFact, boolean>;
 
-export function createPresence(deps: InboxDeps) {
+export function createPresence(deps: InboxDeps, changed: () => void) {
   const { locks } = deps;
   const prefix = `sharecut-guest-inbox-page:${deps.sessionId}:${deps.participantId}:`;
   const tab = toHex(deps.random(8));
   const mine = new Map<PageFact, AbortController>();
   const others = new Set<PageFact>();
+  /** Other tabs' locks this one is queued behind, and those since let go. */
+  const watched = new Set<string>();
+  const freed = new Set<string>();
+  const stopping = new AbortController();
+  let holds = 0;
 
   const hold = (fact: PageFact): void => {
     if (!locks) return;
     const release = new AbortController();
     const { signal } = release;
     mine.set(fact, release);
+    /* A new name each time, so one let go is never taken again. */
+    holds += 1;
     locks
-      .request(`${prefix}${fact}:${tab}`, { signal }, async () => {
+      .request(`${prefix}${fact}:${tab}:${holds}`, { signal }, async () => {
         if (signal.aborted) return;
         announce(deps.channel);
         await new Promise((resolve) =>
@@ -34,6 +41,22 @@ export function createPresence(deps: InboxDeps) {
         );
       })
       .then(() => announce(deps.channel))
+      .catch(() => undefined);
+  };
+
+  /**
+   * A tab that closes says nothing, and a list of held locks can lag behind a
+   * release. Being granted the lock is the news that it went.
+   */
+  const watch = (name: string): void => {
+    if (!locks || watched.has(name)) return;
+    watched.add(name);
+    locks
+      .request(name, { signal: stopping.signal }, async () => {})
+      .then(() => {
+        freed.add(name);
+        changed();
+      })
       .catch(() => undefined);
   };
 
@@ -57,11 +80,14 @@ export function createPresence(deps: InboxDeps) {
       /* A query that fails leaves what the last one found. */
       const names = locks ? await locks.held().catch(() => null) : null;
       for (const fact of names ? FACTS : []) {
-        const elsewhere = names?.some(
+        const elsewhere = (names ?? []).filter(
           (name) =>
-            name.startsWith(`${prefix}${fact}:`) && !name.endsWith(`:${tab}`),
+            name.startsWith(`${prefix}${fact}:`) &&
+            !name.startsWith(`${prefix}${fact}:${tab}:`) &&
+            !freed.has(name),
         );
-        if (elsewhere) others.add(fact);
+        elsewhere.forEach(watch);
+        if (elsewhere.length) others.add(fact);
         else others.delete(fact);
       }
       return {
@@ -72,6 +98,7 @@ export function createPresence(deps: InboxDeps) {
     },
 
     stop(): void {
+      stopping.abort();
       for (const fact of FACTS) drop(fact);
     },
   };

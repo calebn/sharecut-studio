@@ -10,6 +10,7 @@ import { createAttemptStore, INBOX_DB_NAME } from "./attemptStore";
 import type { InboxBroker } from "./broker";
 import { digestWav } from "./digest.worker";
 import { createDigestClient } from "./digestClient";
+import type { InboxDeps } from "./ports";
 import { browserChannel, browserLocks } from "./ports";
 import { COPY_WITHDRAWN } from "./receipt";
 import { sealManifest, sealPart } from "./seal";
@@ -191,5 +192,49 @@ it("holds the upload while another tab can reach the host", async () => {
   expect(r.broker.envelopes.size).toBe(0);
   inRoom.stop();
   await expect.poll(() => r.broker.envelopes.size).toBe(1);
+  r.stopAll();
+});
+
+it("releases the saved file once another tab stops capturing", async () => {
+  await emptyDatabase();
+  const r = createRig();
+  const { wavPath } = await seedKeeper(r.sink);
+  let capturing = true;
+  let stopped = () => {};
+  const tab = (overrides: Partial<InboxDeps>) =>
+    r.client({
+      store: createAttemptStore(),
+      locks: browserLocks(),
+      channel: browserChannel("sharecut-guest-inbox-release"),
+      ...overrides,
+    });
+  const sender = tab({});
+  await openAndAccept(sender);
+  await sender.start();
+  await expect.poll(() => item(sender).receipt.phase).toBe("waiting_for_host");
+  const recording = tab({
+    capturing: {
+      get: () => capturing,
+      subscribe: (run) => {
+        stopped = run;
+        return () => {};
+      },
+    },
+  });
+  await recording.start();
+  await expect
+    .poll(async () => (await navigator.locks.query()).held?.length)
+    .toBeGreaterThanOrEqual(2);
+  const [attempt] = await sender.store.all();
+  r.broker.land(
+    attempt?.headerHash as string,
+    attempt?.frozen.fileSha256 as Uint8Array,
+  );
+  await sender.tryNow();
+  await expect.poll(() => item(sender).receipt.phase).toBe("saved");
+  expect(await r.sink.read(wavPath)).not.toBeNull();
+  capturing = false;
+  stopped();
+  await expect.poll(() => r.sink.read(wavPath)).toBeNull();
   r.stopAll();
 });
