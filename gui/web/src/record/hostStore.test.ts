@@ -210,6 +210,39 @@ describe("the held Quiet please countdown", () => {
   });
 });
 
+describe("the host's transport alert", () => {
+  const room = (extra: Partial<RecordSnapshot>): RecordSnapshot => ({
+    session_id: "room1",
+    state: "lobby",
+    take_index: -1,
+    participants: [],
+    caps: { recorded: 4, producers: 2 },
+    ...extra,
+  });
+
+  it("clears when a new take begins and stays through later snapshots of the same take", () => {
+    const store = useRecordHostStore;
+    store.getState().setSnapshot(null);
+    store.getState().setSnapshot(room({ server_time_ns: 1 }));
+    store.getState().setTransportError("Ava needs to join again.");
+    store.getState().setSnapshot(room({ server_time_ns: 2 }));
+    expect(store.getState().transportError).not.toBeNull();
+    store
+      .getState()
+      .setSnapshot(
+        room({ state: "recording", take_index: 0, server_time_ns: 3 }),
+      );
+    expect(store.getState().transportError).toBeNull();
+    store.getState().setTransportError("Later alert.");
+    store
+      .getState()
+      .setSnapshot(
+        room({ state: "recording", take_index: 0, server_time_ns: 4 }),
+      );
+    expect(store.getState().transportError).toBe("Later alert.");
+  });
+});
+
 describe("record room status", () => {
   const store = () => useRecordHostStore.getState();
   const reset = () =>
