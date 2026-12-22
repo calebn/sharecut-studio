@@ -20,6 +20,12 @@ from podcast_mcp.models.project_format import (
 from podcast_mcp.project.object_store import ObjectStore
 from podcast_mcp.project.snapshot_objects import migrate_snapshot_file
 from podcast_mcp.project.transcript_objects import take_migrated_objects
+from podcast_mcp.project.workspace_folders import (
+    HISTORY_FOLDERS,
+    SAVED_DIR,
+    SNAPSHOTS_DIR,
+    owned_folder,
+)
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
@@ -37,8 +43,9 @@ def upgrade_workspace(project_file: Path, output_dir: Path) -> UpgradeResult:
     """Copy the workspace of *project_file* to the new *output_dir* at the current format.
 
     The old file is read as plain JSON, never opened as a project. The source is left
-    unchanged; history, snapshots and media are copied byte for byte. The output appears
-    only when its upgraded project loads.
+    unchanged; history, snapshots and media are copied byte for byte, then the copied
+    snapshots are rewritten. Links are copied as links, except a linked history folder: the
+    copy gets its own files. The output appears only when its upgraded project loads.
     """
     project_file = Path(project_file)
     output_dir = Path(output_dir)
@@ -60,6 +67,7 @@ def upgrade_workspace(project_file: Path, output_dir: Path) -> UpgradeResult:
             from_version = _upgrade_document(data, project_file)
             objects = take_migrated_objects(data)
             shutil.copytree(source_dir, staging, symlinks=True, ignore=_skip_lock_files)
+            _copy_linked_history(source_dir, staging)
         ObjectStore(staging).put_all(objects.blobs)
         write_json_atomic(
             staging / EPISODE_PROJECT_FILENAME,
@@ -116,11 +124,32 @@ def _upgrade_document(data: dict[str, Any], project_file: Path) -> str:
         ) from exc
 
 
+def _copy_linked_history(source_dir: Path, staging: Path) -> None:
+    """Give *staging* its own files for every history folder that is a link in the source.
+
+    The link is read from the source, where a relative target still points at the right place.
+    """
+    for name in HISTORY_FOLDERS:
+        linked, copied = source_dir / name, staging / name
+        if not linked.is_symlink():
+            continue
+        copied.unlink()
+        if not linked.is_dir():
+            continue
+        if staging.resolve().is_relative_to(linked.resolve()):
+            raise CodedValueError(
+                f"{linked} links to a folder that holds the new project. "
+                "Replace the link with the history files, then upgrade again.",
+                code="upgrade_source_invalid",
+            )
+        shutil.copytree(linked, copied, symlinks=True)
+
+
 def _migrate_staged_snapshots(staging: Path) -> None:
     """Rewrite every copied history and saved snapshot at the current format, blobs first."""
-    for folder in ("snapshots", "saved"):
-        directory = staging / "history" / folder
-        if not directory.is_dir():
+    for name in (SNAPSHOTS_DIR, SAVED_DIR):
+        directory = owned_folder(staging, name)
+        if directory is None or not directory.is_dir():
             continue
         for snap_path in sorted(directory.rglob("*.json")):
             if snap_path.is_file():

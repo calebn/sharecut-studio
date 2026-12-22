@@ -16,7 +16,8 @@ snapshot purged, a tail cut or rollback that left a snapshot file behind) leaves
 
 A snapshot with no ``version`` key, or one older than 2.28, holds no references and is not
 read past its first bytes. Any root that cannot be read aborts the sweep before it deletes
-anything. Only ``episode.sharecut`` roots the sweep: a second project file in the folder (a
+anything, and a history folder that is a link skips it: a link whose target is away (an
+unplugged drive) would read as no snapshots, and their blobs would go. Only ``episode.sharecut`` roots the sweep: a second project file in the folder (a
 backup copy) is not a root, and its blobs can be swept; keep backups with their ``objects/``.
 The sweep runs at most once an hour, tracked by the modified time of
 ``artifacts/objects.swept`` (beside the commit lock; ``objects/`` holds only blobs).
@@ -40,6 +41,7 @@ from podcast_mcp.project.object_store import (
     ObjectUnavailableError,
     unavailable_error,
 )
+from podcast_mcp.project.workspace_folders import HISTORY_FOLDERS, SNAPSHOTS_DIR, owned_folder
 
 log = logging.getLogger(__name__)
 
@@ -89,7 +91,11 @@ def _holds_references(head: bytes) -> bool:
 
 def _json_files(directory: Path) -> list[Path]:
     try:
-        return sorted(p for p in directory.iterdir() if p.suffix == ".json" and p.is_file())
+        return sorted(
+            p
+            for p in directory.iterdir()
+            if p.suffix == ".json" and (p.is_file() or p.is_symlink())
+        )
     except FileNotFoundError:
         return []
 
@@ -99,12 +105,13 @@ def snapshots_dir_in_workspace(workspace: Path) -> Path | None:
 
     Nothing may be deleted through a link that leads out of the project folder.
     """
-    expected = workspace.resolve() / "history" / "snapshots"
-    resolved = (workspace / "history" / "snapshots").resolve()
-    if resolved != expected:
-        log.warning("Skipping pruned history snapshots outside project workspace: %s", resolved)
-        return None
-    return resolved
+    owned = owned_folder(workspace, SNAPSHOTS_DIR)
+    if owned is None:
+        log.warning(
+            "Skipping pruned history snapshots outside project workspace: %s",
+            workspace / SNAPSHOTS_DIR,
+        )
+    return owned
 
 
 def remove_orphan_snapshots(workspace: Path, history: ProjectHistory) -> int:
@@ -176,9 +183,12 @@ def sweep_objects(
     """
     workspace = project_file.parent
     objects_dir = workspace / OBJECTS_DIRNAME
-    if objects_dir.is_symlink():
+    if owned_folder(workspace, OBJECTS_DIRNAME) is None:
         raise unavailable_error("the objects folder is a symbolic link")
     if not objects_dir.is_dir():
+        return SweepResult(0, 0, 0, 0)
+    if any(owned_folder(workspace, name) is None for name in HISTORY_FOLDERS):
+        log.warning("Skipped the object sweep: the history folder of %s is a link", workspace)
         return SweepResult(0, 0, 0, 0)
     history_dir = workspace / "history"
     removed_snapshots = remove_orphan_snapshots(workspace, history)

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Protocol
 
 from podcast_mcp.models.project_errors import ProjectUnreadableError
+from podcast_mcp.project.workspace_folders import owned_folder
 from podcast_mcp.util.atomic_file import atomic_write
 
 OBJECTS_DIRNAME = "objects"
@@ -108,6 +109,7 @@ class LayeredObjects:
 
 class ObjectStore:
     def __init__(self, workspace: Path) -> None:
+        self.workspace = workspace
         self.directory = workspace / OBJECTS_DIRNAME
 
     def path(self, sha256: str) -> Path:
@@ -116,7 +118,7 @@ class ObjectStore:
         return self.directory / sha256
 
     def _check_directory(self) -> None:
-        if self.directory.is_symlink():
+        if owned_folder(self.workspace, OBJECTS_DIRNAME) is None:
             raise unavailable_error("the objects folder is a symbolic link")
 
     def _read_clean(self, sha256: str) -> bytes | None:

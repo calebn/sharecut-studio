@@ -37,6 +37,7 @@ from podcast_mcp.project.snapshot_objects import (
     read_snapshot_file,
     snapshot_json_dict,
 )
+from podcast_mcp.project.workspace_folders import SAVED_DIR, SNAPSHOTS_DIR, owned_folder
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
@@ -113,6 +114,9 @@ def remove_saved_snapshot(project: EpisodeProject, snapshot_id: str) -> None:
     if _GENERATED_SNAPSHOT_ID.fullmatch(snapshot_id) is None:
         log.warning("Skipping unsafe saved snapshot id %r", snapshot_id)
         return
+    if owned_folder(project.workspace_path(), SAVED_DIR) is None:
+        log.warning("Leaving saved snapshot %s behind a linked history folder", snapshot_id)
+        return
     saved_snapshot_path(history_index_path(project), snapshot_id).unlink(missing_ok=True)
 
 
@@ -153,9 +157,13 @@ def rollback_history(
     """Undo an uncommitted history write: restore the index, then delete the new snapshots.
 
     Snapshots are removed only once the index no longer lists them, so a failed restore
-    raises and leaves them in place.
+    raises and leaves them in place. Behind a linked history folder they are left in place
+    too: an orphaned snapshot is harmless, and another project may use that folder.
     """
     restore_history_index(index_path, index_before)
+    if owned_folder(index_path.parent.parent, SNAPSHOTS_DIR) is None:
+        log.warning("Leaving new history snapshots behind a linked history folder")
+        return
     for entry_id in new_entry_ids:
         history_snapshot_path(index_path, entry_id).unlink(missing_ok=True)
 

@@ -87,8 +87,15 @@ def publish_snapshot(workspace: Path, path: Path, snap: ProjectStateSnapshot) ->
 
 
 def migrate_snapshot_file(path: Path, workspace: Path) -> None:
-    """Rewrite one copied snapshot file to the supported version (the upgrade command only)."""
+    """Rewrite one copied snapshot file to the supported version (the upgrade command only).
+
+    A JSON file that is not a snapshot is left as copied.
+    """
     data = json.loads(read_text_shared(path))
-    if not isinstance(data, dict) or data.get("version") == SUPPORTED_PROJECT_VERSION:
+    if (
+        not isinstance(data, dict)
+        or "timeline" not in data
+        or data.get("version") == SUPPORTED_PROJECT_VERSION
+    ):
         return
     publish_snapshot(workspace, path, snapshot_from_document(data, workspace, path.name))
