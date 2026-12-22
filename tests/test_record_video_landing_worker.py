@@ -861,6 +861,7 @@ def test_a_guest_with_no_consent_window_in_the_take_is_refused(
                     "consent_windows": {
                         pid: spans for pid, spans in t.consent_windows.items() if pid != world.guest
                     }
+                    # A non-empty dict keeps the take out of the windowless (roster) branch.
                     or {"someone-else": []}
                 }
             )
