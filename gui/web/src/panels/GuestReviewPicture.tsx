@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { loadReviewVersionStatus } from "../api";
 import {
   usePlaybackStarted,
   useQuantizedPlayheadSec,
 } from "../hooks/useQuantizedPlayheadSec";
 import { useModels } from "../models";
-import { canComment, isGuestSession } from "../shareMode";
+import { canComment, isGuestSession, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useGuestReviewPictureSeed } from "../state/reviewPictureSync";
 import type { GuestReviewPicturePayload } from "../types/project";
@@ -24,6 +25,13 @@ import {
 
 function readLivePlayheadSec(): number {
   return useDawStore.getState().playheadSec;
+}
+
+/** A video the host no longer sends: the link's view says why, such as its traffic limit. */
+function refreshPicture(projectPath: string): void {
+  const token = shareTokenFromKey(projectPath);
+  // Offline or revoked, the page keeps what it has and offers Retry.
+  if (token) loadReviewVersionStatus(token).catch(() => undefined);
 }
 
 export type GuestReviewPictureProps = {
@@ -154,6 +162,7 @@ export function GuestReviewPicture({
       }
       canAttachFrame={allowAttachFrame}
       onAttachFrame={onAttachFrame}
+      onVideoError={() => refreshPicture(projectPath)}
       started={started || (currentTimeSec ?? quantizedTimeSec ?? 0) > 0}
       {...mapped}
     />

@@ -1330,6 +1330,7 @@ Guest WS fanout (host→guest) is unlimited; only inbound guest→host text fram
 | `PODCAST_AUTH_PASSKEY_BEGIN_RPM` / `_BURST` | Passkey sign-in starts per client address |
 | `PODCAST_AUTH_PASSKEY_FINISH_RPM` / `_BURST` | Passkey sign-in completions per client address |
 | `PODCAST_AUTH_AGENT_CREDENTIAL_RPM` / `_BURST` | Agent credential requests per client address |
+| `PODCAST_REVIEW_PICTURE_BYTES_BURST` / `_RPM` | Host-side video bytes per review link: 5 GB, earned back over a day; then its guests get stills until 5% is back, and sound is untouched. Kept in memory, so a restart starts afresh |
 | `PODCAST_GUEST_WS_CONCURRENT` | Host-side max guest ShareCut Studio WS per token (default 8) |
 | `PODCAST_GUEST_WS_PRESENCE_RPM` / `_BURST` | Host per-connection guest Presence frames (900/min burst 60) |
 | `PODCAST_GUEST_WS_PRESENCE_TOKEN_RPM` / `_BURST` | Host per-token guest Presence frames (3600/min burst 200) |

@@ -59,6 +59,11 @@ class RateLimitDecision:
         return str(max(1, int(self.retry_after_sec + 0.999)))
 
 
+#: The part of its burst a charged bucket earns back before it serves again. Serving at the
+#: first token would switch a video on and off every few seconds.
+_RESUME_FRACTION = 0.05
+
+
 class TokenBucket:
     """Thread-safe token bucket: ``rate_per_min`` refill, ``burst`` capacity."""
 
@@ -72,6 +77,7 @@ class TokenBucket:
         self.rate_per_sec = max(0.0, float(rate_per_min)) / 60.0
         self.burst = max(1.0, float(burst))
         self._tokens = self.burst
+        self._spent = False
         self._clock = clock
         self._updated = self._clock()
         self._lock = threading.Lock()
@@ -80,18 +86,30 @@ class TokenBucket:
         """Return ``(allowed, retry_after_sec)``."""
         need = max(0.0, float(n))
         with self._lock:
-            now = self._clock()
-            elapsed = now - self._updated
-            self._updated = now
-            if self.rate_per_sec > 0:
-                self._tokens = min(self.burst, self._tokens + elapsed * self.rate_per_sec)
-            if self._tokens >= need:
+            self._refill()
+            floor = self.burst * _RESUME_FRACTION if self._spent else 0.0
+            deficit = floor + need - self._tokens
+            if deficit <= 0:
+                self._spent = False
                 self._tokens -= need
                 return True, 0.0
-            deficit = need - self._tokens
             if self.rate_per_sec <= 0:
                 return False, 60.0
             return False, deficit / self.rate_per_sec
+
+    def charge(self, n: float) -> None:
+        """Take *n* that was already used, even past zero: then ``try_take`` says no for a while."""
+        with self._lock:
+            self._refill()
+            self._tokens -= max(0.0, float(n))
+            self._spent = self._spent or self._tokens < 0
+
+    def _refill(self) -> None:
+        now = self._clock()
+        elapsed = now - self._updated
+        self._updated = now
+        if self.rate_per_sec > 0:
+            self._tokens = min(self.burst, self._tokens + elapsed * self.rate_per_sec)
 
 
 class KeyedLimiter:
@@ -122,6 +140,10 @@ class KeyedLimiter:
             bucket=self.bucket_name,
             retry_after_sec=retry,
         )
+
+    def charge(self, key: str, n: float) -> None:
+        """Count *n* that *key* already used, such as bytes sent."""
+        self._bucket_for(key).charge(n)
 
     def _bucket_for(self, key: str) -> TokenBucket:
         with self._lock:

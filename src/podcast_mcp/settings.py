@@ -505,6 +505,16 @@ VARIABLES: tuple[Variable, ...] = (
         "Limits",
         ("PODCAST_RATE_LIMIT", "Host rate limiting; 0, false, no or off disables.", "1"),
         ("PODCAST_RATE_LIMIT_AUDIO_CONCURRENT", "In-flight audio requests allowed.", "8"),
+        (
+            "PODCAST_REVIEW_PICTURE_BYTES_BURST",
+            "Video bytes one review link may send before its guests get stills.",
+            "5000000000",
+        ),
+        (
+            "PODCAST_REVIEW_PICTURE_BYTES_RPM",
+            "Video bytes per minute a review link earns back.",
+            "3500000",
+        ),
         ("PODCAST_GUEST_WS_CONCURRENT", "Concurrent guest websockets per share token.", "8"),
         ("PODCAST_RELAY_TOKEN_CONCURRENT", "Relay in-flight requests per share token.", "24"),
         ("PODCAST_RELAY_HOST_CONCURRENT", "Relay in-flight requests per host.", "96"),

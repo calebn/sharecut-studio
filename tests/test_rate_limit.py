@@ -42,6 +42,21 @@ def test_token_bucket_burst_then_refill():
     assert b.try_take()[0] is True
 
 
+def test_a_charge_past_zero_waits_for_a_reserve():
+    clock = {"t": 0.0}
+    bucket = TokenBucket(rate_per_min=60, burst=100, clock=lambda: clock["t"])
+    bucket.charge(99)
+    assert bucket.try_take(0) == (True, 0.0)
+    bucket.charge(3)  # one second of refill never came: 2 below zero
+    assert bucket.try_take(0) == (False, 7.0)  # back to zero, then 5% of the burst
+    clock["t"] = 6.0
+    assert bucket.try_take(0) == (False, 1.0)
+    clock["t"] = 7.0
+    assert bucket.try_take(0) == (True, 0.0)
+    bucket.charge(4)
+    assert bucket.try_take(0) == (True, 0.0), "the reserve can be used once it is back"
+
+
 def test_keyed_limiter_isolates_keys():
     lim = KeyedLimiter(rate_per_min=60, burst=1, bucket_name="t")
     assert lim.allow("a").allowed

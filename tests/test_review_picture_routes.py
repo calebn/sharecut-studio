@@ -34,6 +34,10 @@ from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY
 from podcast_mcp.services.collaboration.share_pause import set_share_paused
 from podcast_mcp.services.media import VideoProxyService
+from podcast_mcp.services.remote_mcp.limits import (
+    get_host_limiters,
+    reset_host_limiters_for_tests,
+)
 
 FP_A = "aaaa1111bbbb2222"
 FP_OTHER = "cccc3333dddd4444"
@@ -527,3 +531,49 @@ def test_a_camera_added_later_stays_off_links_published_without_one(
     for token in (pinned, paused):
         assert _pictures(client, token) is None
         assert client.get(f"/api/review/{token}/{asset}").status_code == 404
+
+
+def test_a_link_that_sent_its_share_of_video_keeps_stills_and_sound(
+    request: pytest.FixtureRequest,
+    minimal_project: Path,
+    sample_wav: Path,
+    tmp_workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    monkeypatch.setenv("PODCAST_REVIEW_PICTURE_BYTES_BURST", "40")
+    monkeypatch.setenv("PODCAST_REVIEW_PICTURE_BYTES_RPM", "0")
+    request.addfinalizer(reset_host_limiters_for_tests)
+    reset_host_limiters_for_tests()
+    ws = _seed_camera_episode(minimal_project, sample_wav, with_camera=True)
+    _populate_cache(ws)
+    shares = ShareService(ws)
+    ver = ReviewService(ws).publish(label="Guest v1")
+    token, other = (shares.create(review_version_id=ver["id"])["token"] for _ in range(2))
+    client = TestClient(create_app(static_dir=_dist(tmp_path)))
+    video = f"picture/{FP_A}/proxies/360p/seg_00000.mp4"
+
+    def picture() -> dict[str, Any]:
+        return client.get(f"/api/review/{token}/project").json()["review_picture"]
+
+    # A request for part of a file counts that part, and HEAD counts nothing.
+    for _ in range(2):
+        part = client.get(f"/api/review/{token}/{video}", headers={"Range": "bytes=0-15"})
+        assert part.status_code == 206
+        assert client.head(f"/api/review/{token}/{video}").status_code == 200
+    assert not picture().get("egressExhausted")
+    assert client.get(f"/api/review/{token}/{video}").status_code == 200
+
+    gate = get_host_limiters().audio_concurrent
+    assert all(gate.try_enter(token).allowed for _ in range(gate.limit)), "every slot is free"
+    gate.reset()
+
+    refused = client.get(f"/api/review/{token}/{video}")
+    assert refused.status_code == 429
+    assert int(refused.headers["retry-after"]) >= 1
+    assert picture()["egressExhausted"] is True
+    still = f"/api/review/{token}/picture/{FP_A}/stills/still_0000001000.jpg"
+    assert client.get(still).status_code == 200
+    assert client.get(f"/api/review/{token}/audio").status_code == 200
+    assert client.get(f"/api/review/{other}/{video}").status_code == 200

@@ -56,6 +56,15 @@ class HostLimiters(LimiterSet):
     TABLE = (
         RateSpec("read", "host_read", "PODCAST_RATE_LIMIT_READ", 300.0, 60.0),
         RateSpec("mutate", "host_mutate", "PODCAST_RATE_LIMIT_MUTATE", 60.0, 20.0),
+        # Video bytes one review link may send: 5 GB, earned back over a day. That slows how fast
+        # one link's picture uses the relay's monthly allowance, which carries every link's sound.
+        RateSpec(
+            "review_picture_bytes",
+            "host_review_picture_bytes",
+            "PODCAST_REVIEW_PICTURE_BYTES",
+            3_500_000.0,
+            5_000_000_000.0,
+        ),
         GateSpec(
             "audio_concurrent", "host_audio_concurrent", "PODCAST_RATE_LIMIT_AUDIO_CONCURRENT", 8
         ),
@@ -130,6 +139,7 @@ class HostLimiters(LimiterSet):
     )
 
     read: KeyedLimiter
+    review_picture_bytes: KeyedLimiter
     mutate: KeyedLimiter
     audio_concurrent: ConcurrencyGate
     guest_ws_concurrent: ConcurrencyGate

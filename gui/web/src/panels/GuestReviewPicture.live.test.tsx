@@ -1,7 +1,17 @@
-import { act, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
+import {
+  rememberGuestReviewPicture,
+  resetReviewPictureSync,
+} from "../state/reviewPictureSync";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
 import type { GuestReviewPicturePayload } from "../types/project";
@@ -95,6 +105,7 @@ describe("GuestReviewPicture live quantized playback and capability gate", () =>
 
   afterEach(() => {
     vi.restoreAllMocks();
+    resetReviewPictureSync();
     window.localStorage.clear();
     useDawStore.setState({
       project: null,
@@ -382,5 +393,51 @@ describe("GuestReviewPicture live quantized playback and capability gate", () =>
     ).not.toBeInTheDocument();
 
     await expectNoA11yViolations(container);
+  });
+
+  it("switches to stills when the link sent all the video it may", async () => {
+    seedGuestPictureSession({ playheadSec: 2.5, reviewPicture: null });
+    rememberGuestReviewPicture("share:tok-live", PAYLOAD);
+    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({
+        review_picture: { ...PAYLOAD, egressExhausted: true },
+      }),
+    );
+    const { container } = render(
+      <GuestReviewPicture guestShare videoEnabled />,
+    );
+    const video = container.querySelector("video");
+    if (!video) throw new Error("no video");
+
+    fireEvent.error(video);
+
+    await waitFor(() =>
+      expect(container.querySelector("img")).toHaveAttribute(
+        "src",
+        "review/tok-live/stills/still-0.jpg",
+      ),
+    );
+    expect(String(fetched.mock.calls[0]?.[0])).toContain(
+      "/api/review/tok-live/project",
+    );
+
+    act(() => useDawStore.setState({ playheadSec: 12 }));
+    expect(
+      await screen.findByText(
+        "Video paused to save bandwidth; audio continues unaffected.",
+      ),
+    ).toBeVisible();
+    expect(container.querySelector("video")).toBeNull();
+
+    // The link may send video again: the file that was refused is tried again by itself.
+    act(() => useDawStore.setState({ playheadSec: 2.5 }));
+    act(() => rememberGuestReviewPicture("share:tok-live", PAYLOAD));
+    await waitFor(() =>
+      expect(container.querySelector("video")).toHaveAttribute(
+        "src",
+        "review/tok-live/540p/seg-0.mp4",
+      ),
+    );
+    expect(screen.queryByText(/couldn't load/)).toBeNull();
   });
 });

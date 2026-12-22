@@ -1002,6 +1002,8 @@ read pipeline settings.
 | --- | --- | --- |
 | `PODCAST_RATE_LIMIT` | `1` | Host rate limiting; 0, false, no or off disables. |
 | `PODCAST_RATE_LIMIT_AUDIO_CONCURRENT` | `8` | In-flight audio requests allowed. |
+| `PODCAST_REVIEW_PICTURE_BYTES_BURST` | `5000000000` | Video bytes one review link may send before its guests get stills. |
+| `PODCAST_REVIEW_PICTURE_BYTES_RPM` | `3500000` | Video bytes per minute a review link earns back. |
 | `PODCAST_GUEST_WS_CONCURRENT` | `8` | Concurrent guest websockets per share token. |
 | `PODCAST_RELAY_TOKEN_CONCURRENT` | `24` | Relay in-flight requests per share token. |
 | `PODCAST_RELAY_HOST_CONCURRENT` | `96` | Relay in-flight requests per host. |

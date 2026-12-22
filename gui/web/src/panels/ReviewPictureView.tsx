@@ -123,6 +123,7 @@ function stageClassName(
 export function ReviewPictureBody({
   model,
   onAttachFrame,
+  onVideoError,
   canAttachFrame = true,
   currentTimeSec,
   getCurrentTimeSec,
@@ -131,6 +132,7 @@ export function ReviewPictureBody({
 }: {
   readonly model: ReviewPictureModel;
   readonly onAttachFrame?: (attachment: CommentFrameAttachment) => void;
+  readonly onVideoError?: () => void;
   readonly canAttachFrame?: boolean;
   readonly currentTimeSec?: number;
   readonly getCurrentTimeSec?: () => number;
@@ -151,6 +153,8 @@ export function ReviewPictureBody({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
 
+  // A failure ends with the picture it was about, so the same file is tried again later.
+  if (failedUrl !== null && activeEntry === null) setFailedUrl(null);
   const mediaFailed = activeEntry !== null && failedUrl === activeEntry.uri;
   const activeIsStill = activeEntry?.tier === "full_res_still";
   const activeIsVideo =
@@ -243,7 +247,10 @@ export function ReviewPictureBody({
               onLoadedData={() => {
                 if (failedUrl !== null) setFailedUrl(null);
               }}
-              onError={() => setFailedUrl(activeEntry.uri)}
+              onError={() => {
+                setFailedUrl(activeEntry.uri);
+                onVideoError?.();
+              }}
             />
           ) : mediaFailed ? (
             <>
@@ -293,6 +300,7 @@ export function ReviewPictureBody({
 
 export type ReviewPictureViewProps = UseReviewPictureOptions & {
   readonly onAttachFrame?: (attachment: CommentFrameAttachment) => void;
+  readonly onVideoError?: () => void;
   readonly canAttachFrame?: boolean;
   readonly currentTimeSec?: number;
   readonly getCurrentTimeSec?: () => number;
@@ -308,6 +316,7 @@ export type ReviewPictureViewProps = UseReviewPictureOptions & {
 export function ReviewPictureView(props: ReviewPictureViewProps) {
   const {
     onAttachFrame,
+    onVideoError,
     canAttachFrame = true,
     currentTimeSec,
     getCurrentTimeSec,
@@ -334,6 +343,7 @@ export function ReviewPictureView(props: ReviewPictureViewProps) {
     <ReviewPictureBody
       model={model}
       onAttachFrame={onAttachFrame}
+      onVideoError={onVideoError}
       canAttachFrame={canAttachFrame}
       currentTimeSec={currentTimeSec}
       getCurrentTimeSec={getCurrentTimeSec}
