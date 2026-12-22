@@ -846,8 +846,8 @@
         "artifacts/review/*/mix.*"
       ],
       "owner": "src/podcast_mcp/services/collaboration/review_versions.py",
-      "role": "derived",
-      "deletable": true,
+      "role": "authoritative",
+      "deletable": false,
       "copied_on_duplicate": false,
       "copied_on_move": true,
       "literals": [
@@ -855,7 +855,7 @@
         "peaks.json",
         "review"
       ],
-      "note": "Published review versions: guest timeline snapshot, peaks and mixed audio."
+      "note": "Published review versions: guest timeline snapshot, peaks and mixed audio are immutable and never pruned; deleting one makes pinned Listen links refuse with 409 frozen_review_view_unavailable or review_media_not_found."
     },
     {
       "id": "review-paused",
@@ -864,14 +864,14 @@
         "artifacts/review/paused/**"
       ],
       "owner": "src/podcast_mcp/services/collaboration/share_pause.py",
-      "role": "derived",
-      "deletable": true,
+      "role": "authoritative",
+      "deletable": false,
       "copied_on_duplicate": false,
       "copied_on_move": true,
       "literals": [
         "meta.json"
       ],
-      "note": "Frozen copy served while a live review link is paused."
+      "note": "Frozen copy taken at pause time and served while a live review link is paused; it cannot be rebuilt, and deleting it makes the paused link fail with 409 paused_review_view_unavailable."
     },
     {
       "id": "review-staging",
