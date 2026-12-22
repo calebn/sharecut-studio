@@ -192,3 +192,34 @@ def test_share_views_that_reload_from_disk_drop_a_missing_history(
     _chapter(target, "Two")
     _undo(target)
     assert _titles(target) == ["Intro"]
+
+
+@pytest.mark.parametrize("missing", ["before", "after", "out_of_range"])
+def test_ab_play_against_a_missing_step_is_refused_before_anything_moves(
+    minimal_project: Path, missing: str
+) -> None:
+    from podcast_mcp.services.document.play import PlayRequest, PlayService
+
+    for title in ("Intro", "Two", "Three"):
+        _chapter(minimal_project, title)
+    cursor = load_project(minimal_project).history.cursor
+    before, after = 1, cursor - 1
+    if missing == "before":
+        _drop_snapshot(minimal_project, before)
+    elif missing == "after":
+        _drop_snapshot(minimal_project, after)
+    else:
+        after = cursor + 5
+    ws = ProjectWorkspace.open(minimal_project)
+
+    with pytest.raises((CodedValueError, ValueError)) as refused:
+        PlayService(ws).play_history_ab(
+            before, after, PlayRequest(source="mix", start_sec=0.0, end_sec=0.5), dry_run=True
+        )
+
+    if missing == "out_of_range":
+        assert "History index out of range" in str(refused.value)
+    else:
+        assert getattr(refused.value, "code", None) == "history_step_missing"
+    assert load_project(minimal_project).history.cursor == cursor
+    assert _titles(minimal_project) == ["Intro", "Two", "Three"]
