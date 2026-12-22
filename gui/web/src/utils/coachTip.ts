@@ -5,7 +5,8 @@ export type CoachTipId =
   | "selectionHandles"
   | "undo"
   | "rangeToggle"
-  | "holdToChoose";
+  | "holdToChoose"
+  | "selectWord";
 
 export const COACH_TIPS: Record<CoachTipId, string> = {
   trim: "Drag the edges to trim",
@@ -13,6 +14,7 @@ export const COACH_TIPS: Record<CoachTipId, string> = {
   undo: "Two-finger tap to undo",
   rangeToggle: "Drag across a lane to select",
   holdToChoose: "Hold to choose between overlapping items",
+  selectWord: "Touch and hold a word to select it",
 };
 
 export type CoachTipOwner = symbol;

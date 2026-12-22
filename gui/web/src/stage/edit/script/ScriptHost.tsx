@@ -22,6 +22,7 @@ import type {
 import { useCoachTip } from "../../../system/useCoachTip";
 import { useStableCallback } from "../../../utils/useStableCallback";
 import { clearSelectionAction } from "../../hosts/clearSelectionAction";
+import { SelectWordTip } from "./SelectWordTip";
 import { scriptGuestOf } from "./scriptGuest";
 import { scriptRevealOwed, useLinkedReveal } from "./useLinkedReveal";
 import { useScriptCarets } from "./useScriptCarets";
@@ -308,6 +309,7 @@ export function ScriptHost({
         onBackToPlayhead={backToPlayhead}
         onUserScroll={playback.onUserScroll}
       />
+      {phone ? <SelectWordTip ready={hasWords && loading !== true} /> : null}
       {speaker.open ? (
         <SpeakerPopover
           people={speaker.open.people}
