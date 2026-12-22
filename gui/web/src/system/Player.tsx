@@ -12,12 +12,11 @@ import {
 import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
 import { useLongPress } from "../hooks/useLongPress";
 import { ariaKeyShortcutsFor } from "../keymap/registry";
-import { formatDisplayFromAria } from "../keymap/shortcutDisplay";
+import { titleWithAriaKey as withKey } from "../keymap/shortcutDisplay";
 import { presenceColorVar } from "../presence/colors";
 import { Menu, MenuSection, Pill, SegmentedControl, ToggleButton } from "../ui";
 import { unavailableReason } from "../ui/disabledReason";
 import { useResizeObserver } from "../ui/useResizeObserver";
-import { isApplePlatform } from "../utils/platform";
 import { formatPlaybackSpeed } from "../utils/playbackSpeedPref";
 import { SKIP_SEC } from "../utils/time";
 import { HistoryButtons, type HistoryButtonsProps } from "./HistoryButtons";
@@ -358,10 +357,6 @@ function AbLabel({ word, letter }: { word: string; letter: string }) {
     </>
   );
 }
-
-/** `key` is an `aria-keyshortcuts` chord; the title shows it in the one display notation. */
-const withKey = (title: string, key?: string) =>
-  key ? `${title} (${formatDisplayFromAria(key, isApplePlatform())})` : title;
 
 /**
  * The A/B audition control (design system 21): A is the original, B the edit.
