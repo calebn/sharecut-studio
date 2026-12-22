@@ -634,7 +634,7 @@ def _safe_delete_cache_entry(
             for item in it:
                 item_path = Path(item.path)
                 if item.is_symlink() or not item.is_dir(follow_symlinks=False):
-                    item_path.unlink()
+                    item_path.unlink(missing_ok=True)  # a build may just have published it
                 else:
                     stack.append((item_path, False))
 
@@ -676,13 +676,15 @@ def evict_lru(
         for entry in evictable:
             if remaining <= limit:
                 break
-            if _safe_delete_cache_entry(root_resolved, entry.path, workspace_root):
-                entry_size = entry.buckets.total_bytes
-                remaining = max(0, remaining - entry_size)
-                freed += entry_size
-                evicted.append(entry.quick_fp)
-            else:
-                skipped_unsafe.append(entry.quick_fp)
+            try:
+                deleted = _safe_delete_cache_entry(root_resolved, entry.path, workspace_root)
+            except OSError:
+                deleted = False  # a build or a player is using it; the next eviction tries again
+            left = 0 if deleted else _dir_bytes_no_symlinks(entry.path)
+            entry_freed = max(0, entry.buckets.total_bytes - left)
+            remaining = max(0, remaining - entry_freed)
+            freed += entry_freed
+            (evicted if deleted else skipped_unsafe).append(entry.quick_fp)
 
     return EvictionResult(
         evicted_quick_fps=tuple(evicted),

@@ -202,6 +202,32 @@ def test_lru_eviction_preserves_pinned_active_entries_and_evicts_oldest(tmp_path
     assert (location.cache_root / fp_newest).exists()
 
 
+def test_eviction_skips_an_entry_that_a_build_is_writing_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    location = resolve_video_cache_location(tmp_path / "show")
+    root = location.cache_root
+    _seed_bucket_file(root, "fp_being_built", "proxies_540p", "seg.mp4", 400, now_ms=100)
+    _seed_bucket_file(root, "fp_idle_entry", "proxies_540p", "seg.mp4", 300, now_ms=200)
+    busy_dir = root / "fp_being_built" / "proxies" / "540p"
+    late = busy_dir / "part-late.mp4"
+    real_rmdir = Path.rmdir
+
+    def rmdir(self: Path) -> None:
+        if self == busy_dir:
+            late.write_bytes(b"x" * 50)  # published between the listing and the rmdir
+        real_rmdir(self)
+
+    monkeypatch.setattr(Path, "rmdir", rmdir)
+    result = evict_lru(root, target_bytes=0, disk_usage=_fake_disk_usage(10_000, 5_000))
+
+    assert result.evicted_quick_fps == ("fp_idle_entry",)
+    assert result.skipped_unsafe_entries == ("fp_being_built",)
+    assert late.exists()
+    assert result.bytes_after == 50
+    assert result.bytes_freed == result.bytes_before - 50
+
+
 def test_eviction_and_free_space_never_touch_protected_paths_or_symlinks(tmp_path: Path) -> None:
     ws = tmp_path / "show_protected"
     protected_files: list[Path] = []
