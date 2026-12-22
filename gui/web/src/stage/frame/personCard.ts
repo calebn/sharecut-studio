@@ -26,6 +26,8 @@ export type PersonCard = {
   srParts: readonly string[];
   badge: StageId | null;
   goTo: boolean;
+  /** A Go to row kept on screen that has nowhere to go. */
+  nowhere: boolean;
   following: boolean;
   left: boolean;
 };
@@ -74,6 +76,7 @@ export function personCard(
     srParts,
     badge: viewer ? presenceStage(client, viewer.stage) : null,
     goTo: Boolean(plan?.moves),
+    nowhere: false,
     following: followingClientId === client.client_id,
     left: false,
   };
