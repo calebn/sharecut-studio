@@ -47,7 +47,7 @@ test.describe("video studio cross-browser compatibility", () => {
     const pageErrors: Error[] = [];
     page.on("pageerror", (error) => pageErrors.push(error));
 
-    await enableVideoCapabilityAndStubApi(page);
+    await enableVideoCapabilityAndStubApi(page, { patchHostSocket: true });
     await openHostProject(page);
 
     const videoButton = page.getByRole("button", {
@@ -86,24 +86,19 @@ test.describe("video studio cross-browser compatibility", () => {
       await expectNoHorizontalOverflow(page);
     }
 
-    const deck = dialog.getByRole("toolbar", {
+    const deck = dialog.getByRole("group", {
       name: "Program switching controls",
     });
     await expect(deck).toBeVisible();
-    await deck.focus();
-    await deck.press("Alt+Digit1");
-    const clearPreview = dialog.getByRole("button", {
-      name: "Clear preview",
-      exact: true,
-    });
-    await expect(clearPreview).toBeVisible();
-
-    // First Escape inside Program deck clears preview without closing the studio sheet.
-    await page.keyboard.press("Escape");
-    await expect(clearPreview).toBeHidden();
+    const preview = dialog.getByText(/^Previewing Host camera/);
+    await page.keyboard.down("Alt");
+    await page.keyboard.down("Digit1");
+    await expect(preview).toBeVisible();
+    await page.keyboard.up("Digit1");
+    await page.keyboard.up("Alt");
+    await expect(preview).toBeHidden();
     await expect(dialog).toBeVisible();
 
-    // Second Escape closes the Video studio sheet cleanly.
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     expect(pageErrors).toEqual([]);
