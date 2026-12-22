@@ -9,7 +9,7 @@ import {
   useRef,
 } from "react";
 import { capabilityTooltip } from "../capabilities/copy";
-import { isCrossfadeJoin, isCutJoin } from "../edit/joinRender";
+import { isCrossfadeJoin, isCutJoin, isJoin } from "../edit/joinRender";
 import { SPACE_PLAYS } from "../keymap/typing";
 import type { CoachHint } from "../system/CoachTip";
 import type { ClipRow } from "../types/project";
@@ -22,6 +22,7 @@ import {
 } from "../utils/clipTiming";
 import { rippleDetail } from "../utils/ripplePreview";
 import type { ClipBlockGeometry } from "./clipBlockGeometry";
+import { fittedClipLabel } from "./clipLabelFit";
 import { FadeCurves } from "./FadeCurves";
 import { HIT_SURFACE_PROPS, hitTargetProps } from "./hitTargets";
 import {
@@ -247,7 +248,12 @@ export function ClipBlockView({
     trackLabel,
     role,
   });
-  const label = clipLabel(labels.speaker, labels.duration, width);
+  const label = fittedClipLabel(
+    clipLabel(labels.speaker, labels.duration, width),
+    width,
+    clip.join_left_clip_id != null ||
+      (nextClip != null && isJoin(clip, nextClip)),
+  );
   const handleKeyDown =
     (handle: ClipHandle) => (e: ReactKeyboardEvent<HTMLButtonElement>) => {
       const drafting = fadeDragEdge != null || trimDragging;
