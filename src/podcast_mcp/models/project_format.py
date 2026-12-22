@@ -472,7 +472,6 @@ def apply_editable_snapshot(
     from podcast_mcp.models.timeline import TimelineSection
     from podcast_mcp.project.transcript_objects import hydrate_section
 
-    # Decoded first: a blob that is gone must leave the project as it was.
     transcripts = hydrate_section(snap["transcripts"] or {}, objects)
     project.sources = keep_remote_copies(project.sources, snap.get("sources", []))
     project.timeline = TimelineSection.model_validate(snap["timeline"])

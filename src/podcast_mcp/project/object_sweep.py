@@ -36,6 +36,7 @@ from podcast_mcp.models.episode import workspace_artifacts_dir
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.object_store import (
     OBJECTS_DIRNAME,
+    SHA256_NAME,
     ObjectUnavailableError,
     unavailable_error,
 )
@@ -46,7 +47,6 @@ SWEEP_INTERVAL_SEC = 3600.0
 GRACE_SEC = 3600.0
 SWEEP_STATE_NAME = "objects.swept"
 _REF = re.compile(rb'"([0-9a-f]{64})"')
-_OBJECT_NAME = re.compile(r"[0-9a-f]{64}\Z")
 _GENERATED_SNAPSHOT_FILE = re.compile(r"[0-9a-f]{12}\.json\Z")
 _VERSION_HEAD = re.compile(rb'\A\s*\{\s*"version"\s*:\s*"(\d+)\.(\d+)"')
 _HEAD_BYTES = 128
@@ -130,7 +130,7 @@ def _sweep_unmarked(objects_dir: Path, marked: set[str], cutoff: float) -> tuple
     removed = size = 0
     with os.scandir(objects_dir) as entries:
         for entry in entries:
-            is_blob = _OBJECT_NAME.fullmatch(entry.name) is not None
+            is_blob = SHA256_NAME.fullmatch(entry.name) is not None
             is_temp = entry.name.startswith(".") and entry.name.endswith(".tmp")
             if not (is_blob or is_temp) or (is_blob and entry.name in marked):
                 continue
@@ -209,6 +209,5 @@ def _touch_state(workspace: Path) -> None:
     try:
         state.parent.mkdir(parents=True, exist_ok=True)
         state.touch()
-        os.utime(state)
     except OSError:
         log.warning("Could not record the object sweep time")

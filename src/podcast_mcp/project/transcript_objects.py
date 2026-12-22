@@ -34,7 +34,6 @@ from typing import Any
 from pydantic import BaseModel, Field, StrictInt, ValidationError
 
 from podcast_mcp.models.stored_transcripts import (
-    ArchivedRun,
     ObjectRef,
     StoredWordsError,
     pack_combined,
@@ -257,7 +256,6 @@ def hydrate_document(data: dict[str, Any], workspace: Path) -> None:
 
 __all__ = [
     "MIGRATED_OBJECTS_KEY",
-    "ArchivedRun",
     "PackedSection",
     "StoredTranscript",
     "StoredTranscripts",
