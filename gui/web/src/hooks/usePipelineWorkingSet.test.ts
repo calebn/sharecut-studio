@@ -143,6 +143,61 @@ describe("pipeline working-set request ownership", () => {
     expect(hook.result.current.saving).toBe(false);
   });
 
+  it("saves a change made before the first load and keeps later saves working", async () => {
+    const firstLoad = deferred<PipelineConfigResponse>();
+    const stale = pipelineConfig();
+    const fresh = pipelineConfig({ enabled_steps: ["saved-elsewhere"] });
+    const saved1 = pipelineConfig({ ...fresh, unattended: true });
+    const saved2 = pipelineConfig({ ...saved1, enabled_steps: [] });
+    vi.mocked(loadPipelineConfig)
+      .mockReturnValueOnce(firstLoad.promise)
+      .mockResolvedValueOnce(fresh)
+      .mockResolvedValueOnce(saved1);
+    vi.mocked(putPipelineConfig)
+      .mockResolvedValueOnce(saved1)
+      .mockResolvedValueOnce(saved2);
+    const hook = renderHook(() => usePipelineWorkingSet("/a", true));
+    let early!: Promise<boolean>;
+    act(() => {
+      early = hook.result.current.update(() => ({ unattended: true }));
+    });
+    await act(async () => {
+      firstLoad.resolve(stale);
+      await expect(early).resolves.toBe(true);
+    });
+    expect(putPipelineConfig).toHaveBeenNthCalledWith(1, "/a", {
+      unattended: true,
+    });
+    expect(hook.result.current.cfg).toBe(saved1);
+    await act(async () => {
+      await expect(
+        hook.result.current.update(() => ({ enabled_steps: [] })),
+      ).resolves.toBe(true);
+    });
+    expect(hook.result.current.cfg).toBe(saved2);
+    expect(hook.result.current.saving).toBe(false);
+  });
+
+  it("loads the settings again after a save made before the first load fails", async () => {
+    const firstLoad = deferred<PipelineConfigResponse>();
+    const later = pipelineConfig({ unattended: true });
+    vi.mocked(loadPipelineConfig)
+      .mockReturnValueOnce(firstLoad.promise)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(later);
+    const hook = renderHook(() => usePipelineWorkingSet("/a", true));
+    let early!: Promise<boolean>;
+    act(() => {
+      early = hook.result.current.update(() => ({ unattended: true }));
+    });
+    await act(async () => {
+      await expect(early).rejects.toThrow("offline");
+    });
+    expect(hook.result.current.saveError).toBe("offline");
+    await waitFor(() => expect(hook.result.current.cfg).toBe(later));
+    expect(putPipelineConfig).not.toHaveBeenCalled();
+  });
+
   it("reload immediately retires queued commands before React rerenders", async () => {
     vi.mocked(loadPipelineConfig)
       .mockResolvedValueOnce(pipelineConfig())

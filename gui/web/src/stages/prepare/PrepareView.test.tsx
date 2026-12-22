@@ -379,10 +379,31 @@ describe("PrepareView structure", () => {
     const onCleanup = vi.fn();
     render(<PrepareView {...props({ onCleanup })} />);
     await user.click(screen.getByRole("button", { name: "Tight" }));
-    expect(onCleanup).toHaveBeenCalledWith({
-      tight: "tight",
-      loudness: "podcast",
-    });
+    expect(onCleanup).toHaveBeenCalledWith({ tight: "tight" });
+  });
+
+  it("shows no Cleanup choice and takes no pick until the settings load", async () => {
+    const onCleanup = vi.fn();
+    render(
+      <PrepareView
+        {...props({
+          onCleanup,
+          cleanup: null,
+          cleanupDisabledReason: "Loading saved settings",
+        })}
+      />,
+    );
+    const tight = screen.getByRole("button", { name: "Tight" });
+    expect(tight).toBeDisabled();
+    expect(tight).toHaveAttribute("aria-pressed", "false");
+    const group = within(screen.getByRole("radiogroup", { name: "Loudness" }));
+    for (const radio of group.getAllByRole("radio")) {
+      expect(radio).toBeDisabled();
+      expect(radio).not.toBeChecked();
+    }
+    expect(screen.getByText("Loading saved settings")).toBeVisible();
+    await userEvent.click(tight);
+    expect(onCleanup).not.toHaveBeenCalled();
   });
 });
 
@@ -1285,9 +1306,6 @@ describe("PrepareView loudness", () => {
     await userEvent.click(
       group.getByRole("radio", { name: "Broadcast −23 LUFS" }),
     );
-    expect(onCleanup).toHaveBeenCalledWith({
-      tight: "medium",
-      loudness: "broadcast",
-    });
+    expect(onCleanup).toHaveBeenCalledWith({ loudness: "broadcast" });
   });
 });

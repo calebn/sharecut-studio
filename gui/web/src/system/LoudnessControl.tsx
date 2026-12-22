@@ -8,6 +8,8 @@ type Props = {
   onChange: (value: LoudnessId | null) => void;
   projectDefault?: boolean;
   describedBy?: string;
+  /** Why no loudness can be picked yet; every option is disabled with it. */
+  disabledReason?: string;
 };
 
 const MOVES: Record<string, -1 | 1 | "first" | "last"> = {
@@ -28,6 +30,7 @@ export function LoudnessControl({
   onChange,
   projectDefault = false,
   describedBy,
+  disabledReason,
 }: Props) {
   const options = [
     ...(projectDefault
@@ -71,6 +74,7 @@ export function LoudnessControl({
             aria-checked={value === option.id}
             pressed={value === option.id}
             tabIndex={value === option.id ? 0 : -1}
+            disabledReason={disabledReason}
             onClick={() => onChange(option.id)}
           >
             {option.label}

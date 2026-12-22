@@ -179,7 +179,7 @@ export function usePrepareModel(): PrepareModel {
     canIngest,
     mayManage,
   });
-  const { cleanup, onCleanup } = useCleanup(workingSet);
+  const { cleanup, cleanupDisabledReason, onCleanup } = useCleanup(workingSet);
   const vocabulary = useVocabulary(
     projectPath,
     job && !running ? `${job.id}:${job.status}` : "",
@@ -473,6 +473,7 @@ export function usePrepareModel(): PrepareModel {
     needsRetranscribe: !waitingForSetup && vocabulary.needsRetranscribe,
     onRetranscribe: run.retranscribe,
     cleanup,
+    cleanupDisabledReason,
     onCleanup,
     handoff:
       planShown && !cfg
