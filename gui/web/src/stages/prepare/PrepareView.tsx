@@ -17,6 +17,7 @@ import { StatusRow, type StatusRowState } from "../../system/StatusRow";
 import { SystemIcon } from "../../system/SystemIcon";
 import { STATUS_ROW_GLYPH } from "../../system/statusText";
 import { useFocusRescue } from "../../system/useFocusRescue";
+import type { StageId } from "../../types/stage";
 import { Button, SegmentedControl, ToggleButton } from "../../ui";
 import { useResizeObserver } from "../../ui/useResizeObserver";
 import { type LoudnessId, loudnessOf } from "../../utils/loudness";
@@ -70,7 +71,7 @@ export type PrepareViewProps = {
   /** One line under the title: what the plan keeps, or what the last run reused. */
   readyNote?: string;
   /** The one hand-off. `disabledReason` while the work is not done. */
-  handoff: { label: string; disabledReason?: string };
+  handoff: { label: string; stage: StageId; disabledReason?: string };
   /** Files being added, for the live region. */
   addCount?: number;
   dropActive?: boolean;
@@ -511,7 +512,7 @@ export function PrepareView({
         </section>
         <div className="sys-prepare-handoff">
           <StageHandoff
-            stage={phase === "new-audio" ? "prepare" : "review"}
+            stage={handoff.stage}
             label={handoff.label}
             variant={
               phase === "done" || phase === "new-audio"
@@ -541,9 +542,9 @@ function ProfilePreparationRow({
   const count = `${checked} of ${total} checks complete`;
   const unsuccessful = unavailable ? ` · ${unavailable} could not finish` : "";
   const notes = {
-    waiting: "Waiting until idle",
+    waiting: "Starts in a moment",
     running: "",
-    activity: "Waiting until idle",
+    activity: "Waits while audio plays or other work runs",
     pausing: "Pausing after this check",
     paused: "Paused",
     retry: "Some checks could not finish",

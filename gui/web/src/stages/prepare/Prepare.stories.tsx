@@ -54,9 +54,10 @@ const withWords = (count: number) => (
 
 const WAITING = {
   label: "Review suggestions",
+  stage: "review" as const,
   disabledReason: "Still getting ready.",
 };
-const READY = { label: "Review 14 suggestions" };
+const READY = { label: "Review 14 suggestions", stage: "review" as const };
 
 const meta: Meta<typeof PrepareView> = {
   title: "Stages/Prepare/Prepare",
@@ -273,6 +274,7 @@ export const NeedsModel: Story = {
     readySummary: "Getting ready: Transcribe needs you",
     handoff: {
       label: "Review suggestions",
+      stage: "review",
       disabledReason: "Waiting for the download.",
     },
   },
@@ -323,7 +325,7 @@ const NEW_AUDIO: Partial<PrepareViewProps> = {
   rows: ROWS.plan,
   readySummary: "Getting ready: new audio waiting",
   readyNote: "Priya’s audio is new. The other 3 tracks keep their transcripts.",
-  handoff: { label: "Process new audio" },
+  handoff: { label: "Process new audio", stage: "prepare" },
 };
 
 export const NewAudioWaiting: Story = {
@@ -400,7 +402,7 @@ export const AfterRunReused: Story = {
     rows: ROWS.reused,
     readySummary: "Getting ready: all done",
     readyNote: "Done in 1 min 12 s. Reused 3 of 4 transcripts.",
-    handoff: { label: "Review 16 suggestions" },
+    handoff: { label: "Review 16 suggestions", stage: "review" },
   },
   render: live,
   play: async ({ canvasElement }) => {
@@ -427,6 +429,7 @@ export const StepFailed: Story = {
     readySummary: "Getting ready: Transcribe failed",
     handoff: {
       label: "Review suggestions",
+      stage: "review",
       disabledReason: "Transcribe did not finish.",
     },
   },

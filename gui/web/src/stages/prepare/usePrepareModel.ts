@@ -32,6 +32,7 @@ import {
 import {
   countSourceFiles,
   handoffProps,
+  handoffStage,
   hasMedia,
   languagePlanOf,
   planNote,
@@ -479,6 +480,7 @@ export function usePrepareModel(): PrepareModel {
       planShown && !cfg
         ? {
             label: target.label,
+            stage: handoffStage(target.target),
             disabledReason: workingSet.loadError
               ? "Open Advanced to try loading saved steps again"
               : "Loading saved steps",
