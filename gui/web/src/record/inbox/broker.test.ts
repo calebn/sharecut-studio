@@ -75,10 +75,7 @@ describe("decoding what an untrusted broker says", () => {
       "unknown reason",
       { kind: "refused", refused: { reason: "nah" }, snapshot },
     ],
-    [
-      "unreachable as next",
-      reply({ next: { kind: "unreachable" } }),
-    ],
+    ["unreachable as next", reply({ next: { kind: "unreachable" } })],
     ["missing next", reply({ next: undefined })],
   ])("reads %s as unreachable, never closed or saved", (_name, raw) => {
     expect(decodeReply(raw, expected, none)).toEqual(unreachable);
@@ -86,11 +83,7 @@ describe("decoding what an untrusted broker says", () => {
 
   it("passes a retry delay through and drops a bad one", () => {
     expect(
-      decodeReply(
-        { kind: "unreachable", retryAfterMs: 5000 },
-        expected,
-        none,
-      ),
+      decodeReply({ kind: "unreachable", retryAfterMs: 5000 }, expected, none),
     ).toEqual({ kind: "unreachable", retryAfterMs: 5000 });
     expect(
       decodeReply({ kind: "unreachable", retryAfterMs: -1 }, expected, none),

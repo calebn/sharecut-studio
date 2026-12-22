@@ -7,8 +7,8 @@ import {
   CLOSE_CAUSES,
   type NextAttempt,
   REFUSAL_REASONS,
-  type Refused,
   REVOCATION_KINDS,
+  type Refused,
   type Unreachable,
   type WireState,
 } from "./policy";

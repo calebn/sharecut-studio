@@ -8,8 +8,8 @@ import {
   type Envelope,
   type InboxCapability,
   newCapabilityState,
-  renewCapability,
   type Revocation,
+  renewCapability,
   startEnvelope,
   stateView,
 } from "../../test/inbox/brokerRules";

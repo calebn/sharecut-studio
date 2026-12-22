@@ -8,8 +8,8 @@ import {
   REASON_CLASS,
   type ReceiptCause,
   type ReceiptPhase,
-  type Refused,
   type RefusalReason,
+  type Refused,
   type RevocationKind,
   type Unreachable,
   type WireState,
@@ -46,8 +46,7 @@ export const HINT_WILL_RETRY =
   "A temporary problem. This upload will be retried.";
 export const HINT_RENEW_LINK =
   "The link has expired. Keep this copy and ask the host to renew it.";
-export const HINT_RENEW_ASK =
-  "The link has expired. Ask the host to renew it.";
+export const HINT_RENEW_ASK = "The link has expired. Ask the host to renew it.";
 export const HINT_HOST_UNAVAILABLE =
   "The host cannot take uploads this way right now. Ask the host.";
 export const HINT_HOST_FULL =
