@@ -239,7 +239,7 @@ def _sizes(workspace: Path) -> dict[str, int]:
 
 def _seed_words(project_path: Path, rng: random.Random, words_per_track: int) -> None:
     from podcast_mcp.models.transcript import Transcript
-    from podcast_mcp.services.app.workspace import ProjectWorkspace
+    from podcast_mcp.services.app import ProjectWorkspace
 
     ws = ProjectWorkspace.open(project_path)
     with ws.transaction() as project:
@@ -317,7 +317,7 @@ def measure(
 
 
 def _measure(out: Path, words_per_track: int, edit_count: int) -> dict[str, Any]:
-    from podcast_mcp.services.app.workspace import ProjectWorkspace
+    from podcast_mcp.services.app import ProjectWorkspace
 
     rng = random.Random(SEED)
     builder = _load_builder()

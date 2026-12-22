@@ -91,9 +91,7 @@ uv run python scripts/project_compat.py check --base "origin/$(python3 scripts/b
 uv run pytest -q --no-cov tests/test_project_compat.py tests/test_project_format.py tests/test_history.py
 ```
 
-`test_stored_project.py` and `test_snapshot_objects.py` pin the 2.28 stored form: references and compact files, blobs published before the file that names them, old files and unstamped snapshots migrated in memory without a write, undo, redo and go-to across the 2.27 to 2.28 boundary, and a missing blob refusing with `project_unreadable`.
-
-The added tests protect persisted schema drift, snapshot replay and field loss,
+`test_stored_project.py` and `test_snapshot_objects.py` pin the 2.28 stored form: references and compact files, blobs published before the file that names them, old files and unstamped snapshots migrated in memory without a write, undo, redo and go-to across the 2.27 to 2.28 boundary, and a missing blob refusing with `project_unreadable`. The added tests protect persisted schema drift, snapshot replay and field loss,
 release-ledger and frozen-inventory preservation, producer provenance, and CI
 activation. Producer checks reject tracked changes and untracked runtime source,
 while allowing ignored bytecode and untracked files outside the runtime paths.

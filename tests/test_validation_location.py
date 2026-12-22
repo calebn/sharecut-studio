@@ -249,13 +249,11 @@ def test_a_position_that_cannot_be_resolved_masks_every_later_word():
 def test_a_field_with_only_a_validation_alias_keeps_its_declared_name(minimal_project):
     # ``EpisodeProject.transcript_data`` is read from ``transcripts`` and has no ``alias``.
     data = json.loads(minimal_project.read_text())
-    data["transcripts"] = {
-        "per_track": [{"track_id": "t", "words": [{"text": {"v": 1}, "start": "x"}]}]
-    }
+    data["transcripts"] = {"per_track": [{"track_id": "t", "language": {"v": 1}}]}
     _write(minimal_project, data)
     with pytest.raises(ProjectUnreadableError) as caught:
         load_project(minimal_project)
-    assert "unexpected contents at transcripts.per_track.0.words.0.text" in str(caught.value)
+    assert "unexpected contents at transcripts.per_track.0.language" in str(caught.value)
 
 
 def test_a_dict_key_under_a_validation_alias_field_is_still_a_star(minimal_project):
