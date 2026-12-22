@@ -277,7 +277,7 @@ class _Run:
         created, and never replaces a file that is already there.
         """
         need = 0
-        for pending in self.pending:
+        for pending in list(self.pending):
             candidates = [
                 c for c in _candidates(self.project, pending) if _key(c) not in self.claimed
             ]
@@ -287,10 +287,13 @@ class _Run:
                 self.claimed.add(_key(reuse))
                 continue
             free_name = next((c for c in candidates if not c.exists() and not c.is_symlink()), None)
-            if free_name is not None:
-                pending.dest = free_name
-                if not self.apply:
-                    self.claimed.add(_key(free_name))
+            if free_name is None:
+                self.pending.remove(pending)
+                self.add(pending.path, "failed", pending.size, COPY_FAILED)
+                continue
+            pending.dest = free_name
+            if not self.apply:
+                self.claimed.add(_key(free_name))
             need += pending.size
         free = self.disk_free(self.project.raw_dir())
         if need > free:
@@ -349,8 +352,13 @@ class _Run:
         if before != after:
             self._drop(pending)
             return CHANGED
-        fp = compute_quick_fp(pending.dest)
-        digest = stream_sha256(pending.dest).sha256
+        try:
+            fp = compute_quick_fp(pending.dest)
+            digest = stream_sha256(pending.dest).sha256
+        except OSError as exc:
+            log.warning("storage collect could not check a copy: %s", type(exc).__name__)
+            self._drop(pending)
+            return VERIFY_FAILED
         if (fp.digest, fp.size_bytes) != (pending.quick_fp, pending.size) or (
             pending.sha256 is not None and digest != pending.sha256
         ):
@@ -398,10 +406,7 @@ class _Run:
         except Exception as exc:
             log.warning("storage collect record failed: %s", type(exc).__name__)
             if not committed:
-                for p in self.pending:
-                    self._drop(p)
-                    self.add(p.path, "failed", p.size, RECORD_FAILED)
-                return
+                return self._settle_failed_record()
         for p in self.pending:
             if p.path in done:
                 self.add(p.path, "collected", p.size, dest=self._rel(p))
@@ -409,6 +414,27 @@ class _Run:
             if self._rel(p) not in referenced:
                 self._drop(p)
             self.add(p.path, "failed", p.size, PROJECT_CHANGED)
+
+    def _settle_failed_record(self) -> None:
+        """A failed save may still have replaced the project file, so read what landed.
+
+        A source the saved file points at a copy is collected; any other copy this run
+        made is removed. When the file cannot be read, every copy stays.
+        """
+        try:
+            saved = ProjectWorkspace.open(self.ws.path, adopt=False).project
+        except Exception as exc:
+            log.warning("storage collect could not reread the project: %s", type(exc).__name__)
+            for p in self.pending:
+                self.add(p.path, "failed", p.size, RECORD_FAILED)
+            return
+        landed = {s.path for s in saved.sources}
+        for p in self.pending:
+            if self._rel(p) in landed:
+                self.add(p.path, "collected", p.size, dest=self._rel(p))
+            else:
+                self._drop(p)
+                self.add(p.path, "failed", p.size, RECORD_FAILED)
 
     def _rel(self, pending: _Pending) -> str | None:
         return None if pending.dest is None else workspace_relpath(self.project, pending.dest)
