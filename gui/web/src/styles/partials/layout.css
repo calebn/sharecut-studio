@@ -252,6 +252,7 @@ html[data-shell] body {
 .ui-control.track-headers-snap {
   --snap-side: min(
     var(--control-height),
+    var(--touch-fixed),
     var(--corner-snap-max, var(--touch-fixed))
   );
   position: relative;
