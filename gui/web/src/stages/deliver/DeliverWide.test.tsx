@@ -48,7 +48,7 @@ describe("Deliver wide layout", () => {
     const { container } = renderWide();
     expect(screen.getByRole("region", { name: "Deliver" })).toBeVisible();
     expect(
-      screen.getByRole("heading", { level: 2, name: "Deliver" }),
+      screen.getByRole("heading", { level: 1, name: "Deliver" }),
     ).toBeTruthy();
     expect(within(rail()).getAllByRole("listitem")).toHaveLength(5);
     expect(screen.getByRole("region", { name: "Export" })).toBeVisible();
