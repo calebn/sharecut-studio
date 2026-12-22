@@ -10,8 +10,11 @@ so adopting the stamp changes no invalidation.
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
+
+from podcast_mcp.util.hashing import sha256_file
 
 
 class FileStamp(NamedTuple):
@@ -41,3 +44,14 @@ def file_stamp(source: Path | os.stat_result) -> FileStamp:
 def mtime_ns_if_file(path: Path) -> int:
     """``path``'s mtime in ns, or 0 when it is not a file (a missing input keys as 0)."""
     return file_stamp(path).mtime_ns if path.is_file() else 0
+
+
+@lru_cache(maxsize=256)
+def _sha256_at(resolved: str, stamp: FileStamp) -> str:
+    return sha256_file(Path(resolved))
+
+
+def stamped_sha256(path: Path) -> str:
+    """``sha256_file`` kept per process while the file's stat stamp is unchanged."""
+    resolved = path.resolve()
+    return _sha256_at(str(resolved), file_stamp(resolved))

@@ -33,7 +33,7 @@ from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.models import EpisodeProject, Track, TrackDebleed, TrackRole, Transcript
 from podcast_mcp.util.atomic_json import write_bytes_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.hashing import stamped_sha256
+from podcast_mcp.util.fingerprint import stamped_sha256
 from podcast_mcp.util.progress import ProgressReporter
 from podcast_mcp.util.progress.task import raise_if_cancel_requested, resolve_progress_task
 from podcast_mcp.util.workspace_paths import workspace_relpath

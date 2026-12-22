@@ -4,10 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-from functools import lru_cache
 from pathlib import Path
-
-from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 
 
 def short_digest(text: str, length: int = 16) -> str:
@@ -26,17 +23,6 @@ def sha256_file(path: Path, *, chunk_size: int = 1_048_576) -> str:
         for chunk in iter(lambda: handle.read(chunk_size), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-@lru_cache(maxsize=256)
-def _sha256_at(resolved: str, stamp: FileStamp) -> str:
-    return sha256_file(Path(resolved))
-
-
-def stamped_sha256(path: Path) -> str:
-    """``sha256_file`` kept per process while the file's stat stamp is unchanged."""
-    resolved = path.resolve()
-    return _sha256_at(str(resolved), file_stamp(resolved))
 
 
 def sha256_head_tail(path: Path, *, span: int = 65_536) -> str:

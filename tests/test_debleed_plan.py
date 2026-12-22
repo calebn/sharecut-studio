@@ -32,6 +32,7 @@ from podcast_mcp.services.document_sync.commands import PROGRAMMATIC_COMMAND, Do
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.util import hashing
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import stamped_sha256
 from podcast_mcp.util.progress import CancelledProgress
 from test_debleed_pipeline import _build_v2_pipeline_project, _make_lab_bleed_workspace
 from test_held_debleed import _set_review
@@ -602,8 +603,8 @@ def test_one_track_on_an_older_result_is_not_current(v2: Path, tmp_path: Path) -
 def test_a_same_size_rewrite_with_its_time_restored_is_hashed_again(tmp_path: Path) -> None:
     path = tmp_path / "a.wav"
     path.write_bytes(b"one")
-    first = hashing.stamped_sha256(path)
+    first = stamped_sha256(path)
     before = path.stat()
     path.write_bytes(b"two")
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-    assert hashing.stamped_sha256(path) == hashing.sha256_file(path) != first
+    assert stamped_sha256(path) == hashing.sha256_file(path) != first
