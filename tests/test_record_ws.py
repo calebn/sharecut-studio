@@ -2128,8 +2128,7 @@ def test_guest_record_setup_crash_is_private_and_releases_admission(
 def test_guest_record_command_crash_closes_safely_and_disconnects(
     minimal_project, sample_wav, tmp_workspace, monkeypatch, caplog, error_type
 ):
-    from podcast_mcp.gui.routes import record_share
-    from podcast_mcp.services.record import record_hub_key
+    from podcast_mcp.services.record import guest_attach, record_hub_key
     from podcast_mcp.services.session_sync import get_hub
 
     ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
@@ -2139,7 +2138,7 @@ def test_guest_record_command_crash_closes_safely_and_disconnects(
     def fail(*_args, **_kwargs):
         raise error_type(diagnostic)
 
-    monkeypatch.setattr(record_share, "route_record_ws_message", fail)
+    monkeypatch.setattr(guest_attach, "route_record_ws_message", fail)
     with pytest.raises(WebSocketDisconnect) as failure:
         with client.websocket_connect(f"/api/rec/{token}/ws") as socket:
             _join(socket, name="Ava")
@@ -2165,10 +2164,10 @@ def test_guest_record_command_crash_closes_safely_and_disconnects(
 def test_guest_record_state_refusal_redacts_paths_and_keeps_socket_usable(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
-    from podcast_mcp.gui.routes import record_share
+    from podcast_mcp.services.record import guest_attach
 
     _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
-    original = record_share.route_record_ws_message
+    original = guest_attach.route_record_ws_message
     refuse = True
 
     def dispatch(*args, **kwargs):
@@ -2178,7 +2177,7 @@ def test_guest_record_state_refusal_redacts_paths_and_keeps_socket_usable(
             raise RecordStateError("not ready /private/host/project.json")
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(record_share, "route_record_ws_message", dispatch)
+    monkeypatch.setattr(guest_attach, "route_record_ws_message", dispatch)
     with client.websocket_connect(f"/api/rec/{room['guest']['token']}/ws") as socket:
         _join(socket, name="Ava")
         _drain_until(socket, lambda msg: msg.get("type") == "Snapshot")
@@ -2236,10 +2235,10 @@ def test_guest_record_busy_command_keeps_socket_usable(
 
     from filelock import Timeout
 
-    from podcast_mcp.gui.routes import record_share
+    from podcast_mcp.services.record import guest_attach
 
     _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
-    original = record_share.route_record_ws_message
+    original = guest_attach.route_record_ws_message
     refuse = True
 
     def dispatch(*args, **kwargs):
@@ -2253,7 +2252,7 @@ def test_guest_record_busy_command_keeps_socket_usable(
             )
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(record_share, "route_record_ws_message", dispatch)
+    monkeypatch.setattr(guest_attach, "route_record_ws_message", dispatch)
     with client.websocket_connect(f"/api/rec/{room['guest']['token']}/ws") as socket:
         _join(socket, name="Ava")
         _drain_until(socket, lambda msg: msg.get("type") == "Snapshot")
@@ -2441,7 +2440,7 @@ def test_http_set_target_refusals_name_the_field(
 def test_a_failed_record_pump_and_the_task_label_name_the_share_not_the_token(
     minimal_project, sample_wav, tmp_workspace, monkeypatch, caplog
 ):
-    from podcast_mcp.gui.routes import record_share
+    from podcast_mcp.services.record import guest_attach
 
     monkeypatch.setenv(
         "PODCAST_SHARE_IDENTITY", str(tmp_workspace.parent / "share_identity.sqlite")
@@ -2452,14 +2451,14 @@ def test_a_failed_record_pump_and_the_task_label_name_the_share_not_the_token(
     _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
     token = room["guest"]["token"]
 
-    real = record_share.filter_record_event_for_guest
+    real = guest_attach.filter_record_event_for_guest
 
     def fail_after_join(event, **kwargs):
         if event.get("type") == "Snapshot":
             return real(event, **kwargs)
         raise RuntimeError("pump broke")
 
-    monkeypatch.setattr(record_share, "filter_record_event_for_guest", fail_after_join)
+    monkeypatch.setattr(guest_attach, "filter_record_event_for_guest", fail_after_join)
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/api/rec/{token}/ws") as socket:
             _join(socket, name="Ava")

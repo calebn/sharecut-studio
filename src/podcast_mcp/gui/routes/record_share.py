@@ -56,8 +56,6 @@ from podcast_mcp.gui.routes.ws_quiescence import (
     WsQuiesceParticipant,
 )
 from podcast_mcp.services.app import (
-    QuiesceOutcome,
-    QuiesceRefused,
     WorkspaceQuiescingError,
     assert_workspace_admitted,
 )
@@ -78,21 +76,18 @@ from podcast_mcp.services.collaboration import (
 from podcast_mcp.services.record import (
     CLIENT_VISIBLE_AUTHZ_CODES,
     UPLOAD_KIND_ROOM_TONE,
+    GuestRecordAttachment,
     LeaseInUseError,
     RecordAuthzError,
     RecordRole,
     RecordSessionService,
     RecordUploadService,
     RoomFullError,
-    filter_record_event_for_guest,
-    invalidate_record_session_cache,
-    observer_view,
     parse_upload_kind,
     record_hub_key,
-    route_record_ws_message,
 )
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
-from podcast_mcp.services.session_sync import get_hub, guest_display_name
+from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES
 
@@ -136,12 +131,6 @@ def get_record_features(token: str, request: Request) -> dict[str, Any]:
         return share_features_manifest(request)
 
 
-def _stamp_of(event: dict[str, Any]) -> int:
-    snapshot = event.get("snapshot")
-    stamp = snapshot.get("server_time_ns") if isinstance(snapshot, dict) else None
-    return stamp if isinstance(stamp, int) else 0
-
-
 def _record_still_valid(token: str) -> bool:
     try:
         row = lookup_share(token, kind=SHARE_KIND_RECORD)
@@ -154,12 +143,6 @@ def _record_still_valid(token: str) -> bool:
 RECORD_LEFT_CLOSE_CODE = 4100
 
 
-def _socket_closed(
-    svc: RecordSessionService, participant_id: str, connection_id: str, left: bool
-) -> None:
-    svc.disconnect(participant_id, connection_id=connection_id, grace=not left)
-
-
 def _parse_record_role(raw: object) -> RecordRole | None:
     text = str(raw or "guest")
     if text == "guest":
@@ -167,13 +150,6 @@ def _parse_record_role(raw: object) -> RecordRole | None:
     if text == "producer":
         return "producer"
     return None
-
-
-def _join_name(payload: dict[str, Any], name: str | None) -> str | None:
-    """The Join's name, or None for a stand-in, which a returning person's stored name outranks."""
-    if payload.get("placeholder") is True:
-        return None
-    return guest_display_name(payload.get("display_name") or name)
 
 
 @router.websocket("/api/rec/{token}/ws")
@@ -217,39 +193,27 @@ async def record_ws(
     ws_path = ws_proj.project.workspace_path()
     hub_key = record_hub_key(ws_proj.project)
     connection_id = secrets.token_hex(8)
-    guest_client_id = client_id or f"rec-{connection_id}"
-    participant_id: str | None = None
-    svc: RecordSessionService | None = None
-    joined = False
-    watching = observe == "1" and role == "producer"
-    counted = left = False
+    attachment = GuestRecordAttachment(
+        ws_proj.project,
+        session_id=session_id,
+        share_id=share_id,
+        role=role,
+        client_id=client_id or f"rec-{connection_id}",
+        connection_id=connection_id,
+        name=name,
+        capabilities=caps,
+        watching=observe == "1" and role == "producer",
+    )
+    left = False
     send_lock = asyncio.Lock()
     q = None
     guard = None
     loop = asyncio.get_running_loop()
 
-    def _check_active_room() -> None:
-        if svc is not None:
-            try:
-                active = svc.is_current_room()
-            except WorkspaceQuiescingError:
-                invalidate_record_session_cache(ws_proj.project)
-                active = RecordSessionService.active_session_id(ws_proj.project) == session_id
-        else:
-            invalidate_record_session_cache(ws_proj.project)
-            active = RecordSessionService.active_session_id(ws_proj.project) == session_id
-        if active:
-            raise QuiesceRefused(
-                "A recording room is open for this episode.",
-                code="move_room_open",
-                outcome=QuiesceOutcome.REFUSED,
-                retryable=False,
-            )
-
     participant = WsQuiesceParticipant(
         participant_id=f"record-ws:{share_id}:{connection_id}",
         loop=loop,
-        pre_drain_check=_check_active_room,
+        pre_drain_check=attachment.refuse_move_while_open,
         threadpool_runner=lambda fn, *a, **kw: run_in_threadpool(fn, *a, **kw),
     )
     try:
@@ -260,51 +224,32 @@ async def record_ws(
         return
 
     def _connection_valid() -> bool:
-        return (
-            svc is not None
-            and _record_still_valid(token)
-            and (participant_id is None or svc.participant_active(participant_id))
-            # A look that has not joined follows its invite: the pump closes it at its
-            # next room event, and this recheck catches a look that gets none.
-            and (not watching or joined or svc.invite_closed(share_id) is None)
-        )
+        return attachment.connection_valid(lambda: _record_still_valid(token))
 
     def _closed_invite_frame() -> dict[str, Any] | None:
-        # Worker thread. A socket that has not joined fails its share check only on its link
-        # or, for a look, its invite, so a good link plus a closed invite means a look.
-        if svc is None or joined:
-            return None
-        if not _record_still_valid(token) or svc.invite_closed(share_id) is None:
+        if not attachment.refused_by_closed_invite(lambda: _record_still_valid(token)):
             return None
         return dict(_INVITE_CLOSED_FRAME)
 
-    def _participant_runtime_valid() -> bool:
-        return svc is not None and (
-            participant_id is None or svc.participant_not_removed_in_runtime(participant_id)
-        )
-
     try:
-        svc = await participant.run_in_threadpool(
+        attachment.record = await participant.run_in_threadpool(
             RecordSessionService, ws_proj.project, session_id=session_id
         )
         guard = await conn.start(
             _connection_valid,
-            send_gate=_participant_runtime_valid,
+            send_gate=attachment.participant_runtime_valid,
             invalid_frame=_closed_invite_frame,
         )
         # No cross-process lease (#695): only this GUI process writes record state (WebRTC
         # signaling); `podcast record land` writes the session journal, which the session
         # and daw sockets' watcher already follows.
         q = hub.subscribe(hub_key, loop)
-        counted_at = 0
-        if watching:
-            stamp = await participant.run_in_threadpool(svc.watch, connection_id, share_id)
-            counted = stamp is not None
-            counted_at = stamp or 0
-            if not counted:
-                if not await participant.run_in_threadpool(svc.is_current_room):
+        if attachment.watching:
+            refused = await attachment.watch(participant.run_in_threadpool)
+            if refused is not None:
+                if refused == "room_ended":
                     await guard.close(4403, "record room ended")
-                elif await participant.run_in_threadpool(svc.invite_closed, share_id) is not None:
+                elif refused == "invite_closed":
                     await guard.send_json(dict(_INVITE_CLOSED_FRAME))
                     await guard.close(4403, "invite closed")
                 else:
@@ -312,46 +257,31 @@ async def record_ws(
                 return
 
         async def _pump() -> None:
-            assert q is not None and svc is not None and guard is not None
+            assert q is not None and guard is not None
             try:
                 while True:
                     event = await q.get()
                     # One hold of the send lock covers every check and the send. A Join holds
-                    # it from start to answer, so once it is ours `joined` is settled.
+                    # it from start to answer, so once it is ours `attachment.joined` is settled.
                     async with send_lock:
-                        if (
-                            watching
-                            and not joined
-                            and await participant.run_in_threadpool(svc.invite_closed, share_id)
-                            is not None
-                        ):
+                        if await attachment.look_invite_closed(participant.run_in_threadpool):
                             # The invite closed: a look gets what a Join gets, and never a
                             # frame that shows the room after the closure.
                             await guard.send_json(dict(_INVITE_CLOSED_FRAME))
                             await guard.close(4403, "invite closed")
                             return
-                        if not await guard.share_ok_on_frame() or not _participant_runtime_valid():
+                        if (
+                            not await guard.share_ok_on_frame()
+                            or not attachment.participant_runtime_valid()
+                        ):
                             await guard.close_invalid("participant removed or share revoked")
                             return
-                        snap_in = event.get("snapshot")
-                        if isinstance(snap_in, dict) and snap_in.get("session_id") != session_id:
+                        if attachment.from_other_room(event):
                             # A remint swaps the room under an open socket: never relay the
                             # new one.
                             await guard.close(4403, "record room ended")
                             return
-                        if joined:
-                            view = filter_record_event_for_guest(
-                                event,
-                                participant_id=participant_id or "",
-                                role=role,
-                            )
-                        elif watching:
-                            # Never show a room that has not been told: frames built before
-                            # this socket was counted carry a count without it.
-                            frame = None if _stamp_of(event) < counted_at else observer_view(event)
-                            view = None if frame is None else dict(frame)
-                        else:
-                            view = None
+                        view = attachment.view_of(event)
                         if view is None:
                             continue
                         await guard.send_json(view)
@@ -384,7 +314,7 @@ async def record_ws(
                 or not participant.is_admitting()
             ):
                 break
-            if not await guard.share_ok_on_frame() or not _participant_runtime_valid():
+            if not await guard.share_ok_on_frame() or not attachment.participant_runtime_valid():
                 await guard.close_invalid("participant removed or share revoked")
                 break
             if len(text) > GUEST_FRAME_MAX_BYTES:
@@ -440,7 +370,7 @@ async def record_ws(
                     raise CodedValueError(
                         "invalid client sequence", code="invalid_record_request"
                     ) from exc
-                if not joined:
+                if not attachment.joined:
                     if command_type != "Join":
                         await guard.send_json(
                             {"plane": "record", "type": "Error", "code": "join_first"}
@@ -450,37 +380,18 @@ async def record_ws(
                     # nothing else goes out between the Join and the Snapshot that follows.
                     async with send_lock:
                         try:
-                            echo, snap = await participant.run_in_threadpool(
-                                svc.join,
-                                share_id=share_id,
-                                role=role,
-                                display_name=_join_name(payload, name),
-                                participant_id=payload.get("participant_id"),
-                                lease=payload.get("lease"),
-                                client_id=guest_client_id,
-                                connection_id=connection_id,
-                                capabilities=caps,
-                                client_seq=client_seq,
-                                watching_connection_id=connection_id if counted else None,
+                            echo, snap = await attachment.join(
+                                participant.run_in_threadpool, payload, client_seq
                             )
                         except WorkspaceQuiescingError:
                             break
                         except Exception:
-                            if counted and not await run_in_threadpool(
-                                svc.is_watching, connection_id
-                            ):
+                            if await attachment.look_dropped():
                                 # A refused Join could not put the count back: never leave
                                 # an uncounted looker.
                                 await guard.close(4403, "record room ended")
                             raise
-                        participant_id = str(echo["participant_id"])
-                        joined = True
-                        filtered_join = filter_record_event_for_guest(
-                            {"plane": "record", "type": "Snapshot", "snapshot": snap},
-                            participant_id=participant_id,
-                            role=role,
-                        )
-                        snap_out = (filtered_join or {}).get("snapshot", snap)
+                        snap_out = attachment.seat(echo, snap)
                         await guard.send_json(
                             {
                                 "plane": "record",
@@ -496,23 +407,9 @@ async def record_ws(
                             }
                         )
                     continue
-                echo, _seq = await participant.run_in_threadpool(
-                    route_record_ws_message,
-                    svc,
-                    msg,
-                    client_id=guest_client_id,
-                    role=role,
-                    participant_id=participant_id,
-                    seq=client_seq,
-                    capabilities=caps,
-                    connection_id=connection_id,
+                await guard.send_json(
+                    await attachment.command(participant.run_in_threadpool, msg, client_seq)
                 )
-                filtered_echo = filter_record_event_for_guest(
-                    echo,
-                    participant_id=participant_id or "",
-                    role=role,
-                )
-                await guard.send_json(filtered_echo or echo)
             except WorkspaceQuiescingError:
                 break
             except LeaseInUseError:
@@ -564,20 +461,10 @@ async def record_ws(
                 await participant.wait_in_flight()
             finally:
                 try:
-                    if svc is not None and counted:
-                        with contextlib.suppress(WorkspaceQuiescingError):
-                            await run_in_threadpool(svc.unwatch, connection_id)
+                    await attachment.release(left=left)
                 finally:
-                    try:
-                        if svc is not None and participant_id is not None:
-                            with contextlib.suppress(WorkspaceQuiescingError):
-                                await run_in_threadpool(
-                                    _socket_closed, svc, participant_id, connection_id, left
-                                )
-                    finally:
-                        svc = None
-                        conn.release()
-                        participant.mark_drained()
+                    conn.release()
+                    participant.mark_drained()
 
 
 @router.get(

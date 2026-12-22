@@ -9,6 +9,7 @@ if TYPE_CHECKING:
         RecordCommand,
     )
     from podcast_mcp.services.record.control import RecordControlService
+    from podcast_mcp.services.record.guest_attach import GuestRecordAttachment
     from podcast_mcp.services.record.host_attach import HostRecordAttachment, HostRecordPorts
     from podcast_mcp.services.record.landing import (
         RecordLandingError,
@@ -215,6 +216,7 @@ __all__ = [
     "VIDEO_SEGMENT_MAX_BYTES",
     "VIDEO_SESSION_BYTES",
     "VIDEO_START_MAX_SEC",
+    "GuestRecordAttachment",
     "HostRecordAttachment",
     "HostRecordPorts",
     "InviteClosure",
@@ -421,6 +423,7 @@ _MODULE_BY_NAME = {
     "StreamedPartSpec": "upload_stream",
     "ingest_part_from_file": "upload_stream",
     "take_recording_duration_ms": "state",
+    "GuestRecordAttachment": "guest_attach",
     "HostRecordAttachment": "host_attach",
     "HostRecordPorts": "host_attach",
     "RoomToneAsk": "landing_results",
