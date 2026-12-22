@@ -81,6 +81,8 @@ episode/
 objects/                          # word and combined blobs the project and every snapshot name by sha256
 ```
 
+A tail cut or rollback can leave a snapshot file no history entry names. The commit's hourly object sweep (see [persistence.md](persistence.md)) deletes those files first, then the blobs only they named. A preview, restore or go-back that finds a blob gone because of a sweep reads the snapshot once more before it refuses.
+
 Each snapshot stores the editable v2 sections as compact JSON, **by reference for the words**: `transcripts` holds `words_ref`, `archived` ranges and a combined ref, and the blobs live once in `objects/`. A comment, a cut or a timeline edit therefore adds kilobytes, and only a changed word adds a new blob. A history move restores its destination directly:
 
 - `sources` (camera files keep their `video` and `storage`), `timeline` (tracks + clips, plus `cameras` and `program` once a project has video), `editorial`, `transcripts` (per_track + combined)

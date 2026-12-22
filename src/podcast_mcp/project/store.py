@@ -31,6 +31,7 @@ from podcast_mcp.models.history import (
 )
 from podcast_mcp.models.project_format import snapshot_editable_state
 from podcast_mcp.project.invariants import validate_project_invariants
+from podcast_mcp.project.object_sweep import sweep_if_due
 from podcast_mcp.project.snapshot_objects import (
     attach_workspace_objects,
     read_snapshot_file,
@@ -541,6 +542,8 @@ class ProjectStore:
             self._sync_history_index_to_project(project)
             path = save_project(project, self.project_path)
             self._remove_pruned_snapshots(project, pruned_ids)
+            if self.project_path == project_file_path(project.workspace_path()):
+                sweep_if_due(self.project_path, project.history)
             return path
 
     def _trim_history(self, project: EpisodeProject) -> set[str]:

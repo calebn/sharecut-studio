@@ -16,6 +16,7 @@ from podcast_mcp.models.project_format import (
     apply_editable_snapshot,
     snapshot_editable_state,
 )
+from podcast_mcp.project.object_store import MemoryObjects
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import CommentService
 
@@ -181,13 +182,13 @@ def test_comment_service_mutate_and_snapshot(minimal_project, sample_wav, tmp_wo
         action_texts=["Fix breath"],
     )
     assert comment.author == "reviewer"
-    snap = snapshot_editable_state(ws.project)
+    snap, blobs = snapshot_editable_state(ws.project)
     assert "review" in snap
     assert len(snap["review"]["comments"]) == 1
 
     empty = load_project(minimal_project)
     empty.comments = []
-    apply_editable_snapshot(empty, snap)
+    apply_editable_snapshot(empty, snap, MemoryObjects(blobs))
     assert len(empty.comments) == 1
     assert empty.comments[0].body == "Feedback"
 

@@ -10,6 +10,8 @@ Studio's Open and Pick actions reject a resolved project path that cannot be
 represented as UTF-8 before trying the rename. Rename the workspace folder to
 a UTF-8 name and open it again.
 
+**Objects folder.** Version 2.28 keeps transcript words in `objects/` beside `episode.sharecut`. The commit sweep (see [persistence.md](persistence.md)) treats only `episode.sharecut`, the snapshots in `history/index.json` and `history/saved/` as roots, and deletes any other blob older than an hour. A copy of the project file without its own `objects/` folder, or a second project file in the same folder, is unsupported: copy the whole workspace folder (`copy_relocated_workspace` and `podcast episode upgrade` carry `objects/`).
+
 ## Layout
 
 ```

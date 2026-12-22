@@ -8,6 +8,7 @@ import pytest
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, load_project, save_project
 from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
 from podcast_mcp.models.timeline import ClipBleedRestore, SourceSpan
+from podcast_mcp.project.object_store import MemoryObjects
 from podcast_mcp.services.app import ProjectWorkspace
 
 
@@ -30,14 +31,14 @@ def test_unrelated_save_and_history_keep_clip_field_presence(tmp_path: Path, aut
     project = EpisodeProject.create("before", str(tmp_path))
     project.clips = [Clip.model_validate(original)]
 
-    snapshot = snapshot_editable_state(project)
+    snapshot, blobs = snapshot_editable_state(project)
     assert snapshot["timeline"]["clips"] == [original]
     project.meta.name = "unrelated change"
     path = save_project(project)
     assert json.loads(path.read_text())["timeline"]["clips"] == [original]
 
     loaded = load_project(path)
-    apply_editable_snapshot(loaded, snapshot)
+    apply_editable_snapshot(loaded, snapshot, MemoryObjects(blobs))
     save_project(loaded)
     assert json.loads(path.read_text())["timeline"]["clips"] == [original]
 
@@ -52,9 +53,9 @@ def test_in_place_automatic_mask_and_restore_survive_save_and_history(tmp_path: 
     path = save_project(project)
     saved = json.loads(path.read_text())["timeline"]["clips"][0]
     assert saved["bleed_restore"]["source_sha256"] == "a" * 64
-    snapshot = snapshot_editable_state(project)
+    snapshot, blobs = snapshot_editable_state(project)
     loaded = load_project(path)
-    apply_editable_snapshot(loaded, snapshot)
+    apply_editable_snapshot(loaded, snapshot, MemoryObjects(blobs))
     assert loaded.clips[0].bleed_restore == clip.bleed_restore
 
 
