@@ -11,6 +11,7 @@ import contextlib
 import errno
 import io
 import tempfile
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from itertools import pairwise
@@ -117,6 +118,7 @@ class _ScratchArray:
         self._file = file
         self._size = size
         self._dtype = np.dtype(dtype)
+        self._lock = threading.Lock()  # one file position, read from pool threads
 
     @property
     def size(self) -> int:
@@ -132,23 +134,25 @@ class _ScratchArray:
         start, stop = self._span(key)
         out = np.empty(stop - start, dtype=self._dtype)
         view = memoryview(out).cast("B")
-        self._file.seek(start * self._dtype.itemsize)
-        done = 0
-        while done < len(view):
-            got = self._file.readinto(view[done:])
-            if not got:
-                raise OSError(errno.EIO, "De-bleed scratch file ended early")
-            done += got
+        with self._lock:
+            self._file.seek(start * self._dtype.itemsize)
+            done = 0
+            while done < len(view):
+                got = self._file.readinto(view[done:])
+                if not got:
+                    raise OSError(errno.EIO, "The temporary audio file ended early")
+                done += got
         return out
 
     def __setitem__(self, key: slice, value: np.ndarray) -> None:
         start, stop = self._span(key)
         data = np.broadcast_to(np.asarray(value, dtype=self._dtype), (stop - start,))
         view = memoryview(np.ascontiguousarray(data)).cast("B")
-        self._file.seek(start * self._dtype.itemsize)
-        done = 0
-        while done < len(view):
-            done += self._file.write(view[done:]) or 0
+        with self._lock:
+            self._file.seek(start * self._dtype.itemsize)
+            done = 0
+            while done < len(view):
+                done += self._file.write(view[done:]) or 0
 
     def close(self) -> None:
         self._file.close()

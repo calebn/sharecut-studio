@@ -47,6 +47,10 @@ def is_disk_full(exc: BaseException) -> bool:
     return isinstance(exc, OSError) and exc.errno in _DISK_FULL_ERRNOS
 
 
+def is_not_writable(exc: BaseException) -> bool:
+    return isinstance(exc, OSError) and exc.errno in _NOT_WRITABLE_ERRNOS
+
+
 class DiskSpaceShortError(OSError):
     """A job refused up front for lack of disk space; its message is what the user is told."""
 
@@ -94,8 +98,8 @@ def project_write_failed(exc: BaseException, folder: Path) -> ProjectWriteFailed
         not_writable = base == sqlite3.SQLITE_READONLY
         disk_error = base == sqlite3.SQLITE_IOERR
     elif isinstance(exc, OSError):
-        full = exc.errno in _DISK_FULL_ERRNOS
-        not_writable = exc.errno in _NOT_WRITABLE_ERRNOS
+        full = is_disk_full(exc)
+        not_writable = is_not_writable(exc)
         disk_error = exc.errno == errno.EIO
     else:
         return None

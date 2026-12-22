@@ -6,6 +6,7 @@ import errno
 import shutil
 import tempfile
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -306,6 +307,23 @@ def tracked_files(monkeypatch: pytest.MonkeyPatch) -> list:
 
     monkeypatch.setattr(debleed_samples.tempfile, "TemporaryFile", spy)
     return opened
+
+
+def test_pool_threads_read_one_scratch_array_without_mixing_their_places(tmp_path: Path) -> None:
+    size = 400_000
+    expected = np.arange(size, dtype=np.float32)
+    with SampleScratch(tmp_path) as scratch:
+        stored = scratch.allocate(size, np.float32)
+        stored[:] = expected
+
+        def reads_match(start: int) -> bool:
+            return all(
+                np.array_equal(stored[lo : lo + 700], expected[lo : lo + 700])
+                for lo in range(start, size - 700, 1601)
+            )
+
+        with ThreadPoolExecutor(8) as pool:
+            assert all(pool.map(reads_match, range(64)))
 
 
 def test_no_scratch_file_survives_a_run(tmp_path: Path, tracked_files: list) -> None:

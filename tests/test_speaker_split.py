@@ -995,7 +995,7 @@ def test_a_split_that_cannot_run_is_refused_before_any_audio_is_read(
     def no_audio(*_args, **_kwargs):
         raise AssertionError("read audio")
 
-    monkeypatch.setattr("podcast_mcp.services.media.speaker.load_mono_full", no_audio)
+    monkeypatch.setattr("podcast_mcp.services.media.speaker.SampleScratch.decode", no_audio)
     service = SpeakerService(mixed_ws)
     speakers, backend = service.check_split("room", speaker_count=2, names=["Ana", "Ben"])
     assert speakers == ["Ana", "Ben"] and backend.name() == "spectral-test"
@@ -1015,7 +1015,7 @@ def test_an_enrolled_name_with_no_spans_is_refused_before_any_audio_is_read(
     def no_audio(*_args, **_kwargs):
         raise AssertionError("read audio")
 
-    monkeypatch.setattr("podcast_mcp.services.media.speaker.load_mono_full", no_audio)
+    monkeypatch.setattr("podcast_mcp.services.media.speaker.SampleScratch.decode", no_audio)
 
     with pytest.raises(CodedValueError) as raised:
         SpeakerService(mixed_ws).split_speakers(
@@ -1051,7 +1051,7 @@ def test_an_unusable_enrollment_span_is_refused_before_any_audio_is_read(
     def no_audio(*_args, **_kwargs):
         raise AssertionError("read audio")
 
-    monkeypatch.setattr("podcast_mcp.services.media.speaker.load_mono_full", no_audio)
+    monkeypatch.setattr("podcast_mcp.services.media.speaker.SampleScratch.decode", no_audio)
     service = SpeakerService(mixed_ws)
     start, end = span
     message = (
@@ -1078,7 +1078,7 @@ def test_a_usable_enrollment_span_passes_the_preflight(
     def no_audio(*_args, **_kwargs):
         raise AssertionError("read audio")
 
-    monkeypatch.setattr("podcast_mcp.services.media.speaker.load_mono_full", no_audio)
+    monkeypatch.setattr("podcast_mcp.services.media.speaker.SampleScratch.decode", no_audio)
     speakers, _ = SpeakerService(mixed_ws).check_split(
         "room", speaker_count=2, names=["Ana", "Ben"], enrollment={"Ana": [(0.5, 4.0)]}
     )
@@ -1092,7 +1092,7 @@ def test_the_mcp_tool_refuses_a_span_that_is_not_a_start_and_end(
     def no_audio(*_args, **_kwargs):
         raise AssertionError("read audio")
 
-    monkeypatch.setattr("podcast_mcp.services.media.speaker.load_mono_full", no_audio)
+    monkeypatch.setattr("podcast_mcp.services.media.speaker.SampleScratch.decode", no_audio)
 
     with pytest.raises(CodedValueError) as raised:
         speaker_split_tool(

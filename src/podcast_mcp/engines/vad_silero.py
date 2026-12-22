@@ -23,6 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_samples import Samples
+
 SPEECH_THRESHOLD = 0.5
 
 log = logging.getLogger(__name__)
@@ -66,7 +68,7 @@ class SileroVAD:
 
         self._model = SileroVADModel(str(model_path_override or model_path()))
 
-    def speech_probs(self, samples: np.ndarray) -> np.ndarray:
+    def speech_probs(self, samples: Samples) -> np.ndarray:
         """Per-window (32ms @16kHz) speech probability for mono float32 samples.
 
         Equal to ``SileroVADModel.__call__`` over the whole array, which first copies all of it
