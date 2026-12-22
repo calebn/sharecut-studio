@@ -886,6 +886,10 @@ filmstrip do too, and the monitor says "No picture here" where the show has none
 that camera. Clicking the filmstrip on a part that was cut out goes to the closest second
 the show still has. A camera that is not synced yet runs from the start of the show.
 
+When someone adds or removes a camera in another tab or through an agent, the open
+monitor, phone preview, Reframe tab and Cameras tab read the cameras again by themselves
+(`hooks/useCameraListRefresh.ts`). A new file or a new sync for a camera they already show still needs **Refresh**.
+
 On a project that shows a Program, the monitor plays the edited show: at every cut it
 switches camera and grid, with the shot's own crop on the lead camera. It follows
 `SessionTimeline.picture_spans`, the same rule export uses (#6038). This is the **Program** layout, the first of the monitor's layout buttons and the
@@ -943,7 +947,7 @@ paused frame or the export.
 While paused, the monitor shows the playback file at the exact frame. Once the playhead has
 rested for 250 ms, the original's full-resolution frame takes its place, for up to four cameras
 on screen, the lead camera first (`hooks/usePausedStills.ts`, `GET
-/api/video/still/{quick_fp}?keep=false`). The playback file stays loaded under it, so nothing
+/api/video/still/{quick_fp}?keep=false`). It does not wait for a preview file that is being built. The playback file stays loaded under it, so nothing
 blinks when the still comes in or when playback goes on. Where the host has no such frame, more
 cameras are on screen, or the original is HDR, whose look a JPEG would change, the playback
 file stays. The still is the original's frame on screen at that moment, never the next one,

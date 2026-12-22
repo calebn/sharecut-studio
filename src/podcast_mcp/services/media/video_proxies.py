@@ -23,7 +23,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.video_args import build_full_res_still_args
@@ -33,7 +33,6 @@ from podcast_mcp.engines.video_cache import (
     DiskUsageFn,
     VideoCacheLocation,
     compute_cache_budget_bytes,
-    ensure_cache_entry,
     evict_lru,
     inspect_cache_storage,
     resolve_cache_bucket_path,
@@ -138,7 +137,7 @@ MIN_FREE_BYTES = 5 * 1024**3  # left free on the disk (5% of a small one) by bac
 # The monitor re-reads a manifest while previews are being built; hashing a long camera's
 # published segments again each time would read gigabytes.
 _ASSET_SHA256: BoundedCache[tuple[str, FileStamp], str] = BoundedCache(maxsize=32_768)
-_ENTRY_LOCKS: dict[tuple[str, str], threading.Lock] = {}
+_ENTRY_LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
 _ENTRY_LOCKS_GUARD = threading.Lock()
 
 
@@ -201,9 +200,18 @@ class _Published:
     size: int
 
 
-def _entry_lock(cache_root: Path, quick_fp: str) -> threading.Lock:
+def _entry_lock(
+    cache_root: Path, quick_fp: str, what: Literal["entry", "previews", "stills"]
+) -> threading.Lock:
+    """One build at a time of *what*: a paused monitor need not wait for a preview file."""
     with _ENTRY_LOCKS_GUARD:
-        return _ENTRY_LOCKS.setdefault((str(cache_root), quick_fp), threading.Lock())
+        return _ENTRY_LOCKS.setdefault((str(cache_root), quick_fp, what), threading.Lock())
+
+
+def _open_entry(loc: VideoCacheLocation, quick_fp: str) -> None:
+    """Make the entry's folders and note its use; previews and stills share its manifest file."""
+    with _entry_lock(loc.cache_root, quick_fp, "entry"):
+        touch_entry(loc.cache_root, quick_fp, workspace_root=loc.workspace_root)
 
 
 def _asset_sha256(path: Path) -> str:
@@ -477,9 +485,8 @@ class VideoProxyService:
         ):
             raise _invalid("max_jobs must be a non-negative integer")
         loc = self.cache_location()
-        with _entry_lock(loc.cache_root, fp):
-            ensure_cache_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
-            touch_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
+        with _entry_lock(loc.cache_root, fp, "previews"):
+            _open_entry(loc, fp)
             cached = _cached_assets(loc, fp)
             queue = plan_proxy_build_queue(
                 fp,
@@ -547,9 +554,8 @@ class VideoProxyService:
         plan = self._plan_still(source, at_sec)
         loc = self.cache_location()
         name = _still_filename(plan, crop, keep=keep)
-        with _entry_lock(loc.cache_root, fp):
-            ensure_cache_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
-            touch_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
+        with _entry_lock(loc.cache_root, fp, "stills"):
+            _open_entry(loc, fp)
             dest = resolve_cache_bucket_path(
                 loc.cache_root, fp, "stills", name, workspace_root=loc.workspace_root
             )

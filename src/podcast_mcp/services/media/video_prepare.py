@@ -5,8 +5,8 @@ lower CPU priority. It takes turns between cameras, so every angle gets a previe
 before any angle is finished. What is built is always read back from the cache; the queue only
 remembers what is running and what stopped, so a restart loses nothing.
 
-Each asset holds the workspace lease and the camera's cache lock for that asset alone, so a
-full-resolution still waits for one ffmpeg run at most. A cancel, a Move (`drain`) and a Duplicate
+Each asset holds the workspace lease and the camera's lock on previews for that asset alone. A
+full-resolution still has a lock of its own and waits for none of them. A cancel, a Move (`drain`) and a Duplicate
 (`paused`) end that run instead of waiting for it.
 """
 

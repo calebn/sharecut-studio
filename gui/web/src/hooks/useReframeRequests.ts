@@ -5,6 +5,7 @@ import {
   buildCameraLoadSnapshot,
   type ReframeSnapshot,
 } from "../video/videoReframeMath";
+import { useCameraListRefresh } from "./useCameraListRefresh";
 import { useProjectMutation } from "./useProjectMutation";
 
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
@@ -179,6 +180,7 @@ export function useReframeRequests(active: boolean, projectPath: string) {
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
+  useCameraListRefresh(projectPath, scoped?.cameras ?? null, refresh);
   const loading =
     active &&
     (loadingPath === projectPath ||
