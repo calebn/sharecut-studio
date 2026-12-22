@@ -5,7 +5,10 @@ import type {
   CommentFrameAttachment,
   RawGuestVideoManifest,
 } from "../video/reviewPicture";
-import { useReviewPicture } from "./useReviewPicture";
+import {
+  type UseReviewPictureOptions,
+  useReviewPicture,
+} from "./useReviewPicture";
 
 const SAMPLE_MANIFEST: RawGuestVideoManifest = {
   manifestVersion: "rev-v1",
@@ -360,5 +363,98 @@ describe("useReviewPicture", () => {
         segmentHash: "h1",
       }),
     );
+  });
+
+  const only = (...tiers: readonly string[]): RawGuestVideoManifest => ({
+    manifestVersion: "rev-v1",
+    entries: SAMPLE_MANIFEST.entries.filter((e) => tiers.includes(e.tier)),
+  });
+
+  it.each([
+    ["phone", ["proxy_540p"], {}, "proxy_540p"],
+    ["phone", ["proxy_360p", "proxy_540p"], {}, "proxy_360p"],
+    ["phone", ["full_res_still"], {}, "full_res_still"],
+    ["desktop", ["full_res_still"], {}, "full_res_still"],
+    [
+      "phone",
+      ["proxy_540p", "full_res_still"],
+      { networkSaveData: true },
+      "full_res_still",
+    ],
+  ] as const)(
+    "plays what there is on a %s with only %j",
+    (deviceClass, tiers, network, shown) => {
+      const { result } = renderHook(() =>
+        useReviewPicture({
+          videoEnabled: true,
+          pictureEnabled: true,
+          rawManifest: only(...tiers),
+          deviceClass,
+          quantizedTimeSec: 1,
+          ...network,
+        }),
+      );
+      expect(result.current.activeEntry?.tier).toBe(shown);
+      expect(result.current.pictureGap).toBe(false);
+    },
+  );
+
+  const seen = (
+    rawManifest: RawGuestVideoManifest,
+    quantizedTimeSec: number,
+    options: Partial<UseReviewPictureOptions> = {},
+  ) =>
+    renderHook(() =>
+      useReviewPicture({
+        videoEnabled: true,
+        pictureEnabled: true,
+        rawManifest,
+        quantizedTimeSec,
+        ...options,
+      }),
+    ).result.current;
+
+  it.each([
+    ["the data saver", { networkSaveData: true }],
+    ["the traffic cap", { egressExhausted: true }],
+  ])("tells a missing picture from one %s holds back", (_name, options) => {
+    const video = only("proxy_540p");
+    const heldBack = seen(video, 1, options);
+    expect(heldBack.activeEntry).toBeNull();
+    expect(heldBack.pictureGap).toBe(false);
+    expect(seen(video, 12, options).pictureGap).toBe(true);
+    expect(seen(only("full_res_still"), 12).pictureGap).toBe(true);
+  });
+
+  it("keeps the still when the reviewer goes offline", () => {
+    const offline = { online: false };
+    const still = only("full_res_still");
+    expect(seen(still, 1, offline).activeEntry?.tier).toBe("full_res_still");
+    expect(seen(still, 12, offline).pictureGap).toBe(true);
+  });
+
+  it("picks the size per moment, since cameras can have different ones", () => {
+    const [small, big] = [only("proxy_360p"), only("proxy_540p")];
+    const mixed: RawGuestVideoManifest = {
+      manifestVersion: "rev-v1",
+      entries: [
+        ...small.entries,
+        ...big.entries.map((e) => ({
+          ...e,
+          segmentIndex: 1,
+          startSec: 10,
+          endSec: 20,
+        })),
+      ],
+    };
+    for (const deviceClass of ["phone", "desktop"] as const) {
+      const at = (sec: number) =>
+        seen(mixed, sec, { deviceClass }).activeEntry?.tier;
+      expect(at(1)).toBe("proxy_360p");
+      expect(at(12)).toBe("proxy_540p");
+    }
+    const saving = seen(mixed, 12, { networkSaveData: true });
+    expect(saving.activeEntry).toBeNull();
+    expect(saving.pictureGap).toBe(false);
   });
 });
