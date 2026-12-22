@@ -8,13 +8,14 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from filelock import FileLock, Timeout
+from filelock import Timeout
 
 from podcast_mcp.models import record_artifacts_dir
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle, WorkerMemory
 from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts, probe_staged_video
 from podcast_mcp.services.session_sync import session_dir_for_workspace
+from podcast_mcp.util.file_locks import exclusive_file_lock
 from podcast_mcp.util.object_store import ObjectStoreClient, resolve_object_store_client
 from podcast_mcp.util.video_gate import video_enabled
 
@@ -72,9 +73,7 @@ class VideoLandingWorker:
         workspace = entry.parent
         if not (session_dir_for_workspace(workspace) / "sync.db").is_file():
             return False
-        lock_dir = record_artifacts_dir(workspace)
-        lock_dir.mkdir(parents=True, exist_ok=True)
-        lock = FileLock(str(lock_dir / LOCK_NAME), thread_local=False)
+        lock = exclusive_file_lock(record_artifacts_dir(workspace) / LOCK_NAME)
         try:
             lock.acquire(timeout=0)
         except Timeout:
