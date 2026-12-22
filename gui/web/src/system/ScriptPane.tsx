@@ -1,5 +1,6 @@
 import {
   type CSSProperties,
+  createContext,
   Fragment,
   forwardRef,
   type KeyboardEvent,
@@ -7,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -485,9 +487,12 @@ export type ScriptPaneProps = {
   renderEditor?: (span: ScriptSpan) => ReactNode;
   /**
    * Rolls a cut's seam from its pill: drag either edge, or Alt with an arrow
-   * key. `limits` is null for a cut whose clips do not abut. `id` is the cut's id.
+   * key. `canRoll` says whether the pill draws them; `limits` is asked when a
+   * drag or key starts and is null when the roll must wait. `id` is the cut's
+   * id. A new object re-renders every pill, so keep it between renders.
    */
   seamRoll?: {
+    canRoll: (id: string) => boolean;
     limits: (id: string) => { minMs: number; maxMs: number } | null;
     commit: (id: string, deltaMs: number) => void;
   };
@@ -620,7 +625,6 @@ type Live = {
     | "onDeleteBefore"
     | "onUnselectedSeamEscape"
     | "onSeamSelect"
-    | "seamRoll"
     | "onSuggestionSelect"
     | "onSeekTurn"
     | "onSpeaker"
@@ -645,11 +649,13 @@ type Actions = {
   click: (index: number, event: { shiftKey: boolean; detail: number }) => void;
   key: (event: KeyboardEvent<HTMLElement>, start: number) => void;
   seam: (id: string) => void;
-  roll: (id: string) => SeamRoll | undefined;
   suggestion: (id: string) => void;
   seekTurn: (turnId: string) => void;
   speaker: (turnId: string, anchor: HTMLElement) => void;
 };
+
+/** Read by the pills alone: a new `seamRoll` renders them, not the turns. */
+const SeamRollContext = createContext<ScriptPaneProps["seamRoll"]>(undefined);
 
 const NO_CARETS: readonly ScriptCaret[] = [];
 const NO_NUMBERS: readonly number[] = [];
@@ -1171,7 +1177,6 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           onDeleteBefore,
           onUnselectedSeamEscape,
           onSeamSelect,
-          seamRoll,
           onSuggestionSelect,
           onSeekTurn,
           onSpeaker,
@@ -1690,15 +1695,6 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           }
         },
         seam: (id) => live.current.props.onSeamSelect?.(id),
-        roll: (id) => {
-          const rolls = live.current.props.seamRoll;
-          return rolls?.limits(id)
-            ? {
-                limits: () => rolls.limits(id),
-                onCommit: (ms) => rolls.commit(id, ms),
-              }
-            : undefined;
-        },
         suggestion: (id) => live.current.props.onSuggestionSelect?.(id),
         seekTurn: (turnId) => live.current.props.onSeekTurn?.(turnId),
         speaker: (turnId, anchor) =>
@@ -2413,41 +2409,45 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             onScroll={() => reconcileViewport({ kind: "scroll" })}
           >
             {headerInline ? scriptHeader : null}
-            {turns.map((turn, turnIndex) => {
-              const { lo, hi } = ranges[turnIndex] ?? { lo: -1, hi: -1 };
-              return (
-                <TurnView
-                  key={turn.id}
-                  turn={turn}
-                  pieces={piecesByTurn[turnIndex] ?? []}
-                  continued={continuesSpeaker(turn, turns[turnIndex - 1])}
-                  playing={playingByTurn[turnIndex] ?? []}
-                  selection={selectionByTurn[turnIndex] ?? null}
-                  selectedCut={
-                    selection?.kind === "cut" &&
-                    markTurns.get(`cut:${selection.id}`)?.has(turnIndex)
-                      ? selection.id
-                      : undefined
-                  }
-                  selectedSuggestion={
-                    selection?.kind === "suggestion" &&
-                    markTurns.get(`suggestion:${selection.id}`)?.has(turnIndex)
-                      ? selection.id
-                      : undefined
-                  }
-                  carets={caretsByTurn[turnIndex] ?? []}
-                  found={foundByTurn[turnIndex] ?? []}
-                  tabStop={tabStop >= lo && tabStop <= hi ? tabStop : -1}
-                  renderEditor={
-                    turnIndex === editTurn ? renderEditor : undefined
-                  }
-                  editSlot={turnIndex === editTurn ? editSlot : null}
-                  canSeekTurn={canSeekTurn}
-                  canSpeaker={canSpeaker}
-                  actions={actions}
-                />
-              );
-            })}
+            <SeamRollContext.Provider value={seamRoll}>
+              {turns.map((turn, turnIndex) => {
+                const { lo, hi } = ranges[turnIndex] ?? { lo: -1, hi: -1 };
+                return (
+                  <TurnView
+                    key={turn.id}
+                    turn={turn}
+                    pieces={piecesByTurn[turnIndex] ?? []}
+                    continued={continuesSpeaker(turn, turns[turnIndex - 1])}
+                    playing={playingByTurn[turnIndex] ?? []}
+                    selection={selectionByTurn[turnIndex] ?? null}
+                    selectedCut={
+                      selection?.kind === "cut" &&
+                      markTurns.get(`cut:${selection.id}`)?.has(turnIndex)
+                        ? selection.id
+                        : undefined
+                    }
+                    selectedSuggestion={
+                      selection?.kind === "suggestion" &&
+                      markTurns
+                        .get(`suggestion:${selection.id}`)
+                        ?.has(turnIndex)
+                        ? selection.id
+                        : undefined
+                    }
+                    carets={caretsByTurn[turnIndex] ?? []}
+                    found={foundByTurn[turnIndex] ?? []}
+                    tabStop={tabStop >= lo && tabStop <= hi ? tabStop : -1}
+                    renderEditor={
+                      turnIndex === editTurn ? renderEditor : undefined
+                    }
+                    editSlot={turnIndex === editTurn ? editSlot : null}
+                    canSeekTurn={canSeekTurn}
+                    canSpeaker={canSpeaker}
+                    actions={actions}
+                  />
+                );
+              })}
+            </SeamRollContext.Provider>
             {status.kind === "transcribing" && status.notYet ? (
               <p className="sys-script-notyet">
                 Not transcribed yet · {status.notYet}
@@ -2775,6 +2775,14 @@ const SeamView = memo(function SeamView({
   actions: Actions;
 }) {
   const { start, id } = piece;
+  const rolls = useContext(SeamRollContext);
+  const roll: SeamRoll | undefined =
+    !piece.continued && rolls?.canRoll(id)
+      ? {
+          limits: () => rolls.limits(id),
+          onCommit: (ms) => rolls.commit(id, ms),
+        }
+      : undefined;
   return (
     <span
       className="sys-script-pill"
@@ -2784,7 +2792,7 @@ const SeamView = memo(function SeamView({
       ref={(el) => actions.register(start, el)}
     >
       <Seam
-        roll={piece.continued ? undefined : actions.roll(id)}
+        roll={roll}
         form="pill"
         removed={piece.removed}
         words={piece.words}

@@ -218,7 +218,7 @@ export function ScriptHost({
   );
   const carets = useScriptCarets(model, selection.carets);
   const find = useScriptFind(model, bar, win.scrollTo, say);
-  const seamRoll = useScriptSeamRoll(say);
+  const seamRoll = useScriptSeamRoll(setSaid);
   const speaker = useScriptSpeaker(model, mayIngest && ready, say);
 
   const setFollowing = playback.onFollowChange;
