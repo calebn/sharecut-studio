@@ -25,6 +25,21 @@ export class FakeClock implements Clock {
       .sort((a, b) => a - b);
   }
 
+  /** When the soonest armed timer is due, or null. */
+  nextAt(): number | null {
+    const all = [...this.timers.values()].map((timer) => timer.at);
+    return all.length ? Math.min(...all) : null;
+  }
+
+  /** Time passed inside a call; armed timers keep the time they had left. */
+  jump(ms: number): void {
+    this.time += ms;
+    for (const timer of this.timers.values()) timer.at += ms;
+  }
+
+  /** The wall clock was set; armed timers keep the time they had left. */
+  jumpWall = (ms: number): void => this.jump(ms);
+
   advance(ms: number): void {
     const end = this.time + ms;
     for (;;) {

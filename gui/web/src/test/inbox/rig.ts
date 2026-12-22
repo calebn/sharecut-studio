@@ -12,6 +12,7 @@ import {
   type GuestInbox,
   type InboxDeps,
 } from "../../record/inbox/inbox";
+import { browserChannel } from "../../record/inbox/ports";
 import { disclosureText } from "../../record/inbox/receipt";
 import { encodeFragment, toHex } from "../../record/inbox/wire";
 import { MemorySink } from "../../record/keeper/store";
@@ -111,7 +112,46 @@ export function createRig() {
     return inbox;
   };
 
+  const fingerprint = () =>
+    `${broker.log.length}|${clock.pending().join()}|${JSON.stringify(
+      clients.map((inbox) => inbox.getSnapshot()),
+    )}`;
+
+  /** Waits for work already started, and starts none. */
+  const settle = async (): Promise<void> => {
+    let last = "";
+    for (let still = 0; still < 4; ) {
+      await new Promise((resolve) => setTimeout(resolve, 3));
+      const now = fingerprint();
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
+  };
+
+  /** Moves the clock, one timer at a time, waiting for each one's work. */
+  const run = async (ms: number): Promise<void> => {
+    const end = clock.now() + ms;
+    await settle();
+    for (;;) {
+      const next = clock.nextAt();
+      if (next === null || next > end) break;
+      clock.advance(Math.max(0, next - clock.now()));
+      await settle();
+    }
+    clock.advance(end - clock.now());
+    await settle();
+  };
+
   return {
+    settle,
+    run,
+    browserChannel: (name: string): Partial<InboxDeps> => ({
+      channel: browserChannel(name),
+    }),
+    set: (changes: Partial<Flags>) => {
+      Object.assign(flags, changes);
+    },
+    filesChanged: () => {},
     sink,
     factory,
     clock,
