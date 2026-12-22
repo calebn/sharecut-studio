@@ -134,6 +134,7 @@ export function RecordButton({
   };
   const hadPrompt = useRef(false);
   const promptHadFocus = useRef(false);
+  const confirmed = useRef<"focused" | "busy" | null>(null);
   useEffect(() => {
     const closed = hadPrompt.current && !promptOpen;
     hadPrompt.current = promptOpen;
@@ -147,12 +148,36 @@ export function RecordButton({
       buttonRef.current?.focus();
     }
   }, [promptOpen]);
-  const keepWaiting = () => {
+  useEffect(() => {
+    if (confirmed.current === null) {
+      return;
+    }
+    if (busy) {
+      confirmed.current = "busy";
+      return;
+    }
+    if (confirmed.current === "busy") {
+      confirmed.current = null;
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        buttonRef.current?.focus();
+      }
+    }
+  }, [busy]);
+  const claimFocus = () => {
     const active = document.activeElement;
     if (active === null || active === document.body) {
       promptHadFocus.current = true;
     }
+  };
+  const keepWaiting = () => {
+    claimFocus();
     startPrompt?.onWait();
+  };
+  const startWithout = () => {
+    claimFocus();
+    confirmed.current = promptHadFocus.current ? "focused" : null;
+    startPrompt?.onStartWithout();
   };
 
   useEffect(() => {
@@ -218,6 +243,9 @@ export function RecordButton({
   useInterruptCancel(cancelHold, holding);
 
   function key(event: KeyboardEvent<HTMLButtonElement>) {
+    if (promptOpen) {
+      onPromptKey(event);
+    }
     if (face === "live" && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       if (reason === undefined) {
@@ -358,7 +386,7 @@ export function RecordButton({
             actionLabel={startPrompt.actionLabel}
             tone="primary"
             onKeep={keepWaiting}
-            onConfirm={startPrompt.onStartWithout}
+            onConfirm={startWithout}
           />
         </div>
       ) : null}

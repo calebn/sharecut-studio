@@ -854,6 +854,50 @@ describe("the start prompt", () => {
     expect(screen.getByRole("button", { name: "Record" })).toHaveFocus();
   });
 
+  it("closes on Escape while focus is on Record", async () => {
+    const props = view(true);
+    render(<RecordButton {...props} />);
+    screen.getByRole("button", { name: "Record" }).focus();
+    await userEvent.keyboard("{Escape}");
+    expect(props.startPrompt.onWait).toHaveBeenCalledTimes(1);
+    expect(props.onStart).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to Record after a keyboard confirm, once the command stops holding it disabled", async () => {
+    const props = view(true);
+    const { rerender } = render(<RecordButton {...props} />);
+    screen.getByRole("button", { name: "Start without Ben" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(props.startPrompt.onStartWithout).toHaveBeenCalledTimes(1);
+    const closed = { ...props.startPrompt, open: false };
+    rerender(<RecordButton {...props} busy startPrompt={closed} />);
+    expect(document.body).toHaveFocus();
+    rerender(<RecordButton {...props} face="countdown" startPrompt={closed} />);
+    expect(screen.getByRole("button", { name: "Start now" })).toHaveFocus();
+  });
+
+  it("does not pull focus back after a confirm once the host has moved on", async () => {
+    const props = view(true);
+    const tree = (busy: boolean, open: boolean) => (
+      <>
+        <input aria-label="comment" />
+        <RecordButton
+          {...props}
+          busy={busy}
+          startPrompt={{ ...props.startPrompt, open }}
+        />
+      </>
+    );
+    const { rerender } = render(tree(false, true));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Start without Ben" }),
+    );
+    rerender(tree(true, false));
+    screen.getByLabelText("comment").focus();
+    rerender(tree(false, false));
+    expect(screen.getByLabelText("comment")).toHaveFocus();
+  });
+
   it("shows neither prompt nor note once a take is live", () => {
     render(<RecordButton {...view(true, { face: "live" })} />);
     expect(screen.queryByRole("group")).toBeNull();
