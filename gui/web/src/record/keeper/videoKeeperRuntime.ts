@@ -26,6 +26,7 @@ const MAX_INT = Number.MAX_SAFE_INTEGER;
 const COMPUTE_LEVELS = ["nominal", "fair", "serious", "critical"];
 
 export type VideoWriterSink = {
+  readonly durable?: boolean;
   readonly open: (segmentIndex: number, codec: string) => Promise<void>;
   readonly append: (
     segmentIndex: number,
@@ -51,6 +52,7 @@ export type VideoKeeperProbe = Omit<
 };
 
 export type SealedSegmentDescriptor = Journal.SealedSegmentRecord & {
+  readonly takeIndex: number;
   readonly durationSec: number;
   readonly sha256: string;
 };
@@ -72,6 +74,7 @@ export type VideoKeeperRuntimeDeps = {
   readonly probeCapabilities: () => Promise<VideoKeeperProbe>;
   readonly nowMs: () => number;
   readonly audioClockSec?: () => number;
+  readonly takeClockSec?: () => number;
   readonly writer: VideoWriterSink;
   readonly digestSha256: (
     segmentIndex: number,
@@ -175,6 +178,7 @@ class VideoKeeperRuntimeImpl {
   private phase: "idle" | "recording" | "stopped" = "idle";
   private caps: Capabilities.VideoKeeperCapabilityReport | null = null;
   private journal: Journal.KeeperJournalState | null = null;
+  private takeBaseSec = 0;
   private ladder: Ladder.PressureLadderState | null = null;
   private videoStopped = false;
   private wake: WakeLockHandle | null = null;
@@ -269,6 +273,12 @@ class VideoKeeperRuntimeImpl {
     }
     try {
       await this.openFirstSegment(caps, rung as Journal.ActiveVideoRungId);
+      this.takeBaseSec = checkNumber(
+        this.deps.takeClockSec?.() ?? 0,
+        "takeClockSec",
+        MAX_INT,
+        false,
+      );
     } catch (error) {
       this.journal = null;
       this.phase = "idle";
@@ -404,7 +414,14 @@ class VideoKeeperRuntimeImpl {
       await this.deps.writer.open(rotated.segmentIndex, rotated.codec);
     this.journal = rotated;
     if (sha256 === null) return;
-    const sealed = { ...rec, durationSec: rec.durableDurationSec, sha256 };
+    const sealed = {
+      ...rec,
+      segmentStartedSec: this.takeBaseSec + rec.segmentStartedSec,
+      segmentEndedSec: this.takeBaseSec + rec.segmentEndedSec,
+      takeIndex: this.deps.takeIndex,
+      durationSec: rec.durableDurationSec,
+      sha256,
+    };
     this.sealed = [...this.sealed, sealed];
     this.deps.onSegmentSealed?.(sealed);
   }
@@ -536,7 +553,9 @@ class VideoKeeperRuntimeImpl {
   private refuseDirect(): void {
     const code = "direct_path_refused";
     const guest =
-      "Your video is safe on this device. It uploads once a direct connection to the host is available.";
+      this.deps.writer.durable === false
+        ? "Keep this page open. Your video is not saved on this device, and it uploads once a direct connection to the host is available."
+        : "Your video is safe on this device. It uploads once a direct connection to the host is available.";
     const host =
       "A guest's video is held on their device because their connection goes through a relay. It uploads when a direct connection or a storage bucket is available.";
     this.notify(code, "guest", guest, TURN_DECISION_ID);

@@ -190,6 +190,8 @@ export function RecordLiveVideoBody({
         uploadStats.failedCount > 0 ||
         queuedVideoUploads > 0),
   );
+  const savedLabel =
+    browserKeeper?.storageMode === "memory" ? "not saved to device" : "saved";
   const uploadSummaryParts: string[] = [];
   if (hasUploadActivity && uploadStats) {
     if (uploadStats.uploadedCount > 0 || queuedVideoUploads > 0) {
@@ -419,14 +421,14 @@ export function RecordLiveVideoBody({
             browserKeeper.status.totalDurableBytes > 0 ||
             browserKeeper.status.segmentIndex > 0) ? (
             <p className="record-live-video-meta">
-              {`${browserKeeper.status.phase === "recording" ? "Capturing" : "Captured"} ${browserKeeper.status.rung} · ${formatByteCount(browserKeeper.status.totalDurableBytes)} saved · ${String(browserKeeper.status.segmentIndex)} sealed`}
+              {`${browserKeeper.status.phase === "recording" ? "Capturing" : "Captured"} ${browserKeeper.status.rung} · ${formatByteCount(browserKeeper.status.totalDurableBytes)} ${savedLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
             </p>
           ) : browserKeeper.status &&
             browserKeeper.status.videoStopped &&
             (browserKeeper.status.totalDurableBytes > 0 ||
               browserKeeper.status.segmentIndex > 0) ? (
             <p className="record-live-video-meta">
-              {`Captured ${formatByteCount(browserKeeper.status.totalDurableBytes)} saved · ${String(browserKeeper.status.segmentIndex)} sealed`}
+              {`Captured ${formatByteCount(browserKeeper.status.totalDurableBytes)} ${savedLabel} · ${String(browserKeeper.status.segmentIndex)} sealed`}
             </p>
           ) : null}
 

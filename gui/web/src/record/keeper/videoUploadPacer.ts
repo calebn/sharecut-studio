@@ -237,7 +237,7 @@ export function createVideoUploadPacer(
   const maxConcurrency: Record<UploadPriorityLane, number> = {
     heartbeat: sanitizeConcurrency(options.maxHeartbeatConcurrency, 2),
     audio: sanitizeConcurrency(options.maxAudioConcurrency, 2),
-    video: sanitizeConcurrency(options.maxVideoConcurrency, 2),
+    video: sanitizeConcurrency(options.maxVideoConcurrency, 1),
   };
   const preemptActiveVideo = options.preemptActiveVideo ?? false;
   const blockVideoDuringAudioRetry = options.blockVideoDuringAudioRetry ?? true;
