@@ -16,6 +16,7 @@ import {
   guestRecordUploadTransport,
   isHostOfflineError,
   isPermanentUploadRefusal,
+  isTransientUploadFailure,
 } from "./http";
 import { uploadKeeperWav } from "./pump";
 import {
@@ -218,7 +219,7 @@ export function useRecoveryUpload(
         }));
         return;
       }
-      if (isHostOfflineError(err)) {
+      if (isTransientUploadFailure(err)) {
         setState((prev) => ({
           ...prev,
           phase: "host-offline",

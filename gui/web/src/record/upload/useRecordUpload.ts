@@ -147,7 +147,7 @@ type RestartInputs = Pick<
 
 export type UploadObservation =
   | { kind: "inactive" }
-  | { kind: "active" }
+  | { kind: "active"; retried: boolean }
   | {
       kind: "chunk-progress";
       takes: ReadonlyMap<number, TakeAck>;
@@ -172,6 +172,7 @@ export type UploadObservation =
   | { kind: "host-answered" };
 
 class UploadPoller {
+  private retryNonce: number | undefined;
   private readonly observe: (event: UploadObservation) => void;
 
   constructor(observe: (event: UploadObservation) => void) {
@@ -204,7 +205,9 @@ class UploadPoller {
     let nextCleanupAt = 0;
     let refreshAfterCleanup = false;
     const abort = new AbortController();
-    this.observe({ kind: "active" });
+    const { retryNonce } = readCommitted();
+    this.observe({ kind: "active", retried: retryNonce !== this.retryNonce });
+    this.retryNonce = retryNonce;
     const probe = createHostProbe({
       signal: abort.signal,
       readCommitted,
@@ -509,17 +512,22 @@ class UploadPoller {
         if (cancelled || abort.signal.aborted) {
           return;
         }
+        const sinceMs = quietSinceMs === null ? passStartedAt : Date.now();
+        const holdsSegment = await holdsKeeperSegment(
+          sink,
+          sessionId,
+          participantId,
+          takeIndex,
+        );
+        if (cancelled) {
+          return;
+        }
         this.observe({
           kind: "pass-failed",
           cause: err,
-          sinceMs: quietSinceMs === null ? passStartedAt : Date.now(),
+          sinceMs,
           probed: false,
-          holdsSegment: await holdsKeeperSegment(
-            sink,
-            sessionId,
-            participantId,
-            takeIndex,
-          ),
+          holdsSegment,
         });
       } finally {
         inFlight = false;
@@ -564,7 +572,10 @@ function rescope(
     !prev.fileAck &&
     !prev.landed &&
     prev.notRecorded === null;
-  if (unchanged) {
+  const replaced =
+    !sameStore(from, to) &&
+    Boolean(to.sessionId && to.participantId && to.sink);
+  if (unchanged && !replaced) {
     return prev;
   }
   return {
@@ -603,9 +614,10 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
               ...prev,
               pending: true,
               error: null,
-              outage: prev.outage?.audio
-                ? { audio: { ...prev.outage.audio, message: undefined } }
-                : prev.outage,
+              outage:
+                event.retried && prev.outage?.audio
+                  ? { audio: { ...prev.outage.audio, message: undefined } }
+                  : prev.outage,
             }));
             break;
           case "chunk-progress":

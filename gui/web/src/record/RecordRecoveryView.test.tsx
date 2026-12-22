@@ -470,6 +470,13 @@ describe("RecordRecoveryView", () => {
         new DOMException("The server didn't answer.", "TimeoutError"),
       );
     transport.put = put;
+    const held = transport.status;
+    transport.status = async () => ({
+      segments: (await held()).segments.map((row) => ({
+        ...row,
+        participant_id: "p_guest",
+      })),
+    });
 
     render(
       <RecordRecoveryView
