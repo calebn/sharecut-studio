@@ -207,7 +207,9 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
         total = len(mgr.list_entries(self.project))
         for index in (before_index, after_index):
             if not 0 <= index < total:
-                raise ValueError(f"History index out of range: {index}")
+                raise CodedValueError(
+                    "That step is no longer in History.", code="history_entry_not_found"
+                )
             mgr._read_step(self.project, mgr.entry(self.project, index))
 
         hist.goto(before_index)
