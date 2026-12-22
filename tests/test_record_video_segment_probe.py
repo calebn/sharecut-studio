@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.video_segment_fixtures import make_mp4, shift_fragment_clock
+from tests.video_segment_fixtures import h264_mp4, make_mp4, shift_fragment_clock
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.probe import ProbeIncomplete, ProbeInvalidData
@@ -23,7 +23,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 
 def test_a_plain_mp4_gives_its_scanned_length_and_first_pts(tmp_path: Path) -> None:
-    facts = probe_staged_video(make_mp4(tmp_path / "a.mp4", seconds=2.0))
+    facts = probe_staged_video(h264_mp4(tmp_path / "a.mp4", "plain_2s.mp4"))
     assert (facts.width, facts.height, facts.codec) == (320, 240, "h264")
     assert facts.duration_sec == pytest.approx(2.0, abs=0.01)
     assert facts.fps == 15.0
@@ -43,7 +43,7 @@ def test_a_nonzero_start_is_the_first_packet_time(tmp_path: Path) -> None:
 def test_a_fragmented_file_on_a_late_clock_is_measured_by_its_packets(
     tmp_path: Path, clock: int
 ) -> None:
-    path = make_mp4(tmp_path / "f.mp4", fragmented=True, seconds=6)
+    path = h264_mp4(tmp_path / "f.mp4", "fragmented_6s.mp4")
     shift_fragment_clock(path, clock)
     facts = probe_staged_video(path)
     assert facts.duration_sec == pytest.approx(6.0, abs=0.05)
@@ -89,7 +89,7 @@ def test_a_header_without_fragments_is_not_video(tmp_path: Path) -> None:
 
 
 def test_b_frames_do_not_confuse_the_extent(tmp_path: Path) -> None:
-    facts = probe_staged_video(make_mp4(tmp_path / "b.mp4", seconds=3.0))
+    facts = probe_staged_video(h264_mp4(tmp_path / "b.mp4", "bframes_3s.mp4"))
     assert facts.duration_sec == pytest.approx(3.0, abs=0.01)
     assert facts.start_pts_sec >= 0.0
 
@@ -175,7 +175,7 @@ def test_a_killed_probe_is_incomplete_not_invalid(
 ) -> None:
     path = make_mp4(tmp_path / "k.mp4")
     real = subprocess.CompletedProcess(args=[], returncode=-9, stdout="", stderr="")
-    monkeypatch.setattr("podcast_mcp.engines.ffmpeg.probe.runtime.run", lambda *_a, **_k: real)
+    monkeypatch.setattr("podcast_mcp.engines.ffmpeg.runtime.run", lambda *_a, **_k: real)
     with pytest.raises(ProbeIncomplete):
         FFmpegEngine().probe_video_json(path)
 
