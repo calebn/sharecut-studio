@@ -37,6 +37,9 @@ type RoomAlertText = {
   secondary?: string;
 };
 
+export const CONNECTION_LOST_PAUSED_COPY =
+  "Lost connection to the room. Your recording is kept on this device.";
+
 export const MIC_CHECK_FAILED_COPY =
   "Still no audio: unmute or reconnect your microphone, then Check mic again.";
 
@@ -167,6 +170,7 @@ export function roomAlertTitle({
 }: RoomAlertInput): string {
   if (
     kind === "generic" ||
+    kind === "connection-lost" ||
     kind === "notice" ||
     kind === "room-tone" ||
     kind === "room-tone-capturing"

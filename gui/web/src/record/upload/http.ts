@@ -99,6 +99,14 @@ export function isHostOfflineError(error: unknown): boolean {
   return error instanceof TypeError;
 }
 
+export function isTransientUploadFailure(error: unknown): boolean {
+  return (
+    isHostOfflineError(error) ||
+    isAbortError(error) ||
+    (error instanceof DOMException && error.name === "TimeoutError")
+  );
+}
+
 /** True when the server permanently rejected the recovery token or participant. */
 export function isPermanentUploadRefusal(error: unknown): boolean {
   return isPermanentRejection(error);

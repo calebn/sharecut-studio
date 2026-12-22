@@ -1920,7 +1920,7 @@ describe("GuestRoomApp offline alerts", () => {
     "Lost connection to the room. You're still recording on this device.";
 
   it("shows only the connection alert when the socket drops mid-take", () => {
-    const room = fakeRoom({ upload: { error: "Network error" } });
+    const room = fakeRoom({ upload: { retrying: true } });
     room.connected = false;
     render(<GuestRoomApp token="t" />);
     expect(screen.getByText(CONNECTION)).toBeInTheDocument();

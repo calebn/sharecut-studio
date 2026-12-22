@@ -480,7 +480,7 @@ flowchart TD
    project…", and a screen reader hears the outcome when it settles. A screen
    reader hears each segment start and finish politely, not each chunk; the guest
    room shows no chunk counts. For an incomplete or stalled take the alerts offer
-   **Resume saving** and **Save a copy** ("Saving stopped.", which a dropped connection mid-take does not raise while its own alert shows, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**
+   **Resume saving** and **Save a copy** ("Saving stopped.", which network trouble raises only after 30 s of failed retries, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**
    ("We found part of your recording."). The host's Record stage shows "Saving to
    project…" then "Saved to project" for every recorded participant and segment.
    Download produces one ZIP containing all

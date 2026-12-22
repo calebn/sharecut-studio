@@ -27,6 +27,8 @@ export const upload = (over: Partial<RecordUploadProgress> = {}) =>
     uploading: false,
     pending: false,
     error: null,
+    outage: {},
+    retrying: false,
     remote: [],
     ...over,
   }) as RecordUploadProgress;
