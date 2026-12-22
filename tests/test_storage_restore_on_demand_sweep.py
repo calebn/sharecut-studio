@@ -191,6 +191,12 @@ MCP_ARGS: dict[str, list[dict[str, Any]]] = {
     "triage_review_queue_tool": [{}, {"include_audio": True}],
     "apply_transcript_cleanup_tool": [{"corrections": {}}],
     "video_program_tool": [{"action": "show"}],
+    "video_overlay_tool": [
+        {"action": action} for action in ("list", "add", "move", "trim", "update", "remove")
+    ],
+    "video_picture_tool": [
+        {"action": action} for action in ("frame_shot", "frame_camera", "captions", "outputs")
+    ],
 }
 
 CLI_ARGS: dict[str, list[list[str]]] = {
@@ -206,6 +212,7 @@ CLI_ARGS: dict[str, list[list[str]]] = {
     "edit set-clip-fade": [["--fade-in-ms", "5"]],
     "episode set-join-fade-limit": [["--ms", "20"]],
     "transcript context set": [["--show-title", "Sweep"]],
+    "video outputs": [["--clear"]],
 }
 
 
