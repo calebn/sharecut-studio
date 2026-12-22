@@ -553,10 +553,7 @@ describe("RecordMesh", () => {
   it("sends on the audio transceiver that a peer's offer created", async () => {
     const offered = { direction: "recvonly" };
     class OfferedPC extends FakePC {
-      override async setRemoteDescription(desc: {
-        type: string;
-        sdp: string;
-      }) {
+      override async setRemoteDescription(desc: { type: string; sdp: string }) {
         await super.setRemoteDescription(desc);
         const sender: FakeSender = {
           track: null,

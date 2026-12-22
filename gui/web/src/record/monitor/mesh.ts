@@ -574,7 +574,6 @@ export class RecordMesh {
     if (this.role === "producer") {
       pc.addTransceiver("audio", { direction: "recvonly" });
     } else {
-      pc.addTransceiver("audio", { direction: "sendrecv" });
       void this.attachAndMaybeOffer(peerId, slot);
     }
     this.bindIceTransports(slot);
@@ -607,6 +606,7 @@ export class RecordMesh {
         await sender.replaceTrack(track);
         this.applySendEnabled();
       }
+      if (video.setSending(slot, sender, true)) attachedNew = true;
     } else {
       slot.pc.addTrack(track, this.localStream);
       this.applySendEnabled();

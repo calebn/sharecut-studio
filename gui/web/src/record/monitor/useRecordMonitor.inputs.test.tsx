@@ -103,7 +103,10 @@ it("retains the monitor owner while publishing a committed sender and roster", (
   expect(first).toHaveBeenCalledTimes(1);
   expect(second).toHaveBeenCalledTimes(1);
   expect(fixture.muted).toHaveBeenLastCalledWith("peer", true);
-  expect(fixture.roster).toHaveBeenLastCalledWith([{ id: "peer", gen: 0 }]);
+  expect(fixture.roster).toHaveBeenLastCalledWith(
+    [{ id: "peer", gen: 0 }],
+    undefined,
+  );
 });
 
 it("does not publish a sender from an attempted suspended render", async () => {
