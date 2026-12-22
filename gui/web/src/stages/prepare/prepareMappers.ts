@@ -1285,7 +1285,7 @@ export function applyCleanup(
   return setByPath(
     setByPath(config, TIGHTEN_INTENSITY_PATH, TIGHT_TO_INTENSITY[next.tight]),
     MASTER_LUFS_PATH,
-    loudnessOf(next.loudness)?.lufs,
+    loudnessOf(next.loudness).lufs,
   );
 }
 

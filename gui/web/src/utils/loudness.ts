@@ -2,20 +2,23 @@ import type { LoudnessId } from "../types/pipeline";
 
 export type { LoudnessId };
 
-/** The one loudness preset table: Prepare's Cleanup and Deliver both read it. */
-export const LOUDNESS: readonly {
+type LoudnessPreset = {
   id: LoudnessId;
   label: string;
   lufs: number;
-  /** Plain-language destination, shown under the chosen preset. */
   hint: string;
-}[] = [
-  {
-    id: "podcast",
-    label: "Podcast",
-    lufs: -16,
-    hint: "Apple Podcasts and most podcast hosts",
-  },
+};
+
+const PODCAST: LoudnessPreset = {
+  id: "podcast",
+  label: "Podcast",
+  lufs: -16,
+  hint: "Apple Podcasts and most podcast hosts",
+};
+
+/** Shared by Prepare's Cleanup and Deliver. */
+export const LOUDNESS: readonly LoudnessPreset[] = [
+  PODCAST,
   { id: "broadcast", label: "Broadcast", lufs: -23, hint: "TV and radio" },
   {
     id: "streaming",
@@ -26,21 +29,13 @@ export const LOUDNESS: readonly {
 ];
 
 export const loudnessOf = (id: LoudnessId) =>
-  LOUDNESS.find((entry) => entry.id === id);
+  LOUDNESS.find((entry) => entry.id === id) ?? PODCAST;
 
-/** `-16` as "−16", with a true minus sign. */
+/** With a true minus sign. */
 export const lufsText = (lufs: number) => String(lufs).replace("-", "−");
 
-/** The preset closest to a project's configured target. */
 export function nearestLoudness(lufs: number): LoudnessId {
-  let best: LoudnessId = "podcast";
-  let gap = Number.POSITIVE_INFINITY;
-  for (const entry of LOUDNESS) {
-    const next = Math.abs(entry.lufs - lufs);
-    if (next < gap) {
-      gap = next;
-      best = entry.id;
-    }
-  }
-  return best;
+  return LOUDNESS.reduce((best, entry) =>
+    Math.abs(entry.lufs - lufs) < Math.abs(best.lufs - lufs) ? entry : best,
+  ).id;
 }

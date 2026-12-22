@@ -109,7 +109,7 @@ export function readinessRows(
   facts: ReadinessFacts,
   options?: { editorOnly?: boolean },
 ): ReadinessRow[] {
-  const target = loudnessOf(facts.loudness ?? "podcast")?.lufs ?? -16;
+  const target = loudnessOf(facts.loudness ?? "podcast").lufs;
   const lufs = (n: number) => `${n.toFixed(1).replace("-", "−")} LUFS`;
   const dbtp = (n: number) => `${n.toFixed(1).replace("-", "−")} dBTP`;
   const openSuggestions = facts.suggestions.total - facts.suggestions.decided;
