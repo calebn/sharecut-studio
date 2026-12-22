@@ -20,10 +20,12 @@ Generated from `contracts/persistent-stores.json`; edit the contract and run
 `uv run python scripts/export_persistent_stores.py`. `tests/test_persistent_store_catalog.py` fails
 when the source names a store the contract does not list. **Role** is `authoritative` when losing
 the store loses a decision or data nothing else holds, and `derived` when it is rebuilt from
-other stores. **Deletable** means deleting it loses no editorial data (a gate resets to pending). The two are
+other stores. A host log, counter or report queue that nothing rebuilds is `authoritative`.
+**Deletable** means deleting it loses no editorial data (a gate resets to pending). The two are
 independent: a derived store is always deletable, and an authoritative store is deletable only when
-losing it merely resets a gate or proposal (or host preference state), never an editorial decision
-or a frozen artifact.
+losing it merely resets a gate or proposal, or drops host-only records that no editorial step reads
+back (preferences, logs, counters, diagnostics reports), never an editorial decision or a frozen
+artifact.
 **Duplicate** is `copy_relocated_workspace` with `WORKSPACE_COPY_IGNORE` (`artifacts`, `history`,
 `_build`, `.git` at any depth); **Move** renames the whole folder, so every project path travels
 and only the host stores that name a workspace are repointed. The golden-ear scratch copy is a

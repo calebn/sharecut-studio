@@ -434,7 +434,7 @@
         "conversation_align.json",
         "alignment"
       ],
-      "note": "Last applied or planned clip offsets and bleed-lag evidence from align_tracks."
+      "note": "Last applied or planned clip offsets and bleed-lag evidence from align_tracks. An align accept records this plan's digest, so deleting it voids the accept and export asks to re-run align_tracks and review again."
     },
     {
       "id": "align-reuse",
@@ -590,7 +590,8 @@
       "id": "focus-outline",
       "scope": "project",
       "paths": [
-        "artifacts/focus_outline.json"
+        "artifacts/focus_outline.json",
+        "artifacts/focus_outline.md"
       ],
       "owner": "src/podcast_mcp/edits/focus.py",
       "role": "derived",
@@ -598,9 +599,10 @@
       "copied_on_duplicate": false,
       "copied_on_move": true,
       "literals": [
-        "focus_outline.json"
+        "focus_outline.json",
+        "focus_outline.md"
       ],
-      "note": "Narrative outline from a focus pass, kept for review."
+      "note": "Narrative outline from a focus pass, as JSON and as Markdown for reading, kept for review."
     },
     {
       "id": "speaker-profiles",
@@ -1254,7 +1256,7 @@
         "outbox.json",
         ".outbox.lock"
       ],
-      "note": "Opted-in offline diagnostics reports waiting to send."
+      "note": "Opted-in offline diagnostics reports waiting to send; deleting it drops the unsent reports, not any editorial data."
     },
     {
       "id": "tunnel-status",
@@ -1300,14 +1302,14 @@
         "<log>/request-audit.jsonl"
       ],
       "owner": "src/podcast_mcp/gui/request_audit.py",
-      "role": "derived",
+      "role": "authoritative",
       "deletable": true,
       "copied_on_duplicate": "n/a",
       "copied_on_move": "n/a",
       "literals": [
         "request-audit.jsonl"
       ],
-      "note": "Append-only request audit log in the platform log folder."
+      "note": "Append-only request audit log in the platform log folder; nothing rebuilds it, and deleting it loses only the host's record of past requests."
     },
     {
       "id": "approve-window-log",
@@ -1316,7 +1318,7 @@
         "<log>/approve-windows.jsonl"
       ],
       "owner": "src/podcast_mcp/edits/approve_window_log.py",
-      "role": "derived",
+      "role": "authoritative",
       "deletable": true,
       "copied_on_duplicate": "n/a",
       "copied_on_move": "n/a",
@@ -1342,18 +1344,32 @@
       "note": "Relay-side index of submitted diagnostics reports (also written by the relay)."
     },
     {
+      "id": "relay-report-bundles",
+      "scope": "host",
+      "paths": [
+        "<relay>/bundles/*.zip"
+      ],
+      "owner": "src/podcast_relay/reports.py",
+      "role": "authoritative",
+      "deletable": true,
+      "copied_on_duplicate": "n/a",
+      "copied_on_move": "n/a",
+      "literals": [],
+      "note": "Submitted diagnostics report bundles, one per report id, until the report expires; deleting one loses that report's attachment, not any editorial data."
+    },
+    {
       "id": "relay-usage",
       "scope": "host",
       "paths": [
         "<relay>/usage.sqlite"
       ],
       "owner": "src/podcast_relay/usage.py",
-      "role": "derived",
+      "role": "authoritative",
       "deletable": true,
       "copied_on_duplicate": "n/a",
       "copied_on_move": "n/a",
       "literals": [],
-      "note": "Relay monthly proxied-byte counters; path comes from PODCAST_RELAY_USAGE_DB."
+      "note": "Relay monthly proxied-byte counters; path comes from PODCAST_RELAY_USAGE_DB. Nothing rebuilds them, and deleting them restarts this month's count."
     },
     {
       "id": "desktop-cli-offer",
@@ -1371,6 +1387,10 @@
     }
   ],
   "not_stores": [
+    {
+      "literal": "-export.zip",
+      "reason": "Download name of the export archive, streamed to the browser and never written to disk"
+    },
     {
       "literal": "graph.json",
       "reason": "FFmpeg filter-graph scratch passed to a render subprocess, never kept"

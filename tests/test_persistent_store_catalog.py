@@ -21,7 +21,9 @@ PACKAGE = "podcast_mcp"
 CONTRACT = "persistent-stores.json"
 HINT = "add it to contracts/persistent-stores.json (a store row, or a not_stores row with a reason)"
 
-DURABLE_EXTENSION = re.compile(r"\.(json|jsonl|yaml|yml|db|sqlite|sqlite3|lock|hash|wfpk|flac)$")
+DURABLE_EXTENSION = re.compile(
+    r"\.(json|jsonl|yaml|yml|db|sqlite|sqlite3|lock|hash|wfpk|flac|zip|md)$"
+)
 FILE_NAME = re.compile(r"[\w{}*.\-]+")
 ARTIFACTS_ROOTS = frozenset({"artifacts_dir", "workspace_artifacts_dir", "_artifacts_dir"})
 ROW_KEYS = {
@@ -227,15 +229,18 @@ def test_catalog_scan_catches_an_unlisted_store(tmp_path: Path) -> None:
     module.write_text(
         "from pathlib import Path\n"
         "NAME = 'new_cache.db'\n"
+        "BUNDLE, NOTES = 'bundle.zip', 'notes.md'\n"
         "def f(project):\n"
         "    return project.artifacts_dir() / 'new_sidecar.json', project.artifacts_dir() / 'fresh_dir' / 'a.bin'\n",
         encoding="utf-8",
     )
     contract = {"stores": [], "not_stores": []}
     assert catalog_problems(tmp_path, contract) == [
+        f"{PACKAGE}/edits/sneaky.py:3: sidecar file name 'bundle.zip' is not cataloged; {HINT}",
         f"{PACKAGE}/edits/sneaky.py:2: sidecar file name 'new_cache.db' is not cataloged; {HINT}",
-        f"{PACKAGE}/edits/sneaky.py:4: sidecar file name 'new_sidecar.json' is not cataloged; {HINT}",
-        f"{PACKAGE}/edits/sneaky.py:4: artifacts/fresh_dir is not cataloged; {HINT}",
+        f"{PACKAGE}/edits/sneaky.py:5: sidecar file name 'new_sidecar.json' is not cataloged; {HINT}",
+        f"{PACKAGE}/edits/sneaky.py:3: sidecar file name 'notes.md' is not cataloged; {HINT}",
+        f"{PACKAGE}/edits/sneaky.py:5: artifacts/fresh_dir is not cataloged; {HINT}",
     ]
 
 

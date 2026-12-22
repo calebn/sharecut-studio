@@ -342,10 +342,12 @@ Generated from `contracts/persistent-stores.json`; edit the contract and run
 `uv run python scripts/export_persistent_stores.py`. `tests/test_persistent_store_catalog.py` fails
 when the source names a store the contract does not list. **Role** is `authoritative` when losing
 the store loses a decision or data nothing else holds, and `derived` when it is rebuilt from
-other stores. **Deletable** means deleting it loses no editorial data (a gate resets to pending). The two are
+other stores. A host log, counter or report queue that nothing rebuilds is `authoritative`.
+**Deletable** means deleting it loses no editorial data (a gate resets to pending). The two are
 independent: a derived store is always deletable, and an authoritative store is deletable only when
-losing it merely resets a gate or proposal (or host preference state), never an editorial decision
-or a frozen artifact.
+losing it merely resets a gate or proposal, or drops host-only records that no editorial step reads
+back (preferences, logs, counters, diagnostics reports), never an editorial decision or a frozen
+artifact.
 **Duplicate** is `copy_relocated_workspace` with `WORKSPACE_COPY_IGNORE` (`artifacts`, `history`,
 `_build`, `.git` at any depth); **Move** renames the whole folder, so every project path travels
 and only the host stores that name a workspace are repointed. The golden-ear scratch copy is a
@@ -381,7 +383,7 @@ registry backup's and the desktop app's own folders.
 | `record-room` | project | `artifacts/record/**` | `models/episode.py` | authoritative | no | no | yes | Keeper uploads and chunk staging for a recording room before they land on the timeline. |
 | `precorrect-reports` | project | `artifacts/precorrect/reports/**` | `project/precorrect_report.py` | authoritative | no | no | yes | Immutable per-edit precorrect outcomes that command journal and history refer to by id. |
 | `held-plans` | project | `artifacts/held_plans/*.json` | `edits/speaker_plans.py` | authoritative | yes | no | yes | Speaker gate and attribute plans awaiting host approval, named by digest; a day-old unreferenced plan is dropped. |
-| `conversation-align` | project | `artifacts/alignment/conversation_align.json` | `edits/conversation_align.py` | derived | yes | no | yes | Last applied or planned clip offsets and bleed-lag evidence from align_tracks. |
+| `conversation-align` | project | `artifacts/alignment/conversation_align.json` | `edits/conversation_align.py` | derived | yes | no | yes | Last applied or planned clip offsets and bleed-lag evidence from align_tracks. An align accept records this plan's digest, so deleting it voids the accept and export asks to re-run align_tracks and review again. |
 | `align-reuse` | project | `artifacts/alignment/reuse.json` | `edits/align_reuse.py` | derived | yes | no | yes | Input key a full align run left, so an unchanged rerun can skip. |
 | `clipped-onsets` | project | `artifacts/alignment/onsets.json` | `edits/align_reuse.py` | derived | yes | no | yes | Clipped-onset leads keyed by timeline audio and lanes. |
 | `reconcile-reuse` | project | `artifacts/reconcile/reuse.json` | `edits/reconcile_reuse.py` | derived | yes | no | yes | Input key that lets an unchanged reconcile step skip. |
@@ -391,7 +393,7 @@ registry backup's and the desktop app's own folders.
 | `step-records` | project | `artifacts/transcript_timing.json`<br>`artifacts/track_outputs.json`<br>`artifacts/master_qc.json`<br>`artifacts/export_qc.json` | `pipeline/steps.py` | derived | yes | no | yes | Per-step result records the pipeline writes for later steps and for status. |
 | `join-ranker` | project | `artifacts/join_ranker.json` | `edits/join_ranker.py` | derived | yes | no | yes | Trained join-quality ranker; rebuilt from join_labels.jsonl. |
 | `join-labels` | project | `artifacts/join_labels.jsonl` | `edits/join_labels.py` | authoritative | no | no | yes | Append-only listener labels the join ranker trains on. |
-| `focus-outline` | project | `artifacts/focus_outline.json` | `edits/focus.py` | derived | yes | no | yes | Narrative outline from a focus pass, kept for review. |
+| `focus-outline` | project | `artifacts/focus_outline.json`<br>`artifacts/focus_outline.md` | `edits/focus.py` | derived | yes | no | yes | Narrative outline from a focus pass, as JSON and as Markdown for reading, kept for review. |
 | `speaker-profiles` | project | `artifacts/speaker_profiles/**` | `engines/speaker_id.py` | derived | yes | no | yes | Voiceprint and verdict caches for speaker attribution. |
 | `level-profiles` | project | `artifacts/level_profiles/**` | `engines/level_profile.py` | derived | yes | no | yes | Windowed level measurements and source caches. |
 | `room-tone-pools` | project | `artifacts/room_tone_pools/**` | `engines/room_tone.py` | derived | yes | no | yes | Candidate room-tone pools per track. |
@@ -429,13 +431,14 @@ registry backup's and the desktop app's own folders.
 | `relay-config` | host | `<config>/relay.yaml`<br>`<config>/relay_host_id`<br>`<config>/relay_lease.json`<br>`<config>/relay-admin.yaml` | `config/runtime.py` | authoritative | no | n/a | n/a | Relay connection, install id, enrolled lease and relay admin settings. |
 | `oauth-clients` | host | `<config>/github-oauth.json`<br>`<config>/google-oauth-client.json` | `services/share_auth/oauth_credentials.py` | authoritative | no | n/a | n/a | Operator-supplied OAuth client files for restricted shares; never committed. |
 | `diagnostics-submissions` | host | `<config>/diagnostics_submissions.json`<br>`<config>/.diagnostics_submissions.lock` | `services/support/report_submission.py` | authoritative | yes | n/a | n/a | Pre-POST idempotency keys and receipt fields for diagnostics reports. |
-| `diagnostics-outbox` | host | `<config>/diagnostics_outbox/outbox.json`<br>`<config>/diagnostics_outbox/.outbox.lock`<br>`<config>/diagnostics_outbox/payloads/*` | `services/support/diagnostics_outbox.py` | authoritative | yes | n/a | n/a | Opted-in offline diagnostics reports waiting to send. |
+| `diagnostics-outbox` | host | `<config>/diagnostics_outbox/outbox.json`<br>`<config>/diagnostics_outbox/.outbox.lock`<br>`<config>/diagnostics_outbox/payloads/*` | `services/support/diagnostics_outbox.py` | authoritative | yes | n/a | n/a | Opted-in offline diagnostics reports waiting to send; deleting it drops the unsent reports, not any editorial data. |
 | `tunnel-status` | host | `<cache>/tunnel/*.json`<br>`<cache>/tunnel/*.lock` | `services/collaboration/tunnel_status.py` | derived | yes | n/a | n/a | Live tunnel phase snapshot per tunnel identity; outlives its tunnel. |
 | `model-cache` | host | `<cache>/models/**` | `engines/models/whisper.py` | derived | yes | n/a | n/a | Downloaded ASR and aligner model files with their config, tokenizer and vocabulary. |
-| `request-audit-log` | host | `<log>/request-audit.jsonl` | `gui/request_audit.py` | derived | yes | n/a | n/a | Append-only request audit log in the platform log folder. |
-| `approve-window-log` | host | `<log>/approve-windows.jsonl` | `edits/approve_window_log.py` | derived | yes | n/a | n/a | Optional per-approval window log for tuning. |
+| `request-audit-log` | host | `<log>/request-audit.jsonl` | `gui/request_audit.py` | authoritative | yes | n/a | n/a | Append-only request audit log in the platform log folder; nothing rebuilds it, and deleting it loses only the host's record of past requests. |
+| `approve-window-log` | host | `<log>/approve-windows.jsonl` | `edits/approve_window_log.py` | authoritative | yes | n/a | n/a | Optional per-approval window log for tuning. |
 | `report-lookup` | host | `<relay>/reports.sqlite3` | `util/relay_protocol/report_lookup.py` | authoritative | no | n/a | n/a | Relay-side index of submitted diagnostics reports (also written by the relay). |
-| `relay-usage` | host | `<relay>/usage.sqlite` | `src/podcast_relay/usage.py` | derived | yes | n/a | n/a | Relay monthly proxied-byte counters; path comes from PODCAST_RELAY_USAGE_DB. |
+| `relay-report-bundles` | host | `<relay>/bundles/*.zip` | `src/podcast_relay/reports.py` | authoritative | yes | n/a | n/a | Submitted diagnostics report bundles, one per report id, until the report expires; deleting one loses that report's attachment, not any editorial data. |
+| `relay-usage` | host | `<relay>/usage.sqlite` | `src/podcast_relay/usage.py` | authoritative | yes | n/a | n/a | Relay monthly proxied-byte counters; path comes from PODCAST_RELAY_USAGE_DB. Nothing rebuilds them, and deleting them restarts this month's count. |
 | `desktop-cli-offer` | host | `<tauri-config>/cli-tools-prompted-v1` | `gui/desktop/src-tauri/src/main.rs` | derived | yes | n/a | n/a | Marker that the packaged app already showed its one-time CLI install offer; written by Rust only. |
 
 <!-- END generated: persistent-stores -->
