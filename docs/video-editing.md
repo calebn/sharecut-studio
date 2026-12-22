@@ -880,9 +880,7 @@ the show still has. A camera that is not synced yet runs from the start of the s
 
 On a project that shows a Program, the monitor plays the edited show: at every cut it
 switches camera and grid, with the shot's own crop on the lead camera. It follows
-`SessionTimeline.picture_spans`, which export does not use yet in two places: time without
-a shot exports the first camera, not the wide or the next shot's, and where a shot's camera
-has no picture export draws a slate, not another camera (#6038). This is the **Program** layout, the first of the monitor's layout buttons and the
+`SessionTimeline.picture_spans`, the same rule export uses (#6038). This is the **Program** layout, the first of the monitor's layout buttons and the
 one it opens in until you choose another. The same request gives its `picture` rows: from
 when to when, the lead camera, and the cameras beside it. A row without a camera shows the
 "No camera assigned" slate. The cameras of the next row load and play out of sight, so
