@@ -7,6 +7,7 @@ from typing import Any, cast, get_args
 
 import pytest
 from tests.guest_inbox_fixtures import (
+    LINK_SECRET,
     NOW,
     OTHER_TAKE_REF,
     TAKE_REF,
@@ -21,9 +22,11 @@ from tests.guest_inbox_fixtures import (
     plain_header,
     run,
     staged_state,
+    wav_sha,
 )
 
 from podcast_mcp.engines.guest_inbox import (
+    LocalCopy,
     ManifestTarget,
     PartTarget,
     PresignGrant,
@@ -54,7 +57,7 @@ from podcast_mcp.engines.guest_inbox_ports import (
     EntitlementUnavailable,
     PresignedPut,
 )
-from podcast_mcp.engines.guest_inbox_receipt import COPY_WAITING_HOST, refusal_receipt
+from podcast_mcp.engines.guest_inbox_receipt import COPY_WAITING_HOST, GuestReceipt, refusal_receipt
 from podcast_mcp.engines.guest_inbox_wire import (
     KeyId,
     Sha256,
@@ -140,11 +143,23 @@ def test_deny_all_never_reaches_the_presigner_and_guest_stays_on_the_free_path()
     assert refused == Refused("no_entitlement")
     assert presigner.calls == []
     refused = Refused("no_entitlement")
-    receipt = refusal_receipt(refused, "present", refused)
+
+    def shown(local: LocalCopy) -> GuestReceipt:
+        return refusal_receipt(
+            refused,
+            None,
+            link_secret=LINK_SECRET,
+            envelope_id=plain_header().envelope_id,
+            file_sha256=wav_sha(plain_header().wav_byte_length),
+            local_copy=local,
+            next_attempt=refused,
+        )
+
+    receipt = shown("present")
     assert receipt.text == COPY_WAITING_HOST
     assert receipt.offers_local_save
     assert not receipt.offers_retry
-    assert not refusal_receipt(refused, "absent", refused).offers_local_save
+    assert not shown("absent").offers_local_save
 
 
 def test_capacity_is_decided_at_open_not_halfway() -> None:

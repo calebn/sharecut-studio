@@ -43,6 +43,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     LABEL_TAKE_REF,
     MAX_PARTS,
     MAX_WAV_BYTES,
+    ROOM_TONE_MAX_PCM_BYTES,
     ROOM_TONE_TAKE_INDEX,
     CapabilityId,
     EnvelopeId,
@@ -74,6 +75,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     take_ref_for,
     workspace_ref,
 )
+from podcast_mcp.services.record import upload
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -402,3 +404,7 @@ def test_part_nonce_refuses_a_last_flag_that_is_not_a_bool() -> None:
     wrong: tuple[Any, ...] = (None, "1", float("nan"), 1, 300)
     for last in wrong:
         _refused("inbox_bad_part", part_nonce, 0, last)
+
+
+def test_the_room_tone_limit_matches_the_direct_upload() -> None:
+    assert ROOM_TONE_MAX_PCM_BYTES == upload.ROOM_TONE_MAX_PCM_BYTES

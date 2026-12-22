@@ -34,6 +34,7 @@ from podcast_mcp.engines.guest_inbox import (
     LocalCopy,
     NeedsReviewReason,
     PartArrived,
+    PresignConflicted,
     RefusalKind,
     Rejected,
     Revoked,
@@ -96,7 +97,12 @@ def _events() -> list[InboxEvent]:
     unknown: Any = "made_up"
     events: list[InboxEvent] = [manifest_arrival(), manifest_arrival(b"x"), Completed(), Tick()]
     events += [part_arrival(HEADER, seq) for seq in range(HEADER.part_count)]
-    events += [part_arrival(HEADER, 0, b"other"), HostFetched(), GuestWithdrew()]
+    events += [
+        part_arrival(HEADER, 0, b"other"),
+        HostFetched(),
+        GuestWithdrew(),
+        PresignConflicted(),
+    ]
     events += [HostLanded(MAC), HostLanded(b"wrong"), KeyRetired(HEADER.inbox_key_id)]
     events += [HostNeedsReview(reason) for reason in get_args(NeedsReviewReason)]
     events += [HostRefused(kind) for kind in (*get_args(RefusalKind), unknown)]
@@ -166,7 +172,15 @@ def test_i1_an_envelope_past_uploading_wins_over_every_refusal() -> None:
             for attempt in attempts:
                 own = _own(state, local, attempt)
                 for refused in _refusals():
-                    shown = refusal_receipt(refused, local, attempt, own=own)
+                    shown = refusal_receipt(
+                        refused,
+                        state,
+                        link_secret=LINK_SECRET,
+                        envelope_id=HEADER.envelope_id,
+                        file_sha256=FILE_SHA,
+                        local_copy=local,
+                        next_attempt=attempt,
+                    )
                     if isinstance(state, Uploading):
                         assert shown.text != COPY_UPLOADING or refused.reason not in (
                             "attempt_closed",
@@ -245,7 +259,15 @@ def test_i3_every_receipt_is_true_for_its_cause_and_local_copy() -> None:
     for local in COPIES:
         for attempt in attempts:
             for refused in _refusals():
-                shown = refusal_receipt(refused, local, attempt)
+                shown = refusal_receipt(
+                    refused,
+                    None,
+                    link_secret=LINK_SECRET,
+                    envelope_id=HEADER.envelope_id,
+                    file_sha256=FILE_SHA,
+                    local_copy=local,
+                    next_attempt=attempt,
+                )
                 _check_truthful(shown, local, attempt, None, refused)
 
 

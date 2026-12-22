@@ -162,6 +162,11 @@ class Tick:
 
 
 @dataclass(frozen=True)
+class PresignConflicted:
+    pass
+
+
+@dataclass(frozen=True)
 class HostFetched:
     pass
 
@@ -201,6 +206,7 @@ InboxEvent = (
     | PartArrived
     | Completed
     | Tick
+    | PresignConflicted
     | HostFetched
     | HostLanded
     | HostNeedsReview
@@ -357,6 +363,8 @@ def _apply_live(state: LiveState, event: InboxEvent, now_ns: int) -> InboxState 
         return Closed("key_retired") if event.key_id in keys else state
     if isinstance(event, Tick):
         return state
+    if isinstance(event, PresignConflicted):
+        return Closed("part_conflict") if isinstance(state, Uploading) else state
     if isinstance(state, Uploading):
         if isinstance(event, ManifestStaged):
             return _after_manifest(state, event)
