@@ -177,7 +177,7 @@ for (const shell of SHELLS) {
             player.getByRole("button", { name: "Hear options" }),
           ).toBeVisible();
           const refresh = page.getByRole("button", {
-            name: "Refresh preview",
+            name: "Refresh mix now",
             exact: true,
           });
           if (!(await refresh.isVisible())) await expandPlayer(page);
