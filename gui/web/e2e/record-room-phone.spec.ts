@@ -646,7 +646,7 @@ test.describe("record room on a phone", () => {
     [812, 375, "Ava"],
     [812, 375, "Alexandria Bartholomew-Featherstonehaugh"],
   ] as const) {
-    test(`${width}x${height}: Record's reason for ${name.length > 10 ? "a long name" : "a short name"} is printed, linked, and leaves every control reachable`, async ({
+    test(`${width}x${height}: Record's start confirm for ${name.length > 10 ? "a long name" : "a short name"} names them and leaves every control reachable`, async ({
       browser,
     }: {
       browser: Browser;
@@ -668,31 +668,41 @@ test.describe("record room on a phone", () => {
                 : "phone"
               : "desktop",
           );
-          const note = view.locator(".sys-dock-reason");
-          await expect(note).toBeVisible();
-          await expect(note).toContainText(name);
           const record = view.getByRole("button", { name: "Record" });
-          await expect(record).toBeDisabled();
-          const id = await note.getAttribute("id");
-          expect(id).toBeTruthy();
-          await expect(record).toHaveAttribute(
-            "aria-describedby",
-            id as string,
+          await expect(record).toHaveAccessibleDescription(
+            `${name} hasn't joined and won't be recorded.`,
           );
-          await expect(host.locator(`[id="${id}"]`)).toHaveCount(1);
-          const targets = [
-            note,
+          await expect(record).toBeEnabled();
+          const expectInViewport = async (targets: Locator[]) => {
+            for (const target of targets) {
+              const found = await box(target);
+              expect(found.x).toBeGreaterThanOrEqual(0);
+              expect(found.y).toBeGreaterThanOrEqual(0);
+              expect(found.x + found.width).toBeLessThanOrEqual(width);
+              expect(found.y + found.height).toBeLessThanOrEqual(height);
+            }
+          };
+          await expectInViewport([
             record,
             view.getByRole("button", { name: "Mute" }),
             view.getByRole("button", { name: "More" }),
-          ];
-          for (const target of targets) {
-            const found = await box(target);
-            expect(found.x).toBeGreaterThanOrEqual(0);
-            expect(found.y).toBeGreaterThanOrEqual(0);
-            expect(found.x + found.width).toBeLessThanOrEqual(width);
-            expect(found.y + found.height).toBeLessThanOrEqual(height);
+          ]);
+          await record.click();
+          const prompt = view.getByRole("group", {
+            name: `${name} hasn't joined and won't be recorded.`,
+          });
+          const wait = prompt.getByRole("button", { name: "Wait" });
+          const start = prompt.getByRole("button", {
+            name: `Start without ${name}`,
+          });
+          await expect(wait).toBeFocused();
+          await expectInViewport([prompt, wait, start]);
+          for (const button of [wait, start]) {
+            await button.click({ trial: true });
           }
+          await wait.click();
+          await expect(prompt).toHaveCount(0);
+          await expect(record).toBeFocused();
         },
       );
     });
