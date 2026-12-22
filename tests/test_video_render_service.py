@@ -1025,19 +1025,19 @@ def test_video_render_fps_level_and_session_timeline_sync_pts(
     assert "39.000000" in clip_calls[1]  # master audio seek at timeline 40.0 -> -ss 39.0
 
     # Fallback branches in _fallback_camera_source / resolve_social_shot_slices without sync or cameras
-    fb_path, fb_sid, fb_pts = vsrc._fallback_camera_source(
+    fb_path, fb_sid = vsrc._fallback_camera_source(
         ws.project,
         {"src_cam_a": Path("/a")},
         "unknown_cam",
         fallback_source_id="src_cam_a",
     )
-    assert fb_path == Path("/a") and fb_sid == "src_cam_a" and fb_pts is None
-    fb_any_path, fb_any_sid, fb_any_pts = vsrc._fallback_camera_source(
+    assert fb_path == Path("/a") and fb_sid == "src_cam_a"
+    fb_any_path, fb_any_sid = vsrc._fallback_camera_source(
         ws.project,
         {"src_cam_x": Path("/x")},
         "unknown_cam",
     )
-    assert fb_any_path == Path("/x") and fb_any_sid == "src_cam_x" and fb_any_pts is None
+    assert fb_any_path == Path("/x") and fb_any_sid == "src_cam_x"
 
     ws_missing_disk = _setup_video_ws(tmp_path / "ep_nodisk")
     (tmp_path / "ep_nodisk" / "raw" / "cam_a.mp4").unlink()
@@ -1046,28 +1046,28 @@ def test_video_render_fps_level_and_session_timeline_sync_pts(
     assert md_exc.value.code == "missing_media"
 
     ws_unsynced = _setup_video_ws(tmp_path / "ep_unsync", duration_sec=5.0, synced=False)
-    un_path, un_sid, un_pts = vsrc._fallback_camera_source(
+    un_path, un_sid = vsrc._fallback_camera_source(
         ws_unsynced.project,
         {"src_cam_a": Path("/u")},
         "cam_a",
     )
-    assert un_path == Path("/u") and un_sid == "src_cam_a" and un_pts is None
+    assert un_path == Path("/u") and un_sid == "src_cam_a"
 
-    un_fb, un_fb_sid, un_fb_pts = vsrc._fallback_camera_source(
+    un_fb, un_fb_sid = vsrc._fallback_camera_source(
         ws_unsynced.project,
         {"src_cam_a": Path("/fb")},
         "cam_a",
         fallback_source_id="src_cam_a",
     )
-    assert un_fb == Path("/fb") and un_fb_sid == "src_cam_a" and un_fb_pts is None
+    assert un_fb == Path("/fb") and un_fb_sid == "src_cam_a"
 
     ws_unsynced.project.timeline.cameras[0].media.clear()
-    un_empty, un_empty_sid, un_empty_pts = vsrc._fallback_camera_source(
+    un_empty, un_empty_sid = vsrc._fallback_camera_source(
         ws_unsynced.project,
         {"src_cam_a": Path("/em")},
         "cam_a",
     )
-    assert un_empty == Path("/em") and un_empty_sid == "src_cam_a" and un_empty_pts is None
+    assert un_empty == Path("/em") and un_empty_sid == "src_cam_a"
 
     ws_unsynced.project.timeline.program.shots.clear()
     ws_unsynced.project.timeline.cameras.clear()
@@ -1272,17 +1272,17 @@ def test_multicam_multishot_sync_cache_start_pts_and_xx5_ass(
         ws, clip_id="clip_gap", start_sec=0.0, end_sec=2.0, write_sidecar=False
     )
     gap_slices = vsrc.resolve_social_shot_slices(ws.project, srcs, tl, cplan, _vp.FrameRate(30, 1))
-    # g1(cam_b 0..0.4) -> gap(cam_a 0.4..0.8) -> g2+g3 coalesced(cam_b 0.8..2.0) = 3 slices, 60f
-    assert [sl.source_id for sl in gap_slices] == ["src_cam_b", "src_cam_a", "src_cam_b"]
+    # A gap shows the next shot's camera, as the preview does: one run of cam_b, 60f
+    assert [sl.source_id for sl in gap_slices] == ["src_cam_b"]
     assert sum(sl.chunk.frame_count for sl in gap_slices) == 60
 
-    # resolve_chunk_shot_slices ALSO fills [0.4, 0.8] gap, coalesces g2+g3, and preserves 60f/2.0s
+    # resolve_chunk_shot_slices fills the gap the same way and preserves 60f/2.0s
     save_project(ws.project, ws.path)
     ep_gap_plan = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=_HW_PROBE)
     chunk_gap_slices = vsrc.resolve_chunk_shot_slices(
         ws.project, srcs, tl, ep_gap_plan.chunks[0], ep_gap_plan.render_plan.entries[0]
     )
-    assert [sl.source_id for sl in chunk_gap_slices] == ["src_cam_b", "src_cam_a", "src_cam_b"]
+    assert [sl.source_id for sl in chunk_gap_slices] == ["src_cam_b"]
     assert sum(sl.chunk.frame_count for sl in chunk_gap_slices) == 60
     assert sum(sl.chunk.duration_sec for sl in chunk_gap_slices) == pytest.approx(2.0)
 
@@ -1317,7 +1317,7 @@ def test_multicam_multishot_sync_cache_start_pts_and_xx5_ass(
     assert len(vsrc._coalesce_slices((sl_synced, sl_unsync))) == 2
     assert len(vsrc._coalesce_slices((sl_unsync, sl_unsync))) == 1
 
-    # Degenerate zero-overlap chunk shot_spans falls back cleanly via _fill_shot_gaps to 30 frames
+    # The edit decides what a piece shows, also when the piece's own shot spans lie elsewhere
     degen_spec = _vo.ExportChunkSpec(
         index=0,
         start_sec=0.0,
@@ -1327,7 +1327,8 @@ def test_multicam_multishot_sync_cache_start_pts_and_xx5_ass(
     )
     degen_entry = _vo.IncrementalChunkEntry(0, 0.0, 1.0, 30, "a" * 64, False, "cache/c0.mp4")
     degen_slices = vsrc.resolve_chunk_shot_slices(ws.project, srcs, tl, degen_spec, degen_entry)
-    assert len(degen_slices) == 1 and degen_slices[0].chunk.duration_sec == 1.0
+    assert [sl.source_id for sl in degen_slices] == ["src_cam_a", "src_cam_b"]
+    assert sum(sl.chunk.frame_count for sl in degen_slices) == 30
 
 
 def test_real_ffmpeg_two_camera_multicam_episode_and_social_clip(tmp_path: Path) -> None:
@@ -2043,7 +2044,7 @@ def test_video_render_hold_and_hole_slate_slices(tmp_path: Path) -> None:
     assert "tpad=stop_mode=clone:stop_duration=2.0,fps=fps=30:start_time=" in hold_fc
     assert calls[3][calls[3].index("-i") + 1] == "color=c=black:s=1920x1080:r=30:d=0.600000"
 
-    # Unsynced HoleSpan falls back to play instead of synthesizing black slate
+    # Without a sync nothing says where the file belongs, so it is black, never a guess
     ws.project.timeline.cameras[0].media[0].sync = []
     save_project(ws.project, ws.path)
     unsynced_slices = vsrc.resolve_chunk_shot_slices(
@@ -2053,7 +2054,7 @@ def test_video_render_hold_and_hole_slate_slices(tmp_path: Path) -> None:
         plan.chunks[0],
         plan.render_plan.entries[0],
     )
-    assert all(sl.source_mode == "play" for sl in unsynced_slices)
+    assert all(sl.source_mode == "slate" for sl in unsynced_slices)
 
 
 def test_real_ffmpeg_hold_and_slate_render(tmp_path: Path) -> None:

@@ -938,6 +938,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Freeze-frames & black slates:** `_slice_pts_from_span` and
   `_base_video_input_and_steps` emit `tpad=stop_mode=clone` for `hold` spans
   and `lavfi` `color=c=black` for `HoleSpan` gaps.
+- **Which camera (#6038):** a slice shows the camera `SessionTimeline.picture_spans`
+  gives, the same rule as guest review. A shot whose camera stopped, or
+  has no sync, shows another angle. The picture is black where no synced camera
+  recorded, as under an inserted ad, and a social clip with no camera, B-roll or
+  still in it is refused. The OTIO and FCPXML hand-off still lists each shot's own camera.
 - **Frame count (#6038):** a slice has its planned number of frames, so many short shots
   never drift from the sound. Each output frame shows the camera frame on screen at that
   moment (`fps=…:round=up`), and a camera that ends during a slice holds its last frame.
