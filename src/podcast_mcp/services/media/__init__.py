@@ -33,6 +33,11 @@ if TYPE_CHECKING:
         setup_bucket_cors,
         setup_bucket_lifecycle,
     )
+    from podcast_mcp.services.media.camera_timeline import (
+        CameraTimeline,
+        camera_file_seconds,
+        camera_timelines,
+    )
     from podcast_mcp.services.media.daw_session import (
         daw_format_blocker,
         export_aaf_session,
@@ -382,6 +387,7 @@ __all__ = [
     "CacheEvictionResult",
     "CameraContinuityAuditResult",
     "CameraPrepareStatus",
+    "CameraTimeline",
     "CameraVideoSource",
     "CaptionsConfigResult",
     "CollectResult",
@@ -524,6 +530,8 @@ __all__ = [
     "auto_reframe_camera",
     "cached_guest_cors",
     "cached_guest_put_cors",
+    "camera_file_seconds",
+    "camera_timelines",
     "cancel_staged_batch",
     "ceiling_for",
     "check_bucket_cors",

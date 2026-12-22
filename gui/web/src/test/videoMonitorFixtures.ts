@@ -2,6 +2,7 @@ import type {
   VideoCameraMediaResponse,
   VideoCameraPrepareResponse,
   VideoCameraResponse,
+  VideoCameraTimelineResponse,
   VideoManifestResponse,
   VideoStillResponse,
 } from "../types/api.generated";
@@ -121,6 +122,23 @@ export function videoPrepareRow(
     total: 3,
     failed: 0,
     error_code: null,
+    ...overrides,
+  };
+}
+
+/** Show 0-10 and 10-15 from the first file around a cut, a hole, then the second file. */
+export function cutTimeline(
+  overrides: Partial<VideoCameraTimelineResponse> = {},
+): VideoCameraTimelineResponse {
+  return {
+    camera_id: "cam-a",
+    synced: true,
+    files: ["fp-cam-a", "fp-cam-a-2"],
+    spans: [
+      [0, 10, 0, 3, 1],
+      [10, 15, 0, 43, 1],
+      [20, 30, 1, 0, 1],
+    ],
     ...overrides,
   };
 }

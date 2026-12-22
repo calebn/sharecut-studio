@@ -12,11 +12,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from tests.polling import wait_for
+from tests.video_fixtures import dialogue_track, lane_clip, lead_source, sync_to
 
 from podcast_mcp.engines.video_cache import DiskUsage
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
+from podcast_mcp.models import EpisodeProject, SourceRecording, Track, load_project, save_project
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
 from podcast_mcp.services.media import VideoProxyService, video_prepare_queue
 from podcast_mcp.util.coded_error import CodedValueError
@@ -160,7 +161,7 @@ def test_video_gate_disabled_hides_storage_and_refuses_operations(
 
     # Also works with no open project at all when disabled.
     bare_client, _ = _make_client(tmp_path, served_project=None, inject_service=False)
-    for url in ("/api/video/storage", "/api/video/prepare"):
+    for url in ("/api/video/storage", "/api/video/prepare", "/api/video/timeline"):
         assert bare_client.get(url).json()["visible"] is False
         assert client.get(url).json()["visible"] is False
 
@@ -189,7 +190,8 @@ def test_no_open_project_hides_storage_and_refuses_camera_routes(
     resp = client.get("/api/video/storage")
     assert resp.status_code == 200
     assert resp.json()["visible"] is False
-    assert client.get("/api/video/prepare").json() == {"visible": False, "cameras": []}
+    for url in ("/api/video/prepare", "/api/video/timeline"):
+        assert client.get(url).json() == {"visible": False, "cameras": []}
 
     for method, url, payload in (
         ("POST", "/api/video/storage/evict", {}),
@@ -215,7 +217,8 @@ def test_audio_only_project_hides_storage_and_refuses_without_creating_cache(
     assert storage.status_code == 200
     assert storage.json()["visible"] is False
     assert storage.json()["total_used_bytes"] == 0
-    assert client.get("/api/video/prepare").json() == {"visible": False, "cameras": []}
+    for url in ("/api/video/prepare", "/api/video/timeline"):
+        assert client.get(url).json() == {"visible": False, "cameras": []}
     assert not (tmp_path / "audio_ep" / "artifacts" / "video").exists()
 
     for method, url, payload in (
@@ -665,3 +668,37 @@ def test_prepare_cancel_keeps_finished_previews(
         _camera_row(FP, "cancelled", 1, 7),
         _camera_row(FP_B, "cancelled", 1, 5),
     ]
+
+
+def test_the_timeline_route_and_prepare_follow_cuts_and_sync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep")
+    project = load_project(proj_path)
+    camera = project.timeline.cameras[0]
+    camera.follows_track_id = "track-0"
+    camera.media[0].sync = [sync_to("cm1", "lead-0", 2.0)]
+    project.sources.append(lead_source(0, 60.0))
+    project.timeline.tracks.append(dialogue_track(0))
+    project.timeline.clips = [lane_clip("a", 0.0, 0.0, 4.0), lane_clip("b", 4.0, 10.0, 20.0)]
+    save_project(project)
+    runner = _FakeRunner()
+    client, _ = _make_client(tmp_path, served_project=proj_path, runner=runner)
+
+    assert client.get("/api/video/timeline").json() == {
+        "visible": True,
+        "cameras": [
+            {
+                "camera_id": "cam1",
+                "synced": True,
+                "files": [FP, FP_B],
+                "spans": [[0.0, 4.0, 0, 2.0, 1.0], [4.0, 14.0, 0, 12.0, 1.0]],
+            }
+        ],
+    }
+    # At 10 s the show reads the camera at 18 s, so its second 10 s file is built first.
+    client.post("/api/video/prepare", json={"playhead_sec": 10.0})
+    _wait_prepared(client)
+    built = [Path(argv[-1]).name for argv in runner.calls if FP in str(argv[-1])]
+    assert next(name.split("-")[1] for name in built if "seg" in name) == "seg_00001"

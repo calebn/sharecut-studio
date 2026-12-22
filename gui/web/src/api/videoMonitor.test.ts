@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  cutTimeline,
   videoCamera,
   videoManifest,
   videoPrepareRow,
@@ -7,6 +8,7 @@ import {
 } from "../test/videoMonitorFixtures";
 import {
   cancelVideoPrepare,
+  fetchCameraTimelines,
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoPrepare,
@@ -242,5 +244,28 @@ describe("videoMonitor API adapter", () => {
         /unreadable/,
       );
     }
+  });
+
+  it("reads where the show uses each camera, by camera", async () => {
+    const row = cutTimeline();
+    const spy = reply({ cameras: [row] });
+    await expect(fetchCameraTimelines(PROJECT_PATH)).resolves.toEqual({
+      "cam-a": row,
+    });
+    expect(spy.mock.calls[0]?.[0]).toBe(`/api/video/timeline?${PATH_QUERY}`);
+  });
+
+  it.each([
+    [null],
+    [{ cameras: "nope" }],
+    [{ cameras: [{ ...cutTimeline(), synced: 1 }] }],
+    [{ cameras: [cutTimeline({ spans: [[0, 5, 2, 0, 1]] })] }],
+    [{ cameras: [cutTimeline({ spans: [[0, 5, 0, -1, 1]] })] }],
+    [{ cameras: [{ ...cutTimeline(), spans: [[0, 5, 0, 0]] }] }],
+  ])("refuses unreadable camera timing %#", async (body) => {
+    reply(body);
+    await expect(fetchCameraTimelines(PROJECT_PATH)).rejects.toThrow(
+      /unreadable/,
+    );
   });
 });

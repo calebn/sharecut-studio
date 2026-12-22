@@ -9,20 +9,20 @@ import {
 import { withSessionTokenQuery } from "../sessionAuth";
 import { useDawStore } from "../state/dawStore";
 import type { FitMode, NormalizedUvRect } from "../video/compositorLayout";
-import { audioClockToVideoTargetSec } from "../video/lipSyncCalibration";
+import { liveTargetVideoSec } from "../video/monitorHelpers";
 import {
   type MonitorSlotFraming,
   type MonitorSlotMediaInput,
   type MonitorSlotMediaSurface,
   monitorSlotMediaFramingVars,
-  resolveMonitorSlotMedia,
+  resolveSlotSurfaceAt,
+  slotFileTime,
 } from "../video/monitorSlotMedia";
 import { attachVideoElementClockSync } from "./videoElementSync";
 
 export type VideoMonitorSlotMediaProps = {
   readonly surface?: MonitorSlotMediaSurface;
   readonly entry?: MonitorSlotMediaInput;
-  readonly fallbackTargetSec?: number;
   readonly fit: FitMode;
   readonly lipOffsetMs: number;
   readonly fps?: number;
@@ -30,6 +30,8 @@ export type VideoMonitorSlotMediaProps = {
   readonly sourceUv?: NormalizedUvRect | null;
   readonly reloadEpoch?: number;
 };
+
+const readPlayheadSec = () => useDawStore.getState().playheadSec;
 
 function noopSubscribe(): () => void {
   return () => undefined;
@@ -43,81 +45,29 @@ function surfaceKey(surface: MonitorSlotMediaSurface): string {
   return `video:${surface.url}:${surface.segmentStartSec}:${surface.segmentEndSec}`;
 }
 
-function needsLivePlayheadSurface(
-  explicitSurface: MonitorSlotMediaSurface | undefined,
-  entry: MonitorSlotMediaInput | undefined,
-): boolean {
-  if (explicitSurface !== undefined || entry === undefined) {
-    return false;
-  }
-  const tier = entry.tierDecision.tier;
-  if (
-    tier === "proxy_360p" ||
-    tier === "proxy_540p" ||
-    tier === "proxy_1080p_local"
-  ) {
-    return true;
-  }
-  return (
-    tier === "full_res_still" &&
-    entry.still === null &&
-    (entry.manifest?.stills.length ?? 0) > 0
-  );
-}
-
 function useResolvedSlotSurface(
   explicitSurface: MonitorSlotMediaSurface | undefined,
   entry: MonitorSlotMediaInput | undefined,
-  fallbackTargetSec: number,
   lipOffsetMs: number,
 ): MonitorSlotMediaSurface {
-  const trackLivePlayhead = needsLivePlayheadSurface(explicitSurface, entry);
+  const trackPlayhead = explicitSurface === undefined && entry !== undefined;
 
   const subscribe = useCallback(
     (onStoreChange: () => void) =>
-      trackLivePlayhead
-        ? useDawStore.subscribe(onStoreChange)
-        : noopSubscribe(),
-    [trackLivePlayhead],
+      trackPlayhead ? useDawStore.subscribe(onStoreChange) : noopSubscribe(),
+    [trackPlayhead],
   );
 
-  const getSnapshot = useCallback((): string => {
-    if (explicitSurface) {
-      return surfaceKey(explicitSurface);
-    }
-    const targetSec = trackLivePlayhead
-      ? Math.max(
-          0,
-          audioClockToVideoTargetSec(
-            useDawStore.getState().playheadSec,
-            lipOffsetMs,
-          ),
-        )
-      : fallbackTargetSec;
-    return surfaceKey(resolveMonitorSlotMedia(entry, targetSec));
-  }, [
-    entry,
-    explicitSurface,
-    fallbackTargetSec,
-    lipOffsetMs,
-    trackLivePlayhead,
-  ]);
+  const resolve = (): MonitorSlotMediaSurface =>
+    explicitSurface ??
+    resolveSlotSurfaceAt(
+      entry,
+      liveTargetVideoSec(readPlayheadSec, 0, lipOffsetMs),
+    );
+  const readKey = () => surfaceKey(resolve());
 
-  useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-
-  if (explicitSurface) {
-    return explicitSurface;
-  }
-  const targetSec = trackLivePlayhead
-    ? Math.max(
-        0,
-        audioClockToVideoTargetSec(
-          useDawStore.getState().playheadSec,
-          lipOffsetMs,
-        ),
-      )
-    : fallbackTargetSec;
-  return resolveMonitorSlotMedia(entry, targetSec);
+  useSyncExternalStore(subscribe, readKey, readKey);
+  return resolve();
 }
 
 /**
@@ -128,7 +78,6 @@ function useResolvedSlotSurface(
 export function VideoMonitorSlotMedia({
   surface: explicitSurface,
   entry,
-  fallbackTargetSec = 0,
   fit,
   lipOffsetMs,
   fps,
@@ -136,12 +85,7 @@ export function VideoMonitorSlotMedia({
   sourceUv,
   reloadEpoch = 0,
 }: VideoMonitorSlotMediaProps) {
-  const surface = useResolvedSlotSurface(
-    explicitSurface,
-    entry,
-    fallbackTargetSec,
-    lipOffsetMs,
-  );
+  const surface = useResolvedSlotSurface(explicitSurface, entry, lipOffsetMs);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [failedSurface, setFailedSurface] = useState<{
     readonly url: string;
@@ -157,6 +101,17 @@ export function VideoMonitorSlotMedia({
     surface.kind === "video" ? surface.segmentStartSec : 0;
   const segmentEndSec = surface.kind === "video" ? surface.segmentEndSec : 0;
 
+  const timeline = entry?.timeline;
+  const surfaceFp = surface.kind === "video" ? (surface.quickFp ?? null) : null;
+  const fileTimeAt = useCallback(
+    (showSec: number) => {
+      const file = slotFileTime({ quickFp: surfaceFp, timeline }, showSec);
+      // Another file is up next: hold until its own element takes over.
+      return file?.quickFp === surfaceFp ? file : null;
+    },
+    [surfaceFp, timeline],
+  );
+
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !videoUrl) {
@@ -167,8 +122,17 @@ export function VideoMonitorSlotMedia({
       segmentEndSec,
       lipOffsetMs,
       fps,
+      fileTimeAt,
     });
-  }, [fps, lipOffsetMs, reloadEpoch, segmentEndSec, segmentStartSec, videoUrl]);
+  }, [
+    fileTimeAt,
+    fps,
+    lipOffsetMs,
+    reloadEpoch,
+    segmentEndSec,
+    segmentStartSec,
+    videoUrl,
+  ]);
 
   if (surface.kind === "none" || hasError) {
     return null;

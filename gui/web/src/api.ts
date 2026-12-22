@@ -529,6 +529,7 @@ export type {
   VideoCameraSyncSummaryResponse,
   VideoCamerasResponse,
   VideoCamerasSnapshot,
+  VideoCameraTimelineResponse,
   VideoManifestResponse,
   VideoManifestSegmentResponse,
   VideoManifestSpriteResponse,
@@ -537,6 +538,7 @@ export type {
 } from "./api/videoMonitor";
 export {
   cancelVideoPrepare,
+  fetchCameraTimelines,
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoPrepare,

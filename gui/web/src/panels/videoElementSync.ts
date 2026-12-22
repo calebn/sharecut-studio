@@ -1,4 +1,5 @@
 import { useDawStore } from "../state/dawStore";
+import { audioClockToVideoTargetSec } from "../video/lipSyncCalibration";
 import { computeMonitorVideoSyncAction } from "../video/monitorSlotMedia";
 import { REVIEW_SEGMENT_DURATION_SEC } from "../video/reviewPicture";
 
@@ -9,6 +10,13 @@ export type VideoClockSyncOptions = {
   readonly mediaRate?: number;
   readonly lipOffsetMs?: number;
   readonly fps?: number;
+  /**
+   * The moment of this element's own file at a show second, or null where the
+   * show has no picture from it. Left out for a file that runs with the show.
+   */
+  readonly fileTimeAt?: (
+    showSec: number,
+  ) => { readonly sec: number; readonly rate: number } | null;
 };
 
 type TransportClockSnapshot = {
@@ -48,9 +56,25 @@ export function syncVideoElementToAudioClock(
     Number.isFinite(options.segmentStartSec) && options.segmentStartSec >= 0
       ? options.segmentStartSec
       : 0;
+  const showSec = Math.max(
+    0,
+    audioClockToVideoTargetSec(
+      storeState.playheadSec,
+      options.lipOffsetMs ?? 0,
+    ),
+  );
+  const file = options.fileTimeAt
+    ? options.fileTimeAt(showSec)
+    : { sec: showSec, rate: 1 };
+  if (!file) {
+    if (!video.paused) video.pause?.();
+    return;
+  }
+  // At rate 0 the show holds one frame of the file while the audio plays.
+  const runs = storeState.isPlaying && file.rate > 0;
   const sync = computeMonitorVideoSyncAction({
-    audioSec: storeState.playheadSec,
-    lipOffsetMs: options.lipOffsetMs ?? 0,
+    audioSec: file.sec,
+    lipOffsetMs: 0,
     segmentStartSec,
     segmentEndSec: resolveSegmentEndSec(
       video,
@@ -60,15 +84,18 @@ export function syncVideoElementToAudioClock(
     mediaStartSec: options.mediaStartSec,
     mediaRate: options.mediaRate,
     actualLocalSec: Number.isFinite(video.currentTime) ? video.currentTime : 0,
-    isPlaying: storeState.isPlaying,
+    isPlaying: runs,
     fps: options.fps,
   });
 
-  if (sync.seekToSec !== null) {
+  // While playing, a jump that is still loading ends before the next one starts.
+  const jumping = storeState.isPlaying && video.seeking;
+  if (sync.seekToSec !== null && !jumping) {
     video.currentTime = sync.seekToSec;
   }
-  if (video.playbackRate !== sync.playbackRate) {
-    video.playbackRate = sync.playbackRate;
+  const playbackRate = sync.playbackRate * (runs ? file.rate : 1);
+  if (video.playbackRate !== playbackRate) {
+    video.playbackRate = playbackRate;
   }
   if (sync.shouldPlay) {
     if (video.paused) {

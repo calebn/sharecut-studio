@@ -10,6 +10,7 @@ import type {
   CropReframeAspect,
   VideoManifestResponse,
 } from "../api";
+import { useCameraTimelines, useShownFiles } from "../hooks/useCameraTimelines";
 import {
   MAX_CAPTION_LINES,
   MAX_ZOOM,
@@ -20,6 +21,7 @@ import {
   type VideoReframeModel,
 } from "../hooks/useVideoReframe";
 import { useVideoReframePreview } from "../hooks/useVideoReframePreview";
+import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -29,6 +31,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import type { CameraTimeline } from "../video/cameraTimeline";
 import { selectFrameSourceTier } from "../video/frameSourceTiers";
 import { availableTiersFor, primaryQuickFp } from "../video/monitorHelpers";
 import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
@@ -65,6 +68,8 @@ const FORMAT_OPTIONS: readonly {
 ];
 const WIRE_ASPECT_REASON = "4:5 framing applies via Auto-reframe or Captions.";
 
+const readPlayheadSec = () => useDawStore.getState().playheadSec;
+
 function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
   return {
     "--crop-left": `${(box.x * 100).toFixed(2)}%`,
@@ -77,22 +82,20 @@ function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
 export function VideoReframePanelView({
   model,
   previewManifest = null,
+  previewTimeline,
+  previewError = null,
   emptyFallback,
 }: {
   readonly model: VideoReframeModel;
   readonly previewManifest?: VideoManifestResponse | null;
+  readonly previewTimeline?: CameraTimeline | null;
+  readonly previewError?: string | null;
   readonly emptyFallback?: ReactNode;
 }) {
   const shotInputId = useId();
 
-  const selectedCam = model.cameras.find(
-    (cam) => cam.camera_id === model.selectedCameraId,
-  );
-  const selectedQuickFp = selectedCam ? primaryQuickFp(selectedCam) : null;
   const previewEntry = useMemo<MonitorSlotMediaInput | undefined>(() => {
     if (!previewManifest) return undefined;
-    const fp = selectedQuickFp ?? previewManifest.quick_fp;
-    if (!fp) return undefined;
     const availableTiers = availableTiersFor(previewManifest, false);
     const tierDecision = selectFrameSourceTier({
       mode: "reframing",
@@ -104,12 +107,13 @@ export function VideoReframePanelView({
       availableTiers,
     });
     return {
-      quickFp: fp,
+      quickFp: previewManifest.quick_fp,
       manifest: previewManifest,
       still: null,
+      timeline: previewTimeline,
       tierDecision,
     };
-  }, [previewManifest, selectedQuickFp]);
+  }, [previewManifest, previewTimeline]);
 
   const hasPreviewMedia =
     previewEntry !== undefined &&
@@ -587,7 +591,7 @@ export function VideoReframePanelView({
         ) : null}
       </div>
 
-      <InlineError message={model.error} />
+      <InlineError message={model.error ?? previewError} />
     </section>
   );
 }
@@ -628,15 +632,28 @@ function VideoReframePanelHost({
     (cam) => cam.camera_id === model.selectedCameraId,
   );
   const selectedQuickFp = selectedCam ? primaryQuickFp(selectedCam) : null;
+  const { timelines, error: previewError } = useCameraTimelines(
+    model.visible && selectedQuickFp !== null,
+    projectPath,
+    model.cameras,
+  );
+  const shownFiles = useShownFiles(timelines, readPlayheadSec);
   const previewManifest = useVideoReframePreview({
     enabled: model.visible,
     projectPath,
-    quickFp: selectedQuickFp,
+    quickFp:
+      (selectedCam && shownFiles[selectedCam.camera_id]) ?? selectedQuickFp,
   });
   return (
     <VideoReframePanelView
       model={model}
       previewManifest={previewManifest}
+      previewError={previewError}
+      previewTimeline={
+        timelines && model.selectedCameraId !== null
+          ? timelines[model.selectedCameraId]
+          : null
+      }
       emptyFallback={emptyFallback}
     />
   );

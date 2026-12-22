@@ -40,6 +40,7 @@ import {
 import {
   buildMonitorAssetUrl,
   manifestTierSegments,
+  slotFileTime,
 } from "../video/monitorSlotMedia";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { ConnectedVideoFilmstripBar } from "./VideoFilmstripBar";
@@ -112,13 +113,13 @@ function formatLipOffsetMs(offsetMs: number): string {
 
 function activeAssetSummary(
   entry: CameraMonitorState,
-  targetVideoSec: number,
+  showSec: number,
 ): string | null {
-  if (entry.still) {
-    return `${entry.still.asset_key} (${Math.round(entry.still.pts_ms)} ms)`;
-  }
-  const tier = entry.tierDecision.tier;
-  const manifest = entry.manifest;
+  const file = slotFileTime(entry, showSec);
+  if (!file) return entry.timeline === null ? null : "No picture here";
+  const { still, manifest, tierDecision } = entry;
+  if (still) return `${still.asset_key} (${Math.round(still.pts_ms)} ms)`;
+  const { tier } = tierDecision;
   if (!manifest) return null;
   if (
     tier === "proxy_540p" ||
@@ -127,15 +128,62 @@ function activeAssetSummary(
   ) {
     const segs = manifestTierSegments(manifest, tier);
     const match =
-      segs.find(
-        (s) => s.start_sec <= targetVideoSec && targetVideoSec <= s.end_sec,
-      ) ?? segs[0];
+      segs.find((s) => s.start_sec <= file.sec && file.sec <= s.end_sec) ??
+      segs[0];
     return match ? match.asset_key : null;
   }
   if (tier === "sprite_scrub") {
     return manifest.sprites[0]?.asset_key ?? null;
   }
   return manifest.stills[0]?.asset_key ?? null;
+}
+
+function SlotAsset({
+  entry,
+  readTargetSec,
+}: {
+  readonly entry: CameraMonitorState;
+  readonly readTargetSec: () => number;
+}) {
+  const asset = useDaw(() => activeAssetSummary(entry, readTargetSec()));
+  return asset ? (
+    <span className="video-monitor-asset-key">{asset}</span>
+  ) : null;
+}
+
+function CaptureFrameButton({
+  model,
+  entry,
+}: {
+  readonly model: VideoMonitorModel;
+  readonly entry: CameraMonitorState | undefined;
+}) {
+  const hasPicture = useDaw(
+    () => slotFileTime(entry, model.readTargetSec()) !== null,
+  );
+  const noPicture =
+    entry?.timeline === null
+      ? model.error
+        ? "Refresh the cameras first."
+        : "Still reading where the show uses this camera."
+      : "The show has no picture from this camera here.";
+  return (
+    <Button
+      disabledReason={
+        model.busy
+          ? BUSY_REASON
+          : !entry?.quickFp
+            ? "Select a camera with video media first."
+            : hasPicture
+              ? undefined
+              : noPicture
+      }
+      aria-busy={model.busy || undefined}
+      onClick={() => void model.captureStill()}
+    >
+      {model.busy ? "Capturing frame…" : "Capture frame"}
+    </Button>
+  );
 }
 
 export function VideoMonitorPanel({
@@ -341,9 +389,6 @@ export function VideoMonitorPanel({
 
             const tier = entry?.tierDecision.tier ?? "no_camera_slate";
             const tierMeta = TIER_META[tier];
-            const asset = entry
-              ? activeAssetSummary(entry, model.targetVideoSec)
-              : null;
 
             return (
               <div
@@ -356,7 +401,6 @@ export function VideoMonitorPanel({
               >
                 <VideoMonitorSlotMedia
                   entry={entry}
-                  fallbackTargetSec={model.targetVideoSec}
                   fit={slot.fit}
                   lipOffsetMs={model.lipOffsetMs}
                   framing={entry?.camera.framing_default ?? null}
@@ -378,8 +422,11 @@ export function VideoMonitorPanel({
                 </div>
                 <div className="video-monitor-slot-meta">
                   <span>{slot.fit}</span>
-                  {asset ? (
-                    <span className="video-monitor-asset-key">{asset}</span>
+                  {entry ? (
+                    <SlotAsset
+                      entry={entry}
+                      readTargetSec={model.readTargetSec}
+                    />
                   ) : null}
                 </div>
               </div>
@@ -395,7 +442,7 @@ export function VideoMonitorPanel({
         </div>
       </div>
 
-      {selectedEntry ? (
+      {selectedEntry && selectedEntry.timeline !== null ? (
         <ConnectedVideoFilmstripBar
           key={selectedEntry.camera.camera_id}
           cameraId={selectedEntry.camera.camera_id}
@@ -406,6 +453,8 @@ export function VideoMonitorPanel({
           explicitPlayheadSec={playheadSec}
           getInitialSec={getPlayheadSec}
           resolveSpriteUrl={resolveSpriteUrl}
+          timeline={selectedEntry.timeline}
+          offsetSec={model.lipOffsetMs / 1000}
           onSeek={
             onSeek ??
             ((sec: number) => {
@@ -472,21 +521,7 @@ export function VideoMonitorPanel({
         </div>
 
         <div className="video-monitor-actions">
-          <Button
-            disabledReason={
-              model.busy
-                ? BUSY_REASON
-                : !selectedEntry?.quickFp
-                  ? "Select a camera with video media first."
-                  : undefined
-            }
-            aria-busy={model.busy || undefined}
-            onClick={() =>
-              void model.captureStill(selectedEntry?.quickFp ?? undefined)
-            }
-          >
-            {model.busy ? "Capturing frame…" : "Capture frame"}
-          </Button>
+          <CaptureFrameButton model={model} entry={selectedEntry} />
         </div>
       </div>
 

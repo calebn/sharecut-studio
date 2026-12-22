@@ -487,6 +487,15 @@ export async function enableVideoCapabilityAndStubApi(
       return;
     }
 
+    if (pathname === "/api/video/timeline") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ cameras: [] }),
+      });
+      return;
+    }
+
     if (
       method === "POST" &&
       pathname === "/api/video/cameras/discover-folder"

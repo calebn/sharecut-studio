@@ -4524,6 +4524,14 @@ export interface VideoCameraSyncSummaryResponse {
   synced: boolean;
 }
 
+/** Where the edited show reads one camera's files. ``spans`` rows are show start, show end, index into ``files``, second in that file, and file seconds per show second. */
+export interface VideoCameraTimelineResponse {
+  camera_id: string;
+  synced: boolean;
+  files: Array<string>;
+  spans: Array<[number, number, number, number, number]>;
+}
+
 export interface VideoCamerasResponse {
   visible?: boolean;
   cameras?: Array<VideoCameraResponse>;
@@ -4713,6 +4721,11 @@ export interface VideoStillResponse {
   byte_size: number;
   cached: boolean;
   within_budget: boolean;
+}
+
+export interface VideoTimelineResponse {
+  visible?: boolean;
+  cameras?: Array<VideoCameraTimelineResponse>;
 }
 
 /** The mix trim a warm measured and the status of each side it pre-rendered. */
@@ -4905,6 +4918,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/video/prepare": VideoPrepareResponse;
   readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
   readonly "GET /api/video/storage": VideoProxyStorageResponse;
+  readonly "GET /api/video/timeline": VideoTimelineResponse;
   readonly "GET /api/waveform-snap": WaveformSnapWindow;
   readonly "GET /api/waveform/status": WaveformStatusResult;
   readonly "GET /auth/login": AuthLoginOptionsResponse;

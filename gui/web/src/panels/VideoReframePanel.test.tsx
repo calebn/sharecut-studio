@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   autoReframeCamera,
   configureVideoCaptions,
+  fetchCameraTimelines,
   fetchVideoCameras,
   fetchVideoManifest,
   renderVideoCaptions,
@@ -17,6 +18,7 @@ import { minimalProject } from "../test/fixtures";
 import { programShot, programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
+  cutTimeline,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -32,6 +34,7 @@ import { VideoReframePanel } from "./VideoReframePanel";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoCameras: vi.fn(),
+  fetchCameraTimelines: vi.fn(async () => ({})),
   fetchVideoManifest: vi.fn(),
   setCameraReframe: vi.fn(),
   setShotReframe: vi.fn(),
@@ -338,8 +341,8 @@ describe("VideoReframePanel", () => {
     await waitFor(() =>
       expect(preview).toHaveAttribute("data-has-media", "true"),
     );
+    await waitFor(() => expect(preview.querySelector("img")).not.toBeNull());
     const img = preview.querySelector("img");
-    expect(img).not.toBeNull();
     expect(img).toHaveAttribute(
       "src",
       "/api/video/assets/fp-cam-a/stills/fp-cam-a/0.jpg",
@@ -355,6 +358,50 @@ describe("VideoReframePanel", () => {
       "/api/video/assets/fp-cam-b/proxies/fp-cam-b/540p/0000.mp4",
     );
     await expectNoA11yViolations(container);
+  });
+
+  it("previews the file that the show reads and says why when it cannot tell", async () => {
+    setHostProject();
+    useDawStore.setState({ playheadSec: 25 });
+    vi.mocked(fetchVideoCameras).mockImplementation(async () => ({
+      visible: true,
+      cameras: [videoCamera()],
+    }));
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_path, fp) =>
+      videoManifest({
+        quick_fp: fp,
+        stills: [],
+        tiers: {
+          "540p": [
+            {
+              index: 0,
+              start_sec: 0,
+              end_sec: 60,
+              sha256: fp,
+              byte_size: 1,
+              asset_key: `proxies/${fp}/540p/0000.mp4`,
+            },
+          ],
+        },
+      }),
+    );
+    vi.mocked(fetchCameraTimelines)
+      .mockResolvedValueOnce({ "cam-a": cutTimeline() })
+      .mockRejectedValueOnce(new Error("Host is busy."));
+
+    renderPanel(true);
+    const preview = await screen.findByRole("region", {
+      name: "Reframe crop preview",
+    });
+    await waitFor(() =>
+      expect(preview.querySelector("video")?.getAttribute("src")).toContain(
+        "proxies/fp-cam-a-2/540p/0000.mp4",
+      ),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText("Host is busy.");
+    expect(preview.querySelector("video")).not.toBeNull();
   });
 
   it("falls back cleanly without preview manifest fetches on audio-only episodes", async () => {

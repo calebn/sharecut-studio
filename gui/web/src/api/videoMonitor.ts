@@ -2,6 +2,7 @@ import type {
   VideoCameraPrepareResponse,
   VideoCameraResponse,
   VideoCamerasResponse,
+  VideoCameraTimelineResponse,
   VideoManifestResponse,
   VideoStillResponse,
 } from "../types/api.generated";
@@ -14,6 +15,7 @@ export type {
   VideoCameraResponse,
   VideoCameraSyncSummaryResponse,
   VideoCamerasResponse,
+  VideoCameraTimelineResponse,
   VideoManifestResponse,
   VideoManifestSegmentResponse,
   VideoManifestSpriteResponse,
@@ -30,6 +32,7 @@ const CAMERAS_PATH = "/api/video/cameras";
 const MANIFEST_PATH = "/api/video/manifest";
 const PREPARE_PATH = "/api/video/prepare";
 const STILL_PATH = "/api/video/still";
+const TIMELINE_PATH = "/api/video/timeline";
 
 function requireProjectPath(projectPath: string): string {
   const clean = projectPath.trim();
@@ -187,6 +190,44 @@ export async function fetchVideoCameras(
     visible,
     cameras: visible ? rawCameras : [],
   };
+}
+
+function isValidTimeline(entry: unknown): entry is VideoCameraTimelineResponse {
+  if (
+    !isRecord(entry) ||
+    typeof entry.camera_id !== "string" ||
+    typeof entry.synced !== "boolean" ||
+    !Array.isArray(entry.files) ||
+    !Array.isArray(entry.spans)
+  ) {
+    return false;
+  }
+  const { files } = entry;
+  return entry.spans.every(
+    (row) =>
+      Array.isArray(row) &&
+      row.length === 5 &&
+      row.every(isFiniteNonNeg) &&
+      typeof files.at(row[2] ?? -1) === "string",
+  );
+}
+
+/** Where the edited show reads each camera's files, by `camera_id`. */
+export async function fetchCameraTimelines(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<Readonly<Record<string, VideoCameraTimelineResponse>>> {
+  const res = await apiFetch(
+    projectPath,
+    { host: withProjectPath(TIMELINE_PATH, projectPath) },
+    { signal, cache: "no-store" },
+  );
+  const body: unknown = await res.json();
+  const cameras = isRecord(body) ? (body.cameras ?? []) : null;
+  if (!Array.isArray(cameras) || !cameras.every(isValidTimeline)) {
+    throw new Error("The camera timing was unreadable.");
+  }
+  return Object.fromEntries(cameras.map((row) => [row.camera_id, row]));
 }
 
 /** Host-only frame-source manifest for one camera `quick_fp`. */

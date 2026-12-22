@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CameraMonitorState } from "../hooks/useVideoMonitor";
 import {
+  cutTimeline,
   videoCamera,
   videoManifest,
   videoStill,
@@ -14,6 +15,7 @@ import {
   computeMonitorVideoSyncAction,
   monitorSlotMediaFramingVars,
   resolveMonitorSlotMedia,
+  resolveSlotSurfaceAt,
   sanitizeMonitorAssetPath,
 } from "./monitorSlotMedia";
 
@@ -189,6 +191,7 @@ describe("resolveMonitorSlotMedia", () => {
       segmentStartSec: 0,
       segmentEndSec: 60,
       tier: "proxy_540p",
+      quickFp: "fp-cam-a",
     });
 
     // Exact boundary 60.0 enters segment 1 (half-open [0, 60) excluded).
@@ -199,6 +202,7 @@ describe("resolveMonitorSlotMedia", () => {
       segmentStartSec: 60,
       segmentEndSec: 120,
       tier: "proxy_540p",
+      quickFp: "fp-cam-a",
     });
 
     // Exact end of duration resolves final segment cleanly.
@@ -209,6 +213,7 @@ describe("resolveMonitorSlotMedia", () => {
       segmentStartSec: 60,
       segmentEndSec: 120,
       tier: "proxy_540p",
+      quickFp: "fp-cam-a",
     });
 
     // Out-of-range times do NOT fall back to segment 0.
@@ -355,6 +360,54 @@ describe("resolveMonitorSlotMedia", () => {
         5,
       ),
     ).toEqual({ kind: "none" });
+  });
+});
+
+describe("resolveSlotSurfaceAt", () => {
+  const segment = (fp: string, index: number) => ({
+    index,
+    start_sec: index * 30,
+    end_sec: index * 30 + 30,
+    sha256: `${fp}-${index}`,
+    byte_size: 1,
+    asset_key: `proxies/${fp}/540p/000${index}.mp4`,
+  });
+  const manifestOf = (fp: string) =>
+    videoManifest({
+      quick_fp: fp,
+      tiers: { "540p": [segment(fp, 0), segment(fp, 1)] },
+    });
+  const entry: CameraMonitorState = {
+    camera: videoCamera(),
+    quickFp: "fp-cam-a",
+    manifest: manifestOf("fp-cam-a"),
+    still: null,
+    tierDecision: makeDecision("proxy_540p", "desktop_540p"),
+    timeline: cutTimeline(),
+  };
+
+  it.each([
+    [5, "proxies/fp-cam-a/540p/0000.mp4"],
+    [12, "proxies/fp-cam-a/540p/0001.mp4"],
+  ])("shows the file second the edit reads at %s", (showSec, assetKey) => {
+    expect(resolveSlotSurfaceAt(entry, showSec)).toMatchObject({
+      kind: "video",
+      assetKey,
+    });
+  });
+
+  it("shows nothing in a hole, before the timing is in, or from another file", () => {
+    const none = { kind: "none" };
+    expect(resolveSlotSurfaceAt(entry, 17)).toEqual(none);
+    expect(resolveSlotSurfaceAt({ ...entry, timeline: null }, 5)).toEqual(none);
+    expect(resolveSlotSurfaceAt(entry, 25)).toEqual(none);
+    expect(resolveSlotSurfaceAt(undefined, 5)).toEqual(none);
+  });
+
+  it("runs the file with the show where no timing is given", () => {
+    expect(
+      resolveSlotSurfaceAt({ ...entry, timeline: undefined }, 40),
+    ).toMatchObject({ assetKey: "proxies/fp-cam-a/540p/0001.mp4" });
   });
 });
 

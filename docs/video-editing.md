@@ -816,6 +816,19 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   old previews first, and stops with `video_disk_low` when that is not enough.
   Opening the monitor again tries both of these again.
 
+### The show in a camera's file
+
+The monitor, the phone preview, the reframe preview and the filmstrip bar work in show
+seconds, and a camera file has its own. `GET /api/video/timeline`
+(`services/media/camera_timeline.py`) gives, for each camera, the stretches of the show
+and the file second each one reads, after cuts, moves, speed and camera sync. The web app
+(`gui/web/src/video/cameraTimeline.ts`) reads it again after each edit of the clips or
+the cameras and keeps the last answer until then. So at a cut the monitor jumps in the
+file with the sound. When the show moves on to a camera's next file, the previews and the
+filmstrip do too, and the monitor says "No picture here" where the show has none from
+that camera. Clicking the filmstrip on a part that was cut out goes to the closest second
+the show still has. A camera that is not synced yet runs from the start of the show.
+
 ## Chunked FFmpeg render engine
 
 Implemented in `src/podcast_mcp/services/media/video_render.py` with
@@ -915,6 +928,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `GET` | `/api/video/still/{quick_fp}` | `host_gate` | `video_proxies:video_still` |
 | `GET` | `/api/video/storage` | `host_gate` | `video_proxies:video_storage_status` |
 | `POST` | `/api/video/storage/evict` | `host_gate` | `video_proxies:video_storage_evict` |
+| `GET` | `/api/video/timeline` | `host_gate` | `video_proxies:video_timeline` |
 | `POST` | `/api/video/multipart/bucket/evaluate` | `host_gate` | `video_multipart:video_multipart_bucket_evaluate_post` |
 | `POST` | `/api/video/multipart/plan` | `host_gate` | `video_multipart:video_multipart_plan_post` |
 | `GET` | `/api/video/native-capture/backend` | `host_gate` | `video_native_capture:video_native_capture_backend_get` |
