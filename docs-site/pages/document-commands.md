@@ -129,7 +129,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetFeedShow` | `show_id` (string \| null) | — |
 | `SetJoinFadeLimit` | `ms` (integer \| null) | — |
 | `SetJoinMode` | `clip_id` (string), `join_in_mode` (fade \| crossfade \| cut) | — |
-| `SetOutputs` | `outputs` (array[object]) | — |
+| `SetOutputs` | — | `clear` (boolean), `outputs` (array[object]) |
 | `SetProgramMode` | `mode` (auto \| manual) | — |
 | `SetRecordSessionName` | `name` (string), `session_id` (string) | — |
 | `SetShotAngle` | `cam` (string), `shot_id` (string) | `also` (array[string]) |

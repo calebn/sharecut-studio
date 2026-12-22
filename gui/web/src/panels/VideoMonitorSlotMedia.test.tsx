@@ -342,6 +342,43 @@ describe("VideoMonitorSlotMedia", () => {
     shows("1080p/seg_00000");
   });
 
+  it("remembers both when the video and the still fail at the same moment", () => {
+    useDawStore.setState({ playheadSec: 2, isPlaying: false });
+    const entry: CameraMonitorState = {
+      camera: videoCamera(),
+      quickFp: "fp-cam-a",
+      manifest: videoManifest(),
+      still: {
+        quick_fp: "fp-cam-a",
+        asset_key: "stills/still_0000002000.jpg",
+        pts_ms: 2000,
+        byte_size: 1,
+        cached: true,
+        within_budget: true,
+      },
+      tierDecision: {
+        tier: "full_res_still",
+        reason: "paused_full_res_still",
+        decodesOriginal4K: false,
+        localOnlyAllowed: false,
+        stillFallback: "proxy_540p",
+      },
+    };
+    const { container } = render(
+      <VideoMonitorSlotMedia entry={entry} fit="contain" lipOffsetMs={0} />,
+    );
+    const video = container.querySelector("video") as HTMLVideoElement;
+    const img = container.querySelector("img") as HTMLImageElement;
+    act(() => {
+      video.dispatchEvent(new Event("error"));
+      img.dispatchEvent(new Event("error"));
+    });
+    expect(container.querySelector("video")?.getAttribute("src")).toContain(
+      "/360p/",
+    );
+    expect(container.querySelector("img")).toBeNull();
+  });
+
   it("settles on the closest still when no video file loads", () => {
     useDawStore.setState({ playheadSec: 5, isPlaying: false });
     const entry: CameraMonitorState = {

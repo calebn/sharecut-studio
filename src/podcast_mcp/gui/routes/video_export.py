@@ -102,6 +102,12 @@ class SocialVideoClipRenderRequest(_StrictInput):
     master_audio_path: StrictStr | None = None
 
 
+class FrameRateResponse(_FromAttr):
+    num: int
+    den: int
+    fps: float
+
+
 class VideoExportReadinessResponse(_FromAttr):
     visible: bool = False
     preset_id: PresetId = "youtube_1080p"
@@ -117,6 +123,8 @@ class VideoExportReadinessResponse(_FromAttr):
     encoder_tier: EncoderTier = "none"
     encoder_name: str | None = None
     duration_sec: float = 0.0
+    fps: FrameRateResponse | None = None
+    camera_fps: FrameRateResponse | None = None
 
 
 class VideoHandoffExportResponse(BaseModel):
@@ -128,12 +136,6 @@ class VideoHandoffExportResponse(BaseModel):
     audio_clip_count: int
     marker_count: int
     duration_sec: float
-
-
-class FrameRateResponse(_FromAttr):
-    num: int
-    den: int
-    fps: float
 
 
 class EncoderCandidateResponse(_FromAttr):

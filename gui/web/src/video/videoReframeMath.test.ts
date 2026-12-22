@@ -14,6 +14,7 @@ import {
   cameraFramingScopeKey,
   clampNormalizedFrameBox,
   cropSharpness,
+  cropSharpness4k,
   DEFAULT_SOURCE_ASPECT,
   deriveSourceAspect,
   dragFraming,
@@ -66,6 +67,18 @@ describe("videoReframeMath", () => {
         cropSharpness(hd, { ...centered, zoom }, "16:9")?.soft;
       expect([at(1), at(1.24), at(1.25)]).toEqual([false, false, true]);
       expect(cropSharpness(null, centered, "9:16")).toBeNull();
+    });
+
+    it("says how sharp a 4K export is, where the camera has more than 1080p", () => {
+      const zoomed = { ...centered, zoom: 1.5 };
+      expect(cropSharpness4k(uhd, centered, "16:9")?.soft).toBe(false);
+      expect(cropSharpness4k(uhd, zoomed, "16:9")).toMatchObject({
+        target: { width: 3840, height: 2160 },
+        enlarged: 1.5,
+        soft: true,
+      });
+      expect(cropSharpness4k(hd, centered, "16:9")).toBeNull();
+      expect(cropSharpness4k(uhd, centered, "9:16")).toBeNull();
     });
 
     it("exports at the sizes of the Python presets", () => {

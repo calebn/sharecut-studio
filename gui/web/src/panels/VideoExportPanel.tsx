@@ -24,6 +24,7 @@ import {
   type VideoExportSocialClipOption,
 } from "../video/videoExportDraft";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
+import { VideoFrameRateField } from "./VideoFrameRateField";
 
 const SECTION_LABEL = "Video export";
 
@@ -201,6 +202,11 @@ export function VideoExportPanelView({
               ))}
             </select>
           </label>
+          <VideoFrameRateField
+            label="Frame rate"
+            presetId={draft.presetId}
+            cameraFps={readiness?.camera_fps}
+          />
           <label className="video-export-field" htmlFor={outputNameInputId}>
             <span>Output filename</span>
             <input
@@ -372,6 +378,11 @@ export function VideoExportPanelView({
               ))}
             </select>
           </label>
+          <VideoFrameRateField
+            label="Clip frame rate"
+            presetId={draft.socialPresetId}
+            cameraFps={readiness?.camera_fps}
+          />
         </div>
         <div className="video-export-row">
           <ToggleButton
@@ -443,6 +454,7 @@ function VideoExportPanelHost({
   const model = useVideoExport({
     enabled: true,
     projectPath,
+    outputsKey: JSON.stringify(project?.video?.outputs ?? null),
   });
   if (!model.visible) {
     if (model.error) {

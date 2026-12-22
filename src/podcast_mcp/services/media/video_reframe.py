@@ -160,14 +160,14 @@ def apply_captions(project: EpisodeProject, changes: Mapping[str, Any]) -> bool:
 
 
 def apply_outputs(project: EpisodeProject, rows: Sequence[Mapping[str, Any]]) -> bool:
-    """Keep outputs only for the aspects named, at the rates given; the rest of each stays."""
+    """Export the aspects named at the rates given and keep the rest; no row clears them all."""
     _require_video(project)
     program = project.timeline.program
     named = {row["aspect"]: row for row in rows}
     kept = [
-        ProgramOutput.model_validate({**out.model_dump(), **named[out.aspect]})
+        ProgramOutput.model_validate({**out.model_dump(), **named.get(out.aspect, {})})
         for out in program.outputs
-        if out.aspect in named
+        if named
     ]
     held = {out.aspect for out in kept}
     wanted = kept + [

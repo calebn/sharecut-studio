@@ -5948,7 +5948,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "Rare setup for an export; CLI and MCP"
+        "keyboard_reason": "Rare setup for an export; Video studio Export tab, CLI and MCP"
       },
       "tooltip": "Set the frame rate each aspect exports at",
       "presence": {

@@ -152,7 +152,7 @@ def test_captions_change_only_what_is_named(tmp_path: Path) -> None:
     assert (captions.enabled, captions.style_id, captions.max_lines) == (True, "bold", 3)
 
 
-def test_outputs_set_the_export_rate_and_an_empty_list_goes_back_to_the_preset(
+def test_outputs_set_the_rates_they_name_and_clear_goes_back_to_the_presets(
     tmp_path: Path,
 ) -> None:
     path = _episode(tmp_path)
@@ -165,9 +165,9 @@ def test_outputs_set_the_export_rate_and_an_empty_list_goes_back_to_the_preset(
     own = rates()
     _send(path, "SetOutputs", {"outputs": RATES})
     assert rates() == (pytest.approx(29.97, abs=1e-3), 25.0)
-    _send(path, "SetOutputs", {"outputs": RATES[:1]})
-    assert rates() == (pytest.approx(29.97, abs=1e-3), own[1])
-    _send(path, "SetOutputs", {"outputs": []})
+    _send(path, "SetOutputs", {"outputs": [{**RATES[0], "fps_num": 60, "fps_den": 1}]})
+    assert rates() == (60.0, 25.0)
+    _send(path, "SetOutputs", {"clear": True})
     assert rates() == own
 
 
@@ -224,6 +224,8 @@ def _box(**changes: Any) -> dict[str, Any]:
         ("SetCaptions", {"style_id": "Bad,Style"}, "invalid_payload"),
         ("SetCaptions", {"style_id": "bad\nstyle"}, "invalid_payload"),
         ("SetOutputs", {}, "invalid_payload"),
+        ("SetOutputs", {"outputs": []}, "invalid_payload"),
+        ("SetOutputs", {"outputs": RATES, "clear": True}, "invalid_payload"),
         ("SetOutputs", {"outputs": [RATES[1], RATES[1]]}, "invalid_payload"),
         ("SetOutputs", {"outputs": [{"aspect": "16:9", "fps_num": 241}]}, "invalid_payload"),
         ("SetOutputs", {"outputs": [{"aspect": "16:9", "fps_num": 0}]}, "invalid_payload"),
@@ -282,7 +284,7 @@ def test_an_agent_edit_says_what_it_does_and_waits_for_the_host(
     [
         ("SetShotFraming", {"shot_id": "s1", "clear": "9:16"}, "Clear the 9:16 framing of shot s1"),
         ("SetCameraFraming", {"camera_id": "camA", "clear": True}, "framing of camera camA"),
-        ("SetOutputs", {"outputs": []}, "Export at the preset frame rates"),
+        ("SetOutputs", {"clear": True}, "Export at the preset frame rates"),
     ],
 )
 def test_a_held_clear_says_what_it_clears(

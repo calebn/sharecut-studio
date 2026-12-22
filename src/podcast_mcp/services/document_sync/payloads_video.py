@@ -327,12 +327,19 @@ class SetOutputsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     outputs: list[OutputRate] = Field(
-        description="The frame rate to export each aspect at, as fps_num over fps_den. "
-        "Replaces the whole list; an aspect left out exports at its preset's own rate."
+        default_factory=list,
+        description="The frame rate to export an aspect at, as fps_num over fps_den. "
+        "The aspects left out keep theirs.",
+    )
+    clear: bool = Field(
+        default=False,
+        description="Instead of outputs: every aspect exports at its preset's own rate again.",
     )
 
     @model_validator(mode="after")
     def _distinct_aspects(self) -> SetOutputsPayload:
+        if self.clear == bool(self.outputs):
+            raise ValueError("give outputs or clear, not both or neither")
         if len({o.aspect for o in self.outputs}) != len(self.outputs):
             raise ValueError("name each aspect once")
         return self

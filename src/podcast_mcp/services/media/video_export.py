@@ -37,6 +37,7 @@ from podcast_mcp.services.media._video_export_pieces import (
     piece_relative_words,
     shot_source_or_gap_windows,
 )
+from podcast_mcp.services.media._video_export_rate import camera_frame_rate, frame_rate_warning
 from podcast_mcp.services.media._video_master import (
     current_master,
     has_audible_track,
@@ -81,6 +82,8 @@ class VideoExportReadinessResult(_DictResult):
     encoder_tier: _vt.EncoderTier
     encoder_name: str | None
     duration_sec: float
+    fps: _vp.FrameRate
+    camera_fps: _vp.FrameRate | None
 
 
 @dataclass(frozen=True)
@@ -209,8 +212,24 @@ def check_video_export_readiness(
     bl, st = r.blockers, r.status
     if not av.available and av.unavailable_reason and p.tier != "none":
         bl, st = (*bl, av.unavailable_reason), "blocked"
-    args = (preset.id, st, bl, r.warnings, has_a, unsynced, missing, r.estimated_output_bytes)
-    tail = (r.required_disk_bytes, r.available_disk_bytes, r.encoder_tier, p.encoder, dur)
+    warnings, fps, camera_fps = (
+        r.warnings,
+        _program_fps(project, preset),
+        camera_frame_rate(project),
+    )
+    # A 4:5 export always takes its preset's rate, so nobody could act on a warning there.
+    if preset.aspect != "4:5" and (uneven := frame_rate_warning(camera_fps, fps)):
+        warnings, st = (*warnings, uneven), "warning" if st == "ready" else st
+    args = (preset.id, st, bl, warnings, has_a, unsynced, missing, r.estimated_output_bytes)
+    tail = (
+        r.required_disk_bytes,
+        r.available_disk_bytes,
+        r.encoder_tier,
+        p.encoder,
+        dur,
+        fps,
+        camera_fps,
+    )
     return VideoExportReadinessResult(*args, *tail)
 
 

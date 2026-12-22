@@ -454,6 +454,9 @@ export function VideoReframePanelView({
             {sharpnessLine(model.sharpness)}
           </Pill>
         ) : null}
+        {model.sharpness4k ? (
+          <Pill tone="neutral">{sharpnessLine(model.sharpness4k)}</Pill>
+        ) : null}
         <Button
           disabledReason={
             model.framing.cx <= 0 ? "At left frame edge." : undefined

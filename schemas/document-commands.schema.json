@@ -14885,8 +14885,14 @@
     "SetOutputsPayload": {
       "additionalProperties": false,
       "properties": {
+        "clear": {
+          "default": false,
+          "description": "Instead of outputs: every aspect exports at its preset's own rate again.",
+          "title": "Clear",
+          "type": "boolean"
+        },
         "outputs": {
-          "description": "The frame rate to export each aspect at, as fps_num over fps_den. Replaces the whole list; an aspect left out exports at its preset's own rate.",
+          "description": "The frame rate to export an aspect at, as fps_num over fps_den. The aspects left out keep theirs.",
           "items": {
             "$ref": "#/$defs/OutputRate"
           },
@@ -14894,9 +14900,6 @@
           "type": "array"
         }
       },
-      "required": [
-        "outputs"
-      ],
       "title": "SetOutputsPayload",
       "type": "object"
     },

@@ -145,6 +145,11 @@ export function VideoMonitorSlotMedia({
   const { stills, videos } =
     failed.epoch === reloadEpoch ? failed : NOTHING_FAILED;
   const failedUrls = [...stills, ...videos];
+  const addFailure = (kind: "stills" | "videos", url: string) =>
+    setFailed((last) => {
+      const now = last.epoch === reloadEpoch ? last : NOTHING_FAILED;
+      return { ...now, [kind]: [...now[kind], url], epoch: reloadEpoch };
+    });
   const layers = useSlotLayers(explicitSurface, entry, lipOffsetMs, failedUrls);
   const loads = (layer: { readonly url: string } | null) =>
     layer !== null && !failedUrls.includes(layer.url);
@@ -216,13 +221,7 @@ export function VideoMonitorSlotMedia({
             if (best && videos.includes(best.url)) return;
             setFailed({ stills, videos: [], epoch: reloadEpoch });
           }}
-          onError={() =>
-            setFailed({
-              stills,
-              videos: [...videos, video.url],
-              epoch: reloadEpoch,
-            })
-          }
+          onError={() => addFailure("videos", video.url)}
         />
       )}
       {still && (
@@ -238,13 +237,7 @@ export function VideoMonitorSlotMedia({
             if (entry && best?.url !== still.url) return;
             setFailed(NOTHING_FAILED);
           }}
-          onError={() =>
-            setFailed({
-              stills: [...stills, still.url],
-              videos,
-              epoch: reloadEpoch,
-            })
-          }
+          onError={() => addFailure("stills", still.url)}
         />
       )}
     </>

@@ -54,6 +54,8 @@ export type UseVideoExportOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
   readonly initialClipId?: string;
+  /** Changes with what the Program exports, to check readiness again. */
+  readonly outputsKey?: string;
 };
 
 export type VideoExportModel = {
@@ -195,7 +197,12 @@ function validateSocialInputs(draft: VideoExportDraft):
 export function useVideoExport(
   options: UseVideoExportOptions,
 ): VideoExportModel {
-  const { enabled, projectPath, initialClipId = "clip-1" } = options;
+  const {
+    enabled,
+    projectPath,
+    initialClipId = "clip-1",
+    outputsKey,
+  } = options;
 
   const [snapshot, setSnapshot] = useState<ExportSnapshot | null>(null);
   const [settledPath, setSettledPath] = useState<string | null>(null);
@@ -266,9 +273,12 @@ export function useVideoExport(
   }, []);
 
   useEffect(() => {
+    // A change of preset or frame rate checks readiness again and leaves a running export alone.
+    if (!active || projectPathRef.current !== projectPath) {
+      mutationControllerRef.current?.abort();
+      mutationControllerRef.current = null;
+    }
     projectPathRef.current = projectPath;
-    mutationControllerRef.current?.abort();
-    mutationControllerRef.current = null;
     if (!active) {
       requestIdRef.current += 1;
       loadControllerRef.current?.abort();
@@ -324,6 +334,7 @@ export function useVideoExport(
     activePresetId,
     applyReadinessFailure,
     applyReadinessSuccess,
+    outputsKey,
     projectPath,
   ]);
 

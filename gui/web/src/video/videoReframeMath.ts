@@ -69,6 +69,8 @@ export const EXPORT_SIZES: Readonly<Record<CropReframeAspect, PixelSize>> = {
   "4:5": { width: 1080, height: 1350 },
 };
 
+const EXPORT_4K: PixelSize = { width: 3840, height: 2160 };
+
 function pixelSize(
   width: number | null | undefined,
   height: number | null | undefined,
@@ -309,6 +311,7 @@ export function cropSharpness(
   source: PixelSize | null,
   framing: FramingDraft,
   aspect: CropReframeAspect,
+  target: PixelSize = EXPORT_SIZES[aspect],
 ): CropSharpness | null {
   if (!source) return null;
   const { baseW, baseH } = resolveCropBaseDimensions({
@@ -317,7 +320,6 @@ export function cropSharpness(
   });
   const width = (source.width * baseW) / framing.zoom;
   const height = (source.height * baseH) / framing.zoom;
-  const target = EXPORT_SIZES[aspect];
   const enlarged = target.width / width;
   return {
     crop: { width: Math.round(width), height: Math.round(height) },
@@ -325,6 +327,19 @@ export function cropSharpness(
     enlarged,
     soft: enlarged >= SOFT_ENLARGEMENT,
   };
+}
+
+/** For the YouTube 4K preset; null where the camera has no more pixels than 1080p. */
+export function cropSharpness4k(
+  source: PixelSize | null,
+  framing: FramingDraft,
+  aspect: CropReframeAspect,
+): CropSharpness | null {
+  return source &&
+    aspect === "16:9" &&
+    source.width > EXPORT_SIZES[aspect].width
+    ? cropSharpness(source, framing, aspect, EXPORT_4K)
+    : null;
 }
 
 export function asWireAspect(
