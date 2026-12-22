@@ -411,6 +411,53 @@ describe("resolveSlotSurfaceAt", () => {
   });
 });
 
+describe("a paused slot", () => {
+  const paused = (
+    stillFallback: VideoFrameSourceTier | undefined,
+    tiers = videoManifest().tiers,
+  ): CameraMonitorState => ({
+    camera: videoCamera(),
+    quickFp: "fp-cam-a",
+    manifest: videoManifest({
+      tiers,
+      stills: [
+        {
+          pts_ms: 2000,
+          sha256: "s",
+          byte_size: 1,
+          asset_key: "stills/fp-cam-a/2000.jpg",
+        },
+      ],
+    }),
+    still: videoStill({ asset_key: "stills/fp-cam-a/9000.jpg", pts_ms: 9000 }),
+    tierDecision: {
+      ...makeDecision("full_res_still", "paused_full_res_still"),
+      stillFallback,
+    },
+  });
+
+  it.each([
+    [2.02, "stills/fp-cam-a/2000.jpg"],
+    // The next frame.
+    [2.03, "proxies/fp-cam-a/540p/0000.mp4"],
+    [9, "stills/fp-cam-a/9000.jpg"],
+    // No still of this frame: the playback file has it.
+    [5, "proxies/fp-cam-a/540p/0000.mp4"],
+  ])("shows the frame at %s", (sec, assetKey) => {
+    expect(resolveMonitorSlotMedia(paused("proxy_540p"), sec)).toMatchObject({
+      assetKey,
+    });
+  });
+
+  it("shows the closest still while there is no playback file here", () => {
+    for (const entry of [paused("proxy_540p", {}), paused(undefined)]) {
+      expect(resolveMonitorSlotMedia(entry, 5)).toMatchObject({
+        assetKey: "stills/fp-cam-a/2000.jpg",
+      });
+    }
+  });
+});
+
 describe("computeMonitorVideoSyncAction", () => {
   it("starts inside the file, follows its rate, and never seeks past the stretch", () => {
     const stretch = {

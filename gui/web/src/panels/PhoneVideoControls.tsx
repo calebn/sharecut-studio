@@ -18,8 +18,11 @@ import type {
   PhoneMonitorSize,
   PhoneSheetDetent,
 } from "../video/compositorLayout";
-import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
-import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
+import {
+  type MonitorSlotMediaInput,
+  type SlotBadge,
+  slotBadgeAt,
+} from "../video/monitorSlotMedia";
 import type {
   CompactReframeAction,
   CompactReframeButton,
@@ -56,11 +59,15 @@ const DETENT_OPTIONS: readonly {
   { id: "expanded", label: "Expanded" },
 ];
 
-function tierLabel(tier: VideoFrameSourceTier): string {
+const readPlayheadSec = () => useDawStore.getState().playheadSec;
+
+function tierLabel(tier: SlotBadge): string {
   if (tier === "proxy_360p") return "360p mobile";
   if (tier === "full_res_still") return "Full-res still";
   if (tier === "sprite_scrub") return "Sprite scrub";
   if (tier === "offline_slate") return "Offline slate";
+  if (tier === "no_picture") return "No picture here";
+  if (tier === "no_video") return "No video yet";
   return "No camera slate";
 }
 
@@ -165,6 +172,13 @@ export function PhoneVideoControlsView({
     model.tierDecision,
   ]);
 
+  // Renders again only when the badge changes, not on each tick.
+  const badge = useDaw(() =>
+    previewEntry
+      ? slotBadgeAt(previewEntry, readPlayheadSec())
+      : model.tierDecision.tier,
+  );
+
   return (
     <section
       className="phone-video-panel"
@@ -174,7 +188,7 @@ export function PhoneVideoControlsView({
       <div className="phone-video-header">
         <div className="phone-video-row">
           <h3 className="phone-video-title">{SECTION_LABEL}</h3>
-          <Pill tone="ok">{tierLabel(model.tierDecision.tier)}</Pill>
+          <Pill tone="ok">{tierLabel(badge)}</Pill>
         </div>
         <Button
           disabledReason={

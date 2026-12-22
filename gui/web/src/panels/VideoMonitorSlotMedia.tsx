@@ -33,6 +33,14 @@ export type VideoMonitorSlotMediaProps = {
 
 const readPlayheadSec = () => useDawStore.getState().playheadSec;
 
+type FailedMedia = {
+  readonly stills: readonly string[];
+  readonly videos: readonly string[];
+  readonly epoch: number | null;
+};
+
+const NOTHING_FAILED: FailedMedia = { stills: [], videos: [], epoch: null };
+
 function noopSubscribe(): () => void {
   return () => undefined;
 }
@@ -49,6 +57,7 @@ function useResolvedSlotSurface(
   explicitSurface: MonitorSlotMediaSurface | undefined,
   entry: MonitorSlotMediaInput | undefined,
   lipOffsetMs: number,
+  failedUrls: readonly string[],
 ): MonitorSlotMediaSurface {
   const trackPlayhead = explicitSurface === undefined && entry !== undefined;
 
@@ -63,6 +72,7 @@ function useResolvedSlotSurface(
     resolveSlotSurfaceAt(
       entry,
       liveTargetVideoSec(readPlayheadSec, 0, lipOffsetMs),
+      failedUrls,
     );
   const readKey = () => surfaceKey(resolve());
 
@@ -85,17 +95,18 @@ export function VideoMonitorSlotMedia({
   sourceUv,
   reloadEpoch = 0,
 }: VideoMonitorSlotMediaProps) {
-  const surface = useResolvedSlotSurface(explicitSurface, entry, lipOffsetMs);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [failedSurface, setFailedSurface] = useState<{
-    readonly url: string;
-    readonly epoch: number;
-  } | null>(null);
-
-  const hasError =
-    surface.kind !== "none" &&
-    failedSurface?.url === surface.url &&
-    failedSurface.epoch === reloadEpoch;
+  const [failed, setFailed] = useState<FailedMedia>(NOTHING_FAILED);
+  const { stills, videos } =
+    failed.epoch === reloadEpoch ? failed : NOTHING_FAILED;
+  const failedUrls = [...stills, ...videos];
+  const surface = useResolvedSlotSurface(
+    explicitSurface,
+    entry,
+    lipOffsetMs,
+    failedUrls,
+  );
+  const hasError = surface.kind !== "none" && failedUrls.includes(surface.url);
   const videoUrl = surface.kind === "video" && !hasError ? surface.url : null;
   const segmentStartSec =
     surface.kind === "video" ? surface.segmentStartSec : 0;
@@ -156,10 +167,14 @@ export function VideoMonitorSlotMedia({
         data-framed={framingAttr}
         style={framingStyle}
         onLoad={() => {
-          if (failedSurface !== null) setFailedSurface(null);
+          if (failedUrls.length > 0) setFailed(NOTHING_FAILED);
         }}
         onError={() =>
-          setFailedSurface({ url: surface.url, epoch: reloadEpoch })
+          setFailed({
+            stills: [...stills, surface.url],
+            videos,
+            epoch: reloadEpoch,
+          })
         }
       />
     );
@@ -181,9 +196,18 @@ export function VideoMonitorSlotMedia({
       aria-hidden="true"
       tabIndex={-1}
       onLoadedData={() => {
-        if (failedSurface !== null) setFailedSurface(null);
+        // It may stand in for a still that failed, so that one stays out.
+        if (videos.length > 0) {
+          setFailed({ stills, videos: [], epoch: reloadEpoch });
+        }
       }}
-      onError={() => setFailedSurface({ url: surface.url, epoch: reloadEpoch })}
+      onError={() =>
+        setFailed({
+          stills,
+          videos: [...videos, surface.url],
+          epoch: reloadEpoch,
+        })
+      }
     />
   );
 }

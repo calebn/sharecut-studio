@@ -8,7 +8,6 @@
 import type {
   VideoManifestResponse,
   VideoManifestSegmentResponse,
-  VideoManifestStillResponse,
   VideoStillResponse,
 } from "../api";
 import {
@@ -32,7 +31,10 @@ export type MonitorSlotMediaInput = {
   readonly quickFp: string | null;
   readonly manifest: VideoManifestResponse | null;
   readonly still: VideoStillResponse | null;
-  readonly tierDecision: { readonly tier: VideoFrameSourceTier };
+  readonly tierDecision: {
+    readonly tier: VideoFrameSourceTier;
+    readonly stillFallback?: VideoFrameSourceTier;
+  };
   /**
    * Where the show reads this camera's files. Null while the host has not said
    * yet. Left out for a file that runs with the show from its start.
@@ -269,10 +271,10 @@ export function findMatchingSegment(
   return null;
 }
 
-function pickManifestStill(
-  stills: readonly VideoManifestStillResponse[],
+function pickNearestStill<T extends { readonly pts_ms: number }>(
+  stills: readonly T[],
   targetVideoSec: number,
-): VideoManifestStillResponse | null {
+): T | null {
   if (stills.length === 0) {
     return null;
   }
@@ -280,7 +282,7 @@ function pickManifestStill(
     Number.isFinite(targetVideoSec) && targetVideoSec >= 0
       ? targetVideoSec * 1000
       : 0;
-  let best: VideoManifestStillResponse | null = null;
+  let best: T | null = null;
   let bestDist = Number.POSITIVE_INFINITY;
   for (const still of stills) {
     if (!Number.isFinite(still.pts_ms) || still.pts_ms < 0) {
@@ -295,49 +297,53 @@ function pickManifestStill(
   return best;
 }
 
+/** Half a frame at 24 fps: a captured still is the frame closest to its moment. */
+const STILL_MATCH_MS = 21;
+
 function resolveStillSurface(
   entry: MonitorSlotMediaInput,
   entryQuickFp: string | null,
   targetVideoSec: number,
-): MonitorSlotMediaSurface {
-  if (entry.still) {
-    const assetKey = sanitizeMonitorAssetPath(entry.still.asset_key);
-    const url = buildMonitorAssetUrl(
-      entry.still.quick_fp || entryQuickFp,
-      entry.still.asset_key,
-    );
-    if (
-      !assetKey ||
-      !url ||
-      !Number.isFinite(entry.still.pts_ms) ||
-      entry.still.pts_ms < 0
-    ) {
-      return { kind: "none" };
-    }
-    return {
-      kind: "still",
-      url,
-      assetKey,
-      ptsMs: entry.still.pts_ms,
-    };
-  }
-
-  const candidate = entry.manifest
-    ? pickManifestStill(entry.manifest.stills, targetVideoSec)
-    : null;
-  if (!candidate) {
-    return { kind: "none" };
-  }
+): Extract<MonitorSlotMediaSurface, { kind: "still" }> | null {
+  const captured = entry.still;
+  const candidate = pickNearestStill(
+    [...(captured ? [captured] : []), ...(entry.manifest?.stills ?? [])],
+    targetVideoSec,
+  );
+  if (!candidate) return null;
+  const quickFp =
+    candidate === captured ? captured.quick_fp || entryQuickFp : entryQuickFp;
   const assetKey = sanitizeMonitorAssetPath(candidate.asset_key);
-  const url = buildMonitorAssetUrl(entryQuickFp, candidate.asset_key);
-  if (!assetKey || !url) {
-    return { kind: "none" };
-  }
+  const url = buildMonitorAssetUrl(quickFp, candidate.asset_key);
+  return assetKey && url
+    ? { kind: "still", url, assetKey, ptsMs: candidate.pts_ms }
+    : null;
+}
+
+function resolveProxySurface(
+  { manifest }: MonitorSlotMediaInput,
+  quickFp: string | null,
+  tier: MonitorProxyTier,
+  targetVideoSec: number,
+): MonitorSlotMediaSurface {
+  const segment =
+    manifest &&
+    findMatchingSegment(
+      manifestTierSegments(manifest, tier),
+      targetVideoSec,
+      manifest.duration_sec,
+    );
+  const assetKey = segment && sanitizeMonitorAssetPath(segment.asset_key);
+  const url = segment && buildMonitorAssetUrl(quickFp, segment.asset_key);
+  if (!segment || !assetKey || !url) return { kind: "none" };
   return {
-    kind: "still",
+    kind: "video",
     url,
     assetKey,
-    ptsMs: candidate.pts_ms,
+    segmentStartSec: segment.start_sec,
+    segmentEndSec: segment.end_sec,
+    tier,
+    quickFp,
   };
 }
 
@@ -348,11 +354,31 @@ function resolveStillSurface(
 export function resolveSlotSurfaceAt(
   entry: MonitorSlotMediaInput | undefined,
   showSec: number,
+  failedUrls?: readonly string[],
 ): MonitorSlotMediaSurface {
   const file = slotFileTime(entry, showSec);
   return file && file.quickFp === (entry?.quickFp ?? null)
-    ? resolveMonitorSlotMedia(entry, file.sec)
+    ? resolveMonitorSlotMedia(entry, file.sec, failedUrls)
     : { kind: "none" };
+}
+
+/** What a slot has on screen at `showSec`, which can differ from its tier. */
+export type SlotBadge = VideoFrameSourceTier | "no_picture" | "no_video";
+
+export function slotBadgeAt(
+  entry: MonitorSlotMediaInput,
+  showSec: number,
+): SlotBadge {
+  if (entry.timeline !== null && !slotFileTime(entry, showSec)) {
+    return "no_picture";
+  }
+  const surface = resolveSlotSurfaceAt(entry, showSec);
+  if (surface.kind === "video") return surface.tier;
+  if (surface.kind === "still") return "full_res_still";
+  const { tier } = entry.tierDecision;
+  return tier === "no_camera_slate" || tier === "offline_slate"
+    ? tier
+    : "no_video";
 }
 
 /**
@@ -362,6 +388,8 @@ export function resolveSlotSurfaceAt(
 export function resolveMonitorSlotMedia(
   entry: MonitorSlotMediaInput | undefined,
   targetVideoSec: number,
+  /** Files that did not load; a still among them gives way to the playback file. */
+  failedUrls: readonly string[] = [],
 ): MonitorSlotMediaSurface {
   if (!entry) {
     return { kind: "none" };
@@ -369,47 +397,26 @@ export function resolveMonitorSlotMedia(
   const quickFp = entry.quickFp ?? entry.manifest?.quick_fp ?? null;
   const tier = entry.tierDecision.tier;
 
-  if (
-    tier === "no_camera_slate" ||
-    tier === "offline_slate" ||
-    tier === "sprite_scrub"
-  ) {
-    return { kind: "none" };
-  }
-
-  if (tier === "full_res_still") {
-    return resolveStillSurface(entry, quickFp, targetVideoSec);
-  }
-
   if (isProxyTier(tier)) {
-    const manifest = entry.manifest;
-    if (manifest) {
-      const segments = manifestTierSegments(manifest, tier);
-      const seg = findMatchingSegment(
-        segments,
-        targetVideoSec,
-        manifest.duration_sec,
-      );
-      if (seg) {
-        const assetKey = sanitizeMonitorAssetPath(seg.asset_key);
-        const url = buildMonitorAssetUrl(quickFp, seg.asset_key);
-        if (assetKey && url) {
-          return {
-            kind: "video",
-            url,
-            assetKey,
-            segmentStartSec: seg.start_sec,
-            segmentEndSec: seg.end_sec,
-            tier,
-            quickFp,
-          };
-        }
-      }
-    }
-    return { kind: "none" };
+    return resolveProxySurface(entry, quickFp, tier, targetVideoSec);
   }
+  if (tier !== "full_res_still") return { kind: "none" };
 
-  return { kind: "none" };
+  const still = resolveStillSurface(entry, quickFp, targetVideoSec);
+  if (
+    still &&
+    !failedUrls.includes(still.url) &&
+    Math.abs(still.ptsMs - targetVideoSec * 1000) <= STILL_MATCH_MS
+  ) {
+    return still;
+  }
+  const { stillFallback } = entry.tierDecision;
+  const proxy: MonitorSlotMediaSurface =
+    stillFallback && isProxyTier(stillFallback)
+      ? resolveProxySurface(entry, quickFp, stillFallback, targetVideoSec)
+      : { kind: "none" };
+  // Without a playback file here yet, the closest still is the best there is.
+  return proxy.kind === "none" && still ? still : proxy;
 }
 
 export type MonitorVideoSyncInput = {

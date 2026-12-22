@@ -65,6 +65,8 @@ export type FrameSourceTierDecision = {
   readonly reason: FrameSourceTierReason;
   readonly decodesOriginal4K: boolean;
   readonly localOnlyAllowed: boolean;
+  /** With `full_res_still`: the playback file that shows a moment without a still. */
+  readonly stillFallback?: VideoFrameSourceTier;
 };
 
 function decision(
@@ -124,15 +126,17 @@ export function selectFrameSourceTier(
     return decision("no_camera_slate", "no_camera_media", localOnlyAllowed);
   }
 
+  const proxy = selectBestProxy(input, allow1080pLocal);
   if (input.mode === "paused" || input.mode === "reframing") {
     if (input.availableTiers.fullResStill) {
-      return decision(
+      const still = decision(
         "full_res_still",
         input.mode === "reframing"
           ? "reframing_full_res_still"
           : "paused_full_res_still",
         localOnlyAllowed,
       );
+      return proxy ? { ...still, stillFallback: proxy.tier } : still;
     }
   }
 
@@ -142,7 +146,6 @@ export function selectFrameSourceTier(
     }
   }
 
-  const proxy = selectBestProxy(input, allow1080pLocal);
   if (proxy !== null) {
     return decision(proxy.tier, proxy.reason, localOnlyAllowed);
   }

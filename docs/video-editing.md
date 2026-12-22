@@ -829,6 +829,11 @@ filmstrip do too, and the monitor says "No picture here" where the show has none
 that camera. Clicking the filmstrip on a part that was cut out goes to the closest second
 the show still has. A camera that is not synced yet runs from the start of the show.
 
+While paused, the monitor shows the playback file at the exact frame. A full-resolution
+still takes its place only when **Capture frame** made one of that frame. Without a
+playback file there yet, it shows the closest still. The badge on each picture names what
+is on screen, and "No video yet" where nothing is ready.
+
 ## Chunked FFmpeg render engine
 
 Implemented in `src/podcast_mcp/services/media/video_render.py` with

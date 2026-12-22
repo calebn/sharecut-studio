@@ -183,6 +183,33 @@ describe("VideoMonitor on an edited show", () => {
     expect(viewport.querySelector("video")).not.toBeNull();
   });
 
+  it("shows the frame at the playhead while paused, not a still from elsewhere", async () => {
+    vi.mocked(fetchCameraTimelines).mockResolvedValue({
+      "cam-a": cutTimeline(),
+    });
+    const viewport = await openMonitor(25);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Capture frame" }),
+    );
+    await waitFor(() => expect(viewport.querySelector("img")).not.toBeNull());
+    expect(within(viewport).getByText("Still frame")).toBeVisible();
+
+    // A still that does not load gives way to the playback file.
+    fireEvent.error(viewport.querySelector("img") as HTMLImageElement);
+    fireEvent.loadedData(viewport.querySelector("video") as HTMLVideoElement);
+    expect(viewport.querySelector("img")).toBeNull();
+
+    playTo(28);
+    expect(viewport.querySelector("img")).toBeNull();
+    const video = viewport.querySelector("video") as HTMLVideoElement;
+    fireEvent(video, new Event("loadedmetadata"));
+    expect(video.currentTime).toBeCloseTo(8, 5);
+    expect(within(viewport).getByText("540p proxy")).toBeVisible();
+    // The first file has nothing built yet.
+    playTo(5);
+    expect(within(viewport).getByText("No video yet")).toBeVisible();
+  });
+
   it("keeps the picture when the timing cannot be read again after an edit", async () => {
     vi.mocked(fetchCameraTimelines).mockResolvedValueOnce({
       "cam-a": cutTimeline(),
@@ -257,6 +284,7 @@ describe("VideoMonitor on an edited show", () => {
     expect(screen.queryByRole("slider", { name: /filmstrip/ })).toBeNull();
     await act(async () => fail(new Error("Host is busy.")));
     expect(screen.getByText("Host is busy.")).toBeVisible();
+    expect(screen.getByText("No video yet")).toBeVisible();
     expect(capture).toHaveAccessibleDescription("Refresh the cameras first.");
   });
 });
