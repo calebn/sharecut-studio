@@ -178,8 +178,51 @@ def test_a_replacement_aborts_the_old_upload_before_the_row_changes(
     hooked.before["abort"] = lambda *_a: at_abort.append(room.row())
     presign(room, hooked, payload, **over)
     assert at_abort == [old]
+    assert ("delete_object" in hooked.calls) is (payload is OTHER)
     assert room.row().upload_id != old.upload_id
     assert [u.upload_id for u in room.server.open_uploads()] == [room.row().upload_id]
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["deleted", "delete_fails"])
+def test_replacing_a_reopened_segment_deletes_the_object_a_parallel_complete_finished(
+    room: VideoRoom, fails: bool
+) -> None:
+    uploaded(room, room.client)
+    old_key = room.row().object_key
+    finishing = Hooked(room.client)
+
+    def lost(*_a: Any) -> None:
+        raise OSError("answer lost")
+
+    finishing.after["complete"] = lost
+
+    def refuse_after_the_other_complete() -> None:
+        with pytest.raises(VideoStoreUnavailableError):
+            complete(room, finishing)
+        raise PermissionError("refused")
+
+    with pytest.raises(PermissionError):
+        complete(room, room.client, recheck=refuse_after_the_other_complete)
+    assert room.row().state is _S.OPEN
+    assert room.client.head_object(old_key) is not None
+    hooked = Hooked(room.client)
+    at_delete: list[str] = []
+
+    def deleting(*_a: Any) -> None:
+        at_delete.append(room.row().sha256)
+        if fails:
+            lost()
+
+    hooked.before["delete_object"] = deleting
+    target = presign(room, hooked, OTHER, parts=True)
+    assert (target.state, len(target.parts)) == ("open", 1)
+    _discard(room)
+    room.store().mark_take_discarded(room.sid, 0)
+    worker = VideoLandingWorker(lambda: room.ws.path, client_factory=lambda: room.client)
+    while worker.process_once():
+        pass
+    assert (room.client.head_object(old_key) is not None) is fails
+    assert at_delete == [sha(OTHER)]
 
 
 def test_a_failed_abort_leaves_the_row_and_a_retry_works(room: VideoRoom) -> None:
