@@ -609,11 +609,16 @@ shot of that camera at the playhead, the shot buttons are off and say why.
 Dragging the crop frame moves it, and letting go saves it once: to the shot the drag began
 on, which the hint names while the drag lasts, or with Shift held to the camera, whose crop
 its shots without one of their own use. Without a shot of that camera, a plain drag saves the
-camera too. Escape puts the crop back. A drag let go while another save runs is sent when
-that save ends; of several on one crop, only the last. A crop that could not be saved stays
-on screen, unsaved, with the error. In 4:5 a drag moves only the preview and the hint says
-why, and a crop that fills the picture cannot be dragged. The arrow keys, + and -, and 0 move, zoom and
-reset the crop, and **Save shot framing** and **Save camera framing** save it.
+camera too. Escape puts the crop back. Every drag is sent when it is let go, also while
+another save or an auto-frame runs: the document command queue sends them in order, one undo
+step each, and Undo waits for them. A drag let go while an auto-frame runs is the newer crop, so
+**Preview auto-frame** does not cover it and **Apply auto-frame** does not replace it on the
+camera. A crop that could not be saved stays on screen, unsaved, with the error, unless a later
+drag of the same crop was sent. In 4:5 a drag moves only the preview, which an auto-frame
+result replaces, and the hint says why, and a crop that fills the picture cannot be dragged. The arrow keys, + and -, and 0 move, zoom and
+reset the crop, and **Save shot framing** and **Save camera framing** save it. The buttons that
+nudge, zoom and reset speak the crop they leave, and each auto-frame speaks what it found.
+At the end of the show the last shot counts as the shot at the playhead, as in the monitor.
 A line beside the crop's numbers says how sharp it exports: "Sharp" with the source pixels
 inside the crop, or "Soft" with how many times export enlarges them, from 1.25 times. It
 compares with the 1080p preset of the aspect (`EXPORT_SIZES` in `video/videoReframeMath.ts`).

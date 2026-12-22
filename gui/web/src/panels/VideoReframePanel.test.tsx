@@ -910,35 +910,55 @@ describe("VideoReframePanel", () => {
       expect(submitDocumentCommand).not.toHaveBeenCalled();
     });
 
-    it("speaks a new auto-frame once, not the crop's numbers or a passing cut", async () => {
+    it("speaks each auto-frame and each button press once, not drags, cuts or keys", async () => {
       vi.mocked(autoReframeCamera).mockResolvedValue(autoReframeResult());
+      const say = vi.fn();
+      useDawStore.setState({ announceStatus: say });
       const user = userEvent.setup();
-      const { container } = await openCrop();
-      const readout = screen.getByText("cx=0.50 cy=0.50 zoom=1.00x");
+      const { container, slider, press, moveTo, release } = await openCrop();
+      const click = (name: string) =>
+        user.click(screen.getByRole("button", { name }));
+      const silent = { toast: false };
+
+      for (const [name, spoken] of [
+        ["Nudge right", "Crop at 55% across, 50% down, zoom 1x"],
+        ["Nudge up", "Crop at 55% across, 45% down, zoom 1x"],
+        ["Zoom in", "Crop at 55% across, 45% down, zoom 1.25x"],
+        ["Reset framing", "Crop at 50% across, 50% down, zoom 1x"],
+      ] as const) {
+        say.mockClear();
+        await click(name);
+        expect(say).toHaveBeenCalledExactlyOnceWith(spoken, silent);
+      }
+
+      for (let run = 0; run < 2; run += 1) {
+        say.mockClear();
+        await click("Preview auto-frame");
+        await waitFor(() =>
+          expect(say).toHaveBeenCalledExactlyOnceWith(
+            "Auto-frame found faces in 22 of 24 frames, confidence 94%",
+            silent,
+          ),
+        );
+      }
+
+      say.mockClear();
+      const pill = screen.getByText("Auto-frame preview");
+      expect(pill.closest("output, [aria-live], [role=status]")).toBeNull();
+      const readout = screen.getByText("cx=0.48 cy=0.36 zoom=1.20x");
       expect(readout.closest("output, [aria-live], [role=status]")).toBeNull();
-      await user.click(
-        screen.getByRole("button", { name: "Preview auto-frame" }),
-      );
-      const pill = await screen.findByText("Auto-frame preview");
-      expect(pill.closest("[role=status]")).toBeNull();
-      const spoken = screen.getByText(
-        "Auto-frame found 22/24 faces · confidence 94%",
-      );
-      expect(spoken).toHaveAttribute("role", "status");
-      const changes = vi.fn();
-      const watcher = new MutationObserver(changes);
-      watcher.observe(spoken, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-      });
       act(() => useDawStore.setState({ playheadSec: 6 }));
       expect(screen.queryByText("Auto-frame preview")).toBeNull();
       act(() => useDawStore.setState({ playheadSec: 1 }));
-      expect(screen.getByText("Auto-frame preview")).toBeInTheDocument();
-      await Promise.resolve();
-      expect(changes).not.toHaveBeenCalled();
-      watcher.disconnect();
+      fireEvent.keyDown(slider, { key: "ArrowLeft" });
+      press();
+      moveTo(240);
+      expect(say).not.toHaveBeenCalled();
+      await release(240);
+      expect(say).toHaveBeenCalledExactlyOnceWith(
+        "Saved shot framing. The shot is pinned.",
+        expect.objectContaining({ undo: expect.any(String) }),
+      );
       await expectNoA11yViolations(container);
     });
 

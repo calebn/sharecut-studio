@@ -191,6 +191,12 @@ export function VideoReframePanelView({
   const labelOf = (shot: ProgramShotView) =>
     shotLabels.get(shot) ?? formatSpanShort(shot);
 
+  /** The numbers beside the buttons also follow drags and cuts, so a press speaks its own result. */
+  const press = (change: () => void) => {
+    change();
+    model.announceCrop();
+  };
+
   const handlePreviewKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (grab.dragging()) {
@@ -450,7 +456,7 @@ export function VideoReframePanelView({
           disabledReason={
             model.framing.cx <= 0 ? "At left frame edge." : undefined
           }
-          onClick={() => model.nudgeCenter(-0.05, 0)}
+          onClick={() => press(() => model.nudgeCenter(-0.05, 0))}
         >
           Nudge left
         </Button>
@@ -458,7 +464,7 @@ export function VideoReframePanelView({
           disabledReason={
             model.framing.cx >= 1 ? "At right frame edge." : undefined
           }
-          onClick={() => model.nudgeCenter(0.05, 0)}
+          onClick={() => press(() => model.nudgeCenter(0.05, 0))}
         >
           Nudge right
         </Button>
@@ -466,7 +472,7 @@ export function VideoReframePanelView({
           disabledReason={
             model.framing.cy <= 0 ? "At top frame edge." : undefined
           }
-          onClick={() => model.nudgeCenter(0, -0.05)}
+          onClick={() => press(() => model.nudgeCenter(0, -0.05))}
         >
           Nudge up
         </Button>
@@ -474,7 +480,7 @@ export function VideoReframePanelView({
           disabledReason={
             model.framing.cy >= 1 ? "At bottom frame edge." : undefined
           }
-          onClick={() => model.nudgeCenter(0, 0.05)}
+          onClick={() => press(() => model.nudgeCenter(0, 0.05))}
         >
           Nudge down
         </Button>
@@ -482,7 +488,7 @@ export function VideoReframePanelView({
           disabledReason={
             model.framing.zoom <= MIN_ZOOM ? "At minimum 1.0x zoom." : undefined
           }
-          onClick={() => model.stepZoom(-0.25)}
+          onClick={() => press(() => model.stepZoom(-0.25))}
         >
           Zoom out
         </Button>
@@ -490,11 +496,11 @@ export function VideoReframePanelView({
           disabledReason={
             model.framing.zoom >= MAX_ZOOM ? "At maximum 4.0x zoom." : undefined
           }
-          onClick={() => model.stepZoom(0.25)}
+          onClick={() => press(() => model.stepZoom(0.25))}
         >
           Zoom in
         </Button>
-        <Button onClick={() => model.resetFraming()}>Reset framing</Button>
+        <Button onClick={() => press(model.resetFraming)}>Reset framing</Button>
       </div>
 
       <div className="video-reframe-row">
@@ -568,12 +574,6 @@ export function VideoReframePanelView({
         </span>
       </div>
 
-      {/* The row below comes and goes with drags and cuts, so only a new result is spoken. */}
-      <p className="sr-only" role="status">
-        {model.lastAutoResult
-          ? `Auto-frame found ${autoFaces(model.lastAutoResult)}${model.lastAutoResult.split_recommended ? ". Split view suggested." : ""}`
-          : null}
-      </p>
       {model.autoResult ? (
         <div className="video-reframe-row">
           <Pill tone={model.autoResult.split_recommended ? "warning" : "ok"}>

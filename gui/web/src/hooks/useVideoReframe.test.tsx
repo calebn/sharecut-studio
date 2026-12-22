@@ -6,10 +6,14 @@ import {
   fetchVideoCameras,
   renderVideoCaptions,
   submitDocumentCommand,
+  undoHistory,
   type VideoCamerasSnapshot,
 } from "../api";
+import { clearRegisteredCommands, execute } from "../commands/execute";
+import { registerHistoryCommands } from "../commands/history";
 import { seekTransport } from "../commands/seek";
 import { useDawStore } from "../state/dawStore";
+import { trackEditSave } from "../state/documentSendOrder";
 import { programCamera, programShot } from "../test/programFixtures";
 import {
   cutTimeline,
@@ -40,6 +44,7 @@ vi.mock("../api", async (importOriginal) => {
     autoReframeCamera: vi.fn(),
     renderVideoCaptions: vi.fn(),
     submitDocumentCommand: vi.fn(),
+    undoHistory: vi.fn(),
   };
 });
 
@@ -712,6 +717,19 @@ describe("useVideoReframe", () => {
       );
     });
 
+    it("holds the last shot at the end of the show, as the monitor does", async () => {
+      showEpisode(PATH, { shots: [programShot("shot-1", 0, 60, "cam-a")] });
+      const result = await openPanel();
+      at(60);
+      expect(result.current.playheadShot?.id).toBe("shot-1");
+      await act(() => result.current.saveShotReframe());
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PATH,
+        "SetShotFraming",
+        expect.objectContaining({ shot_id: "shot-1" }),
+      );
+    });
+
     it("does not render again while the playhead stays on one shot", async () => {
       const draws = vi.fn();
       const { result } = renderHook(() => {
@@ -805,14 +823,26 @@ describe("useVideoReframe", () => {
     });
 
     describe("released while a save runs", () => {
-      /** Holds the next save until `land` or `fail`; later ones go straight through. */
+      let tail: Promise<unknown>;
+      /** Stands in for the document queue: one command at a time, and Undo waits for them. */
+      const inOrder =
+        (gate: Promise<unknown> = Promise.resolve()) =>
+        (path: string, type: string, payload?: Record<string, unknown>) => {
+          const saved = Promise.all([gate, tail]).then(() =>
+            pictureHost(path, type, payload),
+          );
+          tail = saved.catch(() => undefined);
+          return trackEditSave(path, saved);
+        };
+      beforeEach(() => {
+        tail = Promise.resolve();
+        vi.mocked(submitDocumentCommand).mockImplementation(inOrder());
+      });
+      /** Holds the next save, and those behind it, until `land` or `fail`. */
       const holdSave = () => {
         const gate = deferred<undefined>();
         vi.mocked(submitDocumentCommand).mockImplementationOnce(
-          async (path, type, payload) => {
-            await gate.promise;
-            return pictureHost(path, type, payload);
-          },
+          inOrder(gate.promise),
         );
         return {
           land: () => act(async () => gate.resolve(undefined)),
@@ -838,24 +868,33 @@ describe("useVideoReframe", () => {
           result.current.moveCropDrag(dx, 0);
           void result.current.endCropDrag(saveTo);
         });
+      const ownCrop = () => shownProgram().shots[0]?.framing[0];
+      const cameraCrop = () => shownProgram().cameras[0]?.framing_default;
+      const autoFrame = () => {
+        const found = deferred<ReturnType<typeof autoReframeResult>>();
+        vi.mocked(autoReframeCamera).mockReturnValueOnce(found.promise);
+        return {
+          land: () => act(async () => found.resolve(autoReframeResult())),
+        };
+      };
 
-      it("sends only the last drag of each crop once that save ends", async () => {
+      it("sends every drag at once, in order, and shows the last", async () => {
         const result = await openPanel();
         const first = holdSave();
         release(result, 0.1);
         release(result, 0.05);
         release(result, 0.05, "camera");
         release(result, 0.02);
-        expect(sent()).toEqual([["SetShotFraming", 0.6]]);
-        expect(result.current.framing.cx).toBe(0.72);
-        await first.land();
         expect(sent()).toEqual([
           ["SetShotFraming", 0.6],
-          ["SetShotFraming", 0.72],
+          ["SetShotFraming", 0.65],
           ["SetCameraFraming", 0.7],
+          ["SetShotFraming", 0.72],
         ]);
         expect(result.current.framing.cx).toBe(0.72);
-        expect(result.current.busy).toBe(false);
+        await first.land();
+        await waitFor(() => expect(ownCrop()?.cx).toBe(0.72));
+        expect(result.current.framing.cx).toBe(0.72);
         act(() => {
           moveProgram({
             shots: shownProgram().shots.map((row) => ({ ...row, framing: [] })),
@@ -864,31 +903,23 @@ describe("useVideoReframe", () => {
         expect(result.current.framing.cx).toBe(0.7);
       });
 
-      it("keeps a crop dragged back to its old place", async () => {
+      it("keeps a crop dragged away and back while the older saves land", async () => {
         const result = await openPanel();
         const first = holdSave();
-        release(result, 0.1);
-        release(result, -0.1);
         const second = holdSave();
-        await first.land();
-        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.6);
-        expect(result.current.framing.cx).toBe(0.5);
-        await second.land();
-        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.5);
-        expect(result.current.framing.cx).toBe(0.5);
-      });
-
-      it("sends nothing when the drag no longer differs", async () => {
-        const result = await openPanel();
-        const first = holdSave();
+        const third = holdSave();
         release(result, 0.1);
         release(result, -0.1);
-        await first.fail("Host is busy.");
-        expect(submitDocumentCommand).toHaveBeenCalledOnce();
-        act(() => {
-          saveFraming("cam-a", { aspect: "9:16", cx: 0.3, cy: 0.5, zoom: 1 });
-        });
-        expect(result.current.framing.cx).toBe(0.3);
+        release(result, 0.1);
+        for (const [save, cx] of [
+          [first, 0.6],
+          [second, 0.5],
+          [third, 0.6],
+        ] as const) {
+          await save.land();
+          expect(ownCrop()?.cx).toBe(cx);
+          expect(result.current.framing.cx).toBe(0.6);
+        }
       });
 
       it("keeps a change made after the release", async () => {
@@ -898,10 +929,9 @@ describe("useVideoReframe", () => {
         release(result, 0.1);
         act(() => result.current.stepZoom(0.5));
         await first.land();
-        expect(shownProgram().shots[0]?.framing[0]).toMatchObject({
-          cx: 0.7,
-          zoom: 1,
-        });
+        await waitFor(() =>
+          expect(ownCrop()).toMatchObject({ cx: 0.7, zoom: 1 }),
+        );
         expect(result.current.framing).toEqual({ cx: 0.7, cy: 0.5, zoom: 1.5 });
       });
 
@@ -912,7 +942,7 @@ describe("useVideoReframe", () => {
         act(() => void result.current.saveCaptionsConfig());
         release(result, 0.1);
         await captions.fail("Captions are locked.");
-        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.6);
+        await waitFor(() => expect(ownCrop()?.cx).toBe(0.6));
         expect(result.current.error).toBe("Captions are locked.");
         expect(result.current.captions.maxLines).toBe(3);
       });
@@ -923,21 +953,133 @@ describe("useVideoReframe", () => {
         release(result, 0.1);
         release(result, 0.1);
         await first.fail("Host is busy.");
-        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.7);
+        await waitFor(() => expect(ownCrop()?.cx).toBe(0.7));
         expect(result.current.error).toBeNull();
       });
 
-      it("still sends it after the tab is left", async () => {
-        const { result, unmount } = renderHook(() =>
-          useVideoReframe({ enabled: true, projectPath: PATH }),
+      it("keeps the order when the tab is left and opened again", async () => {
+        const open = () =>
+          renderHook(() =>
+            useVideoReframe({ enabled: true, projectPath: PATH }),
+          );
+        const left = open();
+        await waitFor(() => expect(left.result.current.visible).toBe(true));
+        const first = holdSave();
+        release(left.result, 0.1);
+        release(left.result, 0.1);
+        left.unmount();
+        const back = open();
+        await waitFor(() => expect(back.result.current.visible).toBe(true));
+        release(back.result, 0.3);
+        expect(sent().map(([, cx]) => cx)).toEqual([0.6, 0.7, 0.8]);
+        await first.land();
+        await waitFor(() => expect(ownCrop()?.cx).toBe(0.8));
+        expect(back.result.current.framing.cx).toBe(0.8);
+      });
+
+      it("is what Undo takes back while an auto-frame still runs", async () => {
+        clearRegisteredCommands();
+        registerHistoryCommands();
+        const undone = vi.fn();
+        vi.mocked(undoHistory).mockImplementation(async () => {
+          undone(ownCrop()?.cx);
+          moveProgram({
+            shots: shownProgram().shots.map((row) => ({ ...row, framing: [] })),
+          });
+          return null;
+        });
+        const result = await openPanel();
+        const auto = autoFrame();
+        act(() => void result.current.runAutoReframe(false));
+        const save = holdSave();
+        release(result, 0.1);
+        let undo!: ReturnType<typeof execute>;
+        act(() => {
+          undo = execute("history.undo");
+        });
+        await save.land();
+        await act(async () => {
+          expect(await undo).toEqual({ status: "ok" });
+        });
+        expect(undone).toHaveBeenCalledExactlyOnceWith(0.6);
+        expect(result.current.framing.cx).toBe(0.5);
+        await auto.land();
+        expect(submitDocumentCommand).toHaveBeenCalledOnce();
+        expect(result.current.framing.cx).toBe(0.5);
+      });
+
+      it.each(["shot", "camera"] as const)(
+        "stays on screen over an older auto-frame when it saved the %s",
+        async (saveTo) => {
+          const result = await openPanel();
+          const auto = autoFrame();
+          act(() => void result.current.runAutoReframe(false));
+          release(result, 0.1, saveTo);
+          await auto.land();
+          expect((saveTo === "shot" ? ownCrop() : cameraCrop())?.cx).toBe(0.6);
+          expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
+        },
+      );
+
+      it("is not undone by an Apply auto-frame that began before it", async () => {
+        const result = await openPanel();
+        const auto = autoFrame();
+        act(() => void result.current.runAutoReframe(true));
+        release(result, 0.1, "camera");
+        await auto.land();
+        expect(sent()).toEqual([["SetCameraFraming", 0.6]]);
+        expect(result.current.framing.cx).toBe(0.6);
+      });
+
+      it("keeps its error when an auto-frame ends after it", async () => {
+        const result = await openPanel();
+        const auto = autoFrame();
+        act(() => void result.current.runAutoReframe(false));
+        const save = holdSave();
+        release(result, 0.1);
+        await save.fail("Host is busy.");
+        await auto.land();
+        expect(result.current.error).toBe("Host is busy.");
+        expect(result.current.framing.cx).toBe(0.6);
+      });
+
+      it("reaches its own project after a switch, and leaves the next one free to save", async () => {
+        const { result, rerender } = renderHook(
+          ({ path }: { path: string }) =>
+            useVideoReframe({ enabled: true, projectPath: path }),
+          { initialProps: { path: PATH } },
         );
         await waitFor(() => expect(result.current.visible).toBe(true));
         const first = holdSave();
         release(result, 0.1);
         release(result, 0.1);
-        unmount();
+        const other = "/episodes/other.sharecut";
+        // The same camera and shot ids, already at the crop dragged in the first project.
+        act(() => {
+          showEpisode(other, {
+            shots: [
+              programShot("shot-1", 0, 5, "cam-a", {
+                framing: [{ aspect: "9:16", cx: 0.7, cy: 0.5, zoom: 1 }],
+              }),
+            ],
+          });
+          rerender({ path: other });
+        });
+        await waitFor(() => expect(result.current.visible).toBe(true));
+        expect(result.current.busy).toBe(false);
+        act(() => void result.current.saveCameraReframe());
         await first.land();
-        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.7);
+        await waitFor(() => expect(cameraCrop()?.cx).toBe(0.7));
+        expect(
+          vi
+            .mocked(submitDocumentCommand)
+            .mock.calls.map(([path, type]) => [path, type]),
+        ).toEqual([
+          [PATH, "SetShotFraming"],
+          [PATH, "SetShotFraming"],
+          [other, "SetCameraFraming"],
+        ]);
+        expect(result.current.error).toBeNull();
       });
 
       it("sends it offline too, over the crop that already waits", async () => {
@@ -961,6 +1103,10 @@ describe("useVideoReframe", () => {
       await drag(result, 0.1, "shot");
       expect(result.current.error).toBe("Host is busy.");
       expect(result.current.framing.cx).toBe(0.6);
+      act(() => {
+        saveFraming("cam-a", { aspect: "9:16", cx: 0.5, cy: 0.3, zoom: 1 });
+      });
+      expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.3, zoom: 1 });
       await act(() => result.current.saveShotReframe());
       expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.6);
       expect(result.current.error).toBeNull();
