@@ -143,19 +143,45 @@ def _istft(spec: np.ndarray, n_fft: int, hop: int, total_padded: int, out_len: i
     return out[pad_edge : pad_edge + out_len]
 
 
-def _build_tap_tensor(spec_x: np.ndarray, num_taps: int, pre_taps: int) -> np.ndarray:
-    """Build multi-tap STFT regressor tensor of shape ``(n_frames, n_bins, num_taps)``."""
-    n_frames, n_bins = spec_x.shape
-    taps = np.zeros((n_frames, n_bins, num_taps), dtype=np.complex128)
-    for k in range(num_taps):
-        shift = k - pre_taps
-        if shift == 0:
-            taps[:, :, k] = spec_x
-        elif shift > 0 and shift < n_frames:
-            taps[shift:, :, k] = spec_x[:-shift]
-        elif shift < 0 and -shift < n_frames:
-            taps[:shift, :, k] = spec_x[-shift:]
-    return taps
+@dataclass(frozen=True)
+class _TapHistory:
+    """Multi-tap STFT regressors ``x[t, f, k] = spec_x[t - (k - pre_taps), f]``, zero outside.
+
+    ``newest_first`` holds each bin's frames in one row, latest frame first, so the taps of a
+    frame are a slice of it and need no ``(n_frames, n_bins, num_taps)`` tensor.
+    """
+
+    newest_first: np.ndarray
+    n_frames: int
+    num_taps: int
+
+    @classmethod
+    def of(cls, spec_x: np.ndarray, num_taps: int, pre_taps: int) -> _TapHistory:
+        n_frames, n_bins = spec_x.shape
+        after = max(pre_taps, 0)
+        before = max(num_taps - 1 - pre_taps, 0)
+        rows = np.zeros((n_bins, after + n_frames + before), dtype=np.complex128)
+        rows[:, after : after + n_frames] = spec_x[::-1].T
+        return cls(rows[:, after - pre_taps :], n_frames, num_taps)
+
+    def start(self, frame: int) -> int:
+        """Column of tap 0 of ``frame``; its taps are the ``num_taps`` columns from there."""
+        return self.n_frames - 1 - frame
+
+    def frames(self, mask: np.ndarray) -> np.ndarray:
+        """The regressors of the frames in ``mask``, as a contiguous ``(t, f, k)`` copy."""
+        windows = np.lib.stride_tricks.sliding_window_view(self.newest_first, self.num_taps, axis=1)
+        return np.ascontiguousarray(
+            windows[:, self.n_frames - 1 - np.flatnonzero(mask)].transpose(1, 0, 2)
+        )
+
+    def power(self) -> np.ndarray:
+        """``sum(abs(x) ** 2)`` over the taps, per frame and bin."""
+        tap_power = np.abs(self.newest_first) ** 2
+        total = np.zeros((tap_power.shape[0], self.n_frames), dtype=np.float64)
+        for k in range(self.num_taps):
+            total += tap_power[:, k : k + self.n_frames]
+        return np.ascontiguousarray(total[:, ::-1].T)
 
 
 def _frame_activity_masks(
@@ -231,18 +257,19 @@ def _frame_activity_masks(
 
 
 def _solve_multitap_wiener(
-    taps: np.ndarray,
+    taps: _TapHistory,
     spec_y: np.ndarray,
     adapt_mask: np.ndarray,
     *,
     ridge_ratio: float,
 ) -> np.ndarray:
     """Solve regularized per-bin complex Wiener filter ``H`` of shape ``(n_bins, num_taps)``."""
-    x_p = taps[adapt_mask]
+    x_p = taps.frames(adapt_mask)
     y_p = spec_y[adapt_mask]
-    _, _, n_taps = x_p.shape
-    cov = np.einsum("tfi,tfj->fij", np.conj(x_p), x_p)
-    rhs = np.einsum("tfi,tf->fi", np.conj(x_p), y_p)
+    n_taps = taps.num_taps
+    x_conj = np.conj(x_p)
+    cov = np.einsum("tfi,tfj->fij", x_conj, x_p)
+    rhs = np.einsum("tfi,tf->fi", x_conj, y_p)
     mean_diag = np.real(np.trace(cov, axis1=1, axis2=2)) / max(n_taps, 1)
     floor_guard = _STFT_FLOOR_RATIO * max(float(np.max(mean_diag)), _NUM_GUARD)
     reg = np.maximum(ridge_ratio * mean_diag, floor_guard)
@@ -252,7 +279,7 @@ def _solve_multitap_wiener(
 
 
 def _predict_with_nlms_tracking(
-    taps: np.ndarray,
+    taps: _TapHistory,
     spec_y: np.ndarray,
     h_init: np.ndarray,
     adapt_mask: np.ndarray,
@@ -260,22 +287,27 @@ def _predict_with_nlms_tracking(
     step_size: float,
     ridge_ratio: float,
 ) -> np.ndarray:
-    """Predict bleed spectrogram using ``h_init`` with optional double-talk-gated NLMS tracking."""
-    if step_size <= 0.0:
-        return np.einsum("fi,tfi->tf", h_init, taps)
-    n_frames, n_bins, _ = taps.shape
+    """Predict bleed spectrogram using ``h_init`` with double-talk-gated NLMS tracking.
+
+    ``step_size`` 0 keeps ``h_init`` for every frame.
+    """
+    n_taps = taps.num_taps
     h = h_init.copy()
-    pred = np.empty((n_frames, n_bins), dtype=np.complex128)
-    bin_power = np.mean(np.sum(np.abs(taps) ** 2, axis=2), axis=0)
-    eps = np.maximum(ridge_ratio * bin_power, _NUM_GUARD)
-    for t in range(n_frames):
-        x_t = taps[t]
-        b_t = np.sum(h * x_t, axis=1)
-        pred[t] = b_t
-        if adapt_mask[t]:
-            err = spec_y[t] - b_t
-            denom = np.sum(np.abs(x_t) ** 2, axis=1) + eps
-            h += (step_size * err / denom)[:, None] * np.conj(x_t)
+    pred = np.empty(spec_y.shape, dtype=np.complex128)
+    power = taps.power()
+    denom = power + np.maximum(ridge_ratio * np.mean(power, axis=0), _NUM_GUARD)
+    history = taps.newest_first
+    history_conj = np.conj(history)
+    products = np.empty_like(h)
+    adapts = adapt_mask & (step_size > 0.0)
+    for t in range(taps.n_frames):
+        now = slice(taps.start(t), taps.start(t) + n_taps)
+        np.multiply(h, history[:, now], out=products)
+        np.add.reduce(products, axis=1, out=pred[t])
+        if adapts[t]:
+            step = step_size * (spec_y[t] - pred[t]) / denom[t]
+            np.multiply(step[:, None], history_conj[:, now], out=products)
+            h += products
     return pred
 
 
@@ -296,20 +328,22 @@ def _smoothed_postfilter_gain(
     beta = max(cfg.postfilter_beta, 0.0)
 
     # Decision-directed temporal recursion eliminates frame-to-frame musical noise.
+    noise_pow = np.maximum(beta * bleed_pow, _NUM_GUARD)
+    inst_term = (1.0 - alpha) * np.maximum(res_pow / noise_pow, 0.0)
+    smooth = cfg.postfilter_freq_smooth and n_bins >= 3
+    k_lo, k_mid, k_hi = _FREQ_SMOOTH_KERNEL
     gain_tf = np.ones((n_frames, n_bins), dtype=np.float64)
+    edged = np.empty(n_bins + 2, dtype=np.float64)
+    raw_gain = edged[1:-1]
     prev_clean_pow = res_pow[0].copy()
     for t in range(n_frames):
-        noise_p = np.maximum(beta * bleed_pow[t], _NUM_GUARD)
-        inst_snr = np.maximum(res_pow[t] / noise_p, 0.0)
-        xi = alpha * (prev_clean_pow / noise_p) + (1.0 - alpha) * inst_snr
-        g_t = np.clip(xi / (1.0 + xi), min_gain, 1.0)
-        if cfg.postfilter_freq_smooth and n_bins >= 3:
-            padded = np.pad(g_t, (1, 1), mode="edge")
-            g_t = (
-                _FREQ_SMOOTH_KERNEL[0] * padded[:-2]
-                + _FREQ_SMOOTH_KERNEL[1] * padded[1:-1]
-                + _FREQ_SMOOTH_KERNEL[2] * padded[2:]
-            )
+        xi = alpha * (prev_clean_pow / noise_pow[t]) + inst_term[t]
+        np.divide(xi, 1.0 + xi, out=raw_gain)
+        np.minimum(np.maximum(raw_gain, min_gain, out=raw_gain), 1.0, out=raw_gain)
+        g_t = raw_gain
+        if smooth:
+            edged[0], edged[-1] = edged[1], edged[-2]
+            g_t = k_lo * edged[:-2] + k_mid * raw_gain + k_hi * edged[2:]
         gain_tf[t] = g_t
         prev_clean_pow = (g_t * g_t) * res_pow[t]
 
@@ -351,7 +385,7 @@ def _cancel_single_peer(
     )
     n_adapt = int(np.count_nonzero(adapt_mask))
     if waveform_coherent and n_adapt >= cfg.min_adapt_frames:
-        taps = _build_tap_tensor(spec_x, cfg.num_taps, cfg.pre_taps)
+        taps = _TapHistory.of(spec_x, cfg.num_taps, cfg.pre_taps)
         h_wiener = _solve_multitap_wiener(taps, spec_y, adapt_mask, ridge_ratio=cfg.ridge_ratio)
         pred = _predict_with_nlms_tracking(
             taps,
