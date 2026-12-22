@@ -192,8 +192,6 @@ export function useScriptFind(
       ? "This match has no saved word position yet. Use Replace all."
       : undefined;
 
-  // Every applied document has a new transcript, even one that changed no row
-  // (a replacement undone before it got here), so the wait below always ends.
   const transcript = useDawStore((s) => s.project?.transcript);
   const pendingAdvance = useRef<{
     transcript: ProjectView["transcript"] | undefined;

@@ -9,9 +9,9 @@ import {
   seedScript,
   serveScript,
 } from "../../../test/scriptHostKit";
+import { HISTORY_ROOT_ID } from "../../../types/project";
 import { ScriptHost } from "./ScriptHost";
 
-// The pill draws one Seam per render, so the calls count pill renders.
 const pills = vi.hoisted(() => ({ renders: 0 }));
 vi.mock("../../../system/Seam", async (original) => {
   const actual = await original<typeof import("../../../system/Seam")>();
@@ -35,7 +35,6 @@ const clip = (id: string, source: [number, number], at: number) =>
     timeline_end: at + source[1] - source[0],
   });
 
-/** One cut at 4 s between clips that abut, so it draws a pill. */
 function openScript() {
   seedScript({
     utterances: [
@@ -110,7 +109,6 @@ describe("ScriptHost seam pill roll edges", () => {
     await act(async () => useDawStore.setState({ joinMutationInFlight: true }));
     expect(edges()).toBe(2);
     expect(altArrowIsKept()).toBe(true);
-    // The roll's own document lands before its reply does.
     await save(unrelatedSave);
     expect(edges()).toBe(2);
     expect(altArrowIsKept()).toBe(true);
@@ -159,17 +157,15 @@ describe("ScriptHost seam pill roll edges", () => {
     openScript();
     await act(async () =>
       useDawStore.getState().setHistoryPreview({
-        target: { kind: "seq", seq: 1 },
+        target: { entryId: HISTORY_ROOT_ID },
         rowKey: "k",
         label: "",
         at: null,
-        headAtOpen: "h",
+        headAtOpen: HISTORY_ROOT_ID,
         landedAtOpen: 0,
         data: null,
         error: null,
-      } as unknown as Parameters<
-        ReturnType<typeof useDawStore.getState>["setHistoryPreview"]
-      >[0]),
+      }),
     );
     expect(edges()).toBe(0);
     await act(async () => useDawStore.getState().setHistoryPreview(null));
