@@ -1,12 +1,12 @@
 # Guest inbox: encrypted upload staging for a closed Studio
 
-Status: slice 1 of #5268. This page is the design and the byte contract. The pure engine and its tests ship with it. No broker, guest client, host key store or pickup job exists yet, so no audio is staged anywhere today.
+Status: slices 1 and 2 of #5268. This page is the design and the byte contract. The pure engine and the browser guest client ship with it, each with its tests. No screen uses the client, and no broker, host key store or pickup job exists yet, so no audio is staged anywhere today.
 
 ## Goal and non-goals
 
 A paid host's guest finishes sending a lossless take while the host's Studio is closed. The broker (a later slice) holds only ciphertext, never decides "Saved", and writes nothing to the cloud for a host without entitlement.
 
-Not in this slice: presign or bucket I/O, Cloudflare keys, billing, video, push or email, any UI, a runtime dependency. Not changed: the relay, the direct upload path and `docs/recording-session.md`.
+Not in these slices: presign or bucket I/O, Cloudflare keys, billing, video, push or email, any UI. The guest client adds two web runtime dependencies, `@hpke/core` and `@hpke/dhkem-x25519`. Not changed: the relay, the direct upload path and `docs/recording-session.md`.
 
 How this relates to existing docs:
 
@@ -233,6 +233,33 @@ No state says "deleted from this device".
 
 Disclosure, shown before the first byte: "Your recording is sent encrypted to temporary storage, and only {host}'s Studio, or the recovery code {host} keeps, can open it. It stays there up to 14 days after it finishes sending, or until {host} saves it, then it is deleted. An upload that does not finish is kept for up to 3 days after its last new part. We will not delete your copy on this device until {host} has saved it. Do not clear this browser's data before then."
 
+## Broker contract
+
+The guest client reaches the broker through one port, `InboxBroker` in `gui/web/src/record/inbox/broker.ts`: `intent`, `presign`, `put`, `complete`, `status` and `withdraw`. `link_secret` never appears in it. A broker must keep these promises:
+
+- Every call can be repeated. `complete` past `Uploading` answers `ok` with the current state. `complete` with a gap answers `ok` with an `uploading` snapshot, and the client sends what is missing.
+- The state in a reply is the state after `Tick`. `next` is what `decide_intent` answers for a fresh header of the same shape.
+- `state: null` means the broker never reserved this header. The client replays `intent` with the same header. A closed header keeps a tombstone and answers `attempt_closed`.
+- Before `status` or `complete` answers, the broker reconciles the parts that landed in the bucket.
+- A network error, a timeout (30 s, or 120 s for a PUT), a 5xx, a 429 and any reply that cannot be decoded are `unreachable`. An unknown state or reason, a wrong attempt id and an out-of-range part number cannot be decoded. None of them ever becomes Closed or Saved.
+- Errors and logs never contain the fragment, `link_secret`, `cap_token`, `ck` or a presigned URL.
+
+## Guest client
+
+`createGuestInbox` in `gui/web/src/record/inbox/inbox.ts`. It has no React and nothing imports it yet.
+
+- **Acceptance.** `acceptDisclosure` is the only way sending starts, and it binds the capability id and both public keys. A link with the same capability id and different keys waits until it is accepted.
+- **What is sent.** Every finished keeper segment, oldest take first, then room tone. Each file is hashed once in a worker, one part at a time, and its header, manifest and content key are stored before the first broker call. A part whose bytes no longer match the stored digest ends the attempt.
+- **One attempt.** `status`, `intent` when the state is null, each missing part (seal, `presign`, `put`), the manifest, then `complete`. Three parts are in flight, one while the guest is capturing. No new part starts while the host can be reached, so the direct route runs.
+- **Temporary problems** retry with full jitter from 1 s to 60 s. A **paused** upload (link expired, no entitlement, quota, capacity, budget or scope) replays its intent after 1 minute, doubling to 15 minutes, and resumes by itself once it is granted. A **stuck** one (`part_invalid`, `unknown_suite`) has no timer: it is tried once per page load or when the guest asks.
+- **Unreachable.** The last receipt stays for 10 s without any reply, or not at all when the browser is offline. Then a live upload reads Upload paused. Coming back online, becoming visible or Try now run the next try early, at most once in 5 s.
+- **After `Staged`** the status poll runs while the page is visible, from 30 s doubling to 5 minutes, batched per link.
+- **Closed** never restarts by itself, except when the stored record was lost or a newly accepted link covers a file whose attempt ended as expired, abandoned, part conflict, key retired or link revoked. Send again starts a new header.
+- **Release.** The local WAV is deleted only after a `saved` state whose mac verifies, through `reclaimKeeperWav`, which hashes the file again. Not while capturing. Room tone is kept.
+- **Withdraw** stops the take's uploads at once and keeps asking the broker until it confirms. Withdrawn shows only when the broker's state says so.
+- **Tabs.** One tab sends, under a Web Lock named for the session and participant; another takes over when it closes. Without a lock API every tab may send: they reuse one stored record, so their bytes are identical.
+- **Storage.** IndexedDB `sharecut-guest-inbox`. It keeps `link_secret`, which lets a reload verify Saved and send remaining segments. This is accepted: the same origin already holds the plaintext audio. The content key is deleted once nothing is left to upload. `inboxSupported()` requires a secure context, WebCrypto, IndexedDB and OPFS; without them the guest stays on the free path.
+
 ## Entitlement and the no-cloud-write rule
 
 The decision is made at intent, before any presign, by `decide_intent`. The whole envelope is reserved against `capacity_bytes` (`wav_byte_length - 44`, plus 16 per part, plus the header, plus the largest possible sealed manifest), so a transfer is refused at open, not halfway. Every presign runs the gate again; it does not compare free capacity again, because those bytes are already counted. Losing entitlement mid-upload stops new presigns and never deletes staged envelopes.
@@ -288,8 +315,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - Broker: store `saved_commit` with a closed envelope; without it a later Saved proof is ignored.
 - Broker: only the host's authenticated channel may send host events. The broker writes `h.bin` itself from the intent body.
 - Studio pickup: try every usable wrap, and test that a second mismatch comes from a real second fetch compared with the digest the broker stored.
-- Guest client: `ck` and the encoded header are stored together before the first byte is sent and reused together. The header is reused until the attempt closes. A client that has lost either starts a new attempt.
-- Guest client: keep the page open while a receipt says the upload will be retried, and refresh the envelope state from the broker before building a refusal receipt.
+- Guest client wiring: fragment capture, the disclosure screen (showing a changed key set as a change), receipts, Save a local copy, Send again, Try now and Withdraw.
 - Guest client: the suite must open every test envelope with both the inbox and the recovery key.
 
 ## Residual risks
@@ -308,23 +334,26 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 12. Lost Studio and lost recovery code. Staged ciphertext is unrecoverable. A staged envelope closes as `key_retired`, or as `expired` when no retire event ever arrives, and an unfinished one closes as `abandoned`. The broker cannot tell the guest about an event it never receives.
 13. Broker metadata. The broker sees opaque ids, sizes (so duration), segment counts and timing.
 14. Harvest now, decrypt later. Suite 1 is classical. Suite 2 is reserved.
-15. JavaScript X25519 timing. The planned guest library is not constant-time at the CPU level; the guest key is ephemeral and single use, so exposure is one wrap.
-16. Guest memory. The guest hashes the whole WAV in memory today; streaming `file_sha256` is guest-client work and is not measured.
-17. Not run on devices. Browser support for X25519 through a JavaScript library plus WebCrypto AES-GCM is read from compatibility data, not a device run. The guest-client slice must run the golden vector on iOS 15.2, Safari 17 and current Chrome and Firefox.
-18. Not audited. The composition is standard (HPKE, per-part AES-GCM with a counter and last-part flag, HKDF and HMAC key separation), but the framing and key derivation are ours and need an audit-lane review before any real key ships.
+15. JavaScript X25519 timing. The guest library carries its own copy of the noble X25519 curve code, which is not constant-time at the CPU level; the guest key is ephemeral and single use, so exposure is one wrap.
+16. Guest memory. Closed in slice 2: the guest hashes a WAV in one pass, one part at a time, in a worker. Time and memory on a phone are not measured.
+17. Not run on devices. The browser suite ran in Chromium and in Playwright's WebKit. iOS 15.2, Apple's Safari 17 and Firefox are still unproven, and CI does not run that suite.
+18. Not audited. The HPKE library (`@hpke/core`, `@hpke/dhkem-x25519`) has not been audited. The composition is standard (HPKE, per-part AES-GCM with a counter and last-part flag, HKDF and HMAC key separation), but the framing and key derivation are ours and need an audit-lane review before any real key ships.
+19. Safari storage eviction. Safari can delete a site's script-written storage after about 7 days of browser use without a visit to it. That is a published WebKit policy, not something tested here, and it falls inside the 14 day window. A guest who loses it loses the local copy and the upload state; what is already staged stays at the broker.
 
 ## What is verified here
 
 - The engine is pure: no I/O, no network, no cipher implementation. The cipher is a port; tests supply one built from `cryptography` HPKE and AES-GCM, and a binding test double for layout checks.
-- `tests/fixtures/guest_inbox/suite1_vector.json` freezes one three-part envelope. The test unwraps it with both the inbox and recovery keys, re-seals every part and the manifest and compares digests, decrypts, rebuilds the 44-byte header and checks `file_sha256`. It skips with a stated reason when `cryptography` lacks HPKE. The wraps in the vector come from one run, because HPKE uses a fresh ephemeral key each time; everything else is reproduced from fixed inputs. The guest TypeScript suite must pass the same file later.
+- The fixtures in `tests/fixtures/guest_inbox/` tie the Python engine and the browser client together. `scripts/export_guest_inbox_fixtures.py` writes `suite1_vector.json`, `receipts.json`, `constants.json`, `broker_traces.json` and `wire_rejects.json` (`--check` compares); `cfrg_hpke_x25519_aes256gcm.json` is the RFC 9180 test vector for this suite; `ts_sealed.json` is sealed by the browser code and opened by `tests/test_guest_inbox_ts_sealed.py`.
+- `tests/fixtures/guest_inbox/suite1_vector.json` freezes one three-part envelope. The test unwraps it with both the inbox and recovery keys, re-seals every part and the manifest and compares digests, decrypts, rebuilds the 44-byte header and checks `file_sha256`. It skips with a stated reason when `cryptography` lacks HPKE. The wraps in the vector come from one run, because HPKE uses a fresh ephemeral key each time; everything else is reproduced from fixed inputs. The guest TypeScript suite passes the same file.
 - The state machine, gates, receipts, seal and open helpers and pickup verdicts are covered by `tests/test_guest_inbox.py`, `tests/test_guest_inbox_capability.py`, `tests/test_guest_inbox_receipt.py` (which also checks that the receipt table above is the engine's output), `tests/test_guest_inbox_invariants.py`, `tests/test_guest_inbox_wire.py`, `tests/test_guest_inbox_seal.py` and `tests/test_guest_inbox_pickup.py`.
-- Not verified: acceptance on two real devices (one guest, one host), any broker behavior, any browser, any real presign, any Studio key storage, create-only PUT support at the object store.
+- The guest client is tested under `gui/web/src/record/inbox/` against an in-memory broker and bucket (`gui/web/src/test/inbox/`) held to the engine by `broker_traces.json`, including a fault at every broker, file and database call. `inbox.browser.test.tsx` runs the committed vector, the IndexedDB race, the tab lock and the hashing worker in Chromium and WebKit: `npx vitest run --config vitest.stories.config.ts src/record/inbox/inbox.browser.test.tsx` from `gui/web`. CI does not run that command.
+- Not verified: acceptance on two real devices (one guest, one host), any real broker, any real presign, any Studio key storage, create-only PUT support at the object store, and the browsers named in risk 17.
 
 ## Later slices
 
 1. Broker endpoints (ACC-06): intent, envelope create, presign, complete, status, withdraw; host register, extend, revoke, list, fetch, landed, refused, retire key, delete. A Durable Object per capability runs the engine's rules, mirrored by the golden vector and the test list. Turnstile on intent.
 2. Host keys and capability mint in Studio: key store, recovery code setup and confirmation, mint at recovery link creation, a revocation outbox written in the same transaction as the host action, renewal on open. `cryptography` becomes an explicit core dependency here.
-3. Guest client: fragment parse, disclosure, one envelope per finalized keeper segment, per-part seal and PUT from OPFS, receipt polling, the `saved_mac` check beside `canReclaimKeeperSegment`, device matrix for the golden vector.
+3. Guest client wiring (the client itself is built): fragment capture, disclosure and receipt screens, the real broker adapter, and a device matrix for the golden vector.
 4. Studio pickup: list, fetch, decrypt, `pickup_verdict`, feed `ingest_part` per part with the manifest's final-part fields, then `mark_file` and landing; delete only after durable landing.
 5. Host inbox UI: durable activity rows, an `inbox` field on recovery rows (no new recovery status value), a "what will be deleted and when" list, Needs attention for a missing key.
 
@@ -337,3 +366,4 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 - `src/podcast_mcp/engines/guest_inbox_receipt.py`: the one receipt function, the words and the disclosure.
 - `src/podcast_mcp/engines/guest_inbox_seal.py`: header, part and manifest seal and open through the cipher port.
 - `src/podcast_mcp/engines/guest_inbox_pickup.py`: Studio pickup verdicts.
+- `gui/web/src/record/inbox/`: the guest client. `wire`, `keys`, `hpke` and `seal` are the byte contract; `policy`, `receipt` and `view` the words; `broker` the port and its decoder; `attemptStore` the database; `source`, `scan`, `digest.worker`, `digestClient` and `prepare` turn files into attempts; `send`, `schedule`, `release`, `ports` and `inbox` drive them.
