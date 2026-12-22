@@ -5,17 +5,12 @@ import type {
 } from "../../types/project.generated";
 import { CommandButton } from "../../ui/CommandButton";
 import {
-  type PickRefusal,
+  PICK_REFUSED,
   type PickWant,
   resolvePick,
 } from "../../video/programPayloads";
 
 const SAVING = "Saving…";
-const REFUSAL: Readonly<Record<PickRefusal, string>> = {
-  camera_unsynced: "Still syncing",
-  no_wide_camera: "No wide camera is set",
-  too_few_cameras: "Needs more synced cameras",
-};
 const GRIDS = [2, 3, 4] as const;
 
 type Chip = {
@@ -61,7 +56,8 @@ export function ShotAngleChips({
     <div className="shot-angle-chips" role="group" aria-label="Angle">
       {chipsOf(cameras).map((chip) => {
         const pick = resolvePick(cameras, chip.want, shot.cam);
-        const refused = typeof pick === "string" ? REFUSAL[pick] : undefined;
+        const refused =
+          typeof pick === "string" ? PICK_REFUSED[pick] : undefined;
         const key = cameraIndex.get(chip.id);
         return (
           <CommandButton

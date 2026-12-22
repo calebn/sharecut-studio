@@ -43,7 +43,6 @@ const PROTO = new Set([
 ]);
 
 export type PanDirection = (typeof PAN_DIRS)[number];
-export type AngleSheetLayoutKind = "wide" | "grid";
 type Shell = Readonly<{
   visible: boolean;
   overlayRowCount: number;
@@ -78,14 +77,11 @@ export type PlanPhoneAngleSheetInput = ClampPhoneSheetInput &
     cameras: readonly PhoneAngleCameraInput[];
     sheetPaddingPx?: number;
     tileGapPx?: number;
-    includeLayoutTiles?: boolean;
   }>;
 export type PhoneAngleTile = TileShared &
   Readonly<{
     tileId: string;
-    kind: "camera" | "layout";
-    cameraId: string | null;
-    layout: AngleSheetLayoutKind | null;
+    cameraId: string;
     speakerName: string | null;
     ariaLabel: string;
     disabled: boolean;
@@ -280,9 +276,8 @@ export function planPhoneAngleSheet(
   const cams = parseCameras(o.cameras);
   const pad = nonNeg(o.sheetPaddingPx ?? 16, "pad");
   const gap = nonNeg(o.tileGapPx ?? 8, "gap");
-  const incLay = bool(o.includeLayoutTiles, "incLay", true);
   const sheet = clampPhoneSheetHeightPx(input);
-  const total = cams.length + (incLay ? 2 : 0);
+  const total = cams.length;
   let tiles: PhoneAngleTile[] = [];
   let cols = 0;
   if (sheet.visible && total > 0) {
@@ -296,50 +291,25 @@ export function planPhoneAngleSheet(
       1,
       total,
     );
-    const b = {
-      cameraId: null,
-      layout: null,
-      speakerName: null,
-      hasFaceThumbnail: false,
-      synced: true,
-      active: false,
-      disabled: false,
-      tileWidthPx: Math.max(W0, Math.floor((innerW - gap * (cols - 1)) / cols)),
-      tileHeightPx: Math.max(H0, Math.round(H0 * clamp(ts, 1, 1.5))),
-      overlayRowCount: PHONE_MAX_OVERLAY_ROWS,
-    };
-    const mk = (
-      x: Pick<PhoneAngleTile, "tileId" | "kind" | "label" | "ariaLabel"> &
-        Partial<PhoneAngleTile>,
-    ): PhoneAngleTile => ({ ...b, ...x });
-    tiles = cams.map((c) =>
-      mk({
-        tileId: `camera:${c.cameraId}`,
-        kind: "camera",
-        cameraId: c.cameraId,
-        label: c.label,
-        speakerName: c.speakerName ?? null,
-        ariaLabel: `${c.label} camera${!c.synced ? ", syncing" : c.active ? ", active" : ""}`,
-        hasFaceThumbnail: c.hasFaceThumbnail,
-        synced: c.synced,
-        active: c.active,
-        disabled: !c.synced,
-      }),
+    const tileWidthPx = Math.max(
+      W0,
+      Math.floor((innerW - gap * (cols - 1)) / cols),
     );
-    if (incLay) {
-      const lay = (k: AngleSheetLayoutKind, n: string, a: string) => ({
-        ...b,
-        tileId: `layout:${k}`,
-        kind: "layout" as const,
-        layout: k,
-        label: n,
-        ariaLabel: a,
-      });
-      tiles.push(
-        lay("wide", "Wide", "Wide shot layout"),
-        lay("grid", "Grid", "Grid layout"),
-      );
-    }
+    const tileHeightPx = Math.max(H0, Math.round(H0 * clamp(ts, 1, 1.5)));
+    tiles = cams.map((c) => ({
+      tileId: `camera:${c.cameraId}`,
+      cameraId: c.cameraId,
+      label: c.label,
+      speakerName: c.speakerName ?? null,
+      ariaLabel: `${c.label} camera${!c.synced ? ", syncing" : c.active ? ", active" : ""}`,
+      hasFaceThumbnail: c.hasFaceThumbnail,
+      synced: c.synced,
+      active: c.active,
+      disabled: !c.synced,
+      tileWidthPx,
+      tileHeightPx,
+      overlayRowCount: PHONE_MAX_OVERLAY_ROWS,
+    }));
   }
   return {
     visible: sheet.visible,

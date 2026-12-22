@@ -200,7 +200,7 @@ describe("phoneEditControls", () => {
   });
 
   describe("planPhoneAngleSheet", () => {
-    it("builds >= 56x44 camera & layout tiles and disables unsynced cameras", () => {
+    it("builds >= 56x44 camera tiles and disables unsynced cameras", () => {
       const plan = planPhoneAngleSheet({
         viewportWidth: 390,
         viewportHeight: 844,
@@ -211,24 +211,15 @@ describe("phoneEditControls", () => {
       expect(plan.overlayRowCount).toBe(1);
       expect(plan.headerPinnedControls).toEqual(["undo", "redo"]);
       expect(plan.meetsAllTapFloors).toBe(true);
-      expect(plan.tiles.map((t) => t.label)).toEqual([
-        "Host",
-        "Guest",
-        "Wide",
-        "Grid",
-      ]);
+      expect(plan.tiles.map((t) => t.label)).toEqual(["Host", "Guest"]);
 
       const hostTile = plan.tiles[0];
       const guestTile = plan.tiles[1];
-      const wideTile = plan.tiles[2];
-      const gridTile = plan.tiles[3];
       expect(hostTile?.active).toBe(true);
       expect(hostTile?.disabled).toBe(false);
       expect(hostTile?.hasFaceThumbnail).toBe(true);
       expect(guestTile?.synced).toBe(false);
       expect(guestTile?.disabled).toBe(true);
-      expect(wideTile?.layout).toBe("wide");
-      expect(gridTile?.layout).toBe("grid");
 
       for (const tile of plan.tiles) {
         expect(tile.tileWidthPx).toBeGreaterThanOrEqual(56);
@@ -283,17 +274,16 @@ describe("phoneEditControls", () => {
       expect(narrow.meetsAllTapFloors).toBe(true);
     });
 
-    it("supports includeLayoutTiles: false, empty cameras, and audio-only hiding", () => {
-      const noLayout = planPhoneAngleSheet({
+    it("supports empty cameras, and audio-only hiding", () => {
+      const noCameras = planPhoneAngleSheet({
         viewportWidth: 390,
         viewportHeight: 844,
         cameras: [],
         hasVideo: true,
-        includeLayoutTiles: false,
       });
-      expect(noLayout.visible).toBe(true);
-      expect(noLayout.tiles).toEqual([]);
-      expect(noLayout.columns).toBe(0);
+      expect(noCameras.visible).toBe(true);
+      expect(noCameras.tiles).toEqual([]);
+      expect(noCameras.columns).toBe(0);
 
       const audioOnly = planPhoneAngleSheet({
         viewportWidth: 390,

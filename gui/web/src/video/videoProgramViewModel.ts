@@ -261,6 +261,12 @@ function toCameraTile(
       .join(", "),
   };
 }
+export const GRID_LAYOUT_LABELS: Readonly<Record<string, string>> = {
+  split_2up: "2-up",
+  grid_3up: "3-up",
+  grid_4up: "4-up",
+};
+
 export type AngleStripItem = ReturnType<typeof toCameraTile>;
 
 function toLayoutTile(

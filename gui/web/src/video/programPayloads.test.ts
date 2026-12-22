@@ -12,6 +12,7 @@ import {
   nonEmpty,
   pinPayload,
   resolvePick,
+  shownCameraAt,
 } from "./programPayloads";
 import {
   applyProgramSwitchIntent,
@@ -110,6 +111,32 @@ function produced(): Record<string, unknown[]> {
     SetProgramMode: PROGRAM_MODES.map((mode) => ({ mode })),
   };
 }
+
+describe("shownCameraAt", () => {
+  const cameras = [
+    programCamera("late", { synced: false }),
+    programCamera("host"),
+    programCamera("guest"),
+    programCamera("room", { wide: true }),
+  ];
+  const shots = [
+    programShot("b", 20, 30, "host"),
+    programShot("a", 5, 10, "guest"),
+    programShot("c", 12, 14, "late"),
+  ];
+
+  it("follows the host's order where no shot covers the time", () => {
+    const program = { cameras, shots };
+    expect(shownCameraAt(program, 7)).toBe("guest");
+    expect(shownCameraAt(program, 2)).toBe("guest");
+    expect(shownCameraAt(program, 11)).toBe("host");
+    expect(shownCameraAt(program, 40)).toBe("room");
+    expect(shownCameraAt({ cameras: cameras.slice(0, 3), shots }, 40)).toBe(
+      "host",
+    );
+    expect(shownCameraAt({ cameras: [], shots: [] }, 0)).toBeNull();
+  });
+});
 
 describe("program payloads", () => {
   it("every payload the pure modules produce equals the golden accepts and validates", () => {
