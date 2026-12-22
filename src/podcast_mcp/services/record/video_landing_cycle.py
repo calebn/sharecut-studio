@@ -62,6 +62,7 @@ from podcast_mcp.services.record.video_upload_multipart import (
 from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util.object_store import (
     MultipartUploadGoneError,
+    ObjectRange,
     ObjectStoreClient,
 )
 from podcast_mcp.util.workspace_admission import project_ref
@@ -104,10 +105,12 @@ class CancellableClient:
         self._client = client
         self._cancel = cancel
 
-    def get_range(self, *args: object, **kwargs: object) -> object:
+    def get_range(
+        self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
+    ) -> ObjectRange:
         if self._cancel():
             raise DownloadCancelled("The download was cancelled.")
-        return self._client.get_range(*args, **kwargs)  # type: ignore[arg-type]
+        return self._client.get_range(object_key, start, end, if_match=if_match, into=into)
 
     def __getattr__(self, name: str) -> object:
         return getattr(self._client, name)

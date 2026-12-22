@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import find_landed_segment, segment_media_take_id
 from podcast_mcp.services.record.video_landing_lead import CAMERA_PREFIX
@@ -22,7 +21,7 @@ def video_take_id(session_id: str, take: int, participant_id: str) -> str:
 
 
 def record_landed_video(workspace: ProjectWorkspace, session_id: str, take: int) -> None:
-    saved = ProjectStore(workspace.path).load()
+    saved = ProjectWorkspace.open(workspace.path, adopt=False).project
     prefix = f"{session_id}/{take}/"
     if not any(
         (owner := segment_media_take_id(media)) is not None and owner.startswith(prefix)
@@ -67,16 +66,15 @@ def mark_video_discarded(project: EpisodeProject, session_id: str, take: int) ->
         log.warning("could not mark discarded video rows session=%s take=%s", session_id, take)
 
 
-def drop_take_video(
-    project: EpisodeProject,
-    *,
-    session_id: str,
-    take: int,
-    dropped_sources: set[str],
-    drop_tracks: set[str],
-) -> set[str]:
+def drop_take_media(
+    project: EpisodeProject, session_id: str, take: int, source_prefix: str
+) -> tuple[set[str], set[str]]:
+    drop_ids = {src.id for src in project.sources if src.id.startswith(source_prefix)}
+    drop_tracks = {clip.track_id for clip in project.clips if clip.source_id in drop_ids}
+    project.sources = [src for src in project.sources if src.id not in drop_ids]
+    project.clips = [clip for clip in project.clips if clip.source_id not in drop_ids]
     prefix = f"{session_id}/{take}/"
-    gone = set(dropped_sources)
+    gone = set(drop_ids)
     emptied: set[str] = set()
     for cam in project.timeline.cameras:
         kept_media = []
@@ -108,4 +106,17 @@ def drop_take_video(
             and (cam.id in emptied or cam.follows_track_id in drop_tracks)
         )
     ]
-    return {cam.follows_track_id for cam in project.timeline.cameras}
+    return drop_tracks, {cam.follows_track_id for cam in project.timeline.cameras}
+
+
+def drop_take_tracks(
+    project: EpisodeProject, drop_tracks: set[str], camera_tracks: set[str]
+) -> None:
+    kept = {clip.track_id for clip in project.clips}
+    for track in project.tracks:
+        if track.id in drop_tracks and track.id in camera_tracks and track.id not in kept:
+            track.timeline_empty = True
+    kept |= camera_tracks
+    project.tracks = [
+        track for track in project.tracks if track.id not in drop_tracks or track.id in kept
+    ]

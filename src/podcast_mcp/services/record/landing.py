@@ -103,7 +103,8 @@ from podcast_mcp.services.record.landing_start import (
     own_extent_s,
 )
 from podcast_mcp.services.record.landing_video import (
-    drop_take_video,
+    drop_take_media,
+    drop_take_tracks,
     mark_video_discarded,
     record_landed_video,
 )
@@ -1576,17 +1577,7 @@ class RecordLandingService:
                 piece.source_id.removeprefix(prefix).rsplit("-", 1)[0] for piece in pieces
             }
             extent_before = own_extent_s(project.clips, self.session_id)
-            drop_ids = {src.id for src in project.sources if src.id.startswith(prefix)}
-            drop_tracks = {clip.track_id for clip in project.clips if clip.source_id in drop_ids}
-            project.sources = [src for src in project.sources if src.id not in drop_ids]
-            project.clips = [clip for clip in project.clips if clip.source_id not in drop_ids]
-            camera_tracks = drop_take_video(
-                project,
-                session_id=self.session_id,
-                take=take,
-                dropped_sources=drop_ids,
-                drop_tracks=drop_tracks,
-            )
+            drop_tracks, camera_tracks = drop_take_media(project, self.session_id, take, prefix)
             drop_staged_takes(project, self.session_id, take)
             restore_followed_tracks(
                 project,
@@ -1594,14 +1585,7 @@ class RecordLandingService:
                 contested=self._contested_tracks(project, *recorded, release=discarded_people),
                 only=discarded_tracks,
             )
-            kept = {clip.track_id for clip in project.clips}
-            for track in project.tracks:
-                if track.id in drop_tracks and track.id in camera_tracks and track.id not in kept:
-                    track.timeline_empty = True
-            kept |= camera_tracks
-            project.tracks = [
-                track for track in project.tracks if track.id not in drop_tracks or track.id in kept
-            ]
+            drop_take_tracks(project, drop_tracks, camera_tracks)
             for comment_id in comment_ids:
                 if str(comment_id).startswith(LIVE_COMMENT_ID_PREFIX):
                     delete_comment(project, comment_id)

@@ -343,6 +343,13 @@ def _register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ModelMissing, model_missing_exception_handler)
 
 
+def _install_workers(app: FastAPI) -> None:
+    app.state.diagnostics_outbox_worker = DiagnosticsOutboxWorker()
+    app.state.video_landing_worker = VideoLandingWorker(
+        lambda: getattr(app.state, "served_project", None)
+    )
+
+
 def create_app(
     *,
     static_dir: Path | None = None,
@@ -380,10 +387,7 @@ def create_app(
     app.state.setup_runs_enabled = is_bind_loopback(bind_host)
     app.state.host_sessions = None if loopback_is_trusted else HostSessions()
     app.state.diagnostics_bundles = {}
-    app.state.diagnostics_outbox_worker = DiagnosticsOutboxWorker()
-    app.state.video_landing_worker = VideoLandingWorker(
-        lambda: getattr(app.state, "served_project", None)
-    )
+    _install_workers(app)
     app.state.studio_host = handoff.StudioHostState(bind_host)
     handoff.set_served_project(
         app, adopt_retired_entry_file(served_project) if served_project is not None else None
