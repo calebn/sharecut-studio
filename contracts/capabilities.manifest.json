@@ -1868,6 +1868,9 @@
       ],
       "surfaces": {
         "command": "view.scriptFocus",
+        "gui": [
+          "editCorner"
+        ],
         "keyboard": "Shift+T"
       },
       "omit": {},
