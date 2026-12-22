@@ -62,7 +62,7 @@ from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.fingerprint import file_stamp, stamped_sha256
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec
-from podcast_mcp.util.workspace_paths import resolve_under_workspace
+from podcast_mcp.util.workspace_paths import resolve_under_workspace, workspace_relpath
 
 DEBLEED_ENGINE_REV = 3
 _DEFAULT_SAMPLE_RATE = 48000
@@ -146,7 +146,7 @@ def current_debleed_path(project: EpisodeProject, track: Track) -> Path | None:
     raw_path = _track_raw_path(project, track)
     if raw_path is None:
         return None
-    debleed_path = resolve_under_workspace(project, track.debleed.path)
+    debleed_path = resolve_under_workspace(project, track.debleed.path.replace("\\", "/"))
     if debleed_path is None or not debleed_path.is_file():
         return None
     if stamped_sha256(raw_path) != track.debleed.source_sha256:
@@ -500,7 +500,6 @@ def _write_debleed_outputs(
     """Write attenuated source-clock WAVs; return each track's ``TrackDebleed`` or ``None``."""
     out_dir = project.artifacts_dir() / "debleed"
     out_dir.mkdir(parents=True, exist_ok=True)
-    ws_root = project.workspace_path().resolve()
     written: dict[str, TrackDebleed | None] = {}
     for track, _ in live_tracks:
         tid = track.id
@@ -515,7 +514,7 @@ def _write_debleed_outputs(
         write_pcm16_mono_wav(out_path, proc_arr, sample_rate)
         spans, reduction_db = extract_attenuated_spans(raw_arr, proc_arr, sample_rate)
         written[tid] = TrackDebleed(
-            path=str(out_path.resolve().relative_to(ws_root)),
+            path=workspace_relpath(project, out_path),
             source_sha256=shas[tid],
             config_hash=cfg_hash,
             regime=regime,
