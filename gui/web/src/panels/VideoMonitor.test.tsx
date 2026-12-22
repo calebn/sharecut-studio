@@ -244,7 +244,7 @@ describe("VideoMonitor", () => {
         PROJECT_PATH,
         "fp-cam-a",
         4.5,
-        expect.any(AbortSignal),
+        { signal: expect.any(AbortSignal) },
       ),
     );
     expect(

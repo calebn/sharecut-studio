@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   type CSSProperties,
   useCallback,
   useEffect,
@@ -12,10 +13,11 @@ import type { FitMode, NormalizedUvRect } from "../video/compositorLayout";
 import { liveTargetVideoSec } from "../video/monitorHelpers";
 import {
   type MonitorSlotFraming,
+  type MonitorSlotLayers,
   type MonitorSlotMediaInput,
   type MonitorSlotMediaSurface,
   monitorSlotMediaFramingVars,
-  resolveSlotSurfaceAt,
+  resolveSlotLayersAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
 import { attachVideoElementClockSync } from "./videoElementSync";
@@ -45,20 +47,26 @@ function noopSubscribe(): () => void {
   return () => undefined;
 }
 
-function surfaceKey(surface: MonitorSlotMediaSurface): string {
-  if (surface.kind === "none") return "none";
-  if (surface.kind === "still") {
-    return `still:${surface.url}:${surface.ptsMs}`;
-  }
-  return `video:${surface.url}:${surface.segmentStartSec}:${surface.segmentEndSec}`;
+function layersKey({ video, still }: MonitorSlotLayers): string {
+  return JSON.stringify([
+    video && [video.url, video.segmentStartSec, video.segmentEndSec],
+    still && [still.url, still.ptsMs],
+  ]);
 }
 
-function useResolvedSlotSurface(
+function layersOf(surface: MonitorSlotMediaSurface): MonitorSlotLayers {
+  return {
+    video: surface.kind === "video" ? surface : null,
+    still: surface.kind === "still" ? surface : null,
+  };
+}
+
+function useSlotLayers(
   explicitSurface: MonitorSlotMediaSurface | undefined,
   entry: MonitorSlotMediaInput | undefined,
   lipOffsetMs: number,
   failedUrls: readonly string[],
-): MonitorSlotMediaSurface {
+): MonitorSlotLayers {
   const trackPlayhead = explicitSurface === undefined && entry !== undefined;
 
   const subscribe = useCallback(
@@ -67,23 +75,52 @@ function useResolvedSlotSurface(
     [trackPlayhead],
   );
 
-  const resolve = (): MonitorSlotMediaSurface =>
-    explicitSurface ??
-    resolveSlotSurfaceAt(
-      entry,
-      liveTargetVideoSec(readPlayheadSec, 0, lipOffsetMs),
-      failedUrls,
-    );
-  const readKey = () => surfaceKey(resolve());
+  const resolve = (): MonitorSlotLayers =>
+    explicitSurface
+      ? layersOf(explicitSurface)
+      : resolveSlotLayersAt(
+          entry,
+          liveTargetVideoSec(readPlayheadSec, 0, lipOffsetMs),
+          failedUrls,
+        );
+  const readKey = () => layersKey(resolve());
 
   useSyncExternalStore(subscribe, readKey, readKey);
   return resolve();
 }
 
+/** The playback file under a still stays in sight until the still can take its place. */
+function StillImage({
+  url,
+  overVideo,
+  onLoad,
+  ...drawn
+}: ComponentProps<"img"> & {
+  readonly url: string;
+  readonly overVideo: boolean;
+}) {
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  return (
+    <img
+      {...drawn}
+      src={withSessionTokenQuery(url)}
+      alt=""
+      // Async decoding could paint an empty box first.
+      decoding={overVideo ? "sync" : "async"}
+      data-media-kind="still"
+      data-pending={(overVideo && loadedUrl !== url) || undefined}
+      onLoad={(event) => {
+        setLoadedUrl(url);
+        onLoad?.(event);
+      }}
+    />
+  );
+}
+
 /**
- * Renders the active `<img>` or `<video>` surface behind a `VideoMonitor`
- * compositor slot and mirrors the authoritative audio clock into `<video>`
- * imperatively without subscribing React render state to `playheadSec`.
+ * Draws a compositor slot's playback `<video>`, and over it the `<img>` of the
+ * original's frame while paused. Mirrors the authoritative audio clock into the
+ * `<video>` imperatively, without subscribing React render state to `playheadSec`.
  */
 export function VideoMonitorSlotMedia({
   surface: explicitSurface,
@@ -100,20 +137,17 @@ export function VideoMonitorSlotMedia({
   const { stills, videos } =
     failed.epoch === reloadEpoch ? failed : NOTHING_FAILED;
   const failedUrls = [...stills, ...videos];
-  const surface = useResolvedSlotSurface(
-    explicitSurface,
-    entry,
-    lipOffsetMs,
-    failedUrls,
-  );
-  const hasError = surface.kind !== "none" && failedUrls.includes(surface.url);
-  const videoUrl = surface.kind === "video" && !hasError ? surface.url : null;
-  const segmentStartSec =
-    surface.kind === "video" ? surface.segmentStartSec : 0;
-  const segmentEndSec = surface.kind === "video" ? surface.segmentEndSec : 0;
+  const layers = useSlotLayers(explicitSurface, entry, lipOffsetMs, failedUrls);
+  const loads = (layer: { readonly url: string } | null) =>
+    layer !== null && !failedUrls.includes(layer.url);
+  const video = loads(layers.video) ? layers.video : null;
+  const still = loads(layers.still) ? layers.still : null;
+  const videoUrl = video?.url ?? null;
+  const segmentStartSec = video?.segmentStartSec ?? 0;
+  const segmentEndSec = video?.segmentEndSec ?? 0;
 
   const timeline = entry?.timeline;
-  const surfaceFp = surface.kind === "video" ? (surface.quickFp ?? null) : null;
+  const surfaceFp = video?.quickFp ?? null;
   const fileTimeAt = useCallback(
     (showSec: number) => {
       const file = slotFileTime({ quickFp: surfaceFp, timeline }, showSec);
@@ -124,11 +158,11 @@ export function VideoMonitorSlotMedia({
   );
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !videoUrl) {
+    const element = videoRef.current;
+    if (!element || !videoUrl) {
       return undefined;
     }
-    return attachVideoElementClockSync(video, {
+    return attachVideoElementClockSync(element, {
       segmentStartSec,
       segmentEndSec,
       lipOffsetMs,
@@ -145,69 +179,61 @@ export function VideoMonitorSlotMedia({
     videoUrl,
   ]);
 
-  if (surface.kind === "none" || hasError) {
-    return null;
-  }
-
-  const authenticatedSrc = withSessionTokenQuery(surface.url);
   const framingVars = monitorSlotMediaFramingVars(framing, sourceUv);
-  const framingAttr = framingVars ? "true" : undefined;
-  const framingStyle = framingVars as CSSProperties | undefined;
-
-  if (surface.kind === "still") {
-    return (
-      <img
-        key={reloadEpoch}
-        className="video-monitor-media"
-        src={authenticatedSrc}
-        alt=""
-        decoding="async"
-        data-fit={fit}
-        data-media-kind="still"
-        data-framed={framingAttr}
-        style={framingStyle}
-        onLoad={() => {
-          if (failedUrls.length > 0) setFailed(NOTHING_FAILED);
-        }}
-        onError={() =>
-          setFailed({
-            stills: [...stills, surface.url],
-            videos,
-            epoch: reloadEpoch,
-          })
-        }
-      />
-    );
-  }
+  const drawn = {
+    className: "video-monitor-media",
+    "data-fit": fit,
+    "data-framed": framingVars ? "true" : undefined,
+    style: framingVars as CSSProperties | undefined,
+  };
 
   return (
-    <video
-      key={reloadEpoch}
-      ref={videoRef}
-      className="video-monitor-media"
-      src={authenticatedSrc}
-      data-fit={fit}
-      data-media-kind="video"
-      data-framed={framingAttr}
-      style={framingStyle}
-      muted
-      playsInline
-      preload="metadata"
-      aria-hidden="true"
-      tabIndex={-1}
-      onLoadedData={() => {
-        // It may stand in for a still that failed, so that one stays out.
-        if (videos.length > 0) {
-          setFailed({ stills, videos: [], epoch: reloadEpoch });
-        }
-      }}
-      onError={() =>
-        setFailed({
-          stills,
-          videos: [...videos, surface.url],
-          epoch: reloadEpoch,
-        })
-      }
-    />
+    <>
+      {video && (
+        <video
+          key={reloadEpoch}
+          ref={videoRef}
+          {...drawn}
+          src={withSessionTokenQuery(video.url)}
+          data-media-kind="video"
+          muted
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          tabIndex={-1}
+          onLoadedData={() => {
+            // It may stand in for a still that failed, so that one stays out.
+            if (videos.length > 0) {
+              setFailed({ stills, videos: [], epoch: reloadEpoch });
+            }
+          }}
+          onError={() =>
+            setFailed({
+              stills,
+              videos: [...videos, video.url],
+              epoch: reloadEpoch,
+            })
+          }
+        />
+      )}
+      {still && (
+        <StillImage
+          key={`still-${reloadEpoch}`}
+          {...drawn}
+          url={still.url}
+          overVideo={video !== null}
+          onLoad={() => {
+            if (failedUrls.length > 0) setFailed(NOTHING_FAILED);
+          }}
+          onError={() =>
+            setFailed({
+              stills: [...stills, still.url],
+              videos,
+              epoch: reloadEpoch,
+            })
+          }
+        />
+      )}
+    </>
   );
 }

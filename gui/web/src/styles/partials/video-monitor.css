@@ -122,6 +122,10 @@
   max-block-size: none;
 }
 
+.video-monitor-media[data-pending] {
+  visibility: hidden;
+}
+
 .video-monitor-slot-top {
   position: relative;
   z-index: 1;

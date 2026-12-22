@@ -102,6 +102,7 @@ class CameraVideoSource:
     height: int
     fps: float = 30.0
     codec: str = ""
+    hdr: bool = False
 
     def __post_init__(self) -> None:
         validate_quick_fp(self.quick_fp)

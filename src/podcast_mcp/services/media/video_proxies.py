@@ -12,6 +12,7 @@ an eviction never spawn a process.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -112,6 +113,8 @@ _DEFAULT_TIERS: tuple[ProxyTier, ...] = ("proxy_540p", "proxy_360p")
 _SEG_RE = re.compile(r"seg_(\d{5})\.mp4")
 _SHEET_RE = re.compile(r"sheet_(\d{4})\.jpg")
 _STILL_RE = re.compile(r"still_(\d{10})\.jpg")
+_PAUSED_STILL = "paused"
+_MAX_PAUSED_STILLS = 24
 _BUCKET_BY_RELPATH: Mapping[tuple[str, ...], CacheBucket] = MappingProxyType(
     {rel: bucket for bucket, rel in CACHE_BUCKET_RELPATHS.items()}
 )
@@ -323,7 +326,14 @@ def resolve_project_camera_source(
     raw_path = _plain_path(src.path)
     media_path = raw_path if raw_path.is_absolute() else workspace / raw_path
     return CameraVideoSource(
-        fp, media_path, duration, v.width, v.height, v.fps_num / v.fps_den, v.codec.lower()
+        fp,
+        media_path,
+        duration,
+        v.width,
+        v.height,
+        v.fps_num / v.fps_den,
+        v.codec.lower(),
+        hdr=v.hdr is not None,
     )
 
 
@@ -338,11 +348,25 @@ def project_camera_sources(project: EpisodeProject, workspace: Path) -> list[Cam
     return sources
 
 
-def _still_filename(plan: FullResStillPlan, crop: PixelCrop | None) -> str:
-    base = f"still_{plan.pts_ms:010d}"
+def _still_filename(plan: FullResStillPlan, crop: PixelCrop | None, *, keep: bool) -> str:
+    if keep:
+        base = f"still_{plan.pts_ms:010d}"
+    else:
+        base = f"{_PAUSED_STILL}_{round(plan.source_sec * 1_000_000):013d}"
     if crop is None:
         return f"{base}.jpg"
     return f"{base}_crop_{crop.x}x{crop.y}_{crop.width}x{crop.height}.jpg"
+
+
+def _drop_old_paused_stills(directory: Path) -> None:
+    """Keep the newest stills of a paused picture; an original's frame can be megabytes."""
+    made: list[tuple[int, Path]] = []
+    for path in directory.glob(f"{_PAUSED_STILL}_*.jpg"):
+        with contextlib.suppress(OSError):
+            made.append((file_stamp(path.lstat()).mtime_ns, path))
+    for _made_ns, path in sorted(made)[:-_MAX_PAUSED_STILLS]:
+        with contextlib.suppress(OSError):
+            path.unlink()
 
 
 class VideoProxyService:
@@ -498,22 +522,31 @@ class VideoProxyService:
             source.quick_fp,
             at_sec,
             duration_sec=source.duration_sec,
-            fps=source.fps,
-            source_width=source.width,
-            source_height=source.height,
             estimated_decode_ms=decode_ms,
         )
 
     def extract_full_res_still(
-        self, source: CameraVideoSource, at_sec: float, *, crop: PixelCrop | None = None
+        self,
+        source: CameraVideoSource,
+        at_sec: float,
+        *,
+        crop: PixelCrop | None = None,
+        keep: bool = True,
     ) -> StillExtractResult:
-        """Extract (or re-use) the frame-aligned full-resolution still at *at_sec*."""
+        """Extract (or re-use) the full-resolution still of the frame on screen at *at_sec*.
+
+        Without *keep* it is only for the paused monitor: no manifest lists it, no guest gets it,
+        and only the newest ``_MAX_PAUSED_STILLS`` of a camera file stay on disk.
+        """
         fp = _require_source(source)
         if crop is not None and not isinstance(crop, PixelCrop):
             raise _invalid("crop must be a PixelCrop or None")
+        if source.hdr and not keep:
+            # Its colours would jump at every pause: the playback file keeps the HDR look.
+            raise CodedValueError("a still cannot show this HDR picture", code="video_still_failed")
         plan = self._plan_still(source, at_sec)
         loc = self.cache_location()
-        name = _still_filename(plan, crop)
+        name = _still_filename(plan, crop, keep=keep)
         with _entry_lock(loc.cache_root, fp):
             ensure_cache_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
             touch_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
@@ -533,6 +566,8 @@ class VideoProxyService:
             started = time.monotonic()
             size, failure = self._run_and_publish(argv, temp, dest, None)
             elapsed_ms = (time.monotonic() - started) * 1000.0
+            if not keep:
+                _drop_old_paused_stills(dest.parent)
         if failure is not None:
             raise CodedValueError(
                 f"full-resolution still extraction failed: {failure}", code="video_still_failed"
@@ -703,7 +738,9 @@ class VideoProxyService:
         bucket = _BUCKET_BY_RELPATH.get(parts[:-1])
         if bucket is None:
             raise _invalid(f"asset_key must target a derived video bucket: {key!r}")
-        if bucket not in _GUEST_REVIEW_PICTURE_BUCKETS:
+        if bucket not in _GUEST_REVIEW_PICTURE_BUCKETS or parts[-1].lower().startswith(
+            _PAUSED_STILL
+        ):
             raise CodedValueError(f"asset not allowed for guest: {key!r}", code="forbidden")
         return self.resolve_cached_video_asset(fp, key)
 

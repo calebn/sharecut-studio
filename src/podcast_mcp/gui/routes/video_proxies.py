@@ -399,15 +399,17 @@ def video_still(
     quick_fp: str,
     request: Request,
     source_sec: float = Query(0.0),
+    keep: bool = Query(True),
     path: str | None = Query(None),
 ) -> VideoStillResponse:
+    """The original's frame on screen at *source_sec*; ``keep=false`` for the paused monitor only."""
     _require_video_enabled()
     if not math.isfinite(source_sec) or source_sec < 0.0:
         raise coded_http_error(
             400, "source_sec must be a finite non-negative number", code="invalid_arguments"
         )
     svc, source = _camera_context(request, path, quick_fp)
-    still = _call(lambda: svc.extract_full_res_still(source, source_sec))
+    still = _call(lambda: svc.extract_full_res_still(source, source_sec, keep=keep))
     return VideoStillResponse.model_validate(still)
 
 

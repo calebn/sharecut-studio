@@ -59,6 +59,7 @@ import {
   useShownFiles,
   useShownPicture,
 } from "./useCameraTimelines";
+import { usePausedStills } from "./usePausedStills";
 import { useProjectMutation } from "./useProjectMutation";
 import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
@@ -635,6 +636,35 @@ export function useVideoMonitor(
     updateLipOffset(0);
   }, [updateLipOffset]);
 
+  const showStill = useCallback(
+    (quickFp: string, still: VideoStillResponse) => {
+      setSnapshot((prev) =>
+        prev?.projectPath === projectPath
+          ? { ...prev, stills: { ...prev.stills, [quickFp]: still } }
+          : prev,
+      );
+    },
+    [projectPath],
+  );
+  usePausedStills({
+    enabled:
+      active &&
+      mode !== "playing" &&
+      deviceClass === "desktop" &&
+      !isTunnelOrShare,
+    projectPath,
+    reloadKey: reloadEpoch,
+    readFiles: () =>
+      framePlan.slots.flatMap((slot) => {
+        const entry =
+          slot.kind === "camera" &&
+          cameraStates.find((row) => row.camera.camera_id === slot.cameraId);
+        const file = entry && slotFileTime(entry, readTargetSec());
+        return file ? [file] : [];
+      }),
+    onStill: showStill,
+  });
+
   const captureStill = useCallback(async (): Promise<void> => {
     if (!active || stillControllerRef.current !== null) return;
     const targetCam =
@@ -650,22 +680,11 @@ export function useVideoMonitor(
     const targetPath = projectPath;
     try {
       const outcome = await runMutation(async () => {
-        const still = await fetchVideoStill(
-          targetPath,
-          fp,
-          file.sec,
-          controller.signal,
-        );
-        if (
-          mountedRef.current &&
-          !controller.signal.aborted &&
-          projectPathRef.current === targetPath
-        ) {
-          setSnapshot((prev) =>
-            prev && prev.projectPath === targetPath
-              ? { ...prev, stills: { ...prev.stills, [fp]: still } }
-              : prev,
-          );
+        const still = await fetchVideoStill(targetPath, fp, file.sec, {
+          signal: controller.signal,
+        });
+        if (mountedRef.current && !controller.signal.aborted) {
+          showStill(fp, still);
         }
         return still;
       });
@@ -691,6 +710,7 @@ export function useVideoMonitor(
     readTargetSec,
     runMutation,
     selectedCameraId,
+    showStill,
   ]);
 
   return {

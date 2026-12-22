@@ -264,12 +264,15 @@ export async function fetchVideoManifest(
   return body;
 }
 
-/** Host-only full-res still probe/extract at `sourceSec` for one camera `quick_fp`. */
+/**
+ * The original's frame on screen at `sourceSec` of one camera file. Without `keep`
+ * it is only for the paused monitor: guests never get it and the host drops old ones.
+ */
 export async function fetchVideoStill(
   projectPath: string,
   quickFp: string,
   sourceSec: number,
-  signal?: AbortSignal,
+  { keep = true, signal }: { keep?: boolean; signal?: AbortSignal } = {},
 ): Promise<VideoStillResponse> {
   const cleanFp = requireQuickFp(quickFp);
   if (!isFiniteNonNeg(sourceSec)) {
@@ -281,7 +284,7 @@ export async function fetchVideoStill(
       host: withProjectPath(
         `${STILL_PATH}/${encodeURIComponent(cleanFp)}`,
         projectPath,
-        { source_sec: String(sourceSec) },
+        { source_sec: String(sourceSec), ...(keep ? {} : { keep: "false" }) },
       ),
     },
     { signal, cache: "no-store" },

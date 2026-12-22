@@ -246,12 +246,9 @@ describe("VideoMonitor playing the show", () => {
     const onOpenReframe = vi.fn();
     const { user } = await openMonitor(6, { onOpenReframe });
     await user.click(screen.getByRole("button", { name: "Capture frame" }));
-    expect(fetchVideoStill).toHaveBeenCalledWith(
-      PATH,
-      "fp-cam-b",
-      6,
-      expect.any(AbortSignal),
-    );
+    expect(fetchVideoStill).toHaveBeenCalledWith(PATH, "fp-cam-b", 6, {
+      signal: expect.any(AbortSignal),
+    });
     await user.click(screen.getByRole("button", { name: "Reframe" }));
     expect(onOpenReframe).toHaveBeenCalledWith("cam-b", undefined);
   });

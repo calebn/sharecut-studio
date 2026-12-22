@@ -217,9 +217,7 @@ class TestProxySpriteAndStillArgs:
         assert fast_argv[fast_argv.index("-vf") + 1] == s1_argv[s1_argv.index("-vf") + 1]
         assert "-skip_frame" not in s0_argv
 
-        still = plan_full_res_still(
-            _FP, 4.5, duration_sec=60.0, fps=30.0, source_width=3840, source_height=2160
-        )
+        still = plan_full_res_still(_FP, 4.5, duration_sec=60.0)
         st_argv = build_full_res_still_args(
             "media/cam.mov",
             "cache/stills/still.jpg",
@@ -227,7 +225,7 @@ class TestProxySpriteAndStillArgs:
             crop=PixelCrop(x=420, y=0, width=1080, height=1920),
         )
         assert st_argv.index("-ss") < st_argv.index("-i")
-        assert st_argv[st_argv.index("-vf") + 1] == "crop=1080:1920:420:0"
+        assert ",crop=1080:1920:420:0,scale=" in st_argv[st_argv.index("-vf") + 1]
         assert st_argv[st_argv.index("-frames:v") + 1] == "1"
 
 

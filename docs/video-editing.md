@@ -910,10 +910,18 @@ Picking a camera in "Camera to reframe" shows all of its picture with a crop box
 **Show** there goes back to the show. A project without a Program always shows one camera
 this way.
 
-While paused, the monitor shows the playback file at the exact frame. A full-resolution
-still takes its place only when **Capture frame** made one of that frame. Without a
-playback file there yet, it shows the closest still. The badge on each picture names what
-is on screen, and "No video yet" where nothing is ready.
+While paused, the monitor shows the playback file at the exact frame. Once the playhead has
+rested for 250 ms, the original's full-resolution frame takes its place, for up to four cameras
+on screen, the lead camera first (`hooks/usePausedStills.ts`, `GET
+/api/video/still/{quick_fp}?keep=false`). The playback file stays loaded under it, so nothing
+blinks when the still comes in or when playback goes on. Where the host has no such frame, more
+cameras are on screen, or the original is HDR, whose look a JPEG would change, the playback
+file stays. The still is the original's frame on screen at that moment, never the next one,
+also in a phone file with uneven frame times or a screen recording that stood still. The host
+keeps the newest 24 of these stills per camera file and gives none of them to guests. **Capture
+frame** makes a still that stays and that a review link can show. Without a playback file there
+yet, the monitor shows the closest still. The badge on each picture names what is on screen,
+and "No video yet" where nothing is ready.
 
 ## Chunked FFmpeg render engine
 

@@ -60,23 +60,38 @@ export type MonitorProxyTier =
   | "proxy_540p"
   | "proxy_1080p_local";
 
+export type MonitorStillSurface = {
+  readonly kind: "still";
+  readonly url: string;
+  readonly assetKey: string;
+  readonly ptsMs: number;
+};
+
+export type MonitorVideoSurface = {
+  readonly kind: "video";
+  readonly url: string;
+  readonly assetKey: string;
+  readonly segmentStartSec: number;
+  readonly segmentEndSec: number;
+  readonly tier: MonitorProxyTier;
+  readonly quickFp?: string | null;
+};
+
 export type MonitorSlotMediaSurface =
-  | {
-      readonly kind: "still";
-      readonly url: string;
-      readonly assetKey: string;
-      readonly ptsMs: number;
-    }
-  | {
-      readonly kind: "video";
-      readonly url: string;
-      readonly assetKey: string;
-      readonly segmentStartSec: number;
-      readonly segmentEndSec: number;
-      readonly tier: MonitorProxyTier;
-      readonly quickFp?: string | null;
-    }
+  | MonitorStillSurface
+  | MonitorVideoSurface
   | { readonly kind: "none" };
+
+/**
+ * What a slot draws: the playback file, and over it the still of the same frame. The
+ * file stays loaded under the still, so that playback starts without a gap.
+ */
+export type MonitorSlotLayers = {
+  readonly video: MonitorVideoSurface | null;
+  readonly still: MonitorStillSurface | null;
+};
+
+const NO_LAYERS: MonitorSlotLayers = { video: null, still: null };
 
 const SCHEME_OR_DRIVE_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|[a-z]:[\\/])/i;
 const HOST_ROOT_RE =
@@ -297,14 +312,15 @@ function pickNearestStill<T extends { readonly pts_ms: number }>(
   return best;
 }
 
-/** Half a frame at 24 fps: a captured still is the frame closest to its moment. */
-const STILL_MATCH_MS = 21;
+/** A still is the frame on screen at its own millisecond; nothing says for how long. */
+const STILL_MATCH_MS = 1;
 
+/** The still closest to `targetVideoSec`, and whether it is the frame on screen there. */
 function resolveStillSurface(
   entry: MonitorSlotMediaInput,
   entryQuickFp: string | null,
   targetVideoSec: number,
-): Extract<MonitorSlotMediaSurface, { kind: "still" }> | null {
+): { readonly surface: MonitorStillSurface; readonly exact: boolean } | null {
   const captured = entry.still;
   const candidate = pickNearestStill(
     [...(captured ? [captured] : []), ...(entry.manifest?.stills ?? [])],
@@ -315,9 +331,12 @@ function resolveStillSurface(
     candidate === captured ? captured.quick_fp || entryQuickFp : entryQuickFp;
   const assetKey = sanitizeMonitorAssetPath(candidate.asset_key);
   const url = buildMonitorAssetUrl(quickFp, candidate.asset_key);
-  return assetKey && url
-    ? { kind: "still", url, assetKey, ptsMs: candidate.pts_ms }
-    : null;
+  if (!assetKey || !url) return null;
+  const ptsMs = candidate.pts_ms;
+  return {
+    surface: { kind: "still", url, assetKey, ptsMs },
+    exact: Math.abs(ptsMs - targetVideoSec * 1000) <= STILL_MATCH_MS,
+  };
 }
 
 function resolveProxySurface(
@@ -325,7 +344,7 @@ function resolveProxySurface(
   quickFp: string | null,
   tier: MonitorProxyTier,
   targetVideoSec: number,
-): MonitorSlotMediaSurface {
+): MonitorVideoSurface | null {
   const segment =
     manifest &&
     findMatchingSegment(
@@ -335,7 +354,7 @@ function resolveProxySurface(
     );
   const assetKey = segment && sanitizeMonitorAssetPath(segment.asset_key);
   const url = segment && buildMonitorAssetUrl(quickFp, segment.asset_key);
-  if (!segment || !assetKey || !url) return { kind: "none" };
+  if (!segment || !assetKey || !url) return null;
   return {
     kind: "video",
     url,
@@ -348,18 +367,27 @@ function resolveProxySurface(
 }
 
 /**
- * The surface a slot shows at `showSec`, after cuts, moves and camera sync. The
- * entry holds one file, so there is none while the show reads another.
+ * The layers a slot draws at `showSec`, after cuts, moves and camera sync. The entry
+ * holds one file, so there are none while the show reads another.
  */
+export function resolveSlotLayersAt(
+  entry: MonitorSlotMediaInput | undefined,
+  showSec: number,
+  failedUrls?: readonly string[],
+): MonitorSlotLayers {
+  const file = slotFileTime(entry, showSec);
+  return file && file.quickFp === (entry?.quickFp ?? null)
+    ? resolveSlotLayers(entry, file.sec, failedUrls)
+    : NO_LAYERS;
+}
+
+/** The layer on top at `showSec`. */
 export function resolveSlotSurfaceAt(
   entry: MonitorSlotMediaInput | undefined,
   showSec: number,
   failedUrls?: readonly string[],
 ): MonitorSlotMediaSurface {
-  const file = slotFileTime(entry, showSec);
-  return file && file.quickFp === (entry?.quickFp ?? null)
-    ? resolveMonitorSlotMedia(entry, file.sec, failedUrls)
-    : { kind: "none" };
+  return topSurface(resolveSlotLayersAt(entry, showSec, failedUrls));
 }
 
 /** What a slot has on screen at `showSec`, which can differ from its tier. */
@@ -381,42 +409,37 @@ export function slotBadgeAt(
     : "no_video";
 }
 
-/**
- * Resolves the active renderable media surface (`still`, `video`, or `none`)
- * for a compositor slot from its tier decision, manifest, and target time.
- */
-export function resolveMonitorSlotMedia(
+function topSurface({
+  video,
+  still,
+}: MonitorSlotLayers): MonitorSlotMediaSurface {
+  return still ?? video ?? { kind: "none" };
+}
+
+/** What a slot draws at `targetVideoSec` of its file, from its tier and manifest. */
+function resolveSlotLayers(
   entry: MonitorSlotMediaInput | undefined,
   targetVideoSec: number,
   /** Files that did not load; a still among them gives way to the playback file. */
   failedUrls: readonly string[] = [],
-): MonitorSlotMediaSurface {
-  if (!entry) {
-    return { kind: "none" };
-  }
+): MonitorSlotLayers {
+  if (!entry) return NO_LAYERS;
   const quickFp = entry.quickFp ?? entry.manifest?.quick_fp ?? null;
-  const tier = entry.tierDecision.tier;
-
-  if (isProxyTier(tier)) {
-    return resolveProxySurface(entry, quickFp, tier, targetVideoSec);
-  }
-  if (tier !== "full_res_still") return { kind: "none" };
+  const { tier, stillFallback } = entry.tierDecision;
+  const playbackTier = tier === "full_res_still" ? stillFallback : tier;
+  const video =
+    playbackTier && isProxyTier(playbackTier)
+      ? resolveProxySurface(entry, quickFp, playbackTier, targetVideoSec)
+      : null;
+  if (tier !== "full_res_still") return { video, still: null };
 
   const still = resolveStillSurface(entry, quickFp, targetVideoSec);
-  if (
-    still &&
-    !failedUrls.includes(still.url) &&
-    Math.abs(still.ptsMs - targetVideoSec * 1000) <= STILL_MATCH_MS
-  ) {
-    return still;
-  }
-  const { stillFallback } = entry.tierDecision;
-  const proxy: MonitorSlotMediaSurface =
-    stillFallback && isProxyTier(stillFallback)
-      ? resolveProxySurface(entry, quickFp, stillFallback, targetVideoSec)
-      : { kind: "none" };
   // Without a playback file here yet, the closest still is the best there is.
-  return proxy.kind === "none" && still ? still : proxy;
+  const shown =
+    still &&
+    (video === null ||
+      (still.exact && !failedUrls.includes(still.surface.url)));
+  return { video, still: shown ? still.surface : null };
 }
 
 export type MonitorVideoSyncInput = {
