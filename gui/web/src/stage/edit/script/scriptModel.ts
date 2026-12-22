@@ -70,6 +70,13 @@ export type ScriptModel = {
   starts: readonly number[];
 };
 
+type MarkableWord = { sourceMid: number; index: number; turn: number };
+
+/** The model before suggestions. `lanes` holds each track's uncut words by their middle in source time. */
+export type ScriptBase = ScriptModel & {
+  lanes: ReadonlyMap<string, readonly MarkableWord[]>;
+};
+
 /** The speaker palette has eight colours; a track takes one by its position. */
 export function speakerColorIndex(trackPosition: number): number {
   return Math.max(trackPosition, 0) % 8;
@@ -115,16 +122,6 @@ function wordSeek(word: TranscriptWordView): number | null {
   return word.timeline_start ?? NO_TIME;
 }
 
-function overlaps(
-  word: TranscriptWordView,
-  from: number | null,
-  to: number | null,
-): boolean {
-  if (from == null || to == null) return false;
-  const mid = (word.start + word.end) / 2;
-  return mid >= from && mid <= to;
-}
-
 /** Pending cuts that can mark words, by track, so a word only looks at its own track's edits. */
 function pendingByTrack(
   pending: readonly PendingEditView[],
@@ -148,21 +145,7 @@ function pendingByTrack(
   return byTrack;
 }
 
-function suggestionFor(
-  edits: readonly PendingEditView[] | undefined,
-  word: TranscriptWordView,
-): string | null {
-  for (const edit of edits ?? []) {
-    if (overlaps(word, edit.source_start, edit.source_end)) return edit.id;
-  }
-  return null;
-}
-
-function markOf(
-  word: TranscriptWordView,
-  suggestion: string | null,
-): ScriptMark | undefined {
-  if (suggestion) return { kind: "suggested", id: suggestion };
+function markOf(word: TranscriptWordView): ScriptMark | undefined {
   if (word.ignored || word.suppressed) return { kind: "muted" };
   return undefined;
 }
@@ -172,6 +155,7 @@ type DraftWord = {
   ref: ScriptWordRef;
   text: string;
   start: number;
+  sourceMid: number;
   seek: number | null;
   end: number | null;
   mark?: ScriptMark;
@@ -266,6 +250,7 @@ function cutWordsOf(
     },
     text: seamOnly ? "" : word.text,
     start: seamOnly ? boundary.cutaway_source_start : word.start,
+    sourceMid: Number.NaN,
     seek: NO_TIME,
     end: NO_TIME,
     mark: {
@@ -291,8 +276,9 @@ function cutWordsOf(
  * order, so the pane's selection and carets address words by one number and
  * `refs` maps them back.
  */
-export function buildScriptModel(input: ScriptModelInput): ScriptModel {
-  const pending = pendingByTrack(input.pending);
+export function buildScriptBase(
+  input: Omit<ScriptModelInput, "pending">,
+): ScriptBase {
   const grouped = groupConsecutiveSpeakerTurns([...input.utterances]);
   const boundaries = input.boundaries.filter(
     (boundary) => boundary.has_cutaway && boundary.cutaway_word_ids.length > 0,
@@ -330,14 +316,12 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
             continue;
           }
         }
-        const mark = markOf(
-          word,
-          suggestionFor(pending.get(utterance.track_id), word),
-        );
+        const mark = markOf(word);
         words.push({
           ref,
           text: word.text,
           start: word.start,
+          sourceMid: (word.start + word.end) / 2,
           seek: wordSeek(word),
           end: word.timeline_end ?? NO_TIME,
           ...(mark ? { mark } : {}),
@@ -424,6 +408,7 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
   const cutLast = new Map<string, number>();
   const turns: ScriptTurn[] = [];
   let previousEnd: number | null = null;
+  const lanes = new Map<string, MarkableWord[]>();
 
   for (const [turnAt, draft] of drafts.entries()) {
     const words: ScriptWord[] = [];
@@ -443,6 +428,12 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
         slots = slotsOf(word.ref);
         anchorOf = anchorerOf(word.ref);
         slotsFor = word.ref;
+      }
+      if (!word.cut && Number.isFinite(word.sourceMid)) {
+        const lane = lanes.get(draft.trackId);
+        const at = { sourceMid: word.sourceMid, index, turn: turnAt };
+        if (lane) lane.push(at);
+        else lanes.set(draft.trackId, [at]);
       }
       refs.push(word.ref);
       seeks.push(word.seek);
@@ -516,7 +507,11 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
     slots.last.set(ref.wordIndex, cutLast.get(cutKey) ?? at);
   }
 
+  for (const lane of lanes.values())
+    lane.sort((a, b) => a.sourceMid - b.sourceMid);
+
   return {
+    lanes,
     turns,
     refs,
     indexOf: (ref, side = "first") => {
@@ -532,6 +527,63 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
     isCut: (index) => cutAt[index] === true,
     starts,
   };
+}
+
+function firstAtOrAfter(lane: readonly MarkableWord[], sec: number): number {
+  let lo = 0;
+  let hi = lane.length;
+  while (lo < hi) {
+    const at = (lo + hi) >> 1;
+    if (lane[at]!.sourceMid < sec) lo = at + 1;
+    else hi = at;
+  }
+  return lo;
+}
+
+/**
+ * The base with the pending cuts' marks on its words. Copies only the turns a
+ * cut touches; every other turn, and all word lookup, is the base's own. Where
+ * cuts overlap, the first in the list marks the word.
+ */
+export function withSuggestions(
+  { lanes, ...model }: ScriptBase,
+  pending: readonly PendingEditView[],
+): ScriptModel {
+  const marks = new Map<number, string>();
+  const touched = new Set<number>();
+  for (const [trackId, edits] of pendingByTrack(pending)) {
+    const lane = lanes.get(trackId);
+    if (!lane) continue;
+    for (const { id, source_start: from, source_end: to } of edits) {
+      if (from == null || to == null) continue;
+      for (let at = firstAtOrAfter(lane, from); at < lane.length; at++) {
+        const word = lane[at]!;
+        if (word.sourceMid > to) break;
+        if (marks.has(word.index)) continue;
+        marks.set(word.index, id);
+        touched.add(word.turn);
+      }
+    }
+  }
+  if (marks.size === 0) return model;
+  const turns = [...model.turns];
+  for (const at of touched) {
+    const turn = turns[at]!;
+    turns[at] = {
+      ...turn,
+      words: turn.words.map((word) => {
+        const id = marks.get(word.index);
+        return id === undefined
+          ? word
+          : { ...word, mark: { kind: "suggested", id } };
+      }),
+    };
+  }
+  return { ...model, turns };
+}
+
+export function buildScriptModel(input: ScriptModelInput): ScriptModel {
+  return withSuggestions(buildScriptBase(input), input.pending);
 }
 
 /**

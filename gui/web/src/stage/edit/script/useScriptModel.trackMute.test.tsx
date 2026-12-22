@@ -59,13 +59,16 @@ describe("useScriptModel track mute", () => {
 
   it("marks a saved mute without building the model again", () => {
     const { result } = mounted();
-    const build = vi.spyOn(scriptModelModule, "buildScriptModel");
+    const build = vi.spyOn(scriptModelModule, "buildScriptBase");
+    const layer = vi.spyOn(scriptModelModule, "withSuggestions");
     try {
       act(() => setTracks({ guest: true }));
       expect(markedIn(result)).toEqual(["guest"]);
       expect(build).not.toHaveBeenCalled();
+      expect(layer).not.toHaveBeenCalled();
     } finally {
       build.mockRestore();
+      layer.mockRestore();
     }
   });
 

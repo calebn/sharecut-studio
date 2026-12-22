@@ -181,7 +181,7 @@ describe("scriptModelFor memoization", () => {
   });
 
   it("shares one cache between scriptModelForInputs and scriptModelFor without rebuilding", () => {
-    const buildSpy = vi.spyOn(scriptModelModule, "buildScriptModel");
+    const buildSpy = vi.spyOn(scriptModelModule, "buildScriptBase");
     try {
       const base = projectWithTranscript();
       const fromInputs = scriptModelForInputs({
