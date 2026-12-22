@@ -1359,4 +1359,83 @@ describe("useRecordSync", () => {
       expect(ws.closed).toBe(true);
     });
   });
+
+  describe("a silent room socket", () => {
+    const beat = { plane: "record", type: "Keepalive" };
+    const echo = {
+      plane: "record",
+      type: "Echo",
+      participant_id: "p_g",
+      lease: "abc",
+    };
+    const tick = (seconds: number) =>
+      act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+
+    async function open() {
+      vi.useFakeTimers();
+      const hook = renderHook(() => useRecordSync("tok", "Ava"));
+      await tick(0);
+      const ws = at(FakeWebSocket.instances, 0);
+      await act(async () => {
+        ws.emit(echo);
+        ws.emit(beat);
+      });
+      return { ...hook, ws };
+    }
+
+    it("reads as lost after 10 s and recovers on the next frame, on the same socket", async () => {
+      const { result, ws } = await open();
+      await tick(9);
+      expect(result.current.connected).toBe(true);
+      await tick(2);
+      expect(result.current.connected).toBe(false);
+      expect(ws.closed).toBe(false);
+      await act(async () => {
+        ws.emit(beat);
+      });
+      expect(result.current.connected).toBe(true);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+
+    it("counts any frame as alive, so a late beat on a busy link is no alarm", async () => {
+      const { result, ws } = await open();
+      for (let i = 0; i < 8; i += 1) {
+        await tick(9);
+        await act(async () => {
+          ws.emit({ plane: "record", type: "Error", code: "rate_limited" });
+        });
+        expect(result.current.connected).toBe(true);
+      }
+    });
+
+    it("replaces a socket that stays silent and waits for a frame on the new one", async () => {
+      const { result, ws } = await open();
+      await tick(31);
+      expect(ws.closed).toBe(true);
+      await tick(1);
+      const next = at(FakeWebSocket.instances, 1);
+      expect(next.sent[0]).toContain("Join");
+      expect(result.current.connected).toBe(false);
+      await act(async () => {
+        next.emit(echo);
+      });
+      expect(result.current.connected).toBe(true);
+    });
+
+    it("does not judge a room that has never sent a keepalive", async () => {
+      vi.useFakeTimers();
+      const { result } = renderHook(() => useRecordSync("tok", "Ava"));
+      await tick(120);
+      expect(result.current.connected).toBe(true);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+
+    it("does not count time the device slept", async () => {
+      const { result } = await open();
+      await tick(5);
+      vi.setSystemTime(Date.now() + 600_000);
+      await tick(1);
+      expect(result.current.connected).toBe(true);
+    });
+  });
 });
