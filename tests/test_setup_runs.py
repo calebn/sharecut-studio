@@ -243,7 +243,7 @@ def test_studio_starts_the_waiting_episode_after_the_person_opens_another(
     def run(service, **_kwargs):
         opened.append(service.ws.path)
         started.set()
-        return SimpleNamespace(last_step="transcribe_tracks", job_result=dict)
+        return SimpleNamespace(last_step="transcribe_tracks", steps=[], job_result=dict)
 
     monkeypatch.setattr(PipelineService, "run", run)
     app = create_app(served_project=imported_project, host_mcp=False)
@@ -569,7 +569,7 @@ def test_a_parked_episode_is_not_reported_as_waiting_and_can_be_run(
         "run",
         lambda service, **_kw: (
             started.append(service.ws.path)
-            or SimpleNamespace(last_step="transcribe_tracks", job_result=dict)
+            or SimpleNamespace(last_step="transcribe_tracks", steps=[], job_result=dict)
         ),
     )
     app = create_app(served_project=imported_project, host_mcp=False)

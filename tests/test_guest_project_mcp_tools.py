@@ -90,7 +90,7 @@ def world(minimal_project, tmp_workspace, monkeypatch):
     def held(*_args, **_kwargs):
         started.set()
         assert gate.wait(5)
-        return SimpleNamespace(last_step=None, job_result=dict)
+        return SimpleNamespace(last_step=None, steps=[], job_result=dict)
 
     monkeypatch.setattr("podcast_mcp.services.pipeline.PipelineService.run", held)
     monkeypatch.setattr("podcast_mcp.services.pipeline.PipelineService.export_audio", held)
