@@ -1,3 +1,5 @@
+import { isApplePlatform } from "../utils/platform";
+
 const APPLE_MODIFIERS: Record<string, string> = {
   Mod: "⌘",
   Shift: "⇧",
@@ -59,4 +61,13 @@ export function formatDisplayFromAria(aria: string, apple: boolean): string {
           : part,
     );
   return formatDisplayShortcutParts(parts, apple);
+}
+
+/** `Title (⌘⇧A)` from an `aria-keyshortcuts` chord; the bare title without one. */
+export function titleWithAriaKey(
+  title: string,
+  aria?: string,
+  apple: boolean = isApplePlatform(),
+): string {
+  return aria ? `${title} (${formatDisplayFromAria(aria, apple)})` : title;
 }
