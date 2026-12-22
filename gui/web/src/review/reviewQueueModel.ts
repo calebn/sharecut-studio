@@ -15,6 +15,18 @@ import { unionSeconds } from "./rangeUnion";
 
 export type ReviewResult = "applied" | "kept";
 
+export type ReviewIntent = {
+  ids: readonly string[];
+  result: ReviewResult;
+  waive?: { note?: string };
+  /** The corrected text of an unsure word; same as its own text means Looks right. */
+  text?: string;
+  /** Sent by a group verb, which never cuts through unsure words. */
+  group?: true;
+  /** Replace anyway: a held pickup goes ahead over the speech it removes. */
+  override?: true;
+};
+
 export type ReviewItem = {
   id: string;
   kind: DecisionKind;

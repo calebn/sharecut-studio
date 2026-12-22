@@ -50,22 +50,10 @@ import {
   OPEN_REVIEW_ATTENTION_EVENT,
   type ReviewAttention,
   type ReviewFilter,
+  type ReviewIntent,
   type ReviewItem,
-  type ReviewResult,
   type ReviewSort,
 } from "./reviewQueueModel";
-
-export type ReviewIntent = {
-  ids: readonly string[];
-  result: ReviewResult;
-  waive?: { note?: string };
-  /** The corrected text of an unsure word; same as its own text means Looks right. */
-  text?: string;
-  /** Sent by a group verb, which never cuts through unsure words. */
-  group?: true;
-  /** Replace anyway: a held pickup goes ahead over the speech it removes. */
-  override?: true;
-};
 
 export type ReviewStageProps = {
   wordDetail?: TranscriptDetailView;
