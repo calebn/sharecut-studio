@@ -8,7 +8,9 @@ import {
   shouldRefreshIceServers,
 } from "../../utils/icePolicy";
 import type { RecordRole } from "../types";
+import { EarlySignals } from "./earlySignals";
 import * as video from "./meshVideo";
+import { type EventListenerTarget, watchNetworkChange } from "./networkChange";
 import type { RecordSignal, SignalPayload } from "./signalBus";
 
 export { DEFAULT_ICE_SERVERS, type MeshIceDiagnostics, type PeerCandidatePath };
@@ -33,11 +35,6 @@ export type IceRestartReason =
   | "ice-state"
   | "network-change"
   | "manual";
-
-type EventListenerTarget = {
-  addEventListener?: (type: string, listener: EventListener) => void;
-  removeEventListener?: (type: string, listener: EventListener) => void;
-};
 
 type TransportCarrier = {
   transport?: { iceTransport?: EventListenerTarget | null } | null;
@@ -109,7 +106,7 @@ export class RecordMesh {
   private sendEnabled = true;
   private readonly peers = new Map<string, PeerSlot>();
   private readonly wanted = new Set<string>();
-  private readonly early = new Map<string, RecordSignal[]>();
+  private readonly early = new EarlySignals(PENDING_ICE_MAX);
   private readonly gens = new Map<string, number>();
   private localGen: number | undefined;
   private readonly reconnecting = new Set<string>();
@@ -118,8 +115,7 @@ export class RecordMesh {
   private readonly flightGen = new Map<string, number | undefined>();
   private readonly paths = new Map<string, PeerCandidatePath>();
   private restartCount = 0;
-  private networkConnection: EventListenerTarget | null = null;
-  private networkBound = false;
+  private readonly unwatchNetwork: () => void;
   private closed = false;
 
   constructor(opts: RecordMeshOpts) {
@@ -144,7 +140,7 @@ export class RecordMesh {
     );
     this.createPeer =
       opts.createPeer ?? ((config) => new RTCPeerConnection(config));
-    this.bindNetworkListeners();
+    this.unwatchNetwork = watchNetworkChange(this.onNetworkChange);
   }
 
   setLocalStream(stream: MediaStream | null): void {
@@ -326,7 +322,7 @@ export class RecordMesh {
     let slot = this.peers.get(msg.from);
     if (!slot) {
       if (!this.wanted.has(msg.from)) {
-        this.holdEarly(msg);
+        this.early.hold(msg);
         return Promise.resolve();
       }
       slot = this.openPeer(msg.from);
@@ -334,17 +330,8 @@ export class RecordMesh {
     return this.enqueue(slot, () => this.applySignal(slot, msg));
   }
 
-  private holdEarly(msg: RecordSignal): void {
-    const held = this.early.get(msg.from) ?? [];
-    held.push(msg);
-    while (held.length > PENDING_ICE_MAX) held.shift();
-    this.early.set(msg.from, held);
-  }
-
   private replayEarly(peerId: string): void {
-    const held = this.early.get(peerId) ?? [];
-    this.early.delete(peerId);
-    for (const msg of held) {
+    for (const msg of this.early.take(peerId)) {
       void this.handleSignal(msg).catch((err: unknown) => this.onError?.(err));
     }
   }
@@ -352,7 +339,7 @@ export class RecordMesh {
   dispose(): void {
     this.closed = true;
     this.early.clear();
-    this.unbindNetworkListeners();
+    this.unwatchNetwork();
     this.wanted.clear();
     this.reconnecting.clear();
     this.restarting.clear();
@@ -423,33 +410,6 @@ export class RecordMesh {
       void this.restartPeerIce(peerId, "network-change");
     }
   };
-
-  private bindNetworkListeners(): void {
-    if (this.networkBound || typeof window === "undefined") return;
-    window.addEventListener("online", this.onNetworkChange);
-    const conn =
-      typeof navigator !== "undefined"
-        ? (navigator as { connection?: EventListenerTarget }).connection
-        : undefined;
-    if (conn?.addEventListener) {
-      conn.addEventListener("change", this.onNetworkChange);
-      this.networkConnection = conn;
-    }
-    this.networkBound = true;
-  }
-
-  private unbindNetworkListeners(): void {
-    if (!this.networkBound) return;
-    if (typeof window !== "undefined") {
-      window.removeEventListener("online", this.onNetworkChange);
-    }
-    this.networkConnection?.removeEventListener?.(
-      "change",
-      this.onNetworkChange,
-    );
-    this.networkConnection = null;
-    this.networkBound = false;
-  }
 
   private clearRelayTimer(slot: PeerSlot): void {
     if (slot.relayTimer !== null) {
@@ -785,7 +745,7 @@ export class RecordMesh {
       this.dirtyGens.delete(peerId);
       this.flightGen.delete(peerId);
       this.gens.delete(peerId);
-      this.early.delete(peerId);
+      this.early.drop(peerId);
     }
     this.restarting.delete(peerId);
     this.paths.delete(peerId);
