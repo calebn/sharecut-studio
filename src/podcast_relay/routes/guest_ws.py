@@ -10,7 +10,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from podcast_mcp.util.relay_protocol.protocol import msg, new_id
 from podcast_mcp.util.ws_delivery import SerializedWsWriter
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
-from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES
+from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_SIGNAL_FRAME_MAX_BYTES
 from podcast_relay.limits import (
     get_relay_limiters,
     is_presence_ws_text,
@@ -26,6 +26,7 @@ async def bridge_guest_ws(
     *,
     path: str,
     required_cap: str,
+    max_frame_bytes: int = GUEST_FRAME_MAX_BYTES,
 ) -> None:
     """Bridge a guest WS through the host tunnel (text frames only).
 
@@ -142,7 +143,7 @@ async def bridge_guest_ws(
                     except Exception:
                         break
                     frame_bytes = len(text.encode("utf-8"))
-                    if frame_bytes > GUEST_FRAME_MAX_BYTES:
+                    if frame_bytes > max_frame_bytes:
                         await guest_writer.close(4400, "frame too large")
                         break
                     last_traffic = loop.time()
@@ -208,6 +209,14 @@ def build_guest_ws_router(state: RelayState) -> APIRouter:
 
     @router.websocket("/api/rec/{token}/ws")
     async def record_guest_ws(websocket: WebSocket, token: str) -> None:
-        await bridge_guest_ws(state, websocket, token, path="api/rec/ws", required_cap="monitor")
+        # The host still holds every record command except Signal to the smaller guest limit.
+        await bridge_guest_ws(
+            state,
+            websocket,
+            token,
+            path="api/rec/ws",
+            required_cap="monitor",
+            max_frame_bytes=RECORD_SIGNAL_FRAME_MAX_BYTES,
+        )
 
     return router
