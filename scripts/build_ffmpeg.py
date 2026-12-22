@@ -31,6 +31,46 @@ def verify_archive(archive: Path, expected: str) -> None:
         raise ValueError(f"sha256 mismatch for {archive.name}: expected {expected}, got {actual}")
 
 
+def _download(source: dict[str, str], destination: Path) -> None:
+    """Fetch ``source`` from its pinned URL, then from the host's archive of old releases.
+
+    zlib.net moves a release into ``fossils/`` when the next one ships. The pinned URL stays as it
+    is because the whole recipe keys the playback proxy caches and is compared with the recipe in
+    each published archive: editing it would make every project encode its proxies again and make
+    ``ffmpeg_payload.py`` refuse the archives.
+    """
+    urls = [source["url"]]
+    if source["url"].startswith("https://zlib.net/"):
+        urls.append("https://zlib.net/fossils/" + source["archive"])
+    for url in urls:
+        try:
+            _run(
+                [
+                    "curl",
+                    "--fail",
+                    "--location",
+                    "--proto",
+                    "=https",
+                    "--proto-redir",
+                    "=https",
+                    "--max-time",
+                    "120",
+                    "--retry",
+                    "2",
+                    "--max-filesize",
+                    "104857600",
+                    "--output",
+                    str(destination),
+                    url,
+                ],
+                timeout=400,
+            )
+            return
+        except RuntimeError:
+            if url == urls[-1]:
+                raise
+
+
 def _prepare_sources(directory: Path, *, download: bool) -> dict[str, Path]:
     sources = ffmpeg_policy()["sources"]
     if download:
@@ -47,27 +87,7 @@ def _prepare_sources(directory: Path, *, download: bool) -> dict[str, Path]:
             ) as handle:
                 partial = Path(handle.name)
             try:
-                _run(
-                    [
-                        "curl",
-                        "--fail",
-                        "--location",
-                        "--proto",
-                        "=https",
-                        "--proto-redir",
-                        "=https",
-                        "--max-time",
-                        "120",
-                        "--retry",
-                        "2",
-                        "--max-filesize",
-                        "104857600",
-                        "--output",
-                        str(partial),
-                        source["url"],
-                    ],
-                    timeout=400,
-                )
+                _download(source, partial)
                 verify_archive(partial, source["sha256"])
                 publish_completed_file(partial, archive)
             finally:
