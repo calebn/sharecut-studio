@@ -7,6 +7,7 @@ import {
   toolsMissingCopy,
 } from "../../models";
 import { Card } from "../../system/Card";
+import { percentOf } from "../../system/progress";
 import { StatusRow } from "../../system/StatusRow";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button, Menu, MenuItem } from "../../ui";
@@ -165,7 +166,12 @@ function SetupBody({
         <div className="sys-setup-job">
           <StatusRow
             state="running"
-            title="Downloading"
+            title={
+              progress === undefined
+                ? "Downloading"
+                : `Downloading ${percentOf(progress)}%`
+            }
+            barLabel="Downloading"
             detail={detail}
             progress={progress}
           />

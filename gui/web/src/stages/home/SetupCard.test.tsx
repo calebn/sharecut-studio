@@ -528,3 +528,33 @@ it.each([false, true])(
     ).toHaveFocus();
   },
 );
+
+describe("SetupCard downloading", () => {
+  const card = (progress?: number) => (
+    <SetupCard
+      state="downloading"
+      progress={progress}
+      detail="1.1 GB of 2.0 GB · about 3 min"
+      sizeLabel="about 2 GB"
+      onGetReady={noop}
+      onChoose={noop}
+      onCancel={noop}
+      onRetry={noop}
+      onNotNow={noop}
+    />
+  );
+
+  it("shows the percent while the bar keeps one name", () => {
+    render(card(0.55));
+    expect(screen.getByText("Downloading 55%")).toBeVisible();
+    expect(
+      screen.getByRole("progressbar", { name: "Downloading" }),
+    ).toHaveAttribute("aria-valuenow", "55");
+  });
+
+  it("names no percent while the total is unknown", () => {
+    render(card());
+    expect(screen.getByText("Downloading")).toBeVisible();
+    expect(screen.queryByText(/%/)).toBeNull();
+  });
+});
