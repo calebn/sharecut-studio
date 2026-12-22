@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
@@ -16,6 +17,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_master import check_master, held_master
+from podcast_mcp.services.media._video_piece_cache import prune_pieces
 from podcast_mcp.services.media._video_render_captions import (
     chunk_lower_third_cache_key,
     lower_thirds_for_slices,
@@ -384,6 +386,8 @@ class VideoRenderService:
                 self._runner, self._bin(), run.chunk_paths, master_audio, out_dest, cache_dir
             )
             _veo.mark_mux_complete(run.job)
+            with contextlib.suppress(OSError):
+                prune_pieces(cache_dir, run.chunk_paths)
             prog.advance(1, message="Video render ready")
         chunk_hashes = "|".join(
             _veo.compute_chunk_subplan_hash(c, run.candidate) for c in plan.chunks
