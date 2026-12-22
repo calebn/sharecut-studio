@@ -35,6 +35,7 @@ from podcast_mcp.engines.debleed_samples import (
     FRAME_CHUNK,
     Samples,
     SampleView,
+    head,
     iter_spans,
     merged_spans,
 )
@@ -150,26 +151,6 @@ def _band_amplitudes(
 
 def _correlation_window(window_frames: int, n_frames: int) -> int:
     return min(max(5, window_frames | 1), max(5, n_frames | 1))
-
-
-def _local_band_correlation(
-    v_band: np.ndarray,
-    p_band: np.ndarray,
-    *,
-    window_frames: int = 17,
-) -> np.ndarray:
-    """Compute energy-weighted sliding-window sub-band envelope correlation per frame."""
-    n_frames, n_bands = v_band.shape
-    if n_frames == 0 or n_bands == 0:
-        return np.zeros(n_frames, dtype=np.float64)
-    pad = _correlation_window(window_frames, n_frames) // 2
-    padded = ((pad, pad), (0, 0))
-    return _band_correlation_rows(
-        np.pad(v_band, padded, mode="edge"),
-        np.pad(p_band, padded, mode="edge"),
-        window_frames=window_frames,
-        n_total=n_frames,
-    )
 
 
 def _band_correlation_rows(
@@ -608,14 +589,14 @@ def _pair_frames(
     ``keep_bands`` asks for the whole matrices.
     """
     n = min(victim.size, peer.size)
-    v_arr = SampleView(victim, 0, n)
-    p_arr = SampleView(peer, 0, n)
+    v_src = head(victim, n)
+    p_src = head(peer, n)
     lag_samples = round(((lag_ms or 0.0) / 1000.0) * sample_rate)
-    p_aligned = SampleView(p_arr, -lag_samples, n)
+    p_aligned = SampleView(p_src, -lag_samples, n)
     hop = max(1, round(sample_rate * hop_sec))
     win = max(hop, round(sample_rate * win_sec))
     v_env, _ = normalized_frame_envelope(
-        v_arr,
+        v_src,
         sample_rate,
         victim_profile,
         hop_sec=hop_sec,
@@ -623,7 +604,7 @@ def _pair_frames(
         chunk_frames=chunk_frames,
     )
     p_env, _ = normalized_frame_envelope(
-        p_arr,
+        p_src,
         sample_rate,
         peer_profile,
         hop_sec=hop_sec,
@@ -648,7 +629,7 @@ def _pair_frames(
     for c_lo, c_hi in iter_spans(n_f, chunk_frames):
         e_lo, e_hi = max(0, c_lo - halo), min(n_f, c_hi + halo)
         v_band, vm, vh = _band_amplitudes(
-            v_arr,
+            v_src,
             sample_rate,
             hop_sec=hop_sec,
             win_sec=win_sec,
@@ -768,8 +749,8 @@ def compute_pair_similarity(
     uncorr_ratio = _agc_uncorrelated_ratio(v_band, p_band, frames.band_corr, peer_active)
     n = min(victim.size, peer.size)
     env_lag_ms = _fine_envelope_lag_ms(
-        _fine_envelope(SampleView(victim, 0, n), sample_rate),
-        _fine_envelope(SampleView(peer, 0, n), sample_rate),
+        _fine_envelope(head(victim, n), sample_rate),
+        _fine_envelope(head(peer, n), sample_rate),
     )
     direction = _direction(
         frames, victim_profile, peer_profile, lag_ms=lag_ms, env_lag_ms=env_lag_ms

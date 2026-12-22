@@ -49,7 +49,7 @@ def in_memory(size: int, dtype: np.dtype[Any] | type) -> np.ndarray:
     return np.zeros(size, dtype=dtype)
 
 
-def refuse_array_conversion(owner: object) -> NoReturn:
+def _refuse_array_conversion(owner: object) -> NoReturn:
     """Raise for ``np.asarray(owner)``, which would otherwise return a 0-d object array.
 
     ``np.asarray(x).size`` is how kernels used to read a length, so a silent conversion would
@@ -79,7 +79,7 @@ class SampleView:
         return out
 
     def __array__(self, *_: object, **__: object) -> np.ndarray:
-        refuse_array_conversion(self)
+        _refuse_array_conversion(self)
 
 
 @dataclass(frozen=True)
@@ -102,7 +102,7 @@ class FrameRepeat:
         return out
 
     def __array__(self, *_: object, **__: object) -> np.ndarray:
-        refuse_array_conversion(self)
+        _refuse_array_conversion(self)
 
 
 class _ScratchArray:
@@ -154,7 +154,7 @@ class _ScratchArray:
         self._file.close()
 
     def __array__(self, *_: object, **__: object) -> np.ndarray:
-        refuse_array_conversion(self)
+        _refuse_array_conversion(self)
 
 
 class SampleScratch:

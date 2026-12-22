@@ -703,7 +703,6 @@ class LocalBleedEchoResult:
 def _lag_sums_single(
     v: Samples, p: Samples, m: Samples | None, n: int, lags: np.ndarray
 ) -> tuple[np.ndarray, ...]:
-    """Lag sums over the whole signal with one FFT per quantity."""
     vv = np.asarray(v[:n], dtype=np.float64)
     pp = np.asarray(p[:n], dtype=np.float64)
     mm = np.ones(n, dtype=np.float64) if m is None else np.asarray(m[:n], dtype=np.float64)
@@ -825,10 +824,6 @@ def overlap_normalized_ncc(
     return lags, scores
 
 
-def _count_nonzero(samples: Samples, n: int) -> int:
-    return sum(int(np.count_nonzero(samples[a:b])) for a, b in iter_spans(n, LAG_SUM_CHUNK))
-
-
 def measure_local_bleed_echo(
     victim_samples: Samples,
     peer_samples: Samples,
@@ -839,7 +834,11 @@ def measure_local_bleed_echo(
 ) -> LocalBleedEchoResult:
     """Measure peak overlap-normalized local NCC and lag z-score over ``±max_lag_sec``."""
     n = min(victim_samples.size, peer_samples.size)
-    measured = _count_nonzero(mask, n) if mask is not None else n
+    measured = (
+        n
+        if mask is None
+        else sum(int(np.count_nonzero(mask[a:b])) for a, b in iter_spans(n, LAG_SUM_CHUNK))
+    )
     lags, scores = overlap_normalized_ncc(
         victim_samples, peer_samples, sample_rate, max_lag_sec=max_lag_sec, mask=mask
     )

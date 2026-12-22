@@ -20,7 +20,6 @@ from podcast_mcp.engines.debleed_samples import (
     FrameRepeat,
     MutableSamples,
     Samples,
-    SampleView,
     copy_float32,
     head,
     in_memory,
@@ -548,8 +547,8 @@ def resolve_pair_couplings(
 
     def _decimated(tid: str) -> tuple[Samples, int]:
         if tid not in decimated:
-            head = SampleView(tracks[tid], 0, min(total_samples, tracks[tid].size))
-            decimated[tid] = downsample_for_coupling(head, sample_rate, allocate=allocate)
+            used = head(tracks[tid], min(total_samples, tracks[tid].size))
+            decimated[tid] = downsample_for_coupling(used, sample_rate, allocate=allocate)
         return decimated[tid]
 
     for victim_id in track_ids:
