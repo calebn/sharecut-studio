@@ -28,6 +28,17 @@ export type PlaneHandler<M extends PlaneFrame> = {
   immediate?: boolean;
 };
 
+const SILENCE_TICK_MS = 1_000;
+const QUIET_AFTER_TICKS = 10;
+const DROP_AFTER_TICKS = 30;
+const SILENT_CLOSE_CODE = 4000;
+
+export type PlaneLiveness<M extends PlaneFrame> = {
+  isBeat: (msg: M) => boolean;
+  onLive: () => void;
+  onQuiet: () => void;
+};
+
 export type PlaneSocketOptions<M extends PlaneFrame> = {
   /** Read on every connection attempt, so a rotated session token is picked up. */
   url: string | (() => string);
@@ -44,6 +55,7 @@ export type PlaneSocketOptions<M extends PlaneFrame> = {
   fallback?: PlaneHandler<M>;
   onMalformed?: () => void;
   onClose: (event: CloseEvent, ctx: PlaneSocketContext) => void;
+  liveness?: PlaneLiveness<M>;
   /** Default: reconnect unless the grant was revoked (`isTerminalWsClose`). */
   shouldReconnect?: (event: CloseEvent) => boolean;
 };
@@ -66,6 +78,13 @@ export function openPlaneSocket<M extends PlaneFrame>(
   let retryTimer: number | null = null;
   let attempt = 0;
   let nextDelay: number | null = null;
+  let serverBeats = false;
+  let ticker: number | null = null;
+
+  const stopTicking = () => {
+    if (ticker !== null) window.clearInterval(ticker);
+    ticker = null;
+  };
 
   const connect = () => {
     if (stopped) return;
@@ -85,6 +104,8 @@ export function openPlaneSocket<M extends PlaneFrame>(
     );
     socket = thisSocket;
     let retired = false;
+    let live = false;
+    let quietTicks = 0;
     const isCurrent = () =>
       !stopped &&
       !retired &&
@@ -101,11 +122,48 @@ export function openPlaneSocket<M extends PlaneFrame>(
         nextDelay = ms;
       },
     };
+    const closed = (event: CloseEvent) => {
+      if (!isCurrent()) return;
+      retired = true;
+      stopTicking();
+      options.onClose(event, ctx);
+      const reconnect = options.shouldReconnect
+        ? options.shouldReconnect(event)
+        : !isTerminalWsClose(event.code);
+      if (!reconnect || stopped) return;
+      const delay = nextDelay ?? hostReconnectDelay(attempt++);
+      nextDelay = null;
+      retryTimer = window.setTimeout(connect, delay);
+    };
+    const becomeLive = () => {
+      if (live) return;
+      live = true;
+      options.liveness?.onLive();
+    };
+    const tick = () => {
+      quietTicks += 1;
+      if (quietTicks === QUIET_AFTER_TICKS && live) {
+        live = false;
+        options.liveness?.onQuiet();
+      }
+      if (quietTicks >= DROP_AFTER_TICKS) {
+        detachSocket(thisSocket, SILENT_CLOSE_CODE, "silent");
+        closed({ code: SILENT_CLOSE_CODE, reason: "silent" } as CloseEvent);
+      }
+    };
+    const startTicking = () => {
+      ticker ??= window.setInterval(tick, SILENCE_TICK_MS);
+    };
     thisSocket.onopen = () => {
-      if (isCurrent()) options.onOpen(ctx);
+      if (!isCurrent()) return;
+      options.onOpen(ctx);
+      if (serverBeats) startTicking();
+      else becomeLive();
     };
     thisSocket.onmessage = (ev) => {
       if (!isCurrent()) return;
+      quietTicks = 0;
+      becomeLive();
       let msg: M;
       try {
         msg = JSON.parse(String(ev.data)) as M;
@@ -113,6 +171,10 @@ export function openPlaneSocket<M extends PlaneFrame>(
       } catch {
         options.onMalformed?.();
         return;
+      }
+      if (options.liveness?.isBeat(msg)) {
+        serverBeats = true;
+        startTicking();
       }
       options.onReceive?.(msg, ctx);
       const handler =
@@ -131,18 +193,7 @@ export function openPlaneSocket<M extends PlaneFrame>(
         enqueueInbound(run, { coalesceKey: handler.coalesceKey?.(msg) });
       }
     };
-    thisSocket.onclose = (event) => {
-      if (!isCurrent()) return;
-      retired = true;
-      options.onClose(event, ctx);
-      const reconnect = options.shouldReconnect
-        ? options.shouldReconnect(event)
-        : !isTerminalWsClose(event.code);
-      if (!reconnect || stopped) return;
-      const delay = nextDelay ?? hostReconnectDelay(attempt++);
-      nextDelay = null;
-      retryTimer = window.setTimeout(connect, delay);
-    };
+    thisSocket.onclose = closed;
     thisSocket.onerror = () => {
       if (socket === thisSocket) thisSocket.close();
     };
@@ -152,6 +203,7 @@ export function openPlaneSocket<M extends PlaneFrame>(
   return {
     stop: (code, reason) => {
       stopped = true;
+      stopTicking();
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (socket) detachSocket(socket, code, reason);
     },
