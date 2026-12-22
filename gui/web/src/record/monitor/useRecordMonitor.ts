@@ -62,6 +62,10 @@ export function peerMuted(
   );
 }
 
+function connectionGen(person: RecordSnapshot["participants"][number]): number {
+  return person.connected_wall_ms ?? person.joined_wall_ms ?? 0;
+}
+
 export function attachRemoteSource(
   graph: MixMinusGraph,
   sources: Map<string, AudioNode>,
@@ -138,11 +142,15 @@ class MonitorResources {
     const peers = snap.participants.filter(
       (person) => person.connected && person.participant_id !== localId,
     );
+    const self = snap.participants.find(
+      (person) => person.participant_id === localId,
+    );
     mesh.syncPeers(
       peers.map((person) => ({
         id: person.participant_id,
-        gen: person.connected_wall_ms ?? person.joined_wall_ms ?? 0,
+        gen: connectionGen(person),
       })),
+      self && connectionGen(self),
     );
     const ctx = this.ctx;
     const sources = this.sources;
