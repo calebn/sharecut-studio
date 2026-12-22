@@ -58,6 +58,13 @@ describe("clip label beside a seam", () => {
     expect(labelOf(container)).toContain("reference");
   });
 
+  it("keeps the speaker's name when only the name fits", () => {
+    const { container } = render(
+      <ClipBlock {...props} clip={right} nextClip={null} zoomPxPerSec={1.7} />,
+    );
+    expect(labelOf(container)).toBe("reference");
+  });
+
   it("drops the label when large text makes it too wide for the piece", () => {
     const at = () =>
       render(

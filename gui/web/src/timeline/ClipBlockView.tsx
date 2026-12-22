@@ -250,6 +250,7 @@ export function ClipBlockView({
   });
   const label = fittedClipLabel(
     clipLabel(labels.speaker, labels.duration, width),
+    labels.speaker,
     width,
     clip.join_left_clip_id != null ||
       (nextClip != null && isJoin(clip, nextClip)),
