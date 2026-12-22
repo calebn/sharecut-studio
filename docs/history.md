@@ -123,7 +123,11 @@ project file copied to a new folder on its own, starts a new history: load and c
 index in memory (`project.store.drop_orphaned_history`), because every step and snapshot it
 lists lives in files that are not there (#6580). Nothing changes on disk until the next save.
 A `history` link to a drive that is not mounted still counts as present, so that history is
-kept. A `history/` folder that is present but missing some snapshot files is not repaired.
+kept. A `history/` folder that is present but missing some snapshot files keeps working:
+an edit records a new step when the current step's file is gone (`HistoryManager._head_matches`),
+and an Undo, Redo or jump to a step whose file is gone is refused with `history_step_missing`
+(host route 400, guest "That step's saved state is missing, so it can't be undone or redone.")
+and changes nothing.
 The separate history index and transcript caches are rewritten only when their desired
 contents differ; a missing or damaged mirror is repaired on the next commit. A project
 whose saved history is empty (never recorded, or a legacy `"history": null`) adopts

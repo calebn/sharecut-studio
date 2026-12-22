@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,8 @@ from podcast_mcp.project.store import (
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
+
+log = logging.getLogger(__name__)
 
 EDITABLE_FIELDS: tuple[str, ...] = tuple(ProjectStateSnapshot.model_fields.keys())
 
@@ -181,6 +184,32 @@ class HistoryManager:
     ) -> ProjectStateSnapshot:
         return read_history_snapshot(project, entry)
 
+    def _read_step(self, project: EpisodeProject, entry: HistoryEntry) -> ProjectStateSnapshot:
+        """``entry``'s snapshot for an undo, redo or jump, refused in words when it is gone.
+
+        A copied or synced ``history/`` folder can lack some snapshot files (#6580). The move
+        is refused with ``history_step_missing`` and nothing changes.
+        """
+        try:
+            return self._read_snapshot(project, entry)
+        except (OSError, ValueError) as exc:  # ValueError includes pydantic.ValidationError
+            log.warning("History snapshot %s is missing or unreadable", entry.snapshot_file)
+            raise CodedValueError(
+                "History can't move to that step because its saved state is missing.",
+                code="history_step_missing",
+            ) from exc
+
+    def _head_matches(
+        self, project: EpisodeProject, history: ProjectHistory, snap: ProjectStateSnapshot
+    ) -> bool:
+        """Whether ``snap`` repeats the current step; a missing head file never does (#6580)."""
+        if history.cursor < 0 or not history.entries:
+            return False
+        try:
+            return history_snapshot_matches(project, history.entries[history.cursor], snap)
+        except (OSError, ValueError):
+            return False
+
     def _navigation(self, project: EpisodeProject, history: ProjectHistory) -> HistoryNavigation:
         snapshots: dict[int, ProjectStateSnapshot] = {}
 
@@ -265,12 +294,7 @@ class HistoryManager:
         history = self._load_index(project)
         snap = snapshot if snapshot is not None else snapshot_from_project(project)
 
-        if (
-            not force
-            and history.cursor >= 0
-            and history.entries
-            and history_snapshot_matches(project, history.entries[history.cursor], snap)
-        ):
+        if not force and self._head_matches(project, history, snap):
             return history.entries[history.cursor]
 
         entry_id = uuid.uuid4().hex[:12]
@@ -309,7 +333,7 @@ class HistoryManager:
             raise CodedValueError("Nothing of yours to undo", code="nothing_of_yours_to_undo")
         entry = history.entries[origin - 1]
         apply_snapshot_to_project(
-            project, self._read_snapshot(project, entry), keep_review_versions=True
+            project, self._read_step(project, entry), keep_review_versions=True
         )
         taken_back.undone_by = guest or current_history_author()
         history.cursor = origin - 1
@@ -329,7 +353,7 @@ class HistoryManager:
             raise CodedValueError("Nothing of yours to redo", code="nothing_of_yours_to_redo")
         entry = history.entries[navigation.redo_index]
         apply_snapshot_to_project(
-            project, self._read_snapshot(project, entry), keep_review_versions=True
+            project, self._read_step(project, entry), keep_review_versions=True
         )
         history.cursor = navigation.redo_index
         project.history = history
@@ -343,7 +367,7 @@ class HistoryManager:
         history.cursor = index
         entry = history.entries[history.cursor]
         apply_snapshot_to_project(
-            project, self._read_snapshot(project, entry), keep_review_versions=True
+            project, self._read_step(project, entry), keep_review_versions=True
         )
         project.history = history
         self._save_index(project)

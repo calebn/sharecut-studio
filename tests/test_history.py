@@ -824,8 +824,9 @@ def test_an_unreadable_legacy_publication_is_not_skipped(minimal_project):
     (ws.project.workspace_path() / entry.snapshot_file).unlink()
     before = minimal_project.read_bytes()
 
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(CodedValueError) as refused:
         ws.redo(expected_head_id=at_first_edit.head_id)
+    assert refused.value.code == "history_step_missing"
     assert ws.project.history.head_id() == at_first_edit.head_id
     assert minimal_project.read_bytes() == before
 

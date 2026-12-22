@@ -1,4 +1,4 @@
-"""A project copied without its history folder starts with an empty history (#6580)."""
+"""A project copied without all of its history still edits and undoes (#6580)."""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ import shutil
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService, TimelineService
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +34,11 @@ def _titles(project: Path) -> list[str]:
 
 def _undo(project: Path) -> None:
     HistoryService(ProjectWorkspace.open(project)).undo()
+
+
+def _drop_snapshot(project: Path, index: int) -> None:
+    entry = load_project(project).history.entries[index]
+    (project.parent / entry.snapshot_file).unlink()
 
 
 def test_a_duplicate_edits_and_undoes_without_the_history_folder(
@@ -77,3 +85,52 @@ def test_a_history_link_to_a_missing_drive_keeps_the_history(
 
     assert not load_project(minimal_project).history.is_empty()
     assert not ProjectStore(minimal_project).load().history.is_empty()
+
+
+def test_an_edit_records_after_the_current_steps_file_went_missing(minimal_project: Path) -> None:
+    _chapter(minimal_project, "Intro")
+    _chapter(minimal_project, "Two")
+    _drop_snapshot(minimal_project, load_project(minimal_project).history.cursor)
+
+    _chapter(minimal_project, "Three")
+    _undo(minimal_project)
+
+    assert _titles(minimal_project) == ["Intro", "Two"]
+
+
+def test_undo_into_a_step_whose_file_is_missing_is_refused_in_words(
+    minimal_project: Path,
+) -> None:
+    _chapter(minimal_project, "Intro")
+    _chapter(minimal_project, "Two")
+    history = load_project(minimal_project).history
+    _drop_snapshot(minimal_project, history.cursor - 1)
+
+    with pytest.raises(CodedValueError) as refused:
+        _undo(minimal_project)
+
+    assert refused.value.code == "history_step_missing"
+    assert _titles(minimal_project) == ["Intro", "Two"]
+    assert load_project(minimal_project).history.cursor == history.cursor
+
+
+def test_the_host_route_answers_a_missing_step_with_its_code(minimal_project: Path) -> None:
+    _chapter(minimal_project, "Intro")
+    _chapter(minimal_project, "Two")
+    history = load_project(minimal_project).history
+    _drop_snapshot(minimal_project, history.cursor - 1)
+
+    response = TestClient(create_app()).post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json={
+            "type": "UndoHistory",
+            "payload": {"expected_head_id": history.head_id()},
+            "client_id": "tab",
+            "role": "viewer",
+            "client_seq": 1,
+        },
+    )
+
+    assert response.status_code == 400, response.text
+    assert response.headers["X-Sharecut-Error-Code"] == "history_step_missing"
