@@ -44,6 +44,7 @@ from podcast_mcp.services.document.boundary import (
     boundary_context,
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.util.project_state import render_lock
 
 
 def _tone(path: Path, frequency: float, *, loud_prefix: bool = False) -> None:
@@ -342,6 +343,27 @@ def test_host_routes_stream_issued_range_and_reject_stale_geometry(
         assert len(audio.content) == 128
 
 
+def test_boundary_audition_does_not_wait_for_another_render(minimal_project: Path) -> None:
+    ws = _project(minimal_project)
+    target = RollBoundaryTarget(left_clip_id="left", right_clip_id="right")
+    revision = boundary_context(ws.project, target, defaults=load_defaults()).token
+
+    # The request runs on a server thread, so this hold is another render to it.
+    with render_lock(ws.project), TestClient(create_app(served_project=minimal_project)) as client:
+        response = client.post(
+            "/api/boundary/audition",
+            json={
+                "path": str(minimal_project),
+                "target": target.model_dump(),
+                "edit": RollBoundaryEdit(
+                    left_clip_id="left", right_clip_id="right", delta_sec=0.1
+                ).model_dump(),
+                "expected_token": revision,
+            },
+        )
+    assert response.status_code == 200, response.text
+
+
 def test_busy_boundary_render_uses_project_busy_response(
     minimal_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -351,10 +373,10 @@ def test_busy_boundary_render_uses_project_busy_response(
 
     @contextmanager
     def busy(*_args, **_kwargs):
-        raise Timeout("held-render-lock")
+        raise Timeout("held-play-cache-lock")
         yield
 
-    monkeypatch.setattr("podcast_mcp.services.document.play_boundary.render_lock", busy)
+    monkeypatch.setattr("podcast_mcp.services.document.play_cache.hold_shared_file_lock", busy)
     with TestClient(create_app(served_project=minimal_project)) as client:
         response = client.post(
             "/api/boundary/audition",
