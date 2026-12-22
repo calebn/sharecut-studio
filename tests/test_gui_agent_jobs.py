@@ -549,7 +549,11 @@ def test_sse_wrap_events_stay_off_pipeline_when_agent_has_listeners() -> None:
 
 
 def _patch_fake_pipeline(
-    monkeypatch, proj: Path, export_qc: dict, project: EpisodeProject | None = None
+    monkeypatch,
+    proj: Path,
+    export_qc: dict | None,
+    project: EpisodeProject | None = None,
+    steps: list | None = None,
 ) -> None:
     """Route MCP pipeline_run and the Studio job manager to a fake PipelineService."""
     from podcast_mcp.services.pipeline import PipelineRunResult
@@ -568,7 +572,7 @@ def _patch_fake_pipeline(
         def run(self, **_kwargs):
             return PipelineRunResult(
                 last_step="ingest_tracks",
-                steps=[],
+                steps=list(steps or []),
                 export_qc=export_qc,
                 export_qc_path=proj.parent / "export_qc.json",
             )
@@ -642,6 +646,30 @@ def test_pipeline_run_studio_job_reports_failed_export_qc(tmp_path, monkeypatch)
     assert lines[0] == "Completed through ingest_tracks"
     assert lines[1] == f"Export QC: FAILED (1 issue), 1 warning ({proj.parent / 'export_qc.json'})"
     assert lines[2] == "  - bad thing"
+
+
+def test_pipeline_run_studio_job_reports_each_step_summary(tmp_path, monkeypatch) -> None:
+    from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
+    from podcast_mcp.models import PipelineStepLog
+
+    proj = tmp_path / "ep.json"
+    proj.write_text("{}")
+    note = "clock drift not corrected: guest (g.wav) drifts about 80 ppm"
+    steps = [
+        PipelineStepLog(step="ingest_tracks", started_at="t0"),
+        PipelineStepLog(step="align_tracks", started_at="t1", message=note),
+    ]
+    _patch_fake_pipeline(monkeypatch, proj, None, steps=steps)
+    shared_job_manager(reset=True)
+    try:
+        out = mcp_pipeline.pipeline_run(str(proj), only_step="ingest_tracks", use_working_set=False)
+    finally:
+        shared_job_manager(reset=True)
+    assert out.splitlines() == [
+        "Completed through ingest_tracks",
+        "  ok    ingest_tracks",
+        f"  ok    align_tracks: {note}",
+    ]
 
 
 def test_pipeline_run_studio_job_appends_stale_notice(tmp_path, monkeypatch) -> None:

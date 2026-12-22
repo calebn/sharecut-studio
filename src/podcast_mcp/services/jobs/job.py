@@ -39,6 +39,7 @@ from podcast_mcp.util.asset_sources import DOWNLOAD_TASK_ID
 from podcast_mcp.util.coded_error import CodedError
 
 if TYPE_CHECKING:
+    from podcast_mcp.models import PipelineStepLog
     from podcast_mcp.util.workspace_admission import WorkspaceRef
 
 JobKind = Literal[SlotJobKind, "bootstrap"]
@@ -337,6 +338,8 @@ class Job:
     failed_components: list[str] = field(default_factory=list)
     steps: list[StepTiming] = field(default_factory=list)
     result_step: str | None = None
+    # The finished pipeline run's own step log (status and summary per step), for MCP replies.
+    result_steps: list[PipelineStepLog] = field(default_factory=list)
     share_id: str | None = None
     author: str | None = None
     before_commit: Callable[[], None] | None = field(default=None, repr=False)

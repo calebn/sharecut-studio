@@ -151,6 +151,15 @@ def format_export_qc_lines(
     return lines
 
 
+def format_step_lines(steps: Sequence[PipelineStepLog]) -> list[str]:
+    """One `  <status> <step>[: <summary>]` line per step this run logged, as CLI `pipeline run` prints."""
+    lines = []
+    for log in steps:
+        line = f"  {log.status:<5} {log.step}"
+        lines.append(f"{line}: {log.message}" if log.message else line)
+    return lines
+
+
 @dataclass(frozen=True)
 class PipelineRunResult:
     """Outcome of a `PipelineService.run()` call: the last step and this run's QC verdict."""

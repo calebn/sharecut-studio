@@ -73,6 +73,7 @@ if TYPE_CHECKING:
         PipelineRunResult,
         PipelineService,
         format_export_qc_lines,
+        format_step_lines,
         stale_stream_notices,
         validate_part_request,
     )
@@ -120,6 +121,7 @@ __all__ = [
     "ensure_word_aligner_override_supported_for_run",
     "export_config_snapshot",
     "format_export_qc_lines",
+    "format_step_lines",
     "install_model",
     "merge_pipeline_config",
     "model_spec",
@@ -185,6 +187,7 @@ _MODULE_BY_NAME = {
     "PipelineService": "service",
     "deliver_export_status": "export_config",
     "format_export_qc_lines": "service",
+    "format_step_lines": "service",
     "stale_stream_notices": "service",
     "validate_part_request": "service",
     "check_steps": "step_selection",

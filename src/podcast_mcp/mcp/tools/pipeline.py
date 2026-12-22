@@ -8,6 +8,7 @@ from mcp.server import MCPServer
 from podcast_mcp.export.part import check_part_target, parse_part_request
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.models import PipelineStepLog
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import current_job_manager
 from podcast_mcp.services.pipeline import (
@@ -17,6 +18,7 @@ from podcast_mcp.services.pipeline import (
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
     format_export_qc_lines,
+    format_step_lines,
     parse_export_target,
     stale_stream_notices,
 )
@@ -27,11 +29,16 @@ from podcast_mcp.util.project_state import current_cancel_check
 
 
 def _run_message(
-    last_step: str, job_result: Mapping[str, Any] | None, notices: Sequence[str] = ()
+    last_step: str,
+    job_result: Mapping[str, Any] | None,
+    notices: Sequence[str] = (),
+    steps: Sequence[PipelineStepLog] = (),
 ) -> str:
-    """`Completed through <step>`, the export QC verdict lines when this run exported, then notices."""
+    """`Completed through <step>`, a line per step with its summary, the export QC verdict
+    lines when this run exported, then notices."""
     qc = job_result or {}
     lines = [f"Completed through {last_step}"]
+    lines.extend(format_step_lines(steps))
     lines.extend(format_export_qc_lines(qc.get("export_qc"), qc.get("export_qc_path")))
     lines.extend(notices)
     return "\n".join(lines)
@@ -68,8 +75,10 @@ def pipeline_run(
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     Replacing edited transcripts is refused when
     ``unattended``; run attended, or the user confirms with Studio Re-transcribe.
-    Returns ``Completed through <step>``; when this run exported, the next lines are
-    the export QC verdict (same as CLI ``pipeline run``).
+    Returns ``Completed through <step>``, then one ``  <status> <step>[: <summary>]`` line
+    per step this run logged (an align summary carries notes such as an uncorrected clock
+    drift); when this run exported, the next lines are the export QC verdict (same as CLI
+    ``pipeline run``).
     """
     from podcast_mcp.services.pipeline import (
         config_store,
@@ -130,7 +139,7 @@ def pipeline_run(
             raise RuntimeError(message)
         if job.status == "cancelled":
             raise RuntimeError(job.message or "Pipeline cancelled")
-        return _run_message(job.result_step or "", job.result, _stale_notices(ws))
+        return _run_message(job.result_step or "", job.result, _stale_notices(ws), job.result_steps)
 
     result = PipelineService(ws).run(
         from_step=from_step,
@@ -140,7 +149,7 @@ def pipeline_run(
         config=run_config,
         cancel_check=current_cancel_check(),
     )
-    return _run_message(result.last_step, result.job_result(), _stale_notices(ws))
+    return _run_message(result.last_step, result.job_result(), _stale_notices(ws), result.steps)
 
 
 def pipeline_get_config_tool(project_path: str) -> str:
