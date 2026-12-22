@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import play_audit, render_clock
+from podcast_mcp.engines import play_audit, render_clock, varispeed
 from podcast_mcp.engines.audio import (
     VARISPEED_BASE_RATE,
     At,
@@ -20,6 +20,7 @@ from podcast_mcp.engines.audio import (
     postorder,
     rendered_sources,
 )
+from podcast_mcp.engines.audio_basis import audio_basis
 from podcast_mcp.engines.audio_eval import plan_audio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import (
@@ -213,6 +214,22 @@ def test_the_drift_rate_is_part_of_the_stem_hash(tmp_path: Path) -> None:
     # The rate counts for a clip with steps too.
     step = {"at": 6.0, "delta_sec": 0.2}
     assert stem_hash(_clip([step], ppm=0)) != stem_hash(_clip([step]))
+
+
+def test_the_resampler_setting_redoes_the_stem_and_keeps_approvals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path, [_clip()])
+
+    def digests() -> tuple[str, str]:
+        stem = play_audit._track_render_hash(project, "host", defaults=DEFAULTS)
+        return stem, audio_basis(project, defaults=DEFAULTS)
+
+    stem, approval = digests()
+    monkeypatch.setattr(varispeed, "VARISPEED_PHASE_SHIFT", varispeed.VARISPEED_PHASE_SHIFT + 1)
+    new_stem, new_approval = digests()
+    assert new_stem != stem
+    assert new_approval == approval
 
 
 def test_a_drifting_clip_crossfades_into_a_plain_one(tmp_path: Path) -> None:
