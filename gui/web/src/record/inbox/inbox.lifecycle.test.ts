@@ -5,6 +5,7 @@ import { forceCloseDatabase, IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 import { FakeLocks } from "../../test/inbox/fakeLocks";
 import { seedKeeper } from "../../test/inbox/keeperRig";
+import { queue } from "../../test/inbox/oneQueue";
 import { fragmentOf, LINK, type Rig } from "../../test/inbox/rig";
 import {
   calls,
@@ -304,7 +305,7 @@ describe("22: a database connection the browser closes", () => {
     forceCloseDatabase(
       db as unknown as Parameters<typeof forceCloseDatabase>[0],
     );
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await queue.quiet();
     await expect(store.links()).resolves.toEqual([]);
   });
 });
@@ -363,7 +364,8 @@ describe("stop while something waits for the work", () => {
     });
     await openAndAccept(inbox);
     void inbox.start();
-    await expect.poll(() => putting).toBe(true);
+    await r.pause();
+    expect(putting).toBe(true);
     const idle = inbox.whenIdle();
     inbox.stop();
     release();

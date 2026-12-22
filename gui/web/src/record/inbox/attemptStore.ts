@@ -293,75 +293,82 @@ export function createAttemptStore(
       const guest = guestOf(frozen.segmentKey);
       return run<Freeze>(
         "readwrite",
-        ["attempts", "current", "withdrawals", "requests"],
+        ["links", "attempts", "current", "withdrawals", "requests"],
         (store, done) => {
           const attempts = store("attempts");
           const pointers = store("current");
           const key = withdrawalKey(guest, frozen.takeIndex);
-          each<Withdrawal | undefined>(
-            store("withdrawals").get(key),
-            (withdrawn) => {
-              if (withdrawn) {
-                done({ won: false, existing: null });
-                return;
-              }
-              each<{ headerHash: string } | undefined>(
-                pointers.get(frozen.segmentKey),
-                (held) => {
-                  const claim = () => {
-                    pointers.put({
-                      segmentKey: frozen.segmentKey,
-                      headerHash,
-                    });
-                    attempts.put(attempt);
-                    done({ won: true, attempt });
-                  };
-                  if (!held) {
-                    claim();
-                    return;
-                  }
-                  const lose = () =>
-                    done({ won: false, existing: held.headerHash });
-                  if (held.headerHash !== replaces) {
-                    lose();
-                    return;
-                  }
-                  const requests = store("requests");
-                  each<Requests | undefined>(requests.get(guest), (asked) => {
-                    each<unknown>(attempts.get(held.headerHash), (stored) => {
-                      if (!intact(stored)) {
-                        attempts.delete(held.headerHash);
-                        claim();
-                        return;
-                      }
-                      const restarts = asked?.restarts ?? [];
-                      const restart = restarts.includes(held.headerHash);
-                      if (!mayReplace(stored, frozen.linkKey, restart)) {
-                        lose();
-                        return;
-                      }
-                      if (restart && asked) {
-                        requests.put(
-                          {
-                            ...asked,
-                            restarts: restarts.filter(
-                              (hash) => hash !== held.headerHash,
-                            ),
-                          },
-                          guest,
-                        );
-                      }
-                      apply(attempts, stored, {
-                        type: "superseded",
-                        atMs: nowMs,
+          /* Pruned while this was hashed: an attempt under it would have no row. */
+          each<number>(store("links").count(frozen.linkKey), (linked) => {
+            if (!linked) {
+              done({ won: false, existing: null });
+              return;
+            }
+            each<Withdrawal | undefined>(
+              store("withdrawals").get(key),
+              (withdrawn) => {
+                if (withdrawn) {
+                  done({ won: false, existing: null });
+                  return;
+                }
+                each<{ headerHash: string } | undefined>(
+                  pointers.get(frozen.segmentKey),
+                  (held) => {
+                    const claim = () => {
+                      pointers.put({
+                        segmentKey: frozen.segmentKey,
+                        headerHash,
                       });
+                      attempts.put(attempt);
+                      done({ won: true, attempt });
+                    };
+                    if (!held) {
                       claim();
+                      return;
+                    }
+                    const lose = () =>
+                      done({ won: false, existing: held.headerHash });
+                    if (held.headerHash !== replaces) {
+                      lose();
+                      return;
+                    }
+                    const requests = store("requests");
+                    each<Requests | undefined>(requests.get(guest), (asked) => {
+                      each<unknown>(attempts.get(held.headerHash), (stored) => {
+                        if (!intact(stored)) {
+                          attempts.delete(held.headerHash);
+                          claim();
+                          return;
+                        }
+                        const restarts = asked?.restarts ?? [];
+                        const restart = restarts.includes(held.headerHash);
+                        if (!mayReplace(stored, frozen.linkKey, restart)) {
+                          lose();
+                          return;
+                        }
+                        if (restart && asked) {
+                          requests.put(
+                            {
+                              ...asked,
+                              restarts: restarts.filter(
+                                (hash) => hash !== held.headerHash,
+                              ),
+                            },
+                            guest,
+                          );
+                        }
+                        apply(attempts, stored, {
+                          type: "superseded",
+                          atMs: nowMs,
+                        });
+                        claim();
+                      });
                     });
-                  });
-                },
-              );
-            },
-          );
+                  },
+                );
+              },
+            );
+          });
         },
       );
     },

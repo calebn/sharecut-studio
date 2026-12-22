@@ -1,22 +1,51 @@
 /** Shared setup for the guest inbox client tests. */
 
-import { afterEach } from "vitest";
+import { afterAll, afterEach, beforeAll } from "vitest";
 import type { GuestInbox, InboxDeps } from "../../record/inbox/inbox";
 import type { LinkKeys } from "./fakeBroker";
 import { createFakeChannels } from "./fakeChannel";
 import type { FakeLocks } from "./fakeLocks";
+import { queue } from "./oneQueue";
 import { createRig, DISCLOSURE_SHA, fragmentOf, LINK, type Rig } from "./rig";
 
 /** Builds rigs for a test file and stops their clients after each test. */
 export function setupRigs(): () => Rig {
   const made: Rig[] = [];
+  beforeAll(() => queue.install());
+  afterAll(() => queue.restore());
   afterEach(() => {
     for (const rig of made.splice(0)) rig.stopAll();
+    queue.reseed();
   });
   return () => {
     const rig = createRig();
     made.push(rig);
     return rig;
+  };
+}
+
+/**
+ * Holds every put until the test lets it go, so how many are in flight does not
+ * depend on how fast parts seal. Returns what was in flight at each rest, and
+ * lets the oldest go after each.
+ */
+export function heldPuts(r: Rig): (first?: () => void) => Promise<number[]> {
+  const held: (() => void)[] = [];
+  const put = r.broker.put.bind(r.broker);
+  r.broker.put = async (url, body) => {
+    await new Promise<void>((resolve) => held.push(resolve));
+    return put(url, body);
+  };
+  return async (first) => {
+    const inFlight: number[] = [];
+    for (;;) {
+      await queue.quiet();
+      const next = held.shift();
+      if (!next) return inFlight;
+      inFlight.push(held.length + 1);
+      if (inFlight.length === 1) first?.();
+      next();
+    }
   };
 }
 

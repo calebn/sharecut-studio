@@ -18,6 +18,7 @@ import { MemorySink } from "../../record/keeper/store";
 import { FakeBroker, type LinkKeys } from "./fakeBroker";
 import { FakeClock } from "./fakeClock";
 import { PARTICIPANT, SESSION } from "./keeperRig";
+import { queue } from "./oneQueue";
 
 const { inputs } = vectorFile;
 const bytes = fromHex;
@@ -120,16 +121,19 @@ export function createRig() {
     let last = "";
     for (let still = 0; still < 2; ) {
       await Promise.all(clients.map((inbox) => inbox.whenIdle()));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (queue.installed()) await queue.quiet();
+      else await new Promise((resolve) => setTimeout(resolve, 0));
       const now = fingerprint();
       still = now === last ? still + 1 : 0;
       last = now;
     }
   };
 
-  /** Lets work get on while a test holds some of it back. */
+  /** Lets work get on until only what a test holds back is left. */
   const pause = (): Promise<void> =>
-    new Promise((resolve) => setTimeout(resolve, 40));
+    queue.installed()
+      ? queue.quiet()
+      : new Promise((resolve) => setTimeout(resolve, 40));
 
   /** Moves the clock, one timer at a time, waiting for each one's work. */
   const run = async (ms: number): Promise<void> => {

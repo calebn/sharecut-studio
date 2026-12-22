@@ -4,7 +4,7 @@
  * durable.
  */
 
-import type { Refused } from "./policy";
+import { REASON_CLASS, type Refused } from "./policy";
 import type { ItemStatus, SendingStatus, Unusable } from "./records";
 import {
   type Clock,
@@ -101,6 +101,22 @@ export function createMemory(clock: Clock, jitter: () => number) {
         replies[0]?.retryAfterMs ?? null,
       );
       broker.step += 1;
+    },
+
+    /**
+     * A new sender keeps the lasting refusals the last one stored: nothing has
+     * lifted them, and without them a row would promise that the upload goes on.
+     * A paused one is asked about again with the intent.
+     */
+    adopt(status: SendingStatus | null): void {
+      for (const [hash, { refused }] of Object.entries(status?.items ?? {})) {
+        if (!refused) continue;
+        const reason = REASON_CLASS[refused.reason];
+        if (reason !== "paused" && reason !== "stuck") continue;
+        const found = item(`${ATTEMPT}${hash}`);
+        found.refused = refused;
+        found.replay = reason === "paused";
+      }
     },
 
     /** A wake, or Try now, which also gives the stuck ones one more go. */

@@ -10,14 +10,24 @@ import {
   envelope,
   item,
   items,
+  L2,
   openAndAccept,
   setupRigs,
   started,
   tabs,
+  view,
 } from "../../test/inbox/scenarios";
 import { roomToneWavPath } from "../keeper/store";
+import { digestWav } from "./digest.worker";
 import type { LeaseLocks } from "./ports";
-import { COPY_UPLOADING, COPY_WITHDRAWN, HINT_WILL_RETRY } from "./receipt";
+import {
+  COPY_UPLOADING,
+  COPY_WITHDRAWN,
+  HINT_HOST_CANNOT_TAKE,
+  HINT_NEW_LINK,
+  HINT_UNREACHABLE,
+  HINT_WILL_RETRY,
+} from "./receipt";
 import { PCM_PART_BYTES } from "./wire";
 
 const rig = setupRigs();
@@ -156,12 +166,11 @@ describe("withdraw while files are slow to read", () => {
     const inbox = r.client();
     await openAndAccept(inbox);
     void inbox.start();
-    while (!sent) await r.pause();
+    await r.pause();
+    if (!sent) throw new Error("nothing was put");
     r.sink.nextSegmentIndex = () => new Promise(() => {});
     void inbox.withdraw(0);
-    for (let turns = 0; turns < 10 && !sent.aborted; turns += 1) {
-      await r.pause();
-    }
+    await r.pause();
     expect(sent.aborted).toBe(true);
   });
 });
@@ -209,5 +218,114 @@ describe("the lease", () => {
     });
     await r.pause();
     expect(over).toBe(true);
+  });
+});
+
+describe("an upload paused by a lasting refusal", () => {
+  /* The broker reserved it, so no stored answer says it is refused. */
+  it.each(["a reload", "a waiting tab that takes over"])(
+    "does not read that it continues after %s offline",
+    async (how) => {
+      const r = rig();
+      await seedKeeper(r.sink);
+      r.broker.presignRefusal = "over_quota";
+      const locks = new FakeLocks();
+      const first = await started(r, tabs(r, locks));
+      let next = r.client(tabs(r, locks));
+      if (how !== "a reload") await next.start();
+      r.set({ online: false });
+      r.broker.offline = true;
+      first.stop();
+      if (how === "a reload") {
+        next = r.client(tabs(r, locks));
+        await next.start();
+      }
+      await r.run(MINUTE);
+      expect(next.getSnapshot().leader).toBe(true);
+      expect(item(next).receipt.hint).toBe(HINT_HOST_CANNOT_TAKE);
+
+      r.broker.presignRefusal = null;
+      r.broker.offline = false;
+      r.set({ online: true });
+      await r.run(16 * MINUTE);
+      expect(view(r)).toEqual({ kind: "staged" });
+    },
+  );
+});
+
+describe("a newer link than the one that was refused", () => {
+  /*
+   * The old attempt stays on screen while the new one cannot be hashed yet. Its
+   * stored refusal is about the old link, so the upload does go on.
+   */
+  it("reads that it continues, and it does", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.clock.advance(31 * DAY);
+    r.broker.register(L2);
+    const intent = r.broker.intent.bind(r.broker);
+    r.broker.intent = async () => ({
+      kind: "unreachable",
+      retryAfterMs: null,
+    });
+    let hashing = Promise.resolve();
+    let release = () => {};
+    const inbox = await started(r, {
+      digest: async (blob) => {
+        await hashing;
+        return digestWav(blob);
+      },
+    });
+    expect(item(inbox).receipt.hint).toBe(HINT_NEW_LINK);
+
+    hashing = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    r.set({ online: false });
+    r.broker.offline = true;
+    await openAndAccept(inbox, L2);
+    await r.pause();
+    expect(item(inbox).receipt.hint).toBe(HINT_UNREACHABLE);
+
+    release();
+    r.broker.intent = intent;
+    r.broker.offline = false;
+    r.set({ online: true });
+    await r.run(16 * MINUTE);
+    expect(view(r)).toEqual({ kind: "staged" });
+  });
+});
+
+describe("a file that cannot be read", () => {
+  it("does not read as uploading while offline", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.sink.read = async () => {
+      throw new DOMException("locked", "NoModificationAllowedError");
+    };
+    r.set({ online: false });
+    r.broker.offline = true;
+    const inbox = await started(r);
+    expect(item(inbox).receipt).toMatchObject({
+      phase: "paused",
+      hint: HINT_UNREACHABLE,
+    });
+  });
+});
+
+describe("a blocked database", () => {
+  it("offers no Send again, which would only be rejected", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const inbox = await started(r);
+    r.broker.host(envelope(r), { type: "host_refused", kind: "bad_digest" });
+    await r.run(16 * MINUTE);
+    expect(item(inbox).receipt.offersRetry).toBe(true);
+    inbox.store.links = async () => {
+      throw new Error("quota");
+    };
+    await r.run(20 * MINUTE);
+    expect(inbox.getSnapshot().blocked).toBe(true);
+    expect(item(inbox).receipt.offersRetry).toBe(false);
   });
 });

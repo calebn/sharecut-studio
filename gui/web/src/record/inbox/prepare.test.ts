@@ -47,10 +47,16 @@ const link: LinkRecord = {
 };
 
 function deps(sink: MemorySink, inputDevice = "usb-mic_1"): PrepareDeps {
+  const store = createAttemptStore(new IDBFactory());
+  const freeze = store.freeze;
+  store.freeze = async (...args) => {
+    await store.openLink(link);
+    return freeze(...args);
+  };
   return {
     sink,
     digest: digestWav,
-    store: createAttemptStore(new IDBFactory()),
+    store,
     random: (size) => crypto.getRandomValues(new Uint8Array(size)),
     inputDevice,
     now: () => 0,

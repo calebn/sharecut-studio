@@ -17,6 +17,7 @@ import {
 import {
   calls,
   envelope,
+  heldPuts,
   hexBytes,
   item,
   L2,
@@ -25,6 +26,7 @@ import {
   setupRigs,
   started,
   tabs,
+  view,
 } from "../../test/inbox/scenarios";
 import {
   COPY_PAUSED,
@@ -135,20 +137,12 @@ describe("sending", () => {
       const r = rig();
       r.set({ capturing: capturing });
       await seedKeeper(r.sink, { pcmLength: PCM_PART_BYTES * 3 + 10 });
-      let open = 0;
-      let peak = 0;
-      const put = r.broker.put.bind(r.broker);
-      r.broker.put = async (url, body) => {
-        open += 1;
-        peak = Math.max(peak, open);
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        open -= 1;
-        return put(url, body);
-      };
-      await started(r);
-      await expect.poll(() => r.broker.envelopes.size).toBe(1);
-      await r.run(1000);
-      expect(peak).toBe(most);
+      const released = heldPuts(r);
+      const inbox = r.client();
+      await openAndAccept(inbox);
+      void inbox.start();
+      expect(Math.max(...(await released()))).toBe(most);
+      expect(view(r)).toEqual({ kind: "staged" });
     }
   });
 
@@ -465,7 +459,8 @@ describe("a waiting tab", () => {
     r.broker.presignRefusal = null;
     await one.tryNow();
     await r.settle();
-    await expect.poll(() => item(two).receipt.text).toBe(COPY_WAITING_PICKUP);
+    await r.pause();
+    expect(item(two).receipt.text).toBe(COPY_WAITING_PICKUP);
   });
 
   it("lists a file the sending tab cannot send", async () => {

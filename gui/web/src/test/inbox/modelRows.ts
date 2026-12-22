@@ -31,23 +31,36 @@ export type Seen = {
   withdrawnAtBroker: ReadonlySet<string>;
 };
 
-/** A row never reads paused on the publish where its bytes rose. */
-export function watchBytes(inbox: Client, violations: string[]): void {
-  const sent = new Map<string, number>();
+/**
+ * A row never reads paused on the publish where its bytes rose, unless the
+ * broker has refused it since: a part lands and the next call is turned down.
+ */
+export function watchBytes(
+  inbox: Client,
+  refusals: ReadonlyMap<string, number>,
+  violations: string[],
+): void {
+  /* Refusals counted when the bytes last changed or the row last read paused. */
+  const sent = new Map<string, { bytes: number; refusals: number }>();
   inbox.subscribe(() => {
     const { items, blocked, leader } = inbox.getSnapshot();
     if (blocked || !leader) return;
     for (const { attemptId, receipt, withdrawPending } of items) {
       if (!attemptId) continue;
       const before = sent.get(attemptId);
-      const rose = before !== undefined && receipt.bytesStaged > before;
+      const rose = before !== undefined && receipt.bytesStaged > before.bytes;
+      const counted = refusals.get(attemptId) ?? 0;
       /* Parts in flight may still land after the broker has gone quiet. */
       const stalled =
         receipt.phase === "paused" && receipt.hint !== HINT_UNREACHABLE;
-      if (rose && stalled && !withdrawPending) {
+      if (rose && stalled && !withdrawPending && counted === before.refusals) {
         violations.push(`paused while sending: ${receipt.hint}`);
       }
-      sent.set(attemptId, receipt.bytesStaged);
+      const moved = before?.bytes !== receipt.bytesStaged;
+      sent.set(attemptId, {
+        bytes: receipt.bytesStaged,
+        refusals: moved || stalled ? counted : before.refusals,
+      });
     }
   });
 }
@@ -69,6 +82,9 @@ export async function checkRows(
     const snapshot = inbox.getSnapshot();
     if (!seen.channel && !snapshot.leader) continue;
     const status = await truth.status(guestKey(guest));
+    const inForce = (await truth.links())
+      .filter((link) => link.key.startsWith(`${guestKey(guest)}/`))
+      .sort((a, b) => (b.accepted?.atMs ?? -1) - (a.accepted?.atMs ?? -1))[0];
     for (const row of snapshot.items) {
       const attempt = byHash.get(row.attemptId ?? "");
       if (row.receipt.phase === "saved") {
@@ -81,7 +97,9 @@ export async function checkRows(
         expect(row.receipt.offersRetry, "host reachable").toBe(false);
       }
       if (row.receipt.hint === HINT_UNREACHABLE && attempt) {
-        const next = attempt.last?.next;
+        /* An old link's expiry does not stop the newer link from going on. */
+        const own = attempt.frozen.linkKey === inForce?.key;
+        const next = own ? attempt.last?.next : undefined;
         expect(
           next?.kind === "refused" && next.reason === "expired",
           "says an upload continues that was refused",

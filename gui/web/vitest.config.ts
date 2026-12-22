@@ -29,6 +29,9 @@ const nodeTestFiles = [
   "src/record/inbox/**/*.test.ts",
 ];
 
+/* Encrypts and hashes whole takes, several seconds each on a loaded runner. */
+const inboxTestFiles = "src/record/inbox/**/*.test.ts";
+
 export default defineConfig({
   test: {
     // Avoid process-per-file startup under endpoint scanning while preserving
@@ -46,12 +49,22 @@ export default defineConfig({
       },
       {
         test: {
+          name: "inbox",
+          environment: "node",
+          include: [inboxTestFiles],
+          setupFiles: [],
+          testTimeout: 60_000,
+        },
+      },
+      {
+        test: {
           name: "jsdom",
           environment: "jsdom",
           include: ["src/**/*.test.{ts,tsx}", "e2e/**/*.test.ts"],
           exclude: [
             ...configDefaults.exclude,
             ...nodeTestFiles,
+            inboxTestFiles,
             "src/**/*.browser.test.tsx",
           ],
           setupFiles: ["./src/test/setup.ts"],
