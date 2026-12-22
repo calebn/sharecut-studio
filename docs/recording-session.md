@@ -1929,13 +1929,13 @@ alternate local sink path.
 **In the room** a guest sees the status pill (`Waiting for {host} to start`,
 `Stay quiet · m:ss`, `Quiet please · 3`, `m:ss · Take N`, `Paused · m:ss`, `Saving · N%`, `Saved`,
 `m:ss · Reconnecting…` while this page's own room connection is down on a live take,
-`Paused · Reconnecting…` on a paused one; both also while the recording upload is retrying), a tile per person, the Comments rail (a composer
+`Paused · Reconnecting…` on a paused one; both also during the first 30 s of a retrying recording upload), a tile per person, the Comments rail (a composer
 enabled while a take runs; the `M` key adds a marker), Mute and Leave, and alerts in one
 slot: "Your mic stopped." (**Reconnect mic**), "No sound is reaching the recorder."
 (**Check mic**), "This device couldn't save the recording.", "Saving stopped."
 (**Resume saving**, **Save a copy**; never raised from an upload error once the server has every segment this device holds, or, when the device could not be read, every segment its last upload pass saw, which counts only once the take has stopped and capture has settled, so a take still finishing keeps the alert), "We found part of your recording."
 (**Finish saving**), "Lost connection to the room. You're still recording on this
-device." (this page's connection dropped mid-take, or its recording upload is retrying; on a paused
+device." (this page's connection dropped mid-take, or its recording upload is in the first 30 s of retrying; on a paused
 take only the retrying upload raises it, worded "Lost connection to the room. Your recording is kept
 on this device."; it gives way to "Saving stopped." and a producer gets none. See
 [Upload outages](#upload-outages)), "{Host} dropped. You're still recording on this device." (the host
@@ -2010,10 +2010,16 @@ use the same gate, `uploadOutageGate` in `record/alertGates.ts`), while the devi
   the connection alert and the Reconnecting pill. After Stop the dock keeps its Saving line.
 - Any other failure (a refusal such as a 403, another server error, or a storage error) raises "Saving stopped." at once,
   and a later network failure does not take it back.
+- Once "Saving stopped." shows, the pill returns to the take clock if this page is still connected,
+  while the 2 s retries continue. **Resume saving** clears the alert until the next failure is read;
+  Pause, Resume and Stop leave it up.
 - A status request that has no answer after 10 s is a failed pass. A part may take 60 s plus its
   size at 8 KiB/s. While a part is in flight and nothing has been acknowledged for 4 s, the
   poller also asks for status, so a silent host is noticed and a slow, moving upload is not
-  called an outage.
+  called an outage. When a direct-to-storage PUT runs out of the part's time, later parts from this
+  page go through the relay.
+- The recovery link page retries the same transient failures every 4 s and reads **Waiting for host
+  to come online** meanwhile.
 - A successful pass or a newly acknowledged part clears the outage. So does a status answer, if
   only those in-flight status requests had failed. The host's own uploads use the same 30 s.
 
@@ -2455,7 +2461,7 @@ stateDiagram-v2
 | No audio | Alert "No sound is reaching the recorder." + **Check mic** |
 | Paused | Status pill `Paused · m:ss` |
 | Host reconnect pause | "Paused: the host was offline for {N}s. Resume when everyone is ready." (host DAW only; guests keep the Paused pill) |
-| Room connection lost | Alert "Lost connection to the room. You're still recording on this device." and the pill `m:ss · Reconnecting…` (this page's own connection, or an upload that is retrying). Paused, only a retrying upload raises it: "Lost connection to the room. Your recording is kept on this device." and `Paused · Reconnecting…`. "Saving stopped." is never shown beside it, and a guest the server has fully acknowledged never gets "Saving stopped." from a drop. See [Upload outages](#upload-outages) |
+| Room connection lost | Alert "Lost connection to the room. You're still recording on this device." and the pill `m:ss · Reconnecting…` (this page's own connection, or an upload in the first 30 s of retrying). Paused, only a retrying upload raises it: "Lost connection to the room. Your recording is kept on this device." and `Paused · Reconnecting…`. "Saving stopped." is never shown beside it, and a guest the server has fully acknowledged never gets "Saving stopped." from a drop. See [Upload outages](#upload-outages) |
 | Host offline | Alert "{Host} dropped. You're still recording on this device." (the host left or dropped while this page is connected and a take is live, paused or reconnecting; no alert in the lobby, during the countdown, while saving or once saved). After 60 seconds of it Leave opens with a warning |
 | Saving (own status) | "Saving to project… {n} of {total} chunks. Keep this tab open." Several segments add one line each: "Take 1 segment 2: Saving to project… 1 of 2 chunks". |
 | Saved, not landed | "Saved to project. This device keeps its copy until the host lands it on the timeline." |
