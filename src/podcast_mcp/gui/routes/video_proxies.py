@@ -56,6 +56,7 @@ class _FromAttr(BaseModel):
 class VideoStorageEvictRequest(BaseModel):
     target_bytes: StrictInt | None = Field(default=None, ge=0)
     active_quick_fps: list[StrictStr] = Field(default_factory=list)
+    keep_1080p: StrictBool = True
 
 
 class VideoCameraTimelineResponse(_FromAttr):
@@ -230,8 +231,9 @@ def _camera_context(
 
 @router.get("/api/video/storage", response_model=VideoProxyStorageResponse)
 def video_storage_status(
-    request: Request, path: str | None = Query(None)
+    request: Request, keep_1080p: bool = Query(True), path: str | None = Query(None)
 ) -> VideoProxyStorageResponse:
+    """Cache use; ``keep_1080p=false`` counts this project's 1080p files as reclaimable."""
     if not video_enabled():
         return VideoProxyStorageResponse(visible=False)
     project_path = _active_project_path(request, path)
@@ -242,7 +244,7 @@ def video_storage_status(
         return VideoProxyStorageResponse(visible=False)
     status = _call(
         lambda: _service(request, project_path.parent).inspect_video_cache_storage(
-            active_quick_fps=project_camera_quick_fps(project)
+            active_quick_fps=project_camera_quick_fps(project), keep_1080p=keep_1080p
         )
     )
     pieces = piece_storage(project_path.parent)
@@ -265,7 +267,9 @@ def video_storage_evict(
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
     result = _call(
         lambda: _service(request, workspace).evict_video_cache(
-            target_bytes=body.target_bytes, active_quick_fps=tuple(body.active_quick_fps)
+            target_bytes=body.target_bytes,
+            active_quick_fps=tuple(body.active_quick_fps),
+            keep_1080p=body.keep_1080p,
         )
     )
     safe_unsafe = [
@@ -324,8 +328,13 @@ def _prepare_response(
     svc: VideoProxyService,
     sources: Sequence[CameraVideoSource],
     workspace: WorkspaceRef | Path,
+    include_1080p: bool,
 ) -> VideoPrepareResponse:
-    rows = _call(lambda: video_prepare_queue().status(svc, sources, workspace=workspace))
+    rows = _call(
+        lambda: video_prepare_queue().status(
+            svc, sources, workspace=workspace, include_1080p=include_1080p
+        )
+    )
     return VideoPrepareResponse(
         visible=True, cameras=[VideoCameraPrepareResponse.model_validate(row) for row in rows]
     )
@@ -347,7 +356,9 @@ def _prepare_context(
 
 
 @router.get("/api/video/prepare", response_model=VideoPrepareResponse)
-def video_prepare_status(request: Request, path: str | None = Query(None)) -> VideoPrepareResponse:
+def video_prepare_status(
+    request: Request, include_1080p: bool = Query(False), path: str | None = Query(None)
+) -> VideoPrepareResponse:
     """How many of each camera's previews exist, and whether the rest are being built."""
     if not video_enabled():
         return VideoPrepareResponse()
@@ -362,6 +373,7 @@ def video_prepare_status(request: Request, path: str | None = Query(None)) -> Vi
         _service(request, workspace),
         project_camera_sources(project, workspace),
         project_ref(project),
+        include_1080p,
     )
 
 
@@ -383,15 +395,23 @@ def video_prepare_start(
             retry=body.retry,
         )
     )
-    return _prepare_response(svc, sources, workspace)
+    return _prepare_response(svc, sources, workspace, body.include_1080p)
 
 
 @router.post("/api/video/prepare/cancel", response_model=VideoPrepareResponse)
-def video_prepare_cancel(request: Request, path: str | None = Query(None)) -> VideoPrepareResponse:
-    """Stop building previews and keep the finished ones."""
+def video_prepare_cancel(
+    request: Request,
+    include_1080p: bool = Query(False),
+    only_1080p: bool = Query(False),
+    path: str | None = Query(None),
+) -> VideoPrepareResponse:
+    """Stop building previews, or only 1080p ones (of every project), and keep finished files."""
     _project, svc, sources, workspace = _prepare_context(request, path)
-    video_prepare_queue().cancel(workspace)
-    return _prepare_response(svc, sources, workspace)
+    if only_1080p:
+        video_prepare_queue().leave_out_1080p()
+    else:
+        video_prepare_queue().cancel(workspace)
+    return _prepare_response(svc, sources, workspace, include_1080p)
 
 
 @router.get("/api/video/still/{quick_fp}", response_model=VideoStillResponse)

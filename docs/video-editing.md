@@ -838,7 +838,8 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
 
 - **Order:** one worker thread builds one file at a time and takes turns between
   cameras. Each camera gets its filmstrip first, then its 540p and 360p playback
-  files outward from the playhead. A request with a new playhead reorders what is left.
+  files outward from the playhead, and last its 1080p files where a computer asked for
+  them. A request with a new playhead reorders what is left.
 - **Filmstrips:** each file covers 200 seconds. When an HEVC camera file has a keyframe
   at least every 2.5 seconds there, FFmpeg decodes only the keyframes, so a tile can show
   a picture up to about a second and a half from its time. Longer gaps and other codecs
@@ -850,13 +851,16 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
 - **Progress:** `GET /api/video/prepare` counts files in the cache, so progress
   survives a restart. The web app asks every 1 to 4 seconds and loads a camera's
   manifest again when there is video at the playhead that it does not list yet, and
-  after that each time the list has grown by half.
+  after that each time the list has grown by half. Counts include the 1080p files only
+  for a request with `include_1080p`, so a phone never waits for them.
 - **Stopping:** `POST /api/video/prepare/cancel` ends the running FFmpeg process
   and keeps finished files. A cancelled or failed camera starts again only with
-  `retry: true`. Three failures in a row stop a camera.
+  `retry: true`. Three failures in a row stop a camera. With `only_1080p=true` it only
+  takes the 1080p files out of the queue, for every project.
 - **Disk budget:** before the first file and then every 20 files, the queue removes
   the least recently used previews of cameras the project no longer has, to stay
-  inside the cache budget. If the project's own cameras fill it, preparation stops
+  inside the cache budget. While a camera still misses its smaller files, the 1080p files
+  of the project's cameras go next. If the project's own cameras fill it, preparation stops
   with `video_cache_full`. It also keeps 5 GiB (5% of a small disk) free, giving up
   old previews first, and stops with `video_disk_low` when that is not enough.
   Opening the monitor again tries both of these again.
@@ -892,6 +896,13 @@ The other layout buttons show cameras you choose, alone or in a grid of 2 to 9, 
 export places them. 5-up and bigger appear once the project has that many cameras. With 5
 or more cameras on screen, or a show that has that many at any point, they play from the
 360p files, since each tile is small.
+
+Cameras play from the 540p files. **Play cameras at 1080p** in Settings › Video cache, off
+until you turn it on in a browser, prepares 1080p files as well, about 2.7 GB for each hour
+of camera video. Until one is built the monitor plays the smaller file there. Phones and
+review links never play them, and exports always use the originals. Turning it off stops
+the build. The files made so far then count as unused, so **Clear unused cache** removes
+them.
 
 The phone preview plays the show the same way: every camera on screen with its crop, and the
 next row's cameras loaded out of sight. It plays the 360p files however few cameras are on

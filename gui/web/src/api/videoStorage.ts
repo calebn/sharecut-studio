@@ -11,6 +11,8 @@ export type EvictVideoStorageOptions = {
   projectPath: string;
   targetBytes?: number | null;
   activeQuickFps?: readonly string[];
+  /** False clears the active cameras' 1080p files too. */
+  keepFullHd?: boolean;
 };
 
 const STORAGE_PATH = "/api/video/storage";
@@ -50,14 +52,19 @@ function isEvictionResult(body: unknown): body is VideoCacheEvictionResponse {
   );
 }
 
-/** Host-only video proxy cache usage and budget breakdown for the open episode. */
+/**
+ * Host-only video proxy cache usage and budget breakdown for the open episode.
+ * With `keepFullHd` false, its 1080p files count as reclaimable.
+ */
 export async function fetchVideoStorage(
   projectPath: string,
   signal?: AbortSignal,
+  keepFullHd = true,
 ): Promise<VideoProxyStorageResponse> {
+  const url = withProjectPath(STORAGE_PATH, projectPath);
   const res = await apiFetch(
     projectPath,
-    { host: withProjectPath(STORAGE_PATH, projectPath) },
+    { host: keepFullHd ? url : `${url}&keep_1080p=false` },
     { signal, cache: "no-store" },
   );
   const body: unknown = await res.json();
@@ -108,6 +115,7 @@ export async function evictVideoStorage(
   if (options.targetBytes !== undefined) {
     payload.target_bytes = options.targetBytes;
   }
+  if (options.keepFullHd === false) payload.keep_1080p = false;
   const res = await apiFetch(
     options.projectPath,
     { host: withProjectPath(EVICT_PATH, options.projectPath) },

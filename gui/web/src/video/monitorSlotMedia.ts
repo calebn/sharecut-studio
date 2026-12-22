@@ -228,12 +228,15 @@ export function manifestTierSegments(
   return manifest.tiers[tierManifestKey(tier)] ?? canonical ?? [];
 }
 
+/** The largest first. */
+const PROXY_TIERS: readonly MonitorProxyTier[] = [
+  "proxy_1080p_local",
+  "proxy_540p",
+  "proxy_360p",
+];
+
 function isProxyTier(tier: string): tier is MonitorProxyTier {
-  return (
-    tier === "proxy_360p" ||
-    tier === "proxy_540p" ||
-    tier === "proxy_1080p_local"
-  );
+  return PROXY_TIERS.some((proxy) => proxy === tier);
 }
 
 export function findMatchingSegment(
@@ -416,11 +419,31 @@ function topSurface({
   return still ?? video ?? { kind: "none" };
 }
 
+/** The file of `tier` here, or where that is not built or did not load, of a smaller one. */
+function resolvePlaybackSurface(
+  entry: MonitorSlotMediaInput,
+  quickFp: string | null,
+  tier: MonitorProxyTier,
+  targetVideoSec: number,
+  failedUrls: readonly string[],
+): MonitorVideoSurface | null {
+  for (const candidate of PROXY_TIERS.slice(PROXY_TIERS.indexOf(tier))) {
+    const surface = resolveProxySurface(
+      entry,
+      quickFp,
+      candidate,
+      targetVideoSec,
+    );
+    if (surface && !failedUrls.includes(surface.url)) return surface;
+  }
+  return null;
+}
+
 /** What a slot draws at `targetVideoSec` of its file, from its tier and manifest. */
 function resolveSlotLayers(
   entry: MonitorSlotMediaInput | undefined,
   targetVideoSec: number,
-  /** Files that did not load; a still among them gives way to the playback file. */
+  /** Files that did not load: a still gives way to the playback file, that to a smaller one. */
   failedUrls: readonly string[] = [],
 ): MonitorSlotLayers {
   if (!entry) return NO_LAYERS;
@@ -429,7 +452,13 @@ function resolveSlotLayers(
   const playbackTier = tier === "full_res_still" ? stillFallback : tier;
   const video =
     playbackTier && isProxyTier(playbackTier)
-      ? resolveProxySurface(entry, quickFp, playbackTier, targetVideoSec)
+      ? resolvePlaybackSurface(
+          entry,
+          quickFp,
+          playbackTier,
+          targetVideoSec,
+          failedUrls,
+        )
       : null;
   if (tier !== "full_res_still") return { video, still: null };
 

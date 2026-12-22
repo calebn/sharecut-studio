@@ -26,6 +26,8 @@ export type UseVideoPrepareOptions = {
   readonly projectPath: string;
   /** Changes when the project's camera files do, so a new camera is prepared too. */
   readonly mediaKey: string;
+  /** Whether this screen plays 1080p files: they are prepared, and counted, too. */
+  readonly fullHd?: boolean;
   readonly getTargetSec: () => number;
   /** Called per camera after each answer, to load what was built. */
   readonly onProgress: (
@@ -61,6 +63,7 @@ export function useVideoPrepare({
   enabled,
   projectPath,
   mediaKey,
+  fullHd,
   getTargetSec,
   onProgress,
 }: UseVideoPrepareOptions): VideoPrepareModel {
@@ -88,7 +91,7 @@ export function useVideoPrepare({
       let cameras: readonly VideoCameraPrepareResponse[] | null =
         await startVideoPrepare(
           projectPath,
-          { playheadSec: sentSec, retry: retryKey.current === key },
+          { playheadSec: sentSec, retry: retryKey.current === key, fullHd },
           signal,
         );
       if (signal.aborted) return;
@@ -113,10 +116,10 @@ export function useVideoPrepare({
           const answer = moved
             ? await startVideoPrepare(
                 projectPath,
-                { playheadSec: targetSec },
+                { playheadSec: targetSec, fullHd },
                 signal,
               )
-            : await fetchVideoPrepare(projectPath, signal);
+            : await fetchVideoPrepare(projectPath, signal, { fullHd });
           if (moved) sentSec = targetSec;
           cameras = cancels.current === cancelsBefore ? answer : null;
         } catch {
@@ -134,7 +137,7 @@ export function useVideoPrepare({
       });
     });
     return () => controller.abort();
-  }, [enabled, key, projectPath, attempt]);
+  }, [enabled, key, projectPath, attempt, fullHd]);
 
   useEffect(() => {
     return () => {
@@ -152,7 +155,7 @@ export function useVideoPrepare({
     if (cancelling.current) return;
     const controller = new AbortController();
     cancelling.current = controller;
-    cancelVideoPrepare(projectPath, controller.signal)
+    cancelVideoPrepare(projectPath, controller.signal, { fullHd })
       .then((cameras) => {
         cancels.current += 1;
         setRun({ key, cameras, error: null });
@@ -162,7 +165,7 @@ export function useVideoPrepare({
       .finally(() => {
         if (cancelling.current === controller) cancelling.current = null;
       });
-  }, [key, projectPath]);
+  }, [fullHd, key, projectPath]);
 
   const current = enabled && run?.key === key ? run : null;
   return {

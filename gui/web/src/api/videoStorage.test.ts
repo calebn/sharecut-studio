@@ -153,6 +153,20 @@ describe("videoStorage API adapter", () => {
     });
   });
 
+  it("counts and clears the project's own 1080p files when they are not kept", async () => {
+    const spy = reply(videoStorageStatus());
+    await fetchVideoStorage(PROJECT_PATH, undefined, false);
+    expect(spy.mock.calls[0]?.[0]).toMatch(/&keep_1080p=false$/);
+    await evictVideoStorage({
+      projectPath: PROJECT_PATH,
+      keepFullHd: false,
+    }).catch(() => undefined);
+    expect(JSON.parse(spy.mock.calls[1]?.[1]?.body as string)).toEqual({
+      active_quick_fps: [],
+      keep_1080p: false,
+    });
+  });
+
   it("propagates coded host errors from eviction", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ detail: "This project has no video." }), {

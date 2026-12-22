@@ -131,9 +131,10 @@ def _camera_row(fp: str, state: str, done: int, total: int, **extra: Any) -> dic
     }
 
 
-def _wait_prepared(client: TestClient) -> list[dict[str, Any]]:
+def _wait_prepared(client: TestClient, *, include_1080p: bool = False) -> list[dict[str, Any]]:
     assert wait_for(lambda: video_prepare_queue()._thread is None, timeout=20)
-    cameras: list[dict[str, Any]] = client.get("/api/video/prepare").json()["cameras"]
+    answer = client.get("/api/video/prepare", params={"include_1080p": include_1080p})
+    cameras: list[dict[str, Any]] = answer.json()["cameras"]
     return cameras
 
 
@@ -264,11 +265,13 @@ def test_video_project_full_proxy_manifest_still_storage_and_evict_lifecycle(
     prepare = client.post("/api/video/prepare", json={"playhead_sec": 12.0, "include_1080p": True})
     assert prepare.status_code == 200
     assert str(tmp_path) not in prepare.text
-    assert _wait_prepared(client) == [
-        _camera_row(FP, "ready", 7, 7),
-        _camera_row(FP_B, "ready", 5, 5),
+    assert _wait_prepared(client, include_1080p=True) == [
+        _camera_row(FP, "ready", 10, 10),
+        _camera_row(FP_B, "ready", 7, 7),
     ]
     assert len(runner.calls) == 10 + 7
+    # A phone never plays the 1080p files, so it does not count them.
+    assert client.get("/api/video/prepare").json()["cameras"][0] == _camera_row(FP, "ready", 7, 7)
 
     # Everything is cached, so a repeat builds nothing.
     client.post("/api/video/prepare", json={"include_1080p": True})
@@ -313,6 +316,8 @@ def test_video_project_full_proxy_manifest_still_storage_and_evict_lifecycle(
     assert s1["stills_bytes"] == 1000
     assert s1["pinned_bytes"] == s1["total_used_bytes"]
     assert s1["reclaimable_bytes"] == 0
+    loose = client.get("/api/video/storage", params={"keep_1080p": False}).json()
+    assert loose["reclaimable_bytes"] == 5000
 
     pinned_evict = client.post(
         "/api/video/storage/evict",

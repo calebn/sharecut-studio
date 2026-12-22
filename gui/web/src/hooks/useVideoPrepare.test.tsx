@@ -26,15 +26,26 @@ function renderPrepare(initial = { projectPath: "/ep", mediaKey: "a" }) {
   const target = { sec: 5 };
   const onProgress = vi.fn(async () => undefined);
   const view = renderHook(
-    (props: { projectPath: string; mediaKey: string; enabled?: boolean }) =>
+    (props: {
+      projectPath: string;
+      mediaKey: string;
+      enabled?: boolean;
+      fullHd?: boolean;
+    }) =>
       useVideoPrepare({
         enabled: props.enabled ?? true,
         projectPath: props.projectPath,
         mediaKey: props.mediaKey,
+        fullHd: props.fullHd,
         getTargetSec: () => target.sec,
         onProgress,
       }),
-    { initialProps: initial as typeof initial & { enabled?: boolean } },
+    {
+      initialProps: initial as typeof initial & {
+        enabled?: boolean;
+        fullHd?: boolean;
+      },
+    },
   );
   return { ...view, target, onProgress };
 }
@@ -51,6 +62,38 @@ describe("useVideoPrepare", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("tells the host at once when the 1080p files are switched on or off", async () => {
+    start.mockResolvedValue([ready]);
+    const { rerender } = renderPrepare();
+    await advance(0);
+    for (const fullHd of [true, false]) {
+      rerender({ projectPath: "/ep", mediaKey: "a", fullHd });
+      await advance(0);
+      expect(start).toHaveBeenLastCalledWith(
+        "/ep",
+        { playheadSec: 5, retry: false, fullHd },
+        expect.any(AbortSignal),
+      );
+    }
+    expect(start).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks for, and cancels, a count with the 1080p files where they play", async () => {
+    start.mockResolvedValue([building(3)]);
+    poll.mockResolvedValue([building(4)]);
+    cancel.mockResolvedValue([ready]);
+    const { result, rerender } = renderPrepare();
+    rerender({ projectPath: "/ep", mediaKey: "a", fullHd: true });
+    await advance(1000);
+    expect(poll).toHaveBeenLastCalledWith("/ep", expect.any(AbortSignal), {
+      fullHd: true,
+    });
+    await act(async () => result.current.cancel());
+    expect(cancel).toHaveBeenLastCalledWith("/ep", expect.any(AbortSignal), {
+      fullHd: true,
+    });
   });
 
   it("follows a build with slower and slower polls, and stops asking when it is ready", async () => {

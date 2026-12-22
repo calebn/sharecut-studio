@@ -619,9 +619,16 @@ class VideoProxyService:
         )
 
     def evict_video_cache(
-        self, *, target_bytes: int | None = None, active_quick_fps: Iterable[str] = ()
+        self,
+        *,
+        target_bytes: int | None = None,
+        active_quick_fps: Iterable[str] = (),
+        keep_1080p: bool = True,
     ) -> CacheEvictionResult:
-        """Evict least-recently-used inactive entries; raw media and exports are never touched."""
+        """Evict least-recently-used inactive entries; raw media and exports are never touched.
+
+        Without *keep_1080p*, the 1080p files of active entries go next, if that is not enough.
+        """
         loc = self.cache_location()
         result = evict_lru(
             loc.cache_root,
@@ -629,6 +636,7 @@ class VideoProxyService:
             active_quick_fps=_validate_active_quick_fps(active_quick_fps),
             disk_usage=self._disk_usage,
             workspace_root=loc.workspace_root,
+            keep_1080p=keep_1080p,
         )
         return CacheEvictionResult(
             result.evicted_quick_fps,
@@ -640,19 +648,22 @@ class VideoProxyService:
             result.budget_bytes,
         )
 
-    def make_room(self, keep_quick_fps: Iterable[str]) -> str | None:
+    def make_room(self, keep_quick_fps: Iterable[str], *, keep_1080p: bool = True) -> str | None:
         """Evict old entries until there is room to build; an error code when there is none.
 
         ``video_cache_full`` when *keep_quick_fps* alone fill the budget, and ``video_disk_low``
-        when building on would leave the disk too full for recording and saving.
+        when building on would leave the disk too full for recording and saving. Pass
+        ``keep_1080p=False`` to build smaller previews, which every screen needs first.
         """
-        result = self.evict_video_cache(active_quick_fps=keep_quick_fps)
+        result = self.evict_video_cache(active_quick_fps=keep_quick_fps, keep_1080p=keep_1080p)
         if result.bytes_after >= result.budget_bytes:
             return CACHE_FULL
         missing = self._missing_free_bytes()
         if missing > 0:
             self.evict_video_cache(
-                target_bytes=max(0, result.bytes_after - missing), active_quick_fps=keep_quick_fps
+                target_bytes=max(0, result.bytes_after - missing),
+                active_quick_fps=keep_quick_fps,
+                keep_1080p=keep_1080p,
             )
             missing = self._missing_free_bytes()
         return DISK_LOW if missing > 0 else None
@@ -665,13 +676,14 @@ class VideoProxyService:
         return min(MIN_FREE_BYTES, total // 20) - free
 
     def inspect_video_cache_storage(
-        self, *, active_quick_fps: Iterable[str] = ()
+        self, *, active_quick_fps: Iterable[str] = (), keep_1080p: bool = True
     ) -> VideoProxyStorageStatus:
-        """Report per-bucket usage, the budget and what an eviction could reclaim."""
+        """Report per-bucket usage, the budget and what `evict_video_cache` could reclaim."""
         summary = inspect_cache_storage(
             self.cache_location(),
             active_quick_fps=_validate_active_quick_fps(active_quick_fps),
             disk_usage=self._disk_usage,
+            keep_1080p=keep_1080p,
         )
         b = summary.buckets
         return VideoProxyStorageStatus(

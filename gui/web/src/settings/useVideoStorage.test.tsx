@@ -62,6 +62,7 @@ describe("useVideoStorage", () => {
     expect(fetchVideoStorage).toHaveBeenCalledWith(
       PROJECT_A,
       expect.any(AbortSignal),
+      true,
     );
     expect(fetchActiveVideoQuickFps).not.toHaveBeenCalled();
     expect(result.current.activeQuickFps).toEqual([]);
@@ -112,6 +113,7 @@ describe("useVideoStorage", () => {
       projectPath: PROJECT_A,
       targetBytes: 0,
       activeQuickFps: ["fp-initial", "fp-added-after-mount"],
+      keepFullHd: true,
     });
     expect(result.current.lastEviction).toEqual(eviction);
     expect(result.current.status).toEqual(after);
@@ -202,6 +204,7 @@ describe("useVideoStorage", () => {
     expect(fetchVideoStorage).toHaveBeenLastCalledWith(
       PROJECT_B,
       expect.any(AbortSignal),
+      true,
     );
   });
 
@@ -238,6 +241,7 @@ describe("useVideoStorage", () => {
       projectPath: PROJECT_A,
       targetBytes: 0,
       activeQuickFps: ["fp-pinned"],
+      keepFullHd: true,
     });
 
     await act(async () => {

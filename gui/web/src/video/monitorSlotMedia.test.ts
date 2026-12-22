@@ -411,6 +411,35 @@ describe("resolveSlotSurfaceAt", () => {
   });
 });
 
+describe("a slot that plays at 1080p", () => {
+  it("plays the smaller file where the 1080p one is not built yet", () => {
+    const { tiers } = videoManifest();
+    const [first] = tiers["540p"] ?? [];
+    if (!first) throw new Error("the fixture lists a 540p file");
+    const large = { ...first, asset_key: "proxies/fp-cam-a/1080p/0000.mp4" };
+    const later = { ...first, index: 1, start_sec: 60, end_sec: 120 };
+    const entry: CameraMonitorState = {
+      camera: videoCamera(),
+      quickFp: "fp-cam-a",
+      manifest: videoManifest({
+        tiers: { "1080p_local": [large], "540p": [first, later] },
+      }),
+      still: null,
+      tierDecision: makeDecision(
+        "proxy_1080p_local",
+        "desktop_local_1080p_opt_in",
+      ),
+    };
+    const tierAt = (sec: number) => {
+      const surface = resolveSlotSurfaceAt(entry, sec);
+      return surface.kind === "video" ? surface.tier : surface.kind;
+    };
+    expect(tierAt(30)).toBe("proxy_1080p_local");
+    expect(tierAt(90)).toBe("proxy_540p");
+    expect(tierAt(500)).toBe("none");
+  });
+});
+
 describe("a paused slot", () => {
   const paused = (
     stillFallback: VideoFrameSourceTier | undefined,

@@ -494,7 +494,9 @@ export function useVideoMonitor(
       const fp = row.quick_fp;
       const loaded = manifests?.[fp] ?? null;
       const targetSec = fileSecOf(timelines, fp, readTargetSec());
-      if (!needsNewManifest(loaded, row, targetSec)) return;
+      if (!needsNewManifest(loaded, row, targetSec, hostLocal1080pOptIn)) {
+        return;
+      }
       const manifest = await fetchVideoManifest(projectPath, fp, signal);
       if (signal.aborted) return;
       setSnapshot((prev) =>
@@ -503,12 +505,13 @@ export function useVideoMonitor(
           : prev,
       );
     },
-    [manifests, projectPath, readTargetSec, timelines],
+    [hostLocal1080pOptIn, manifests, projectPath, readTargetSec, timelines],
   );
   const prepare = useVideoPrepare({
     enabled: active && quickFpKey !== "",
     projectPath,
     mediaKey: quickFpKey,
+    fullHd: hostLocal1080pOptIn,
     getTargetSec: readTargetSec,
     onProgress: onPreviewsBuilt,
   });

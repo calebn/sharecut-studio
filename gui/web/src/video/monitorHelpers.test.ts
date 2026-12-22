@@ -11,6 +11,8 @@ describe("needsNewManifest", () => {
     ["building", 4, 30, false],
     ["building", 5, 30, true],
     ["building", 3, 90, false],
+    // Clearing the cache took one that the list still has.
+    ["ready", 2, 30, true],
     ["building", 4, 90, true],
   ] as const)(
     "%s with %i built, looking at %i s: %s",
@@ -43,6 +45,33 @@ describe("needsNewManifest", () => {
     const manifest = videoManifest({ tiers: { "540p": tiers["540p"] ?? [] } });
     const row = videoPrepareRow({ state: "building", done: 3 });
     expect(needsNewManifest(manifest, row, 30)).toBe(true);
+  });
+
+  it("counts the 1080p files only where the host counts them too", () => {
+    const { tiers } = videoManifest();
+    const manifest = videoManifest({
+      tiers: { ...tiers, "1080p_local": tiers["540p"] ?? [] },
+    });
+    const row = videoPrepareRow({ state: "ready", done: 4 });
+    expect(needsNewManifest(manifest, row, 30, true)).toBe(false);
+    expect(needsNewManifest(manifest, row, 30)).toBe(true);
+  });
+
+  it("waits for the 1080p file at the playhead only once the host builds those", () => {
+    // One sheet and 20 files of each size: the 1080p ones start after 41.
+    const segment = { ...videoManifest().tiers["540p"]![0]! };
+    const listed = Array.from({ length: 15 }, (_, index) => ({
+      ...segment,
+      index,
+    }));
+    const manifest = videoManifest({
+      tiers: { "540p": listed, "360p": listed },
+    });
+    const at = (done: number) =>
+      videoPrepareRow({ state: "building", done, total: 61 });
+    expect(needsNewManifest(manifest, at(41), 30, true)).toBe(false);
+    expect(needsNewManifest(manifest, at(42), 30, true)).toBe(true);
+    expect(needsNewManifest(manifest, at(42), 30)).toBe(false);
   });
 
   it("loads a manifest it does not have as soon as something is built", () => {

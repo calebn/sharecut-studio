@@ -20,6 +20,7 @@ import re
 import shutil
 import time
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -644,6 +645,17 @@ def _safe_delete_cache_entry(
     return True
 
 
+def _delete_1080p_files(cache_root_resolved: Path, entry_dir: Path) -> None:
+    folder = entry_dir.joinpath(*CACHE_BUCKET_RELPATHS["proxies_1080p"])
+    if folder.resolve() != cache_root_resolved / folder.relative_to(entry_dir.parent):
+        return  # a symlink somewhere on the way
+    if not folder.is_dir():
+        return
+    for file in folder.glob("seg_*"):  # a "part-" file is one that a build is writing
+        with suppress(OSError):  # a player is using it; the next eviction tries again
+            file.unlink()
+
+
 def evict_lru(
     cache_root: Path,
     *,
@@ -651,8 +663,12 @@ def evict_lru(
     active_quick_fps: Iterable[str] = (),
     disk_usage: DiskUsageFn = shutil.disk_usage,
     workspace_root: Path | None = None,
+    keep_1080p: bool = True,
 ) -> EvictionResult:
-    """Evict least-recently-used non-active cache entries down to budget or *target_bytes*."""
+    """Evict least-recently-used non-active cache entries down to budget or *target_bytes*.
+
+    Without *keep_1080p*, the 1080p files of active entries follow when that is not enough.
+    """
     pinned_tuple = tuple(active_quick_fps)
     root_resolved, entries, skipped_unsafe = _scan_cache_entries(
         cache_root,
@@ -669,11 +685,8 @@ def evict_lru(
     evicted: list[str] = []
     freed = 0
     if root_resolved is not None and bytes_before > limit:
-        evictable = sorted(
-            (e for e in entries if not e.pinned),
-            key=lambda e: (e.last_accessed_ms, e.created_ms, e.quick_fp),
-        )
-        for entry in evictable:
+        oldest_first = sorted(entries, key=lambda e: (e.last_accessed_ms, e.created_ms, e.quick_fp))
+        for entry in (e for e in oldest_first if not e.pinned):
             if remaining <= limit:
                 break
             try:
@@ -685,6 +698,14 @@ def evict_lru(
             remaining = max(0, remaining - entry_freed)
             freed += entry_freed
             (evicted if deleted else skipped_unsafe).append(entry.quick_fp)
+        for entry in (e for e in oldest_first if e.pinned and not keep_1080p):
+            if remaining <= limit:
+                break
+            _delete_1080p_files(root_resolved, entry.path)
+            left = _dir_bytes_no_symlinks(entry.path)
+            entry_freed = max(0, entry.buckets.total_bytes - left)
+            remaining = max(0, remaining - entry_freed)
+            freed += entry_freed
 
     return EvictionResult(
         evicted_quick_fps=tuple(evicted),
@@ -702,8 +723,12 @@ def inspect_cache_storage(
     *,
     active_quick_fps: Iterable[str] = (),
     disk_usage: DiskUsageFn = shutil.disk_usage,
+    keep_1080p: bool = True,
 ) -> VideoCacheStorageSummary:
-    """Compute per-bucket cache usage and budget metrics for the Storage panel."""
+    """Compute per-bucket cache usage and budget metrics for the Storage panel.
+
+    Without *keep_1080p*, the 1080p files of active entries count as reclaimable.
+    """
     pinned_tuple = tuple(active_quick_fps)
     budget_bytes, vol_total, vol_free = compute_cache_budget_bytes(
         location.cache_root, disk_usage=disk_usage
@@ -721,8 +746,12 @@ def inspect_cache_storage(
         stills_bytes=sum(e.buckets.stills_bytes for e in entries),
         other_bytes=sum(e.buckets.other_bytes for e in entries),
     )
-    pinned_bytes = sum(e.buckets.total_bytes for e in entries if e.pinned)
-    reclaimable_bytes = sum(e.buckets.total_bytes for e in entries if not e.pinned)
+    pinned_bytes = sum(
+        e.buckets.total_bytes - (0 if keep_1080p else e.buckets.proxies_1080p_bytes)
+        for e in entries
+        if e.pinned
+    )
+    reclaimable_bytes = buckets.total_bytes - pinned_bytes
     return VideoCacheStorageSummary(
         location.cache_root,
         location.redirected_for_cloud_sync,
