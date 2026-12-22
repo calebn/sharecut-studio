@@ -227,7 +227,8 @@
       "scope": "project",
       "paths": [
         "artifacts/exporting/*.lock",
-        "artifacts/merging/*.lock"
+        "artifacts/merging/*.lock",
+        "artifacts/rendering-video/*.lock"
       ],
       "owner": "src/podcast_mcp/util/export_marker.py",
       "role": "derived",
@@ -236,9 +237,10 @@
       "copied_on_move": true,
       "literals": [
         "exporting",
-        "merging"
+        "merging",
+        "rendering-video"
       ],
-      "note": "One lock file per running export or merge process so a crash is distinguishable from a live run."
+      "note": "One lock file per running export, merge or video render so a crash is distinguishable from a live run."
     },
     {
       "id": "publish-journals",

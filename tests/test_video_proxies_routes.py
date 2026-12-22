@@ -21,6 +21,7 @@ from podcast_mcp.models import EpisodeProject, SourceRecording, Track, load_proj
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
 from podcast_mcp.services.media import VideoProxyService, video_prepare_queue
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.export_marker import video_pieces_marker
 
 FP = "abcd1234efgh"
 FP_B = "wxyz5678ijkl"
@@ -327,6 +328,30 @@ def test_video_project_full_proxy_manifest_still_storage_and_evict_lifecycle(
     assert e_data["evicted_quick_fps"] == [FP]
     assert e_data["bytes_freed"] + pinned_evict.json()["bytes_freed"] == s1["total_used_bytes"]
     assert e_data["bytes_after"] == 0
+
+
+def test_storage_counts_the_finished_export_pieces_and_evict_removes_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "vid_ep")
+    client, _ = _make_client(tmp_path, served_project=proj_path)
+    piece = proj_path.parent / "cache" / "video_chunks" / f"{'a' * 64}.mp4"
+    piece.parent.mkdir(parents=True)
+    piece.write_bytes(b"v" * 700)
+
+    status = client.get("/api/video/storage").json()
+    assert (status["export_pieces_bytes"], status["export_pieces_in_use"]) == (700, False)
+
+    with video_pieces_marker(proj_path.parent):
+        assert client.get("/api/video/storage").json()["export_pieces_in_use"] is True
+        kept = client.post("/api/video/storage/evict", json={"target_bytes": 0}).json()
+    assert kept["export_pieces_bytes_freed"] == 0
+    assert piece.exists()
+
+    freed = client.post("/api/video/storage/evict", json={"target_bytes": 0}).json()
+    assert freed["export_pieces_bytes_freed"] == 700
+    assert client.get("/api/video/storage").json()["export_pieces_bytes"] == 0
 
 
 def test_default_service_instantiation_and_path_pinning(

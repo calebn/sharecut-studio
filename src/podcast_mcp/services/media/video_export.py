@@ -42,12 +42,11 @@ from podcast_mcp.services.media._video_master import (
     has_audible_track,
     planned_master,
 )
-from podcast_mcp.services.media._video_piece_cache import piece_bytes
+from podcast_mcp.services.media._video_piece_cache import PIECE_DIR_REL, piece_bytes
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
 
-_DEFAULT_CACHE_DIR_REL = "cache/video_chunks"
 _CLIP_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
@@ -196,7 +195,7 @@ def check_video_export_readiness(
     sound = math.ceil(dur * preset.audio_bitrate_kbps * 1000 / 8) if dur > 0.0 else 0
     # The picture is written twice: as pieces, which stay for the next export, and in the file.
     # How many of them this edit can use again isn't known here, so they only ever warn.
-    pieces = max(0, picture - piece_bytes(ws_root / _DEFAULT_CACHE_DIR_REL))
+    pieces = max(0, picture - piece_bytes(ws_root / PIECE_DIR_REL))
     r = _vo.evaluate_video_deliver_readiness(
         master_audio_present=has_a,
         encoder_probe=p,
@@ -328,7 +327,7 @@ def _normalize_cached_hashes(cached: CachedChunkHashes) -> Mapping[str, str]:
     for entry in cached:
         if not isinstance(entry, str):
             raise _invalid("cached_chunk_hashes entries must be SHA-256 hex strings.")
-        out[entry] = f"{_DEFAULT_CACHE_DIR_REL}/{entry}.mp4"
+        out[entry] = f"{PIECE_DIR_REL}/{entry}.mp4"
     return out
 
 

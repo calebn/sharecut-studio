@@ -968,6 +968,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   `_video_piece_cache.py` drops the pieces unused for longest until the folder fits the
   camera preview budget (20 GB or a tenth of the disk, whichever is less). The pieces of
   the export that just ran always stay.
+  Settings, Video cache shows the space they take, and **Clear unused cache** removes them
+  too, unless a render in any process counts on them (`video_pieces_marker`).
 - **Free disk space (#6038):** readiness blocks when the file itself has no room, and
   warns when the pieces may not have any. It takes the pieces in the folder as usable, so
   that part is a guess. A disk that fills up during a render, a hand-off or their mix stops

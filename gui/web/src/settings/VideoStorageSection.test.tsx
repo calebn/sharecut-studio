@@ -187,6 +187,55 @@ describe("VideoStorageSection", () => {
     ).toHaveAttribute("data-status", "disk_critical");
   });
 
+  it.each([
+    { inUse: false, clearable: true },
+    { inUse: true, clearable: false },
+  ])(
+    "counts finished export parts, clearable: $clearable",
+    async ({ inUse, clearable }) => {
+      setHostProject();
+      vi.mocked(fetchVideoStorage).mockResolvedValue(
+        videoStorageStatus({
+          reclaimable_bytes: 0,
+          export_pieces_bytes: 700 * MB,
+          export_pieces_in_use: inUse,
+        }),
+      );
+      vi.mocked(fetchActiveVideoQuickFps).mockResolvedValue([]);
+      vi.mocked(evictVideoStorage).mockResolvedValue(
+        videoEvictionResult({
+          bytes_freed: 0,
+          export_pieces_bytes_freed: 700 * MB,
+        }),
+      );
+
+      renderSection(true);
+      const section = await screen.findByRole("region", {
+        name: "Video cache",
+      });
+      expect(
+        within(section).getByText("Finished export parts").nextSibling,
+      ).toHaveTextContent("700.0 MB");
+      expect(section).toHaveTextContent("have a limit of their own");
+      const clear = within(section).getByRole("button", {
+        name: "Clear unused cache",
+      });
+      if (!clearable) {
+        expect(clear).toBeDisabled();
+        expect(clear).toHaveAttribute(
+          "title",
+          "A video export is using these parts. Refresh when it ends.",
+        );
+        return;
+      }
+      await userEvent.setup().click(clear);
+      expect(
+        await within(section).findByText(
+          "Cleared 700.0 MB of unused video cache.",
+        ),
+      ).toBeInTheDocument();
+    },
+  );
   it("disables Clear unused cache when reclaimable_bytes is 0", async () => {
     setHostProject();
     vi.mocked(fetchVideoStorage).mockResolvedValue(

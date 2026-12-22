@@ -15,9 +15,13 @@ import { useVideoStorage } from "./useVideoStorage";
 
 const SECTION_LABEL = "Video cache";
 const NOTHING_TO_CLEAR_REASON = "No unused video cache to clear.";
+const EXPORT_USES_PARTS_REASON =
+  "A video export is using these parts. Refresh when it ends.";
 const REFRESHING_REASON = "Refreshing video cache status.";
 const SAFE_CACHE_NOTE =
   "Original camera files, exports, and active proxies stay untouched.";
+const EXPORT_PARTS_NOTE =
+  "Export parts make the next video export faster and have a limit of their own.";
 
 function nonNeg(value: number | undefined): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -96,7 +100,10 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
   if (status !== null && !status.visible) return null;
 
   const usedBytes = status ? nonNeg(status.total_used_bytes) : 0;
-  const reclaimableBytes = status ? nonNeg(status.reclaimable_bytes) : 0;
+  const exportPartBytes = nonNeg(status?.export_pieces_bytes);
+  const reclaimableBytes =
+    nonNeg(status?.reclaimable_bytes) +
+    (status?.export_pieces_in_use ? 0 : exportPartBytes);
   const pinnedBytes = status ? nonNeg(status.pinned_bytes) : 0;
   const rawTotal = status ? nonNeg(status.volume_total_bytes) : 0;
   const rawFree = status ? nonNeg(status.volume_free_bytes) : 0;
@@ -172,6 +179,9 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
         ...(otherBytes > 0
           ? [{ label: "Other cache", bytes: otherBytes }]
           : []),
+        ...(exportPartBytes > 0
+          ? [{ label: "Finished export parts", bytes: exportPartBytes }]
+          : []),
         { label: "Pinned (active)", bytes: pinnedBytes },
         { label: "Reclaimable", bytes: reclaimableBytes },
       ]
@@ -182,7 +192,9 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
     : loading
       ? REFRESHING_REASON
       : reclaimableBytes === 0
-        ? NOTHING_TO_CLEAR_REASON
+        ? exportPartBytes > 0
+          ? EXPORT_USES_PARTS_REASON
+          : NOTHING_TO_CLEAR_REASON
         : undefined;
   const refreshDisabledReason = busy
     ? BUSY_REASON
@@ -252,10 +264,14 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
           </div>
           <p id={helpId} className="settings-sheet-help">
             {SAFE_CACHE_NOTE}
+            {exportPartBytes > 0 ? ` ${EXPORT_PARTS_NOTE}` : null}
           </p>
           {lastEviction ? (
             <p className="settings-sheet-help" role="status">
-              {evictionNotice(lastEviction.bytes_freed)}
+              {evictionNotice(
+                lastEviction.bytes_freed +
+                  nonNeg(lastEviction.export_pieces_bytes_freed),
+              )}
             </p>
           ) : null}
         </>

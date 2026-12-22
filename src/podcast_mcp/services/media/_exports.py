@@ -173,6 +173,7 @@ for _mod, _syms in (
         "SyncCameraResult SyncEvidence VideoImportOptions import_video_camera "
         "relink_camera_media sync_camera_to_track",
     ),
+    ("_video_piece_cache", "clear_pieces piece_storage"),
     (
         "_video_ingest_folder",
         "VendorChapterGroupView VendorFolderDiscoveryResult VendorPersonCandidate "

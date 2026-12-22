@@ -16,7 +16,7 @@ from tests.test_video_export_master import episode as episode  # the fixture
 
 from podcast_mcp.engines import video_cache
 from podcast_mcp.services.media import _video_piece_cache
-from podcast_mcp.services.media._video_piece_cache import prune_pieces
+from podcast_mcp.services.media._video_piece_cache import clear_pieces, piece_storage, prune_pieces
 from podcast_mcp.services.media._video_render_chunks import mux_chunks_to_dest
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -139,6 +139,46 @@ def test_a_reused_piece_counts_as_used_from_the_start(episode: Any) -> None:
     )
     assert ages
     assert max(ages) < 60
+
+
+def test_clearing_waits_while_an_export_counts_on_the_pieces(episode: Any) -> None:
+    workspace = episode.path.parent
+    _render(episode, _Muxed(episode))
+    size = piece_storage(workspace).bytes
+    assert size > 0
+    mine = workspace / "cache" / "video_chunks" / "holiday.mp4"
+    mine.write_bytes(b"v")
+    seen: list[tuple[bool, int]] = []
+
+    def try_to_clear() -> None:
+        seen.append((piece_storage(workspace).in_use, clear_pieces(workspace)))
+
+    again = _render(episode, _WhileMuxing(episode, try_to_clear))
+    assert set(seen) == {(True, 0)}
+    assert again.cache_hits == again.total_chunks
+
+    assert not piece_storage(workspace).in_use
+    assert clear_pieces(workspace) == size
+    assert piece_storage(workspace).bytes == 0
+    assert mine.exists()
+
+
+def test_a_linked_folder_never_reaches_another_projects_pieces(tmp_path: Path) -> None:
+    other = tmp_path / "a" / "cache" / "video_chunks"
+    other.mkdir(parents=True)
+    piece = _piece(other, "kept", days_old=1)
+    (tmp_path / "b" / "cache").mkdir(parents=True)
+    (tmp_path / "b" / "cache" / "video_chunks").symlink_to(other, target_is_directory=True)
+
+    assert piece_storage(tmp_path / "b").bytes == 0
+    assert clear_pieces(tmp_path / "b") == 0
+    assert piece.exists()
+
+
+def test_a_project_that_never_exported_has_nothing_to_clear(tmp_path: Path) -> None:
+    assert piece_storage(tmp_path).bytes == 0
+    assert clear_pieces(tmp_path) == 0
+    assert not list(tmp_path.iterdir())
 
 
 def test_a_piece_that_went_missing_stops_the_export(episode: Any) -> None:

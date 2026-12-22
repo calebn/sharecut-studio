@@ -18,7 +18,7 @@ from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_vide
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
 from podcast_mcp.services.media._video_master import check_master, held_master
-from podcast_mcp.services.media._video_piece_cache import prune_pieces
+from podcast_mcp.services.media._video_piece_cache import PIECE_DIR_REL, prune_pieces
 from podcast_mcp.services.media._video_render_captions import (
     chunk_lower_third_cache_key,
     lower_thirds_for_slices,
@@ -57,7 +57,6 @@ from podcast_mcp.services.media._video_render_sources import (
     validate_cache_dir_rel,
 )
 from podcast_mcp.services.media.video_export import (
-    _DEFAULT_CACHE_DIR_REL,
     EncoderProbeInput,
     SocialVideoClipPlanResult,
     _program_fps,
@@ -71,6 +70,7 @@ from podcast_mcp.services.media.video_export import (
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.export_marker import video_pieces_marker
 from podcast_mcp.util.progress import (
     ProgressReporter,
     raise_if_cancel_requested,
@@ -100,7 +100,7 @@ class VideoRenderOptions:
     preset_id: _vp.PresetId | str = "youtube_1080p"
     output_path: Path | str | None = None
     master_audio_path: Path | str | None = None
-    cache_dir_rel: str = _DEFAULT_CACHE_DIR_REL
+    cache_dir_rel: str = PIECE_DIR_REL
     allow_hevc_hardware: bool = False
     require_master_audio: bool = True
     brand_template: _vo.BrandTemplate | None = None
@@ -320,6 +320,7 @@ class VideoRenderService:
         with (
             disk_full_said_plainly(),
             render_cancel_scope(cancel_cb),
+            video_pieces_marker(ws.path.parent),
             held_master(
                 ws,
                 opts.master_audio_path,
@@ -523,7 +524,7 @@ class VideoRenderService:
             held_master(
                 ws,
                 opts.master_audio_path,
-                ws.path.parent.expanduser().resolve() / _DEFAULT_CACHE_DIR_REL,
+                ws.path.parent.expanduser().resolve() / PIECE_DIR_REL,
                 required=opts.require_master_audio,
                 cancel_check=cancel_cb,
             ) as master_audio,

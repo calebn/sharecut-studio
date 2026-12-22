@@ -19,7 +19,9 @@ from podcast_mcp.services.media import (
     VideoProxyService,
     camera_file_seconds,
     camera_timelines,
+    clear_pieces,
     picture_rows,
+    piece_storage,
     project_camera_quick_fps,
     project_camera_sources,
     project_has_cameras,
@@ -113,6 +115,8 @@ class VideoProxyStorageResponse(_FromAttr):
     sprites_bytes: int = 0
     stills_bytes: int = 0
     other_bytes: int = 0
+    export_pieces_bytes: int = 0
+    export_pieces_in_use: bool = False
 
 
 class VideoCacheEvictionResponse(_FromAttr):
@@ -123,6 +127,7 @@ class VideoCacheEvictionResponse(_FromAttr):
     bytes_before: int
     bytes_after: int
     budget_bytes: int
+    export_pieces_bytes_freed: int = 0
 
 
 class VideoManifestSegmentResponse(_FromAttr):
@@ -240,7 +245,14 @@ def video_storage_status(
             active_quick_fps=project_camera_quick_fps(project)
         )
     )
-    return VideoProxyStorageResponse.model_validate(status).model_copy(update={"visible": True})
+    pieces = piece_storage(project_path.parent)
+    return VideoProxyStorageResponse.model_validate(status).model_copy(
+        update={
+            "visible": True,
+            "export_pieces_bytes": pieces.bytes,
+            "export_pieces_in_use": pieces.in_use,
+        }
+    )
 
 
 @router.post("/api/video/storage/evict", response_model=VideoCacheEvictionResponse)
@@ -261,7 +273,10 @@ def video_storage_evict(
         for entry in result.skipped_unsafe_entries
     ]
     return VideoCacheEvictionResponse.model_validate(result).model_copy(
-        update={"skipped_unsafe_entries": safe_unsafe}
+        update={
+            "skipped_unsafe_entries": safe_unsafe,
+            "export_pieces_bytes_freed": clear_pieces(workspace),
+        }
     )
 
 

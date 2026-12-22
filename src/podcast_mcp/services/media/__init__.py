@@ -9,6 +9,10 @@ if TYPE_CHECKING:
         VendorPersonCandidate,
         plan_vendor_video_folder,
     )
+    from podcast_mcp.services.media._video_piece_cache import (
+        clear_pieces,
+        piece_storage,
+    )
     from podcast_mcp.services.media.bounce import (
         BounceRequest,
         BounceService,
@@ -550,6 +554,7 @@ __all__ = [
     "check_video_export",
     "check_video_export_readiness",
     "cleanup_staged_batch_best_effort",
+    "clear_pieces",
     "coerce_enrollment",
     "collect_media",
     "cors_blocked_message",
@@ -596,6 +601,7 @@ __all__ = [
     "part_checksum_support",
     "pcm_block",
     "picture_rows",
+    "piece_storage",
     "plan_project_overlay_layout",
     "plan_project_social_clip",
     "plan_project_video_export",

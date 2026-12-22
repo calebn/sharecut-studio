@@ -68,6 +68,17 @@ def merge_base_markers_dir(workspace: Path) -> Path:
 
 
 @contextmanager
+def video_pieces_marker(workspace: Path) -> Iterator[None]:
+    """Hold a marker while a render counts on the finished pieces in *workspace*'s cache."""
+    with _held_marker(video_pieces_markers_dir(workspace.resolve()), "video render"):
+        yield
+
+
+def video_pieces_markers_dir(workspace: Path) -> Path:
+    return workspace_artifacts_dir(workspace) / "rendering-video"
+
+
+@contextmanager
 def _held_marker(folder: Path, kind: str) -> Iterator[None]:
     marker = folder / f"{os.getpid()}-{uuid.uuid4().hex}.lock"
     try:
@@ -129,6 +140,10 @@ def export_in_progress(workspace: Path) -> bool:
 
 def merge_base_in_progress(workspace: Path) -> bool:
     return _any_marker_held(merge_base_markers_dir(workspace.resolve()))
+
+
+def video_pieces_in_use(workspace: Path) -> bool:
+    return _any_marker_held(video_pieces_markers_dir(workspace.resolve()))
 
 
 def _any_marker_held(folder: Path) -> bool:
