@@ -360,7 +360,8 @@ flowchart TD
    survive a reload. After Stop, if your mic clipped in a take, the room's Comments
    rail gains a **Takes** tab listing that take with "Ava clipped 2 times" and,
    expanded, the times; a clean take adds nothing, and you never see anyone
-   else's clipping. While your full-quality recording is being written, a refresh
+   else's clipping. With video on, a browser that cannot use device storage shows
+  the video size as "not saved to device", never as saved. While your full-quality recording is being written, a refresh
    or navigation asks for the browser's native leave confirmation; dismissing
    it keeps the guest in the live take. Browsers require prior page activation
    before they may show that prompt, and they control its wording. PAUSED does
