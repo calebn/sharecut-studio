@@ -97,8 +97,8 @@ jobs:
           EXPECTED_BASE_REF: ${{ inputs.compatibility-base-ref }}
           EXPECTED_HEAD: ${{ github.sha }}
         run: |
-          [[ "$EXPECTED_BASE" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$EXPECTED_BASE_REF" == refs/heads/* ]]
+          [[ "$EXPECTED_BASE" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$EXPECTED_BASE_REF" == refs/heads/* ]] || exit 1
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           test "$(git ls-remote origin "$EXPECTED_BASE_REF" | cut -f1)" = "$EXPECTED_BASE"
           git merge-base --is-ancestor "$EXPECTED_BASE" HEAD
