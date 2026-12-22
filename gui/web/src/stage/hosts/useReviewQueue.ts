@@ -1031,7 +1031,7 @@ export function useReviewQueue(guestShare = false) {
       ...comments.stageProps,
       onDecide,
       onHold,
-      gateOpen: Boolean(status && checkEntryOf(status, null)),
+      checkPending: Boolean(status && checkEntryOf(status, null)),
       onHear,
       onSelectTake,
       onOpenInEdit,
