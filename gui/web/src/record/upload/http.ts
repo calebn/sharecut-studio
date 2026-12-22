@@ -119,6 +119,7 @@ export function guestRecordUploadTransport(
 ): RecordUploadTransport {
   const key = recordProjectKey(token);
   const authHeaders = headers(participantId, lease);
+  let directStalled = false;
   return {
     async status(signal) {
       const res = await apiFetch(
@@ -149,6 +150,9 @@ export function guestRecordUploadTransport(
 
       if (args.signal?.aborted) {
         throw abortError(args.signal);
+      }
+      if (directStalled) {
+        return relayPut();
       }
 
       const presignRes = await apiFetch(
@@ -200,6 +204,7 @@ export function guestRecordUploadTransport(
         );
       } catch (error) {
         if (isAbort(error, args.signal)) {
+          directStalled = args.signal?.reason?.name === "TimeoutError";
           throw error;
         }
         return relayPut();
