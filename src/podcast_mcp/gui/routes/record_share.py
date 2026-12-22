@@ -89,7 +89,7 @@ from podcast_mcp.services.record import (
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
-from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES
+from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_SIGNAL_FRAME_MAX_BYTES
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -150,6 +150,21 @@ def _parse_record_role(raw: object) -> RecordRole | None:
     if text == "producer":
         return "producer"
     return None
+
+
+def _guest_frame(text: str) -> Any:
+    """The parsed frame. ``ValueError`` when it is malformed or over the limit for its kind."""
+    if len(text) > RECORD_SIGNAL_FRAME_MAX_BYTES:
+        raise ValueError("frame too large")
+    try:
+        msg = json.loads(text)
+    except RecursionError as exc:
+        raise ValueError("frame nested too deeply") from exc
+    if len(text) > GUEST_FRAME_MAX_BYTES and not (
+        isinstance(msg, dict) and msg.get("command_type") == "Signal"
+    ):
+        raise ValueError("frame too large")
+    return msg
 
 
 @router.websocket("/api/rec/{token}/ws")
@@ -317,13 +332,8 @@ async def record_ws(
             if not await guard.share_ok_on_frame() or not attachment.participant_runtime_valid():
                 await guard.close_invalid("participant removed or share revoked")
                 break
-            if len(text) > GUEST_FRAME_MAX_BYTES:
-                if guard.note_malformed():
-                    await guard.close(4400, "too many malformed frames")
-                    break
-                continue
             try:
-                msg = json.loads(text)
+                msg = _guest_frame(text)
             except ValueError:
                 if guard.note_malformed():
                     await guard.close(4400, "too many malformed frames")

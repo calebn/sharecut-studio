@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from urllib.parse import quote
 
@@ -13,8 +14,15 @@ from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record.service import reset_record_runtime_for_tests
+from podcast_mcp.services.record.signal import validate_signal_payload
 from podcast_mcp.services.session_sync.log import cached_sync_store
 from podcast_mcp.services.session_sync.service import sync_db_path
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.ws_limits import (
+    GUEST_FRAME_MAX_BYTES,
+    RECORD_SIGNAL_FRAME_MAX_BYTES,
+    RECORD_SIGNAL_SDP_MAX_CHARS,
+)
 
 
 def _isolate() -> None:
@@ -63,8 +71,6 @@ def test_filter_record_event_drops_signal_not_addressed():
     assert filter_record_event_for_guest(ev, participant_id="p_c", role="guest") is None
     kept = filter_record_event_for_guest(ev, participant_id="p_b", role="guest")
     assert kept is not None and kept["to"] == "p_b"
-    from podcast_mcp.services.record.signal import validate_signal_payload
-    from podcast_mcp.util.coded_error import CodedValueError
 
     with pytest.raises(CodedValueError, match="invalid signal payload") as failure:
         validate_signal_payload(
@@ -219,3 +225,93 @@ def test_host_signal_reaches_guest(minimal_project, sample_wav, tmp_workspace, m
             )
             assert got["to"] == pid
             assert got["candidate"]["candidate"] == "candidate:1"
+
+
+def _camera_offer(chars: int) -> str:
+    """An SDP of *chars* characters, shaped like Chromium's audio and video offer."""
+    line = "a=rtpmap:96 VP8/90000\r\n"
+    return ("v=0\r\n" + line * (chars // len(line) + 1))[:chars]
+
+
+def _signal(to: str, sdp: str, seq: int = 2) -> dict:
+    return {
+        "type": "Record",
+        "command_type": "Signal",
+        "payload": {"to": to, "description": {"type": "offer", "sdp": sdp}},
+        "client_seq": seq,
+    }
+
+
+def test_an_offer_with_a_camera_reaches_the_other_guest_whole(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    token = room["guest"]["token"]
+    with (
+        client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as a,
+        client.websocket_connect(f"/api/rec/{token}/ws?name=Bea") as b,
+    ):
+        _join(a, name="Ava")
+        _drain_until(a, lambda m: m.get("type") == "Echo")
+        _join(b, name="Bea")
+        pid_b = _drain_until(b, lambda m: m.get("type") == "Echo")["participant_id"]
+        offer = _camera_offer(5_800)
+        a.send_json(_signal(pid_b, offer))
+        ack = _drain_until(a, lambda m: m.get("type") in ("Echo", "Error"))
+        assert ack["type"] == "Echo"
+        got = _drain_until(b, lambda m: m.get("type") == "Signal", n=40)
+        assert got["description"]["sdp"] == offer
+
+
+def test_the_longest_description_fits_one_signal_frame():
+    # Lines shorter than an SDP averages, so there are more line ends to escape.
+    line = "a=rtcp-fb:96 nack\r\n"
+    sdp = (line * RECORD_SIGNAL_SDP_MAX_CHARS)[:RECORD_SIGNAL_SDP_MAX_CHARS]
+    message = _signal("p" * 64, sdp, seq=2**53)
+    message["payload"]["connected_wall_ms"] = 2**53
+    assert validate_signal_payload(message["payload"])["description"]["sdp"] == sdp
+    assert len(json.dumps(message)) <= RECORD_SIGNAL_FRAME_MAX_BYTES
+    message["payload"]["description"]["sdp"] += "a"
+    with pytest.raises(CodedValueError, match="invalid signal payload"):
+        validate_signal_payload(message["payload"])
+
+
+def test_only_a_signal_may_pass_the_guest_frame_limit(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    token = room["guest"]["token"]
+    with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as sock:
+        _join(sock, name="Ava")
+        _drain_until(sock, lambda m: m.get("type") == "Echo")
+        _drain_until(sock, lambda m: m.get("type") == "Snapshot")
+        long_comment = {
+            "type": "Record",
+            "command_type": "Comment",
+            "payload": {"id": "live-note", "body": "x" * GUEST_FRAME_MAX_BYTES},
+            "client_seq": 2,
+        }
+        sock.send_json(long_comment)
+        sock.send_json(_signal("p_missing", "a" * RECORD_SIGNAL_FRAME_MAX_BYTES, seq=3))
+        sock.send_json(
+            {"type": "Record", "command_type": "Heartbeat", "payload": {}, "client_seq": 4}
+        )
+        # Neither large frame is answered: the first answer is to the heartbeat.
+        answer = _drain_until(sock, lambda m: m.get("type") in ("Echo", "Error"))
+        assert answer["type"] == "Echo"
+        # The lobby takes no comments, but a short one is answered, so size alone dropped the first.
+        sock.send_json({**long_comment, "payload": {"id": "live-note", "body": "Hi"}})
+        answer = _drain_until(sock, lambda m: m.get("type") in ("Echo", "Error"))
+        assert (answer["type"], answer["code"]) == ("Error", "invalid_state")
+
+
+def test_a_deeply_nested_frame_is_dropped_and_the_socket_stays_open(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    token = room["guest"]["token"]
+    with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as sock:
+        sock.send_text("[" * RECORD_SIGNAL_FRAME_MAX_BYTES)
+        _join(sock, name="Ava")
+        answer = _drain_until(sock, lambda m: m.get("type") in ("Echo", "Error"))
+        assert answer["type"] == "Echo"

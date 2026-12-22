@@ -22,6 +22,7 @@ from websockets.sync.client import connect as ws_connect
 from podcast_mcp.util.relay_protocol.protocol import new_id
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
+from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES, RECORD_SIGNAL_FRAME_MAX_BYTES
 from podcast_relay.app import _parse_host_tokens, create_relay_app, main, relay_log_config
 from podcast_relay.state import RelayState, TunnelSession
 
@@ -698,6 +699,32 @@ def test_record_ws_bridged(monkeypatch):
                     guest.recv(timeout=5)
                 assert closed.value.rcvd is not None
                 assert closed.value.rcvd.code == 4403
+
+
+@pytest.mark.parametrize(
+    ("path", "limit"),
+    [
+        ("api/rec/tok/ws", RECORD_SIGNAL_FRAME_MAX_BYTES),
+        ("api/review/tok/daw/ws", GUEST_FRAME_MAX_BYTES),
+    ],
+)
+def test_a_guest_frame_passes_up_to_its_sockets_limit(monkeypatch, path, limit):
+    with live_relay(monkeypatch) as base:
+        with _tunnel_hello_register(
+            base, host_id="host-size", token="tok", capabilities=["view", "join", "monitor"]
+        ) as tunnel:
+            with ws_connect(f"{base}/{path}", open_timeout=5, close_timeout=5) as guest:
+                assert _ws_recv(tunnel)["type"] == "ws_open"
+                guest.send("x" * limit)
+                assert _ws_recv(tunnel)["text"] == "x" * limit
+                guest.send("x" * (limit + 1))
+                with pytest.raises(ConnectionClosed) as closed:
+                    guest.recv(timeout=5)
+                assert closed.value.rcvd is not None
+                assert (closed.value.rcvd.code, closed.value.rcvd.reason) == (
+                    4400,
+                    "frame too large",
+                )
 
 
 def test_record_ws_relays_invite_closed_error_before_4403(monkeypatch):

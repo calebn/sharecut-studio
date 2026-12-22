@@ -12,15 +12,15 @@ from podcast_mcp.services.record.signal_results import RecordSignalEcho, RecordS
 from podcast_mcp.services.record.state import RecordRole
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.ws_limits import RECORD_SIGNAL_SDP_MAX_CHARS
 
-SIGNAL_SDP_MAX = 3500
 SIGNAL_CANDIDATE_MAX = 512
 
 
 class SignalDescription(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: Literal["offer", "answer", "pranswer", "rollback"]
-    sdp: str = Field(min_length=1, max_length=SIGNAL_SDP_MAX)
+    sdp: str = Field(min_length=1, max_length=RECORD_SIGNAL_SDP_MAX_CHARS)
 
 
 class SignalCandidate(BaseModel):

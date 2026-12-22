@@ -621,6 +621,12 @@ peer to peer, with no SFU. The camera never touches the audio path:
   peer answers. The plan also lowers or stops video under compute pressure or
   a tight uplink, but the room does not feed it those figures yet: today it
   plans at nominal pressure with an assumed 2.5 Mbps uplink.
+- **An offer with a camera is larger.** Chromium's is about 5,400 characters
+  (5,800 with its ICE candidates), against about 1,300 for audio alone. A
+  description may be 12 KiB and a `Signal` frame 16 KiB
+  (`util/ws_limits.py`), on the host and on the relay. The host still drops every
+  other guest frame over 4 KiB. A relay from before this change closes a guest's socket on
+  such an offer, so deploy the relay before turning video on for relayed rooms.
 - **Who sends.** Only a consented recorded person whose camera is on in the
   room sends. Producers never send. They receive like everyone else.
 - **Audio first.** Mic mute acts on the audio sender only, so it never blanks a
