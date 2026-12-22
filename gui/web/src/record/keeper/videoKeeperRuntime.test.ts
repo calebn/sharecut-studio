@@ -15,6 +15,7 @@ import {
   type VideoKeeperRuntimeDeps,
   type VideoWriterSink,
 } from "./videoKeeperRuntime";
+import { createMemoryWriterSink } from "./videoKeeperWriterHelpers";
 import { createVideoUploadPacer, type PacerClock } from "./videoUploadPacer";
 
 type Deferred = {
@@ -709,6 +710,28 @@ describe("no-bucket direct path", () => {
     await h.runtime.stop();
     return { h, link };
   }
+
+  it("never tells the guest memory-held video is safe on the device", async () => {
+    const link = createFakePeer("relay", "host");
+    const h = createHarness({
+      overrides: {
+        bucketConfigured: false,
+        peer: link.peer,
+        channel: link.channel,
+        writer: createMemoryWriterSink(),
+      },
+    });
+    await h.runtime.start();
+    await pushMany(h, 3);
+    await h.runtime.stop();
+    await h.runtime.sendSealedSegmentDirect(0);
+
+    const guest = h.notices.find(
+      (n) => n.code === "direct_path_refused" && n.audience === "guest",
+    );
+    expect(guest?.message).toBeDefined();
+    expect(guest?.message).not.toContain("safe on this device");
+  });
 
   it("refuses a relayed pair: zero bytes sent, bytes held, guest and host told", async () => {
     for (const [local, remote] of [
