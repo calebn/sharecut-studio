@@ -4,15 +4,17 @@ import {
   autoReframeCamera,
   fetchVideoCameras,
   fetchVideoManifest,
-  type ReframeUpdateResponse,
-  setCameraReframe,
   type VideoCameraPrepareResponse,
   type VideoCameraResponse,
   type VideoManifestResponse,
   type WireReframeAspect,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
+import { useDaw } from "../state/useDaw";
+import { DocumentCommand } from "../types/documentCommands.generated";
+import type { ProgramFramingView } from "../types/project.generated";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { type CameraTimeline, fileSecOf } from "../video/cameraTimeline";
 import type {
   PhoneMonitorSize,
@@ -25,7 +27,6 @@ import type {
 import {
   dropProjectKeys,
   needsNewManifest,
-  omitRecordKey,
   syncedQuickFp,
 } from "../video/monitorHelpers";
 import { manifestTierSegments } from "../video/monitorSlotMedia";
@@ -35,16 +36,20 @@ import {
   type CompactReframeButton,
   type CompactReframeRowPlan,
   type CompactReframeState,
+  compactReframeOf,
   createCompactReframeState,
-  hydrateCompactReframeFromCamera,
   type PhoneAngleSheetPlan,
   planCompactReframeRow,
   planPhoneAngleSheet,
   resolvePhoneEditorVideoTier,
 } from "../video/phoneEditControls";
+import { announceVideoEdit, sendVideoEdit } from "../video/videoEdits";
 import {
-  clampFramingDraft,
-  patchCameraFramingDefault,
+  isSameCrop,
+  type LocalEdits,
+  resolveAppliedAutoBox,
+  savedCameraFraming,
+  shownEdits,
 } from "../video/videoReframeMath";
 import { useCameraTimelines, useShownFiles } from "./useCameraTimelines";
 import { useProjectMutation } from "./useProjectMutation";
@@ -89,7 +94,7 @@ export type PhoneVideoControlsModel = {
   readonly reframeState: CompactReframeState;
   readonly reframeRow: CompactReframeRowPlan;
   readonly reframeButtons: readonly CompactReframeButton[];
-  readonly lastReframe: ReframeUpdateResponse | null;
+  /** The auto-frame result, while the crop on screen is still the one it gave. */
   readonly lastAutoReframe: AutoReframeResponse | null;
   readonly setMonitorSize: (size: PhoneMonitorSize) => void;
   readonly setSheetDetent: (detent: PhoneSheetDetent) => void;
@@ -179,11 +184,9 @@ export function usePhoneVideoControls(
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
   >({});
-  const [reframeByKey, setReframeByKey] = useState<
-    Readonly<Record<string, CompactReframeState>>
-  >({});
-  const [lastReframeByKey, setLastReframeByKey] = useState<
-    Readonly<Record<string, ReframeUpdateResponse>>
+  /** Crops sent while offline; a saved one shows from the Program. */
+  const [queuedByKey, setQueuedByKey] = useState<
+    Readonly<Record<string, LocalEdits<CompactReframeState>>>
   >({});
   const [lastAutoReframeByKey, setLastAutoReframeByKey] = useState<
     Readonly<Record<string, AutoReframeResponse>>
@@ -315,8 +318,7 @@ export function usePhoneVideoControls(
       });
       setManifestByKey((prev) => dropProjectKeys(prev, targetPath));
       setManifestFailedKeys((prev) => dropProjectKeys(prev, targetPath));
-      setReframeByKey((prev) => dropProjectKeys(prev, targetPath));
-      setLastReframeByKey((prev) => dropProjectKeys(prev, targetPath));
+      setQueuedByKey((prev) => dropProjectKeys(prev, targetPath));
       setLastAutoReframeByKey((prev) => dropProjectKeys(prev, targetPath));
       setSettledKey(targetPath);
       setErrorOwner(null);
@@ -364,22 +366,27 @@ export function usePhoneVideoControls(
     active && activeCameraId !== null
       ? cameraScopedKey(projectPath, activeCameraId)
       : null;
-  const hydratedReframe = useMemo(
-    () => hydrateCompactReframeFromCamera(activeCamera),
-    [activeCamera],
-  );
-  const reframeState: CompactReframeState =
+  const program = useDaw((s) => s.project?.video ?? null);
+  const savedFraming = savedCameraFraming(program, activeCameraId);
+  const autoReframe =
     scopedKey !== null
-      ? (ownGet(reframeByKey, scopedKey) ?? hydratedReframe)
-      : INITIAL_REFRAME;
-  const lastReframe: ReframeUpdateResponse | null =
-    visible && scopedKey !== null
-      ? (ownGet(lastReframeByKey, scopedKey) ?? null)
-      : null;
-  const lastAutoReframe: AutoReframeResponse | null =
-    visible && scopedKey !== null
       ? (ownGet(lastAutoReframeByKey, scopedKey) ?? null)
       : null;
+  const reframeState = useMemo<CompactReframeState>(() => {
+    if (scopedKey === null) return INITIAL_REFRAME;
+    const shown = {
+      ...compactReframeOf(savedFraming),
+      ...shownEdits(queuedByKey, scopedKey, program),
+    };
+    const autoFramed = isSameCrop(autoReframe, {
+      aspect: shown.aspectRatio,
+      cx: shown.focalX,
+      cy: shown.focalY,
+      zoom: shown.zoom,
+    });
+    return { ...shown, autoFramed, isDirty: shown.isDirty || autoFramed };
+  }, [autoReframe, program, queuedByKey, savedFraming, scopedKey]);
+  const lastAutoReframe = reframeState.autoFramed ? autoReframe : null;
 
   const angleSheet = useMemo(
     () =>
@@ -631,90 +638,57 @@ export function usePhoneVideoControls(
         mountedRef.current &&
         !controller.signal.aborted &&
         projectPathRef.current === targetPath;
-      const patchPersistedCamera = (
-        persisted: NonNullable<VideoCameraResponse["framing_default"]> | null,
-      ) =>
-        setSnapshot((prev) =>
-          prev && prev.projectPath === targetPath
-            ? {
-                ...prev,
-                cameras: patchCameraFramingDefault(
-                  prev.cameras,
-                  targetCameraId,
-                  persisted,
-                ),
-              }
-            : prev,
-        );
       try {
         let settledNormally = true;
         const outcome = await runMutation(async () => {
           try {
+            let framing: ProgramFramingView | null = null;
             if (action.type === "auto_frame_face") {
-              const resp = await autoReframeCamera({
+              const aspect = asWireAspect(reframeState.aspectRatio);
+              const result = await autoReframeCamera({
                 projectPath: targetPath,
                 cameraId: targetCameraId,
-                aspect: asWireAspect(reframeState.aspectRatio),
-                applyToCamera: true,
+                aspect,
                 signal: controller.signal,
               });
-              if (isCurrentTarget()) {
-                const clamped = clampFramingDraft({
-                  cx: resp.cx,
-                  cy: resp.cy,
-                  zoom: resp.zoom,
-                });
-                const appliedAspect = asWireAspect(resp.aspect);
-                const nextAuto = applyCompactReframeAction(
-                  applyCompactReframeAction(reframeState, {
-                    type: "set_aspect",
-                    aspectRatio: appliedAspect,
-                  }),
-                  {
-                    type: "auto_frame_face",
-                    focalX: clamped.cx,
-                    focalY: clamped.cy,
-                    zoom: clamped.zoom,
-                  },
-                );
-                setReframeByKey((prev) => ({ ...prev, [targetKey]: nextAuto }));
-                setLastAutoReframeByKey((prev) => ({
-                  ...prev,
-                  [targetKey]: resp,
-                }));
-                setLastReframeByKey((prev) => omitRecordKey(prev, targetKey));
-                patchPersistedCamera({
-                  aspect: appliedAspect,
-                  cx: nextAuto.focalX,
-                  cy: nextAuto.focalY,
-                  zoom: nextAuto.zoom,
-                });
-              }
-              return resp;
+              controller.signal.throwIfAborted();
+              setLastAutoReframeByKey((prev) => ({
+                ...prev,
+                [targetKey]: result,
+              }));
+              framing = resolveAppliedAutoBox(result, aspect).box;
+            } else if (action.type !== "reset") {
+              const next = applyCompactReframeAction(reframeState, action);
+              framing = {
+                aspect: asWireAspect(next.aspectRatio),
+                cx: next.focalX,
+                cy: next.focalY,
+                zoom: next.zoom,
+              };
             }
-            const nextState = applyCompactReframeAction(reframeState, action);
-            const persistedFraming =
-              action.type === "reset"
-                ? null
-                : {
-                    aspect: asWireAspect(nextState.aspectRatio),
-                    cx: nextState.focalX,
-                    cy: nextState.focalY,
-                    zoom: nextState.zoom,
-                  };
-            const resp = await setCameraReframe({
-              projectPath: targetPath,
-              cameraId: targetCameraId,
-              framing: persistedFraming,
-              signal: controller.signal,
-            });
+            const camera_id = targetCameraId;
+            const reply = await sendVideoEdit(
+              targetPath,
+              DocumentCommand.SetCameraFraming,
+              framing ? { camera_id, framing } : { camera_id, clear: true },
+            );
             if (isCurrentTarget()) {
-              setReframeByKey((prev) => ({ ...prev, [targetKey]: nextState }));
-              setLastReframeByKey((prev) => ({ ...prev, [targetKey]: resp }));
-              setLastAutoReframeByKey((prev) => omitRecordKey(prev, targetKey));
-              patchPersistedCamera(persistedFraming);
+              const over = useDawStore.getState().project?.video;
+              if (reply.queued && over) {
+                const values = compactReframeOf(framing);
+                setQueuedByKey((prev) => ({
+                  ...prev,
+                  [targetKey]: { values: {}, queued: { values, over } },
+                }));
+              }
+              announceVideoEdit(reply, {
+                done: toastCopy(
+                  framing ? "framing.cameraSaved" : "framing.cameraCleared",
+                ),
+                queued: toastCopy("framing.queued"),
+              });
             }
-            return resp;
+            return reply;
           } catch (failure: unknown) {
             if (
               isAbortError(failure) ||
@@ -773,7 +747,6 @@ export function usePhoneVideoControls(
     reframeState,
     reframeRow,
     reframeButtons,
-    lastReframe,
     lastAutoReframe,
     setMonitorSize,
     setSheetDetent,

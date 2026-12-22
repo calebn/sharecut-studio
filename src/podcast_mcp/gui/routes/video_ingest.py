@@ -102,20 +102,12 @@ class VideoCameraMediaResponse(BaseModel):
     sync: list[VideoCameraSyncSummaryResponse]
 
 
-class VideoCameraFramingResponse(BaseModel):
-    aspect: Literal["16:9", "9:16", "1:1"]
-    cx: float
-    cy: float
-    zoom: float
-
-
 class VideoCameraResponse(BaseModel):
     camera_id: str
     label: str
     follows_track_id: str
     wide: bool
     media: list[VideoCameraMediaResponse]
-    framing_default: VideoCameraFramingResponse | None = None
 
 
 class VideoCollectRequest(_StrictInput):
@@ -459,19 +451,12 @@ def _media_view(
 
 
 def _camera_view(project: EpisodeProject, camera: Camera, workspace: Path) -> VideoCameraResponse:
-    fb = camera.framing_default
-    framing = (
-        VideoCameraFramingResponse(aspect=fb.aspect, cx=fb.cx, cy=fb.cy, zoom=fb.zoom)
-        if fb is not None
-        else None
-    )
     return VideoCameraResponse(
         camera_id=camera.id,
         label=camera.label,
         follows_track_id=camera.follows_track_id,
         wide=camera.wide,
         media=[_media_view(project, m, workspace) for m in camera.media],
-        framing_default=framing,
     )
 
 

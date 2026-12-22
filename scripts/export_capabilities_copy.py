@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate gui/web/src/capabilities/copy.ts from capabilities.manifest.json."""
+"""Generate gui/web/src/capabilities/copy.generated.ts from capabilities.manifest.json."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 from scripts.biome_format import biome_format_ts
 
 MANIFEST = ROOT / "contracts" / "capabilities.manifest.json"
-OUT = ROOT / "gui" / "web" / "src" / "capabilities" / "copy.ts"
+OUT = ROOT / "gui" / "web" / "src" / "capabilities" / "copy.generated.ts"
 
 
 def generate() -> str:

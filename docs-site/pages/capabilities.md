@@ -250,6 +250,10 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Add overlay | project | `video_overlay_tool` | `podcast video overlay add` | — | — |
 | Change overlay | project | `video_overlay_tool` | `podcast video overlay update` | — | — |
 | Remove overlay | project | `video_overlay_tool` | `podcast video overlay remove` | — | — |
+| Frame shot | project | `video_picture_tool` | `podcast video framing shot` | — | — |
+| Frame camera | project | `video_picture_tool` | `podcast video framing camera` | — | — |
+| Caption settings | project | `video_picture_tool` | `podcast video captions` | — | — |
+| Export frame rates | project | `video_picture_tool` | `podcast video outputs` | — | — |
 
 ## Hub skills
 

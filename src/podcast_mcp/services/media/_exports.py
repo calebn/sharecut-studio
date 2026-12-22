@@ -199,14 +199,14 @@ for _mod, _syms in (
     ("review_picture_plan", "PicturePlan plan_review_picture"),
     (
         "video_program",
-        "ProgramEditOutcome ProgramMode apply_director_params apply_pin_edit apply_program_mode",
+        "ProgramEditOutcome ProgramMode apply_director_params apply_pin_edit apply_program_mode "
+        "apply_shot_framing",
     ),
     (
         "video_reframe",
-        "AutoReframeResult CaptionsConfigResult FaceDetection FaceLandmarks Point2D "
-        "ReframeConfig ReframeUpdateResult RenderedCaptionsResult SampledFrameDetections "
-        "auto_reframe_camera configure_program_captions render_project_captions "
-        "set_camera_reframe set_shot_reframe",
+        "AutoReframeResult FaceDetection FaceLandmarks Point2D ReframeConfig "
+        "RenderedCaptionsResult SampledFrameDetections apply_camera_framing apply_captions "
+        "apply_outputs auto_reframe_camera render_project_captions",
     ),
     (
         "video_render",

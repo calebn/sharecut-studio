@@ -268,7 +268,7 @@ def test_history_diff_names_a_caption_only_and_a_camera_file_only_step(
         "overlays_captions_changed": True,
         "sources_video_changed": False,
     }
-    assert "overlays or captions changed" in captions.summary
+    assert "overlays, captions or outputs changed" in captions.summary
     assert "shot list changed" not in captions.summary
     storage = service.diff(
         from_index=_index(minimal_project, "after captions"),

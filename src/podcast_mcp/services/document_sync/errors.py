@@ -90,6 +90,10 @@ CODED_PAYLOAD_TYPES = frozenset(
         "TrimOverlay",
         "UpdateOverlay",
         "RemoveOverlay",
+        "SetShotFraming",
+        "SetCameraFraming",
+        "SetCaptions",
+        "SetOutputs",
     }
 )
 

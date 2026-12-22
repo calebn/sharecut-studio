@@ -5,7 +5,7 @@ from typing import Literal
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.video import OverlayKind
+from podcast_mcp.models.video import Aspect, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
@@ -18,6 +18,12 @@ _OVERLAY_COMMANDS: dict[str, DocumentCommandType] = {
     "trim": "TrimOverlay",
     "update": "UpdateOverlay",
     "remove": "RemoveOverlay",
+}
+_PICTURE_COMMANDS: dict[str, DocumentCommandType] = {
+    "frame_shot": "SetShotFraming",
+    "frame_camera": "SetCameraFraming",
+    "captions": "SetCaptions",
+    "outputs": "SetOutputs",
 }
 
 
@@ -113,6 +119,34 @@ def video_overlay_tool(
     return to_json(submit_host_command_result(project_path, _OVERLAY_COMMANDS[action], payload))
 
 
+def video_picture_tool(
+    project_path: str,
+    action: Literal["frame_shot", "frame_camera", "captions", "outputs"],
+    shot_id: str | None = None,
+    camera_id: str | None = None,
+    framing: dict[str, object] | None = None,
+    clear: Aspect | bool | None = None,
+    enabled: bool | None = None,
+    style_id: str | None = None,
+    max_lines: int | None = None,
+    outputs: list[dict[str, object]] | None = None,
+) -> str:
+    if action not in _PICTURE_COMMANDS:
+        raise CodedValueError(f"unknown action {action}", code="invalid_arguments")
+    given = {
+        "shot_id": shot_id,
+        "camera_id": camera_id,
+        "framing": framing,
+        "clear": clear,
+        "enabled": enabled,
+        "style_id": style_id,
+        "max_lines": max_lines,
+        "outputs": outputs,
+    }
+    payload = {k: v for k, v in given.items() if v is not None}
+    return to_json(submit_host_command_result(project_path, _PICTURE_COMMANDS[action], payload))
+
+
 def register(mcp: MCPServer) -> None:
     mcp.tool(
         description=(
@@ -123,7 +157,8 @@ def register(mcp: MCPServer) -> None:
     mcp.tool(
         description=(
             "Direct the episode's camera Program. action show (read-only): mode, director "
-            "settings, switch count and every shot with its reason and lock. action mode: "
+            "settings, switch count, every shot with its reason, lock and crops, each camera "
+            "with its default crop, the captions and the export frame rates. action mode: "
             "auto cuts the whole show now and re-cuts the window around each later edit; "
             "manual keeps the shots and edits only move them. action params: director is a "
             "dict of min_shot_sec, max_shot_sec, interjection_sec, lead_in_sec, "
@@ -167,3 +202,21 @@ def register(mcp: MCPServer) -> None:
             "start), invalid_arguments (the row is taken there, or a trim under 0.05 s)."
         )
     )(video_overlay_tool)
+    mcp.tool(
+        description=(
+            "Change how the finished picture looks: the crop of a shot or a camera, the "
+            "captions and the export frame rates. Read them with video_program_tool action "
+            "show. framing is one crop box: aspect (16:9, 9:16 or 1:1), cx and cy (the center, "
+            "0 to 1 across and down, default 0.5) and zoom (1 or more, default 1). action "
+            "frame_shot: shot_id and framing, or clear with the aspect whose crop to remove; a "
+            "shot keeps one crop per aspect, and a crop pins the shot so the director keeps it. "
+            "Clearing leaves the pin. action frame_camera: camera_id and framing, or clear "
+            "true; its shots with no crop of their own use it. action captions: any of enabled, "
+            "style_id and max_lines; the rest stay. action outputs: outputs, the whole list of "
+            "{aspect, fps_num, fps_den} to export at (30000 over 1001 is 29.97); an aspect left "
+            "out uses its preset's rate, and an empty list clears them all. Host-only; an "
+            "agent's change waits for the host; each change is one undo step. Codes: "
+            "project_has_no_video, shot_not_found, camera_not_found, invalid_payload (a "
+            "missing, extra or out-of-range field)."
+        )
+    )(video_picture_tool)

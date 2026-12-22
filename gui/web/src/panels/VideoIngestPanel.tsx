@@ -1,13 +1,13 @@
 import { useId, useMemo, useState } from "react";
 import type {
   VideoCameraMediaResponse,
-  VideoCameraResponse,
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
   VideoStorageMode,
 } from "../api";
 import { useVideoIngest, type VideoIngestModel } from "../hooks/useVideoIngest";
 import { useDaw } from "../state/useDaw";
+import type { ProgramFramingView } from "../types/project.generated";
 import {
   Button,
   InlineError,
@@ -21,6 +21,7 @@ import {
   resolveTrackDisplayName,
   type VideoIngestTrackOption,
 } from "../video/videoIngestTracks";
+import { savedCameraFraming } from "../video/videoReframeMath";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoCollectMedia } from "./VideoCollectMedia";
 
@@ -77,14 +78,11 @@ function syncSummaryLabel(media: VideoCameraMediaResponse): string {
   return `${state} (${latest.method}, ${pct}%)`;
 }
 
-function framingBadgeLabel(cam: VideoCameraResponse): string | null {
-  const framing = cam.framing_default;
+function framingBadgeLabel(framing: ProgramFramingView | null): string | null {
   if (!framing) return null;
-  const aspect = framing.aspect.trim();
-  if (!aspect) return null;
-  return Number.isFinite(framing.zoom) && framing.zoom > 1.005
-    ? `${aspect} · ${framing.zoom.toFixed(2)}x`
-    : aspect;
+  return framing.zoom > 1.005
+    ? `${framing.aspect} · ${framing.zoom.toFixed(2)}x`
+    : framing.aspect;
 }
 
 function rotationBadgeLabel(media: VideoCameraMediaResponse): string | null {
@@ -168,6 +166,8 @@ export function VideoIngestPanelView({
   const offsetInputId = useId();
   const lipInputId = useId();
 
+  const program = useDaw((s) => s.project?.video);
+
   const hasCameras = model.cameras.length > 0;
   const hasVideoCandidates =
     model.folderDiscovery?.people.some(
@@ -243,7 +243,9 @@ export function VideoIngestPanelView({
           <ul className="video-ingest-list">
             {model.cameras.map((cam) => {
               const title = cam.label.trim() || cam.camera_id;
-              const framingBadge = framingBadgeLabel(cam);
+              const framingBadge = framingBadgeLabel(
+                savedCameraFraming(program, cam.camera_id),
+              );
               return (
                 <li key={cam.camera_id} className="video-ingest-card">
                   <div className="video-ingest-row">

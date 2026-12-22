@@ -207,45 +207,6 @@ describe("videoMonitor API adapter", () => {
     }
   });
 
-  it("accepts optional null/valid framing_default and rejects malformed framing_default", async () => {
-    const camNull = videoCamera({ framing_default: null });
-    reply({ visible: true, cameras: [camNull] });
-    await expect(fetchVideoCameras(PROJECT_PATH)).resolves.toEqual({
-      visible: true,
-      cameras: [camNull],
-    });
-
-    const camSaved = videoCamera({
-      framing_default: { aspect: "9:16", cx: 0.42, cy: 0.36, zoom: 1.25 },
-    });
-    reply({ visible: true, cameras: [camSaved] });
-    await expect(fetchVideoCameras(PROJECT_PATH)).resolves.toEqual({
-      visible: true,
-      cameras: [camSaved],
-    });
-
-    for (const badFraming of [
-      "bad",
-      { aspect: "4:5", cx: 0.5, cy: 0.5, zoom: 1.0 },
-      { aspect: "9:16", cx: -0.1, cy: 0.5, zoom: 1.0 },
-      { aspect: "9:16", cx: 0.5, cy: 1.2, zoom: 1.0 },
-      { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 0.9 },
-    ]) {
-      reply({
-        visible: true,
-        cameras: [
-          {
-            ...videoCamera(),
-            framing_default: badFraming,
-          },
-        ],
-      });
-      await expect(fetchVideoCameras(PROJECT_PATH)).rejects.toThrow(
-        /unreadable/,
-      );
-    }
-  });
-
   it("reads where the show uses each camera, by camera", async () => {
     const row = cutTimeline();
     const spy = reply({ cameras: [row] });

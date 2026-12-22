@@ -5859,6 +5859,102 @@
         "cursor": "none",
         "follow": "none"
       }
+    },
+    {
+      "id": "daw.video.shotFraming",
+      "label": "Frame shot",
+      "effect": "project",
+      "service": "video_program.apply_shot_framing (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video framing shot",
+        "mcp": [
+          "video_picture_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Buttons in the Video studio's Reframe tab; CLI and MCP"
+      },
+      "tooltip": "Crop one shot for one aspect; the shot becomes pinned",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.cameraFraming",
+      "label": "Frame camera",
+      "effect": "project",
+      "service": "video_reframe.apply_camera_framing (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video framing camera",
+        "mcp": [
+          "video_picture_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Buttons in the Video studio's Reframe tab and the phone's reframe row; CLI and MCP"
+      },
+      "tooltip": "Crop every shot of a camera that has no crop of its own",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.captions",
+      "label": "Caption settings",
+      "effect": "project",
+      "service": "video_reframe.apply_captions (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video captions",
+        "mcp": [
+          "video_picture_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Settings in the Video studio's Reframe tab; CLI and MCP"
+      },
+      "tooltip": "Turn burned-in captions on or off and set their style and lines",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.outputs",
+      "label": "Export frame rates",
+      "effect": "project",
+      "service": "video_reframe.apply_outputs (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video outputs",
+        "mcp": [
+          "video_picture_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Rare setup for an export; CLI and MCP"
+      },
+      "tooltip": "Set the frame rate each aspect exports at",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
     }
   ]
 }

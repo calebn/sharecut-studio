@@ -11,6 +11,7 @@ import type {
   SetShotAnglePayload,
   UnpinShots,
 } from "./programPayloads";
+import { resultOf } from "./videoEdits";
 
 export type ProgramCommand =
   | { readonly kind: "pin"; readonly payload: PinShotPayload }
@@ -36,17 +37,6 @@ const TYPE_OF = {
   review: DocumentCommand.MarkShotsReviewed,
   mode: DocumentCommand.SetProgramMode,
 } as const satisfies Record<ProgramCommand["kind"], DocumentCommandType>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The handler's own result inside a document command reply; empty when it has none. */
-export function resultOf(reply: Readonly<Record<string, unknown>>) {
-  const payload = isRecord(reply.command) ? reply.command.payload : null;
-  const result = isRecord(payload) ? payload.result : null;
-  return isRecord(result) ? result : {};
-}
 
 export function parseProgramReply(
   reply: Readonly<Record<string, unknown>>,

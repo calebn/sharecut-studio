@@ -98,7 +98,6 @@ export interface AutoReframeResponse {
   split_recommended: boolean;
   outlier_count: number;
   confidence: number;
-  applied: boolean;
 }
 
 export interface BackgroundUploadStepResponse {
@@ -318,12 +317,6 @@ export interface CameraContinuityAuditResponse {
   has_gaps?: boolean;
   total_playable_duration_sec?: number;
   remux_required?: boolean;
-}
-
-export interface CaptionsConfigResponse {
-  enabled: boolean;
-  style_id?: string | null;
-  max_lines: number;
 }
 
 export interface ChooseShow {
@@ -2549,6 +2542,26 @@ export interface ProgramCameraView {
   follows_track_id: string;
   wide: boolean;
   synced: boolean;
+  framing_default: ProgramFramingView | null;
+}
+
+export interface ProgramCaptionsView {
+  enabled: boolean;
+  style_id: string | null;
+  max_lines: number;
+}
+
+export interface ProgramFramingView {
+  aspect: "16:9" | "9:16" | "1:1";
+  cx: number;
+  cy: number;
+  zoom: number;
+}
+
+export interface ProgramOutputView {
+  aspect: "16:9" | "9:16" | "1:1";
+  fps_num: number;
+  fps_den: number;
 }
 
 export interface ProgramShotView {
@@ -2563,6 +2576,7 @@ export interface ProgramShotView {
   reason: string | null;
   locked_by: "pin" | "reviewed" | "comment" | null;
   held_by_comment: string | null;
+  framing: Array<ProgramFramingView>;
 }
 
 export interface ProgramView {
@@ -2573,6 +2587,8 @@ export interface ProgramView {
   cameras: Array<ProgramCameraView>;
   shots: Array<ProgramShotView>;
   unreviewed_ids: Array<string>;
+  captions: ProgramCaptionsView;
+  outputs: Array<ProgramOutputView>;
 }
 
 export interface ProjectChunkExportPlanResponse {
@@ -3338,16 +3354,6 @@ export interface RecoveryLinkSummary {
   token: string;
   url: string;
   expires_at: string | null;
-}
-
-export interface ReframeUpdateResponse {
-  target_kind: "camera" | "shot";
-  target_id: string;
-  aspect?: string | null;
-  cx?: number | null;
-  cy?: number | null;
-  zoom?: number | null;
-  cleared?: boolean;
 }
 
 export interface RenderedCaptionsResponse {
@@ -4432,13 +4438,6 @@ export interface VideoCacheEvictionResponse {
   budget_bytes: number;
 }
 
-export interface VideoCameraFramingResponse {
-  aspect: "16:9" | "9:16" | "1:1";
-  cx: number;
-  cy: number;
-  zoom: number;
-}
-
 export interface VideoCameraImportResponse {
   camera_id: string;
   label: string;
@@ -4494,7 +4493,6 @@ export interface VideoCameraResponse {
   follows_track_id: string;
   wide: boolean;
   media: Array<VideoCameraMediaResponse>;
-  framing_default?: VideoCameraFramingResponse | null;
 }
 
 export interface VideoCameraSyncItemResponse {
@@ -4909,7 +4907,6 @@ export interface ApiRouteResponses {
   readonly "GET /api/tunnel/status": TunnelStatusResponse;
   readonly "GET /api/video/cameras": VideoCamerasResponse;
   readonly "GET /api/video/cameras/{camera_id}/segments/continuity": CameraContinuityAuditResponse;
-  readonly "GET /api/video/captions/config": CaptionsConfigResponse;
   readonly "GET /api/video/export/readiness": VideoExportReadinessResponse;
   readonly "GET /api/video/manifest/{quick_fp}": VideoManifestResponse;
   readonly "GET /api/video/native-capture/backend": NativeCaptureBackendResponse;
@@ -5088,7 +5085,4 @@ export interface ApiRouteResponses {
   readonly "PUT /api/pipeline/config": PipelineConfigResponse;
   readonly "PUT /api/review/{token}/daw/transcript/vocabulary": GuestTranscriptVocabularyResponse;
   readonly "PUT /api/transcript/vocabulary": TranscriptVocabularyResponse;
-  readonly "PUT /api/video/cameras/{camera_id}/reframe": ReframeUpdateResponse;
-  readonly "PUT /api/video/captions/config": CaptionsConfigResponse;
-  readonly "PUT /api/video/shots/{shot_id}/reframe": ReframeUpdateResponse;
 }

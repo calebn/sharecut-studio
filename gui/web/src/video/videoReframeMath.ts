@@ -1,22 +1,24 @@
 import type {
   AutoReframeResponse,
   CaptionFormat,
-  CaptionsConfigResponse,
   CropReframeAspect,
-  ReframeUpdateResponse,
   RenderedCaptionsResponse,
   VideoCameraResponse,
   VideoCamerasSnapshot,
   WireReframeAspect,
 } from "../api";
+import type {
+  ProgramCaptionsView,
+  ProgramFramingView,
+  ProgramShotView,
+  ProgramView,
+} from "../types/project.generated";
 
 export type ReframeSnapshot = {
   readonly projectPath: string;
   readonly visible: boolean;
   readonly cameras: readonly VideoCameraResponse[];
-  readonly lastUpdate: ReframeUpdateResponse | null;
   readonly autoResult: AutoReframeResponse | null;
-  readonly savedCaptions: CaptionsConfigResponse | null;
   readonly renderedCaptions: RenderedCaptionsResponse | null;
 };
 
@@ -30,9 +32,7 @@ export function buildCameraLoadSnapshot(
     projectPath,
     visible: camResp.visible && camResp.cameras.length > 0,
     cameras: camResp.visible ? camResp.cameras : [],
-    lastUpdate: same ? prev.lastUpdate : null,
     autoResult: same ? prev.autoResult : null,
-    savedCaptions: same ? prev.savedCaptions : null,
     renderedCaptions: same ? prev.renderedCaptions : null,
   };
 }
@@ -101,13 +101,103 @@ export type FramingDraft = {
   readonly zoom: number;
 };
 
-export type CaptionsDraft = {
+/** A crop on screen; 4:5 is for previews and captions, and is never saved. */
+export type ShownCrop = FramingDraft & { readonly aspect: CropReframeAspect };
+
+export type CaptionSettingsDraft = {
   readonly enabled: boolean;
   readonly styleId: string;
   readonly maxLines: number;
+};
+
+/** How to write the caption file; never saved in the project. */
+export type CaptionRenderOptions = {
   readonly fmt: CaptionFormat;
   readonly highlightActiveWord: boolean;
 };
+
+export type CaptionsDraft = CaptionSettingsDraft & CaptionRenderOptions;
+
+/**
+ * Values shown over what the Program holds until they are saved. Those sent while
+ * offline show until the Program next changes, so a later Undo is never hidden.
+ */
+export type LocalEdits<T> = {
+  readonly values: Partial<T>;
+  readonly queued?: {
+    readonly values: Partial<T>;
+    readonly over: ProgramView;
+  };
+};
+type EditsByKey<T> = Readonly<Record<string, LocalEdits<T>>>;
+
+export function shownEdits<T>(
+  edits: EditsByKey<T>,
+  key: string,
+  program: ProgramView | null,
+): Partial<T> {
+  const own = ownGet(edits, key);
+  return { ...liveQueued(own, program)?.values, ...own?.values };
+}
+
+function liveQueued<T>(
+  own: LocalEdits<T> | undefined,
+  program: ProgramView | null,
+): LocalEdits<T>["queued"] {
+  return own?.queued?.over === program ? own.queued : undefined;
+}
+
+/**
+ * Lays a change over `saved` and any queued values; a value back at theirs follows
+ * the project again.
+ */
+export function editOver<T extends object>(
+  edits: EditsByKey<T>,
+  key: string,
+  program: ProgramView | null,
+  saved: T,
+  change: (cur: T) => Partial<T>,
+): EditsByKey<T> {
+  const own = ownGet(edits, key);
+  const queued = liveQueued(own, program);
+  const base = { ...saved, ...queued?.values };
+  const next = { ...own?.values, ...change({ ...base, ...own?.values }) };
+  const values = Object.fromEntries(
+    Object.entries(next).filter(
+      ([field, value]) => base[field as keyof T] !== value,
+    ),
+  ) as Partial<T>;
+  return { ...edits, [key]: { values, ...(queued ? { queued } : {}) } };
+}
+
+/** `sent` waits offline as `values`: they show until the Program changes from `over`. */
+export function queueSentEdits<T>(
+  edits: EditsByKey<T>,
+  key: string,
+  sent: Partial<T>,
+  queued: { readonly values: Partial<T>; readonly over: ProgramView },
+): EditsByKey<T> {
+  const values = ownGet(dropSentEdits(edits, key, sent), key)?.values ?? {};
+  return { ...edits, [key]: { values, queued } };
+}
+
+/** What stays local after `sent` reached the server: only values changed since. */
+export function dropSentEdits<T>(
+  edits: EditsByKey<T>,
+  key: string,
+  sent: Partial<T>,
+): EditsByKey<T> {
+  const own = ownGet(edits, key);
+  if (!own) return edits;
+  const left = Object.fromEntries(
+    Object.entries(own.values).filter(
+      ([field, value]) => sent[field as keyof T] !== value,
+    ),
+  ) as Partial<T>;
+  return Object.keys(left).length > 0
+    ? { ...edits, [key]: { values: left } }
+    : omitRecordKey(edits, key);
+}
 
 export function omitRecordKey<V>(
   record: Readonly<Record<string, V>>,
@@ -411,29 +501,43 @@ export function cameraFramingScopeKey(
   return `${projectPath}\0${cameraId ?? ""}`;
 }
 
-export function resolveSavedCameraFraming(
-  camera: VideoCameraResponse | null | undefined,
-): {
-  readonly aspect: CropReframeAspect;
-  readonly framing: FramingDraft;
-} | null {
-  const saved = camera?.framing_default;
-  if (!saved) return null;
-  if (
-    saved.aspect !== "16:9" &&
-    saved.aspect !== "9:16" &&
-    saved.aspect !== "1:1"
-  ) {
-    return null;
-  }
-  return {
-    aspect: saved.aspect,
-    framing: clampFramingDraft({
-      cx: saved.cx,
-      cy: saved.cy,
-      zoom: saved.zoom,
-    }),
-  };
+export function savedCameraFraming(
+  program: ProgramView | null | undefined,
+  cameraId: string | null,
+): ProgramFramingView | null {
+  return (
+    program?.cameras.find((cam) => cam.id === cameraId)?.framing_default ?? null
+  );
+}
+
+/** The crop an export of `aspect` takes from the shot; 4:5 borrows 9:16, then 1:1. */
+export function savedShotFraming(
+  shot: ProgramShotView,
+  aspect: CropReframeAspect,
+): ProgramFramingView | null {
+  const held = aspect === "4:5" ? ["9:16", "1:1"] : [aspect];
+  return (
+    held
+      .map((want) => shot.framing.find((box) => box.aspect === want))
+      .find((box) => box !== undefined) ?? null
+  );
+}
+
+/** The crop a camera shows with no local edits. */
+export function shownCameraCrop(saved: ProgramFramingView | null): ShownCrop {
+  return saved
+    ? { aspect: saved.aspect, ...clampFramingDraft(saved) }
+    : { aspect: "9:16", ...DEFAULT_FRAMING };
+}
+
+/** True when a crop box, once clamped, is the crop on screen. */
+export function isSameCrop(
+  box: (FramingDraft & { readonly aspect: string }) | null,
+  shown: ShownCrop,
+): boolean {
+  if (box?.aspect !== shown.aspect) return false;
+  const { cx, cy, zoom } = clampFramingDraft(box);
+  return cx === shown.cx && cy === shown.cy && zoom === shown.zoom;
 }
 
 export type EchoFocusPending = {
@@ -487,19 +591,6 @@ export function syncEchoedFocus(params: {
   }
 }
 
-export function patchCameraFramingDefault(
-  cameras: readonly VideoCameraResponse[],
-  cameraId: string,
-  framing: NonNullable<VideoCameraResponse["framing_default"]> | null,
-): readonly VideoCameraResponse[] {
-  if (!cameras.some((cam) => cam.camera_id === cameraId)) {
-    return cameras;
-  }
-  return cameras.map((cam) =>
-    cam.camera_id === cameraId ? { ...cam, framing_default: framing } : cam,
-  );
-}
-
 export function resolveSelectedCameraId(params: {
   readonly cameras: readonly VideoCameraResponse[];
   readonly manual: string | undefined;
@@ -536,23 +627,16 @@ export function resolveSelectedShotId(params: {
   return cleanShots[0] ?? "shot-1";
 }
 
-/**
- * Overlay persisted server `program.captions` (`enabled`, `style_id`, clamped
- * `max_lines`) onto `base` while preserving local-only render fields (`fmt`,
- * `highlightActiveWord`).
- */
-export function hydrateCaptionsDraft(
-  saved: CaptionsConfigResponse | null | undefined,
-  base: CaptionsDraft,
-): CaptionsDraft {
-  if (!saved) return base;
-  const cleanStyle =
-    typeof saved.style_id === "string" ? saved.style_id.trim() : "";
+/** The saved caption settings as the panel shows them. */
+export function shownCaptionSettings(
+  saved: ProgramCaptionsView | null,
+): CaptionSettingsDraft {
   return {
-    ...base,
-    enabled: saved.enabled,
-    styleId: cleanStyle || base.styleId,
-    maxLines: clampCaptionLineLimit(saved.max_lines),
+    enabled: saved?.enabled ?? DEFAULT_CAPTIONS.enabled,
+    styleId: saved?.style_id ?? DEFAULT_CAPTIONS.styleId,
+    maxLines: clampCaptionLineLimit(
+      saved?.max_lines ?? DEFAULT_CAPTIONS.maxLines,
+    ),
   };
 }
 
@@ -566,10 +650,13 @@ export function clampNextCaptionLines(
 
 export const DEFAULT_FRAMING: FramingDraft = { cx: 0.5, cy: 0.5, zoom: 1 };
 
-export const DEFAULT_CAPTIONS: CaptionsDraft = {
-  enabled: true,
+export const DEFAULT_CAPTIONS: CaptionSettingsDraft = {
+  enabled: false,
   styleId: "default",
   maxLines: 2,
+};
+
+export const DEFAULT_CAPTION_RENDER: CaptionRenderOptions = {
   fmt: "ass",
   highlightActiveWord: false,
 };
@@ -629,46 +716,5 @@ export function stepFramingZoom(
     cx: cur.cx,
     cy: cur.cy,
     zoom: cur.zoom + deltaZoom,
-  });
-}
-
-export function patchCaptionsOverrideMap(
-  prev: Readonly<Record<string, CaptionsDraft>>,
-  projectPath: string,
-  saved: CaptionsConfigResponse,
-  defaults: CaptionsDraft,
-): Readonly<Record<string, CaptionsDraft>> {
-  const nextOverride = nextCaptionsAfterSave(
-    ownGet(prev, projectPath),
-    saved,
-    defaults,
-  );
-  return nextOverride === null
-    ? omitRecordKey(prev, projectPath)
-    : { ...prev, [projectPath]: nextOverride };
-}
-
-/**
- * Reconcile local caption draft state after `configureVideoCaptions` succeeds:
- * drops the override when local-only render fields match `defaults` so
- * `savedCaptions` becomes the single source of truth, otherwise keeps only the
- * local-only fields layered over `saved`.
- */
-export function nextCaptionsAfterSave(
-  currentOverride: CaptionsDraft | undefined,
-  saved: CaptionsConfigResponse,
-  defaults: CaptionsDraft,
-): CaptionsDraft | null {
-  if (
-    !currentOverride ||
-    (currentOverride.fmt === defaults.fmt &&
-      currentOverride.highlightActiveWord === defaults.highlightActiveWord)
-  ) {
-    return null;
-  }
-  return hydrateCaptionsDraft(saved, {
-    ...defaults,
-    fmt: currentOverride.fmt,
-    highlightActiveWord: currentOverride.highlightActiveWord,
   });
 }

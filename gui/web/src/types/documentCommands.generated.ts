@@ -82,6 +82,8 @@ export type DocumentCommandType =
   | "SelectSessionTake"
   | "SetActionDone"
   | "SetAgentReview"
+  | "SetCameraFraming"
+  | "SetCaptions"
   | "SetClipAutoReduction"
   | "SetClipFade"
   | "SetClipGain"
@@ -97,9 +99,11 @@ export type DocumentCommandType =
   | "SetFeedShow"
   | "SetJoinFadeLimit"
   | "SetJoinMode"
+  | "SetOutputs"
   | "SetProgramMode"
   | "SetRecordSessionName"
   | "SetShotAngle"
+  | "SetShotFraming"
   | "SetTrackDebleed"
   | "SetTrackFader"
   | "SetTrackMedia"
@@ -219,6 +223,8 @@ export const DocumentCommand = {
   SelectSessionTake: "SelectSessionTake",
   SetActionDone: "SetActionDone",
   SetAgentReview: "SetAgentReview",
+  SetCameraFraming: "SetCameraFraming",
+  SetCaptions: "SetCaptions",
   SetClipAutoReduction: "SetClipAutoReduction",
   SetClipFade: "SetClipFade",
   SetClipGain: "SetClipGain",
@@ -234,9 +240,11 @@ export const DocumentCommand = {
   SetFeedShow: "SetFeedShow",
   SetJoinFadeLimit: "SetJoinFadeLimit",
   SetJoinMode: "SetJoinMode",
+  SetOutputs: "SetOutputs",
   SetProgramMode: "SetProgramMode",
   SetRecordSessionName: "SetRecordSessionName",
   SetShotAngle: "SetShotAngle",
+  SetShotFraming: "SetShotFraming",
   SetTrackDebleed: "SetTrackDebleed",
   SetTrackFader: "SetTrackFader",
   SetTrackMedia: "SetTrackMedia",
@@ -325,7 +333,7 @@ export interface AddOverlayPayload {
   /** Row. A higher row shows on top; one row holds one at a time. */
   z?: number;
   /** A crop for each output aspect. */
-  framing?: Record<string, OverlayFrameBox> | null;
+  framing?: Record<string, FramingBox> | null;
   /** A media file inside the project folder. The same step adds it as source ref. */
   media_path?: string | null;
 }
@@ -716,6 +724,13 @@ export interface FillRoomTonePayload {
   end_sec?: number | null;
 }
 
+export interface FramingBox {
+  aspect: "16:9" | "9:16" | "1:1";
+  cx?: number;
+  cy?: number;
+  zoom?: number;
+}
+
 export interface HistoryEntryTarget {
   /** History entry id to go back to: a step's after_id, a single entry's id (history_list groups), or the first entry for the episode's start. */
   entry_id: string;
@@ -804,11 +819,10 @@ export interface MoveSegmentPayload {
   insert_at: number;
 }
 
-export interface OverlayFrameBox {
+export interface OutputRate {
   aspect: "16:9" | "9:16" | "1:1";
-  cx?: number;
-  cy?: number;
-  zoom?: number;
+  fps_num: number;
+  fps_den?: number;
 }
 
 /** Clipboard extract for PasteSegment (opaque dict-compatible fields). */
@@ -1098,6 +1112,24 @@ export interface SetAgentReviewPayload {
   mode: "required" | "off";
 }
 
+export interface SetCameraFramingPayload {
+  /** The camera to frame. */
+  camera_id: string;
+  /** The crop for this camera's shots that have none of their own. */
+  framing?: FramingBox | null;
+  /** Instead of framing: remove the camera's crop. */
+  clear?: boolean;
+}
+
+export interface SetCaptionsPayload {
+  /** Burn captions into the picture. */
+  enabled?: boolean | null;
+  /** The caption style's name. */
+  style_id?: string | null;
+  /** Most lines on screen at once. */
+  max_lines?: number | null;
+}
+
 export interface SetClipAutoReductionPayload {
   clip_id: string;
   auto_reduction: boolean;
@@ -1200,6 +1232,11 @@ export interface SetJoinModePayload {
   join_in_mode: "fade" | "crossfade" | "cut" | ClipJoinMode;
 }
 
+export interface SetOutputsPayload {
+  /** The frame rate to export each aspect at, as fps_num over fps_den. Replaces the whole list; an aspect left out exports at its preset's own rate. */
+  outputs: Array<OutputRate>;
+}
+
 export interface SetProgramModePayload {
   /** auto: the director cuts the whole show now and re-cuts the window around each later edit. manual: shots stay as they are and edits only move them. */
   mode: "auto" | "manual";
@@ -1217,6 +1254,15 @@ export interface SetShotAnglePayload {
   cam: string;
   /** Cameras shown beside cam, for a split or a grid of up to 9 cameras. */
   also?: Array<string>;
+}
+
+export interface SetShotFramingPayload {
+  /** The shot to frame. */
+  shot_id: string;
+  /** The crop for its aspect; the shot's other aspects keep theirs. The shot becomes pinned. */
+  framing?: FramingBox | null;
+  /** Instead of framing: the aspect whose crop to remove. */
+  clear?: "16:9" | "9:16" | "1:1" | null;
 }
 
 export interface SetTrackDebleedPayload {
@@ -1469,7 +1515,7 @@ export interface UpdateOverlayPayload {
   /** As in AddOverlay, for a ref the project does not have yet. */
   media_path?: string | null;
   /** Replaces every crop. An empty object clears them. */
-  framing?: Record<string, OverlayFrameBox> | null;
+  framing?: Record<string, FramingBox> | null;
   start?: number | null;
   end?: number | null;
   z?: number | null;
@@ -1613,6 +1659,8 @@ export type DocumentCommandPayloads = {
   SelectSessionTake: SelectSessionTakePayload;
   SetActionDone: SetActionDonePayload;
   SetAgentReview: SetAgentReviewPayload;
+  SetCameraFraming: SetCameraFramingPayload;
+  SetCaptions: SetCaptionsPayload;
   SetClipAutoReduction: SetClipAutoReductionPayload;
   SetClipFade: SetClipFadePayload;
   SetClipGain: SetClipGainPayload;
@@ -1628,9 +1676,11 @@ export type DocumentCommandPayloads = {
   SetFeedShow: SetFeedShowPayload;
   SetJoinFadeLimit: SetJoinFadeLimitPayload;
   SetJoinMode: SetJoinModePayload;
+  SetOutputs: SetOutputsPayload;
   SetProgramMode: SetProgramModePayload;
   SetRecordSessionName: SetRecordSessionNamePayload;
   SetShotAngle: SetShotAnglePayload;
+  SetShotFraming: SetShotFramingPayload;
   SetTrackDebleed: SetTrackDebleedPayload;
   SetTrackFader: SetTrackFaderPayload;
   SetTrackMedia: SetTrackMediaPayload;

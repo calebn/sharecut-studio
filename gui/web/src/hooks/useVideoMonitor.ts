@@ -8,6 +8,7 @@ import {
   type VideoManifestResponse,
   type VideoStillResponse,
 } from "../api";
+import { useDaw } from "../state/useDaw";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { readLocal, writeLocal } from "../utils/storage";
 import { type CameraTimeline, fileSecOf } from "../video/cameraTimeline";
@@ -45,6 +46,7 @@ import {
   clampFramingDraft,
   normalizeFocusId,
   resolveSelectedCameraId,
+  savedCameraFraming,
 } from "../video/videoReframeMath";
 import { useCameraTimelines, useShownFiles } from "./useCameraTimelines";
 import { useProjectMutation } from "./useProjectMutation";
@@ -478,6 +480,7 @@ export function useVideoMonitor(
     ];
   }, [cameraStates, selectedCameraId]);
 
+  const program = useDaw((s) => s.project?.video);
   const framePlan = useMemo<CompositorFramePlan>(() => {
     const spec = ASPECT_RATIOS[aspectRatio];
     const compositorCameras: CompositorCameraInput[] = orderedCameras.map(
@@ -495,9 +498,8 @@ export function useVideoMonitor(
           };
         }
         const dims = primaryMediaDimensions(entry.camera);
-        const framing = entry.camera.framing_default
-          ? clampFramingDraft(entry.camera.framing_default)
-          : null;
+        const saved = savedCameraFraming(program, entry.camera.camera_id);
+        const framing = saved && clampFramingDraft(saved);
         return {
           cameraId: entry.camera.camera_id,
           sourceWidth: dims.width,
@@ -522,7 +524,7 @@ export function useVideoMonitor(
       gutterPx:
         effectiveLayout === "single" || effectiveLayout === "wide" ? 0 : 8,
     });
-  }, [aspectRatio, effectiveLayout, orderedCameras]);
+  }, [aspectRatio, effectiveLayout, orderedCameras, program]);
 
   const setSelectedCameraId = useCallback(
     (cameraId: string) => {

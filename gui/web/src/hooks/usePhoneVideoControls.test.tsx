@@ -6,8 +6,8 @@ import {
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoPrepare,
-  setCameraReframe,
   startVideoPrepare,
+  submitDocumentCommand,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import {
@@ -17,6 +17,13 @@ import {
   videoManifest,
   videoPrepareRow,
 } from "../test/videoMonitorFixtures";
+import {
+  autoReframeResult,
+  moveProgram,
+  pictureHost,
+  showEpisode,
+  shownProgram,
+} from "../test/videoReframeFixtures";
 import { usePhoneVideoControls } from "./usePhoneVideoControls";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -28,14 +35,20 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoCameras: vi.fn(),
   fetchCameraTimelines: vi.fn(),
   fetchVideoManifest: vi.fn(),
-  setCameraReframe: vi.fn(),
+  submitDocumentCommand: vi.fn(),
 }));
 
 const PROJECT_A = "/episodes/ep-a/episode.sharecut";
 const PROJECT_B = "/episodes/ep-b/episode.sharecut";
 
+const announceStatus = vi.fn();
+const sentFraming = () =>
+  vi.mocked(submitDocumentCommand).mock.lastCall?.slice(0, 3);
+
 describe("usePhoneVideoControls", () => {
   beforeEach(() => {
+    showEpisode(PROJECT_A);
+    useDawStore.setState({ announceStatus });
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
       cameras: [
@@ -61,15 +74,7 @@ describe("usePhoneVideoControls", () => {
     vi.mocked(fetchVideoManifest).mockImplementation(async (_p, fp) =>
       videoManifest({ quick_fp: fp }),
     );
-    vi.mocked(setCameraReframe).mockResolvedValue({
-      target_kind: "camera",
-      target_id: "cam-a",
-      aspect: "9:16",
-      cx: 0.5,
-      cy: 0.5,
-      zoom: 1.25,
-      cleared: false,
-    });
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
   });
 
   afterEach(() => {
@@ -135,7 +140,7 @@ describe("usePhoneVideoControls", () => {
         aspectRatio: "4:5",
       });
     });
-    expect(setCameraReframe).not.toHaveBeenCalled();
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
     expect(result.current.error).toBe(
       "Camera reframe supports 16:9, 9:16, or 1:1 aspects.",
     );
@@ -149,23 +154,25 @@ describe("usePhoneVideoControls", () => {
     await act(async () => {
       await result.current.stepReframe({ type: "zoom_in" });
     });
-    expect(setCameraReframe).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
-        cameraId: "cam-a",
+    expect(sentFraming()).toEqual([
+      PROJECT_A,
+      "SetCameraFraming",
+      {
+        camera_id: "cam-a",
         framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
-      }),
-    );
+      },
+    ]);
+    expect(announceStatus).toHaveBeenLastCalledWith("Saved camera framing", {
+      undo: useDawStore.getState().project?.history.head_id,
+    });
 
     await act(async () => {
       await result.current.stepReframe({ type: "reset" });
     });
-    expect(setCameraReframe).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
-        cameraId: "cam-a",
-        framing: null,
-      }),
+    expect(sentFraming()?.[2]).toEqual({ camera_id: "cam-a", clear: true });
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Cleared camera framing",
+      expect.objectContaining({ undo: expect.any(String) }),
     );
   });
 
@@ -183,7 +190,9 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.reframeState.zoom).toBe(1.25);
     expect(result.current.reframeState.isDirty).toBe(true);
 
-    vi.mocked(setCameraReframe).mockRejectedValueOnce(new Error("Save failed"));
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("Save failed"),
+    );
     await act(async () => {
       await result.current.stepReframe({ type: "reset" });
     });
@@ -191,20 +200,10 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.reframeState.zoom).toBe(1.25);
     expect(result.current.reframeState.isDirty).toBe(true);
 
-    vi.mocked(setCameraReframe).mockResolvedValueOnce({
-      target_kind: "camera",
-      target_id: "cam-b",
-      aspect: "16:9",
-      cx: 0.45,
-      cy: 0.5,
-      zoom: 1,
-      cleared: false,
-    });
     act(() => {
       result.current.selectCamera("cam-b");
     });
     expect(result.current.reframeState.zoom).toBe(1);
-    expect(result.current.lastReframe).toBeNull();
 
     await act(async () => {
       await result.current.stepReframe({
@@ -212,19 +211,15 @@ describe("usePhoneVideoControls", () => {
         direction: "left",
       });
     });
-    expect(setCameraReframe).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        cameraId: "cam-b",
-        framing: { aspect: "16:9", cx: 0.45, cy: 0.5, zoom: 1 },
-      }),
-    );
-    expect(result.current.lastReframe?.target_id).toBe("cam-b");
+    expect(sentFraming()?.[2]).toEqual({
+      camera_id: "cam-b",
+      framing: { aspect: "16:9", cx: 0.45, cy: 0.5, zoom: 1 },
+    });
 
     act(() => {
       result.current.selectCamera("cam-a");
     });
     expect(result.current.reframeState.zoom).toBe(1.25);
-    expect(result.current.lastReframe?.target_id).toBe("cam-a");
   });
 
   it("handles control chars in labels, non-positive viewports, and prefers synced default camera", async () => {
@@ -268,7 +263,7 @@ describe("usePhoneVideoControls", () => {
 
   it("isolates inflight reframe errors and monitor/detent state across project switches", async () => {
     let rejectReframe!: (err: Error) => void;
-    vi.mocked(setCameraReframe).mockImplementation(
+    vi.mocked(submitDocumentCommand).mockImplementation(
       () =>
         new Promise((_, reject) => {
           rejectReframe = reject;
@@ -465,227 +460,154 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("wires auto_frame_face to autoReframeCamera, clamps response floats, and keeps lastAutoReframe/lastReframe mutually exclusive", async () => {
-    vi.mocked(autoReframeCamera).mockResolvedValueOnce({
-      camera_id: "cam-a",
-      aspect: "9:16",
-      cx: 0.36,
-      cy: 0.42,
-      zoom: 1.5,
-      source: "yunet",
-      pixel_crop: { x: 100, y: 20, width: 608, height: 1080 },
-      sampled_frames: 5,
-      face_frames: 4,
-      face_count_median: 1,
-      split_recommended: true,
-      outlier_count: 0,
-      confidence: 0.91,
-      applied: true,
-    });
-
+  it("saves the auto frame it computed and drops its label once the crop moves on", async () => {
+    vi.mocked(autoReframeCamera).mockResolvedValueOnce(
+      autoReframeResult({ aspect: "16:9", cx: 0.36, cy: 0.42, zoom: 1.5 }),
+    );
     const { result } = renderHook(() =>
       usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
     );
     await waitFor(() => expect(result.current.visible).toBe(true));
+    const step = (action: Parameters<typeof result.current.stepReframe>[0]) =>
+      act(() => result.current.stepReframe(action));
 
-    await act(async () => {
-      await result.current.stepReframe({
-        type: "set_aspect",
-        aspectRatio: "9:16",
-      });
-    });
-    expect(result.current.lastReframe).not.toBeNull();
-    expect(result.current.lastAutoReframe).toBeNull();
-
-    vi.mocked(setCameraReframe).mockClear();
-    await act(async () => {
-      await result.current.stepReframe({ type: "auto_frame_face" });
-    });
-    expect(setCameraReframe).not.toHaveBeenCalled();
+    await step({ type: "auto_frame_face" });
     expect(autoReframeCamera).toHaveBeenCalledWith(
       expect.objectContaining({
         projectPath: PROJECT_A,
         cameraId: "cam-a",
-        aspect: "9:16",
-        applyToCamera: true,
+        aspect: "16:9",
       }),
     );
+    const box = { aspect: "16:9", cx: 0.36, cy: 0.42, zoom: 1.5 };
+    expect(sentFraming()?.[2]).toEqual({ camera_id: "cam-a", framing: box });
     expect(result.current.reframeState).toEqual({
-      aspectRatio: "9:16",
+      aspectRatio: "16:9",
       focalX: 0.36,
       focalY: 0.42,
       zoom: 1.5,
       autoFramed: true,
       isDirty: true,
     });
-    expect(result.current.lastAutoReframe?.source).toBe("yunet");
-    expect(result.current.lastReframe).toBeNull();
+    expect(result.current.lastAutoReframe?.face_frames).toBe(22);
 
-    // Failed auto-reframe does not clobber existing state; manual pan clears lastAutoReframe.
     vi.mocked(autoReframeCamera).mockRejectedValueOnce(
       new Error("Detector offline"),
     );
-    await act(async () => {
-      await result.current.stepReframe({ type: "auto_frame_face" });
-    });
+    await step({ type: "auto_frame_face" });
     expect(result.current.error).toBe("Detector offline");
-    expect(result.current.lastAutoReframe?.source).toBe("yunet");
-    expect(result.current.reframeState.focalX).toBe(0.36);
+    expect(result.current.lastAutoReframe).not.toBeNull();
 
-    await act(async () => {
-      await result.current.stepReframe({
-        type: "nudge_pan",
-        direction: "right",
-      });
-    });
+    await step({ type: "nudge_pan", direction: "right" });
     expect(result.current.lastAutoReframe).toBeNull();
-    expect(result.current.lastReframe).not.toBeNull();
     expect(result.current.reframeState.autoFramed).toBe(false);
 
-    // Out-of-bounds server floats clamp cleanly into valid [0, 1] / [1, 4] bounds.
-    vi.mocked(autoReframeCamera).mockResolvedValueOnce({
+    // Numbers out of range are brought into range before they are saved.
+    vi.mocked(autoReframeCamera).mockResolvedValueOnce(
+      autoReframeResult({ aspect: "16:9", cx: 1.7, cy: -0.2, zoom: 6 }),
+    );
+    await step({ type: "auto_frame_face" });
+    expect(sentFraming()?.[2]).toEqual({
       camera_id: "cam-a",
-      aspect: "4:5",
-      cx: 1.7,
-      cy: -0.2,
-      zoom: 6,
-      source: "fallback",
-      pixel_crop: { x: 0, y: 0, width: 1080, height: 1080 },
-      sampled_frames: 3,
-      face_frames: 0,
-      face_count_median: 0,
-      split_recommended: false,
-      outlier_count: 0,
-      confidence: 0,
-      applied: true,
+      framing: { aspect: "16:9", cx: 1, cy: 0, zoom: 4 },
     });
-    await act(async () => {
-      await result.current.stepReframe({ type: "auto_frame_face" });
-    });
-    expect(result.current.reframeState).toEqual({
-      aspectRatio: "16:9",
-      focalX: 1,
-      focalY: 0,
-      zoom: 4,
-      autoFramed: true,
-      isDirty: true,
-    });
-
-    await act(async () => {
-      await result.current.refresh();
-    });
+    expect(result.current.reframeState.autoFramed).toBe(true);
+    await act(() => result.current.refresh());
     expect(result.current.lastAutoReframe).toBeNull();
-    expect(result.current.lastReframe).toBeNull();
   });
 
-  it("hydrates framing_default per camera on load/refresh and patches snapshot on setCameraReframe/reset/autoReframe", async () => {
-    vi.mocked(fetchVideoCameras)
-      .mockResolvedValueOnce({
-        visible: true,
+  it("shows each camera's saved framing and follows Undo and other windows", async () => {
+    const [camA, camB] = shownProgram().cameras;
+    if (!camA || !camB) throw new Error("Two cameras expected.");
+    const frame = (framing_default: typeof camA.framing_default) =>
+      moveProgram({
         cameras: [
-          videoCamera({
-            camera_id: "cam-a",
-            label: "Host",
-            framing_default: { aspect: "9:16", cx: 0.35, cy: 0.4, zoom: 1.5 },
-            media: [videoCameraMedia({ synced: true })],
-          }),
-          videoCamera({
-            camera_id: "cam-b",
-            label: "Guest",
+          { ...camA, framing_default },
+          {
+            ...camB,
             framing_default: { aspect: "1:1", cx: 0.6, cy: 0.5, zoom: 2 },
-            media: [
-              videoCameraMedia({
-                media_id: "m-b",
-                quick_fp: "fp-cam-b",
-                synced: true,
-              }),
-            ],
-          }),
-        ],
-      })
-      .mockResolvedValueOnce({
-        visible: true,
-        cameras: [
-          videoCamera({
-            camera_id: "cam-a",
-            label: "Host",
-            framing_default: { aspect: "16:9", cx: 0.25, cy: 0.5, zoom: 2 },
-            media: [videoCameraMedia({ synced: true })],
-          }),
+          },
         ],
       });
-    vi.mocked(autoReframeCamera).mockResolvedValueOnce({
-      camera_id: "cam-a",
-      aspect: "9:16",
-      cx: 0.42,
-      cy: 0.38,
-      zoom: 1.75,
-      source: "yunet",
-      pixel_crop: { x: 100, y: 20, width: 608, height: 1080 },
-      sampled_frames: 5,
-      face_frames: 5,
-      face_count_median: 1,
-      split_recommended: false,
-      outlier_count: 0,
-      confidence: 0.95,
-      applied: true,
-    });
-
+    frame({ aspect: "9:16", cx: 0.35, cy: 0.4, zoom: 1.5 });
     const { result } = renderHook(() =>
       usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
     );
     await waitFor(() => expect(result.current.visible).toBe(true));
-
-    expect(result.current.reframeState).toEqual({
+    expect(result.current.reframeState).toMatchObject({
       aspectRatio: "9:16",
       focalX: 0.35,
-      focalY: 0.4,
       zoom: 1.5,
-      autoFramed: false,
-      isDirty: true,
     });
-
-    act(() => result.current.selectCamera("cam-b"));
-    expect(result.current.reframeState).toEqual({
-      aspectRatio: "1:1",
-      focalX: 0.6,
-      focalY: 0.5,
-      zoom: 2,
-      autoFramed: false,
-      isDirty: true,
+    act(() => {
+      frame({ aspect: "16:9", cx: 0.25, cy: 0.5, zoom: 2 });
     });
-
-    // Reset on cam-b patches snapshot camera framing_default to null.
-    await act(async () => {
-      await result.current.stepReframe({ type: "reset" });
-    });
-    expect(result.current.cameras[1]?.framing_default).toBeNull();
-    expect(result.current.reframeState.isDirty).toBe(false);
-
-    // Back to cam-a, run auto_frame_face -> patches snapshot camera framing_default.
-    act(() => result.current.selectCamera("cam-a"));
-    await act(async () => {
-      await result.current.stepReframe({ type: "auto_frame_face" });
-    });
-    expect(result.current.cameras[0]?.framing_default).toEqual({
-      aspect: "9:16",
-      cx: 0.42,
-      cy: 0.38,
-      zoom: 1.75,
-    });
-
-    // refresh() drops local override and hydrates fresh server framing_default.
-    await act(async () => {
-      await result.current.refresh();
-    });
-    expect(result.current.reframeState).toEqual({
+    expect(result.current.reframeState).toMatchObject({
       aspectRatio: "16:9",
       focalX: 0.25,
-      focalY: 0.5,
       zoom: 2,
-      autoFramed: false,
-      isDirty: true,
     });
+    act(() => {
+      frame(null);
+    });
+    expect(result.current.reframeState.isDirty).toBe(false);
+    act(() => result.current.selectCamera("cam-b"));
+    expect(result.current.reframeState.aspectRatio).toBe("1:1");
+    expect(fetchVideoCameras).toHaveBeenCalledOnce();
+  });
+
+  it("builds each offline tap on the one before and lets go when the Program moves", async () => {
+    vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    await act(() => result.current.stepReframe({ type: "zoom_in" }));
+    await act(() => result.current.stepReframe({ type: "zoom_in" }));
+    expect(sentFraming()?.[2]).toMatchObject({ framing: { zoom: 1.5 } });
+    expect(result.current.reframeState.zoom).toBe(1.5);
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Framing change queued. Reconnect to send it.",
+    );
+    expect(result.current.error).toBeNull();
+    expect(fetchVideoCameras).toHaveBeenCalledOnce();
+    act(() => {
+      moveProgram({ summary: "Moved" });
+    });
+    expect(result.current.reframeState.zoom).toBe(1);
+  });
+
+  it("keeps the toast and Undo when the history head moves before the reply", async () => {
+    let answer!: (reply: Record<string, unknown>) => void;
+    vi.mocked(submitDocumentCommand).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    let saving!: Promise<void>;
+    act(() => {
+      saving = result.current.stepReframe({ type: "zoom_in" });
+    });
+    let head = "";
+    act(() => {
+      head = moveProgram({});
+    });
+    await act(async () => {
+      answer({
+        command: { payload: { result: { changed: true } } },
+        history_head_id: head,
+      });
+      await saving;
+    });
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Saved camera framing",
+      { undo: head },
+    );
+    expect(result.current.busy).toBe(false);
   });
 
   it("initializes reloadEpoch at 0 and increments it on each refresh()", async () => {

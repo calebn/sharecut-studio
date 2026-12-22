@@ -205,7 +205,7 @@ def summarize_diff(
     if video.get("shots_changed"):
         lines.append("shot list changed")
     if video.get("overlays_captions_changed"):
-        lines.append("overlays or captions changed")
+        lines.append("overlays, captions or outputs changed")
     if video.get("sources_video_changed"):
         lines.append("camera files changed")
 

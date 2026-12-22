@@ -12,18 +12,20 @@ import {
   autoReframeCamera,
   fetchVideoCameras,
   fetchVideoManifest,
-  setCameraReframe,
+  submitDocumentCommand,
 } from "../api";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
+import { programCamera, programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   videoCamera,
   videoCameraMedia,
   videoManifest,
 } from "../test/videoMonitorFixtures";
+import { pictureHost } from "../test/videoReframeFixtures";
 import { PhoneVideoControls } from "./PhoneVideoControls";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -35,7 +37,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoCameras: vi.fn(),
   fetchCameraTimelines: async () => ({}),
   fetchVideoManifest: vi.fn(),
-  setCameraReframe: vi.fn(),
+  submitDocumentCommand: vi.fn(),
 }));
 
 const PROJECT_PATH = "/episodes/ep-12-mobile/episode.sharecut";
@@ -47,11 +49,14 @@ function models(video: boolean): ModelsApi {
   };
 }
 
-function setHostProject() {
+function setHostProject(
+  cameras = ["cam-a", "cam-b", "cam-rot"].map((id) => programCamera(id)),
+) {
   useDawStore.getState().hydrate(
     PROJECT_PATH,
     minimalProject({
       tracks: [sampleTrack({ id: "track-1", label: "Host" })],
+      video: programView({ cameras }),
     }),
   );
   useDawStore.setState({ guestMode: null, isPlaying: false, playheadSec: 4 });
@@ -112,15 +117,7 @@ describe("PhoneVideoControls", () => {
         },
       }),
     );
-    vi.mocked(setCameraReframe).mockResolvedValue({
-      target_kind: "camera",
-      target_id: "cam-b",
-      aspect: "9:16",
-      cx: 0.45,
-      cy: 0.5,
-      zoom: 1.25,
-      cleared: false,
-    });
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
   });
 
   afterEach(() => {
@@ -213,12 +210,13 @@ describe("PhoneVideoControls", () => {
     await user.click(screen.getByRole("button", { name: "Left" }));
 
     await waitFor(() => {
-      expect(setCameraReframe).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          projectPath: PROJECT_PATH,
-          cameraId: "cam-b",
+      expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "SetCameraFraming",
+        {
+          camera_id: "cam-b",
           framing: { aspect: "9:16", cx: 0.45, cy: 0.5, zoom: 1.25 },
-        }),
+        },
       );
     });
     expect(
@@ -380,15 +378,6 @@ describe("PhoneVideoControls", () => {
         }),
       ],
     });
-    vi.mocked(setCameraReframe).mockResolvedValue({
-      target_kind: "camera",
-      target_id: "cam-a",
-      aspect: "9:16",
-      cx: 0.5,
-      cy: 0.5,
-      zoom: 1.25,
-      cleared: false,
-    });
     vi.mocked(autoReframeCamera)
       .mockResolvedValueOnce({
         camera_id: "cam-a",
@@ -404,7 +393,6 @@ describe("PhoneVideoControls", () => {
         split_recommended: true,
         outlier_count: 0,
         confidence: 0.88,
-        applied: true,
       })
       .mockResolvedValueOnce({
         camera_id: "cam-rot",
@@ -420,7 +408,6 @@ describe("PhoneVideoControls", () => {
         split_recommended: false,
         outlier_count: 0,
         confidence: 0,
-        applied: true,
       });
 
     const user = userEvent.setup();
@@ -467,7 +454,6 @@ describe("PhoneVideoControls", () => {
           projectPath: PROJECT_PATH,
           cameraId: "cam-a",
           aspect: "9:16",
-          applyToCamera: true,
         }),
       );
     });
@@ -487,7 +473,6 @@ describe("PhoneVideoControls", () => {
 
     await user.click(screen.getByRole("button", { name: "Right" }));
     expect(screen.queryByText("Split recommended")).not.toBeInTheDocument();
-    expect(screen.getByText(/Saved \(cam-a\)/)).toBeInTheDocument();
     expect(cropBox).not.toHaveAttribute("data-auto-framed");
 
     // Rotated 90deg vertical camera (effective 9:16 source) cropped to 16:9 updates height ratio.
@@ -512,15 +497,18 @@ describe("PhoneVideoControls", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("initializes crop-box preview directly from persisted camera framing_default", async () => {
-    setHostProject();
+  it("initializes crop-box preview directly from the camera's saved framing", async () => {
+    setHostProject([
+      programCamera("cam-saved", {
+        framing_default: { aspect: "9:16", cx: 0.4, cy: 0.45, zoom: 1.25 },
+      }),
+    ]);
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
       cameras: [
         videoCamera({
           camera_id: "cam-saved",
           label: "Saved cam",
-          framing_default: { aspect: "9:16", cx: 0.4, cy: 0.45, zoom: 1.25 },
           media: [
             videoCameraMedia({
               width: 1920,

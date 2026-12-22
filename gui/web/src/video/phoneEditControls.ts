@@ -2,7 +2,7 @@
  * Pure phone edit angle sheet, half-detent script-floor clamp, compact reframe
  * row, touch-gesture button twin registry & 360p guard (`#6039` VID-12).
  */
-import type { VideoCameraResponse } from "../api";
+import type { ProgramFramingView } from "../types/project.generated";
 import {
   type AspectRatio,
   PHONE_MONITOR_HEIGHTS_PX,
@@ -18,7 +18,7 @@ import {
   type MonitorInteractionMode,
   selectFrameSourceTier,
 } from "./frameSourceTiers";
-import { resolveSavedCameraFraming } from "./videoReframeMath";
+import { clampFramingDraft } from "./videoReframeMath";
 
 export const MIN_TAP_TARGET_PX = 44;
 export const ANGLE_TILE_MIN_WIDTH_PX = 56;
@@ -346,19 +346,17 @@ export const createCompactReframeState = (
   initial?: Partial<CompactReframeState>,
 ): CompactReframeState => parseReframeState(initial ?? {}, false);
 
-/** Hydrates compact phone reframe state from persisted `camera.framing_default`. */
-export function hydrateCompactReframeFromCamera(
-  camera: VideoCameraResponse | null | undefined,
+/** The compact phone reframe state of a camera's saved crop. */
+export function compactReframeOf(
+  saved: ProgramFramingView | null,
 ): CompactReframeState {
-  const saved = resolveSavedCameraFraming(camera);
-  if (!saved) {
-    return createCompactReframeState();
-  }
+  if (!saved) return createCompactReframeState();
+  const { cx, cy, zoom } = clampFramingDraft(saved);
   return createCompactReframeState({
     aspectRatio: saved.aspect,
-    focalX: saved.framing.cx,
-    focalY: saved.framing.cy,
-    zoom: saved.framing.zoom,
+    focalX: cx,
+    focalY: cy,
+    zoom,
     autoFramed: false,
   });
 }

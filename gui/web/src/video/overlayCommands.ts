@@ -1,4 +1,4 @@
-import { type OverlayEntryResponse, submitDocumentCommand } from "../api";
+import type { OverlayEntryResponse } from "../api";
 import {
   type AddOverlayPayload,
   DocumentCommand,
@@ -8,8 +8,7 @@ import {
   type TrimOverlayPayload,
   type UpdateOverlayPayload,
 } from "../types/documentCommands.generated";
-import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
-import { resultOf } from "./programCommands";
+import { sendVideoEdit, type VideoEditReply } from "./videoEdits";
 
 export type OverlayCommand =
   | { readonly kind: "add"; readonly payload: AddOverlayPayload }
@@ -17,12 +16,6 @@ export type OverlayCommand =
   | { readonly kind: "trim"; readonly payload: TrimOverlayPayload }
   | { readonly kind: "update"; readonly payload: UpdateOverlayPayload }
   | { readonly kind: "remove"; readonly payload: RemoveOverlayPayload };
-
-export type OverlayReply = {
-  readonly changed: boolean;
-  readonly queued: boolean;
-  readonly historyHead: HistoryEntryId | null;
-};
 
 const TYPE_OF = {
   add: DocumentCommand.AddOverlay,
@@ -74,18 +67,8 @@ export function overlayEditCommand(
   return { kind: "update", payload: { overlay_id, ...rest, ...times } };
 }
 
-export async function sendOverlayCommand(
+export const sendOverlayCommand = (
   projectPath: string,
   command: OverlayCommand,
-): Promise<OverlayReply> {
-  const reply = await submitDocumentCommand(
-    projectPath,
-    TYPE_OF[command.kind],
-    { ...command.payload },
-  );
-  return {
-    changed: resultOf(reply).changed === true,
-    queued: reply.queued === true,
-    historyHead: parseHistoryEntryId(reply.history_head_id),
-  };
-}
+): Promise<VideoEditReply> =>
+  sendVideoEdit(projectPath, TYPE_OF[command.kind], command.payload);

@@ -326,10 +326,9 @@ reads PTS, not frame numbers.
 
 The output frame rate is stored on the Program output as `fps_num` and
 `fps_den` (positive integers, default 30/1, for example 30000/1001). It changes only
-by an explicit command, never after a cut: a silent change would rehash every
-piece and change the cadence. No such command exists yet, so the stored value
-stays at its default until one is added. The plan reads the stored fields and
-never derives the rate from a camera.
+by an explicit command, `SetOutputs`, never after a cut: a silent change would rehash
+every piece and change the cadence. The plan reads the stored fields and never derives
+the rate from a camera.
 
 Picture and sound stay within one output frame. The sampling instant of each
 frame is within half an output frame of the audio-exact time, and the frame
@@ -580,6 +579,25 @@ tab sends a move or a trim when that is all a Save did, else an update
 history moves. A phone edits row 0 only. All five are host only and an agent's edit waits for
 the host.
 
+Built in VID-10: framing, captions and outputs change only through document commands,
+each one undo step. `SetShotFraming` sets a shot's crop for one aspect, or clears it, and
+the shot's other aspects keep theirs. A crop pins the shot as `SetShotAngle` does: a re-cut
+replaces unlocked shots, so without the pin the director could drop a crop someone set.
+Clearing a crop leaves the pin, and an unpin hands the shot back to the director.
+`SetCameraFraming` sets the one crop that a camera's shots without their own use, and pins
+nothing. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
+rest. `SetOutputs` replaces the list of outputs, one frame rate per aspect; an export takes
+the rate of its preset's aspect, and an aspect not listed uses the preset's own rate.
+`ProgramOutput.preset`, `framing_default` and `social_candidate_id` have no command: no
+export reads a value there that the aspect does not already decide. The rules live in
+`services/media/video_reframe.py` and `video_program.apply_shot_framing`. Auto framing
+(`POST /api/video/cameras/{camera_id}/auto-reframe`) only computes a crop, and Studio saves
+it with `SetCameraFraming`. `ProjectView.video` carries every crop, the caption settings and
+the outputs, so the Reframe tab, the phone controls, the monitor and the Cameras tab follow
+Undo and other windows without a new read. In the Reframe tab only the values a person
+changed stay on screen until they are saved. A change made offline shows until the Program
+next changes. All four are host only and an agent's edit waits for the host.
+
 Built in VID-09 slice 4a: the Program reaches the host GUI as document state and
 the GUI has schema-true payload types for its commands, and the Video studio Program panel works from them.
 `ProjectView.video` is the one `ProgramView` that MCP, the CLI and the GUI read
@@ -587,7 +605,7 @@ the GUI has schema-true payload types for its commands, and the Video studio Pro
 in place of the old `unsynced_camera_ids`. `synced` means the camera has a usable
 sync row, the same test `PinShot` and the director apply; the server refuses a pin
 over a range without media separately, as `camera_has_no_media_here`. It rides in SHELL and FULL for the host,
-in a `PROGRAM` patch for the six Program commands, and in the `comments`
+in a `PROGRAM` patch for every video command, and in the `comments`
 snapshot so an open comment's lock arrives with it; a share guest never receives it.
 The pure switch and view-model modules read the generated server types, and the
 `assisted` mode and the fake command literals are gone.
@@ -781,8 +799,8 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
 | Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_multipart.py`, `video_native_capture.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
-| Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed` and `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` commands and record upload caps |
-| Adapters | `src/podcast_mcp/cli/video.py`, `src/podcast_mcp/mcp/tools/video.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` MCP tools, `/api/video/*` FastAPI routers |
+| Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
+| Adapters | `src/podcast_mcp/cli/video.py`, `src/podcast_mcp/mcp/tools/video.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
 
 ## Background preview preparation
@@ -911,10 +929,6 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
-| `PUT` | `/api/video/cameras/{camera_id}/reframe` | `host_gate` | `video_reframe:video_camera_reframe_set` |
-| `PUT` | `/api/video/shots/{shot_id}/reframe` | `host_gate` | `video_reframe:video_shot_reframe_set` |
-| `GET` | `/api/video/captions/config` | `host_gate` | `video_reframe:video_captions_config_get` |
-| `PUT` | `/api/video/captions/config` | `host_gate` | `video_reframe:video_captions_config_set` |
 | `POST` | `/api/video/captions/render` | `host_gate` | `video_reframe:video_captions_render` |
 | `GET` | `/api/video/cameras/{camera_id}/segments/continuity` | `host_gate` | `video_segment_landing:video_camera_segments_continuity_get` |
 | `POST` | `/api/video/cameras/{camera_id}/segments/reclaim` | `host_gate` | `video_segment_landing:video_camera_segments_reclaim_post` |
@@ -970,6 +984,6 @@ Route, gate, and wiring parity for both docs is checked by `tests/test_video_doc
 
 `engines/video_plan.build_render_plan` turns one Program output into a hashed, integer-only plan that preview and export both draw (#6031). `video_plan_pieces.py` owns time: it walks `picture_spans`, splits each span at every camera span edge, seam, shot edge and 60 s source chunk edge, and applies the piece sampling rule (D-video-piece-sampling in [video-editing.md](video-editing.md)). An output frame belongs to the piece that starts at the first frame whose middle, `(k + 0.5) / fps`, is at or after the seam (`seam_frame`, exact integer arithmetic, a middle exactly on the seam goes to the later piece, golden `seam_on_a_tie`), so picture and sound stay within one output frame and the error never accumulates (each frame samples within half a frame of the audio, and the decoder can show a frame up to one source frame earlier than that instant). A 60 s chunk edge within one frame of another edge makes no piece, and the piece that crosses it keeps the chunk of its in-point. It renders `ceil(L * fps / 48000) + 1` frames, with `L` its length in ticks (the float difference of its bounds, rounded once), the concat keeps the first `take`, and it samples its own grid from its source in-point, local frame j at `S_in + floor(j * step)` ticks, with `step` an exact rational. `video_plan_layers.py` owns space: the layout from the camera count (`single`, `split_2up`, then `grid_3up` to `grid_9up`; a shot with more than 9 cameras is refused with `plan_too_many_layers`), the slot rectangles from `contracts/video-plan.json`, and the framing precedence (shot, camera, output, centre) as an even pixel crop of the upright original. Each contract layout gives whole-unit cells on a `units` = `[cols, rows]` grid per orientation, and a square output takes the landscape grid. Past 4 cameras the tiles are equal: landscape is 3 across (2 rows for 5 and 6, 3 rows for 7 to 9) and portrait is 2 across, with a short last row centred and the rest of that row black (#6558).
 
-Each piece has a key: the SHA-256 of its media content key, source chunk, in-point within the chunk, step, frame count, crops, destinations, fps, output size, and its caption and overlay rows relative to the piece start. A row's offsets come from the float difference to the piece start, rounded once, so a cut off the tick grid cannot move them. Placement (`f0`, `take`, `t_in`), entity ids, review flags, gain, mute and comments stay out of it, so a sample-exact ripple leaves every later key unchanged and a 1-word cut re-renders at most the 2 pieces beside it plus pieces whose captions changed. The encoder is not known at plan time: the export cache keys a rendered piece by the piece key plus its encoder fingerprint, so one plan serves preview and every encoder tier. `plan_hash` covers the whole document, placement included, and names one exact export. Rounding is semantics: each float becomes an integer once, and a golden that changes requires a bump of `plan_semantics_rev` (`scripts/export_video_plan_goldens.py` refuses otherwise). The output fps is stored on `ProgramOutput` as `fps_num` and `fps_den` and changes only by an explicit command, never after a cut, so a cut that changes which camera dominates leaves every key unchanged. The size is still chosen from the dominant camera. This supersedes the output-grid chunk hashes in `engines/video_export_presets.py` and `engines/video_export_orchestrator.py`, which go when export moves to pieces.
+Each piece has a key: the SHA-256 of its media content key, source chunk, in-point within the chunk, step, frame count, crops, destinations, fps, output size, and its caption and overlay rows relative to the piece start. A row's offsets come from the float difference to the piece start, rounded once, so a cut off the tick grid cannot move them. Placement (`f0`, `take`, `t_in`), entity ids, review flags, gain, mute and comments stay out of it, so a sample-exact ripple leaves every later key unchanged and a 1-word cut re-renders at most the 2 pieces beside it plus pieces whose captions changed. The encoder is not known at plan time: the export cache keys a rendered piece by the piece key plus its encoder fingerprint, so one plan serves preview and every encoder tier. `plan_hash` covers the whole document, placement included, and names one exact export. Rounding is semantics: each float becomes an integer once, and a golden that changes requires a bump of `plan_semantics_rev` (`scripts/export_video_plan_goldens.py` refuses otherwise). The output fps is stored on `ProgramOutput` as `fps_num` and `fps_den` and changes only by an explicit command (`SetOutputs`), never after a cut, so a cut that changes which camera dominates leaves every key unchanged. The size is still chosen from the dominant camera. This supersedes the output-grid chunk hashes in `engines/video_export_presets.py` and `engines/video_export_orchestrator.py`, which go when export moves to pieces.
 
 `gui/web/src/video/renderPlan.ts` parses a plan at the boundary (format, revision, integers only, tiling, safe integer products) and samples a frame with the same integer formula. Vitest checks it against every golden in `tests/fixtures/video_plan` and every probe the Python builder wrote into the contract.

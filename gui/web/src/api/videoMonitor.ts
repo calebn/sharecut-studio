@@ -9,7 +9,6 @@ import type {
 import { apiFetch } from "./http";
 
 export type {
-  VideoCameraFramingResponse,
   VideoCameraMediaResponse,
   VideoCameraPrepareResponse,
   VideoCameraResponse,
@@ -95,26 +94,6 @@ function isValidPrepareRow(
   );
 }
 
-function isValidCameraFraming(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    (value.aspect === "16:9" ||
-      value.aspect === "9:16" ||
-      value.aspect === "1:1") &&
-    typeof value.cx === "number" &&
-    Number.isFinite(value.cx) &&
-    value.cx >= 0 &&
-    value.cx <= 1 &&
-    typeof value.cy === "number" &&
-    Number.isFinite(value.cy) &&
-    value.cy >= 0 &&
-    value.cy <= 1 &&
-    typeof value.zoom === "number" &&
-    Number.isFinite(value.zoom) &&
-    value.zoom >= 1
-  );
-}
-
 function isValidCamera(entry: unknown): entry is VideoCameraResponse {
   return (
     isRecord(entry) &&
@@ -123,10 +102,7 @@ function isValidCamera(entry: unknown): entry is VideoCameraResponse {
     typeof entry.label === "string" &&
     typeof entry.follows_track_id === "string" &&
     typeof entry.wide === "boolean" &&
-    Array.isArray(entry.media) &&
-    (entry.framing_default === undefined ||
-      entry.framing_default === null ||
-      isValidCameraFraming(entry.framing_default))
+    Array.isArray(entry.media)
   );
 }
 

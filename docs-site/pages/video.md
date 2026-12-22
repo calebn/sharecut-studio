@@ -61,11 +61,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 
 | Method | Route | Gate | Purpose |
 |---|---|---|---|
-| `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | Compute automated framing (`FrameBox`) from face detection (`video_face_yunet`) |
-| `PUT` | `/api/video/cameras/{camera_id}/reframe` | `host_gate` | Set per-camera `framing_default` |
-| `PUT` | `/api/video/shots/{shot_id}/reframe` | `host_gate` | Override framing on a specific `Shot` |
-| `GET` | `/api/video/captions/config` | `host_gate` | Read persisted `CaptionSettings` on the episode Program |
-| `PUT` | `/api/video/captions/config` | `host_gate` | Update `CaptionSettings` on the episode Program |
+| `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | Compute automated framing (`FrameBox`) from face detection (`video_face_yunet`) and write nothing |
 | `POST` | `/api/video/captions/render` | `host_gate` | Render burned/ASS caption output for video |
 
 ### Overlays
@@ -111,9 +107,9 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 
 ## Document commands, CLI & MCP
 
-- **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline. `AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay` and `RemoveOverlay` change its overlays, each in one undo step.
-- **CLI (`podcast video â€¦`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video overlay list|add|move|trim|update|remove`.
-- **MCP (`mcp/tools/video.py`):** `camera_frame_tool`, `video_program_tool`, `video_overlay_tool`.
+- **Document commands ([#/document-commands](#/document-commands)):** `SetProgramMode` (`auto` | `manual`) and `SetDirectorParams` (`min_shot_sec`, `max_shot_sec`, `interjection_sec`, `lead_in_sec`, `recut_window_sec`) mutate `Program` through the typed document command pipeline. `AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay` and `RemoveOverlay` change its overlays, and `SetShotFraming`, `SetCameraFraming`, `SetCaptions` and `SetOutputs` its crops, captions and export frame rates, each in one undo step.
+- **CLI (`podcast video â€¦`, `cli/video.py`):** `podcast video frame`, `podcast video program show`, `podcast video program mode`, `podcast video program params`, `podcast video overlay list|add|move|trim|update|remove`, `podcast video framing shot|camera`, `podcast video captions`, `podcast video outputs`.
+- **MCP (`mcp/tools/video.py`):** `camera_frame_tool`, `video_program_tool`, `video_overlay_tool`, `video_picture_tool`.
 
 ## Render & encoder invariants
 

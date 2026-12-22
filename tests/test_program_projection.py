@@ -155,6 +155,29 @@ def test_an_overlay_command_changes_only_history_in_the_view(tmp_path: Path) -> 
     assert _changed_roots(before, _dump(path, "shell")) == {"history"}
 
 
+def test_framing_captions_and_outputs_reach_the_program_view(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    svc = DocumentSyncService.open(path)
+    shot_id = load_project(path).timeline.program.shots[0].id
+    box = {"aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5}
+    steps: list[tuple[str, dict[str, Any]]] = [
+        ("SetShotFraming", {"shot_id": shot_id, "framing": box}),
+        ("SetCameraFraming", {"camera_id": "camA", "framing": box}),
+        ("SetCaptions", {"enabled": True}),
+        ("SetOutputs", {"outputs": [{"aspect": "9:16", "fps_num": 25}]}),
+    ]
+    for seq, (kind, payload) in enumerate(steps, start=1):
+        before = _dump(path, "shell")
+        _send(svc, kind, payload, seq)
+        assert projection_for_command(kind) is ViewProjection.PROGRAM
+        assert _changed_roots(before, _dump(path, "shell")) == {"video", "history"}, kind
+    video = _dump(path, "program")["video"]
+    assert video["shots"][0]["framing"] == [box]
+    assert video["cameras"][0]["framing_default"] == box
+    assert video["captions"]["enabled"] is True
+    assert video["outputs"] == [{"aspect": "9:16", "fps_num": 25, "fps_den": 1}]
+
+
 def test_the_six_commands_change_only_video_and_history(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     svc = DocumentSyncService.open(path)

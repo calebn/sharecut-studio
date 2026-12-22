@@ -462,14 +462,19 @@ export function VideoReframePanelView({
         >
           Clear shot framing
         </Button>
+        {model.shotFraming !== undefined ? (
+          <output className="video-reframe-readout">
+            {model.shotFraming
+              ? `Shot ${model.shotFraming.aspect} framing: cx=${model.shotFraming.cx.toFixed(2)} cy=${model.shotFraming.cy.toFixed(2)} zoom=${model.shotFraming.zoom.toFixed(2)}x`
+              : `No ${model.aspect} framing on this shot. It uses the camera's.`}
+          </output>
+        ) : null}
       </div>
 
       {model.autoResult ? (
         <div className="video-reframe-row" role="status">
           <Pill tone={model.autoResult.split_recommended ? "warning" : "ok"}>
-            {model.autoResult.applied
-              ? "Auto-frame applied"
-              : "Auto-frame preview"}
+            {model.autoApplied ? "Auto-frame applied" : "Auto-frame preview"}
           </Pill>
           <span className="video-reframe-readout">
             {`${model.autoResult.face_frames}/${model.autoResult.sampled_frames} faces · confidence ${Math.round(model.autoResult.confidence * 100)}%`}
@@ -478,14 +483,6 @@ export function VideoReframePanelView({
             <Pill tone="warning">Split view suggested</Pill>
           ) : null}
         </div>
-      ) : null}
-
-      {model.lastUpdate ? (
-        <p className="video-reframe-readout" role="status">
-          {model.lastUpdate.cleared
-            ? `Cleared ${model.lastUpdate.target_kind} ${model.lastUpdate.target_id} framing.`
-            : `Saved ${model.lastUpdate.target_kind} ${model.lastUpdate.target_id} framing (${model.lastUpdate.aspect ?? model.aspect}).`}
-        </p>
       ) : null}
 
       <div

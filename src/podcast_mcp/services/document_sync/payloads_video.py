@@ -2,9 +2,16 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from podcast_mcp.models.video import Aspect, FrameBox, OverlayKind
+from podcast_mcp.models.video import (
+    MAX_FPS,
+    MAX_FPS_DEN,
+    MAX_FPS_NUM,
+    Aspect,
+    FrameBox,
+    OverlayKind,
+)
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
 
 _Name = Annotated[str, Field(min_length=1)]
@@ -133,11 +140,11 @@ def _repeats(cam: str, also: list[str]) -> bool:
     return cam in also or len(set(also)) != len(also)
 
 
-class OverlayFrameBox(FrameBox):
+class FramingBox(FrameBox):
     model_config = ConfigDict(extra="forbid")
 
 
-_Framing = dict[Aspect, OverlayFrameBox]
+_Framing = dict[Aspect, FramingBox]
 _OverlayId = Annotated[str, Field(min_length=1, description="The overlay to change.")]
 _Row = Annotated[int, Field(ge=0, strict=True)]
 _Sec = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -238,6 +245,99 @@ class RemoveOverlayPayload(BaseModel):
     overlay_id: _OverlayId
 
 
+def _sets_or_clears(framing: FramingBox | None, clear: object) -> bool:
+    return (framing is None) == bool(clear)
+
+
+class SetShotFramingPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shot_id: str = Field(min_length=1, description="The shot to frame.")
+    framing: FramingBox | None = Field(
+        default=None,
+        description="The crop for its aspect; the shot's other aspects keep theirs. "
+        "The shot becomes pinned.",
+    )
+    clear: Aspect | None = Field(
+        default=None, description="Instead of framing: the aspect whose crop to remove."
+    )
+
+    @model_validator(mode="after")
+    def _one_change(self) -> SetShotFramingPayload:
+        if not _sets_or_clears(self.framing, self.clear):
+            raise ValueError("give framing or clear, not both or neither")
+        return self
+
+
+class SetCameraFramingPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    camera_id: str = Field(min_length=1, description="The camera to frame.")
+    framing: FramingBox | None = Field(
+        default=None, description="The crop for this camera's shots that have none of their own."
+    )
+    clear: bool = Field(default=False, description="Instead of framing: remove the camera's crop.")
+
+    @model_validator(mode="after")
+    def _one_change(self) -> SetCameraFramingPayload:
+        if not _sets_or_clears(self.framing, self.clear):
+            raise ValueError("give framing or clear, not both or neither")
+        return self
+
+
+class SetCaptionsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = Field(default=None, description="Burn captions into the picture.")
+    style_id: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, min_length=1, pattern=r"^[^,{}\x00-\x1f\x7f]+$"
+            ),
+        ]
+        | None
+    ) = Field(default=None, description="The caption style's name.")
+    max_lines: Annotated[int, Field(ge=1, strict=True)] | None = Field(
+        default=None, description="Most lines on screen at once."
+    )
+
+    @model_validator(mode="after")
+    def _names_a_change(self) -> SetCaptionsPayload:
+        if not self.model_dump(exclude_none=True):
+            raise ValueError("name at least one change")
+        return self
+
+
+class OutputRate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    aspect: Aspect
+    fps_num: int = Field(ge=1, le=MAX_FPS_NUM, strict=True)
+    fps_den: int = Field(default=1, ge=1, le=MAX_FPS_DEN, strict=True)
+
+    @model_validator(mode="after")
+    def _within_cap(self) -> OutputRate:
+        if self.fps_num > MAX_FPS * self.fps_den:
+            raise ValueError(f"the frame rate must not exceed {MAX_FPS}")
+        return self
+
+
+class SetOutputsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    outputs: list[OutputRate] = Field(
+        description="The frame rate to export each aspect at, as fps_num over fps_den. "
+        "Replaces the whole list; an aspect left out exports at its preset's own rate."
+    )
+
+    @model_validator(mode="after")
+    def _distinct_aspects(self) -> SetOutputsPayload:
+        if len({o.aspect for o in self.outputs}) != len(self.outputs):
+            raise ValueError("name each aspect once")
+        return self
+
+
 class SetProgramModeCommand(DocumentCommandEnvelope):
     type: Literal["SetProgramMode"] = "SetProgramMode"
     payload: SetProgramModePayload
@@ -293,6 +393,26 @@ class RemoveOverlayCommand(DocumentCommandEnvelope):
     payload: RemoveOverlayPayload
 
 
+class SetShotFramingCommand(DocumentCommandEnvelope):
+    type: Literal["SetShotFraming"] = "SetShotFraming"
+    payload: SetShotFramingPayload
+
+
+class SetCameraFramingCommand(DocumentCommandEnvelope):
+    type: Literal["SetCameraFraming"] = "SetCameraFraming"
+    payload: SetCameraFramingPayload
+
+
+class SetCaptionsCommand(DocumentCommandEnvelope):
+    type: Literal["SetCaptions"] = "SetCaptions"
+    payload: SetCaptionsPayload
+
+
+class SetOutputsCommand(DocumentCommandEnvelope):
+    type: Literal["SetOutputs"] = "SetOutputs"
+    payload: SetOutputsPayload
+
+
 VideoCommand = (
     SetProgramModeCommand
     | SetDirectorParamsCommand
@@ -305,4 +425,8 @@ VideoCommand = (
     | TrimOverlayCommand
     | UpdateOverlayCommand
     | RemoveOverlayCommand
+    | SetShotFramingCommand
+    | SetCameraFramingCommand
+    | SetCaptionsCommand
+    | SetOutputsCommand
 )

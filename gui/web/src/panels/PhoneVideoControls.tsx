@@ -350,7 +350,7 @@ export function PhoneVideoControlsView({
         </div>
         <div className="phone-video-row">
           <p className="phone-video-meta" role="status">
-            {`Camera: ${activeCameraLabel} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastAutoReframe ? ` · ${autoReframeSummary(model.lastAutoReframe)}` : model.lastReframe ? ` · Saved (${model.lastReframe.target_id})` : ""}`}
+            {`Camera: ${activeCameraLabel} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastAutoReframe ? ` · ${autoReframeSummary(model.lastAutoReframe)}` : ""}`}
           </p>
           {model.lastAutoReframe?.split_recommended ? (
             <Pill tone="warning">Split recommended</Pill>

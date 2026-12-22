@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { videoCamera } from "../test/videoMonitorFixtures";
 import {
   ANGLE_TILE_MIN_HEIGHT_PX,
   ANGLE_TILE_MIN_WIDTH_PX,
   applyCompactReframeAction,
   clampPhoneSheetHeightPx,
+  compactReframeOf,
   createCompactReframeState,
   HEADER_PINNED_CONTROLS,
-  hydrateCompactReframeFromCamera,
   MIN_TAP_TARGET_PX,
   PHONE_MAX_OVERLAY_ROWS,
   PHONE_VIDEO_TOUCH_GESTURES,
@@ -674,19 +673,10 @@ describe("phoneEditControls", () => {
       }
     });
 
-    it("hydrates compact reframe state safely from camera.framing_default", () => {
-      expect(hydrateCompactReframeFromCamera(null)).toEqual(
-        createCompactReframeState(),
-      );
-      expect(hydrateCompactReframeFromCamera(videoCamera())).toEqual(
-        createCompactReframeState(),
-      );
+    it("reads the compact reframe state of a saved framing, in range", () => {
+      expect(compactReframeOf(null)).toEqual(createCompactReframeState());
       expect(
-        hydrateCompactReframeFromCamera(
-          videoCamera({
-            framing_default: { aspect: "9:16", cx: 0.35, cy: 0.45, zoom: 1.5 },
-          }),
-        ),
+        compactReframeOf({ aspect: "9:16", cx: 0.35, cy: 0.45, zoom: 1.5 }),
       ).toEqual({
         aspectRatio: "9:16",
         focalX: 0.35,
@@ -696,16 +686,7 @@ describe("phoneEditControls", () => {
         isDirty: true,
       });
       expect(
-        hydrateCompactReframeFromCamera(
-          videoCamera({
-            framing_default: {
-              aspect: "1:1",
-              cx: Number.NaN,
-              cy: 1.6,
-              zoom: 9,
-            },
-          }),
-        ),
+        compactReframeOf({ aspect: "1:1", cx: Number.NaN, cy: 1.6, zoom: 9 }),
       ).toEqual({
         aspectRatio: "1:1",
         focalX: 0.5,

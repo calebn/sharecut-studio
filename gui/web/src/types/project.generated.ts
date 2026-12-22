@@ -281,6 +281,26 @@ export interface ProgramCameraView {
   follows_track_id: string;
   wide: boolean;
   synced: boolean;
+  framing_default: ProgramFramingView | null;
+}
+
+export interface ProgramCaptionsView {
+  enabled: boolean;
+  style_id: string | null;
+  max_lines: number;
+}
+
+export interface ProgramFramingView {
+  aspect: "16:9" | "9:16" | "1:1";
+  cx: number;
+  cy: number;
+  zoom: number;
+}
+
+export interface ProgramOutputView {
+  aspect: "16:9" | "9:16" | "1:1";
+  fps_num: number;
+  fps_den: number;
 }
 
 export interface ProgramShotView {
@@ -295,6 +315,7 @@ export interface ProgramShotView {
   reason: string | null;
   locked_by: "pin" | "reviewed" | "comment" | null;
   held_by_comment: string | null;
+  framing: Array<ProgramFramingView>;
 }
 
 export interface ProgramView {
@@ -305,6 +326,8 @@ export interface ProgramView {
   cameras: Array<ProgramCameraView>;
   shots: Array<ProgramShotView>;
   unreviewed_ids: Array<string>;
+  captions: ProgramCaptionsView;
+  outputs: Array<ProgramOutputView>;
 }
 
 export interface ProjectView {
