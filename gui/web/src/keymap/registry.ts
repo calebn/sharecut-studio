@@ -5,13 +5,17 @@
  * handlers must scope them via command when-clauses, or later offer disable/remap.
  * Arrow keys are not character keys under that criterion.
  *
+ * A row here declares binding data only. Each command's label, category and
+ * when-clause live in commands/catalog.ts and are joined by id.
+ *
  * Mod+chords (e.g. history undo) are an OS-aware exception to bare-key tool keys.
  *
  * Cheatsheet UI can render {@link keymapByCategory}. Dispatch goes through
  * commands/execute: never scatter key strings in handlers.
  */
 
-import type { ContextPredicateId } from "../commands/types";
+import { COMMANDS } from "../commands/catalog";
+import type { CommandCategory, ContextPredicateId } from "../commands/types";
 import { isApplePlatform } from "../utils/platform";
 import {
   keyFromCode,
@@ -19,8 +23,8 @@ import {
   physicalDigitFor,
   physicalKey,
 } from "./physicalKeys";
-import { HISTORY_KEYMAP_COMMANDS } from "./registryHistory";
-import { VIDEO_KEYMAP_COMMANDS } from "./registryVideo";
+import { HISTORY_KEY_BINDINGS } from "./registryHistory";
+import { VIDEO_KEY_BINDINGS } from "./registryVideo";
 import { getKeymapOverride } from "./remaps";
 import { SHARED_KEY_ORDER } from "./sharedKeyOrder";
 import { hasCommandModifier } from "./typing";
@@ -44,10 +48,8 @@ import {
 
 export type KeymapCategory = (typeof KEYMAP_CATEGORY_ORDER)[number];
 
-export type KeymapCommand = {
+export type KeyBinding = {
   id: string;
-  category: KeymapCategory;
-  label: string;
   /** Display / match keys (e.g. "V", "ArrowLeft", " "). */
   keys: string[];
   /** When true (default), ignore if meta/ctrl/alt held. */
@@ -91,8 +93,6 @@ export type KeymapCommand = {
   physical?: true;
   displayKeys?: string;
   remappable?: false;
-  /** Keyboard when-clause: must match command catalog when for that id. */
-  when: ContextPredicateId;
   notes?: string;
   /**
    * Documents a shared key with another command's shortcut (different
@@ -103,564 +103,414 @@ export type KeymapCommand = {
   collision?: string;
 };
 
+export type KeymapCommand = KeyBinding & {
+  category: KeymapCategory;
+  label: string;
+  when: ContextPredicateId;
+};
+
 /** Browsers may keep Mod+1–9 for tab switching before the page sees it. */
 const BROWSER_TAB_CHORD_NOTE =
   "a browser tab may keep Mod+1–5 for tab switching";
 
-export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
+const KEY_BINDINGS: readonly KeyBinding[] = [
   {
     id: "transcript.editWordInline",
-    category: "edit",
-    label: "Edit focused transcript word",
     keys: ["F2"],
     bareKey: true,
     noRepeat: true,
-    when: "canFixText",
     notes: "F2: Fix text on the selected word",
   },
   {
     id: "transcript.findReplace",
-    category: "edit",
-    label: "Find and replace transcript",
     keys: ["F"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
     noRepeat: true,
-    when: "canFixText",
     notes:
       "Mod+F: opens Script Find outside a focused text field. Finds phrases across speaker turns. Replace changes the current match and Replace all changes every match, each as one undo step",
   },
   {
     id: "transport.togglePlay",
-    category: "transport",
-    label: "Play / pause",
     keys: [" ", "Space"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "transportKeys",
     notes: "Plays from any focused item (Enter selects); Shift+Space is Hear",
   },
   {
     id: "transport.stop",
-    category: "transport",
-    label: "Pause and return",
     keys: ["K"],
     bareKey: true,
-    when: "always",
     collision: "K alone pauses and returns; Mod+K splits at the playhead",
   },
   {
     id: "transport.shuttleBack",
-    category: "transport",
-    label: "Play in reverse (-1×, -2×, -4×)",
     keys: ["J"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "always",
     notes:
       "Plays in reverse at -1×, then -2× and -4× on repeats; L, K or Space returns to your speed",
   },
   {
     id: "transport.shuttleForward",
-    category: "transport",
-    label: "Speed up (your speed, 2×, 4×)",
     keys: ["L"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "always",
     notes:
       "Plays at your playback speed, then 2× and 4× on repeats; K or Space stops at it and J plays in reverse",
   },
   {
     id: "transport.cyclePlaybackSpeed",
-    category: "transport",
-    label: "Playback speed",
     keys: ["."],
     bareKey: true,
     requireShift: true,
     shiftOnDefaultKey: true,
     shiftedGlyph: ">",
     noRepeat: true,
-    when: "playbackSpeedAvailable",
     notes: "Shift+.: cycles 1×, 1.25×, 1.5×, 2×",
     collision: "Bare . opens the Action bar's More menu on the Edit stage",
   },
   {
     id: "edit.clearSelection",
-    category: "edit",
-    label: "Clear selection",
     keys: ["Escape"],
     bareKey: true,
-    when: "hasInspectorSelection",
     notes:
       "Drops an armed range draft first, then closes the Inspector, then clears the selection and track targeting",
   },
   {
     id: "edit.nextOccurrence",
-    category: "edit",
-    label: "Next occurrence",
     keys: ["Tab"],
     bareKey: true,
-    when: "afterCutActive",
     notes:
       "After a words cut, selects the next place the same words were said; Shift+Tab the previous",
   },
   {
     id: "presence.unfollow",
-    category: "presence",
-    label: "Stop following",
     keys: ["Escape"],
     bareKey: true,
-    when: "following",
     notes:
       "After the selection: Esc clears what is selected, then stops following",
   },
   {
     id: "feedback.dismiss",
-    category: "ui",
-    label: "Dismiss message",
     keys: ["Escape"],
     bareKey: true,
-    when: "toastShown",
     notes:
       "After the selection and Follow: Esc dismisses the newest message when focus is not in a field",
   },
   {
     id: "feedback.focusToast",
-    category: "ui",
-    label: "Focus message",
     keys: ["F8"],
     bareKey: true,
-    when: "toastShown",
     notes: "F8: moves keyboard focus to the newest message",
   },
   {
     id: "stage.record",
-    category: "navigation",
-    label: "Go to Record",
     keys: ["1"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "stageAllowed:record",
     notes: `Mod+1; ${BROWSER_TAB_CHORD_NOTE}, so use the Stage bar there (desktop app unaffected)`,
   },
   {
     id: "stage.prepare",
-    category: "navigation",
-    label: "Go to Prepare",
     keys: ["2"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "stageAllowed:prepare",
     notes: `Mod+2; ${BROWSER_TAB_CHORD_NOTE}, so use the Stage bar there (desktop app unaffected)`,
   },
   {
     id: "stage.edit",
-    category: "navigation",
-    label: "Go to Edit",
     keys: ["3"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "stageAllowed:edit",
     notes: `Mod+3; ${BROWSER_TAB_CHORD_NOTE}, so use the Stage bar there (desktop app unaffected)`,
   },
   {
     id: "stage.review",
-    category: "navigation",
-    label: "Go to Review",
     keys: ["4"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "stageAllowed:review",
     notes: `Mod+4; ${BROWSER_TAB_CHORD_NOTE}, so use the Stage bar there (desktop app unaffected)`,
   },
   {
     id: "stage.deliver",
-    category: "navigation",
-    label: "Go to Deliver",
     keys: ["5"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "stageAllowed:deliver",
     notes: `Mod+5; ${BROWSER_TAB_CHORD_NOTE}, so use the Stage bar there (desktop app unaffected)`,
   },
   {
     id: "stage.handoff",
-    category: "navigation",
-    label: "Take the hand-off",
     keys: ["Enter"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "stageHandoffReady",
     notes: "Mod+Enter: the open stage's hand-off button, Prepare today",
   },
   {
     id: "edit.setClipFade",
-    category: "edit",
-    label: "Set clip fade",
     keys: ["ArrowLeft", "ArrowRight"],
     bareKey: true,
-    when: "focusedFadeHandle",
     notes: "Left/Right 1 ms; Shift 10 ms. Release to save; Escape cancels.",
   },
   {
     id: "edit.trimClipEdge",
-    category: "edit",
-    label: "Trim clip edge",
     keys: ["ArrowLeft", "ArrowRight"],
     bareKey: true,
-    when: "focusedTrimHandle",
     notes: "Left/Right 10 ms; Shift 100 ms. Release to save; Escape cancels.",
   },
   {
     id: "timeline.focusNextHandle",
-    category: "edit",
-    label: "Next handle",
     keys: ["]"],
     bareKey: true,
-    when: "timelineItemFocused",
     notes:
       "On a focused clip or suggestion: its first handle, then each next one; Escape returns to the clip",
   },
   {
     id: "timeline.focusPreviousHandle",
-    category: "edit",
-    label: "Previous handle",
     keys: ["["],
     bareKey: true,
-    when: "timelineItemFocused",
     notes:
       "On a focused clip or suggestion: its last handle, then each earlier one; Escape returns to the clip",
   },
   {
     id: "timeline.focusLaneBelow",
-    category: "edit",
-    label: "Next lane",
     keys: ["ArrowDown"],
     bareKey: true,
     requireShift: false,
-    when: "timelineItemFocused",
     notes:
       "On a focused clip or suggestion: the item that covers its start, else the nearest, in the lane below",
   },
   {
     id: "timeline.focusLaneAbove",
-    category: "edit",
-    label: "Previous lane",
     keys: ["ArrowUp"],
     bareKey: true,
     requireShift: false,
-    when: "timelineItemFocused",
     notes:
       "On a focused clip or suggestion: the item that covers its start, else the nearest, in the lane above; after Next lane it returns to where you left",
   },
   {
     id: "timeline.focusLaterItem",
-    category: "edit",
-    label: "Jump ten items later",
     keys: ["PageDown"],
     bareKey: true,
-    when: "timelineItemFocused",
     notes:
       "On a focused clip or suggestion: ten items later in its lane, stopping at the last",
   },
   {
     id: "timeline.focusEarlierItem",
-    category: "edit",
-    label: "Jump ten items earlier",
     keys: ["PageUp"],
     bareKey: true,
-    when: "timelineItemFocused",
     notes:
       "On a focused clip or suggestion: ten items earlier in its lane, stopping at the first",
   },
   {
     id: "navigation.nudgePlayheadBack",
-    category: "navigation",
-    label: "Nudge playhead back",
     keys: ["ArrowLeft"],
     bareKey: true,
-    when: "always",
     notes: "Shift for 5 seconds",
   },
   {
     id: "navigation.nudgePlayheadForward",
-    category: "navigation",
-    label: "Nudge playhead forward",
     keys: ["ArrowRight"],
     bareKey: true,
-    when: "always",
     notes: "Shift for 5 seconds",
   },
   {
     id: "navigation.goToStart",
-    category: "navigation",
-    label: "Go to start",
     keys: ["ArrowLeft"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "always",
     notes: "Mod+ArrowLeft: Home alias for laptops",
   },
   {
     id: "navigation.goToStart",
-    category: "navigation",
-    label: "Go to start",
     keys: ["Home"],
     bareKey: true,
-    when: "always",
     notes: "Also Mod+ArrowLeft (laptops without Home)",
   },
   {
     id: "navigation.goToEnd",
-    category: "navigation",
-    label: "Go to end",
     keys: ["ArrowRight"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "always",
     notes: "Mod+ArrowRight: End alias for laptops",
   },
   {
     id: "navigation.goToEnd",
-    category: "navigation",
-    label: "Go to end",
     keys: ["End"],
     bareKey: true,
-    when: "always",
     notes: "Also Mod+ArrowRight (laptops without End)",
   },
-  ...HISTORY_KEYMAP_COMMANDS,
-  ...VIDEO_KEYMAP_COMMANDS,
+  ...HISTORY_KEY_BINDINGS,
+  ...VIDEO_KEY_BINDINGS,
   {
     id: "edit.copy",
-    category: "edit",
-    label: "Copy",
     keys: ["C"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "editStage",
     notes: "Mod+C",
   },
   {
     id: "edit.cut",
-    category: "edit",
-    label: "Cut",
     keys: ["X"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "editStagePass12",
     notes: "Mod+X",
   },
   {
     id: "edit.paste",
-    category: "edit",
-    label: "Paste",
     keys: ["V"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "editStagePass12",
     notes: "Mod+V: same-track at playhead",
   },
   {
     id: "track.remove",
-    category: "edit",
-    label: "Remove track",
     keys: ["Backspace", "Delete"],
     bareKey: true,
-    when: "editStageTrackInspector",
     notes: "Before edit.delete: inspector track selection only",
   },
   {
     id: "track.moveUp",
-    category: "edit",
-    label: "Move track up",
     keys: ["ArrowUp"],
     bareKey: true,
     requireShift: false,
-    when: "editStageMoveSelectedTrackUp",
     notes: "Inspector track selected",
   },
   {
     id: "track.moveDown",
-    category: "edit",
-    label: "Move track down",
     keys: ["ArrowDown"],
     bareKey: true,
     requireShift: false,
-    when: "editStageMoveSelectedTrackDown",
     notes: "Inspector track selected",
   },
   {
     id: "create.menu",
-    category: "edit",
-    label: "Create here",
     keys: ["F10", "ContextMenu"],
     bareKey: true,
     shiftKeys: ["F10"],
     noRepeat: true,
-    when: "timelineFocused",
     notes:
       "Shift+F10: create menu at the focused target or the playhead; the Menu key too",
   },
   {
     id: "edit.delete",
-    category: "edit",
-    label: "Cut selection",
     keys: ["Backspace", "Delete"],
     bareKey: true,
     noRepeat: true,
-    when: "editStageStructural",
     notes:
       "Backspace or Delete: with only a caret in the Script, Backspace cuts the word before it; on a cut, shorten, lower or leave suggestion this applies its own action (a leave keeps the audio); on a split, an exact range or a suggestion with no accept action it approves, and there is no separate bare accept key; X keeps or rejects",
   },
   {
     id: "edit.rippleDelete",
-    category: "edit",
-    label: "Ripple delete clip",
     keys: ["Backspace"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "editStageStructural",
     notes: "Mod+Backspace",
   },
   {
     id: "edit.bladeCut",
-    category: "edit",
-    label: "Split at playhead",
     keys: ["K"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "editStageStructural",
     notes: "Mod+K: split at the playhead",
     collision: "Mod+K splits; K alone pauses and returns",
   },
   {
     id: "track.selectAll",
-    category: "edit",
-    label: "Select all tracks",
     keys: ["A"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "timelineFocused",
     notes: "Mod+A: Logic-style track targeting",
   },
   {
     id: "track.deselectAll",
-    category: "edit",
-    label: "Deselect all tracks",
     keys: ["A"],
     bareKey: false,
     requireMod: true,
     requireShift: true,
-    when: "timelineFocused",
     notes: "Mod+Shift+A: Logic-style; empty targeting",
   },
   {
     id: "edit.mute",
-    category: "edit",
-    label: "Mute",
     keys: ["M"],
     bareKey: true,
     noRepeat: true,
-    when: "timelineSurface",
     collision:
       "M mutes what is selected (words, a range, a clip), else the targeted track; with a room open, M mutes your mic instead",
   },
   {
     id: "record.marker",
-    category: "ui",
-    label: "Record marker",
     keys: ["C"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "recordStageActive",
     notes: "C on the Record stage: live marker; elsewhere C comments",
     collision:
       "C drops a marker only on the Record stage; otherwise C comments",
   },
   {
     id: "room.mute",
-    category: "ui",
-    label: "Mute your mic in the room",
     keys: ["M"],
     bareKey: true,
     noRepeat: true,
-    when: "roomKeysActive",
     collision: "M mutes your mic while a room is open; otherwise M mutes",
   },
   {
     id: "room.take",
-    category: "ui",
-    label: "Record",
     keys: ["R"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "roomTakeIdle",
     notes: "R starts a take; hold R to stop it",
   },
   {
     id: "room.stop",
-    category: "ui",
-    label: "Stop take",
     keys: ["R"],
     bareKey: true,
     requireShift: false,
     holdMs: 600,
-    when: "roomTakeLive",
     notes: "Hold R for 600 ms to stop the take",
   },
   {
     id: "room.pause",
-    category: "ui",
-    label: "Pause or resume take",
     keys: ["P"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "roomTakeLive",
   },
   {
     id: "track.soloToggle",
-    category: "edit",
-    label: "Toggle track solo",
     keys: ["S"],
     bareKey: true,
     requireShift: true,
     shiftOnDefaultKey: true,
     noRepeat: true,
-    when: "timelineSurface",
     notes: "Shift+S: S is Split",
   },
   {
     id: "edit.split",
-    category: "edit",
-    label: "Split",
     keys: ["S"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "editStageStructural",
     notes:
       "S: split at the playhead, or at both edges of the selected words or range, as one undo step",
     collision:
@@ -668,293 +518,232 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
   },
   {
     id: "edit.hear",
-    category: "edit",
-    label: "Hear",
     keys: ["Space", " "],
     bareKey: true,
     requireShift: true,
     noRepeat: true,
-    when: "editStage",
     notes: "Shift+Space: hear the selection",
   },
   {
     id: "edit.hearBefore",
-    category: "edit",
-    label: "Hear before",
     keys: ["A"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "suggestionSelected",
     notes: "A: the suggestion as it is now",
   },
   {
     id: "transport.hearOriginal",
-    category: "transport",
-    label: "Hear the original while held",
     keys: ["A"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
     release: true,
-    when: "editStage",
     notes:
       "A with no suggestion selected: hold to hear the original (the Player's Original button)",
   },
   {
     id: "edit.hearAfter",
-    category: "edit",
-    label: "Hear after",
     keys: ["B"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "editStage",
     notes: "B: hear the suggestion applied",
   },
   {
     id: "edit.keep",
-    category: "edit",
-    label: "Keep",
     keys: ["X"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "editStage",
     notes:
       "X: keep what is cut or reject the selected suggestion; Mod+X is Cut to the clipboard",
   },
   {
     id: "edit.inspect",
-    category: "edit",
-    label: "Inspect",
     keys: ["I"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "editStage",
     notes: "I: open or close the Inspector for the selection; Mod+I is Import",
   },
   {
     id: "edit.more",
-    category: "edit",
-    label: "More",
     keys: ["."],
     bareKey: true,
     noRepeat: true,
-    when: "editStage",
     notes: ".: open the Action bar's More menu; Shift+. is Playback speed",
   },
   {
     id: "comment.draftAt",
-    category: "edit",
-    label: "Add comment",
     keys: ["C"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
-    when: "canComment",
     notes: "C: comment on the selection, else at the playhead; Mod+C is Copy",
   },
   {
     id: "edit.addChapter",
-    category: "edit",
-    label: "Add chapter at playhead",
     keys: ["C"],
     bareKey: true,
     requireShift: true,
     noRepeat: true,
-    when: "canEditChapters",
     notes: "Shift+C: add a chapter at the playhead",
   },
   {
     id: "view.zoomIn",
-    category: "view",
-    label: "Zoom in",
     keys: ["=", "+"],
     bareKey: true,
-    when: "timelineFocused",
     notes: "Timeline focused; also numpad +",
   },
   {
     id: "view.zoomOut",
-    category: "view",
-    label: "Zoom out",
     keys: ["-"],
     bareKey: true,
-    when: "timelineFocused",
     notes: "Timeline focused; also numpad -",
   },
   {
     id: "view.zoomToSelection",
-    category: "view",
-    label: "Zoom to selection",
     keys: ["Z"],
     bareKey: true,
     requireMod: false,
     requireShift: false,
-    when: "editStage",
     notes: "Edit stage; Mod+Z is Undo",
   },
   {
     id: "view.fit",
-    category: "view",
-    label: "Fit session width",
     keys: ["\\"],
     bareKey: true,
-    when: "timelineFocused",
     notes: "Timeline focused",
   },
   {
     id: "view.toggleScript",
-    category: "view",
-    label: "Show or hide Script",
     keys: ["T"],
     bareKey: true,
     requireShift: false,
-    when: "timelineSurface",
     notes: "Edit stage",
   },
   {
     id: "view.scriptFocus",
-    category: "view",
-    label: "Script focus",
     keys: ["T"],
     bareKey: true,
     requireShift: true,
-    when: "timelineSurface",
     notes: "Shift+T: Edit stage",
   },
   {
     id: "view.waveformZoomIn",
-    category: "view",
-    label: "Waveform amplitude zoom in",
     keys: ["ArrowUp"],
     bareKey: true,
     requireShift: true,
-    when: "timelineFocused",
     notes: "Shift+ArrowUp: timeline focused",
   },
   {
     id: "view.waveformZoomOut",
-    category: "view",
-    label: "Waveform amplitude zoom out",
     keys: ["ArrowDown"],
     bareKey: true,
     requireShift: true,
-    when: "timelineFocused",
     notes: "Shift+ArrowDown: timeline focused",
   },
   {
     id: "view.trackHeightIncrease",
-    category: "view",
-    label: "Increase track height",
     keys: ["=", "+"],
     bareKey: false,
     requireAlt: true,
-    when: "timelineFocused",
     notes: "Alt+=: timeline focused; 72 / 104 / 144 / 192 / 240 px",
   },
   {
     id: "view.trackHeightDecrease",
-    category: "view",
-    label: "Decrease track height",
     keys: ["-"],
     bareKey: false,
     requireAlt: true,
-    when: "timelineFocused",
     notes: "Alt+-: timeline focused",
   },
   {
     id: "ui.toggleCommandPalette",
-    category: "ui",
-    label: "Commands and shortcuts",
     keys: ["/", "?"],
     bareKey: true,
-    when: "always",
     notes: "Also Shift+/",
   },
   {
     id: "render.refreshMix",
-    category: "transport",
-    label: "Refresh mix",
     keys: [],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "canRefreshMix",
     notes: "Commands and shortcuts only: rebuild stems/premix",
   },
   {
     id: "export.bounce",
-    category: "ui",
-    label: "Export full mix",
     keys: [],
     bareKey: false,
     requireMod: true,
     requireShift: true,
-    when: "hostProjectLoaded",
     notes:
       "Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/)",
   },
   {
     id: "export.deliverables",
-    category: "ui",
-    label: "Export deliverables…",
     keys: ["E"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "canExportDeliverables",
     noRepeat: true,
     notes:
       "Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService (or starts Editor export when offered). The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place",
   },
   {
     id: "project.new",
-    category: "ui",
-    label: "New project…",
     keys: [],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "canManageProjects",
     notes: "Commands and shortcuts only",
   },
   {
     id: "project.home",
-    category: "ui",
-    label: "All projects",
     keys: ["O"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "canManageProjects",
     notes: "Mod+O: Home. Open project… is in Commands and shortcuts",
   },
   {
     id: "track.add",
-    category: "edit",
-    label: "New track",
     keys: [],
     bareKey: false,
     requireMod: true,
     requireShift: true,
-    when: "editStageIngest",
     notes: "Commands and shortcuts only",
   },
   {
     id: "media.import",
-    category: "edit",
-    label: "Import audio…",
     keys: ["I"],
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "canIngestMedia",
     notes: "Mod+I: Menu or drop on arrange",
   },
 ] as const;
+
+function isKeymapCategory(
+  category: CommandCategory,
+): category is KeymapCategory {
+  return (KEYMAP_CATEGORY_ORDER as readonly string[]).includes(category);
+}
+
+function joinCatalog(binding: KeyBinding): KeymapCommand {
+  const def = COMMANDS[binding.id];
+  if (!def || !isKeymapCategory(def.category)) {
+    throw new Error(
+      `keymap: ${binding.id} needs a catalog command in a keymap category`,
+    );
+  }
+  const { category, label, when } = def;
+  return { ...binding, category, label, when };
+}
+
+export const KEYMAP_COMMANDS: readonly KeymapCommand[] =
+  KEY_BINDINGS.map(joinCatalog);
 
 export { SHARED_KEY_ORDER, type SharedKeyOrder } from "./sharedKeyOrder";
 

@@ -31,9 +31,9 @@ CATALOG_SOURCES = (
     "roomToneCatalog.ts",
 )
 KEYMAP_SOURCES = (
-    ("registry.ts", "export const KEYMAP_COMMANDS", "] as const"),
-    ("registryHistory.ts", "export const HISTORY_KEYMAP_COMMANDS", "\n];"),
-    ("registryVideo.ts", "export const VIDEO_KEYMAP_COMMANDS", "\n];"),
+    ("registry.ts", "const KEY_BINDINGS", "] as const"),
+    ("registryHistory.ts", "export const HISTORY_KEY_BINDINGS", "\n];"),
+    ("registryVideo.ts", "export const VIDEO_KEY_BINDINGS", "\n];"),
 )
 
 

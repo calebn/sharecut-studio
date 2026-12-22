@@ -4,7 +4,6 @@
   "hits": {
     "add comment|gui/web/src/capabilities/copy.ts": 1,
     "add comment|gui/web/src/commands/catalog.ts": 1,
-    "add comment|gui/web/src/keymap/registry.ts": 1,
     "apply all|gui/web/src/capabilities/copy.ts": 1,
     "blade tool|gui/web/src/system/verbs.ts": 1,
     "context menu|gui/web/src/commands/catalog.ts": 1,

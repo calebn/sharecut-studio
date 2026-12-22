@@ -197,7 +197,7 @@ function generatedBody(linkStyle: "docs" | "ux"): string {
   lines.push("## Governance");
   lines.push("");
   lines.push(
-    "- New shortcuts: add a `KEYMAP_COMMANDS` row + `commands/` handler; call `execute` from buttons.",
+    "- New shortcuts: add a `KEY_BINDINGS` row in `gui/web/src/keymap/registry.ts` (label, category and `when` come from `COMMANDS` in `gui/web/src/commands/catalog.ts`) + `commands/` handler; call `execute` from buttons.",
   );
   lines.push(
     "- Never add a second window `keydown` listener — see `gui/web/src/commands/governance.test.ts`.",
