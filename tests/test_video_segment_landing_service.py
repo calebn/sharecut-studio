@@ -353,6 +353,40 @@ class TestLandingContinuityAndUndo:
         with pytest.raises(svc.SegmentCameraTakenError):
             land(camera("cam_new", "host"))
 
+    def test_two_people_in_one_undo_group_are_one_undo_step(self, tmp_path: Path) -> None:
+        ws = _make_workspace(tmp_path)
+        for person in ("ann", "bo", "cy"):
+            rel = f"raw/segments/{person}.mp4"
+            _, sha, _ = _write_seg(ws.path.parent, rel, person.encode())
+            spec = VideoSegmentSpec(
+                take_id=f"s1/0/{person}",
+                participant_id=person,
+                camera_id=f"cam_{person}",
+                segment_index=0,
+                rung_id="1080p",
+                width=1920,
+                height=1080,
+                fps=30.0,
+                start_session_sec=0.0,
+                duration_sec=10.0,
+                sha256=sha,
+            )
+            land_video_segment(
+                ws,
+                segment=spec,
+                segment_path=rel,
+                new_camera=Camera(id=spec.camera_id, label=person, follows_track_id="host"),
+                undo_group={"take": 0} if person != "cy" else None,
+            )
+
+        def undo() -> list[str]:
+            with write_grant(WriteGrantKind.DISPATCHER):
+                ws.undo()
+            return [cam.id for cam in ws.project.timeline.cameras]
+
+        assert undo() == ["cam_host", "cam_ann", "cam_bo"]
+        assert undo() == ["cam_host"]
+
     def test_segment_take_id_reads_only_a_named_take(self) -> None:
         assert svc._segment_take_id('{"take_id": " t1 "}') == "t1"
         for raw in (None, "", "not-json", "[]", '{"take_id": ""}', '{"take_id": 3}'):
@@ -501,11 +535,15 @@ class TestLandingContinuityAndUndo:
         assert audit.total_playable_duration_sec == pytest.approx(600.0)
         assert audit.to_dict()["take_id"] == "take_a"
 
-        # Undo reverts the last segment landing cleanly and preserves invariants.
+        # One Undo takes back every segment of the take, and Redo brings them all back.
         with write_grant(WriteGrantKind.DISPATCHER):
             reopened.undo()
-        after_undo = audit_camera_segment_continuity(reopened, camera_id="cam_host")
-        assert len(after_undo.spans) == 2
+        assert [m.kind for m in reopened.project.timeline.cameras[0].media].count("segment") == 0
+        assert project_invariant_violations(reopened.project) == []
+        with write_grant(WriteGrantKind.DISPATCHER):
+            reopened.redo()
+        after_redo = audit_camera_segment_continuity(reopened, camera_id="cam_host")
+        assert len(after_redo.spans) == 3
         assert project_invariant_violations(reopened.project) == []
 
         # Conflicting SHA-256 on same segment_index raises conflict.

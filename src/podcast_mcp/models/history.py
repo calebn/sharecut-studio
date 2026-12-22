@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -15,6 +15,9 @@ never names an entry; a caller that saw an empty history sends it, and the guard
 once any entry exists instead of treating "no head" as "do not check"."""
 
 HISTORY_ENTRY_LIMIT = 400
+
+TOGETHER_OPERATIONS = frozenset({"land_video_segment"})
+"""Operations whose consecutive entries with the same params and author move as one step."""
 
 
 def baseline_entry_id(
@@ -76,6 +79,10 @@ class ProjectHistory(BaseModel):
     def navigation(self, skip: Callable[[int], bool] | None = None) -> HistoryNavigation:
         """Find the next edit in each direction, optionally skipping verified legacy rows.
 
+        Entries that move together (``TOGETHER_OPERATIONS``) are taken back from their first
+        one and brought back to their last one. Each stays an entry of its own, because a
+        running job or a saved snapshot may hold its id.
+
         Undo steps back from the edit that caused an automatic preview (#1675). Redo
         can land on a preview before reaching the edit that governs guest ownership.
         """
@@ -87,6 +94,7 @@ class ProjectHistory(BaseModel):
             if self.entries[origin].operation != "render_preview" and not (skip and skip(origin)):
                 break
             origin -= 1
+        origin = self._together(origin, -1)
 
         redo_index = None
         redo_owner = None
@@ -94,11 +102,32 @@ class ProjectHistory(BaseModel):
             if skip and skip(index):
                 continue
             if redo_index is None:
-                redo_index = index
+                redo_index = self._together(index, 1)
             if self.entries[index].operation != "render_preview":
                 redo_owner = index
                 break
         return HistoryNavigation(origin if origin > 0 else None, redo_index, redo_owner)
+
+    def _together(self, index: int, step: Literal[-1, 1]) -> int:
+        """The furthest entry from ``index`` in ``step``'s direction that moves with it, across
+        preview renders. Never the first entry, which nothing comes before."""
+        first = self.entries[index]
+        if first.operation not in TOGETHER_OPERATIONS or not first.params:
+            return index
+        reached = index
+        look = index + step
+        while 0 < look < len(self.entries):
+            entry = self.entries[look]
+            if (entry.operation, entry.params, entry.author) == (
+                first.operation,
+                first.params,
+                first.author,
+            ):
+                reached = look
+            elif entry.operation != "render_preview":
+                break
+            look += step
+        return reached
 
     def can_undo(self) -> bool:
         return self.navigation().undo_origin is not None

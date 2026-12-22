@@ -281,7 +281,13 @@ def _land_locked(
             expected_bytes=row.declared_bytes,
         )
         result = land_video_segment(
-            ws, segment=spec, segment_path=rel, new_camera=new_camera, verified=verified
+            ws,
+            segment=spec,
+            segment_path=rel,
+            new_camera=new_camera,
+            verified=verified,
+            # Everyone's video of the take undoes together, as its audio does.
+            undo_group={"session_id": row.session_id, "take_index": row.take_index},
         )
     except Exception as exc:
         log.warning("video landing failed (%s)", type(exc).__name__, exc_info=True)
