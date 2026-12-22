@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, NamedTuple
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from podcast_mcp.models.project_errors import ProjectUnreadableError
 from podcast_mcp.models.transcript import (
@@ -142,6 +142,10 @@ def _optional_float(value: Any) -> float | None:
 def _text(value: Any) -> str:
     if not isinstance(value, str):
         raise _bad("a word is not text")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise _bad("text is not valid Unicode") from None
     return value
 
 
@@ -163,32 +167,56 @@ def _pair(value: Any) -> tuple[float, float] | None:
     return (_time(value[0]), _time(value[1]))
 
 
-def _column(name: str, kind: Kind, coerce: Coerce, *, required: bool = False) -> Column:
-    return Column(name, kind, TranscriptWord.model_fields[name].default, coerce, required)
+_ACCEPTED: dict[Coerce, TypeAdapter[Any]] = {
+    _time: TypeAdapter(float),
+    _optional_float: TypeAdapter(float | None),
+    _text: TypeAdapter(str),
+    _optional_text: TypeAdapter(str | None),
+    _flag: TypeAdapter(bool),
+    _pair: TypeAdapter(tuple[float, float] | None),
+}
 
 
-COLUMNS: tuple[Column, ...] = (
-    _column("text", Kind.DENSE, _text, required=True),
-    _column("start", Kind.DENSE, _time, required=True),
-    _column("end", Kind.DENSE, _time, required=True),
-    _column("confidence", Kind.DENSE, _optional_float),
-    _column("alignment_score", Kind.DENSE, _optional_float),
-    _column("segment_avg_logprob", Kind.RUNS, _optional_float),
-    _column("segment_no_speech_prob", Kind.RUNS, _optional_float),
-    _column("segment_compression_ratio", Kind.RUNS, _optional_float),
-    _column("audibility_status", Kind.RUNS, _optional_text),
-    _column("dominant_track", Kind.RUNS, _optional_text),
-    _column("speaker_match_track", Kind.RUNS, _optional_text),
-    _column("speaker_match_score", Kind.RUNS, _optional_float),
-    _column("suppressed", Kind.SPARSE, _flag),
-    _column("suspect_hallucination", Kind.SPARSE, _flag),
-    _column("trimmed_from", Kind.SPARSE, _pair),
-    _column("snapped_from", Kind.SPARSE, _optional_float),
-    _column("timing_edited", Kind.SPARSE, _flag),
-    _column("overlong", Kind.SPARSE, _flag),
-    _column("ignored", Kind.SPARSE, _flag),
-    _column("audibility_locked", Kind.SPARSE, _flag),
-    _column("text_source", Kind.SPARSE, _text),
+def _model_columns(model: type[BaseModel], *specs: tuple[str, Kind, Coerce]) -> tuple[Column, ...]:
+    """One column per spec; ``model`` alone decides which are required and what is default.
+
+    A column that is all default is left out of the blob and read back as the model's own
+    default. A field with no default has nothing to be read back as, so its column is
+    required: always written, and refused when missing.
+    """
+    columns = []
+    for name, kind, coerce in specs:
+        field = model.model_fields[name]
+        required = field.is_required()
+        if required and kind is Kind.SPARSE:
+            raise RuntimeError(f"required field {name!r} cannot be a sparse column")
+        columns.append(Column(name, kind, None if required else field.default, coerce, required))
+    return tuple(columns)
+
+
+COLUMNS: tuple[Column, ...] = _model_columns(
+    TranscriptWord,
+    ("text", Kind.DENSE, _text),
+    ("start", Kind.DENSE, _time),
+    ("end", Kind.DENSE, _time),
+    ("confidence", Kind.DENSE, _optional_float),
+    ("alignment_score", Kind.DENSE, _optional_float),
+    ("segment_avg_logprob", Kind.RUNS, _optional_float),
+    ("segment_no_speech_prob", Kind.RUNS, _optional_float),
+    ("segment_compression_ratio", Kind.RUNS, _optional_float),
+    ("audibility_status", Kind.RUNS, _optional_text),
+    ("dominant_track", Kind.RUNS, _optional_text),
+    ("speaker_match_track", Kind.RUNS, _optional_text),
+    ("speaker_match_score", Kind.RUNS, _optional_float),
+    ("suppressed", Kind.SPARSE, _flag),
+    ("suspect_hallucination", Kind.SPARSE, _flag),
+    ("trimmed_from", Kind.SPARSE, _pair),
+    ("snapped_from", Kind.SPARSE, _optional_float),
+    ("timing_edited", Kind.SPARSE, _flag),
+    ("overlong", Kind.SPARSE, _flag),
+    ("ignored", Kind.SPARSE, _flag),
+    ("audibility_locked", Kind.SPARSE, _flag),
+    ("text_source", Kind.SPARSE, _text),
 )
 
 
@@ -240,8 +268,8 @@ def _dump(value: Any) -> Any:
 def encode_rows(rows: Sequence[Mapping[str, Any]], table: ColumnTable = WORDS) -> bytes:
     """Canonical bytes for ``rows`` (live words pass ``word.__dict__``, a step passes raw dicts).
 
-    A field a row lacks takes its default. Floats go through ``float()`` so ``1`` and ``1.0``
-    give the same bytes. A non-finite time raises; a non-finite optional score becomes null.
+    A field a row lacks takes its default; a row that lacks a required field raises. Floats go
+    through ``float()`` so ``1`` and ``1.0`` give the same bytes. A non-finite time raises; a non-finite optional score becomes null.
     """
     count = len(rows)
     document: dict[str, Any] = {"format": table.format, "count": count}
@@ -260,7 +288,8 @@ def encode_rows(rows: Sequence[Mapping[str, Any]], table: ColumnTable = WORDS) -
             else:
                 encoded.append([_dump(value), 1])
                 previous = _ident(value)
-        if count and not (len(encoded) == 1 and _ident(encoded[0][0]) == _ident(column.default)):
+        all_default = len(encoded) == 1 and _ident(encoded[0][0]) == _ident(column.default)
+        if count and (column.required or not all_default):
             runs[column.name] = encoded
     if runs:
         document["runs"] = runs
@@ -279,6 +308,26 @@ def encode_rows(rows: Sequence[Mapping[str, Any]], table: ColumnTable = WORDS) -
     return json.dumps(document, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode(
         "ascii"
     )
+
+
+def accepted_rows(
+    rows: Iterable[Mapping[str, Any]], table: ColumnTable = WORDS
+) -> list[dict[str, Any]]:
+    """Raw ``rows`` with each value read as the models read it: ``"1.5"`` is a time, ``1`` a flag.
+
+    For a file saved with inline words. A stored blob is only ever read strictly.
+    """
+    try:
+        return [
+            {
+                column.name: _ACCEPTED[column.coerce].validate_python(row[column.name])
+                for column in table.columns
+                if column.name in row
+            }
+            for row in rows
+        ]
+    except ValidationError:
+        raise _bad("a value is not valid") from None
 
 
 def _check_runs(raw: Any, count: int, name: str) -> list[tuple[Any, int]]:
@@ -326,6 +375,10 @@ def _section(raw: Any, kind: Kind, table: ColumnTable) -> tuple[dict[str, Any], 
 
 def _apply_runs(rows: list[dict[str, Any]], raw: Any, count: int, table: ColumnTable) -> None:
     section, by_name = _section(raw, Kind.RUNS, table)
+    if count:
+        for column in by_name.values():
+            if column.required and column.name not in section:
+                raise _bad(f"column {column.name} is missing")
     for name, runs in section.items():
         slot = 0
         for value, length in _check_runs(runs, count, name):
@@ -503,13 +556,14 @@ def unpack_words(
 
 
 COMBINED_FORMAT = "combined/1"
-COMBINED_COLUMNS: tuple[Column, ...] = (
-    Column("text", Kind.DENSE, None, _text, required=True),
-    Column("start", Kind.DENSE, None, _time, required=True),
-    Column("end", Kind.DENSE, None, _time, required=True),
-    Column("track_id", Kind.RUNS, "", _text),
-    Column("source_id", Kind.RUNS, None, _optional_text),
-    Column("speaker", Kind.RUNS, "", _text),
+COMBINED_COLUMNS: tuple[Column, ...] = _model_columns(
+    CombinedUtterance,
+    ("text", Kind.DENSE, _text),
+    ("start", Kind.DENSE, _time),
+    ("end", Kind.DENSE, _time),
+    ("track_id", Kind.RUNS, _text),
+    ("source_id", Kind.RUNS, _optional_text),
+    ("speaker", Kind.RUNS, _text),
 )
 COMBINED = ColumnTable(COMBINED_FORMAT, COMBINED_COLUMNS)
 check_columns_cover(CombinedUtterance.model_fields, COMBINED_COLUMNS)

@@ -31,11 +31,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field, StrictInt, ValidationError
+from pydantic import BaseModel, Field, NonNegativeInt, StrictInt, TypeAdapter, ValidationError
 
 from podcast_mcp.models.stored_transcripts import (
+    COMBINED,
     ObjectRef,
+    PackedCombined,
+    PackedWords,
     StoredWordsError,
+    accepted_rows,
     pack_combined,
     pack_combined_rows,
     pack_rows,
@@ -56,6 +60,7 @@ MIGRATED_OBJECTS_KEY = "__migrated_objects__"
 _WORD_KEYS = ("words", "archived_words")
 SCALAR_FIELDS = tuple(name for name in Transcript.model_fields if name not in _WORD_KEYS)
 ArchivedRunJson = tuple[StrictInt, StrictInt, StrictInt]
+_ORDINAL = TypeAdapter(NonNegativeInt)
 
 
 class StoredTranscript(BaseModel):
@@ -199,16 +204,35 @@ def _raw_rows(value: Any, what: str) -> list[Mapping[str, Any]]:
 def _raw_archived(value: Any) -> list[tuple[int, Mapping[str, Any]]]:
     pairs: list[tuple[int, Mapping[str, Any]]] = []
     for entry in _raw_rows(value, "its archived words"):
-        ordinal, word = entry.get("ordinal"), entry.get("word")
-        if (
-            not isinstance(ordinal, int)
-            or isinstance(ordinal, bool)
-            or ordinal < 0
-            or not isinstance(word, dict)
-        ):
+        word = entry.get("word")
+        try:
+            ordinal = _ORDINAL.validate_python(entry.get("ordinal"))
+        except ValidationError:
+            ordinal = None
+        if ordinal is None or not isinstance(word, dict):
             raise StoredWordsError("A stored transcript is damaged (an archived word is invalid).")
         pairs.append((ordinal, word))
     return pairs
+
+
+def _pack_raw_words(raw: Mapping[str, Any]) -> PackedWords:
+    """The packed words of one raw transcript, reading a value as the models do when it is not plain."""
+    rows = _raw_rows(raw.get("words"), "its words")
+    archived = _raw_archived(raw.get("archived_words"))
+    try:
+        return pack_rows(rows, archived)
+    except StoredWordsError:
+        cut = accepted_rows(row for _, row in archived)
+        pairs = [(ordinal, row) for (ordinal, _), row in zip(archived, cut, strict=True)]
+        return pack_rows(accepted_rows(rows), pairs)
+
+
+def _pack_raw_combined(raw: Mapping[str, Any]) -> PackedCombined:
+    rows = _raw_rows(raw.get("utterances"), "its utterances")
+    try:
+        return pack_combined_rows(rows)
+    except StoredWordsError:
+        return pack_combined_rows(accepted_rows(rows, COMBINED))
 
 
 def pack_raw_document(data: dict[str, Any]) -> None:
@@ -228,9 +252,7 @@ def pack_raw_document(data: dict[str, Any]) -> None:
     for raw in per_track or ():
         if not isinstance(raw, dict):
             raise StoredWordsError("A stored transcript is damaged (a transcript is invalid).")
-        packed = pack_rows(
-            _raw_rows(raw.get("words"), "its words"), _raw_archived(raw.get("archived_words"))
-        )
+        packed = _pack_raw_words(raw)
         blobs[packed.ref.sha256] = packed.data
         row = {key: value for key, value in raw.items() if key not in _WORD_KEYS}
         row["words_ref"] = _ref_json(packed.ref)
@@ -241,9 +263,7 @@ def pack_raw_document(data: dict[str, Any]) -> None:
     if combined is not None:
         if not isinstance(combined, dict):
             raise StoredWordsError("A stored transcript is damaged (the combined part is invalid).")
-        packed_combined = pack_combined_rows(
-            _raw_rows(combined.get("utterances"), "its utterances")
-        )
+        packed_combined = _pack_raw_combined(combined)
         blobs[packed_combined.ref.sha256] = packed_combined.data
         section["combined"] = _ref_json(packed_combined.ref)
 
