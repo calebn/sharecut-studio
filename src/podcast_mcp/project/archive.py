@@ -14,8 +14,8 @@ import zipfile
 from pathlib import Path
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
+from podcast_mcp.project.io import open_project
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
-from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.project.transcript_objects import referenced_objects
 from podcast_mcp.util.project_state import project_commit_lock
 
@@ -28,7 +28,7 @@ def project_archive(project_file: Path) -> tuple[bytes, float]:
     damaged, raises ``ProjectUnreadableError`` rather than producing a copy that would not
     open. Raises ``FileNotFoundError`` / ``OSError`` when the file cannot be read.
     """
-    project = ProjectStore(project_file).load()
+    _, project = open_project(project_file)
     store = ObjectStore(project_file.parent)
     buffer = io.BytesIO()
     with project_commit_lock(project), zipfile.ZipFile(buffer, "w") as archive:
