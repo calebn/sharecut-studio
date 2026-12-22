@@ -184,3 +184,23 @@ describe("roomPeople for a device that can't record", () => {
     ]);
   });
 });
+
+describe("roomPeople with two people of one name", () => {
+  const first = recordParticipant({ participant_id: "a", display_name: "Ava" });
+  const second = recordParticipant({
+    participant_id: "b",
+    display_name: "Ava",
+    display_label: "Ava (2)",
+  });
+
+  it("names each by the label the server gave them", () => {
+    const people = roomPeople(
+      recordSnapshot({ participants: [first, second] }),
+      { youId: "b" },
+    );
+    expect(people.map((person) => person.person.name)).toEqual([
+      "Ava",
+      "Ava (2)",
+    ]);
+  });
+});

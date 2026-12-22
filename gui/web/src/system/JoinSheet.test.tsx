@@ -1194,3 +1194,14 @@ describe("JoinSheet while a take is running", () => {
     expect(announced).toHaveLength(1);
   });
 });
+
+describe("JoinSheet with a name already in the room", () => {
+  const note = "Ava is already here. You'll show as Ava (2).";
+
+  it("says so politely under the name field and still lets you join", async () => {
+    const { container } = render(<Harness {...READY} nameNote={note} />);
+    expect(screen.getByText(note).closest('[role="status"]')).not.toBeNull();
+    expect(primary("Join and record")).toBeEnabled();
+    await expectNoA11yViolations(container);
+  });
+});

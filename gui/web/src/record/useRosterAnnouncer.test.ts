@@ -724,3 +724,16 @@ describe("roster text clears after it has been spoken", () => {
     }
   });
 });
+
+describe("useRosterAnnouncer with two people of one name", () => {
+  it("says which of them joined", () => {
+    const view = setup(room([host, me]));
+    const second = recordParticipant({
+      participant_id: "p_2",
+      display_name: "Ava",
+      display_label: "Ava (2)",
+    });
+    view.rerender({ snapshot: room([host, me, second]), meId: "p_g" });
+    expect(view.result.current.text).toBe("Ava (2) joined");
+  });
+});

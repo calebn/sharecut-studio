@@ -435,3 +435,18 @@ describe("useGoneGuestNotices", () => {
     expect(setTimeoutSpy.mock.calls.length).toBe(initialCalls);
   });
 });
+
+describe("reconcileGoneGuests with two people of one name", () => {
+  it("says which of them left", () => {
+    const second = jon({
+      participant_id: "p_jon2",
+      display_label: "Jon (2)",
+      connected: false,
+    });
+    const state = reconcileGoneGuests(
+      EMPTY_GONE_GUESTS,
+      snap([host, jon({ participant_id: "p_jon" }), second]),
+    );
+    expect(state.active.map((item) => item.text)).toEqual(["Jon (2) left"]);
+  });
+});
