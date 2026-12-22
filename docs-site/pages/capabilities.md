@@ -91,7 +91,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Take the hand-off | view | `stage.handoff` | `Mod+Enter` | — | `stageHandoff` | — | — | — | — | none · look |
 | Open history | view | `edit.history` | — (Reached from Commands and shortcuts and by right-click or long-press on Undo or Redo) | — | `historyPanel` | — | — | — | — | none · none |
 | Show or hide Script | view | `view.toggleScript` | `T` | — | `editCorner` | — | — | — | — | none · none |
-| Script focus | view | `view.scriptFocus` | `Shift+T` | — | — | — | — | — | — | none · none |
+| Script focus | view | `view.scriptFocus` | `Shift+T` | — | `editCorner` | — | — | — | — | none · none |
 | Waveform amplitude zoom in | view | `view.waveformZoomIn` | `Shift+ArrowUp` | — | `viewPopover` | — | — | — | — | time · look |
 | Waveform amplitude zoom out | view | `view.waveformZoomOut` | `Shift+ArrowDown` | — | `viewPopover` | — | — | — | — | time · look |
 | Fit tracks to window height | view | `view.fitTracksHeight` | — (toggle; Commands and shortcuts and agents (Alt+= and Alt+- step the height)) | — | — | — | — | — | — | none · none |

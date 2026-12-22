@@ -48,6 +48,7 @@ const FILE_SURFACES: Record<string, string[]> = {
   "stage/edit/RoomToneFromSession.tsx": ["trackInspector"],
   "stage/edit/RoomToneAskRow.tsx": ["trackInspector", "RecordStage"],
   "stage/edit/EditCornerView.tsx": ["editCorner"],
+  "stage/edit/ScriptFocusButton.tsx": ["editCorner"],
   "stage/edit/TimelineSnapToggle.tsx": ["trackHeaders.snap"],
   "stage/edit/EditActionBar.tsx": [
     "actionBar.clearSelection",
