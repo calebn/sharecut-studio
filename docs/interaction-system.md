@@ -397,7 +397,7 @@ evidence:
 - #3554 trim tip: a fixed overlay at the clip's start, not a CoachTip around the anchor and with no arrow, because inside the clip it spilled under neighbours, was spent unseen when the start was scrolled off and overflowed at 200% text (D-late-18)
 - #4947 F1, owner approval cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj: hold-to-choose tip on the first ambiguous tap
 - #4947 F8 follow-up to #5176: tablet action-bar overlap and large-text narrow-clip end-handle occlusion reproduced in real Chromium
-- #6509 EDIT-01: a phone tap only seeks, so the phone Script names touch and hold once, and only where a word can be selected
+- #6509 EDIT-01: touch and hold selects a phone Script word in one step, so the phone Script names it once, and only where a word can be selected
 enforced-by:
 - gui/web/src/utils/coachTip.test.ts::holds the six lines the spec and the phone Script name
 - gui/web/src/timeline/hitRouting.test.ts::taps the winner on a release within the slop, while the pointer is live
