@@ -1285,6 +1285,76 @@ describe("Record stage", () => {
       expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
     });
 
+    const stoppedTake = (over: Record<string, unknown> = {}) =>
+      waiting({
+        state: "stopped",
+        take_index: 0,
+        takes: [
+          {
+            take_index: 0,
+            consented_participant_ids: ["p_host"],
+            session_start_wall_ms: 0,
+            session_start_iso: "2026-07-23T00:00:00Z",
+            pauses: [],
+          },
+        ],
+        ...over,
+      });
+
+    it("refuses a prompt while the dock shows Saving, and keeps the phone Comments sheet", async () => {
+      stubViewportShell("phone");
+      setRoom(stoppedTake());
+      mount();
+      await screen.findAllByText(/^Saving · 0 of 1/);
+      await userEvent.keyboard("r");
+      await waitFor(() =>
+        expect(
+          exec.mock.calls.filter(
+            (call: unknown[]) => call[0] === "record.start",
+          ),
+        ).toHaveLength(1),
+      );
+      await waitFor(() =>
+        expect(useRecordHostStore.getState().startPromptOpen).toBe(false),
+      );
+      expect(prompt()).toBeNull();
+      expect(document.querySelector(".sys-room-comments--yield")).toBeNull();
+      expect(starts()).toHaveLength(0);
+    });
+
+    it("closes a prompt asked for from elsewhere during Saving, and does not reopen it", async () => {
+      setRoom(stoppedTake());
+      mount();
+      await screen.findAllByText(/^Saving · 0 of 1/);
+      act(() => useRecordHostStore.getState().setStartPromptOpen(true));
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
+      act(() => setRoom(waiting({ server_time_ns: 7 })));
+      await waitFor(() => expect(record()).toBeEnabled());
+      expect(prompt()).toBeNull();
+    });
+
+    it("keeps focus on Record after Start without is confirmed from the keyboard", async () => {
+      let release = () => {};
+      postTransport.mockReturnValue(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      setRoom(waiting());
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record" }),
+      );
+      (
+        await screen.findByRole("button", { name: "Start without Ben" })
+      ).focus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(starts()).toHaveLength(1));
+      expect(record()).toBeDisabled();
+      await act(async () => release());
+      await waitFor(() => expect(record()).toHaveFocus());
+    });
+
     it("closes an open prompt when the host leaves the Record stage", async () => {
       setRoom(waiting());
       const view = mount();
