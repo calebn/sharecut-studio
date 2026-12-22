@@ -16,6 +16,10 @@ import {
   type VideoWriterSink,
 } from "./videoKeeperRuntime";
 import { createMemoryWriterSink } from "./videoKeeperWriterHelpers";
+import {
+  createCrashableVideoStorage,
+  createVideoOpfsWriter,
+} from "./videoOpfsWriter";
 import { createVideoUploadPacer, type PacerClock } from "./videoUploadPacer";
 
 type Deferred = {
@@ -44,6 +48,7 @@ const K2_PROBE: VideoKeeperProbe = {
   cameraGranted: true,
   workerHasMediaStreamTrackProcessor: true,
   hasVideoEncoder: true,
+  hasWebCodecsMp4Muxer: true,
   mediaRecorderMp4MimeType: null,
   opfsWritable: true,
   storageEstimate: { quotaBytes: 100 * GIB, usageBytes: 0 },
@@ -257,6 +262,69 @@ function createHarness(
 async function pushMany(h: Harness, count: number): Promise<void> {
   for (let i = 0; i < count; i += 1) await h.push();
 }
+
+describe("segment header", () => {
+  const header = new Uint8Array([9, 9, 9, 9]);
+
+  it("starts every sealed segment with the recording header", async () => {
+    const h = createHarness({ probe: K3_PROBE, rungInput: RUNG_1080 });
+    await h.runtime.start();
+    let ptsSec = 0;
+    const push = (durationSec: number) => {
+      ptsSec += durationSec;
+      return h.runtime.pushFragment({
+        data: new Uint8Array(8).fill(1),
+        initData: header,
+        durationSec,
+        ptsSec,
+      });
+    };
+    await push(150);
+    await push(150);
+    await push(2);
+    await h.runtime.reportSignals({
+      freeBytes: null,
+      computePressure: "critical",
+    });
+    await push(2);
+    await h.runtime.stop();
+
+    expect(h.sealed.map((s) => s.durableLenBytes)).toEqual([20, 12, 12]);
+    for (const segment of h.sealed) {
+      expect(h.fake.disk.get(segment.segmentIndex)?.slice(0, 4)).toEqual(
+        header,
+      );
+    }
+  });
+});
+
+describe("segments already on disk", () => {
+  it("keeps the recorded segment when a reloaded page starts the take again", async () => {
+    const storage = createCrashableVideoStorage();
+    const record = async (byte: number) => {
+      const writer = createVideoOpfsWriter(storage);
+      const h = createHarness({
+        probe: K3_PROBE,
+        rungInput: RUNG_1080,
+        overrides: { writer },
+      });
+      await h.runtime.start();
+      await h.runtime.pushFragment({
+        data: new Uint8Array(4).fill(byte),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+      await h.runtime.stop();
+      await writer.closeAll();
+      return h.sealed.map((s) => s.segmentIndex);
+    };
+
+    await expect(record(1)).resolves.toEqual([0]);
+    await expect(record(2)).resolves.toEqual([1]);
+    expect(storage.inspectRawFile(0)).toEqual(new Uint8Array(4).fill(1));
+    expect(storage.inspectRawFile(1)).toEqual(new Uint8Array(4).fill(2));
+  });
+});
 
 describe("K2 lifecycle", () => {
   it("records fMP4 fragments, seals on stop and releases the wake lock", async () => {

@@ -34,6 +34,25 @@ describe("createVideoOpfsWriter", () => {
     await writer.closeAll();
   });
 
+  it("never overwrites a segment that already holds bytes", async () => {
+    const storage = createCrashableVideoStorage();
+    const first = createVideoOpfsWriter(storage);
+    await first.open(0, "avc1.640028");
+    await first.append(0, new Uint8Array([1, 2, 3]));
+    await first.flush(0);
+    await first.closeAll();
+
+    const second = createVideoOpfsWriter(storage);
+    await expect(second.open(0, "avc1.640028")).resolves.toBe(1);
+    await second.append(1, new Uint8Array([4]));
+    await second.flush(1);
+
+    await expect(second.open(1, "avc1.640028")).resolves.toBe(2);
+    expect(storage.inspectRawFile(0)).toEqual(new Uint8Array([1, 2, 3]));
+    await expect(second.read(1, 0, 1)).resolves.toEqual(new Uint8Array([4]));
+    await second.closeAll();
+  });
+
   it("truncates uncommitted tail bytes beyond durableLenBytes on recovery", async () => {
     const storage = createCrashableVideoStorage();
     const writer1 = createVideoOpfsWriter(storage);

@@ -25,6 +25,7 @@ function baseEnv(
     workerHasMediaStreamTrackProcessor: true,
     hasVideoEncoder: true,
     supportsWebCodecsH264: true,
+    hasWebCodecsMp4Muxer: true,
     mediaRecorderMp4MimeType: "video/mp4;codecs=avc1.640028,mp4a.40.2",
     opfsWritable: true,
     storageEstimate: HEALTHY_STORAGE,
@@ -38,6 +39,22 @@ function baseEnv(
 }
 
 describe("detectVideoKeeperCapabilities", () => {
+  it("never picks K2 without an MP4 muxer, even where WebCodecs is complete", () => {
+    expect(
+      detectVideoKeeperCapabilities(
+        baseEnv({ hasWebCodecsMp4Muxer: undefined }),
+      ).tier,
+    ).toBe("K3");
+    expect(
+      detectVideoKeeperCapabilities(
+        baseEnv({
+          hasWebCodecsMp4Muxer: undefined,
+          mediaRecorderMp4MimeType: null,
+        }),
+      ).tier,
+    ).toBe("K4");
+  });
+
   it("selects K1 for native app builds when camera and 700 MB reserve hold", () => {
     const report = detectVideoKeeperCapabilities(
       baseEnv({
