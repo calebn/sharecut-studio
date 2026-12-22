@@ -26,10 +26,7 @@ from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.models import CutIntent, EpisodeProject
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.project_state import (
-    render_lock,
-    snapshot_project,
-)
+from podcast_mcp.util.project_state import snapshot_project
 from podcast_mcp.util.tracks import unknown_track
 from podcast_mcp.util.wav import open_wav
 
@@ -44,7 +41,6 @@ from .boundary import (
     boundary_context,
 )
 from .play_cache import _PlayCache, _with_workspace
-from .play_stems import _PLAY_RENDER_LOCK_TIMEOUT_SEC
 
 _BOUNDARY_CATALOG_MAX = 128
 _BOUNDARY_CATALOG_TTL_SEC = 10 * 60
@@ -222,13 +218,14 @@ class _PlayBoundary(_PlayCache):
         proposed_start, proposed_end = self._boundary_window(
             proposed, track_id, proposed_seam, pad_sec
         )
-        with render_lock(self.project, timeout=_PLAY_RENDER_LOCK_TIMEOUT_SEC):
-            current_path = self._boundary_render(
-                current, track_id, expected_token, "current", current_start, current_end
-            )
-            proposed_path = self._boundary_render(
-                proposed, track_id, expected_token, "proposed", proposed_start, proposed_end
-            )
+        # No render_lock: these read the sources and write private temps and content-addressed
+        # files, so an audition never waits behind the proxy rebuild that follows an edit (#6008).
+        current_path = self._boundary_render(
+            current, track_id, expected_token, "current", current_start, current_end
+        )
+        proposed_path = self._boundary_render(
+            proposed, track_id, expected_token, "proposed", proposed_start, proposed_end
+        )
         with self.ws.transaction() as saved:
             assert_boundary_token(saved, target, expected_token, defaults=self._defaults)
             opaque_id = secrets.token_urlsafe(18)
