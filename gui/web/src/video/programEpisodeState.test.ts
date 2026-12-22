@@ -7,7 +7,6 @@ import {
 } from "../test/programFixtures";
 import type { ProgramReply } from "./programCommands";
 import {
-  extractEpisodeProgramShotIds,
   reduceEndLivePin,
   reduceRangePin,
   reduceSwitchIntent,
@@ -305,22 +304,5 @@ describe("replyNotice", () => {
     expect(say({ kind: "review", payload: {} })).toBe(
       "All director switches reviewed.",
     );
-  });
-});
-
-describe("extractEpisodeProgramShotIds", () => {
-  it("lists distinct trimmed ids and tolerates no video", () => {
-    expect(extractEpisodeProgramShotIds(null)).toEqual([]);
-    expect(
-      extractEpisodeProgramShotIds({
-        video: programView({
-          shots: [
-            programShot(" s1 ", 0, 1, "camA"),
-            programShot("s1", 1, 2, "camA"),
-            programShot("", 2, 3, "camA"),
-          ],
-        }),
-      }),
-    ).toEqual(["s1"]);
   });
 });

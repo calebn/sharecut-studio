@@ -81,6 +81,33 @@ export function formatTimeShort(sec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/** A span as its two times, such as `0:04 to 0:11`. */
+export function formatSpanShort(span: { start: number; end: number }): string {
+  return `${formatTimeShort(span.start)} to ${formatTimeShort(span.end)}`;
+}
+
+/** The label of each span: `formatSpanShort`, or to the millisecond where two would read the same. */
+export function spanLabels<T extends { start: number; end: number }>(
+  spans: readonly T[],
+): ReadonlyMap<T, string> {
+  const uses = new Map<string, number>();
+  for (const span of spans) {
+    const label = formatSpanShort(span);
+    uses.set(label, (uses.get(label) ?? 0) + 1);
+  }
+  return new Map(
+    spans.map((span) => {
+      const label = formatSpanShort(span);
+      return [
+        span,
+        uses.get(label) === 1
+          ? label
+          : `${formatTime(span.start)} to ${formatTime(span.end)}`,
+      ];
+    }),
+  );
+}
+
 /** Rounded human duration for clip labels, separate from timeline timecode. */
 export function formatDurationLabel(sec: number): string {
   const totalSeconds = Math.max(0, Math.round(sec));

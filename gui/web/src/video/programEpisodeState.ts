@@ -1,5 +1,4 @@
 import type { ProgramSession } from "../state/programSessionSlice";
-import type { ProjectView } from "../types/project";
 import type {
   ProgramCameraView,
   ProgramShotView,
@@ -226,18 +225,4 @@ export function replyNotice(
         ? "Marked shot reviewed."
         : "All director switches reviewed.";
   }
-}
-
-export function extractEpisodeProgramShotIds(
-  project: Pick<ProjectView, "video"> | null | undefined,
-): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const shot of project?.video?.shots ?? []) {
-    const clean = shot.id.trim();
-    if (!clean || seen.has(clean)) continue;
-    seen.add(clean);
-    out.push(clean);
-  }
-  return out;
 }

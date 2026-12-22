@@ -1,4 +1,12 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -155,9 +163,16 @@ describe("VideoReframePanel", () => {
       ),
     );
 
-    const shotInput = within(panel).getByLabelText("Shot ID");
-    await user.clear(shotInput);
-    await user.type(shotInput, "shot-2");
+    expect(
+      within(panel).getByRole("button", { name: "Save shot framing" }),
+    ).toHaveAttribute(
+      "title",
+      "The shot at the playhead is from another camera. Pick a shot here.",
+    );
+    await user.selectOptions(
+      within(panel).getByLabelText("Shot"),
+      "0:05 to 0:10",
+    );
     expect(
       within(panel).getByText(
         "No 9:16 framing on this shot. It uses the camera's.",
@@ -244,7 +259,7 @@ describe("VideoReframePanel", () => {
     expect(alert).toHaveTextContent("Cameras temporarily unavailable");
   });
 
-  it("extracts real episode Program shotIds in VideoReframePanelHost and honors initialCameraId/initialShotId", async () => {
+  it("picks the camera and shot it was opened for", async () => {
     const projectWithShots = {
       ...minimalProject(),
       video: programView({
@@ -282,7 +297,9 @@ describe("VideoReframePanel", () => {
     expect(
       within(panel).getByRole("button", { name: "Guest Cam" }),
     ).toHaveAttribute("aria-pressed", "true");
-    expect(within(panel).getByLabelText("Shot ID")).toHaveValue("shot-prog-2");
+    expect(within(panel).getByLabelText("Shot")).toHaveDisplayValue(
+      "0:04 to 0:08",
+    );
 
     await user.click(
       within(panel).getByRole("button", { name: "Save shot framing" }),
@@ -700,5 +717,270 @@ describe("VideoReframePanel", () => {
       expect(recoveredPanel).not.toHaveAttribute("aria-busy");
     });
     await expectNoA11yViolations(errView.container);
+  });
+
+  describe("dragging the crop", () => {
+    const LINE = /^(Sharp|Soft):/;
+
+    async function openCrop(size = { width: 3840, height: 2160 }) {
+      vi.mocked(fetchVideoCameras).mockResolvedValue({
+        visible: true,
+        cameras: [
+          videoCamera({ media: [videoCameraMedia(size)] }),
+          videoCamera({ camera_id: "cam-b", label: "Guest" }),
+        ],
+      });
+      vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
+      const view = renderPanel(true);
+      const slider = await screen.findByRole("slider", {
+        name: "Crop frame controls",
+      });
+      vi.spyOn(slider, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 400, 200),
+      );
+      const crop = slider.querySelector(".video-reframe-crop-box");
+      if (!(crop instanceof HTMLElement)) throw new Error("No crop frame.");
+      const press = (init = {}) =>
+        fireEvent.pointerDown(crop, {
+          pointerId: 1,
+          button: 0,
+          clientX: 200,
+          clientY: 100,
+          ...init,
+        });
+      const moveTo = (clientX: number) =>
+        fireEvent.pointerMove(crop, { pointerId: 1, clientX, clientY: 100 });
+      const release = async (clientX: number, shiftKey = false) => {
+        await act(async () => {
+          fireEvent.pointerUp(crop, {
+            pointerId: 1,
+            clientX,
+            clientY: 100,
+            shiftKey,
+          });
+          fireEvent.lostPointerCapture(crop, { pointerId: 1 });
+          await Promise.resolve();
+        });
+      };
+      return { ...view, slider, crop, press, moveTo, release };
+    }
+
+    beforeEach(() => {
+      showEpisode(PROJECT_PATH);
+      useDawStore.setState({ playheadSec: 0 });
+    });
+
+    it("moves the crop live and saves the shot once", async () => {
+      const { container, slider, press, moveTo, release } = await openCrop();
+      expect(screen.getByLabelText("Shot")).toHaveDisplayValue(
+        "Shot at the playhead: 0:00 to 0:05",
+      );
+      expect(slider).toHaveAccessibleDescription(
+        "Drag to frame this shot. Hold Shift to frame the camera's shots that have no crop of their own.",
+      );
+      press();
+      moveTo(220);
+      moveTo(240);
+      expect(container).toHaveTextContent("cx=0.60 cy=0.50 zoom=1.00x");
+      expect(submitDocumentCommand).not.toHaveBeenCalled();
+      await release(240);
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PROJECT_PATH,
+        "SetShotFraming",
+        {
+          shot_id: "shot-1",
+          framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
+        },
+      );
+      expect(container).toHaveTextContent("Shot 9:16 framing: cx=0.60");
+      await expectNoA11yViolations(container);
+    });
+
+    it("saves the camera when Shift is down at release", async () => {
+      const { press, moveTo, release } = await openCrop();
+      press();
+      moveTo(240);
+      await release(240, true);
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PROJECT_PATH,
+        "SetCameraFraming",
+        {
+          camera_id: "cam-a",
+          framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
+        },
+      );
+    });
+
+    it.each([
+      ["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
+      [
+        "pointercancel",
+        (crop: HTMLElement) => fireEvent.pointerCancel(crop, { pointerId: 1 }),
+      ],
+      [
+        "a lost capture",
+        (crop: HTMLElement) =>
+          fireEvent.lostPointerCapture(crop, { pointerId: 1 }),
+      ],
+    ])("puts the crop back on %s and saves nothing", async (_name, stop) => {
+      const { container, crop, press, moveTo, release } = await openCrop();
+      press();
+      moveTo(240);
+      expect(container).toHaveTextContent("cx=0.60");
+      stop(crop);
+      expect(container).toHaveTextContent("cx=0.50 cy=0.50 zoom=1.00x");
+      await release(260);
+      expect(container).toHaveTextContent("cx=0.50 cy=0.50 zoom=1.00x");
+      expect(submitDocumentCommand).not.toHaveBeenCalled();
+    });
+
+    it("saves nothing for a press without a move or another button", async () => {
+      const { press, moveTo, release } = await openCrop();
+      press();
+      await release(200);
+      press({ button: 2 });
+      moveTo(240);
+      await release(240);
+      expect(submitDocumentCommand).not.toHaveBeenCalled();
+    });
+
+    it("keeps the arrow keys out of a drag", async () => {
+      const { container, slider, press, moveTo, release } = await openCrop();
+      press();
+      moveTo(240);
+      const key = createEvent.keyDown(slider, { key: "ArrowLeft" });
+      fireEvent(slider, key);
+      expect(key.defaultPrevented).toBe(true);
+      await release(240);
+      expect(container).toHaveTextContent("cx=0.60");
+    });
+
+    it("says what a drag does without a shot, in 4:5 and with no room", async () => {
+      const user = userEvent.setup();
+      const { slider } = await openCrop();
+      act(() => useDawStore.setState({ playheadSec: 6 }));
+      expect(slider).toHaveAccessibleDescription(
+        "Drag to frame the camera's shots that have no crop of their own.",
+      );
+      act(() => useDawStore.setState({ playheadSec: 60 }));
+      expect(
+        screen.getByText(
+          "No shot at the playhead. Pick a shot here or move the playhead.",
+        ),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "4:5" }));
+      expect(slider).toHaveAccessibleDescription(
+        "Dragging moves the preview only. 4:5 framing applies via Auto-reframe or Captions.",
+      );
+      await user.click(screen.getByRole("button", { name: "16:9" }));
+      expect(slider).toHaveAccessibleDescription(
+        "The crop fills the picture. Zoom in to drag it.",
+      );
+    });
+
+    it("names the shot the drag began on while the show plays on", async () => {
+      const { slider, press, moveTo, release } = await openCrop();
+      press();
+      moveTo(240);
+      act(() => useDawStore.setState({ playheadSec: 6 }));
+      expect(slider).toHaveAccessibleDescription(
+        "Let go to frame the shot 0:00 to 0:05. Hold Shift to frame the camera's shots that have no crop of their own.",
+      );
+      await release(240);
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PROJECT_PATH,
+        "SetShotFraming",
+        expect.objectContaining({ shot_id: "shot-1" }),
+      );
+      expect(slider).toHaveAccessibleDescription(
+        "Drag to frame the camera's shots that have no crop of their own.",
+      );
+    });
+
+    it("can be grabbed only when it has room to move", async () => {
+      const user = userEvent.setup();
+      const { container, crop, press, moveTo, release } = await openCrop();
+      expect(crop).toHaveAttribute("data-movable", "true");
+      await user.click(screen.getByRole("button", { name: "16:9" }));
+      expect(crop).not.toHaveAttribute("data-movable");
+      press();
+      moveTo(240);
+      expect(container).toHaveTextContent("cx=0.50");
+      await release(240);
+      expect(submitDocumentCommand).not.toHaveBeenCalled();
+    });
+
+    it("speaks a new auto-frame once, not the crop's numbers or a passing cut", async () => {
+      vi.mocked(autoReframeCamera).mockResolvedValue(autoReframeResult());
+      const user = userEvent.setup();
+      const { container } = await openCrop();
+      const readout = screen.getByText("cx=0.50 cy=0.50 zoom=1.00x");
+      expect(readout.closest("output, [aria-live], [role=status]")).toBeNull();
+      await user.click(
+        screen.getByRole("button", { name: "Preview auto-frame" }),
+      );
+      const pill = await screen.findByText("Auto-frame preview");
+      expect(pill.closest("[role=status]")).toBeNull();
+      const spoken = screen.getByText(
+        "Auto-frame found 22/24 faces · confidence 94%",
+      );
+      expect(spoken).toHaveAttribute("role", "status");
+      const changes = vi.fn();
+      const watcher = new MutationObserver(changes);
+      watcher.observe(spoken, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      act(() => useDawStore.setState({ playheadSec: 6 }));
+      expect(screen.queryByText("Auto-frame preview")).toBeNull();
+      act(() => useDawStore.setState({ playheadSec: 1 }));
+      expect(screen.getByText("Auto-frame preview")).toBeInTheDocument();
+      await Promise.resolve();
+      expect(changes).not.toHaveBeenCalled();
+      watcher.disconnect();
+      await expectNoA11yViolations(container);
+    });
+
+    it("tells two short shots in the list apart", async () => {
+      showEpisode(PROJECT_PATH, {
+        shots: [
+          programShot("shot-1", 0, 4.1, "cam-a"),
+          programShot("shot-2", 4.1, 4.25, "cam-a"),
+          programShot("shot-3", 4.25, 4.4, "cam-a"),
+        ],
+      });
+      await openCrop();
+      expect(
+        within(screen.getByLabelText("Shot"))
+          .getAllByRole("option")
+          .map((option) => option.textContent),
+      ).toEqual([
+        "Shot at the playhead: 0:00 to 0:04",
+        "0:00 to 0:04",
+        "00:04.100 to 00:04.250",
+        "00:04.250 to 00:04.400",
+      ]);
+    });
+
+    it("says how sharp the crop exports", async () => {
+      const user = userEvent.setup();
+      const uhd = await openCrop();
+      expect(screen.getByText(LINE)).toHaveTextContent(
+        "Sharp: 1215 × 2160 pixels for a 1080 × 1920 export",
+      );
+      uhd.unmount();
+
+      const hd = await openCrop({ width: 1920, height: 1080 });
+      expect(screen.getByText(LINE)).toHaveTextContent(
+        "Soft: enlarged 1.8 times for a 1080 × 1920 export",
+      );
+      await user.click(screen.getByRole("button", { name: "Zoom in" }));
+      expect(screen.getByText(LINE)).toHaveTextContent("enlarged 2.2 times");
+      hd.unmount();
+
+      await openCrop({ width: 0, height: 0 });
+      expect(screen.queryByText(LINE)).toBeNull();
+    });
   });
 });

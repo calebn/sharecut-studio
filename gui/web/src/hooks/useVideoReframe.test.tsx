@@ -2,14 +2,21 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   autoReframeCamera,
+  fetchCameraTimelines,
   fetchVideoCameras,
   renderVideoCaptions,
   submitDocumentCommand,
   type VideoCamerasSnapshot,
 } from "../api";
+import { seekTransport } from "../commands/seek";
 import { useDawStore } from "../state/dawStore";
-import { programCamera } from "../test/programFixtures";
-import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import { programCamera, programShot } from "../test/programFixtures";
+import {
+  cutTimeline,
+  showTimelines,
+  videoCamera,
+  videoCameraMedia,
+} from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
   moveProgram,
@@ -29,11 +36,20 @@ vi.mock("../api", async (importOriginal) => {
   return {
     ...actual,
     fetchVideoCameras: vi.fn(),
+    fetchCameraTimelines: vi.fn(async () => ({ cameras: {}, picture: [] })),
     autoReframeCamera: vi.fn(),
     renderVideoCaptions: vi.fn(),
     submitDocumentCommand: vi.fn(),
   };
 });
+
+vi.mock("../commands/seek", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../commands/seek")>()),
+  seekTransport: vi.fn(async (sec: number) => {
+    useDawStore.setState({ playheadSec: sec });
+    return { status: "ok" };
+  }),
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -50,7 +66,7 @@ const announceStatus = vi.fn();
 
 beforeEach(() => {
   showEpisode(PATH);
-  useDawStore.setState({ announceStatus });
+  useDawStore.setState({ announceStatus, playheadSec: 0 });
   vi.mocked(fetchVideoCameras).mockResolvedValue({
     visible: true,
     cameras: [videoCamera(), videoCamera({ camera_id: "cam-b" })],
@@ -68,7 +84,6 @@ async function openPanel() {
     useVideoReframe({
       enabled: true,
       projectPath: PATH,
-      shotIds: ["shot-1", "shot-2"],
     }),
   );
   await waitFor(() => expect(result.current.visible).toBe(true));
@@ -169,9 +184,10 @@ describe("useVideoReframe", () => {
   it("saves and clears one aspect of a shot and shows what the shot holds", async () => {
     const result = await openPanel();
     act(() => {
+      result.current.setSelectedCameraId("cam-b");
       result.current.setSelectedShotId("shot-2");
-      result.current.stepZoom(0.5);
     });
+    act(() => result.current.stepZoom(0.5));
     expect(result.current.shotFraming).toBeNull();
 
     const box = { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.5 };
@@ -197,7 +213,9 @@ describe("useVideoReframe", () => {
       { shot_id: "shot-2", clear: "9:16" },
     );
     expect(result.current.shotFraming).toBeNull();
+    act(() => useDawStore.setState({ playheadSec: 0 }));
     act(() => result.current.setSelectedShotId("shot-9"));
+    expect(result.current.selectedShotId).toBeNull();
     expect(result.current.shotFraming).toBeUndefined();
   });
 
@@ -251,6 +269,7 @@ describe("useVideoReframe", () => {
   });
 
   it("shows Undo and another window's framing, and keeps only what was changed here", async () => {
+    showEpisode(PATH, { shots: [] });
     const result = await openPanel();
     act(() => result.current.nudgeCenter(0.1, 0));
 
@@ -497,163 +516,474 @@ describe("useVideoReframe", () => {
     expect(result.current.error).toBe("Shot locked");
   });
 
-  it("honors initialCameraId and initialShotId asynchronously without clobbering manual picks", async () => {
-    const deferredLoad = deferred<VideoCamerasSnapshot>();
-    const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
-    const camB = videoCamera({ camera_id: "cam-b", label: "Guest" });
-    vi.mocked(fetchVideoCameras).mockReturnValue(deferredLoad.promise);
-
-    const onSelectCamera = vi.fn();
-    const onSelectShot = vi.fn();
-
+  it("follows a camera and shot focused from elsewhere, and keeps manual picks through re-renders and echoes", async () => {
+    const load = deferred<VideoCamerasSnapshot>();
+    vi.mocked(fetchVideoCameras).mockReturnValue(load.promise);
+    showEpisode(PATH, {
+      shots: [
+        programShot("shot-1", 0, 5, "cam-a"),
+        programShot("shot-2", 5, 10, "cam-b"),
+        programShot("shot-3", 10, 15, "cam-b"),
+      ],
+    });
+    type Focus = {
+      readonly camera: string | null;
+      readonly shot: string | null;
+    };
     const { result, rerender } = renderHook(
-      ({
-        path,
-        shotIds,
-        initialCameraId,
-        initialShotId,
-      }: {
-        readonly path: string;
-        readonly shotIds?: readonly string[];
-        readonly initialCameraId?: string | null;
-        readonly initialShotId?: string | null;
-      }) =>
+      ({ camera, shot }: Focus) =>
         useVideoReframe({
           enabled: true,
-          projectPath: path,
-          shotIds,
-          initialCameraId,
-          initialShotId,
-          onSelectCamera,
-          onSelectShot,
+          projectPath: PATH,
+          initialCameraId: camera,
+          initialShotId: shot,
+          onSelectCamera: (next) => rerender({ camera: next, shot }),
+          onSelectShot: (next) => rerender({ camera, shot: next }),
         }),
-      {
-        initialProps: {
-          path: "/ep-focus-1",
-          shotIds: ["shot-1", "shot-2"] as readonly string[],
-          initialCameraId: "cam-b" as string | null,
-          initialShotId: "shot-2" as string | null,
-        },
-      },
+      { initialProps: { camera: "cam-b", shot: "shot-2" } as Focus },
     );
-
     expect(result.current.selectedCameraId).toBeNull();
-    expect(result.current.selectedShotId).toBe("shot-2");
-
+    expect(result.current.selectedShotId).toBeNull();
     await act(async () => {
-      deferredLoad.resolve({ visible: true, cameras: [camA, camB] });
+      load.resolve({
+        visible: true,
+        cameras: [videoCamera(), videoCamera({ camera_id: "cam-b" })],
+      });
       await Promise.resolve();
     });
-    await waitFor(() => expect(result.current.visible).toBe(true));
     expect(result.current.selectedCameraId).toBe("cam-b");
+    expect(result.current.selectedShotId).toBe("shot-2");
+    expect(result.current.shots.map((shot) => shot.id)).toEqual([
+      "shot-2",
+      "shot-3",
+    ]);
 
-    // Manual pick must stay sticky even across unrelated rerenders.
-    act(() => {
-      result.current.setSelectedCameraId("cam-a");
-      result.current.setSelectedShotId("shot-custom");
-    });
-    expect(onSelectCamera).toHaveBeenCalledWith("cam-a");
-    expect(onSelectShot).toHaveBeenCalledWith("shot-custom");
+    act(() => result.current.setSelectedShotId("shot-3"));
+    expect(result.current.selectedShotId).toBe("shot-3");
+    act(() => result.current.setSelectedShotId(null));
+    expect(result.current.selectedShotId).toBeNull();
+    rerender({ camera: "cam-b", shot: null });
+    expect(result.current.selectedShotId).toBeNull();
+
+    rerender({ camera: "cam-b", shot: "shot-2" });
+    expect(result.current.selectedShotId).toBe("shot-2");
+    act(() => result.current.setSelectedCameraId("cam-a"));
     expect(result.current.selectedCameraId).toBe("cam-a");
-    expect(result.current.selectedShotId).toBe("shot-custom");
-
-    rerender({
-      path: "/ep-focus-1",
-      shotIds: ["shot-1", "shot-2"],
-      initialCameraId: "cam-b",
-      initialShotId: "shot-2",
-    });
-    expect(result.current.selectedCameraId).toBe("cam-a");
-    expect(result.current.selectedShotId).toBe("shot-custom");
-
-    // Absent initial values fall back cleanly on episode switch.
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [camA, camB],
-    });
-    rerender({
-      path: "/ep-focus-2",
-      shotIds: ["shot-10", "shot-11"],
-      initialCameraId: "missing-cam",
-      initialShotId: "missing-shot",
-    });
-    await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-a"));
-    expect(result.current.selectedShotId).toBe("shot-10");
+    expect(result.current.selectedShotId).toBeNull();
   });
 
-  it("handles controlled parent echo on clear/custom Shot ID and external jump back to earlier ID", async () => {
-    const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
-    const camB = videoCamera({ camera_id: "cam-b", label: "Guest" });
+  it("goes to a picked shot unless the playhead is in it, and stays when the show moves on", async () => {
+    showEpisode(PATH, {
+      shots: [
+        programShot("shot-1", 0, 5, "cam-a"),
+        programShot("shot-2", 5, 10, "cam-b"),
+        programShot("shot-3", 10, 15, "cam-a"),
+      ],
+    });
+    const result = await openPanel();
+    act(() => useDawStore.setState({ playheadSec: 2 }));
+    act(() => result.current.setSelectedShotId("shot-1"));
+    expect(seekTransport).not.toHaveBeenCalled();
+    act(() => result.current.setSelectedShotId("shot-3"));
+    expect(seekTransport).toHaveBeenCalledExactlyOnceWith(10, null);
+
+    act(() => useDawStore.setState({ playheadSec: 16 }));
+    act(() => result.current.setSelectedShotId(null));
+    expect(seekTransport).toHaveBeenCalledOnce();
+  });
+
+  it("takes the picture size from the file at the playhead when it is known", async () => {
+    const tall = { width: 1080, height: 1920 };
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({ "cam-a": cutTimeline() }),
+    );
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
-      cameras: [camA, camB],
-    });
-
-    const { result, rerender } = renderHook(
-      ({
-        initialCameraId,
-        initialShotId,
-      }: {
-        readonly initialCameraId: string | null;
-        readonly initialShotId: string | null;
-      }) =>
-        useVideoReframe({
-          enabled: true,
-          projectPath: "/ep-controlled",
-          shotIds: ["shot-1", "shot-2"],
-          initialCameraId,
-          initialShotId,
-          onSelectCamera: (nextCam) => {
-            rerender({
-              initialCameraId: nextCam,
-              initialShotId,
-            });
-          },
-          onSelectShot: (nextShot) => {
-            rerender({
-              initialCameraId,
-              initialShotId: nextShot.trim() || null,
-            });
-          },
+      cameras: [
+        videoCamera({
+          media: [
+            videoCameraMedia(),
+            videoCameraMedia({ quick_fp: "fp-cam-a-2", ...tall }),
+          ],
         }),
-      {
-        initialProps: {
-          initialCameraId: "cam-b" as string | null,
-          initialShotId: "shot-2" as string | null,
+      ],
+    });
+    const result = await openPanel();
+    expect(result.current.sharpness?.crop.height).toBe(1080);
+    await waitFor(() => expect(result.current.previewTimeline).not.toBeNull());
+    act(() => useDawStore.setState({ playheadSec: 25 }));
+    expect(result.current.shownFile).toBe("fp-cam-a-2");
+    expect(result.current.sourceAspect).toBeCloseTo(9 / 16, 6);
+    expect(result.current.sharpness?.crop).toEqual(tall);
+  });
+
+  describe("a shot's own crop", () => {
+    const own = { aspect: "9:16", cx: 0.3, cy: 0.5, zoom: 2 } as const;
+    const twoShots = (framing: (typeof own)[] = []) => [
+      programShot("shot-1", 0, 5, "cam-a", { framing }),
+      programShot("shot-3", 5, 10, "cam-a"),
+      programShot("shot-2", 10, 15, "cam-b"),
+    ];
+    const at = (playheadSec: number) =>
+      act(() => useDawStore.setState({ playheadSec }));
+
+    it("shows at its shot, the camera's crop elsewhere, and goes on Undo", async () => {
+      showEpisode(PATH, {
+        shots: twoShots([own]),
+        cameras: [
+          programCamera("cam-a", {
+            framing_default: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
+          }),
+          programCamera("cam-b"),
+        ],
+      });
+      const result = await openPanel();
+      expect(result.current.framing).toEqual({ cx: 0.3, cy: 0.5, zoom: 2 });
+      expect(result.current.shotFraming).toEqual(own);
+
+      at(6);
+      expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
+      expect(result.current.shotFraming).toBeNull();
+      at(12);
+      expect(result.current.playheadShot?.id).toBe("shot-2");
+      expect(result.current.shotFraming).toBeUndefined();
+
+      act(() => result.current.setSelectedShotId("shot-1"));
+      expect(result.current.framing.zoom).toBe(2);
+      act(() => {
+        moveProgram({ shots: twoShots() });
+      });
+      expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
+    });
+
+    it("keeps an unsaved change on its own shot and aspect", async () => {
+      showEpisode(PATH, { shots: twoShots() });
+      const result = await openPanel();
+      act(() => result.current.stepZoom(1));
+      expect(result.current.framing.zoom).toBe(2);
+      at(6);
+      expect(result.current.framing.zoom).toBe(1);
+      at(1);
+      expect(result.current.framing.zoom).toBe(2);
+      act(() => result.current.setAspect("1:1"));
+      expect(result.current.framing.zoom).toBe(1);
+      at(6);
+      expect(result.current.aspect).toBe("1:1");
+    });
+
+    it("lets go of a crop queued offline when the Program moves", async () => {
+      showEpisode(PATH, { shots: twoShots() });
+      const result = await openPanel();
+      vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
+      act(() => result.current.stepZoom(1));
+      await act(() => result.current.saveShotReframe());
+      expect(result.current.framing.zoom).toBe(2);
+      act(() => result.current.stepZoom(1));
+      await act(() => result.current.saveCameraReframe());
+      at(6);
+      expect(result.current.framing.zoom).toBe(3);
+      at(1);
+      expect(result.current.framing.zoom).toBe(3);
+
+      act(() => {
+        moveProgram({ shots: twoShots([own]) });
+      });
+      act(() => {
+        moveProgram({ shots: twoShots() });
+      });
+      // Only the change that was not saved to this shot is left.
+      expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 3 });
+      at(6);
+      expect(result.current.framing.zoom).toBe(1);
+    });
+
+    it("saves to the shot the playhead is on when the button is pressed", async () => {
+      showEpisode(PATH, { shots: twoShots() });
+      const result = await openPanel();
+      const saveAtStart = result.current.saveShotReframe;
+      await act(async () => {
+        useDawStore.setState({ playheadSec: 6 });
+        await saveAtStart();
+      });
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PATH,
+        "SetShotFraming",
+        expect.objectContaining({ shot_id: "shot-3" }),
+      );
+    });
+
+    it("does not render again while the playhead stays on one shot", async () => {
+      const draws = vi.fn();
+      const { result } = renderHook(() => {
+        draws();
+        return useVideoReframe({ enabled: true, projectPath: PATH });
+      });
+      await waitFor(() => expect(result.current.visible).toBe(true));
+      draws.mockClear();
+      at(1);
+      at(2);
+      expect(draws).not.toHaveBeenCalled();
+      at(6);
+      expect(draws).toHaveBeenCalled();
+    });
+  });
+
+  describe("a crop drag", () => {
+    const drag = (
+      result: Awaited<ReturnType<typeof openPanel>>,
+      dx: number,
+      saveTo: "shot" | "camera" | null,
+    ) =>
+      act(async () => {
+        result.current.startCropDrag();
+        result.current.moveCropDrag(dx, 0);
+        await result.current.endCropDrag(saveTo);
+      });
+
+    it("saves the shot it began on, and Undo shows the camera's crop again", async () => {
+      const result = await openPanel();
+      act(() => {
+        result.current.startCropDrag();
+        result.current.moveCropDrag(0.1, 0);
+      });
+      expect(result.current.framing.cx).toBe(0.6);
+      act(() => useDawStore.setState({ playheadSec: 6 }));
+      expect(result.current.framing.cx).toBe(0.6);
+      await act(() => result.current.endCropDrag("shot"));
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PATH,
+        "SetShotFraming",
+        {
+          shot_id: "shot-1",
+          framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
         },
-      },
-    );
-
-    await waitFor(() => expect(result.current.visible).toBe(true));
-    expect(result.current.selectedCameraId).toBe("cam-b");
-    expect(result.current.selectedShotId).toBe("shot-2");
-
-    // Clearing Shot ID must remain empty even as controlled parent echoes null.
-    act(() => {
-      result.current.setSelectedShotId("");
+      );
+      act(() => useDawStore.setState({ playheadSec: 1 }));
+      expect(result.current.framing.cx).toBe(0.6);
+      act(() => {
+        moveProgram({
+          shots: shownProgram().shots.map((shot) => ({ ...shot, framing: [] })),
+        });
+      });
+      expect(result.current.framing.cx).toBe(0.5);
     });
-    expect(result.current.selectedShotId).toBe("");
 
-    // Typing a custom prefix not in shotIds must not snap back to shotIds[0].
-    act(() => {
-      result.current.setSelectedShotId("c");
+    it("saves the camera without a shot of it at the playhead", async () => {
+      const result = await openPanel();
+      act(() => useDawStore.setState({ playheadSec: 6 }));
+      await drag(result, 0.1, "shot");
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PATH,
+        "SetCameraFraming",
+        {
+          camera_id: "cam-a",
+          framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
+        },
+      );
     });
-    expect(result.current.selectedShotId).toBe("c");
-    act(() => {
-      result.current.setSelectedShotId("custom-9");
-    });
-    expect(result.current.selectedShotId).toBe("custom-9");
 
-    // Switching camera manually echoes cam-a without reverting.
-    act(() => {
-      result.current.setSelectedCameraId("cam-a");
+    it("leaves a shot's own crop alone when it saves the camera", async () => {
+      showEpisode(PATH, {
+        shots: [
+          programShot("shot-1", 0, 5, "cam-a", {
+            framing: [{ aspect: "9:16", cx: 0.3, cy: 0.5, zoom: 1 }],
+          }),
+        ],
+      });
+      const result = await openPanel();
+      await drag(result, 0.1, "camera");
+      expect(shownProgram().cameras[0]?.framing_default?.cx).toBe(0.4);
+      expect(result.current.framing.cx).toBe(0.3);
     });
-    expect(result.current.selectedCameraId).toBe("cam-a");
 
-    // External jump back to the original IDs must succeed (no stale forInitial lock).
-    rerender({ initialCameraId: "cam-b", initialShotId: "shot-2" });
-    expect(result.current.selectedCameraId).toBe("cam-b");
-    expect(result.current.selectedShotId).toBe("shot-2");
+    it("moves only the preview in 4:5", async () => {
+      const result = await openPanel();
+      act(() => result.current.setAspect("4:5"));
+      await drag(result, 0.1, "shot");
+      expect(result.current.framing.cx).toBe(0.6);
+      expect(submitDocumentCommand).not.toHaveBeenCalled();
+    });
+
+    describe("released while a save runs", () => {
+      /** Holds the next save until `land` or `fail`; later ones go straight through. */
+      const holdSave = () => {
+        const gate = deferred<undefined>();
+        vi.mocked(submitDocumentCommand).mockImplementationOnce(
+          async (path, type, payload) => {
+            await gate.promise;
+            return pictureHost(path, type, payload);
+          },
+        );
+        return {
+          land: () => act(async () => gate.resolve(undefined)),
+          fail: (message: string) =>
+            act(async () => gate.reject(new Error(message))),
+        };
+      };
+      const sent = () =>
+        vi
+          .mocked(submitDocumentCommand)
+          .mock.calls.map(([, type, payload]) => [
+            type,
+            (payload as { framing?: { cx: number } }).framing?.cx,
+          ]);
+      /** Drags without waiting for the save, as a person does. */
+      const release = (
+        result: Awaited<ReturnType<typeof openPanel>>,
+        dx: number,
+        saveTo: "shot" | "camera" = "shot",
+      ) =>
+        act(() => {
+          result.current.startCropDrag();
+          result.current.moveCropDrag(dx, 0);
+          void result.current.endCropDrag(saveTo);
+        });
+
+      it("sends only the last drag of each crop once that save ends", async () => {
+        const result = await openPanel();
+        const first = holdSave();
+        release(result, 0.1);
+        release(result, 0.05);
+        release(result, 0.05, "camera");
+        release(result, 0.02);
+        expect(sent()).toEqual([["SetShotFraming", 0.6]]);
+        expect(result.current.framing.cx).toBe(0.72);
+        await first.land();
+        expect(sent()).toEqual([
+          ["SetShotFraming", 0.6],
+          ["SetShotFraming", 0.72],
+          ["SetCameraFraming", 0.7],
+        ]);
+        expect(result.current.framing.cx).toBe(0.72);
+        expect(result.current.busy).toBe(false);
+        act(() => {
+          moveProgram({
+            shots: shownProgram().shots.map((row) => ({ ...row, framing: [] })),
+          });
+        });
+        expect(result.current.framing.cx).toBe(0.7);
+      });
+
+      it("keeps a crop dragged back to its old place", async () => {
+        const result = await openPanel();
+        const first = holdSave();
+        release(result, 0.1);
+        release(result, -0.1);
+        const second = holdSave();
+        await first.land();
+        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.6);
+        expect(result.current.framing.cx).toBe(0.5);
+        await second.land();
+        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.5);
+        expect(result.current.framing.cx).toBe(0.5);
+      });
+
+      it("sends nothing when the drag no longer differs", async () => {
+        const result = await openPanel();
+        const first = holdSave();
+        release(result, 0.1);
+        release(result, -0.1);
+        await first.fail("Host is busy.");
+        expect(submitDocumentCommand).toHaveBeenCalledOnce();
+        act(() => {
+          saveFraming("cam-a", { aspect: "9:16", cx: 0.3, cy: 0.5, zoom: 1 });
+        });
+        expect(result.current.framing.cx).toBe(0.3);
+      });
+
+      it("keeps a change made after the release", async () => {
+        const result = await openPanel();
+        const first = holdSave();
+        release(result, 0.1);
+        release(result, 0.1);
+        act(() => result.current.stepZoom(0.5));
+        await first.land();
+        expect(shownProgram().shots[0]?.framing[0]).toMatchObject({
+          cx: 0.7,
+          zoom: 1,
+        });
+        expect(result.current.framing).toEqual({ cx: 0.7, cy: 0.5, zoom: 1.5 });
+      });
+
+      it("keeps the error of another save that failed first", async () => {
+        const result = await openPanel();
+        act(() => result.current.stepCaptionsMaxLines(1));
+        const captions = holdSave();
+        act(() => void result.current.saveCaptionsConfig());
+        release(result, 0.1);
+        await captions.fail("Captions are locked.");
+        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.6);
+        expect(result.current.error).toBe("Captions are locked.");
+        expect(result.current.captions.maxLines).toBe(3);
+      });
+
+      it("lets go of an error that the next drag of the crop made good", async () => {
+        const result = await openPanel();
+        const first = holdSave();
+        release(result, 0.1);
+        release(result, 0.1);
+        await first.fail("Host is busy.");
+        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.7);
+        expect(result.current.error).toBeNull();
+      });
+
+      it("still sends it after the tab is left", async () => {
+        const { result, unmount } = renderHook(() =>
+          useVideoReframe({ enabled: true, projectPath: PATH }),
+        );
+        await waitFor(() => expect(result.current.visible).toBe(true));
+        const first = holdSave();
+        release(result, 0.1);
+        release(result, 0.1);
+        unmount();
+        await first.land();
+        expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.7);
+      });
+
+      it("sends it offline too, over the crop that already waits", async () => {
+        const result = await openPanel();
+        vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
+        await drag(result, 0.1, "shot");
+        await drag(result, -0.1, "shot");
+        expect(sent()).toEqual([
+          ["SetShotFraming", 0.6],
+          ["SetShotFraming", 0.5],
+        ]);
+        expect(result.current.framing.cx).toBe(0.5);
+      });
+    });
+
+    it("keeps a crop that was not saved, with the error", async () => {
+      const result = await openPanel();
+      vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+        new Error("Host is busy."),
+      );
+      await drag(result, 0.1, "shot");
+      expect(result.current.error).toBe("Host is busy.");
+      expect(result.current.framing.cx).toBe(0.6);
+      await act(() => result.current.saveShotReframe());
+      expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.6);
+      expect(result.current.error).toBeNull();
+    });
+
+    it("shows a crop the camera did not get, also on a shot with its own", async () => {
+      showEpisode(PATH, {
+        shots: [
+          programShot("shot-1", 0, 5, "cam-a", {
+            framing: [{ aspect: "9:16", cx: 0.3, cy: 0.5, zoom: 1 }],
+          }),
+        ],
+      });
+      const result = await openPanel();
+      vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+        new Error("Host is busy."),
+      );
+      await drag(result, 0.1, "camera");
+      expect(result.current.error).toBe("Host is busy.");
+      expect(result.current.framing.cx).toBe(0.4);
+      await act(() => result.current.saveCameraReframe());
+      expect(shownProgram().cameras[0]?.framing_default?.cx).toBe(0.4);
+    });
   });
 
   it("derives portrait sourceAspect from rotated media and keeps setNormalizedCropBox aspect-aware", async () => {

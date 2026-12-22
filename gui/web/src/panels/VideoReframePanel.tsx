@@ -4,13 +4,14 @@ import {
   type ReactNode,
   useId,
   useMemo,
+  useRef,
 } from "react";
 import type {
+  AutoReframeResponse,
   CaptionFormat,
   CropReframeAspect,
   VideoManifestResponse,
 } from "../api";
-import { useCameraTimelines, useShownFiles } from "../hooks/useCameraTimelines";
 import {
   MAX_CAPTION_LINES,
   MAX_ZOOM,
@@ -21,8 +22,8 @@ import {
   type VideoReframeModel,
 } from "../hooks/useVideoReframe";
 import { useVideoReframePreview } from "../hooks/useVideoReframePreview";
-import { useDawStore } from "../state/dawStore";
-import { useDaw } from "../state/useDaw";
+import { useGrab } from "../system/useGrab";
+import type { ProgramShotView } from "../types/project.generated";
 import {
   Button,
   InlineError,
@@ -31,12 +32,12 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import type { CameraTimeline } from "../video/cameraTimeline";
+import { formatSpanShort, spanLabels } from "../utils/time";
 import { selectFrameSourceTier } from "../video/frameSourceTiers";
-import { availableTiersFor, primaryQuickFp } from "../video/monitorHelpers";
+import { availableTiersFor } from "../video/monitorHelpers";
 import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
-import { extractEpisodeProgramShotIds } from "../video/programEpisodeState";
 import {
+  type CropSharpness,
   extractCaptionPreviewLines,
   splitHighlightWord,
 } from "../video/videoReframeMath";
@@ -68,7 +69,45 @@ const FORMAT_OPTIONS: readonly {
 ];
 const WIRE_ASPECT_REASON = "4:5 framing applies via Auto-reframe or Captions.";
 
-const readPlayheadSec = () => useDawStore.getState().playheadSec;
+/** Why no shot can be framed, or undefined when one can. */
+function noShotReason(model: VideoReframeModel): string | undefined {
+  if (model.shotFraming !== undefined) return undefined;
+  return model.playheadShot
+    ? "The shot at the playhead is from another camera. Pick a shot here."
+    : "No shot at the playhead. Pick a shot here or move the playhead.";
+}
+
+function dragHint(
+  model: VideoReframeModel,
+  shotLabel: string | undefined,
+  canMove: boolean,
+): string {
+  if (!canMove) return "The crop fills the picture. Zoom in to drag it.";
+  if (!model.wireAspectSupported) {
+    return `Dragging moves the preview only. ${WIRE_ASPECT_REASON}`;
+  }
+  const { dragging } = model.dragTarget;
+  const start = dragging ? "Let go" : "Drag";
+  const others = "the camera's shots that have no crop of their own";
+  if (shotLabel === undefined) return `${start} to frame ${others}.`;
+  const shot = dragging ? `the shot ${shotLabel}` : "this shot";
+  return `${start} to frame ${shot}. Hold Shift to frame ${others}.`;
+}
+
+function autoFaces({
+  face_frames,
+  sampled_frames,
+  confidence,
+}: AutoReframeResponse): string {
+  return `${face_frames}/${sampled_frames} faces · confidence ${Math.round(confidence * 100)}%`;
+}
+
+function sharpnessLine({ crop, target, enlarged, soft }: CropSharpness) {
+  const exportSize = `for a ${target.width} × ${target.height} export`;
+  return soft
+    ? `Soft: enlarged ${Number(enlarged.toFixed(1))} times ${exportSize}`
+    : `Sharp: ${crop.width} × ${crop.height} pixels ${exportSize}`;
+}
 
 function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
   return {
@@ -82,17 +121,34 @@ function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
 export function VideoReframePanelView({
   model,
   previewManifest = null,
-  previewTimeline,
-  previewError = null,
   emptyFallback,
 }: {
   readonly model: VideoReframeModel;
   readonly previewManifest?: VideoManifestResponse | null;
-  readonly previewTimeline?: CameraTimeline | null;
-  readonly previewError?: string | null;
   readonly emptyFallback?: ReactNode;
 }) {
-  const shotInputId = useId();
+  const shotSelectId = useId();
+  const hintId = useId();
+  const pictureRef = useRef<HTMLDivElement>(null);
+  const shiftRef = useRef(false);
+  const canMoveCrop = model.cropBox.w < 1 || model.cropBox.h < 1;
+  const grab = useGrab<null>({
+    axis: "both",
+    canGrab: (_grip, event) => canMoveCrop && event.button === 0,
+    onStart: () => {
+      model.startCropDrag();
+      return undefined;
+    },
+    onMove: (_grip, { dx, dy }) => {
+      const picture = pictureRef.current?.getBoundingClientRect();
+      if (!picture?.width || !picture.height) return;
+      model.moveCropDrag(dx / picture.width, dy / picture.height);
+    },
+    onEnd: (_grip, committed) => {
+      const saveTo = shiftRef.current ? "camera" : "shot";
+      void model.endCropDrag(committed ? saveTo : null);
+    },
+  });
 
   const previewEntry = useMemo<MonitorSlotMediaInput | undefined>(() => {
     if (!previewManifest) return undefined;
@@ -110,10 +166,10 @@ export function VideoReframePanelView({
       quickFp: previewManifest.quick_fp,
       manifest: previewManifest,
       still: null,
-      timeline: previewTimeline,
+      timeline: model.previewTimeline,
       tierDecision,
     };
-  }, [previewManifest, previewTimeline]);
+  }, [previewManifest, model.previewTimeline]);
 
   const hasPreviewMedia =
     previewEntry !== undefined &&
@@ -131,8 +187,17 @@ export function VideoReframePanelView({
     [model.renderedCaptions?.text, model.captions.maxLines],
   );
 
+  const shotLabels = useMemo(() => spanLabels(model.shots), [model.shots]);
+  const labelOf = (shot: ProgramShotView) =>
+    shotLabels.get(shot) ?? formatSpanShort(shot);
+
   const handlePreviewKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (grab.dragging()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const step = event.shiftKey ? 0.01 : 0.05;
     switch (event.key) {
       case "ArrowLeft":
@@ -221,11 +286,8 @@ export function VideoReframePanelView({
   const autoDisabledReason = model.busy ? BUSY_REASON : noCameraReason;
   const shotDisabledReason = model.busy
     ? BUSY_REASON
-    : !model.selectedShotId.trim()
-      ? "Enter a shot ID first."
-      : model.wireAspectSupported
-        ? undefined
-        : WIRE_ASPECT_REASON;
+    : (noShotReason(model) ??
+      (model.wireAspectSupported ? undefined : WIRE_ASPECT_REASON));
 
   return (
     <section
@@ -294,6 +356,7 @@ export function VideoReframePanelView({
           />
         ) : null}
         <div
+          ref={pictureRef}
           className="video-reframe-crop-focus"
           role="slider"
           aria-label="Crop frame controls"
@@ -301,6 +364,7 @@ export function VideoReframePanelView({
           aria-valuemin={0}
           aria-valuemax={1}
           aria-valuenow={model.framing.cx}
+          aria-describedby={hintId}
           aria-valuetext={`cx=${model.framing.cx.toFixed(2)}, cy=${model.framing.cy.toFixed(2)}, zoom=${model.framing.zoom.toFixed(2)}x`}
           aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Equal Plus Minus 0"
           tabIndex={0}
@@ -308,7 +372,16 @@ export function VideoReframePanelView({
         >
           <div
             className="video-reframe-crop-box"
+            data-movable={canMoveCrop ? "true" : undefined}
             style={cropBoxStyle(model.cropBox)}
+            onPointerDown={(event) => grab.press(null, event)}
+            onPointerMove={grab.move}
+            onPointerUp={(event) => {
+              shiftRef.current = event.shiftKey;
+              grab.up(event);
+            }}
+            onPointerCancel={grab.cancel}
+            onLostPointerCapture={grab.cancel}
           >
             {model.captions.enabled ? (
               <div
@@ -356,10 +429,23 @@ export function VideoReframePanelView({
         </div>
       </div>
 
+      <p id={hintId} className="video-reframe-meta">
+        {dragHint(
+          model,
+          model.dragTarget.shot ? labelOf(model.dragTarget.shot) : undefined,
+          canMoveCrop,
+        )}
+      </p>
+
       <div className="video-reframe-row">
-        <output className="video-reframe-readout" aria-live="polite">
+        <span className="video-reframe-readout">
           {`cx=${model.framing.cx.toFixed(2)} cy=${model.framing.cy.toFixed(2)} zoom=${model.framing.zoom.toFixed(2)}x`}
-        </output>
+        </span>
+        {model.sharpness ? (
+          <Pill tone={model.sharpness.soft ? "warning" : "ok"}>
+            {sharpnessLine(model.sharpness)}
+          </Pill>
+        ) : null}
         <Button
           disabledReason={
             model.framing.cx <= 0 ? "At left frame edge." : undefined
@@ -440,15 +526,27 @@ export function VideoReframePanelView({
       </div>
 
       <div className="video-reframe-row">
-        <label className="video-reframe-field" htmlFor={shotInputId}>
-          <span>Shot ID</span>
-          <input
-            id={shotInputId}
+        <label className="video-reframe-field" htmlFor={shotSelectId}>
+          <span>Shot</span>
+          <select
+            id={shotSelectId}
             className="video-reframe-input"
-            type="text"
-            value={model.selectedShotId}
-            onChange={(event) => model.setSelectedShotId(event.target.value)}
-          />
+            value={model.selectedShotId ?? ""}
+            onChange={(event) =>
+              model.setSelectedShotId(event.target.value || null)
+            }
+          >
+            <option value="">
+              {model.playheadShot
+                ? `Shot at the playhead: ${labelOf(model.playheadShot)}`
+                : "Shot at the playhead"}
+            </option>
+            {model.shots.map((shot) => (
+              <option key={shot.id} value={shot.id}>
+                {labelOf(shot)}
+              </option>
+            ))}
+          </select>
         </label>
         <Button
           disabledReason={shotDisabledReason}
@@ -462,22 +560,27 @@ export function VideoReframePanelView({
         >
           Clear shot framing
         </Button>
-        {model.shotFraming !== undefined ? (
-          <output className="video-reframe-readout">
-            {model.shotFraming
+        <span className="video-reframe-readout">
+          {noShotReason(model) ??
+            (model.shotFraming
               ? `Shot ${model.shotFraming.aspect} framing: cx=${model.shotFraming.cx.toFixed(2)} cy=${model.shotFraming.cy.toFixed(2)} zoom=${model.shotFraming.zoom.toFixed(2)}x`
-              : `No ${model.aspect} framing on this shot. It uses the camera's.`}
-          </output>
-        ) : null}
+              : `No ${model.aspect} framing on this shot. It uses the camera's.`)}
+        </span>
       </div>
 
+      {/* The row below comes and goes with drags and cuts, so only a new result is spoken. */}
+      <p className="sr-only" role="status">
+        {model.lastAutoResult
+          ? `Auto-frame found ${autoFaces(model.lastAutoResult)}${model.lastAutoResult.split_recommended ? ". Split view suggested." : ""}`
+          : null}
+      </p>
       {model.autoResult ? (
-        <div className="video-reframe-row" role="status">
+        <div className="video-reframe-row">
           <Pill tone={model.autoResult.split_recommended ? "warning" : "ok"}>
             {model.autoApplied ? "Auto-frame applied" : "Auto-frame preview"}
           </Pill>
           <span className="video-reframe-readout">
-            {`${model.autoResult.face_frames}/${model.autoResult.sampled_frames} faces · confidence ${Math.round(model.autoResult.confidence * 100)}%`}
+            {autoFaces(model.autoResult)}
           </span>
           {model.autoResult.split_recommended ? (
             <Pill tone="warning">Split view suggested</Pill>
@@ -588,7 +691,7 @@ export function VideoReframePanelView({
         ) : null}
       </div>
 
-      <InlineError message={model.error ?? previewError} />
+      <InlineError message={model.error ?? model.previewError} />
     </section>
   );
 }
@@ -597,7 +700,7 @@ export type VideoReframePanelProps = {
   readonly initialCameraId?: string | null;
   readonly initialShotId?: string | null;
   readonly onSelectCamera?: (cameraId: string) => void;
-  readonly onSelectShot?: (shotId: string) => void;
+  readonly onSelectShot?: (shotId: string | null) => void;
   readonly emptyFallback?: ReactNode;
 };
 
@@ -611,46 +714,23 @@ function VideoReframePanelHost({
 }: VideoReframePanelProps & {
   readonly projectPath: string;
 }) {
-  const project = useDaw((s) => s.project);
-  const shotIds = useMemo(
-    () => extractEpisodeProgramShotIds(project),
-    [project],
-  );
   const model = useVideoReframe({
     enabled: true,
     projectPath,
-    shotIds,
     initialCameraId,
     initialShotId,
     onSelectCamera,
     onSelectShot,
   });
-  const selectedCam = model.cameras.find(
-    (cam) => cam.camera_id === model.selectedCameraId,
-  );
-  const selectedQuickFp = selectedCam ? primaryQuickFp(selectedCam) : null;
-  const { timelines, error: previewError } = useCameraTimelines(
-    model.visible && selectedQuickFp !== null,
-    projectPath,
-    model.cameras,
-  );
-  const shownFiles = useShownFiles(timelines, readPlayheadSec);
   const previewManifest = useVideoReframePreview({
     enabled: model.visible,
     projectPath,
-    quickFp:
-      (selectedCam && shownFiles[selectedCam.camera_id]) ?? selectedQuickFp,
+    quickFp: model.shownFile,
   });
   return (
     <VideoReframePanelView
       model={model}
       previewManifest={previewManifest}
-      previewError={previewError}
-      previewTimeline={
-        timelines && model.selectedCameraId !== null
-          ? timelines[model.selectedCameraId]
-          : null
-      }
       emptyFallback={emptyFallback}
     />
   );

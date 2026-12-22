@@ -598,6 +598,28 @@ Undo and other windows without a new read. In the Reframe tab only the values a 
 changed stay on screen until they are saved. A change made offline shows until the Program
 next changes. All four are host only and an agent's edit waits for the host.
 
+The Reframe tab frames one shot at a time. **Shot** lists the shots of the selected camera
+by their times, to the millisecond where two would read the same. Its first choice, **Shot
+at the playhead**, follows the playhead, and **Reframe…** on a shot picks that shot. Picking
+a shot goes to its start when the playhead is not in it, so the picture is its own; the pick
+then stays while the show plays on. Coming back to the tab with the playhead outside the
+picked shot follows the playhead again. The tab shows the shot's own crop, or the camera's
+when the shot has none, and keeps unsaved changes apart for each shot and aspect. Without a
+shot of that camera at the playhead, the shot buttons are off and say why.
+Dragging the crop frame moves it, and letting go saves it once: to the shot the drag began
+on, which the hint names while the drag lasts, or with Shift held to the camera, whose crop
+its shots without one of their own use. Without a shot of that camera, a plain drag saves the
+camera too. Escape puts the crop back. A drag let go while another save runs is sent when
+that save ends; of several on one crop, only the last. A crop that could not be saved stays
+on screen, unsaved, with the error. In 4:5 a drag moves only the preview and the hint says
+why, and a crop that fills the picture cannot be dragged. The arrow keys, + and -, and 0 move, zoom and
+reset the crop, and **Save shot framing** and **Save camera framing** save it.
+A line beside the crop's numbers says how sharp it exports: "Sharp" with the source pixels
+inside the crop, or "Soft" with how many times export enlarges them, from 1.25 times. It
+compares with the 1080p preset of the aspect (`EXPORT_SIZES` in `video/videoReframeMath.ts`).
+The line and the crop's shape use the camera file at the playhead, or the camera's first file
+with a known size; without one the line is left out.
+
 Built in VID-09 slice 4a: the Program reaches the host GUI as document state and
 the GUI has schema-true payload types for its commands, and the Video studio Program panel works from them.
 `ProjectView.video` is the one `ProgramView` that MCP, the CLI and the GUI read

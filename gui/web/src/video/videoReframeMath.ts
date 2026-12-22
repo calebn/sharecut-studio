@@ -56,36 +56,51 @@ export function targetAspectRatio(aspect: CropReframeAspect): number {
   return TARGET_ASPECT_RATIOS[aspect];
 }
 
+type PixelSize = { readonly width: number; readonly height: number };
+
+/** The pixels of each aspect's export preset (engines/video_export_presets.py). */
+export const EXPORT_SIZES: Readonly<Record<CropReframeAspect, PixelSize>> = {
+  "16:9": { width: 1920, height: 1080 },
+  "9:16": { width: 1080, height: 1920 },
+  "1:1": { width: 1080, height: 1080 },
+  "4:5": { width: 1080, height: 1350 },
+};
+
+function pixelSize(
+  width: number | null | undefined,
+  height: number | null | undefined,
+): PixelSize | null {
+  const known = (side: number | null | undefined): side is number =>
+    typeof side === "number" && Number.isFinite(side) && side > 0;
+  return known(width) && known(height) ? { width, height } : null;
+}
+
+/**
+ * The camera's picture size after rotation, or null when no file says. The file
+ * `shownFp` comes first, as one camera can hold files of different sizes.
+ */
+export function deriveSourceSize(
+  camera: VideoCameraResponse | null | undefined,
+  shownFp: string | null = null,
+): PixelSize | null {
+  const media = camera?.media ?? [];
+  const shown = media.filter((m) => m.quick_fp === shownFp);
+  for (const m of [...shown, ...media]) {
+    const turned = m.rotation === 90 || m.rotation === 270;
+    const size =
+      pixelSize(m.display_width, m.display_height) ??
+      (turned ? pixelSize(m.height, m.width) : pixelSize(m.width, m.height));
+    if (size) return size;
+  }
+  return null;
+}
+
 export function deriveSourceAspect(
   camera: VideoCameraResponse | null | undefined,
+  shownFp: string | null = null,
 ): number {
-  const media = camera?.media;
-  if (!media) return DEFAULT_SOURCE_ASPECT;
-  for (const m of media) {
-    if (
-      typeof m.display_width === "number" &&
-      typeof m.display_height === "number" &&
-      Number.isFinite(m.display_width) &&
-      Number.isFinite(m.display_height) &&
-      m.display_width > 0 &&
-      m.display_height > 0
-    ) {
-      return m.display_width / m.display_height;
-    }
-    if (
-      typeof m.width === "number" &&
-      typeof m.height === "number" &&
-      Number.isFinite(m.width) &&
-      Number.isFinite(m.height) &&
-      m.width > 0 &&
-      m.height > 0
-    ) {
-      return m.rotation === 90 || m.rotation === 270
-        ? m.height / m.width
-        : m.width / m.height;
-    }
-  }
-  return DEFAULT_SOURCE_ASPECT;
+  const size = deriveSourceSize(camera, shownFp);
+  return size ? size.width / size.height : DEFAULT_SOURCE_ASPECT;
 }
 
 export type NormalizedFrameBox = {
@@ -168,6 +183,16 @@ export function editOver<T extends object>(
     ),
   ) as Partial<T>;
   return { ...edits, [key]: { values, ...(queued ? { queued } : {}) } };
+}
+
+/** Shows `values` even where they match the project, as a save now running may change it. */
+export function holdEdits<T>(
+  edits: EditsByKey<T>,
+  key: string,
+  values: Partial<T>,
+): EditsByKey<T> {
+  const own = ownGet(edits, key);
+  return { ...edits, [key]: { ...own, values: { ...own?.values, ...values } } };
 }
 
 /** `sent` waits offline as `values`: they show until the Program changes from `over`. */
@@ -341,6 +366,67 @@ export function normalizedBoxToFraming(
     cy: clamped.y + clamped.h / 2,
     zoom: Number.isFinite(rawZoom) && rawZoom > 0 ? rawZoom : MIN_ZOOM,
   });
+}
+
+/**
+ * Moves a crop by a share of the picture, as a drag does. It starts from the
+ * crop on screen, so it follows at once when the saved center lies past an edge.
+ */
+export function dragFraming(
+  from: FramingDraft,
+  dx: number,
+  dy: number,
+  options: {
+    readonly targetAspect: CropReframeAspect;
+    readonly sourceAspect: number;
+  },
+): FramingDraft {
+  const { baseW, baseH } = resolveCropBaseDimensions(options);
+  const along = (center: number, span: number, delta: number) => {
+    if (span >= 1) return center;
+    const within = (value: number) =>
+      Math.min(1 - span / 2, Math.max(span / 2, value));
+    return within(within(center) + delta);
+  };
+  return clampFramingDraft({
+    cx: along(from.cx, baseW / from.zoom, dx),
+    cy: along(from.cy, baseH / from.zoom, dy),
+    zoom: from.zoom,
+  });
+}
+
+/** From here on an export enlarges the crop enough to look soft. */
+const SOFT_ENLARGEMENT = 1.25;
+
+export type CropSharpness = {
+  /** The source pixels inside the crop. */
+  readonly crop: PixelSize;
+  readonly target: PixelSize;
+  /** How many times export enlarges them; under 1 it makes them smaller. */
+  readonly enlarged: number;
+  readonly soft: boolean;
+};
+
+export function cropSharpness(
+  source: PixelSize | null,
+  framing: FramingDraft,
+  aspect: CropReframeAspect,
+): CropSharpness | null {
+  if (!source) return null;
+  const { baseW, baseH } = resolveCropBaseDimensions({
+    targetAspect: aspect,
+    sourceAspect: source.width / source.height,
+  });
+  const width = (source.width * baseW) / framing.zoom;
+  const height = (source.height * baseH) / framing.zoom;
+  const target = EXPORT_SIZES[aspect];
+  const enlarged = target.width / width;
+  return {
+    crop: { width: Math.round(width), height: Math.round(height) },
+    target,
+    enlarged,
+    soft: enlarged >= SOFT_ENLARGEMENT,
+  };
 }
 
 const DEFAULT_CAPTION_PREVIEW_LINES: readonly string[] = [
@@ -530,6 +616,76 @@ export function shownCameraCrop(saved: ProgramFramingView | null): ShownCrop {
     : { aspect: "9:16", ...DEFAULT_FRAMING };
 }
 
+/** One crop the panel can show and change: a shot's for one aspect, or the camera's. */
+export type CropScope = {
+  readonly cameraId: string | null;
+  readonly cameraKey: string;
+  readonly shotId: string | null;
+  /** Where the unsaved changes to this crop are kept, apart from any other shot's. */
+  readonly key: string;
+  /** The crop without the unsaved changes. */
+  readonly saved: ShownCrop;
+  /** `saved` with what waits offline: what the project has once that is sent. */
+  readonly held: ShownCrop;
+  readonly crop: ShownCrop;
+  /** The camera's crop, which a shot without its own shows. */
+  readonly cameraCrop: ShownCrop;
+  /** The shot has a crop of its own, saved or waiting offline. */
+  readonly own: boolean;
+};
+
+/**
+ * The crop of `shot`, or of the camera without one. The aspect is always the
+ * camera's, so going from shot to shot keeps the one being worked on; `shotAspect`
+ * reads another one.
+ */
+export function cropScope(
+  edits: EditsByKey<ShownCrop>,
+  program: ProgramView | null,
+  projectPath: string,
+  cameraId: string | null,
+  shot: ProgramShotView | null,
+  shotAspect?: CropReframeAspect,
+): CropScope {
+  const cameraKey = cameraFramingScopeKey(projectPath, cameraId);
+  const savedCamera = shownCameraCrop(savedCameraFraming(program, cameraId));
+  const heldCamera = {
+    ...savedCamera,
+    ...liveQueued(ownGet(edits, cameraKey), program)?.values,
+  };
+  const camera = { ...savedCamera, ...shownEdits(edits, cameraKey, program) };
+  if (!shot) {
+    return {
+      cameraId,
+      cameraKey,
+      shotId: null,
+      key: cameraKey,
+      saved: savedCamera,
+      held: heldCamera,
+      crop: camera,
+      cameraCrop: camera,
+      own: false,
+    };
+  }
+  const aspect = shotAspect ?? camera.aspect;
+  const key = `${cameraKey}\0${shot.id}\0${aspect}`;
+  const box = savedShotFraming(shot, aspect);
+  const cameraCrop = { ...heldCamera, aspect };
+  const saved = { ...cameraCrop, ...(box ? clampFramingDraft(box) : {}) };
+  const queued = liveQueued(ownGet(edits, key), program);
+  return {
+    cameraId,
+    cameraKey,
+    shotId: shot.id,
+    key,
+    saved,
+    held: { ...saved, ...queued?.values },
+    crop: { ...saved, ...shownEdits(edits, key, program) },
+    cameraCrop,
+    own: box !== null || queued !== undefined,
+  };
+}
+
 /** True when a crop box, once clamped, is the crop on screen. */
 export function isSameCrop(
   box: (FramingDraft & { readonly aspect: string }) | null,
@@ -607,24 +763,16 @@ export function resolveSelectedCameraId(params: {
   return cameras[0]?.camera_id ?? null;
 }
 
+/** The picked or focused shot while the camera still has it; null is the shot at the playhead. */
 export function resolveSelectedShotId(params: {
-  readonly shotIds: readonly string[];
+  readonly shots: readonly ProgramShotView[];
   readonly manual: string | undefined;
   readonly initialShotId: string | null;
-}): string {
-  const cleanShots = params.shotIds
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0);
-  if (params.manual !== undefined) {
-    return params.manual;
-  }
-  if (
-    params.initialShotId &&
-    (cleanShots.length === 0 || cleanShots.includes(params.initialShotId))
-  ) {
-    return params.initialShotId;
-  }
-  return cleanShots[0] ?? "shot-1";
+}): string | null {
+  const wanted = params.manual ?? params.initialShotId;
+  return params.shots.some((shot) => shot.id === wanted)
+    ? (wanted ?? null)
+    : null;
 }
 
 /** The saved caption settings as the panel shows them. */
