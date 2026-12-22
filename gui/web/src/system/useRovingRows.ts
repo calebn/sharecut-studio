@@ -8,10 +8,25 @@ import {
 } from "react";
 
 const ROW_CONTROL = "[data-row-control]";
+/** A row's own action (Add chapter, Copy notes): a tab stop only on the row that holds the stop. */
+const ROW_ACTION = "[data-row-action]";
 
 const controlsIn = (root: HTMLElement | null) => [
   ...(root?.querySelectorAll<HTMLElement>(ROW_CONTROL) ?? []),
 ];
+
+/**
+ * Give `control` the list's one tab stop, or take it away. The row's action
+ * follows its row, so Tab from the current row reaches that row's action and
+ * no other row's (ARIA APG, a list with row actions; #6510 DA-02).
+ */
+function setStop(control: HTMLElement, on: boolean): void {
+  control.tabIndex = on ? 0 : -1;
+  for (const action of control
+    .closest("li")
+    ?.querySelectorAll<HTMLElement>(ROW_ACTION) ?? [])
+    action.tabIndex = on ? 0 : -1;
+}
 
 export function useRovingRows(
   root: RefObject<HTMLElement | null>,
@@ -26,8 +41,7 @@ export function useRovingRows(
           c.getAttribute("aria-current") === "true" ||
           c.dataset.rovingCurrent === "true",
       ) ?? controls[0];
-    for (const control of controls)
-      control.tabIndex = control === current ? 0 : -1;
+    for (const control of controls) setStop(control, control === current);
   }, [root]);
 
   const lastKey = useRef(openKey);
@@ -64,8 +78,7 @@ export function useRovingRows(
     event.preventDefault();
     const next = controls[to];
     if (!next) return;
-    for (const control of controls)
-      control.tabIndex = control === next ? 0 : -1;
+    for (const control of controls) setStop(control, control === next);
     next.focus();
   };
 

@@ -117,9 +117,9 @@ export function DeliverWide({
       aria-labelledby={titleId}
       aria-busy={busy || undefined}
     >
-      <h1 id={titleId} className="sr-only">
+      <h2 id={titleId} className="sr-only">
         Deliver
-      </h1>
+      </h2>
       <div ref={railScroll} className="dv-rail">
         <div className="dv-rail-list">
           {readiness}

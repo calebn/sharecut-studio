@@ -65,7 +65,7 @@ describe("Deliver list-to-page layout", () => {
     const { container } = renderStage({ layout: "phone" });
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Deliver" }),
+      screen.getByRole("heading", { level: 2, name: "Deliver" }),
     ).toBeTruthy();
     const rows = within(nav()).getAllByRole("button");
     expect(rows.some((el) => el.getAttribute("aria-current") === "true")).toBe(

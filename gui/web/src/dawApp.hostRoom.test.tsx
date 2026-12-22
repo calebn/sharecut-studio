@@ -5,6 +5,7 @@ import { loadHostRecordState } from "./api";
 import { DawApp } from "./dawApp";
 import type { StageFrameProps } from "./stage/frame/StageFrame";
 import { useDawStore } from "./state/dawStore";
+import { minimalProject } from "./test/fixtures";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -122,5 +123,18 @@ describe("DawApp host room", () => {
     const last = stageHost.props.at(-1);
     (last?.onRetryLoad as (() => void) | undefined)?.();
     expect(retryBootstrap).toHaveBeenCalledOnce();
+  });
+
+  it("names the stage before the episode in the page title (#6510 DA-10)", async () => {
+    const project = minimalProject();
+    useDawStore.setState({
+      project: { ...project, meta: { ...project.meta, name: "Episode 142" } },
+      stage: "deliver",
+    });
+    render(<DawApp />);
+    await act(async () => undefined);
+    expect(document.title).toBe("Deliver | Episode 142");
+    act(() => useDawStore.setState({ stage: "edit" }));
+    expect(document.title).toBe("Edit | Episode 142");
   });
 });

@@ -263,7 +263,7 @@ export function DeliverListToPage({
           className="dv-page dv-page--landing"
           aria-busy={busy || undefined}
         >
-          <h1 className="sr-only">Deliver</h1>
+          <h2 className="sr-only">Deliver</h2>
           {readiness}
           {rail}
           {handoff}
