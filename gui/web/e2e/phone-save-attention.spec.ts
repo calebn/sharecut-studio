@@ -590,9 +590,7 @@ test.describe("The popover's actions are 44 px with a fine pointer", () => {
 test.describe("Download a copy of the project file", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("hands the host the saved project file as versioned JSON", async ({
-    page,
-  }) => {
+  test("hands the host a zip of the saved project file", async ({ page }) => {
     await openProject(page, e2eProjectPath, { stage: "edit" });
     await expect(saveLight(page)).toHaveAccessibleName("Saved");
     const dialog = await openPopover(page);
@@ -600,12 +598,13 @@ test.describe("Download a copy of the project file", () => {
     await dialog.getByRole("button", { name: "Download a copy" }).click();
     const download = await downloading;
     expect(download.suggestedFilename()).toMatch(
-      /^[A-Za-z0-9._-]+-\d{4}-\d{2}-\d{2}-\d{4}\.sharecut$/,
+      /^[A-Za-z0-9._-]+-\d{4}-\d{2}-\d{2}-\d{4}\.zip$/,
     );
     const stream = await download.createReadStream();
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(chunk as Buffer);
-    const saved = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    expect(saved.version).toMatch(/^\d+\.\d+$/);
+    const zip = Buffer.concat(chunks);
+    expect(zip.subarray(0, 2).toString("latin1")).toBe("PK");
+    expect(zip.includes("episode.sharecut")).toBe(true);
   });
 });

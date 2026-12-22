@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -55,6 +54,7 @@ from podcast_mcp.gui.routes.deps import (
 )
 from podcast_mcp.gui.routes.handoff import finalize_served_project, set_served_project
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
+from podcast_mcp.project.archive import project_archive
 from podcast_mcp.project.io import (
     ensure_utf8_path,
     require_episode_project_file,
@@ -458,14 +458,14 @@ def get_project(
 def _project_file_download_name(project_path: Path, saved_at: float) -> str:
     folder = re.sub(r"[^A-Za-z0-9._-]+", "-", project_path.parent.name).strip("-.") or "episode"
     stamp = datetime.fromtimestamp(saved_at).strftime("%Y-%m-%d-%H%M")
-    return f"{folder}-{stamp}.sharecut"
+    return f"{folder}-{stamp}.zip"
 
 
 @router.get(
     "/api/project/file",
     dependencies=_HOST_GATE,
     response_class=Response,
-    responses={200: {"content": {"application/json": {}}}},
+    responses={200: {"content": {"application/zip": {}}}},
 )
 def get_project_file(
     request: Request,
@@ -477,9 +477,7 @@ def get_project_file(
             400, f"not an {EPISODE_PROJECT_FILENAME} file", code="project_path_invalid"
         )
     try:
-        with project_path.open("rb") as handle:
-            data = handle.read()
-            saved_at = os.fstat(handle.fileno()).st_mtime
+        data, saved_at = project_archive(project_path)
     except FileNotFoundError as exc:
         raise coded_http_error(
             404, f"Project not found: {project_path}", code=PROJECT_NOT_FOUND_CODE
@@ -492,7 +490,7 @@ def get_project_file(
         ) from exc
     return Response(
         data,
-        media_type="application/json",
+        media_type="application/zip",
         headers={
             **NO_STORE,
             "X-Content-Type-Options": "nosniff",

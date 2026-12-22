@@ -17,7 +17,7 @@ vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => mocks.tauri }));
 const SAVED_COPY =
   "Showing a saved copy because the host can't be reached. It is read-only.";
 const COPY_NOTE =
-  "A copy of the project file as last saved: your edits, not the audio.";
+  "A zip of the project file and its words as last saved: your edits, not the audio.";
 
 const run = vi.fn();
 const download = vi.fn(async (_signal: AbortSignal) => undefined);
@@ -346,7 +346,7 @@ describe("SavePopover Download a copy", () => {
       "2 changes waiting to send are not in this copy.",
     );
     expect(dialog).toHaveTextContent(
-      "To use it, put it in the episode folder as episode.sharecut.",
+      "To use it, unzip it into the episode folder.",
     );
   });
 
@@ -452,7 +452,7 @@ describe("SavePopover Download a copy", () => {
     const { dialog } = open({ state: "saved", onDownload: download });
     expect(within(dialog).queryByText("Download a copy")).toBeNull();
     expect(dialog).toHaveTextContent(
-      "Copy it somewhere safe to keep this version.",
+      "Copy the whole episode folder somewhere safe to keep this version.",
     );
     await act(async () => {
       fireEvent.click(
