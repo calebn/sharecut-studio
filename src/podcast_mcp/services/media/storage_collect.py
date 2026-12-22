@@ -19,6 +19,7 @@ removed only when this run created it and the saved project does not point at it
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -26,7 +27,7 @@ import stat
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO, Literal, get_args
+from typing import IO, Literal, get_args
 
 from typing_extensions import TypedDict
 
@@ -34,6 +35,7 @@ from podcast_mcp.engines.video_identity import compute_quick_fp, stream_sha256
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util.atomic_file import NoClobberUnsupported, atomic_create_new
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.workspace_paths import workspace_relpath
 
@@ -59,6 +61,7 @@ NOT_FILE = "storage_collect_not_file"
 NO_SPACE = "storage_collect_no_space"
 COPY_FAILED = "storage_collect_copy_failed"
 VERIFY_FAILED = "storage_collect_verify_failed"
+PUBLISH_UNSUPPORTED = "storage_collect_publish_unsupported"
 RECORD_FAILED = "storage_collect_record_failed"
 PROJECT_CHANGED = "storage_collect_project_changed"
 
@@ -219,12 +222,19 @@ def _reusable(project: EpisodeProject, path: Path, pending: _Pending) -> bool:
     return _matches(path, pending)
 
 
-def _copy_into(original: Path, out: BinaryIO, dest: Path) -> None:
-    with out, open(original, "rb") as source:
-        shutil.copyfileobj(source, out, _COPY_CHUNK)
-        out.flush()
-        os.fsync(out.fileno())
-    shutil.copystat(original, dest)
+class _Mismatch(Exception):
+    """The bytes read from the original are not the ones recorded at import."""
+
+
+def _copy_hashing(original: Path, out: IO[bytes]) -> tuple[str, int]:
+    """Copy ``original`` into ``out``; returns the sha256 and size of what was written."""
+    digest, size = hashlib.sha256(), 0
+    with open(original, "rb") as source:
+        while chunk := source.read(_COPY_CHUNK):
+            out.write(chunk)
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
 
 
 class _Run:
@@ -315,56 +325,61 @@ class _Run:
                 status: CollectStatus = "changed" if error == CHANGED else "failed"
                 self.add(pending.path, status, pending.size, error)
 
-    def _create(self, pending: _Pending) -> BinaryIO | None:
-        """Create the copy's file under the first free name; it never replaces a file."""
+    def _publish(self, pending: _Pending) -> str | None:
+        """Stage, check and publish the copy under the first free name.
+
+        The bytes are hashed as they are copied and checked before anything is published,
+        and the publish is a hard link that never replaces a file already at the name.
+        """
+        seen: list[str] = []
+
+        def write(out: IO[bytes]) -> None:
+            digest, size = _copy_hashing(pending.original, out)
+            if size != pending.size or pending.sha256 not in (None, digest):
+                raise _Mismatch
+            seen.append(digest)
+
         for dest in _candidates(self.project, pending):
-            if _key(dest) in self.claimed:
+            if _key(dest) in self.claimed or dest.exists() or dest.is_symlink():
                 continue
+            self.claimed.add(_key(dest))
             try:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                out = open(dest, "xb")  # noqa: SIM115 - closed by _copy_into
+                atomic_create_new(dest, write, creation_mode=0o666)
             except FileExistsError:
                 continue
+            except _Mismatch:
+                return VERIFY_FAILED
+            except NoClobberUnsupported:
+                return PUBLISH_UNSUPPORTED
             except OSError as exc:
-                log.warning("storage collect could not create a copy: %s", type(exc).__name__)
-                return None
-            pending.dest, pending.copied = dest, True
-            self.claimed.add(_key(dest))
-            return out
-        return None
+                log.warning("storage collect copy failed: %s", type(exc).__name__)
+                return COPY_FAILED
+            pending.dest, pending.copied, pending.sha256 = dest, True, seen[-1]
+            return None
+        return COPY_FAILED
 
     def _copy_one(self, pending: _Pending) -> str | None:
         try:
             before = file_stamp(pending.original)
         except OSError:
             return COPY_FAILED
-        out = self._create(pending)
-        if out is None:
-            return COPY_FAILED
+        error = self._publish(pending)
+        if error is not None:
+            return error
         assert pending.dest is not None
         try:
-            _copy_into(pending.original, out, pending.dest)
-            after = file_stamp(pending.original)
-        except OSError as exc:
-            log.warning("storage collect copy failed: %s", type(exc).__name__)
-            self._drop(pending)
-            return COPY_FAILED
-        if before != after:
-            self._drop(pending)
-            return CHANGED
-        try:
+            changed = file_stamp(pending.original) != before
             fp = compute_quick_fp(pending.dest)
-            digest = stream_sha256(pending.dest).sha256
         except OSError as exc:
             log.warning("storage collect could not check a copy: %s", type(exc).__name__)
             self._drop(pending)
             return VERIFY_FAILED
-        if (fp.digest, fp.size_bytes) != (pending.quick_fp, pending.size) or (
-            pending.sha256 is not None and digest != pending.sha256
-        ):
+        if changed:
+            self._drop(pending)
+            return CHANGED
+        if (fp.digest, fp.size_bytes) != (pending.quick_fp, pending.size):
             self._drop(pending)
             return VERIFY_FAILED
-        pending.sha256 = digest
         return None
 
     def record(self) -> None:
