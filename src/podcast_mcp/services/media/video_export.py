@@ -26,7 +26,6 @@ from podcast_mcp.services.media._video_export_paths import (
     _episode_duration_sec,
     _framing_key,
     _invalid,
-    _master_audio_file,
     _resolve_contained_path,
     normalize_shot_cameras,
 )
@@ -37,6 +36,11 @@ from podcast_mcp.services.media._video_export_pieces import (
     partition_export_pieces,
     piece_relative_words,
     shot_source_or_gap_windows,
+)
+from podcast_mcp.services.media._video_master import (
+    current_master,
+    has_audible_track,
+    planned_master,
 )
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -180,7 +184,11 @@ def check_video_export_readiness(
     """Evaluate audio, camera sync, media files, encoder tier, and disk headroom for export."""
     project, preset, p = _require_video(ws), _resolve_preset(preset_id), _resolve_probe(probe)
     ws_root = ws.path.parent
-    has_a = _master_audio_file(project, ws_root, master_audio_path) is not None
+    has_a = (
+        has_audible_track(ws)
+        if master_audio_path is None
+        else (planned_master(ws, master_audio_path) is not None)
+    )
     unsynced, missing = _count_camera_issues(project, ws_root)
     dur = _episode_duration_sec(project)
     kbps = preset.video_bitrate_kbps + preset.audio_bitrate_kbps
@@ -210,14 +218,15 @@ def export_video_handoff(
     master_audio_path: Path | str | None = None,
 ) -> VideoHandoffExportResult:
     """Export an OTIO (.otio) or FCPXML v1.11 (.fcpxml) hand-off atomically under ``export/``."""
-    project = _require_video(ws)
+    _require_video(ws)
     if not isinstance(fmt, str) or fmt not in ("otio", "fcpxml"):
         raise _invalid(f"Unsupported hand-off format: {fmt!r}")
     hfmt: _vh.HandoffFormat = "otio" if fmt == "otio" else "fcpxml"
     ws_root = ws.path.parent
     target: Path | str = f"handoff.{hfmt}" if output_path is None else output_path
     out = _resolve_contained_path(ws_root, target, sub_rel=Path("export"), label="output_path")
-    spec = build_handoff_spec(project, ws_root, master_audio_path)
+    mfile = current_master(ws, master_audio_path)
+    spec = build_handoff_spec(_require_video(ws), ws_root, mfile)
     payload = _vh.render_otio(spec) if hfmt == "otio" else _vh.render_fcpxml(spec)
     raw = payload.encode("utf-8")
     write_text_atomic(out, payload)
@@ -414,7 +423,7 @@ def plan_project_social_clip(
     nf = max(1, round(Fraction(str(cdur)) * fps.fraction))
     chunk = _build_window_chunk(project, (0, s0, s1, nf), preset, fps)
     ws_root = ws.path.parent
-    mfile = _master_audio_file(project, ws_root, master_audio_path)
+    mfile = planned_master(ws, master_audio_path)
     cfmt: Literal["none", "burned_in"] = (
         "burned_in" if project.timeline.program.captions.enabled else "none"
     )

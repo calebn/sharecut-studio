@@ -27,7 +27,6 @@ from podcast_mcp.models.video import Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_pieces import camera_lead_track_id
 from podcast_mcp.services.media.video_export import (
-    _master_audio_file,
     _resolve_contained_path,
     normalize_shot_cameras,
     resolve_frame_box,
@@ -116,25 +115,6 @@ def resolve_camera_sources(ws: ProjectWorkspace, ws_root: Path) -> Mapping[str, 
                 )
             sources[media.source_id] = resolved
     return sources
-
-
-def resolve_master_audio(
-    ws: ProjectWorkspace,
-    ws_root: Path,
-    master_audio_path: Path | str | None,
-    *,
-    require_master_audio: bool,
-) -> Path | None:
-    """Resolve explicit or default master audio mix file if present or required."""
-    if master_audio_path is not None:
-        return _master_audio_file(ws.project, ws_root, master_audio_path, strict=True)
-    resolved = _master_audio_file(ws.project, ws_root, None, strict=False)
-    if resolved is None and require_master_audio:
-        raise CodedValueError(
-            "Master audio mix is absent on disk; render mix before video export.",
-            code="missing_media",
-        )
-    return resolved
 
 
 def _fallback_camera_source(

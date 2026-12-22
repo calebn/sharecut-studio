@@ -143,7 +143,7 @@ export function VideoExportPanelView({
       {readiness ? (
         <div className="video-export-section" aria-label="Export readiness">
           <p className="video-export-meta">
-            {`Duration: ${(readiness.duration_sec ?? 0).toFixed(1)}s · Master audio: ${readiness.master_audio_present ? "Present" : "Missing"} · Unsynced cameras: ${readiness.unsynced_cameras ?? 0} · Missing media: ${readiness.missing_media_count ?? 0}`}
+            {`Duration: ${(readiness.duration_sec ?? 0).toFixed(1)}s · Audio: ${readiness.master_audio_present ? "Current mix" : "No audible track"} · Unsynced cameras: ${readiness.unsynced_cameras ?? 0} · Missing media: ${readiness.missing_media_count ?? 0}`}
           </p>
           <p className="video-export-meta">
             {`Encoder: ${readiness.encoder_tier ?? "none"}${readiness.encoder_name ? ` (${readiness.encoder_name})` : ""} · Estimated output: ${formatBytes(readiness.estimated_output_bytes ?? 0)} · Available disk: ${formatBytes(readiness.available_disk_bytes ?? 0)}`}

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
+from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.models import (
     Camera,
@@ -31,6 +32,11 @@ from podcast_mcp.services.media import export_video_handoff
 from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
 
 
+@pytest.fixture(autouse=True)
+def _planted_master(monkeypatch: pytest.MonkeyPatch) -> None:
+    trust_planted_master(monkeypatch)
+
+
 def _seed_multiseg_workspace(
     tmp_path: Path,
     *,
@@ -51,7 +57,7 @@ def _seed_multiseg_workspace(
     ):
         (root / "raw" / "video" / fname).write_bytes(b"mp4-fixture")
     (root / "export").mkdir(parents=True, exist_ok=True)
-    (root / "export" / "mastered.wav").write_bytes(b"RIFF-master")
+    (root / "artifacts" / "mastered.wav").write_bytes(b"RIFF-master")
 
     def seed(project: EpisodeProject) -> None:
         project.timeline.duration_sec = 20.0

@@ -31,7 +31,7 @@ router = APIRouter()
 _T = TypeVar("_T")
 
 _NOT_FOUND_CODES = frozenset({"missing_media"})
-_CONFLICT_CODES = frozenset({"no_video", "video_not_ready"})
+_CONFLICT_CODES = frozenset({"no_video", "project_changed", "source_released", "video_not_ready"})
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
 
 PresetId = Literal[

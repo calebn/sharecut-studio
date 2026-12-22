@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
+from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines import video_export_orchestrator as veo
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
@@ -31,6 +32,12 @@ from podcast_mcp.services.media import video_render as svc
 from podcast_mcp.util import process
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
+
+
+@pytest.fixture(autouse=True)
+def _planted_master(monkeypatch: pytest.MonkeyPatch) -> None:
+    trust_planted_master(monkeypatch)
+
 
 _HW_WITH_SW_PROBE = VideoEncoderProbe(
     tier="hw",
@@ -61,9 +68,9 @@ def _setup_timeline_ws(
     raw_dir = workspace / "raw"
     raw_dir.mkdir(exist_ok=True)
     (raw_dir / "cam_a.mp4").write_bytes(b"synthetic-camera-bytes")
-    export_dir = workspace / "export"
-    export_dir.mkdir(exist_ok=True)
-    (export_dir / "mastered.wav").write_bytes(b"RIFF-synthetic-wav")
+    artifacts = workspace / "artifacts"
+    artifacts.mkdir(exist_ok=True)
+    (artifacts / "mastered.wav").write_bytes(b"RIFF-synthetic-wav")
 
     proj = EpisodeProject.create("Fallback Render Ep", str(workspace))
     proj.sources.append(

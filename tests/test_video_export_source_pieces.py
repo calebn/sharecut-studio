@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import pytest
+from tests.video_master_fixtures import trust_planted_master
+
 from podcast_mcp.engines import video_export_orchestrator as _veo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -47,6 +50,12 @@ from podcast_mcp.services.media._video_render_sources import (
 from podcast_mcp.services.media.video_export import plan_project_video_export
 from podcast_mcp.services.media.video_render import VideoRenderOptions, VideoRenderService
 
+
+@pytest.fixture(autouse=True)
+def _planted_master(monkeypatch: pytest.MonkeyPatch) -> None:
+    trust_planted_master(monkeypatch)
+
+
 _SW_PROBE = VideoEncoderProbe(
     tier="openh264",
     encoder="libopenh264",
@@ -76,9 +85,9 @@ def _setup_240s_ws(
     (raw_dir / "cam_a.mp4").write_bytes(b"synthetic-camera-bytes")
     if with_still_and_lower_third:
         (raw_dir / "still.png").write_bytes(_MIN_PNG)
-    export_dir = workspace / "export"
-    export_dir.mkdir(exist_ok=True)
-    (export_dir / "mastered.wav").write_bytes(b"RIFF-synthetic-wav")
+    artifacts = workspace / "artifacts"
+    artifacts.mkdir(exist_ok=True)
+    (artifacts / "mastered.wav").write_bytes(b"RIFF-synthetic-wav")
 
     dur = 240.0
     proj = EpisodeProject.create("Source Piece Ep", str(workspace))

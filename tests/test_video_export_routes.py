@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
@@ -34,11 +35,18 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.timeline import MediaAsset
+from podcast_mcp.services.app.workspace_quiescence import WorkspaceQuiescingError
 from podcast_mcp.services.media import SocialClipRenderResult, VideoRenderResult
 from podcast_mcp.services.media import video_export as ve_svc
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
+
+
+@pytest.fixture(autouse=True)
+def _planted_master(monkeypatch: pytest.MonkeyPatch) -> None:
+    trust_planted_master(monkeypatch)
+
 
 HW_PROBE = VideoEncoderProbe(
     tier="hw",
@@ -128,7 +136,7 @@ def _save_project_fixture(
     ]
     proj.timeline.duration_sec = 135.0
     if with_master_audio:
-        master = workspace / "export" / "mastered.wav"
+        master = workspace / "artifacts" / "mastered.wav"
         master.parent.mkdir(parents=True, exist_ok=True)
         master.write_bytes(b"RIFF-fake-master-audio")
 
@@ -371,7 +379,7 @@ def test_handoff_export_otio_fcpxml_and_error_mapping(
         json={
             "fmt": "fcpxml",
             "output_path": "nle/cut.fcpxml",
-            "master_audio_path": "export/mastered.wav",
+            "master_audio_path": "artifacts/mastered.wav",
         },
     )
     assert fcpxml_resp.status_code == 200
@@ -783,7 +791,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
         json={
             "preset_id": "youtube_4k",
             "output_path": "custom.mp4",
-            "master_audio_path": "export/mastered.wav",
+            "master_audio_path": "artifacts/mastered.wav",
             "cache_dir_rel": "cache/custom",
             "allow_hevc_hardware": True,
             "require_master_audio": False,
@@ -917,7 +925,7 @@ def test_render_routes_live_ffmpeg_roundtrip(
     save_project(proj, proj_path)
 
     raw_cam = workspace / "raw" / "video" / "cam1.mp4"
-    master_wav = workspace / "export" / "mastered.wav"
+    master_wav = workspace / "artifacts" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
@@ -1003,3 +1011,19 @@ def test_render_routes_live_ffmpeg_roundtrip(
     assert clip_data["sidecar_relpath"] is not None
     assert (workspace / clip_data["sidecar_relpath"]).is_file()
     assert str(workspace) not in clip.text
+
+
+def test_a_busy_project_keeps_its_own_status_on_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    client = _make_client(served_project=_save_project_fixture(tmp_path / "ep", with_video=True))
+
+    def busy(*_args: Any, **_kwargs: Any) -> None:
+        raise WorkspaceQuiescingError
+
+    monkeypatch.setattr(ve_routes, "render_project_video", busy)
+    refused = client.post("/api/video/export/render", json={})
+
+    assert refused.status_code == 503
+    assert refused.headers["X-Sharecut-Error-Code"] == "project_busy"

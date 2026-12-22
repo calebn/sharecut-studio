@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from tests.video_master_fixtures import trust_planted_master
 
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.engines.video_export_presets import PresetId
@@ -49,6 +50,12 @@ from podcast_mcp.services.media.video_export import (
     plan_project_video_export,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+
+
+@pytest.fixture(autouse=True)
+def _planted_master(monkeypatch: pytest.MonkeyPatch) -> None:
+    trust_planted_master(monkeypatch)
+
 
 HW_PROBE = VideoEncoderProbe(
     tier="hw",
@@ -103,7 +110,7 @@ def _make_workspace(
     cam1_file.write_bytes(b"cam1-video-bytes")
     cam2_file.write_bytes(b"cam2-video-bytes")
     if with_master_audio:
-        master = ws_root / "export" / "mastered.wav"
+        master = ws_root / "artifacts" / "mastered.wav"
         master.parent.mkdir(parents=True, exist_ok=True)
         master.write_bytes(b"RIFF-fake-master-audio")
 
@@ -342,14 +349,6 @@ class TestCheckVideoExportReadiness:
         alt = ws.path.parent / "export" / "alt_master.wav"
         alt.parent.mkdir(parents=True, exist_ok=True)
         alt.write_bytes(b"alt-wav")
-        ws.project.render.artifacts.mastered = "export/alt_master.wav"
-        res_art = check_video_export_readiness(ws, probe=HW_PROBE, disk_usage=_disk(10**11))
-        assert res_art.master_audio_present is True
-
-        ws.project.render.artifacts.mastered = "../outside.wav"
-        res_escape = check_video_export_readiness(ws, probe=HW_PROBE, disk_usage=_disk(10**11))
-        assert res_escape.master_audio_present is False
-
         res_explicit_ok = check_video_export_readiness(
             ws, probe=HW_PROBE, disk_usage=_disk(10**11), master_audio_path=alt
         )
@@ -516,7 +515,7 @@ class TestExportVideoHandoff:
         assert res.audio_clip_count == 0
         assert res.marker_count == 1
 
-        # Explicit master_audio_path and render.artifacts.mastered and master_audio ID collision.
+        # Explicit master_audio_path and master_audio ID collision.
         alt = ws.path.parent / "export" / "mix.wav"
         alt.write_bytes(b"mix")
         s1.id = "master_audio"
@@ -525,10 +524,6 @@ class TestExportVideoHandoff:
             ws, fmt="otio", output_path="with_audio.otio", master_audio_path=alt.as_uri()
         )
         assert res_explicit.audio_clip_count == 1
-
-        ws.project.render.artifacts.mastered = "export/mix.wav"
-        res_art = export_video_handoff(ws, fmt="otio", output_path="from_art.otio")
-        assert res_art.audio_clip_count == 1
 
     @pytest.mark.parametrize(
         "bad_uri",
@@ -648,11 +643,6 @@ class TestExportVideoHandoff:
         with pytest.raises(CodedValueError) as exc_abs_master:
             export_video_handoff(ws_abs_aud, master_audio_path="export/missing_master.wav")
         assert exc_abs_master.value.code == "missing_media"
-
-        ws_abs_aud.project.render.artifacts.mastered = "export/stale_master.wav"
-        with pytest.raises(CodedValueError) as exc_stale_art:
-            export_video_handoff(ws_abs_aud)
-        assert exc_stale_art.value.code == "missing_media"
 
     def test_handoff_gives_a_six_camera_grid_a_track_per_camera(self, tmp_path: Path) -> None:
         ws = _make_workspace(tmp_path / "ep_grid6", duration_sec=30.0, with_shots=False)

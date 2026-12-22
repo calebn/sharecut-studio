@@ -14,7 +14,6 @@ from podcast_mcp.models.video import Aspect, FrameBox
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_within
 
-_DEFAULT_MASTER_AUDIO_REL = "export/mastered.wav"
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
@@ -104,25 +103,14 @@ def _episode_duration_sec(project: EpisodeProject) -> float:
     return max(durs) if durs else 0.0
 
 
-def _master_audio_file(
-    project: EpisodeProject, ws_root: Path, master: Path | str | None, *, strict: bool = False
-) -> Path | None:
-    if master is not None or (strict and project.render.artifacts.mastered):
-        raw: Path | str = (
-            master if master is not None else (project.render.artifacts.mastered or "")
-        )
-        p = _resolve_contained_path(ws_root, raw, label="master_audio_path")
-        if p.is_file():
-            return p
-        if strict:
-            raise _invalid("Master audio file is absent on disk.", "missing_media")
-        return None
-    try:
-        raw_rel = project.render.artifacts.mastered or _DEFAULT_MASTER_AUDIO_REL
-        p = _resolve_contained_path(ws_root, raw_rel, label="master_audio_path")
-    except CodedValueError:
-        return None
-    return p if p.is_file() else None
+def _master_audio_file(ws_root: Path, master: Path | str, *, strict: bool = False) -> Path | None:
+    """The master a caller named, or None when it isn't on disk (*strict* raises)."""
+    p = _resolve_contained_path(ws_root, master, label="master_audio_path")
+    if p.is_file():
+        return p
+    if strict:
+        raise _invalid("Master audio file is absent on disk.", "missing_media")
+    return None
 
 
 def resolve_frame_box(
