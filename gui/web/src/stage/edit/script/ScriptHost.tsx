@@ -8,6 +8,7 @@ import {
 } from "react";
 import { fixTextAvailability } from "../../../commands/fixTextAvailability";
 import { runPointerCommand } from "../../../commands/pointer";
+import { tappedWordOf } from "../../../edit/tappedWord";
 import { useTranscriptStaleNotice } from "../../../hooks/useTranscriptStaleNotice";
 import { canIngestMedia, rangeEditMode } from "../../../shareMode";
 import { FindBar, type FindBarHandle } from "../../../stages/edit/FindBar";
@@ -20,6 +21,7 @@ import type {
   WordsSelection,
 } from "../../../system/scriptPieces";
 import { useCoachTip } from "../../../system/useCoachTip";
+import { oneWordOf } from "../../../utils/rangeSelect";
 import { useStableCallback } from "../../../utils/useStableCallback";
 import { clearSelectionAction } from "../../hosts/clearSelectionAction";
 import { SelectWordTip } from "./SelectWordTip";
@@ -155,13 +157,23 @@ export function ScriptHost({
     stage,
     scrollTo,
   ]);
+  const jump = useScriptUnsure(model, texts, unsure, win.scrollTo, say);
+  const fix = useScriptFixText(
+    model,
+    texts,
+    pane,
+    mayFix && loading !== true && ready,
+    say,
+    jump,
+  );
   const phone =
     (layoutProp ?? (breakpoint === "phone" ? "phone" : "desktop")) === "phone";
   const selection = useScriptSelection(
     model,
     mode !== "none",
     win.reached,
-    phone && mode !== "none",
+    // The Fix text field has the words; Select would act under it.
+    phone && mode !== "none" && fix.editing === null,
   );
   useLayoutEffect(() => {
     owed.current = () =>
@@ -185,16 +197,26 @@ export function ScriptHost({
     selection.onSelect?.(next);
     handleTip.show();
   });
-  const carets = useScriptCarets(model, selection.carets);
-  const jump = useScriptUnsure(model, texts, unsure, win.scrollTo, say);
-  const fix = useScriptFixText(
-    model,
-    texts,
-    pane,
-    mayFix && loading !== true && ready,
-    say,
-    jump,
+  // Select on the dock sets the selection itself; it teaches the handles too.
+  const showHandleTip = handleTip.show;
+  useEffect(
+    () =>
+      useDawStore.subscribe((now, before) => {
+        if (now.selection === before.selection) return;
+        const tapped = tappedWordOf(before);
+        const picked = oneWordOf(now.selection);
+        if (
+          tapped &&
+          picked &&
+          picked.trackId === tapped.trackId &&
+          picked.sourceId === tapped.sourceId &&
+          picked.wordIndex === tapped.wordIndex
+        )
+          showHandleTip();
+      }),
+    [showHandleTip],
   );
+  const carets = useScriptCarets(model, selection.carets);
   const find = useScriptFind(model, bar, win.scrollTo, say);
   const seamRoll = useScriptSeamRoll(say);
   const speaker = useScriptSpeaker(model, mayIngest && ready, say);

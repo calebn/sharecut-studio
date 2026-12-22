@@ -126,7 +126,10 @@ export function useScriptFind(
   const go = (list: readonly FindHit[], to: number) => {
     const hit = list[to];
     setSelected(hit ? { model, hit } : null);
-    if (hit) scrollTo(hit.indices[0], "center");
+    if (!hit) return;
+    // The reader has moved to the match, so Select no longer names what they see.
+    useDawStore.getState().setTappedWord(null);
+    scrollTo(hit.indices[0], "center");
   };
   const edit = (patch: Partial<ScriptFindState>) => {
     const next = { ...state, ...patch };

@@ -116,6 +116,7 @@ function LookButton({ look, item, ...rest }: LookButtonProps) {
   const glyph = item.icon ?? display.icon;
   const common = {
     type: "button",
+    "data-verb": item.id,
     title: titleOf(item),
     "aria-keyshortcuts": display.shortcut,
     "aria-pressed": item.pressed,

@@ -335,11 +335,11 @@ function EditActionBarImpl({
     if (!held || held.button.isConnected) return;
     refocusAfterSelect.current = null;
     if (document.activeElement !== document.body) return;
-    held.bar
-      .querySelector<HTMLElement>(
-        "button:not([disabled]):not([aria-disabled=true])",
-      )
-      ?.focus({ preventScroll: true });
+    const enabled = "button:not([disabled]):not([aria-disabled=true])";
+    const next =
+      held.bar.querySelector<HTMLElement>(`${enabled}[data-verb="hear"]`) ??
+      held.bar.querySelector<HTMLElement>(enabled);
+    next?.focus({ preventScroll: true });
   });
   const onVerb = useCallback(
     (id: BarId, arg?: string) => {

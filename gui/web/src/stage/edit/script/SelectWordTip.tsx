@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { CoachTip } from "../../../system/CoachTip";
 import { useCoachTip } from "../../../system/useCoachTip";
 
-/** A phone tap only seeks; touch and hold is what selects a word, so the Script teaches that once. */
+/** Touch and hold selects a word in one step, past the tap and Select, so the phone Script teaches it once. */
 export function SelectWordTip({ ready }: { ready: boolean }) {
   const tip = useCoachTip("selectWord");
   const { show } = tip;
