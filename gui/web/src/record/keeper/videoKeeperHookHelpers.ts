@@ -416,7 +416,6 @@ export function advanceTakeProgress(
   }
   return {
     ...currentProgress,
-    takeIndex: runtimeTakeIndex,
     nextSegmentIndex: Math.max(
       currentProgress.nextSegmentIndex,
       nextStatus.segmentIndex,
