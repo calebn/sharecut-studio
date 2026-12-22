@@ -5,19 +5,23 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.edits.tighten.propose import keep_on_reproposal
 from podcast_mcp.models import EditDecision, EpisodeProject
-from podcast_mcp.models.actor import HostAgent, current_host_actor
+from podcast_mcp.models.actor import HostAgent, HostPerson, SubmitActor, current_host_actor
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import PREPARED_COMMANDS, DebleedCommand, prepare_debleed
+from podcast_mcp.services.document import DebleedCommand, prepare_debleed
 from podcast_mcp.services.document_sync.actor_policy import verdict
+from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
 from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.service import DocumentSyncService
@@ -40,10 +44,81 @@ _OPEN_COMMENT_COMMANDS = frozenset(
 )
 
 
+_OWNED: ContextVar[frozenset[str]] = ContextVar("owned_held_runs", default=frozenset())
+
+
+@contextmanager
+def owning(ids: Iterable[str]) -> Iterator[None]:
+    """Mark items whose audio this thread prepared, so approving them only commits."""
+    token = _OWNED.set(_OWNED.get() | frozenset(ids))
+    try:
+        yield
+    finally:
+        _OWNED.reset(token)
+
+
 def is_prepared(item: EditDecision) -> bool:
-    """Whether the item's audio is prepared off the locks before it is replayed."""
+    """Whether the item's audio still has to be prepared off the locks before its replay."""
+    from podcast_mcp.services.document_sync.registry import COMMANDS
+
     proposal = item.command_proposal
-    return proposal is not None and proposal.command_type in PREPARED_COMMANDS
+    if proposal is None or item.id in _OWNED.get():
+        return False
+    spec = COMMANDS.get(proposal.command_type)
+    return spec is not None and spec.background
+
+
+def runs_in_background(item: EditDecision) -> bool:
+    """Whether approving the item starts a Studio job instead of replaying it now."""
+    from podcast_mcp.services.jobs import hosted_job_manager
+
+    return is_prepared(item) and hosted_job_manager() is not None
+
+
+def start_held_run(
+    svc: DocumentSyncService, item: EditDecision, approve: DocumentCommand, actor: SubmitActor
+) -> HeldEditSummary:
+    """Start, or join, the job for an approved item; the reply says why it is still pending."""
+    from podcast_mcp.services.jobs import (
+        HeldRunConfig,
+        JobSlotBusyError,
+        hosted_job_manager,
+        live_held_run,
+    )
+
+    proposal = item.command_proposal
+    assert proposal is not None
+
+    def stays(reason: str, code: str) -> HeldEditSummary:
+        return {"id": item.id, "label": proposal.summary, "reason": reason, "code": code}
+
+    try:
+        payload = validate_payload(proposal.command_type, proposal.payload)
+        manager = hosted_job_manager()
+        assert manager is not None and isinstance(actor, HostPerson)
+        if not live_held_run(manager, svc.ws.path, item.id):
+            manager.start_held_run(
+                svc.ws.path,
+                HeldRunConfig(
+                    item_id=item.id,
+                    command_type=proposal.command_type,
+                    payload=dict(payload),
+                    client_id=approve.client_id,
+                    role=approve.role,
+                    surface=actor.surface,
+                    approve_command_id=approve.command_id,
+                ),
+            )
+    except JobSlotBusyError:
+        return stays("Another job is running; approve it again when it finishes", "job_slot_busy")
+    except Exception as exc:
+        log.warning("held command %s could not start its job", item.id, exc_info=True)
+        return stays(str(exc), getattr(exc, "code", None) or "debleed_failed")
+    return stays("Removing bleed in the background", "running")
+
+
+def nothing_to_run_reason(idle: str) -> str:
+    return f"Bleed removal has nothing to run on ({idle}), so the item stays to be rejected"
 
 
 def _read_by_a_replay(edit: EditDecision, asked: bool, existed: bool) -> bool:
@@ -76,9 +151,18 @@ def _files_read(project: EpisodeProject) -> list[tuple[str, str]]:
         workspace / "show_glossary.yaml",
         *(project.artifacts_dir() / "speaker_profiles").glob("*.json"),
     ]
-    return sorted(
-        (p.name, hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths if p.is_file()
-    )
+    read: list[tuple[str, str]] = []
+    for path in paths:
+        try:
+            read.append((path.name, hashlib.sha256(path.read_bytes()).hexdigest()))
+        except (FileNotFoundError, IsADirectoryError):
+            continue
+        except OSError as exc:
+            raise CodedValueError(
+                f"The approval could not read {path.name}; check it can be opened and approve again",
+                code="approval_files_unreadable",
+            ) from exc
+    return sorted(read)
 
 
 def applied_to_digest(
@@ -121,7 +205,7 @@ def prepare_held(svc: DocumentSyncService, item: EditDecision) -> HeldEditSummar
     return {
         "id": item.id,
         "label": proposal.summary,
-        "reason": f"Bleed removal has nothing to run on ({idle}), so the item stays to be rejected",
+        "reason": nothing_to_run_reason(idle),
         "code": "replay_not_applied",
     }
 

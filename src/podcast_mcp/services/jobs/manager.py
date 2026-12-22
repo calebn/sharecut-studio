@@ -9,6 +9,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,8 @@ from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
-from podcast_mcp.services.jobs.file_runs import run_bounce, run_daw_export, run_video_export
+from podcast_mcp.services.jobs.file_runs import run_bounce, run_video_export
+from podcast_mcp.services.jobs.held_run_job import HeldRunConfig
 from podcast_mcp.services.jobs.job import (
     BootstrapSlotBusyError,
     Job,
@@ -30,6 +32,7 @@ from podcast_mcp.services.jobs.job import (
     short_fail_message,
 )
 from podcast_mcp.services.jobs.job_results import JobSnapshot
+from podcast_mcp.services.jobs.kind_runners import KIND_RUNNERS
 from podcast_mcp.services.jobs.reporter import JobProgressReporter, SsePublishReporter
 from podcast_mcp.services.jobs.status_results import JobsStatus
 from podcast_mcp.services.media import (
@@ -68,6 +71,8 @@ TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it
 
 class JobManager:
     """Start and wait on jobs while the catalog owns their shared state."""
+
+    hosts_held_runs: bool = False
 
     def __init__(self) -> None:
         self._catalog = JobCatalog()
@@ -291,6 +296,9 @@ class JobManager:
             config={"request": request},
             validate=lambda: check_video_export(ProjectWorkspace.open(project_path), request),
         )
+
+    def start_held_run(self, project_path: Path, cfg: HeldRunConfig) -> Job:
+        return self._spawn(project_path, kind="debleed", label="Remove bleed", config=asdict(cfg))
 
     def start_export(
         self,
@@ -817,8 +825,8 @@ class JobManager:
         job: Job,
         reporter: JobProgressReporter,
     ) -> tuple[str, dict[str, Any] | None]:
-        if job.kind == "daw_export":
-            return run_daw_export(job)
+        if (run := KIND_RUNNERS.get(job.kind)) is not None:
+            return run(job, reporter)
         raw_target = (job.config or {}).get("target") if job.kind == "export" else None
         variant_target = ExportTarget(raw_target) if raw_target is not None else None
         path = Path(job.project_path)
@@ -931,9 +939,16 @@ def shared_job_manager(*, reset: bool = False) -> JobManager:
     global _SHARED_JOBS
     if reset or _SHARED_JOBS is None:
         _SHARED_JOBS = JobManager()
+        _SHARED_JOBS.hosts_held_runs = reset
     return _SHARED_JOBS
 
 
 def studio_job_manager() -> JobManager | None:
     """Studio job manager if ``create_app`` (or a test) already constructed one."""
     return _SHARED_JOBS
+
+
+def hosted_job_manager() -> JobManager | None:
+    """The manager the Studio app made, else ``None``: only that process outlives a request."""
+    jobs = _SHARED_JOBS
+    return jobs if jobs is not None and jobs.hosts_held_runs else None

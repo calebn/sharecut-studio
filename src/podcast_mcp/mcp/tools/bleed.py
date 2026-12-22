@@ -83,7 +83,8 @@ def debleed_tracks_tool(
     expander + spectral postfilter de-bleed before compression and mastering. Tracks with
     ``debleed_disabled=true`` are bypassed. One History Undo by the host reverses the change. An
     agent's call is held for the host by default (the reply is pending_host_approval and no
-    audio changes until the host approves; stop and wait, do not retry); the counts come back
+    audio changes until the host approves; stop and wait, do not retry; after approval the item
+    stays listed while the de-bleed runs); the counts come back
     only at agent review `off`, where the audio is prepared first and then applies at once.
     """
     prepare_unless_held(project_path, "DebleedTracks", {"force": force})
@@ -100,8 +101,8 @@ def set_track_debleed_tool(
 
     A speaker name is resolved to its track id now, so a later rename cannot change what the
     host approves. An agent's call is held for the host by default (pending_host_approval; the
-    track keeps its audio until the host approves; stop and wait, do not retry); at agent review
-    `off` it applies at once.
+    track keeps its audio until the host approves; stop and wait, do not retry; after approval
+    the item stays listed while the job runs); at agent review `off` it applies at once.
     """
     ws = ProjectWorkspace.open(project_path)
     resolved = resolve_track(ws.project, track_id=track_id, speaker=speaker)

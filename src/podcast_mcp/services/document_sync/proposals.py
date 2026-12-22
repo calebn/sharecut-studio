@@ -37,6 +37,8 @@ from podcast_mcp.services.document_sync.held_runs import (
     applied_to_digest,
     is_prepared,
     prepare_held,
+    runs_in_background,
+    start_held_run,
 )
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
@@ -218,28 +220,34 @@ def _approve_each(
     report.known = {e.id for e in project.edit_decisions} | {
         i for record in project.editorial.edit_log for i in record.decision_ids
     }
-    moved = ready is not None and (
-        applied_to_digest(svc, requested, report.pending) != report.applied_to
-    )
+    moved, unreadable = False, None
+    if ready is not None:
+        try:
+            moved = applied_to_digest(svc, requested, report.pending) != report.applied_to
+        except CodedValueError as exc:
+            unreadable = exc
     todo: list[EditDecision] = []
     for item in project.edit_decisions:
         if item.id not in requested or item.id in report.decided:
             continue
         edited = item.id in report.seen and report.seen[item.id] != item.model_dump(mode="json")
+        if unreadable is not None:
+            _leave(report, project, item, str(unreadable), unreadable.code)
+            continue
         if moved or edited:
-            report.decided.add(item.id)
-            report.held.append(
-                {
-                    "id": item.id,
-                    "label": cut_label(project, item),
-                    "reason": f"{'This edit' if edited else 'The project'} changed while the "
-                    "approval was running. Review it and approve it again",
-                    "code": PendingEditChangedError.code,
-                }
+            _leave(
+                report,
+                project,
+                item,
+                f"{'This edit' if edited else 'The project'} changed while the approval was "
+                "running. Review it and approve it again",
+                PendingEditChangedError.code,
             )
             continue
         todo.append(item)
-    waiting = next((e for e in todo if e.id != ready and is_prepared(e)), None)
+    waiting = next(
+        (e for e in todo if e.id != ready and is_prepared(e) and not runs_in_background(e)), None
+    )
     if waiting is not None:
         todo = todo[: todo.index(waiting)]
     report.decided |= {e.id for e in todo}
@@ -280,6 +288,8 @@ def _approve_each(
             for key in ("needs_confirmation", "confirm_ids"):
                 if key in result:
                     report.asked.setdefault(key, result[key])
+        elif runs_in_background(run[0]):
+            report.held.append(start_held_run(svc, run[0], command, actor))
         else:
             _replay_held(run[0], command, submit, report)
     after = {e.id for e in svc.ws.project.edit_decisions}
@@ -290,10 +300,32 @@ def _approve_each(
         for e in svc.ws.project.edit_decisions
         if e.id in requested and e.id not in report.decided
     }
-    if waiting is not None:
-        report.pending = {e.id for e in svc.ws.project.edit_decisions}
+    return waiting if waiting is None else _ready_to_release(svc, requested, waiting, report)
+
+
+def _ready_to_release(
+    svc: DocumentSyncService, requested: list[str], waiting: EditDecision, report: _Report
+) -> EditDecision | None:
+    """Note what the rest applies to before the locks are released; ``None`` leaves them all."""
+    project = svc.ws.project
+    report.pending = {e.id for e in project.edit_decisions}
+    try:
         report.applied_to = applied_to_digest(svc, requested, report.pending)
+    except CodedValueError as exc:
+        for item in project.edit_decisions:
+            if item.id in report.seen:
+                _leave(report, project, item, str(exc), exc.code)
+        return None
     return waiting
+
+
+def _leave(
+    report: _Report, project: EpisodeProject, item: EditDecision, reason: str, code: str
+) -> None:
+    report.decided.add(item.id)
+    report.held.append(
+        {"id": item.id, "label": cut_label(project, item), "reason": reason, "code": code}
+    )
 
 
 def _approval_result(command: DocumentCommand, report: _Report) -> Mapping[str, Any]:
@@ -343,7 +375,7 @@ def _replay_held(
         role=command.role,
         client_seq=None,
         command_id=f"{command.command_id}:{item.id}",
-        causation_id=command.command_id,
+        causation_id=command.causation_id or command.command_id,
     )
     proposer = HostAgent(
         AgentSlug(agent_slug_of(item.author) or DEFAULT_AGENT_SLUG), command.client_id

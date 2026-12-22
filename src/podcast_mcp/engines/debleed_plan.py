@@ -20,6 +20,7 @@ from podcast_mcp.engines.debleed_pipeline import (
     _DEFAULT_SAMPLE_RATE,
     DebleedTrackOutcome,
     _config_digest,
+    _primary_transcript,
     _reconciled_transcripts,
     _resolve_track_offsets,
     _track_raw_path,
@@ -113,6 +114,30 @@ def debleed_inputs(
         offsets=offsets,
         reconciled=reconciled,
         cfg_hash=_config_digest(cfg, shas, offsets, sr, v2_digest=v2_digest),
+    )
+
+
+def authored_digest(
+    project: EpisodeProject, defaults: Mapping[str, Any] | None = None
+) -> str | None:
+    """The inputs' digest without what reconcile derives: bleed flags and settled state."""
+    inputs = debleed_inputs(project, defaults)
+    if isinstance(inputs, list):
+        return None
+    words = {
+        track.id: [
+            (w.start, w.end, w.ignored, w.audibility_locked and w.suppressed) for w in tr.words
+        ]
+        for track, _ in inputs.live_tracks
+        if (tr := _primary_transcript(project, track.id)) is not None
+    }
+    beds = _v2_state_digest(project, inputs.live_tracks, {})
+    return _config_digest(
+        inputs.cfg,
+        inputs.shas,
+        inputs.offsets,
+        inputs.sample_rate,
+        v2_digest={"words": words, "beds": beds},
     )
 
 

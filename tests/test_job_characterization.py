@@ -168,13 +168,19 @@ def _assert_ordered(snap, shape) -> None:
 def test_slot_snapshot_wire_order_by_state() -> None:
     bare = Job(id="p", project_path="/p.json").snapshot()
     assert list(bare) == [
-        k for k in SlotJobSnapshot.__annotations__ if k not in {"retry_of", "step_progress"}
+        k
+        for k in SlotJobSnapshot.__annotations__
+        if k not in {"retry_of", "item_id", "step_progress"}
     ]
     _assert_ordered(bare, SlotJobSnapshot)
 
     retried = Job(id="r", project_path="/p.json", retry_of="p0").snapshot()
     assert list(retried)[:3] == ["id", "retry_of", "project_path"]
     _assert_ordered(retried, SlotJobSnapshot)
+
+    held = Job(id="d", project_path="/p.json", kind="debleed", config={"item_id": "cmd_1"})
+    assert list(held.snapshot())[:3] == ["id", "item_id", "project_path"]
+    _assert_ordered(held.snapshot(), SlotJobSnapshot)
 
     job = Job(id="s", project_path="/p.json", status="running")
     job.steps = [StepTiming(name="transcribe_tracks", started_at=time.monotonic())]

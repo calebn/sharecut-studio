@@ -30,6 +30,7 @@ SlotJobKind = Literal[
     "analyze",
     "split_speakers",
     "video_export",
+    "debleed",
     "agent",
 ]
 
@@ -60,9 +61,14 @@ class LiveStepProgress(TypedDict, total=False):
     step_progress: StepProgress
 
 
+class HeldItemRef(TypedDict, total=False):
+    item_id: str
+
+
 class SlotJobSnapshot(TypedDict):
     id: str
     retry_of: NotRequired[str]
+    item_id: NotRequired[str]
     project_path: str
     from_step: str | None
     only_step: str | None
