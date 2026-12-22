@@ -398,7 +398,6 @@ test.describe("large-text phone Invite toast", () => {
     await expect(
       sheet.getByRole("button", { name: "More for Viewer link" }),
     ).toHaveCount(0);
-    // At large text the Invite sheet is a takeover; its body is what scrolls.
     const scroll = sheet.getByRole("region", { name: "Invite content" });
     await expect
       .poll(() =>

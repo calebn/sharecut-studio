@@ -200,7 +200,6 @@ test("host Review approval names dropped chapters and Undo restores them", async
       await openProject(page, projectPath, { stage: "review" });
       await openPanel(page, "queue");
       await expect(page.locator(".rv-stage")).toBeVisible();
-      // The fixture has no transcript, so there is no transcript check.
       await expect(
         page.getByRole("button", { name: "Checks, 0" }),
       ).toBeVisible();

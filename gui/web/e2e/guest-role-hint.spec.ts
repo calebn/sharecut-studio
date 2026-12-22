@@ -176,7 +176,6 @@ test.describe("a press on the first-visit role hint itself", () => {
     await withGuestLinks(browser, async (links) => {
       await withGuestPage(browser, NARROW_PHONE, async (guest) => {
         await firstVisit(guest, links.commenter, "commenter");
-        // Larger text lays the bubble over the approval bar, which sits above the Script, so Approve episode is the control to press under it.
         await setRootFontSize(guest, 33);
         await afterFrames(guest);
         const approval = guest.locator(".sys-live-approval");
@@ -215,7 +214,6 @@ test.describe("a press on the first-visit role hint itself", () => {
         await afterFrames(guest);
         expect(await untouched(guest)).toEqual(before);
         await expect(approval).toHaveAttribute("data-approval-status", status!);
-        // The control: the same spot, now bare, does approve.
         await guest.touchscreen.tap(spot!.x, spot!.y);
         await expect(approval).toHaveAttribute(
           "data-approval-status",
