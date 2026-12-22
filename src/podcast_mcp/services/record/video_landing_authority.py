@@ -90,6 +90,21 @@ def _overlaps_declined(take: TakeState, row: VideoSegmentRow) -> bool:
     )
 
 
+def _outside_consent(take: TakeState, row: VideoSegmentRow) -> bool:
+    """Whether the segment holds time the person had not agreed to be recorded.
+
+    A guest who declines mid-take, or whom the host removes, keeps the video from
+    the spans they had agreed to, like audio; only what overlaps the rest is
+    dropped. A take stored before consent windows existed falls back to the
+    roster at Stop.
+    """
+    if not take.consent_windows:
+        return row.participant_id not in take.consented_participant_ids
+    if not take.consent_windows.get(row.participant_id):
+        return True
+    return _overlaps_declined(take, row)
+
+
 def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
     wait = Verdict(VerdictKind.WAIT)
     try:
@@ -111,7 +126,7 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
         return wait
     if person.role not in RECORDED_ROLES:
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.NOT_RECORDED_ROLE)
-    if row.participant_id not in take.consented_participant_ids or _overlaps_declined(take, row):
+    if _outside_consent(take, row):
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.CONSENT_WITHDRAWN)
     return Verdict(VerdictKind.GO, take=take, person=person)
 
