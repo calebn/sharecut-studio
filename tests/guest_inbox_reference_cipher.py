@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
+import os
 import struct
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 
@@ -49,11 +52,18 @@ def wav_header(pcm_len: int) -> bytes:
     )
 
 
+def _hpke() -> Any:
+    module = "cryptography.hazmat.primitives.hpke"
+    if os.environ.get("CI"):
+        return importlib.import_module(module)
+    return pytest.importorskip(module, reason=HPKE_SKIP_REASON)
+
+
 class ReferenceCipher:
     suite_id: SuiteId = SUITE_1
 
     def __init__(self) -> None:
-        hpke = pytest.importorskip("cryptography.hazmat.primitives.hpke", reason=HPKE_SKIP_REASON)
+        hpke = _hpke()
         self._suite = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
 
     def wrap(self, recipient_pk: bytes, info: bytes, ck: bytes) -> bytes:

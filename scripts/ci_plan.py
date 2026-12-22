@@ -193,6 +193,7 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         ("tests/fixtures/bootstrap_status/**", Scope.GUI),
         ("tests/fixtures/feed/**", Scope.GUI),
         ("tests/fixtures/person_names.json", Scope.GUI),
+        ("tests/fixtures/guest_inbox/**", Scope.GUI),
         ("tests/**", Scope.OTHER),
         # This planner (and the glob it borrows), then scripts gui/web or the
         # frontend job runs.
@@ -208,6 +209,7 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         ("scripts/build_brand_assets.py", Scope.GUI),
         ("scripts/build_large_project_fixture.py", Scope.GUI),
         ("scripts/ux_demo_prepare_shares.py", Scope.GUI),
+        ("scripts/export_guest_inbox_fixtures.py", Scope.GUI),
         ("scripts/**", Scope.OTHER),
         # `npm run cheatsheet:check` in the frontend job regenerates these.
         ("docs/daw-shortcuts.md", Scope.GUI),
