@@ -42,4 +42,27 @@ describe("useScriptCarets", () => {
       "Guest ·2",
     ]);
   });
+
+  it("draws a guest who joins later and follows a new model", () => {
+    const own: never[] = [];
+    const me = { client_id: "me", role: "viewer" };
+    act(() => useDawStore.setState({ sessionClients: sessionRoster([me]) }));
+    const { result, rerender } = renderHook(
+      (model: ScriptModel) => useScriptCarets(model, own),
+      { initialProps: MODEL },
+    );
+    expect(result.current).toEqual([]);
+
+    act(() =>
+      useDawStore.setState({
+        sessionClients: sessionRoster([me, guest("g1", 1)]),
+      }),
+    );
+    expect(result.current.map((caret) => caret.before)).toEqual([4]);
+
+    rerender({
+      turns: [{ words: [{ anchor: ANCHOR, index: 9 }] }],
+    } as unknown as ScriptModel);
+    expect(result.current.map((caret) => caret.before)).toEqual([9]);
+  });
 });
