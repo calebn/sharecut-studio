@@ -15,6 +15,7 @@ export function SelectWordTip({ ready }: { ready: boolean }) {
         text={tip.text}
         shown={tip.shown}
         placement="above"
+        edge
         onDismiss={tip.dismiss}
       >
         <span />

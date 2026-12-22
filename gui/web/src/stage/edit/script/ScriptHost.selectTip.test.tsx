@@ -28,6 +28,15 @@ describe("ScriptHost touch-and-hold tip", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 
+  it.each([
+    ["a view-only share", { projectPath: "share:abc" }],
+    ["a frozen review", { frozenReview: true }],
+  ])("says nothing on %s, where nothing can be selected", (_name, state) => {
+    useDawStore.setState({ shareCapabilities: ["view"], ...state });
+    render(<ScriptHost />);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
   it("says nothing with a mouse", () => {
     useDawStore.setState({ pointerKind: "fine" });
     render(<ScriptHost />);

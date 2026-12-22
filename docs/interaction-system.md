@@ -294,10 +294,10 @@ There are three overlay primitives.
    announcement speak through it too. Floating placement uses the card's horizontal
    footprint. Visible comment and guest-name fields that intersect it take
    protection priority when a clear position fits (`feedback/toastDock.ts`,
-   #2199, #2221). So does the corner over the Edit timeline on tablet and
-   desktop: the card rests above it. When the resting spot reaches into such a field or the
+   #2199, #2221). When the resting spot reaches into such a field or the
    just-pressed control by less than the gap over the chrome, the card slides into
-   that gap instead of moving away. On phones the floors include the host Record room's dock
+   that gap instead of moving away. The corner over the Edit timeline on tablet
+   and desktop is protected too: the card rests above it. On phones the floors include the host Record room's dock
    (#4660) and the visible Edit actions with the Inspect grip above them. When
    the resting spot reaches into Deliver's pinned Export button, the card rests
    above the button if that spot covers neither the pressed control nor a field;
@@ -397,6 +397,7 @@ evidence:
 - #3554 trim tip: a fixed overlay at the clip's start, not a CoachTip around the anchor and with no arrow, because inside the clip it spilled under neighbours, was spent unseen when the start was scrolled off and overflowed at 200% text (D-late-18)
 - #4947 F1, owner approval cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj: hold-to-choose tip on the first ambiguous tap
 - #4947 F8 follow-up to #5176: tablet action-bar overlap and large-text narrow-clip end-handle occlusion reproduced in real Chromium
+- #6509 EDIT-01: a phone tap only seeks, so the phone Script names touch and hold once, and only where a word can be selected
 enforced-by:
 - gui/web/src/utils/coachTip.test.ts::holds the six lines the spec and the phone Script name
 - gui/web/src/timeline/hitRouting.test.ts::taps the winner on a release within the slop, while the pointer is live
@@ -432,7 +433,7 @@ region's transient UI without adding a gesture listener.
 | Drag the edges to trim | the first touch that selects an editable clip | drawn on the screen and portaled to `main`, not inside the clip: at the selected clip's start, above it, else below it, else over it past the handle, held inside the lanes' visible window, clear of selected trim handles, reachable fade corners, the Edit corner and floating Selection actions (no clear spot: unshown for that tap, shown on the next) |
 | Hold to choose between overlapping items | the first settled touch tap where the same resolver would open the chooser on a hold | beside the tap inside the visible lanes, clear of the tap point, selected trim handles, reachable fade corners, Edit corner and floating Selection actions; the tap still selects or opens its ordinary target (no clear spot: unshown, not spent) |
 | Drag the handles to adjust | the first touch selection in the Script | beside the end grip, in the pane's text |
-| Touch and hold a word to select it | the first time a phone Script has words | hung above the foot of the Script, clear of the dock; goes on the next press |
+| Touch and hold a word to select it | the first time a phone Script has words and allows selection (never a view-only or comment-only link or a frozen review) | hung above the foot of the Script, clear of the dock; goes on the next press |
 | Two-finger tap to undo | the first toast that offers history Undo, on the phone shell only | at the header's inline end, below the stage's control bar, so no header control or the surface switch is covered |
 | Drag across a lane to select | the first press that arms the Select range toggle, on the tablet and desktop shells | over the toggle |
 
