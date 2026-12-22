@@ -195,6 +195,22 @@ def test_cli_run_report_prints_notices_before_completion(capsys):
     ]
 
 
+def test_format_step_lines_pads_the_status_and_adds_a_summary_only_when_there_is_one():
+    from podcast_mcp.models import PipelineStepLog
+    from podcast_mcp.services.pipeline import format_step_lines
+
+    steps = [
+        PipelineStepLog(step="ingest_tracks", started_at="t0"),
+        PipelineStepLog(step="align_tracks", started_at="t1", status="error", message="m"),
+    ]
+    assert format_step_lines(steps) == ["  ok    ingest_tracks", "  error align_tracks: m"]
+    assert _run_message("a", None, notices=["n"], steps=steps[:1]).splitlines() == [
+        "Completed through a",
+        "  ok    ingest_tracks",
+        "n",
+    ]
+
+
 def test_mcp_run_message_appends_notices():
     assert _run_message("a", None) == "Completed through a"
     assert _run_message("a", None, notices=["n1", "n2"]).splitlines() == [
