@@ -41,8 +41,8 @@ for (const { cell: rootPx, theme } of withAppearance([16, 32])) {
           // that button, and the arrows walk the menu's items.
           const navigation = page.getByRole("tablist", { name: "Stages" });
           const stageMenu = page.getByRole("button", { name: /^Stage menu, / });
-          await expect(navigation.or(stageMenu)).toBeVisible();
-          const folded = await stageMenu.isVisible();
+          const folded = rootPx === 32;
+          await expect(folded ? stageMenu : navigation).toBeVisible();
           if (folded) {
             const tabKey = browserName === "webkit" ? "Alt+Tab" : "Tab";
             const focusableCount = await page
