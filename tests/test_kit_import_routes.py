@@ -21,6 +21,7 @@ from starlette.requests import Request
 
 from kit_helpers import hand_made_kit
 from podcast_mcp.gui.routes import kit_import
+from podcast_mcp.gui.routes.bundle_files import KIT_FILE_TYPE
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.segments import bundle, import_staging, kit_bundle
 from podcast_mcp.segments import store as segment_store
@@ -151,7 +152,8 @@ def test_export_is_the_file_the_command_line_writes(client: TestClient, tmp_path
     res = client.get(f"/api/kits/{kit_id}/export")
 
     assert res.status_code == 200
-    assert res.headers["content-type"] == "application/zip"
+    assert res.headers["content-type"] == KIT_FILE_TYPE
+    assert "content-encoding" not in res.headers  # a zip is not compressed again
     assert res.headers["cache-control"] == "no-store"
     assert res.headers["content-disposition"] == 'attachment; filename="show-kit.sharecutkit"'
     cli = export_kit(KitStore(), SegmentStore(), kit_id, tmp_path / "cli.sharecutkit")

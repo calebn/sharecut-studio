@@ -16,7 +16,7 @@ from podcast_mcp.gui.response_schemas import (
     KitApplyResponse,
     KitListRowResponse,
 )
-from podcast_mcp.gui.routes.bundle_files import export_response, export_stem
+from podcast_mcp.gui.routes.bundle_files import KIT_FILE_TYPE, export_response, export_stem
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     document_conflict_error,
@@ -129,6 +129,7 @@ def export_kit_route(kit_id: str) -> FileResponse:
         return export_response(
             f"{export_stem(kit_id, 'kit')}.sharecutkit",
             lambda out: export_kit(KitStore(), SegmentStore(), kit_id, out),
+            media_type=KIT_FILE_TYPE,
         )
     except CodedValueError as exc:
         refuse_kit(exc, _EXPORT_STATUS)

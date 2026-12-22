@@ -68,6 +68,24 @@ describe("shareOrSave", () => {
     expect(clicked).toEqual([]);
   });
 
+  it("shares the file with the type the server sent", async () => {
+    const share = vi.fn(async () => {});
+    device({ coarse: true, canShare: true, share });
+    const kit = new Blob(["zip"], { type: "application/vnd.sharecut.kit+zip" });
+    await shareOrSave({ blob: kit, filename: "a.sharecutkit" });
+    const [data] = first(share.mock.calls) as unknown as [{ files: File[] }];
+    expect(first(data.files).type).toBe("application/vnd.sharecut.kit+zip");
+  });
+
+  it("lets the caller's type win over the server's", async () => {
+    const share = vi.fn(async () => {});
+    device({ coarse: true, canShare: true, share });
+    const blob = new Blob(["{}"], { type: "text/plain" });
+    await shareOrSave({ blob, filename: "a.json", type: "application/json" });
+    const [data] = first(share.mock.calls) as unknown as [{ files: File[] }];
+    expect(first(data.files).type).toBe("application/json");
+  });
+
   it("treats a closed share sheet as a cancel and saves nothing", async () => {
     device({
       coarse: true,

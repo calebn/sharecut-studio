@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from podcast_mcp.gui.routes import segment_import
-from podcast_mcp.gui.routes.bundle_files import export_stem
+from podcast_mcp.gui.routes.bundle_files import SEGMENT_FILE_TYPE, export_stem
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.segments import bundle, import_staging
 from podcast_mcp.segments.bundle import MANIFEST, export_segments
@@ -94,7 +94,8 @@ def test_export_is_the_file_the_command_line_writes(
     res = client.get(f"/api/segments/{segment_id}/export")
 
     assert res.status_code == 200
-    assert res.headers["content-type"] == "application/zip"
+    assert res.headers["content-type"] == SEGMENT_FILE_TYPE
+    assert "content-encoding" not in res.headers  # a zip is not compressed again
     assert res.headers["cache-control"] == "no-store"
     assert res.headers["content-disposition"] == 'attachment; filename="warm-intro.sharecutseg"'
     cli = export_segments(SegmentStore(), [segment_id], tmp_path / "cli.sharecutseg")

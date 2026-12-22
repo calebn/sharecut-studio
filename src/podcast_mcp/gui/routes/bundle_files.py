@@ -23,6 +23,12 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 _WRITE_BLOCK = 1 << 20
 
+# The MIME types `ios/project.yml` declares for the two file kinds, so a shared or
+# downloaded file names its own kind and the iPhone app is offered for it.
+SEGMENT_FILE_TYPE = "application/vnd.sharecut.segment+zip"
+KIT_FILE_TYPE = "application/vnd.sharecut.kit+zip"
+BUNDLE_FILE_TYPES = (SEGMENT_FILE_TYPE, KIT_FILE_TYPE)
+
 T = TypeVar("T")
 
 
@@ -105,7 +111,9 @@ def export_stem(item_id: str, fallback: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-.") or fallback
 
 
-def export_response(filename: str, build: Callable[[Path], Path]) -> FileResponse:
+def export_response(
+    filename: str, build: Callable[[Path], Path], *, media_type: str
+) -> FileResponse:
     """``build`` writes the file in a private folder, removed once the response is sent or the build refused."""
     folder = Path(tempfile.mkdtemp(prefix="sharecut-export-"))
     try:
@@ -115,7 +123,7 @@ def export_response(filename: str, build: Callable[[Path], Path]) -> FileRespons
         raise
     return FileResponse(
         path,
-        media_type="application/zip",
+        media_type=media_type,
         filename=path.name,
         headers=NO_STORE,
         background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),

@@ -49,7 +49,10 @@ export async function shareOrSave(
   signal?: AbortSignal,
 ): Promise<ExportOutcome> {
   if (signal?.aborted) return { kind: "cancelled" };
-  const { blob, filename, type = DEFAULT_FILE_TYPE } = file;
+  const { blob, filename } = file;
+  // The server's Content-Type names the file's kind (a segment or kit type), which the
+  // share sheet uses to offer the right app.
+  const type = file.type ?? (blob.type || DEFAULT_FILE_TYPE);
   const shareable = new File([blob], filename, { type });
   let afterShare = false;
   if (
