@@ -31,6 +31,7 @@ import {
   readSavedProject,
   recordParticipantId,
   roomPill,
+  startHostTake,
   stopHostTake,
   waitForSegmentsAcked,
   waitForTakeLanded,
@@ -128,13 +129,7 @@ test.describe("record host reconnect", () => {
             participantId: guestId,
           };
 
-          await clickHostTransport(
-            host,
-            roomDlg.getByRole("button", { name: "Record", exact: true }),
-            projectPath,
-            "Start",
-            "recording",
-          );
+          await startHostTake(host, roomDlg, projectPath);
           await expect(roomPill(guest)).toHaveText(LIVE_PILL);
 
           for (const [page, keeper] of [

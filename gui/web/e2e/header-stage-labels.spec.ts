@@ -14,11 +14,11 @@ import { fontsReady } from "./fontsReady";
 import { createEpisodeFromHome, openHome } from "./home";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
-  clickHostTransport,
   createRecordRoom,
   joinAsGuest,
   markSharecutE2e,
   openHostRecordRoom,
+  startHostTake,
 } from "./recordRoom";
 import { setRootFontSize } from "./rootFontSize";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
@@ -705,13 +705,7 @@ test.describe("header stage labels: busy header states on a tablet", () => {
           const room = await createRecordRoom(host, projectPath);
           const roomDlg = await openHostRecordRoom(host);
           await joinAsGuest(guest, room.guest.token, "Ava");
-          await clickHostTransport(
-            host,
-            roomDlg.getByRole("button", { name: "Record", exact: true }),
-            projectPath,
-            "Start",
-            "recording",
-          );
+          await startHostTake(host, roomDlg, projectPath);
           await goToStage(host, "prepare");
           await expect(stageTab(host, "record")).toHaveAccessibleName(
             /^Record Live\b/,

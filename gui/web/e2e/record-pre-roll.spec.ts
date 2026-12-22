@@ -4,6 +4,7 @@ import { controlGeometry } from "./inspectorResponsiveEvidence";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
   createRecordRoom,
+  expectNoGuestJoining,
   hostRecordSnapshot,
   joinAsGuest,
   markSharecutE2e,
@@ -51,6 +52,7 @@ test.describe("Quiet please", () => {
         await expect(record).toBeEnabled();
 
         const tileBefore = await roomTile(host, "Ava").boundingBox();
+        await expectNoGuestJoining(roomDlg);
         await record.click();
         await expect(roomPill(guest)).toHaveText(QUIET);
         await expect(roomPill(host)).toHaveText(QUIET);
@@ -100,6 +102,7 @@ test.describe("Quiet please", () => {
           exact: true,
         });
         await expect(record).toBeEnabled();
+        await expectNoGuestJoining(roomDlg);
         await record.click();
         await expect(roomPill(guest)).toHaveText(QUIET);
         await expect(roomPill(guest)).toHaveText(LIVE_PILL, {

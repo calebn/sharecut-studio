@@ -2,6 +2,7 @@ import { type Browser, expect, test } from "@playwright/test";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
   createRecordRoom,
+  expectNoGuestJoining,
   joinAsGuest,
   markSharecutE2e,
   openHostRecordRoom,
@@ -40,6 +41,7 @@ test("host publishes close risk across recording and pause, then clears after st
       await expect(
         dialog.getByRole("button", { name: "Record", exact: true }),
       ).toBeEnabled();
+      await expectNoGuestJoining(dialog);
       await dialog.getByRole("button", { name: "Record", exact: true }).click();
       await expect(
         dialog.getByText("Recording in full quality on this device."),
