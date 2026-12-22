@@ -390,6 +390,10 @@ describe("App styles", () => {
       join(here, "styles/partials/stage-edit-stacked.css"),
       "utf8",
     );
+    const dawCss = readFileSync(join(here, "styles/daw.css"), "utf8");
+    expect(dawCss).toMatch(
+      /@import "\.\/partials\/stage-edit-stacked\.css";\s*@import "\.\/partials\/stage-edit\.css";/,
+    );
     expect(shortCss).toMatch(/html\[data-frame-short\] \.sys-app-header/);
     expect(shortCss).toMatch(/min-block-size:\s*var\(--touch-fixed\)/);
     expect(shortCss).toMatch(
