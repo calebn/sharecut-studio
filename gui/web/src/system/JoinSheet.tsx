@@ -276,31 +276,39 @@ export function JoinSheet({
 
   const pendingHeadphonesReveal = useRef<PendingHeadphonesReveal | null>(null);
   const hasMicInputs = mic.status === "ready" && Boolean(mic.devices?.length);
+  const micNoteCount = guestModel.micNotes.length;
   useLayoutEffect(() => {
     const pending = pendingHeadphonesReveal.current;
     if (!pending || (next === "headphones" && !hasMicInputs)) return;
-    pendingHeadphonesReveal.current = null;
     const { target, body, scrollTop } = pending;
+    // A warning that left again shortens the rows, which clamps the scroll.
+    const max = Math.max(0, body.scrollHeight - body.clientHeight);
     if (
       next !== "headphones" ||
       target !== document.activeElement ||
-      body.scrollTop !== scrollTop ||
+      body.scrollTop !== Math.min(scrollTop, max) ||
       getComputedStyle(body).overflowY !== "auto"
     ) {
+      pendingHeadphonesReveal.current = null;
       return;
     }
 
-    // The late Input picker can push the already-focused button below the
-    // scrollable rows. Reveal the button and its focus ring within those rows.
+    // The late Input picker, or a level warning after it, can push the focused
+    // button below the scrollable rows. Reveal it and its focus ring within
+    // them. An inset ring needs no room of its own.
     const style = getComputedStyle(target);
-    const ring =
+    const ring = Math.max(
+      0,
       (Number.parseFloat(style.outlineWidth) || 0) +
-      (Number.parseFloat(style.outlineOffset) || 0);
+        (Number.parseFloat(style.outlineOffset) || 0),
+    );
     const bottom =
-      body.getBoundingClientRect().top + body.clientTop + body.clientHeight;
+      body.getBoundingClientRect().bottom -
+      (Number.parseFloat(getComputedStyle(body).borderBottomWidth) || 0);
     const hidden = target.getBoundingClientRect().bottom + ring - bottom;
     if (hidden > 0) body.scrollTop += Math.ceil(hidden);
-  }, [hasMicInputs, next]);
+    pending.scrollTop = body.scrollTop;
+  }, [hasMicInputs, next, micNoteCount]);
 
   const nextRef = useRef(next);
   const liveNextRef = useRef(next);
