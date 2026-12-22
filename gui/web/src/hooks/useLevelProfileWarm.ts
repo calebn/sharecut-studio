@@ -318,7 +318,7 @@ export function useLevelProfileWarm(
       ? "running"
       : model.results.size === units.length
         ? "retry"
-        : busy
+        : busy || model.retry
           ? "activity"
           : "waiting";
   return {
