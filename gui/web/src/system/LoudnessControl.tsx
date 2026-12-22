@@ -20,9 +20,8 @@ const MOVES: Record<string, -1 | 1 | "first" | "last"> = {
 };
 
 /**
- * The one loudness choice. A radio group with one tab stop. Arrows only move
- * focus (click, Space or Enter picks), because picking closes Deliver's
- * Change disclosure and saves Prepare's setting.
+ * Arrows only move focus (click, Space or Enter picks), because picking closes
+ * Deliver's Change disclosure and saves Prepare's setting.
  */
 export function LoudnessControl({
   value,
@@ -69,6 +68,7 @@ export function LoudnessControl({
             key={option.id ?? "default"}
             quiet
             role="radio"
+            aria-checked={value === option.id}
             pressed={value === option.id}
             tabIndex={value === option.id ? 0 : -1}
             onClick={() => onChange(option.id)}
@@ -77,9 +77,7 @@ export function LoudnessControl({
             {option.lufs === undefined ? null : (
               <>
                 {" "}
-                <span className="sys-mono sys-loudness-level">
-                  {lufsText(option.lufs)}
-                </span>{" "}
+                <span className="sys-mono">{lufsText(option.lufs)}</span>{" "}
                 <span className="sr-only">LUFS</span>
               </>
             )}

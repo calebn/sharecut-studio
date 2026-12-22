@@ -499,7 +499,7 @@ export function PrepareView({
               }
             />
             <p className="sys-prepare-note">
-              {loudnessOf(cleanup.loudness)?.hint}
+              {loudnessOf(cleanup.loudness).hint}
             </p>
           </div>
         </section>

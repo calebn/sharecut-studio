@@ -12,7 +12,6 @@ type HostedLoudness = NonNullable<
   Exclude<ExportOptions["loudness"], boolean | undefined>
 >;
 
-/** The preset the row names, and the text it shows: the project's own number for its default. */
 function summaryFor(
   choice: LoudnessId | null,
   fallback: LoudnessId,
@@ -22,13 +21,13 @@ function summaryFor(
     choice ??
     (projectLufs === undefined ? fallback : nearestLoudness(projectLufs));
   const entry = loudnessOf(id);
-  const lufs = choice === null ? (projectLufs ?? entry?.lufs) : entry?.lufs;
-  const preset = lufs === entry?.lufs ? entry : undefined;
+  const lufs = choice === null ? (projectLufs ?? entry.lufs) : entry.lufs;
+  const preset = lufs === entry.lufs ? entry : undefined;
   const name = preset ? `${preset.label} ` : "";
   const kind = choice === null ? "Project default" : "One-off copy";
   return {
     hint: preset?.hint,
-    text: `Loudness · ${name}${lufsText(lufs ?? -16)} LUFS · ${kind}`,
+    text: `Loudness · ${name}${lufsText(lufs)} LUFS · ${kind}`,
   };
 }
 
@@ -60,7 +59,7 @@ export function EpisodeLoudness({
       return <>{projectLoudnessNote}</>;
     }
     const summary = summaryFor(
-      partMode && hostedLoudness.choice === null ? null : hostedLoudness.choice,
+      hostedLoudness.choice,
       settings.loudness,
       hostedLoudness.defaultLufs,
     );
@@ -113,7 +112,7 @@ export function EpisodeLoudness({
               loudness && onSettings({ ...settings, loudness })
             }
           />
-          <p className="dv-note">{loudnessOf(settings.loudness)?.hint}</p>
+          <p className="dv-note">{loudnessOf(settings.loudness).hint}</p>
         </div>
       ) : null}
     </>
