@@ -176,13 +176,60 @@ describe("StatusList as a roving nav", () => {
     expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
   });
 
+  it("moves the verb's tab stop with the row the arrows reach (#6510 DA-02)", async () => {
+    render(<Rail />);
+    control(/^Chapters/).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Verb c" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Verb b" })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+  });
+
+  it("reaches the first row's verb when no row is open (#6510 DA-02)", async () => {
+    function Landing() {
+      return (
+        <>
+          <button type="button">Before</button>
+          <StatusList
+            label="Deliver outputs"
+            as="nav"
+            roving={{ openKey: null }}
+          >
+            {(["a", "b"] as const).map((id) => (
+              <StatusRow
+                key={id}
+                state="done"
+                title={`Row ${id}`}
+                onOpen={() => {}}
+                action={{
+                  label: `Verb ${id}`,
+                  onAction: () => {},
+                  tabIndex: -1,
+                }}
+              />
+            ))}
+          </StatusList>
+        </>
+      );
+    }
+    render(<Landing />);
+    screen.getByRole("button", { name: "Before" }).focus();
+    await userEvent.tab();
+    expect(control(/^Row a/)).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Verb a" })).toHaveFocus();
+  });
+
   it("hands the tab stop back to the open row when focus leaves", async () => {
     render(<Rail />);
     control(/^Chapters/).focus();
     await userEvent.keyboard("{End}");
     expect(control(/^Clips/)).toHaveAttribute("tabindex", "0");
     expect(control(/^Chapters/)).toHaveAttribute("tabindex", "-1");
-    await userEvent.tab({ shift: true });
+    // The open row's verb no longer holds a stop of its own, so one step leaves.
     await userEvent.tab({ shift: true });
     expect(screen.getByRole("button", { name: "Before" })).toHaveFocus();
     expect(control(/^Chapters/)).toHaveAttribute("tabindex", "0");

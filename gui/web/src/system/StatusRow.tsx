@@ -232,6 +232,7 @@ export function StatusRow({
                 disabledReason={action.disabledReason}
                 data-focus-key={action.focusKey}
                 data-focus-then={action.focusThen}
+                data-row-action={action.tabIndex === undefined ? undefined : ""}
                 tabIndex={action.tabIndex}
                 {...reason.describedBy}
                 onClick={action.onAction}

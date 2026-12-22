@@ -57,6 +57,7 @@ import { selectPublishKey } from "./state/publishKey";
 import { requestSavedCopyReopen, useReadsSavedCopy } from "./state/savedCopy";
 import type { DawState } from "./state/types";
 import { pickDaw, useDaw } from "./state/useDaw";
+import { stageLabel } from "./system/verbs";
 import { FollowEngine, TransportEngine } from "./TransportEngine";
 import { registerWordListUndoWatch } from "./transcript/wordListOffer";
 import { usePressedControl } from "./ui";
@@ -312,7 +313,12 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     { hydrate: syncEnabled && recordStageActive },
   );
 
-  useDocumentTitle(projectName || null);
+  const stage = useDawStore((s) => s.stage);
+  // The page title says where you are first, so a tab, a window list and a screen
+  // reader read "Deliver | Episode" before the name (#6510, DA-10).
+  useDocumentTitle(
+    projectName ? `${stageLabel(stage)} | ${projectName}` : null,
+  );
 
   const loadFailure = shellLoadFailure(
     bootstrapFailure,
