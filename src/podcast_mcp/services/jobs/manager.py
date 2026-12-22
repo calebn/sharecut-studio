@@ -13,13 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.export.daw_format import DawFormat
-from podcast_mcp.export.names import BOUNCES_DIRNAME
 from podcast_mcp.export.part import PartRequest, check_part_target
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
+from podcast_mcp.services.jobs.file_runs import run_bounce, run_daw_export, run_video_export
 from podcast_mcp.services.jobs.job import (
     BootstrapSlotBusyError,
     Job,
@@ -36,6 +36,7 @@ from podcast_mcp.services.media import (
     BounceRequest,
     BounceService,
     SpeakerService,
+    VideoExportRequest,
 )
 from podcast_mcp.services.pipeline import (
     BootstrapRequest,
@@ -60,6 +61,7 @@ EXPORT_PREVIEW_WAIT_S = 120.0
 MIX_REBUILD_MAX_SEC = 900.0
 RECONCILE_POLL_S = 0.1
 SLOT_BUSY = "Another job is still running. Try again when it finishes."
+VIDEO_BUSY = "A video export is already running. Try again when it finishes."
 MIX_STILL_UPDATING = "The mix is still updating. Try again when it finishes."
 TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it finishes."
 
@@ -278,6 +280,18 @@ class JobManager:
             project_path, kind="daw_export", label="Export DAW session", config={"format": format}
         )
 
+    def start_video_export(self, project_path: Path, request: VideoExportRequest) -> Job:
+        """Render the program or one social clip. Refuses at once what can't be rendered."""
+        from podcast_mcp.services.media import check_video_export
+
+        return self._spawn(
+            project_path,
+            kind="video_export",
+            label="Render video" if request.clip is None else "Render social clip",
+            config={"request": request},
+            validate=lambda: check_video_export(ProjectWorkspace.open(project_path), request),
+        )
+
     def start_export(
         self,
         project_path: Path,
@@ -380,7 +394,9 @@ class JobManager:
 
     def cancel(self, job_id: str | None = None) -> Job | None:
         with self._catalog._lock:
-            return self._cancel_slot(self._catalog._job, job_id)
+            video = self._catalog.slot_job_locked("video_export")
+            job = video if video is not None and video.id == job_id else self._catalog._job
+            return self._cancel_slot(job, job_id)
 
     @contextmanager
     def host_tool_call(self) -> Iterator[None]:
@@ -665,16 +681,15 @@ class JobManager:
         origin: JobOrigin | None = None,
         workspace_ref: WorkspaceRef | None = None,
     ) -> Job:
-        self._catalog.assert_pipeline_slot_available(project_path, busy_message=SLOT_BUSY)
+        busy = VIDEO_BUSY if kind == "video_export" else SLOT_BUSY
+        self._catalog.assert_slot_available(project_path, kind, busy_message=busy)
         with operation(workspace_ref or project_path.parent) as workspace:
             assert_job_workspace_admitted(project_path)
             if validate is not None:
                 validate()
             with self._model_removal_lock, self._catalog._lock:
-                self._catalog.assert_pipeline_slot_available_locked(
-                    project_path, busy_message=SLOT_BUSY
-                )
-                current = self._catalog._job
+                self._catalog.assert_slot_available_locked(project_path, kind, busy_message=busy)
+                current = self._catalog.slot_job_locked(kind)
                 if current is not None and current.status in TERMINAL_JOB_STATUSES:
                     self._catalog._archive_job(current)
                 retry_source, retry_of = retry if retry is not None else (None, None)
@@ -698,7 +713,7 @@ class JobManager:
                     ),
                     retry_of=retry_of,
                 )
-                self._catalog._job = job
+                self._catalog.set_slot_job_locked(kind, job)
 
             try:
                 with lease_worker(workspace, self._run_job) as run:
@@ -713,8 +728,8 @@ class JobManager:
                     job.status = "error"
                     job.finished_at = time.monotonic()
                 with self._catalog._lock:
-                    if self._catalog._job is job:
-                        self._catalog._job = current
+                    if self._catalog.slot_job_locked(kind) is job:
+                        self._catalog.set_slot_job_locked(kind, current)
                 raise
             return job
 
@@ -782,7 +797,8 @@ class JobManager:
         finally:
             reporter.close()
         with self._catalog._lock:
-            if self._catalog._job is job and job.status in TERMINAL_JOB_STATUSES:
+            current = self._catalog.slot_job_locked(job.kind)
+            if current is job and job.status in TERMINAL_JOB_STATUSES:
                 self._catalog._archive_job(job)
         job.publish({"type": "done", "job": job.snapshot()})
         self._announce_mix_rebuild(job)
@@ -802,15 +818,7 @@ class JobManager:
         reporter: JobProgressReporter,
     ) -> tuple[str, dict[str, Any] | None]:
         if job.kind == "daw_export":
-            from podcast_mcp.services.media import export_daw_archive
-
-            file_id = export_daw_archive(
-                Path(job.project_path),
-                DawFormat((job.config or {})["format"]),
-                job.id,
-                lambda: job.cancel_requested,
-            )
-            return "DAW session exported", {"file_ids": [file_id]}
+            return run_daw_export(job)
         raw_target = (job.config or {}).get("target") if job.kind == "export" else None
         variant_target = ExportTarget(raw_target) if raw_target is not None else None
         path = Path(job.project_path)
@@ -826,24 +834,10 @@ class JobManager:
 
         if job.cancel_requested:
             raise CancelledProgress(cancelled_copy(job.kind))
+        if job.kind == "video_export":
+            return run_video_export(ws, job, cancel_check)
         if job.kind == "bounce":
-            cfg = job.config or {}
-            paths = BounceService(ws).bounce(
-                BounceRequest(
-                    track_ids=cfg.get("track_ids"),
-                    start_s=cfg.get("start_s"),
-                    end_s=cfg.get("end_s"),
-                    formats=cfg.get("formats"),
-                    exact_range=ExactRangeTarget.model_validate(cfg["exact_range"])
-                    if cfg.get("exact_range")
-                    else None,
-                ),
-                cancel_check=cancel_check,
-            )
-            return "Bounce complete", {
-                "paths": [str(p) for p in paths],
-                "file_ids": [f"{BOUNCES_DIRNAME}/{p.name}" for p in paths],
-            }
+            return run_bounce(ws, job, cancel_check)
         if job.kind == "split_speakers":
             return SpeakerService.run_job(
                 ws,

@@ -24,7 +24,11 @@ function job(
 
 describe("seedStudioJob", () => {
   beforeEach(() => {
-    useDawStore.setState({ pipelineJob: null, activityJob: null });
+    useDawStore.setState({
+      pipelineJob: null,
+      activityJob: null,
+      videoJob: null,
+    });
   });
 
   it("stores pipeline-kind jobs on both chrome slots", () => {
@@ -40,5 +44,23 @@ describe("seedStudioJob", () => {
     seedStudioJob(bounce);
     expect(useDawStore.getState().activityJob).toBe(bounce);
     expect(useDawStore.getState().pipelineJob).toBeNull();
+  });
+
+  it("keeps a running job in place when a video export starts beside it", () => {
+    const pipe = job({ id: "p1", kind: "pipeline" });
+    seedStudioJob(pipe);
+    const video = job({ id: "v1", kind: "video_export" });
+    seedStudioJob(video);
+    const state = useDawStore.getState();
+    expect(state.videoJob).toBe(video);
+    expect(state.activityJob).toBe(pipe);
+    expect(state.pipelineJob).toBe(pipe);
+  });
+
+  it("shows a video export in the footer when nothing else runs", () => {
+    const video = job({ id: "v1", kind: "video_export" });
+    seedStudioJob(video);
+    expect(useDawStore.getState().activityJob).toBe(video);
+    expect(useDawStore.getState().videoJob).toBe(video);
   });
 });

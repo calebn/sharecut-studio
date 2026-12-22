@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import type { OverlayEntryResponse } from "../src/api/videoOverlays";
 import type {
   ProgramFramingView,
@@ -249,6 +249,48 @@ function countsByKind(
     else if (overlay.kind === "still") still += 1;
   }
   return { lower_third, broll, still };
+}
+
+/** Answers a render route with a job that has already finished with *result*. */
+export async function fulfillVideoRenderJob(
+  page: Page,
+  route: Route,
+  result: Record<string, unknown>,
+): Promise<void> {
+  const job = {
+    id: `video-${crypto.randomUUID()}`,
+    kind: "video_export",
+    project_path: "",
+    from_step: null,
+    only_step: null,
+    status: "ok",
+    current: null,
+    total: null,
+    message: "Video exported",
+    error: null,
+    elapsed_sec: 1,
+    steps: [],
+    result,
+  };
+  await page.route(
+    (url) => url.pathname === "/api/pipeline/status",
+    (status) =>
+      status.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          running: false,
+          job,
+          jobs: [job],
+          running_count: 0,
+        }),
+      }),
+  );
+  await route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ job_id: job.id, job }),
+  });
 }
 
 function parseJsonBody(raw: unknown): Record<string, unknown> {
@@ -766,22 +808,18 @@ export async function enableVideoCapabilityAndStubApi(
     if (method === "POST" && pathname === "/api/video/export/render") {
       const payload = parseJsonBody(request.postDataJSON());
       state.exportRenderCalls.push({ payload });
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          preset_id: strField(payload, "preset_id", "youtube_1080p"),
-          output_relpath: "export/youtube_1080p.mp4",
-          total_chunks: 2,
-          cache_hits: 1,
-          chunks_rendered: 1,
-          encoder_tier: "openh264",
-          encoder_used: "libopenh264",
-          plan_digest: "plan-digest-sha256",
-          bytes_written: 102_400,
-          duration_sec: 120.5,
-          master_audio_muxed: true,
-        }),
+      await fulfillVideoRenderJob(page, route, {
+        preset_id: strField(payload, "preset_id", "youtube_1080p"),
+        output_relpath: "export/youtube_1080p.mp4",
+        total_chunks: 2,
+        cache_hits: 1,
+        chunks_rendered: 1,
+        encoder_tier: "openh264",
+        encoder_used: "libopenh264",
+        plan_digest: "plan-digest-sha256",
+        bytes_written: 102_400,
+        duration_sec: 120.5,
+        master_audio_muxed: true,
       });
       return;
     }
@@ -793,24 +831,20 @@ export async function enableVideoCapabilityAndStubApi(
       const payload = parseJsonBody(request.postDataJSON());
       state.socialClipRenderCalls.push({ payload });
       const clipId = strField(payload, "clip_id", "clip-1");
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          clip_id: clipId,
-          preset_id: strField(payload, "preset_id", "social_vertical"),
-          video_relpath: `export/clips/${clipId}.mp4`,
-          sidecar_relpath:
-            payload.write_sidecar === false
-              ? null
-              : `export/clips/${clipId}.json`,
-          captions_burned_in: Boolean(payload.burn_captions),
-          encoder_used: "libopenh264",
-          plan_digest: "clip-digest-sha256",
-          bytes_written: 32_768,
-          duration_sec: 30,
-          master_audio_muxed: true,
-        }),
+      await fulfillVideoRenderJob(page, route, {
+        clip_id: clipId,
+        preset_id: strField(payload, "preset_id", "social_vertical"),
+        video_relpath: `export/clips/${clipId}.mp4`,
+        sidecar_relpath:
+          payload.write_sidecar === false
+            ? null
+            : `export/clips/${clipId}.json`,
+        captions_burned_in: Boolean(payload.burn_captions),
+        encoder_used: "libopenh264",
+        plan_digest: "clip-digest-sha256",
+        bytes_written: 32_768,
+        duration_sec: 30,
+        master_audio_muxed: true,
       });
       return;
     }

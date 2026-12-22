@@ -23,6 +23,10 @@ starting and cancel copy, errors, and outcomes.
 
 The host DAW export reports media preparation, ZIP packing and publication through the Studio job reporter. Each ZIP member advances the count. Packing checks cancellation between chunks. A cancellation during media preparation takes effect before packing. If Cancel arrives after publication, Deliver reports completion and keeps the ZIP available. Deliver shows elapsed time and the job’s Cancel action, and Activity owns completion feedback when the host leaves the stage.
 
+A video render counts its 60 s pieces plus the final mux. The mix it makes first reports
+its own steps before that count starts. The panel shows the row with elapsed time and
+Cancel, also for a render that an earlier visit started.
+
 ## Loading placeholders
 
 The shared `Skeleton` keeps its "Still loading…" status after the slow-load

@@ -8,11 +8,10 @@ import type {
   SocialClipExportPlanResponse,
   SocialClipSidecarResponse,
   SocialVideoClipPlanResponse,
-  SocialVideoClipRenderResponse,
   VideoExportReadinessResponse,
-  VideoExportRenderResponse,
   VideoHandoffExportResponse,
 } from "../types/api.generated";
+import type { PipelineJobSnapshot } from "../types/pipeline";
 import { apiFetch } from "./http";
 
 export type {
@@ -25,11 +24,38 @@ export type {
   SocialClipExportPlanResponse,
   SocialClipSidecarResponse,
   SocialVideoClipPlanResponse,
-  SocialVideoClipRenderResponse,
   VideoExportReadinessResponse,
-  VideoExportRenderResponse,
   VideoHandoffExportResponse,
 } from "../types/api.generated";
+
+/** What a finished program render reports as its job's `result`. */
+export type VideoExportRenderResponse = {
+  readonly preset_id: VideoPresetId;
+  readonly output_relpath: string;
+  readonly total_chunks: number;
+  readonly cache_hits: number;
+  readonly chunks_rendered: number;
+  readonly encoder_tier: VideoEncoderTier;
+  readonly encoder_used: string;
+  readonly plan_digest: string;
+  readonly bytes_written: number;
+  readonly duration_sec: number;
+  readonly master_audio_muxed: boolean;
+};
+
+/** What a finished social clip render reports as its job's `result`. */
+export type SocialVideoClipRenderResponse = {
+  readonly clip_id: string;
+  readonly preset_id: VideoPresetId;
+  readonly video_relpath: string;
+  readonly sidecar_relpath?: string | null;
+  readonly captions_burned_in: boolean;
+  readonly encoder_used: string;
+  readonly plan_digest: string;
+  readonly bytes_written: number;
+  readonly duration_sec: number;
+  readonly master_audio_muxed: boolean;
+};
 
 export type VideoPresetId = ProjectChunkExportPlanResponse["preset_id"];
 export type VideoHandoffFormat = VideoHandoffExportResponse["format"];
@@ -431,7 +457,9 @@ function parseSocialClipPlanResponse(
   return body as unknown as SocialVideoClipPlanResponse;
 }
 
-function parseVideoRenderResponse(body: unknown): VideoExportRenderResponse {
+export function parseVideoRenderResponse(
+  body: unknown,
+): VideoExportRenderResponse {
   if (
     !isRecord(body) ||
     typeof body.preset_id !== "string" ||
@@ -453,7 +481,19 @@ function parseVideoRenderResponse(body: unknown): VideoExportRenderResponse {
   return body as unknown as VideoExportRenderResponse;
 }
 
-function parseSocialClipRenderResponse(
+function parseStartedJob(body: unknown): PipelineJobSnapshot {
+  const job = isRecord(body) ? body.job : null;
+  if (
+    !isRecord(job) ||
+    typeof job.id !== "string" ||
+    job.kind !== "video_export"
+  ) {
+    throw new Error("Could not track the video export.");
+  }
+  return job as unknown as PipelineJobSnapshot;
+}
+
+export function parseSocialClipRenderResponse(
   body: unknown,
 ): SocialVideoClipRenderResponse {
   if (
@@ -611,9 +651,9 @@ export async function planVideoSocialClip(
 /**
  * Execute host-only chunked FFmpeg video render (`POST /api/video/export/render`).
  */
-export async function renderVideoExport(
+export async function startVideoExport(
   options: RenderVideoExportOptions,
-): Promise<VideoExportRenderResponse> {
+): Promise<PipelineJobSnapshot> {
   const presetId = requirePresetId(options.presetId ?? "youtube_1080p");
   const payload: Record<string, unknown> = {
     preset_id: presetId,
@@ -643,15 +683,15 @@ export async function renderVideoExport(
     },
   );
   const body: unknown = await res.json();
-  return parseVideoRenderResponse(body);
+  return parseStartedJob(body);
 }
 
 /**
  * Render a social video clip MP4 (`POST /api/video/export/social-clip/render`).
  */
-export async function renderVideoSocialClip(
+export async function startVideoSocialClip(
   options: RenderVideoSocialClipOptions,
-): Promise<SocialVideoClipRenderResponse> {
+): Promise<PipelineJobSnapshot> {
   const { clipId, presetId } = validateSocialClipArgs(options);
   const payload: Record<string, unknown> = {
     clip_id: clipId,
@@ -679,5 +719,5 @@ export async function renderVideoSocialClip(
     },
   );
   const body: unknown = await res.json();
-  return parseSocialClipRenderResponse(body);
+  return parseStartedJob(body);
 }

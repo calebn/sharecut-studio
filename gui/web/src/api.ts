@@ -493,10 +493,12 @@ export type {
 export {
   exportVideoHandoff,
   fetchVideoExportReadiness,
+  parseSocialClipRenderResponse,
+  parseVideoRenderResponse,
   planVideoExport,
   planVideoSocialClip,
-  renderVideoExport,
-  renderVideoSocialClip,
+  startVideoExport,
+  startVideoSocialClip,
 } from "./api/videoExport";
 export type {
   DiscoverVideoCameraFolderOptions,

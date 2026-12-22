@@ -1,10 +1,11 @@
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import type {
   VideoDeliverReadinessStatus,
   VideoHandoffFormat,
   VideoPresetId,
 } from "../api";
 import { episodeDurationSec as getEpisodeDurationSec } from "../audio/proxyMath";
+import { JobProgressRow } from "../feedback/JobProgressRow";
 import { useVideoExport, type VideoExportModel } from "../hooks/useVideoExport";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
@@ -97,7 +98,11 @@ export function VideoExportPanelView({
   const socialEndInput = useId();
   const socialPresetSelectId = useId();
 
-  const { readiness, draft } = model;
+  const [cancelFailed, setCancelFailed] = useState<{
+    jobId: string;
+    message: string;
+  }>();
+  const { readiness, draft, renderJob } = model;
   const blockers = readiness?.blockers ?? [];
   const warnings = readiness?.warnings ?? [];
   const readinessBlockedReason =
@@ -163,6 +168,17 @@ export function VideoExportPanelView({
             </ul>
           ) : null}
         </div>
+      ) : null}
+
+      {renderJob ? (
+        <JobProgressRow
+          title="Exporting video"
+          job={renderJob}
+          cancellingCopy="Cancelling…"
+          onCancelFailed={(message) =>
+            setCancelFailed({ jobId: renderJob.id, message })
+          }
+        />
       ) : null}
 
       <div className="video-export-section" aria-label="Full video export plan">
@@ -397,7 +413,13 @@ export function VideoExportPanelView({
         ) : null}
       </form>
 
-      <InlineError message={model.error} />
+      <InlineError
+        message={
+          renderJob && cancelFailed?.jobId === renderJob.id
+            ? cancelFailed.message
+            : model.error
+        }
+      />
     </section>
   );
 }

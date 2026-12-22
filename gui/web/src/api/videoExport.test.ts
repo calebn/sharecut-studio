@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pipelineJobSnapshot } from "../test/fixtures";
 import {
   socialVideoClipPlanResult,
   socialVideoClipRenderResult,
@@ -10,14 +11,18 @@ import {
 import {
   exportVideoHandoff,
   fetchVideoExportReadiness,
+  parseSocialClipRenderResponse,
+  parseVideoRenderResponse,
   planVideoExport,
   planVideoSocialClip,
-  renderVideoExport,
-  renderVideoSocialClip,
+  startVideoExport,
+  startVideoSocialClip,
 } from "./videoExport";
 
 const PROJECT_PATH = "/episodes/ep 12/episode.sharecut";
 const PATH_QUERY = `path=${encodeURIComponent(PROJECT_PATH)}`;
+
+const JOB = pipelineJobSnapshot({ id: "v1", kind: "video_export" });
 
 function reply(body: unknown, init?: ResponseInit) {
   return vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -45,11 +50,11 @@ describe("videoExport API adapter", () => {
     await expect(
       planVideoExport({ projectPath: "record:rec-token" }),
     ).rejects.toThrow();
-    await expect(renderVideoExport({ projectPath: "   " })).rejects.toThrow(
+    await expect(startVideoExport({ projectPath: "   " })).rejects.toThrow(
       /episode path/,
     );
     await expect(
-      renderVideoSocialClip({
+      startVideoSocialClip({
         projectPath: "share:guest-token",
         clipId: "clip-1",
         startSec: 0,
@@ -208,11 +213,10 @@ describe("videoExport API adapter", () => {
     });
   });
 
-  it("renderVideoExport posts render options and validates summary payload", async () => {
-    const expected = videoExportRenderResult({ preset_id: "youtube_4k" });
-    const spy = reply(expected);
+  it("startVideoExport posts render options and returns the job", async () => {
+    const spy = reply({ job_id: "v1", job: JOB });
 
-    const actual = await renderVideoExport({
+    const actual = await startVideoExport({
       projectPath: PROJECT_PATH,
       presetId: "youtube_4k",
       outputPath: "deliverables/ep12.mp4",
@@ -222,7 +226,7 @@ describe("videoExport API adapter", () => {
       requireMasterAudio: false,
     });
 
-    expect(actual).toEqual(expected);
+    expect(actual).toEqual(JOB);
     const [url, init] = spy.mock.calls[0] ?? [];
     expect(url).toBe(`/api/video/export/render?${PATH_QUERY}`);
     expect(init?.method).toBe("POST");
@@ -235,18 +239,17 @@ describe("videoExport API adapter", () => {
       require_master_audio: false,
     });
 
-    reply({ preset_id: "youtube_1080p", encoder_tier: "bad" });
+    reply({ job_id: "v1" });
     await expect(
-      renderVideoExport({ projectPath: PROJECT_PATH }),
-    ).rejects.toThrow("Invalid video export render payload.");
+      startVideoExport({ projectPath: PROJECT_PATH }),
+    ).rejects.toThrow("Could not track the video export.");
   });
 
-  it("renderVideoSocialClip enforces bounds, forwards options, and validates response", async () => {
-    const expected = socialVideoClipRenderResult({ sidecar_relpath: null });
-    const spy = reply(expected);
+  it("startVideoSocialClip enforces bounds, forwards options, and returns the job", async () => {
+    const spy = reply({ job_id: "v1", job: JOB });
 
     await expect(
-      renderVideoSocialClip({
+      startVideoSocialClip({
         projectPath: PROJECT_PATH,
         clipId: "clip-1",
         startSec: 15,
@@ -255,7 +258,7 @@ describe("videoExport API adapter", () => {
     ).rejects.toThrow("Social clip end time must be after start time.");
     expect(spy).not.toHaveBeenCalled();
 
-    const actual = await renderVideoSocialClip({
+    const actual = await startVideoSocialClip({
       projectPath: PROJECT_PATH,
       clipId: "clip-1",
       startSec: 5,
@@ -269,7 +272,7 @@ describe("videoExport API adapter", () => {
       masterAudioPath: "export/master.wav",
     });
 
-    expect(actual).toEqual(expected);
+    expect(actual).toEqual(JOB);
     const [url, init] = spy.mock.calls[0] ?? [];
     expect(url).toBe(`/api/video/export/social-clip/render?${PATH_QUERY}`);
     expect(init?.method).toBe("POST");
@@ -286,14 +289,27 @@ describe("videoExport API adapter", () => {
       master_audio_path: "export/master.wav",
     });
 
-    reply({ clip_id: "clip-1", preset_id: "bad" });
+    reply({ job: { ...JOB, kind: "export" } });
     await expect(
-      renderVideoSocialClip({
+      startVideoSocialClip({
         projectPath: PROJECT_PATH,
         clipId: "clip-1",
         startSec: 0,
         endSec: 5,
       }),
-    ).rejects.toThrow("Invalid social video clip render payload.");
+    ).rejects.toThrow("Could not track the video export.");
+  });
+
+  it("reads a finished render's result and refuses a damaged one", () => {
+    const video = videoExportRenderResult();
+    expect(parseVideoRenderResponse(video)).toEqual(video);
+    expect(() =>
+      parseVideoRenderResponse({ ...video, encoder_tier: "bad" }),
+    ).toThrow("Invalid video export render payload.");
+    const clip = socialVideoClipRenderResult({ sidecar_relpath: null });
+    expect(parseSocialClipRenderResponse(clip)).toEqual(clip);
+    expect(() =>
+      parseSocialClipRenderResponse({ ...clip, preset_id: "bad" }),
+    ).toThrow("Invalid social video clip render payload.");
   });
 });

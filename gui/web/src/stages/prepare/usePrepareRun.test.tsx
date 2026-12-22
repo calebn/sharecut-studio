@@ -907,6 +907,25 @@ describe("usePrepareRun cancel", () => {
     expect(cancel).toHaveBeenCalledWith("j9");
     expect(useDawStore.getState().pipelineJob?.status).toBe("cancelled");
   });
+
+  it("cancels the run, not the video export beside it", async () => {
+    const run = pipelineJobSnapshot({ id: "j9", status: "running" });
+    const video = pipelineJobSnapshot({
+      id: "v1",
+      kind: "video_export",
+      status: "running",
+    });
+    useDawStore.setState({
+      pipelineJob: run,
+      activityJob: video,
+      videoJob: video,
+    });
+    cancel.mockResolvedValue({ ...run, status: "cancelled" });
+    const { result } = setup();
+    await act(async () => result.current.cancel());
+    expect(cancel).toHaveBeenCalledWith("j9");
+    expect(useDawStore.getState().videoJob?.status).toBe("running");
+  });
 });
 
 const FULL_STEPS = [

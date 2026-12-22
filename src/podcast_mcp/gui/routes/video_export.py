@@ -10,18 +10,20 @@ from typing import Literal, TypeVar
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
-from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
+from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
+from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, resolve_project
 from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
 from podcast_mcp.services.media import (
     SocialClipRenderOptions,
+    SocialClipRequest,
+    VideoExportRequest,
     VideoRenderOptions,
     check_video_export_readiness,
     export_video_handoff,
     plan_project_social_clip,
     plan_project_video_export,
-    render_project_social_clip,
-    render_project_video,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -239,33 +241,6 @@ class SocialVideoClipPlanResponse(BaseModel):
     plan: SocialClipExportPlanResponse
 
 
-class VideoExportRenderResponse(BaseModel):
-    preset_id: PresetId
-    output_relpath: str
-    total_chunks: int
-    cache_hits: int
-    chunks_rendered: int
-    encoder_tier: EncoderTier
-    encoder_used: str
-    plan_digest: str
-    bytes_written: int
-    duration_sec: float
-    master_audio_muxed: bool
-
-
-class SocialVideoClipRenderResponse(BaseModel):
-    clip_id: str
-    preset_id: PresetId
-    video_relpath: str
-    sidecar_relpath: str | None = None
-    captions_burned_in: bool
-    encoder_used: str
-    plan_digest: str
-    bytes_written: int
-    duration_sec: float
-    master_audio_muxed: bool
-
-
 def _coded_error(exc: CodedValueError) -> HTTPException:
     raw = str(exc)
     detail = "Request failed" if mentions_host_path(raw) else raw
@@ -448,14 +423,12 @@ def video_export_social_clip(
     )
 
 
-@router.post("/api/video/export/render", response_model=VideoExportRenderResponse)
+@router.post("/api/video/export/render", response_model=ExportJobStartedResponse)
 def video_export_render(
     body: VideoExportRenderRequest,
     request: Request,
     path: str | None = Query(None),
-) -> VideoExportRenderResponse:
-    ws = _require_video_workspace(request, path)
-    workspace = ws.path.parent
+) -> ExportJobStartedResponse:
     default_opts = VideoRenderOptions()
     options = VideoRenderOptions(
         preset_id=body.preset_id,
@@ -467,38 +440,27 @@ def video_export_render(
         allow_hevc_hardware=body.allow_hevc_hardware,
         require_master_audio=body.require_master_audio,
     )
-    result = _call(lambda: render_project_video(ws, options=options))
-    return VideoExportRenderResponse(
-        preset_id=result.preset_id,
-        output_relpath=_scrub_relpath(result.output_relpath, workspace),
-        total_chunks=result.total_chunks,
-        cache_hits=result.cache_hits,
-        chunks_rendered=result.chunks_rendered,
-        encoder_tier=_scrub_tier(result.encoder_tier),
-        encoder_used=result.encoder_used,
-        plan_digest=result.plan_digest,
-        bytes_written=result.bytes_written,
-        duration_sec=result.duration_sec,
-        master_audio_muxed=result.master_audio_muxed,
-    )
+    return _start_render(request, path, VideoExportRequest(program=options))
 
 
-def _scrub_tier(raw: str) -> EncoderTier:
-    if raw == "hw":
-        return "hw"
-    if raw == "openh264":
-        return "openh264"
-    return "none"
+def _start_render(
+    request: Request, path: str | None, render: VideoExportRequest
+) -> ExportJobStartedResponse:
+    ws = _require_video_workspace(request, path)
+    jobs: JobManager = request.app.state.jobs
+    try:
+        job = _call(lambda: jobs.start_video_export(ws.path, render))
+    except JobSlotBusyError as exc:
+        raise coded_exception_error(409, exc, code="export_job_conflict") from exc
+    return ExportJobStartedResponse.model_validate({"job_id": job.id, "job": job.snapshot()})
 
 
-@router.post("/api/video/export/social-clip/render", response_model=SocialVideoClipRenderResponse)
+@router.post("/api/video/export/social-clip/render", response_model=ExportJobStartedResponse)
 def video_export_social_clip_render(
     body: SocialVideoClipRenderRequest,
     request: Request,
     path: str | None = Query(None),
-) -> SocialVideoClipRenderResponse:
-    ws = _require_video_workspace(request, path)
-    workspace = ws.path.parent
+) -> ExportJobStartedResponse:
     options = SocialClipRenderOptions(
         preset_id=body.preset_id,
         burn_captions=body.burn_captions,
@@ -508,28 +470,7 @@ def video_export_social_clip_render(
         allow_hevc_hardware=body.allow_hevc_hardware,
         master_audio_path=body.master_audio_path,
     )
-    result = _call(
-        lambda: render_project_social_clip(
-            ws,
-            clip_id=body.clip_id,
-            start_sec=float(body.start_sec),
-            end_sec=float(body.end_sec),
-            options=options,
-        )
+    clip = SocialClipRequest(
+        body.clip_id, float(body.start_sec), float(body.end_sec), options=options
     )
-    return SocialVideoClipRenderResponse(
-        clip_id=result.clip_id,
-        preset_id=result.preset_id,
-        video_relpath=_scrub_relpath(result.video_relpath, workspace),
-        sidecar_relpath=(
-            _scrub_relpath(result.sidecar_relpath, workspace)
-            if result.sidecar_relpath is not None
-            else None
-        ),
-        captions_burned_in=result.captions_burned_in,
-        encoder_used=result.encoder_used,
-        plan_digest=result.plan_digest,
-        bytes_written=result.bytes_written,
-        duration_sec=result.duration_sec,
-        master_audio_muxed=result.master_audio_muxed,
-    )
+    return _start_render(request, path, VideoExportRequest(clip=clip))

@@ -256,7 +256,11 @@ export interface MergedEdits {
   entries: readonly HistoryEntryId[];
 }
 
-export type AnnouncedJobKind = "export" | "bounce" | "daw_export";
+export type AnnouncedJobKind =
+  | "export"
+  | "bounce"
+  | "daw_export"
+  | "video_export";
 export type JobStartToken = Readonly<{
   identity: symbol;
   projectEpoch: number;
@@ -413,6 +417,8 @@ export interface DawState extends HistoryPreviewSliceState {
   setupWaitingProject: string | null;
   /** Most recent Studio activity (pipeline or agent) for the stage chrome. */
   activityJob: PipelineJobSnapshot | null;
+  /** The latest video render. It runs beside the other jobs, so it has a field of its own. */
+  videoJob: PipelineJobSnapshot | null;
   activityRunningCount: number;
   isPlaying: boolean;
   /** Playhead when playback last started; Stop returns here. A seek while not playing and Stop itself reset it to null. */
@@ -601,6 +607,7 @@ export interface DawState extends HistoryPreviewSliceState {
   toggleShowCutAwayUtterances: () => void;
   setPipelineJob: (job: PipelineJobSnapshot | null) => void;
   setActivityJob: (job: PipelineJobSnapshot | null) => void;
+  setVideoJob: (job: PipelineJobSnapshot | null) => void;
   setActivityRunningCount: (count: number) => void;
   beginSourcePreview: (request: SourcePreviewStartRequest) => void;
   updateSourcePreview: (

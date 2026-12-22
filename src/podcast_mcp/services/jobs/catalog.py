@@ -9,12 +9,13 @@ from pathlib import Path
 
 from podcast_mcp.services.app import WorkspaceQuiescingError, assert_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
-from podcast_mcp.services.jobs.job import Job, JobSlotBusyError
+from podcast_mcp.services.jobs.job import Job, JobKind, JobSlotBusyError
 from podcast_mcp.services.jobs.job_results import JobSnapshot
 from podcast_mcp.services.jobs.status_results import JobsStatus
 
 _AGENT_LIVE_LIMIT = 8
 _BOOTSTRAP_RECENT = 3
+VIDEO_JOB_KIND: JobKind = "video_export"
 
 
 def assert_job_workspace_admitted(project_path: Path | str) -> None:
@@ -36,6 +37,9 @@ class JobCatalog:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._job: Job | None = None
+        # A video render can take an hour, so it has its own slot: the mix can still be refreshed
+        # and the audio exported meanwhile.
+        self._video_job: Job | None = None
         self._finished: dict[str, Job] = {}
         self._finished_order: list[str] = []
         self._finished_limit = 8
@@ -55,17 +59,26 @@ class JobCatalog:
                 str(Path(project_path).expanduser().resolve()) if project_path is not None else None
             )
 
+    def slot_job_locked(self, kind: JobKind) -> Job | None:
+        """The latest job in the slot that *kind* uses."""
+        return self._video_job if kind == VIDEO_JOB_KIND else self._job
+
+    def set_slot_job_locked(self, kind: JobKind, job: Job | None) -> None:
+        if kind == VIDEO_JOB_KIND:
+            self._video_job = job
+        else:
+            self._job = job
+
+    def _slot_jobs_locked(self) -> list[Job]:
+        return [job for job in (self._job, self._video_job) if job is not None]
+
     def _running_jobs_locked(self) -> list[Job]:
-        running: list[Job] = []
-        if self._job is not None and self._job.status in LIVE_JOB_STATUSES:
-            running.append(self._job)
+        running = [job for job in self._slot_jobs_locked() if job.status in LIVE_JOB_STATUSES]
         running.extend(job for job in self._agent_live.values() if job.status in LIVE_JOB_STATUSES)
         return running
 
     def _visible_jobs_locked(self) -> list[Job]:
-        seen: dict[str, Job] = {}
-        if self._job is not None:
-            seen[self._job.id] = self._job
+        seen = {job.id: job for job in self._slot_jobs_locked()}
         for job in self._agent_live.values():
             seen[job.id] = job
         if self._agent_latest is not None:
@@ -83,10 +96,11 @@ class JobCatalog:
             job for job in self._running_jobs_locked() if scope is None or job.project_path == scope
         ]
         if running:
-            return max(running, key=lambda job: job.started_at or 0.0)
+            # A video render lasts long and runs beside the others: never let it hide one of them.
+            return max(running, key=lambda j: (j.kind != VIDEO_JOB_KIND, j.started_at or 0.0))
         candidates = [
             job
-            for job in (self._job, self._agent_latest)
+            for job in (self._job, self._video_job, self._agent_latest)
             if job is not None and (scope is None or job.project_path == scope)
         ]
         if not candidates:
@@ -143,9 +157,10 @@ class JobCatalog:
                 if job.id not in seen:
                     seen.add(job.id)
                     live.append(job)
-            if self._job is not None and self._job.id not in seen:
-                seen.add(self._job.id)
-                live.append(self._job)
+            for job in self._slot_jobs_locked():
+                if job.id not in seen:
+                    seen.add(job.id)
+                    live.append(job)
             for job in self._agent_live.values():
                 if job.id not in seen:
                     seen.add(job.id)
@@ -164,13 +179,9 @@ class JobCatalog:
             return [job.snapshot() for job in ordered[:limit]]
 
     def listening_job(self, task_id: str) -> Job | None:
-        """The live pipeline-slot or agent job with SSE listeners that owns ``task_id``."""
+        """The live slot or agent job with SSE listeners that owns ``task_id``."""
         with self._lock:
-            candidates: list[Job] = []
-            if self._job is not None:
-                candidates.append(self._job)
-            candidates.extend(self._agent_live.values())
-            for job in candidates:
+            for job in (*self._slot_jobs_locked(), *self._agent_live.values()):
                 if (
                     job.status in LIVE_JOB_STATUSES
                     and job.has_listeners()
@@ -183,8 +194,9 @@ class JobCatalog:
         with self._lock:
             if job_id is None:
                 return self._job
-            if self._job is not None and self._job.id == job_id:
-                return self._job
+            for job in self._slot_jobs_locked():
+                if job.id == job_id:
+                    return job
             live = self._agent_live.get(job_id)
             if live is not None:
                 return live
@@ -214,18 +226,19 @@ class JobCatalog:
                 return job
             return None
 
-    def assert_pipeline_slot_available(
-        self, project_path: Path | str, *, busy_message: str
+    def assert_slot_available(
+        self, project_path: Path | str, kind: JobKind, *, busy_message: str
     ) -> None:
         assert_job_workspace_admitted(project_path)
         with self._lock:
-            self.assert_pipeline_slot_available_locked(project_path, busy_message=busy_message)
+            self.assert_slot_available_locked(project_path, kind, busy_message=busy_message)
 
-    def assert_pipeline_slot_available_locked(
-        self, project_path: Path | str, *, busy_message: str
+    def assert_slot_available_locked(
+        self, project_path: Path | str, kind: JobKind, *, busy_message: str
     ) -> None:
         assert_job_workspace_admitted(project_path)
-        if self._job is not None and self._job.status in LIVE_JOB_STATUSES:
+        current = self.slot_job_locked(kind)
+        if current is not None and current.status in LIVE_JOB_STATUSES:
             raise JobSlotBusyError(busy_message)
 
     def adopt_agent_job(

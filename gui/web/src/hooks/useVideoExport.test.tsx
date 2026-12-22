@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   exportVideoHandoff,
   fetchVideoExportReadiness,
+  JobCancelledError,
   planVideoExport,
   planVideoSocialClip,
-  renderVideoExport,
-  renderVideoSocialClip,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
+import { deferred } from "../test/deferred";
+import { pipelineJobSnapshot } from "../test/fixtures";
 import {
   socialVideoClipPlanResult,
   socialVideoClipRenderResult,
@@ -16,6 +18,10 @@ import {
   videoExportRenderResult,
   videoHandoffResult,
 } from "../test/videoExportFixtures";
+import {
+  renderVideoExport,
+  renderVideoSocialClip,
+} from "../video/runVideoExport";
 import { useVideoExport } from "./useVideoExport";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -24,6 +30,8 @@ vi.mock("../api", async (importOriginal) => ({
   exportVideoHandoff: vi.fn(),
   planVideoExport: vi.fn(),
   planVideoSocialClip: vi.fn(),
+}));
+vi.mock("../video/runVideoExport", () => ({
   renderVideoExport: vi.fn(),
   renderVideoSocialClip: vi.fn(),
 }));
@@ -411,5 +419,51 @@ describe("useVideoExport", () => {
         outputPath: "custom-episode.mp4",
       }),
     );
+  });
+
+  it("shows the render while another job runs beside it", async () => {
+    const pending = deferred<ReturnType<typeof videoExportRenderResult>>();
+    vi.mocked(renderVideoExport).mockReturnValue(pending.promise);
+    const { result } = renderHook(() =>
+      useVideoExport({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => void result.current.renderExport());
+    const job = pipelineJobSnapshot({
+      id: "video-1",
+      kind: "video_export",
+      project_path: PROJECT_A,
+      status: "running",
+    });
+    act(() =>
+      useDawStore.setState({
+        videoJob: job,
+        activityJob: { ...job, id: "mix-1", kind: "render_preview" },
+      }),
+    );
+    expect(result.current.renderJob?.id).toBe("video-1");
+
+    act(() => useDawStore.setState({ videoJob: { ...job, status: "ok" } }));
+    await act(async () => pending.resolve(videoExportRenderResult()));
+    expect(result.current.renderJob).toBeNull();
+    expect(result.current.busy).toBe(false);
+    act(() => useDawStore.setState({ activityJob: null, videoJob: null }));
+  });
+
+  it("shows no error when the render was cancelled", async () => {
+    vi.mocked(renderVideoExport).mockRejectedValue(
+      new JobCancelledError(
+        pipelineJobSnapshot({ kind: "video_export", status: "cancelled" }),
+        "Video export cancelled",
+      ),
+    );
+    const { result } = renderHook(() =>
+      useVideoExport({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => result.current.renderExport());
+    expect(result.current.error).toBeNull();
+    expect(result.current.busy).toBe(false);
+    expect(result.current.lastRender).toBeNull();
   });
 });

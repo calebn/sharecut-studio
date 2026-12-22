@@ -217,6 +217,12 @@ if TYPE_CHECKING:
         plan_project_social_clip,
         plan_project_video_export,
     )
+    from podcast_mcp.services.media.video_export_job import (
+        SocialClipRequest,
+        VideoExportRequest,
+        check_video_export,
+        render_video_export,
+    )
     from podcast_mcp.services.media.video_ingest import (
         ImportedCameraMediaResult,
         ImportVideoCameraResult,
@@ -468,6 +474,7 @@ __all__ = [
     "SegmentTransportResult",
     "SocialClipRenderOptions",
     "SocialClipRenderResult",
+    "SocialClipRequest",
     "SocialVideoClipPlanResult",
     "SpeakerPlanService",
     "SpeakerService",
@@ -498,6 +505,7 @@ __all__ = [
     "VendorFolderDiscoveryResult",
     "VendorPersonCandidate",
     "VideoExportReadinessResult",
+    "VideoExportRequest",
     "VideoHandoffExportResult",
     "VideoImportOptions",
     "VideoPrepareQueue",
@@ -539,6 +547,7 @@ __all__ = [
     "check_bucket_cors",
     "check_bucket_lifecycle",
     "check_profile",
+    "check_video_export",
     "check_video_export_readiness",
     "cleanup_staged_batch_best_effort",
     "coerce_enrollment",
@@ -612,6 +621,7 @@ __all__ = [
     "render_project_social_clip",
     "render_project_video",
     "render_range_audio",
+    "render_video_export",
     "resolve_project_camera_source",
     "restore_local",
     "review_guest_audio_path",

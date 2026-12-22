@@ -352,7 +352,7 @@ class ExportDeliverablesStatusResponse(BaseModel):
 
 
 class ExportJobStartedResponse(BaseModel):
-    """Wire payload for ``POST /api/export/bounce`` and ``POST /api/export/deliverables``."""
+    """Wire payload for the routes that start an export: bounce, deliverables and video renders."""
 
     job_id: str
     job: JobSnapshot

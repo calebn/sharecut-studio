@@ -1,0 +1,55 @@
+"""What the jobs that write one set of files do: a bounce, a DAW session or a video render."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from podcast_mcp.export.daw_format import DawFormat
+from podcast_mcp.export.names import BOUNCES_DIRNAME
+from podcast_mcp.models.editorial import ExactRangeTarget
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs.job import Job
+
+FileRun = tuple[str, dict[str, Any]]
+
+
+def run_daw_export(job: Job) -> FileRun:
+    from podcast_mcp.services.media import export_daw_archive
+
+    file_id = export_daw_archive(
+        Path(job.project_path),
+        DawFormat((job.config or {})["format"]),
+        job.id,
+        lambda: job.cancel_requested,
+    )
+    return "DAW session exported", {"file_ids": [file_id]}
+
+
+def run_bounce(ws: ProjectWorkspace, job: Job, cancel_check: Callable[[], bool]) -> FileRun:
+    from podcast_mcp.services.media import BounceRequest, BounceService
+
+    cfg = job.config or {}
+    exact = cfg.get("exact_range")
+    paths = BounceService(ws).bounce(
+        BounceRequest(
+            track_ids=cfg.get("track_ids"),
+            start_s=cfg.get("start_s"),
+            end_s=cfg.get("end_s"),
+            formats=cfg.get("formats"),
+            exact_range=ExactRangeTarget.model_validate(exact) if exact else None,
+        ),
+        cancel_check=cancel_check,
+    )
+    return "Bounce complete", {
+        "paths": [str(p) for p in paths],
+        "file_ids": [f"{BOUNCES_DIRNAME}/{p.name}" for p in paths],
+    }
+
+
+def run_video_export(ws: ProjectWorkspace, job: Job, cancel_check: Callable[[], bool]) -> FileRun:
+    from podcast_mcp.services.media import render_video_export
+
+    rendered = render_video_export(ws, (job.config or {})["request"], cancel_check=cancel_check)
+    return "Video exported", dict(rendered.to_dict())

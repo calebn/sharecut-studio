@@ -24,6 +24,7 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
     build_composite_chunk_render_args,
 )
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
+from podcast_mcp.services.media._video_ffmpeg_run import run_video_ffmpeg
 from podcast_mcp.services.media._video_render_captions import (
     ResolvedLowerThird,
     write_chunk_ass_text,
@@ -50,7 +51,7 @@ def _err(message: str, code: str = "invalid_arguments") -> CodedValueError:
 
 
 def _default_runner(argv: Sequence[str]) -> None:
-    process.run(argv, check=True, capture_output=True, timeout=_RUN_TIMEOUT_SEC)
+    run_video_ffmpeg(argv, _RUN_TIMEOUT_SEC)
 
 
 def _published_size(path: Path) -> int:
