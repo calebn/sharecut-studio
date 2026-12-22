@@ -344,19 +344,6 @@ html[data-frame-short] .edit-dock {
   padding: var(--space-1) var(--space-3);
 }
 
-/* The Script focus bar: the overview strip with the Focus button that leaves the mode. */
-.edit-script-focus-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding-inline-end: var(--space-3);
-}
-
-.edit-script-focus-bar > .edit-overview {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-}
-
 .phone-edit-bar > .edit-overview {
   order: 3;
   padding: 0;
@@ -393,13 +380,6 @@ html[data-frame-short] .edit-dock {
   flex-direction: column;
   min-block-size: 0;
   background: var(--color-bg-base);
-}
-
-.sys-script-select-tip {
-  position: relative;
-  flex: none;
-  block-size: 0;
-  padding-inline: var(--space-3);
 }
 
 /* Wide enough for the surface switch and Mix side by side
