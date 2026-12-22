@@ -37,6 +37,7 @@ from podcast_mcp.services.document_sync.held_runs import (
     applied_to_digest,
     is_prepared,
     prepare_held,
+    replays_in_background,
     runs_in_background,
     start_held_run,
 )
@@ -130,6 +131,17 @@ def approves_commands(
         and isinstance(ids, list)
         and any(e.command_proposal is not None and e.id in ids for e in project.edit_decisions)
     )
+
+
+def applies_cuts(command: DocumentCommand, project: EpisodeProject) -> bool:
+    """Whether the command can land a cut, whose room tone is picked from the pools."""
+    if command.type != "ApproveEdits":
+        return command.type == "ApplySuggestedActions"
+    ids = command.payload.get("ids")
+    if not isinstance(ids, list):
+        return True
+    background = {e.id for e in project.edit_decisions if replays_in_background(e)}
+    return not background.issuperset(map(str, ids))
 
 
 def _runs(items: list[EditDecision]) -> list[list[EditDecision]]:

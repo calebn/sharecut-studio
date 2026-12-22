@@ -16,7 +16,7 @@ from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.models.actor import HostAgent, HostPerson, SubmitActor, current_host_actor
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import DebleedCommand, prepare_debleed
+from podcast_mcp.services.document import DebleedCommand, debleed_switch, prepare_debleed
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
@@ -57,15 +57,18 @@ def owning(ids: Iterable[str]) -> Iterator[None]:
         _OWNED.reset(token)
 
 
-def is_prepared(item: EditDecision) -> bool:
-    """Whether the item's audio still has to be prepared off the locks before its replay."""
+def replays_in_background(item: EditDecision) -> bool:
+    """Whether the item is a held command of a ``CommandSpec.background`` type."""
     from podcast_mcp.services.document_sync.registry import COMMANDS
 
     proposal = item.command_proposal
-    if proposal is None or item.id in _OWNED.get():
-        return False
-    spec = COMMANDS.get(proposal.command_type)
+    spec = None if proposal is None else COMMANDS.get(proposal.command_type)
     return spec is not None and spec.background
+
+
+def is_prepared(item: EditDecision) -> bool:
+    """Whether the item's audio still has to be prepared off the locks before its replay."""
+    return item.id not in _OWNED.get() and replays_in_background(item)
 
 
 def runs_in_background(item: EditDecision) -> bool:
@@ -98,7 +101,14 @@ def start_held_run(
         payload = validate_payload(proposal.command_type, proposal.payload)
         manager = hosted_job_manager()
         assert manager is not None and isinstance(actor, HostPerson)
-        if not live_held_run(manager, svc.ws.path, item.id):
+        live = live_held_run(manager, svc.ws.path, item.id)
+        if live is not None and live.cancel_requested:
+            return _stays(
+                item,
+                "Bleed removal is still stopping; approve it again in a moment",
+                "job_slot_busy",
+            )
+        if live is None:
             manager.start_held_run(
                 svc.ws.path,
                 HeldRunConfig(
@@ -109,6 +119,7 @@ def start_held_run(
                     role=approve.role,
                     surface=actor.surface,
                     approve_command_id=approve.command_id,
+                    switched_off=debleed_switch(svc.ws.project, payload),
                 ),
             )
     except JobSlotBusyError:

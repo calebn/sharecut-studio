@@ -216,6 +216,7 @@ class KindMeta:
     cancelled: str
     event_label: str
     unit_tasks: frozenset[str]
+    lands: bool = False
 
 
 # Per-kind chrome + determinate-bar ownership (unit_tasks match progress_task ids).
@@ -237,7 +238,9 @@ KIND_META: dict[str, KindMeta] = {
         "Video export",
         frozenset({"video_render", "video_social_clip_render"}),
     ),
-    "debleed": KindMeta("Bleed removal stopped", "Remove bleed", frozenset({"debleed"})),
+    "debleed": KindMeta(
+        "Bleed removal stopped", "Remove bleed", frozenset({"debleed"}), lands=True
+    ),
     "agent": KindMeta("Activity cancelled", "Activity", frozenset()),
     "bootstrap": KindMeta("Bootstrap cancelled", "Bootstrap", frozenset({"bootstrap"})),
 }
@@ -440,6 +443,11 @@ class Job:
         total = total if total is not None else (known[1] if known else None)
         if total is not None and total > 0:
             self._step_live[task_id] = (max(0, min(current, total)), total)
+
+    @property
+    def stopped(self) -> bool:
+        """Whether a finished run counts as cancelled; a ``lands`` kind is done once it returns."""
+        return self.cancel_requested and not KIND_META[self.kind].lands
 
     def _step_progress_view(self, now: float) -> StepProgress | None:
         if (

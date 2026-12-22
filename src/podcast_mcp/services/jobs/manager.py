@@ -759,7 +759,7 @@ class JobManager:
                 with bind_progress(reporter):
                     done_message, result = self._execute_job(job, reporter)
                 with job._lock:
-                    if job.cancel_requested:
+                    if job.stopped:
                         job.status = "cancelled"
                         job.message = cancelled_copy(job.kind)
                         if result is not None:
