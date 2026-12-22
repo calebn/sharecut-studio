@@ -230,6 +230,11 @@ KIND_META: dict[str, KindMeta] = {
     "split_speakers": KindMeta(
         "Split speakers cancelled", "Split speakers", frozenset({"speaker-split"})
     ),
+    "video_export": KindMeta(
+        "Video export cancelled",
+        "Video export",
+        frozenset({"video_render", "video_social_clip_render"}),
+    ),
     "agent": KindMeta("Activity cancelled", "Activity", frozenset()),
     "bootstrap": KindMeta("Bootstrap cancelled", "Bootstrap", frozenset({"bootstrap"})),
 }

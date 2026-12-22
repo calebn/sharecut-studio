@@ -947,6 +947,15 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   (60 s, or 59.99 s at 29.97 fps), so a cut renders again only the
   pieces it touches (a few more when the lead clip has a drift correction). Raise
   `_CHUNK_RENDER_REV` when the same plan would render to different frames.
+- **Render jobs (#6038):** `POST /api/video/export/render` and `…/social-clip/render`
+  refuse at once bad options, a missing camera file, an unavailable preset and an episode
+  with nothing audible (the whole program also an unsynced camera), then start a `video_export` job and answer with it. The
+  job has its own slot in `JobCatalog`, so the mix can be refreshed and audio exported
+  while a video renders; a second render is refused with 409. Status lists it beside the
+  other job and never lets it stand in for one; Studio keeps it in the store's `videoJob`. The job's `result`
+  is the render summary. Cancel stops FFmpeg itself (`_video_ffmpeg_run.py`) and keeps
+  the pieces already rendered in the cache, so the next export picks up from there. The
+  panel follows the job with `runVideoExport.ts` and shows it in a `JobProgressRow`.
 - **Overlays & ASS captions:** `_video_render_overlays.py`
   (`_probe_image_dimensions`) supports `PNG`, `JPEG`, `GIF`, `BMP`, and `WebP`
   alongside `broll` clips via `_append_overlays_and_ass`;

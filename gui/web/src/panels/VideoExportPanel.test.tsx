@@ -1,19 +1,22 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  cancelPipelineRun,
   exportVideoHandoff,
   fetchVideoExportReadiness,
   planVideoExport,
   planVideoSocialClip,
-  renderVideoExport,
-  renderVideoSocialClip,
 } from "../api";
 import { useVideoExport } from "../hooks/useVideoExport";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
-import { minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  minimalProject,
+  pipelineJobSnapshot,
+  sampleTrack,
+} from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   socialVideoClipPlanResult,
@@ -23,14 +26,21 @@ import {
   videoExportRenderResult,
   videoHandoffResult,
 } from "../test/videoExportFixtures";
+import {
+  renderVideoExport,
+  renderVideoSocialClip,
+} from "../video/runVideoExport";
 import { VideoExportPanel, VideoExportPanelView } from "./VideoExportPanel";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
+  cancelPipelineRun: vi.fn(),
   fetchVideoExportReadiness: vi.fn(),
   exportVideoHandoff: vi.fn(),
   planVideoExport: vi.fn(),
   planVideoSocialClip: vi.fn(),
+}));
+vi.mock("../video/runVideoExport", () => ({
   renderVideoExport: vi.fn(),
   renderVideoSocialClip: vi.fn(),
 }));
@@ -563,5 +573,47 @@ describe("VideoExportPanel", () => {
     ).toHaveAttribute("role", "status");
 
     await expectNoA11yViolations(container);
+  });
+
+  it("shows a running render with its progress, cancels it and holds a second one", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoExportReadiness).mockResolvedValue(
+      videoExportReadiness(),
+    );
+    const job = pipelineJobSnapshot({
+      id: "video-1",
+      kind: "video_export",
+      project_path: PROJECT_PATH,
+      status: "running",
+      message: "Rendering chunk 3 of 60",
+      current: 2,
+      total: 61,
+    });
+    useDawStore.setState({ videoJob: job });
+    vi.mocked(cancelPipelineRun).mockRejectedValueOnce(new Error("No answer."));
+    render(
+      <ModelsContext value={models(true)}>
+        <VideoExportPanel />
+      </ModelsContext>,
+    );
+
+    expect(await screen.findByText(/Rendering chunk 3 of 60/)).toBeVisible();
+    const again = screen.getByRole("button", { name: "Render video" });
+    expect(again).toBeDisabled();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    await userEvent.click(cancel);
+    expect(cancelPipelineRun).toHaveBeenCalledWith("video-1");
+    expect(await screen.findByText("No answer.")).toBeVisible();
+
+    vi.mocked(cancelPipelineRun).mockResolvedValueOnce(job);
+    await userEvent.click(cancel);
+    expect(await screen.findByText(/Cancelling…/)).toBeVisible();
+
+    act(() =>
+      useDawStore.setState({ videoJob: { ...job, status: "cancelled" } }),
+    );
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(again).toBeEnabled();
+    act(() => useDawStore.setState({ videoJob: null }));
   });
 });

@@ -1,5 +1,9 @@
 import type { PipelineJobSnapshot } from "../types/pipeline";
-import { isPipelineKindJob } from "../utils/pipeline";
+import {
+  isPipelineKindJob,
+  isPipelineRunning,
+  isVideoExportJob,
+} from "../utils/pipeline";
 import { useDawStore } from "./dawStore";
 import {
   currentMediaKey,
@@ -16,6 +20,11 @@ export function seedStudioJob(job: PipelineJobSnapshot): void {
     recordJobMedia(job.id, currentMediaKey());
   }
   const s = useDawStore.getState();
+  if (isVideoExportJob(job)) {
+    s.setVideoJob(job);
+    if (!isPipelineRunning(s.activityJob)) s.setActivityJob(job);
+    return;
+  }
   s.setActivityJob(job);
   s.setPipelineJob(isPipelineKindJob(job) ? job : null);
 }

@@ -17,6 +17,7 @@ export async function runAnnouncedJob(
       job: PipelineJobSnapshot,
     ) => { copy: string; action?: ToastAction } | null;
     signal?: AbortSignal;
+    timeoutMs?: number;
     onStart?: (job: PipelineJobSnapshot) => void;
     surface?: "toast";
     failCopy?: string;
@@ -58,6 +59,7 @@ export async function runAnnouncedJob(
     assertCurrent();
     const { done, cancellation } = await followJobToOk(job.id, opts.failLabel, {
       signal: opts.signal,
+      timeoutMs: opts.timeoutMs,
     }).then(
       (done) => ({ done, cancellation: null }),
       (err: unknown) => {

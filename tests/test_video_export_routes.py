@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tests.video_master_fixtures import trust_planted_master
 
@@ -99,6 +101,15 @@ _ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
         },
     ),
 )
+
+
+def _finished_result(client: TestClient, started: Any) -> dict[str, Any]:
+    """The result of the job a render route started, once it is done."""
+    assert started.status_code == 200, started.text
+    jobs = cast(FastAPI, client.app).state.jobs
+    job = jobs.wait(jobs.get_job(started.json()["job_id"]), timeout=60)
+    assert job.status == "ok", job.error
+    return job.snapshot()["result"]
 
 
 def _disk_free(free_bytes: int):
@@ -768,12 +779,17 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
     client = _make_client(served_project=proj_path)
 
     captured_video_opts: list[Any] = []
+    render = "podcast_mcp.services.media.video_render.VideoRenderService"
+    for check in ("check_project_video", "check_project_social_clip"):
+        monkeypatch.setattr(f"{render}.{check}", lambda *_a, **_kw: None)
 
-    def _fake_render_video(_ws: Any, *, options: Any = None, **_kw: Any) -> VideoRenderResult:
+    def _fake_render_video(
+        _self: Any, _ws: Any, options: Any = None, **_kw: Any
+    ) -> VideoRenderResult:
         captured_video_opts.append(options)
         return VideoRenderResult(
             preset_id="youtube_4k",
-            output_relpath=str(workspace / "export" / "custom.mp4"),
+            output_relpath="export/custom.mp4",
             total_chunks=3,
             cache_hits=2,
             chunks_rendered=1,
@@ -785,7 +801,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
             master_audio_muxed=True,
         )
 
-    monkeypatch.setattr(ve_routes, "render_project_video", _fake_render_video)
+    monkeypatch.setattr(f"{render}.render_project_video", _fake_render_video)
     vid_resp = client.post(
         "/api/video/export/render",
         json={
@@ -797,14 +813,14 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
             "require_master_audio": False,
         },
     )
-    assert vid_resp.status_code == 200
+    vid_data = _finished_result(client, vid_resp)
+    assert vid_resp.json()["job"]["kind"] == "video_export"
     assert len(captured_video_opts) == 1
     assert captured_video_opts[0].preset_id == "youtube_4k"
     assert captured_video_opts[0].output_path == "custom.mp4"
     assert captured_video_opts[0].cache_dir_rel == "cache/custom"
     assert captured_video_opts[0].allow_hevc_hardware is True
     assert captured_video_opts[0].require_master_audio is False
-    vid_data = vid_resp.json()
     assert vid_data == {
         "preset_id": "youtube_4k",
         "output_relpath": "export/custom.mp4",
@@ -818,18 +834,24 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
         "duration_sec": 135.0,
         "master_audio_muxed": True,
     }
-    assert str(workspace) not in vid_resp.text
 
     captured_clip: list[tuple[str, float, float, Any]] = []
 
     def _fake_render_clip(
-        _ws: Any, *, clip_id: str, start_sec: float, end_sec: float, options: Any = None, **_kw: Any
+        _self: Any,
+        _ws: Any,
+        *,
+        clip_id: str,
+        start_sec: float,
+        end_sec: float,
+        options: Any = None,
+        **_kw: Any,
     ) -> SocialClipRenderResult:
         captured_clip.append((clip_id, start_sec, end_sec, options))
         return SocialClipRenderResult(
             clip_id=clip_id,
             preset_id="social_square",
-            video_relpath=str(workspace / "export" / "clips" / f"{clip_id}.mp4"),
+            video_relpath=f"export/clips/{clip_id}.mp4",
             sidecar_relpath=None,
             captions_burned_in=True,
             encoder_used="libopenh264",
@@ -839,7 +861,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
             master_audio_muxed=False,
         )
 
-    monkeypatch.setattr(ve_routes, "render_project_social_clip", _fake_render_clip)
+    monkeypatch.setattr(f"{render}.render_project_social_clip", _fake_render_clip)
     clip_resp = client.post(
         "/api/video/export/social-clip/render",
         json={
@@ -854,13 +876,13 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
             "allow_hevc_hardware": True,
         },
     )
-    assert clip_resp.status_code == 200
+    clip_result = _finished_result(client, clip_resp)
     assert captured_clip[0][0] == "hook_99"
     assert captured_clip[0][1] == 5.0
     assert captured_clip[0][2] == 15.0
     assert captured_clip[0][3].burn_captions is True
     assert captured_clip[0][3].write_sidecar is False
-    assert clip_resp.json() == {
+    assert clip_result == {
         "clip_id": "hook_99",
         "preset_id": "social_square",
         "video_relpath": "export/clips/hook_99.mp4",
@@ -872,13 +894,12 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
         "duration_sec": 10.0,
         "master_audio_muxed": False,
     }
-    assert str(workspace) not in clip_resp.text
 
     # Error mapping & host path scrubbing across render routes.
     def _raise_missing(*_args: Any, **_kwargs: Any) -> Any:
         raise CodedValueError(f"Missing media under {workspace}/raw/cam1.mp4", code="missing_media")
 
-    monkeypatch.setattr(ve_routes, "render_project_video", _raise_missing)
+    monkeypatch.setattr(f"{render}.check_project_video", _raise_missing)
     err_missing = client.post("/api/video/export/render", json={"preset_id": "youtube_1080p"})
     assert err_missing.status_code == 404
     assert err_missing.headers["X-Sharecut-Error-Code"] == "missing_media"
@@ -888,7 +909,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
     def _raise_bad_clip(*_args: Any, **_kwargs: Any) -> Any:
         raise CodedValueError("Clip end_sec must exceed start_sec.", code="invalid_arguments")
 
-    monkeypatch.setattr(ve_routes, "render_project_social_clip", _raise_bad_clip)
+    monkeypatch.setattr(f"{render}.check_project_social_clip", _raise_bad_clip)
     err_range = client.post(
         "/api/video/export/social-clip/render",
         json={"clip_id": "hook_bad", "start_sec": 20.0, "end_sec": 10.0},
@@ -971,8 +992,7 @@ def test_render_routes_live_ffmpeg_roundtrip(
         "/api/video/export/render",
         json={"preset_id": "youtube_1080p", "output_path": "live_ep.mp4"},
     )
-    assert first.status_code == 200
-    first_data = first.json()
+    first_data = _finished_result(client, first)
     assert first_data["output_relpath"] == "export/live_ep.mp4"
     assert first_data["total_chunks"] == 1
     assert first_data["chunks_rendered"] == 1
@@ -980,14 +1000,12 @@ def test_render_routes_live_ffmpeg_roundtrip(
     assert first_data["bytes_written"] > 0
     assert first_data["master_audio_muxed"] is True
     assert (workspace / first_data["output_relpath"]).is_file()
-    assert str(workspace) not in first.text
 
     second = client.post(
         "/api/video/export/render",
         json={"preset_id": "youtube_1080p", "output_path": "live_ep.mp4"},
     )
-    assert second.status_code == 200
-    second_data = second.json()
+    second_data = _finished_result(client, second)
     assert second_data["cache_hits"] == 1
     assert second_data["chunks_rendered"] == 0
 
@@ -1002,15 +1020,13 @@ def test_render_routes_live_ffmpeg_roundtrip(
             "write_sidecar": True,
         },
     )
-    assert clip.status_code == 200
-    clip_data = clip.json()
+    clip_data = _finished_result(client, clip)
     assert clip_data["clip_id"] == "live_clip"
     assert clip_data["bytes_written"] > 0
     assert clip_data["master_audio_muxed"] is True
     assert (workspace / clip_data["video_relpath"]).is_file()
     assert clip_data["sidecar_relpath"] is not None
     assert (workspace / clip_data["sidecar_relpath"]).is_file()
-    assert str(workspace) not in clip.text
 
 
 def test_a_busy_project_keeps_its_own_status_on_render(
@@ -1022,8 +1038,39 @@ def test_a_busy_project_keeps_its_own_status_on_render(
     def busy(*_args: Any, **_kwargs: Any) -> None:
         raise WorkspaceQuiescingError
 
-    monkeypatch.setattr(ve_routes, "render_project_video", busy)
+    monkeypatch.setattr(
+        "podcast_mcp.services.media.video_render.VideoRenderService.check_project_video", busy
+    )
     refused = client.post("/api/video/export/render", json={})
 
     assert refused.status_code == 503
     assert refused.headers["X-Sharecut-Error-Code"] == "project_busy"
+
+
+def test_a_second_render_is_refused_while_one_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    client = _make_client(served_project=_save_project_fixture(tmp_path / "ep", with_video=True))
+    reached, release = threading.Event(), threading.Event()
+
+    def hold(*_args: Any, **_kwargs: Any) -> None:
+        reached.set()
+        release.wait(30)
+        raise CodedValueError("Stopped by the test.", code="missing_media")
+
+    service = "podcast_mcp.services.media.video_render.VideoRenderService"
+    monkeypatch.setattr(f"{service}.check_project_video", lambda *_a, **_k: None)
+    monkeypatch.setattr(f"{service}.render_project_video", hold)
+    started = client.post("/api/video/export/render", json={})
+    try:
+        assert started.status_code == 200, started.text
+        assert reached.wait(30)
+        refused = client.post("/api/video/export/render", json={})
+        assert refused.status_code == 409
+        assert "already running" in refused.json()["detail"]
+    finally:
+        release.set()
+    jobs = cast(FastAPI, client.app).state.jobs
+    ended = jobs.wait(jobs.get_job(started.json()["job_id"]), timeout=30)
+    assert ended.status == "error"

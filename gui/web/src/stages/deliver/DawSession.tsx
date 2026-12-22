@@ -1,28 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import {
-  cancelPipelineRun,
-  type DawFormat,
-  JobCancelledError,
-  loadDawFormats,
-} from "../../api";
-import { useNowSec } from "../../hooks/useNowSec";
+import { type DawFormat, JobCancelledError, loadDawFormats } from "../../api";
+import { JobProgressRow } from "../../feedback/JobProgressRow";
 import { fileIdsOf } from "../../stage/hosts/bounceResultAction";
 import {
   dawStartPending,
   exportDawSession,
 } from "../../stage/hosts/runDawExport";
 import { useDawStore } from "../../state/dawStore";
-import { StatusRow } from "../../system/StatusRow";
 import { Button } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
 import { errorMessage } from "../../utils/apiError";
 import { isPipelineRunning, lateCancelCopy } from "../../utils/pipeline";
-import {
-  pipelineProgressPercent,
-  pipelineUnitsLabel,
-  staleUpdateLabel,
-} from "../../utils/pipelineProgress";
-import { formatTimeShort } from "../../utils/time";
 import { DeliverSection } from "./DeliverSection";
 import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
 import { ExportedFiles } from "./ExportedFiles";
@@ -111,35 +99,11 @@ export function DawSession({
       ? activity
       : null;
   const runningJob = job && isPipelineRunning(job) ? job : null;
-  const [stopping, setStopping] = useState<string>();
   const busy = run.phase === "running" || starting || runningJob !== null;
-  const now = useNowSec(busy);
-  const cancelling = runningJob && stopping === runningJob.id;
-  const detail = [
-    cancelling
-      ? "Cancelling. Session audio preparation may need to finish first."
-      : (runningJob?.message ?? "Starting export…"),
-    pipelineUnitsLabel(runningJob),
-    runningJob && `Elapsed ${formatTimeShort(runningJob.elapsed_sec)}`,
-    staleUpdateLabel(runningJob?.last_progress_at, now),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const percent = pipelineProgressPercent(runningJob);
   const terminal = job && !runningJob ? job.id : null;
   useEffect(() => {
     if (terminal) reload();
   }, [terminal, reload]);
-  async function cancel() {
-    if (!runningJob || cancelling) return;
-    setStopping(runningJob.id);
-    try {
-      await cancelPipelineRun(runningJob.id);
-    } catch (error) {
-      setStopping(undefined);
-      setRun({ phase: "failed", message: errorMessage(error) });
-    }
-  }
   const blocker = busy
     ? "Exporting the saved timeline…"
     : !format
@@ -229,20 +193,11 @@ export function DawSession({
         ) : null}
       </div>
       {busy ? (
-        <StatusRow
-          state="running"
+        <JobProgressRow
           title="Exporting DAW session"
-          detail={detail}
-          progress={percent === null ? undefined : percent / 100}
-          action={{
-            label: "Cancel",
-            onAction: () => void cancel(),
-            disabledReason: !runningJob
-              ? "The export is still starting."
-              : cancelling
-                ? "Already cancelling."
-                : undefined,
-          }}
+          job={runningJob}
+          cancellingCopy="Cancelling. Session audio preparation may need to finish first."
+          onCancelFailed={(message) => setRun({ phase: "failed", message })}
         />
       ) : null}
       {!busy && job?.status === "cancelled" ? (

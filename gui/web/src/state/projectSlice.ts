@@ -58,6 +58,8 @@ type ProjectSlice = Pick<
   | "setupWaitingProject"
   | "setActivityJob"
   | "activityJob"
+  | "setVideoJob"
+  | "videoJob"
   | "setActivityRunningCount"
   | "activityRunningCount"
   | "hydrate"
@@ -178,6 +180,8 @@ export const createProjectSlice: StateCreator<
     setActivityJob: (activityJob: PipelineJobSnapshot | null) =>
       set({ activityJob }),
     activityJob: null,
+    setVideoJob: (videoJob: PipelineJobSnapshot | null) => set({ videoJob }),
+    videoJob: null,
     setActivityRunningCount: (activityRunningCount: number) =>
       set({ activityRunningCount }),
     activityRunningCount: 0,

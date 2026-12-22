@@ -25,6 +25,14 @@ def has_audible_track(ws: ProjectWorkspace) -> bool:
     return bool(mix_gains(ws.project))
 
 
+def check_master(ws: ProjectWorkspace, explicit: Path | str | None, *, required: bool) -> None:
+    """Refuse a render whose sound can't be there, without mixing."""
+    if explicit is not None:
+        _master_audio_file(ws.path.parent, explicit, strict=True)
+    elif required and not has_audible_track(ws):
+        raise CodedValueError("The episode has no audible track to mix.", code="missing_media")
+
+
 def _refreshed(
     ws: ProjectWorkspace,
     take: Callable[[Path], Path],

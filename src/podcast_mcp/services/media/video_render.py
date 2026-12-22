@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media._video_master import held_master
+from podcast_mcp.services.media._video_master import check_master, held_master
 from podcast_mcp.services.media._video_render_captions import (
     chunk_lower_third_cache_key,
     lower_thirds_for_slices,
@@ -74,7 +73,7 @@ from podcast_mcp.util.progress import (
     raise_if_cancel_requested,
     resolve_progress_task,
 )
-from podcast_mcp.util.project_state import current_cancel_check
+from podcast_mcp.util.project_state import current_cancel_check, render_cancel_scope
 
 
 def _err(message: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -149,6 +148,26 @@ class SocialClipRenderResult(_DictResult):
     bytes_written: int
     duration_sec: float
     master_audio_muxed: bool
+
+
+@dataclass(frozen=True)
+class _ProgramRender:
+    """A checked program render."""
+
+    opts: VideoRenderOptions
+    preset: _vp.VideoExportPreset
+    template: _vo.BrandTemplate | None
+    out_dest: Path
+    cache_dir: Path
+
+
+@dataclass(frozen=True)
+class _ClipRender:
+    """A checked clip render; ``plan`` plans it from the edit as it is when called."""
+
+    opts: SocialClipRenderOptions
+    template: _vo.BrandTemplate | None
+    plan: Callable[[Path | str | None], SocialVideoClipPlanResult]
 
 
 class VideoRenderService:
@@ -257,15 +276,10 @@ class VideoRenderService:
             piece_start_sec=spec.start_sec,
         )
 
-    def render_project_video(
-        self,
-        ws: ProjectWorkspace,
-        options: VideoRenderOptions | None = None,
-        *,
-        progress: ProgressReporter | None = None,
-        cancel_check: Callable[[], bool] | None = None,
-    ) -> VideoRenderResult:
-        """Render missing 60s IDR chunks (reusing cached chunks) and mux with master audio."""
+    def check_project_video(
+        self, ws: ProjectWorkspace, options: VideoRenderOptions | None = None
+    ) -> _ProgramRender:
+        """Refuse options or an episode that can't be rendered; else what to render and where."""
         if not isinstance(ws, ProjectWorkspace):
             raise _err("ws must be a ProjectWorkspace.")
         opts = options if options is not None else VideoRenderOptions()
@@ -281,33 +295,48 @@ class VideoRenderService:
             sub_rel=Path("export"),
             label="output_path",
         )
-        cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
-        probe = self._probe()
-        self._validate_readiness(ws, opts, preset, probe)
+        cache_dir = (ws_root / validate_cache_dir_rel(opts.cache_dir_rel)).resolve()
+        self._validate_readiness(ws, opts, preset, self._probe())
+        fps = _program_fps(ws.project, preset)
+        self._availability(preset, self._probe(), allow_hevc=opts.allow_hevc_hardware, fps=fps)
+        check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
+        return _ProgramRender(opts, preset, tpl, out_dest, cache_dir)
+
+    def render_project_video(
+        self,
+        ws: ProjectWorkspace,
+        options: VideoRenderOptions | None = None,
+        *,
+        progress: ProgressReporter | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> VideoRenderResult:
+        """Render missing 60s IDR chunks (reusing cached chunks) and mux with master audio."""
+        choice = self.check_project_video(ws, options)
+        opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
-        with held_master(
-            ws,
-            opts.master_audio_path,
-            (ws_root / cache_rel).resolve(),
-            required=opts.require_master_audio,
-            cancel_check=cancel_cb,
-        ) as master_audio:
+        with (
+            render_cancel_scope(cancel_cb),
+            held_master(
+                ws,
+                opts.master_audio_path,
+                choice.cache_dir,
+                required=opts.require_master_audio,
+                cancel_check=cancel_cb,
+            ) as master_audio,
+        ):
             # Mixing takes minutes and adopts an edit saved meanwhile, so check that one too.
-            self._validate_readiness(ws, opts, preset, probe)
-            return self._render_and_mux(
-                ws, (opts, preset, tpl), master_audio, out_dest, progress, cancel_cb
-            )
+            self._validate_readiness(ws, opts, choice.preset, self._probe())
+            return self._render_and_mux(ws, choice, master_audio, progress, cancel_cb)
 
     def _render_and_mux(
         self,
         ws: ProjectWorkspace,
-        choice: tuple[VideoRenderOptions, _vp.VideoExportPreset, _vo.BrandTemplate | None],
+        choice: _ProgramRender,
         master_audio: Path | None,
-        out_dest: Path,
         progress: ProgressReporter | None,
         cancel_cb: Callable[[], bool] | None,
     ) -> VideoRenderResult:
-        opts, preset, tpl = choice
+        opts, preset, tpl, out_dest = choice.opts, choice.preset, choice.template, choice.out_dest
         probe = self._probe()
         ws_root = ws.path.parent.expanduser().resolve()
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
@@ -422,6 +451,44 @@ class VideoRenderService:
         )
         return target, slices, ladder
 
+    def check_project_social_clip(
+        self,
+        ws: ProjectWorkspace,
+        clip_id: str,
+        start_sec: float,
+        end_sec: float,
+        options: SocialClipRenderOptions | None = None,
+    ) -> _ClipRender:
+        """Refuse a clip that can't be rendered; else how to plan it."""
+        if not isinstance(ws, ProjectWorkspace):
+            raise _err("ws must be a ProjectWorkspace.")
+        opts = options if options is not None else SocialClipRenderOptions()
+        if not isinstance(opts, SocialClipRenderOptions):
+            raise _err("options must be a SocialClipRenderOptions or None.")
+        if not isinstance(opts.burn_captions, bool):
+            raise _err("burn_captions must be a bool.")
+        if not isinstance(opts.allow_hevc_hardware, bool):
+            raise _err("allow_hevc_hardware must be a bool.")
+        tpl = validate_brand_template(opts.brand_template)
+
+        def plan(master_audio_path: Path | str | None) -> SocialVideoClipPlanResult:
+            return plan_project_social_clip(
+                ws,
+                clip_id=clip_id,
+                start_sec=start_sec,
+                end_sec=end_sec,
+                preset_id=opts.preset_id,
+                write_sidecar=False,
+                probe=self._probe,
+                allow_hevc_hardware=opts.allow_hevc_hardware,
+                master_audio_path=master_audio_path,
+            )
+
+        plan(opts.master_audio_path)
+        resolve_camera_sources(ws, ws.path.parent.expanduser().resolve())
+        check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
+        return _ClipRender(opts, tpl, plan)
+
     def render_project_social_clip(
         self,
         ws: ProjectWorkspace,
@@ -434,38 +501,21 @@ class VideoRenderService:
         cancel_check: Callable[[], bool] | None = None,
     ) -> SocialClipRenderResult:
         """Render a social clip MP4 (with optional burned-in ASS captions) and JSON sidecar."""
-        if not isinstance(ws, ProjectWorkspace):
-            raise _err("ws must be a ProjectWorkspace.")
-        opts = options if options is not None else SocialClipRenderOptions()
-        if not isinstance(opts, SocialClipRenderOptions):
-            raise _err("options must be a SocialClipRenderOptions or None.")
-        if not isinstance(opts.burn_captions, bool):
-            raise _err("burn_captions must be a bool.")
-        if not isinstance(opts.allow_hevc_hardware, bool):
-            raise _err("allow_hevc_hardware must be a bool.")
-        tpl = validate_brand_template(opts.brand_template)
+        choice = self.check_project_social_clip(ws, clip_id, start_sec, end_sec, options)
+        opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
-        plan_clip = partial(
-            plan_project_social_clip,
-            ws,
-            clip_id=clip_id,
-            start_sec=start_sec,
-            end_sec=end_sec,
-            preset_id=opts.preset_id,
-            write_sidecar=False,
-            probe=self._probe,
-            allow_hevc_hardware=opts.allow_hevc_hardware,
-        )
-        plan_clip(master_audio_path=opts.master_audio_path)
-        with held_master(
-            ws,
-            opts.master_audio_path,
-            ws.path.parent.expanduser().resolve() / _DEFAULT_CACHE_DIR_REL,
-            required=opts.require_master_audio,
-            cancel_check=cancel_cb,
-        ) as master_audio:
-            clip_plan = plan_clip(master_audio_path=master_audio)
-            return self._render_clip(ws, (opts, tpl, clip_plan), master_audio, progress, cancel_cb)
+        with (
+            render_cancel_scope(cancel_cb),
+            held_master(
+                ws,
+                opts.master_audio_path,
+                ws.path.parent.expanduser().resolve() / _DEFAULT_CACHE_DIR_REL,
+                required=opts.require_master_audio,
+                cancel_check=cancel_cb,
+            ) as master_audio,
+        ):
+            clip = (opts, choice.template, choice.plan(master_audio))
+            return self._render_clip(ws, clip, master_audio, progress, cancel_cb)
 
     def _render_clip(
         self,

@@ -2,11 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   exportVideoHandoff,
   fetchVideoExportReadiness,
+  JobCancelledError,
   type ProjectChunkExportPlanResponse,
   planVideoExport,
   planVideoSocialClip,
-  renderVideoExport,
-  renderVideoSocialClip,
   type SocialVideoClipPlanResponse,
   type SocialVideoClipRenderResponse,
   type VideoExportReadinessResponse,
@@ -15,7 +14,14 @@ import {
   type VideoHandoffFormat,
   type VideoPresetId,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
+import type { PipelineJobSnapshot } from "../types/pipeline";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import { isPipelineRunning } from "../utils/pipeline";
+import {
+  renderVideoExport,
+  renderVideoSocialClip,
+} from "../video/runVideoExport";
 import { useProjectMutation } from "./useProjectMutation";
 
 const LOAD_FAILED = "Couldn't check video export readiness. Try again.";
@@ -54,6 +60,8 @@ export type VideoExportModel = {
   readonly visible: boolean;
   readonly loading: boolean;
   readonly busy: boolean;
+  /** The running render, also one that another visit to the panel started. */
+  readonly renderJob: PipelineJobSnapshot | null;
   readonly error: string | null;
   readonly readiness: VideoExportReadinessResponse | null;
   readonly draft: VideoExportDraft;
@@ -440,6 +448,7 @@ export function useVideoExport(
             }
             return result;
           } catch (failure: unknown) {
+            if (failure instanceof JobCancelledError) return null;
             if (
               isAbortError(failure) ||
               controller.signal.aborted ||
@@ -491,13 +500,12 @@ export function useVideoExport(
   const renderExport = useCallback(async (): Promise<void> => {
     const cleanOutputPath = draft.outputName.trim();
     await runAction(
-      (targetPath, signal) =>
+      (targetPath) =>
         renderVideoExport({
           projectPath: targetPath,
           presetId: draft.presetId,
           ...(cleanOutputPath ? { outputPath: cleanOutputPath } : {}),
           allowHevcHardware: draft.allowHevcHardware,
-          signal,
         }),
       (targetPath, renderResult) => {
         setSnapshot((prev) =>
@@ -583,7 +591,7 @@ export function useVideoExport(
 
   const renderSocialClip = useCallback(async (): Promise<void> => {
     await runValidatedSocialAction(
-      (targetPath, signal, { clipId, startSec, endSec }) =>
+      (targetPath, _signal, { clipId, startSec, endSec }) =>
         renderVideoSocialClip({
           projectPath: targetPath,
           clipId,
@@ -593,7 +601,6 @@ export function useVideoExport(
           burnCaptions: draft.socialBurnCaptions,
           writeSidecar: draft.socialWriteSidecar,
           allowHevcHardware: draft.allowHevcHardware,
-          signal,
         }),
       (targetPath, renderResult) => {
         setSnapshot((prev) =>
@@ -611,7 +618,15 @@ export function useVideoExport(
 
   const owned = active && snapshot?.projectPath === projectPath;
   const visible = owned && snapshot.visible;
-  const busy = active && busyPath === projectPath;
+  const requested = active && busyPath === projectPath;
+  const videoJob = useDawStore((state) => state.videoJob);
+  const renderJob =
+    active &&
+    videoJob?.project_path === projectPath &&
+    isPipelineRunning(videoJob)
+      ? videoJob
+      : null;
+  const busy = requested || renderJob !== null;
   const loading =
     active && (loadingPath === projectPath || settledPath !== projectPath);
   const visibleError = active && errorOwner === projectPath ? error : null;
@@ -620,6 +635,7 @@ export function useVideoExport(
     visible,
     loading,
     busy,
+    renderJob,
     error: visibleError,
     readiness: visible ? (snapshot?.readiness ?? null) : null,
     draft,

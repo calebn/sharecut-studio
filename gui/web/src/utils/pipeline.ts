@@ -24,6 +24,13 @@ export function isPipelineSlotJob(
   return PIPELINE_SLOT_KINDS.has(job?.kind ?? "pipeline");
 }
 
+/** A video render: it has its own slot, so other jobs run beside it. */
+export function isVideoExportJob(
+  job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,
+): boolean {
+  return job?.kind === "video_export";
+}
+
 /** Pipeline tab Analyze (kind=analyze): a slot job whose progress the Pipeline tab shows itself. */
 export function isAnalyzeJob(
   job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,

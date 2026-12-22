@@ -31,7 +31,7 @@ import {
   notDownloadedLine,
 } from "../../utils/apiError";
 import { takeAutoRun } from "../../utils/openIntent";
-import { isPipelineSlotBusy } from "../../utils/pipeline";
+import { isPipelineRunning, isPipelineSlotBusy } from "../../utils/pipeline";
 import { toastCopy } from "../../utils/toastCatalog";
 import { announceStartFailure } from "./announceStartFailure";
 import { OVERWRITE_REFUSED, oneRunSkipSteps } from "./prepareMappers";
@@ -601,7 +601,9 @@ export function usePrepareRun(input: PrepareRunInput) {
     },
     cancel: async () => {
       const store = useDawStore.getState();
-      const job = store.activityJob ?? store.pipelineJob;
+      const job = isPipelineRunning(store.pipelineJob)
+        ? store.pipelineJob
+        : (store.activityJob ?? store.pipelineJob);
       try {
         const done = await cancelPipelineRun(job?.id);
         store.setPipelineJob(done.kind === "pipeline" ? done : null);

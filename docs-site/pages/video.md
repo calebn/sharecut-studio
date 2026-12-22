@@ -79,10 +79,10 @@ In the Video studio's **Reframe** tab, drag the crop frame to frame the shot pic
 |---|---|---|---|
 | `GET` | `/api/video/export/readiness` | `host_gate` | Check camera media, encoder tier, and Program readiness for video export |
 | `POST` | `/api/video/export/plan` | `host_gate` | Build a chunked video export plan for the project |
-| `POST` | `/api/video/export/render` | `host_gate` | Execute chunked FFmpeg video render and master audio mux |
+| `POST` | `/api/video/export/render` | `host_gate` | Start a job that renders the video in chunks and muxes the master audio |
 | `POST` | `/api/video/export/handoff` | `host_gate` | Prepare/emit external NLE handoff artifacts |
 | `POST` | `/api/video/export/social-clip` | `host_gate` | Plan a vertical/square/4:5/landscape social clip with optional JSON sidecar |
-| `POST` | `/api/video/export/social-clip/render` | `host_gate` | Execute FFmpeg social clip render with optional burned captions and sidecar |
+| `POST` | `/api/video/export/social-clip/render` | `host_gate` | Start a job that renders a social clip with optional burned captions and sidecar |
 
 ### Segment landing, multipart & native capture
 

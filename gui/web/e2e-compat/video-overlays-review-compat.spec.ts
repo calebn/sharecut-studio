@@ -10,6 +10,7 @@ import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
 import { withBrowserPages } from "../e2e/twoBrowserPages";
 import {
   enableVideoCapabilityAndStubApi,
+  fulfillVideoRenderJob,
   TINY_PNG,
 } from "./videoStudioFixtures";
 
@@ -191,22 +192,18 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
           payload.output_path.trim() !== ""
             ? payload.output_path.trim()
             : "youtube_1080p.mp4";
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            preset_id: "youtube_1080p",
-            output_relpath: `export/${outputName}`,
-            total_chunks: 2,
-            cache_hits: 1,
-            chunks_rendered: 1,
-            encoder_tier: "openh264",
-            encoder_used: "libopenh264",
-            plan_digest: "plan-digest-compat",
-            bytes_written: 102_400,
-            duration_sec: 120.5,
-            master_audio_muxed: true,
-          }),
+        await fulfillVideoRenderJob(page, route, {
+          preset_id: "youtube_1080p",
+          output_relpath: `export/${outputName}`,
+          total_chunks: 2,
+          cache_hits: 1,
+          chunks_rendered: 1,
+          encoder_tier: "openh264",
+          encoder_used: "libopenh264",
+          plan_digest: "plan-digest-compat",
+          bytes_written: 102_400,
+          duration_sec: 120.5,
+          master_audio_muxed: true,
         });
       },
     );
