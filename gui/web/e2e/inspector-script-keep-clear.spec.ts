@@ -42,6 +42,17 @@ const scrollTop = (page: Page) =>
 
 /** A word whose bottom edge lies in the lower half of the Script body. */
 async function lowerWord(page: Page): Promise<Locator> {
+  // At large text on a narrow phone a turn's speaker and time stack, which can
+  // put its first line below the body: scroll that line up into it.
+  await page
+    .locator(WORDS)
+    .first()
+    .evaluate((el) => {
+      const body = el.closest(".sys-script-body")!;
+      const below =
+        el.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
+      if (below > 0) body.scrollTop += Math.ceil(below);
+    });
   const body = await rect(page.locator(".sys-script-body"));
   const mid = (body.top + body.bottom) / 2;
   const count = await page.locator(WORDS).count();

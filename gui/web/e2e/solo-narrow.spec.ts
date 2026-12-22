@@ -78,7 +78,8 @@ const SCENARIOS: Scenario[] = [
     narrow: true,
     badge: "badge",
     chip: "none",
-    fit: 0,
+    // Refresh preview no longer fits this bar; level 6 is the step that hides it.
+    fit: 6,
   },
   {
     name: "820x1180 tablet at 100% text",
