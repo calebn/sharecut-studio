@@ -460,7 +460,7 @@ flowchart TD
    know.", the own tile and pill "Part missing" and the tab "Part of take missing";
    it never reads Saved or "You can close this page.", and when several takes are
    affected the dock names the worst one. A screen reader hears the dock's line
-   from the room's polite live region, which is in place before the take stops. Tapping Not now and then Join again in the
+   from the room's polite live region, which is in place before the take stops. Who joined or left is read from a polite roster note that clears itself 5 s after it is announced. Tapping Not now and then Join again in the
    same take does not hide a mic loss from before the re-join, and a take whose only
    segment was cut short on this device reads like one with no audio. After the host ends
    the room, the session-ended cover reads the same outcome from the last
