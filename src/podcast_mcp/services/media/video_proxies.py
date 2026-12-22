@@ -94,7 +94,6 @@ from podcast_mcp.services.media._video_proxies_build import (
     _plain_path,
     _published_size,
     _run_and_publish,
-    build_job_argv,
     execute_proxy_build_queue,
     run_proxy_job,
 )
@@ -125,13 +124,13 @@ _ASSET_MIME_TYPES: Mapping[str, str] = MappingProxyType(
         ".webp": "image/webp",
     }
 )
-# The monitor re-reads a manifest while previews are being built; hashing a long camera's
-# published segments again each time would read gigabytes.
 CACHE_FULL = "video_cache_full"
 DISK_LOW = "video_disk_low"
 NO_ROOM_CODES = frozenset({CACHE_FULL, DISK_LOW})
 MIN_FREE_BYTES = 5 * 1024**3  # left free on the disk (5% of a small one) by background builds
 
+# The monitor re-reads a manifest while previews are being built; hashing a long camera's
+# published segments again each time would read gigabytes.
 _ASSET_SHA256: BoundedCache[tuple[str, FileStamp], str] = BoundedCache(maxsize=32_768)
 _ENTRY_LOCKS: dict[tuple[str, str], threading.Lock] = {}
 _ENTRY_LOCKS_GUARD = threading.Lock()
@@ -320,7 +319,9 @@ def resolve_project_camera_source(
         )
     raw_path = _plain_path(src.path)
     media_path = raw_path if raw_path.is_absolute() else workspace / raw_path
-    return CameraVideoSource(fp, media_path, duration, v.width, v.height, v.fps_num / v.fps_den)
+    return CameraVideoSource(
+        fp, media_path, duration, v.width, v.height, v.fps_num / v.fps_den, v.codec.lower()
+    )
 
 
 def project_camera_sources(project: EpisodeProject, workspace: Path) -> list[CameraVideoSource]:
@@ -388,10 +389,16 @@ class VideoProxyService:
             self._probe_result = probe_video_encoder_tier(self._resolve_engine())
         return self._probe_result
 
-    def _job_argv(
-        self, job: ProxyBuildJob, source: CameraVideoSource, temp: Path, grid: SpriteGridPlan
-    ) -> tuple[str, ...]:
-        return build_job_argv(job, source, temp, grid, bin_fn=self._bin, probe_fn=self._probe)
+    def _keyframe_gap(self, source: CameraVideoSource, job: ProxyBuildJob) -> float | None:
+        """Longest wait for a keyframe within *job*, or None when the file cannot tell."""
+        try:
+            return self._resolve_engine().video_keyframe_gap_sec(
+                source.source_path,
+                start_sec=max(0.0, job.start_sec - 1.0),  # where the build's read seeks to
+                end_sec=job.end_sec,
+            )
+        except CodedValueError:
+            return None
 
     def _run_and_publish(
         self, argv: Sequence[str], temp: Path, dest: Path, cap: int | None
@@ -416,6 +423,7 @@ class VideoProxyService:
             runner=self._runner,
             bin_fn=self._bin,
             probe_fn=self._probe,
+            keyframe_gap_fn=lambda job: self._keyframe_gap(source, job),
             publish_fn=publish_completed_file,
         )
 
