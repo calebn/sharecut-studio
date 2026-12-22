@@ -229,6 +229,7 @@ A few things live in different places on mobile:
 - **Gestures** has a reference list in **Commands and shortcuts** (the header's magnifier)
 - **Mute/Solo and Volume** for a track: tap its header row on the left side of Timeline
 - **Solo on · Clear solo** sits above every tab while a track is soloed, so you can see why other voices are silent and turn solo off in one tap
+- **Video studio** (hosts with video turned on) opens as a bottom sheet. A screen reader hears its Program row as "Program in Video studio", or "Direct the show in Video studio" while the row offers that card, so it is not confused with the Program row in Edit behind the sheet
 - **Audition and export**: Original and Edited are in the player (press and hold for the other choices); export is in Deliver
 - **Safari page zoom** wraps Play, time, and Comment onto another row instead of covering History
 - **Undo and Redo** are the two arrow buttons in the header at the top (on an Editor link they move into the player once the episode has audio). When one can't be used, it's dimmed, and tapping it shows the reason for a few seconds, such as "Nothing to undo". Tapping again while the reason shows doesn't add a second one.
