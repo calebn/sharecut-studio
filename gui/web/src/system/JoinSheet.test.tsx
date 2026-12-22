@@ -1070,6 +1070,21 @@ describe("JoinSheet while a take is running", () => {
     return document.querySelector(".sys-join-details")?.textContent;
   };
 
+  it("announces the late line in a status region that was already mounted", () => {
+    const { rerender } = render(<Harness {...READY} />);
+    const region = screen
+      .getAllByRole("status")
+      .find((node) => node.parentElement?.className === "sys-join-lines");
+    expect(region).toBeDefined();
+    expect(region).toBeEmptyDOMElement();
+    rerender(<Harness {...READY} take="recording" />);
+    const after = screen
+      .getAllByRole("status")
+      .find((node) => node.parentElement?.className === "sys-join-lines");
+    expect(after).toBe(region);
+    expect(region?.textContent).toMatch(/recording/i);
+  });
+
   it("adds the late line and the live Details while a take records", async () => {
     render(<Harness {...READY} take="recording" />);
     expect(
