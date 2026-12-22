@@ -123,7 +123,7 @@ async function mockLibrary(page: Page, rows: Row[]): Promise<Mock> {
       if (exported && method === "GET") {
         mock.exports.push(exported[1]);
         await route.fulfill({
-          contentType: "application/zip",
+          contentType: "application/vnd.sharecut.segment+zip",
           headers: {
             "content-disposition":
               'attachment; filename="cold-open.sharecutseg"',
@@ -405,7 +405,7 @@ test.describe("segment export through the share sheet", () => {
     expect(shared).toEqual([
       {
         name: "cold-open.sharecutseg",
-        type: "application/zip",
+        type: "application/vnd.sharecut.segment+zip",
         size: segmentFile("Cold open").length,
       },
     ]);

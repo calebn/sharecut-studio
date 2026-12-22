@@ -94,7 +94,7 @@ async function mockKits(page: Page, rows: Row[] = KITS): Promise<Mock> {
       if (exported) {
         mock.exports.push(exported[1]);
         await route.fulfill({
-          contentType: "application/zip",
+          contentType: "application/vnd.sharecut.kit+zip",
           headers: {
             "content-disposition":
               'attachment; filename="show-kit.sharecutkit"',

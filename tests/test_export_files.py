@@ -29,6 +29,7 @@ from podcast_mcp.export.names import MAX_EXPORT_STEM_BYTES, sanitize_export_stem
 from podcast_mcp.gui.host_reveal import reveal_in_file_manager
 from podcast_mcp.gui.routes import export_files as export_files_routes
 from podcast_mcp.gui.routes import export_ticket, review_editor
+from podcast_mcp.gui.routes.bundle_files import BUNDLE_FILE_TYPES
 from podcast_mcp.gui.routes.share_common import audio_slot
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -1661,6 +1662,7 @@ def test_the_gzip_middleware_is_told_never_to_compress_an_archive() -> None:
     gzip = next(m for m in create_app().user_middleware if m.cls is GZipMiddleware)
 
     assert "application/zip" in gzip.kwargs["exclude_content_types"]
+    assert set(BUNDLE_FILE_TYPES) <= set(gzip.kwargs["exclude_content_types"])
 
 
 async def _call_asgi(app, path: str, *, vanish_after: int) -> list[dict]:
