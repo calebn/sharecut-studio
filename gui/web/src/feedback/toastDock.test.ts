@@ -460,6 +460,15 @@ describe("useToastDock", () => {
     expect(readBottom()).toBe(window.innerHeight - 686 + 8);
   });
 
+  it("rests above the timeline's corner buttons, on a desktop too", () => {
+    const { readBottom } = mountRegion();
+    box("stage-frame-player", 744, 800);
+    const column = box("edit-timeline-col", 48, 744, 0, 880);
+    column.append(box("edit-corner", 688, 736, 320, 872));
+
+    expect(readBottom()).toBe(window.innerHeight - 688 + 8);
+  });
+
   function mountRegion() {
     const region = document.createElement("div");
     const card = document.createElement("div");
