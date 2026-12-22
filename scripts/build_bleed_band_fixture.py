@@ -14,10 +14,13 @@ Usage:
 from __future__ import annotations
 
 import hashlib
-import json
 import os
+import shutil
 import sys
 from pathlib import Path
+
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.edit_inverses import DebleedSpan, TrackDebleed
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "tests" / "fixtures" / "aligned_dialogue"
@@ -47,29 +50,29 @@ def build(dest: Path) -> Path | None:
             link.unlink()
         link.symlink_to(target)
 
-    data = json.loads((SRC / "episode.sharecut").read_text(encoding="utf-8"))
-    data["meta"]["name"] = "ShareCut Studio automatic-reduction demo"
-    data["meta"]["workspace_dir"] = "."
+    project = load_project(SRC / "episode.sharecut")
+    project.meta.name = "ShareCut Studio automatic-reduction demo"
 
-    clips = data["timeline"]["clips"]
-    reference = next(clip for clip in clips if clip["track_id"] == "reference")
-    reference["source_end"] = CLIP_END_S
+    clips = project.timeline.clips
+    reference = next(clip for clip in clips if clip.track_id == "reference")
+    reference.source_end = CLIP_END_S
     ref_sha = hashlib.sha256((SRC / "raw" / "reference.wav").read_bytes()).hexdigest()
-    ref_track = next(track for track in data["timeline"]["tracks"] if track["id"] == "reference")
-    ref_track["debleed"] = {
-        "path": "raw/reference.wav",
-        "source_sha256": ref_sha,
-        "config_hash": "demo-bleed-band",
-        "regime": "spectral_plus_residual_expander",
-        "reduction_db": 18.0,
-        "spans": [dict(BAND)],
-    }
-    data["timeline"]["duration_sec"] = max(
-        clip["timeline_start"] + clip["source_end"] - clip["source_start"] for clip in clips
+    ref_track = next(track for track in project.timeline.tracks if track.id == "reference")
+    ref_track.debleed = TrackDebleed(
+        path="raw/reference.wav",
+        source_sha256=ref_sha,
+        config_hash="demo-bleed-band",
+        regime="spectral_plus_residual_expander",
+        reduction_db=18.0,
+        spans=[DebleedSpan(**BAND)],
+    )
+    project.timeline.duration_sec = max(
+        clip.timeline_start + clip.source_end - clip.source_start for clip in clips
     )
 
     out = dest / "episode.sharecut"
-    out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    shutil.rmtree(dest / "objects", ignore_errors=True)
+    save_project(project, out)
 
     (dest / "README.md").write_text(
         """# bleed_band_demo
