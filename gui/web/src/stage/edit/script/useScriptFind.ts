@@ -18,6 +18,7 @@ import {
 } from "../../../stages/edit/findMatches";
 import { useDawStore } from "../../../state/dawStore";
 import type { FindHit } from "../../../system/scriptPieces";
+import type { ProjectView } from "../../../types/project";
 import { toastCopy } from "../../../utils/toastCatalog";
 import { useStableCallback } from "../../../utils/useStableCallback";
 import { cutHits } from "./cutHits";
@@ -191,14 +192,17 @@ export function useScriptFind(
       ? "This match has no saved word position yet. Use Replace all."
       : undefined;
 
+  // Every applied document has a new transcript, even one that changed no row
+  // (a replacement undone before it got here), so the wait below always ends.
+  const transcript = useDawStore((s) => s.project?.transcript);
   const pendingAdvance = useRef<{
-    turns: ScriptModel["turns"];
+    transcript: ProjectView["transcript"] | undefined;
     from: number;
     to: number;
   } | null>(null);
   const advance = useStableCallback(() => {
     const job = pendingAdvance.current;
-    if (!job || job.turns === model.turns) return;
+    if (!job || job.transcript === transcript) return;
     pendingAdvance.current = null;
     replaceBusy.current = false;
     if (matches.length === 0) return;
@@ -207,7 +211,7 @@ export function useScriptFind(
     const before = matches.findLastIndex((hit) => hit.indices[0] < job.from);
     go(matches, before);
   });
-  useEffect(advance, [model.turns, advance]);
+  useEffect(advance, [transcript, advance]);
 
   const replaceOne = async () => {
     if (replaceBusy.current) return;
@@ -251,7 +255,7 @@ export function useScriptFind(
     }
     const added = replaceText.split(/\s+/).filter(Boolean).length;
     pendingAdvance.current = {
-      turns: model.turns,
+      transcript,
       from: where.from,
       to: where.from + added,
     };

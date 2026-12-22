@@ -1,3 +1,5 @@
+import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
+import { resetDocumentSeqForTests } from "../document/cursor";
 import { forgetHeldFixText } from "../stage/edit/script/useScriptFixText";
 import { useDawStore } from "../state/dawStore";
 import type { PipelineJobSnapshot } from "../types/pipeline";
@@ -146,6 +148,34 @@ export function seedScript(seed: ScriptSeed = {}) {
     pipelineJob: null,
   });
   useDawStore.getState().setTranscriptFindReplaceOpen(false);
+}
+
+/**
+ * Serve the seeded project as the document. Each call of the returned function
+ * applies the next save as the host sends it, a word-free shell, after
+ * `change` has edited the document.
+ */
+export function serveScript() {
+  const seeded = useDawStore.getState().project;
+  if (!seeded) throw new Error("seedScript first");
+  const doc = structuredClone(seeded);
+  let seq = 0;
+  const apply = (project: ProjectView) =>
+    applyDocumentSnapshot({ server_seq: ++seq, project });
+  const meta = (words: boolean) => ({
+    ...doc.meta,
+    hydration: { transcript_words: words },
+  });
+  resetDocumentSeqForTests();
+  apply(structuredClone({ ...doc, meta: meta(true) }));
+  return (change: (project: ProjectView) => void = () => {}) => {
+    change(doc);
+    const shell = structuredClone({ ...doc, meta: meta(false) });
+    for (const row of shell.transcript?.utterances ?? []) {
+      delete (row as Partial<CombinedUtterance>).words;
+    }
+    apply(shell);
+  };
 }
 
 /** A live full run on the seeded project: sources added, transcribe_tracks running. */

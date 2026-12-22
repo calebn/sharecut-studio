@@ -7,6 +7,7 @@ import {
   scriptUtterance,
   scriptWord,
   seedScript,
+  serveScript,
 } from "../../../test/scriptHostKit";
 import type { TranscriptWordView } from "../../../types/project";
 import { ScriptHost } from "./ScriptHost";
@@ -380,6 +381,18 @@ describe("ScriptHost single Replace", () => {
     await userEvent.click(button);
     expect(preview).toHaveBeenCalledTimes(1);
     await userEvent.type(replaceField(), "a");
+    await userEvent.click(button);
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(2));
+  });
+
+  it("replaces again after a save that changed no rows", async () => {
+    // The replacement was undone before its document reached this tab.
+    const save = serveScript();
+    await openReplace("maya", "Maia");
+    const button = screen.getByRole("button", { name: "Replace" });
+    await userEvent.click(button);
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+    act(() => save());
     await userEvent.click(button);
     await waitFor(() => expect(replace).toHaveBeenCalledTimes(2));
   });
