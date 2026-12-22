@@ -340,21 +340,27 @@ export function createVideoOpfsWriter(
 
   return {
     open: async (segmentIndex) => {
-      const idx = assertSegmentIndex(segmentIndex);
-      const prev = segments.get(idx);
-      if (prev) {
-        await prev.queue;
-        await prev.handle.close();
-        segments.delete(idx);
+      for (let idx = assertSegmentIndex(segmentIndex); ; idx += 1) {
+        const prev = segments.get(idx);
+        if (prev) {
+          await prev.queue;
+          if ((await prev.handle.size()) > 0) continue;
+          await prev.handle.close();
+          segments.delete(idx);
+        }
+        const handle = await backend.openSegmentFile(idx);
+        if ((await handle.size()) > 0) {
+          await handle.close();
+          continue;
+        }
+        segments.set(idx, {
+          handle,
+          writtenBytes: 0,
+          durableBytes: 0,
+          queue: Promise.resolve(),
+        });
+        return idx;
       }
-      const handle = await backend.openSegmentFile(idx);
-      await handle.truncate(0);
-      segments.set(idx, {
-        handle,
-        writtenBytes: 0,
-        durableBytes: 0,
-        queue: Promise.resolve(),
-      });
     },
     append: async (segmentIndex, data) => {
       if (!(data instanceof Uint8Array)) {

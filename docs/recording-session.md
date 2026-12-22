@@ -905,6 +905,25 @@ closes. The video keeper ([video-editing.md](video-editing.md#local-recording))
 is the first user. Uploading during the take keeps the backlog after Stop short,
 and the bucket already holds most of the take if the device loses its copy.
 
+**Browser video keeper files.** Each segment file is a playable MP4 on its own.
+
+- **Header.** `MediaRecorder` writes the MP4 header (`ftyp` and `moov`) once, so
+  `keeper/fmp4.ts` splits it from the media, and the keeper writes it at the
+  start of every segment (first, five-minute cap, rung change).
+- **Times.** Fragment starts and lengths come from the MP4 boxes (`tfdt` and
+  `trun`), not from the blob `timecode`, and the header counts as no time. A
+  browser emits one fragment per keyframe interval (about 5 s in Chrome with a
+  20 fps camera), whatever the 2 s timeslice asks. A recording that is not
+  fragmented MP4 reports an error instead of saving unplayable bytes.
+- **Never overwritten.** Opening a segment skips every index that already holds
+  bytes and takes the next empty one, so a reload or a camera restart during a
+  take keeps the earlier files. A gap left by an empty segment is filled, so
+  segment numbers are not always in time order. The segment's start time is what
+  places it.
+- **K2 is off.** The WebCodecs tier stores raw encoder chunks until it has an
+  MP4 muxer, so it is not selected. Those browsers use `MediaRecorder` (K3), or
+  record audio only (K4).
+
 **Browser video keeper queue (client only; no upload handler is wired in the
 app yet).** `useVideoKeeperCapture` hands a sealed segment to its
 `uploadSegment` handler one 16 MiB part at a time, one paced task per part, with

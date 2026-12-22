@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { concatBytes, fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import {
   createCrashableVideoStorage,
   type MediaRecorderEventLike,
@@ -222,11 +223,6 @@ describe("useVideoKeeperCapture", () => {
         useVideoKeeperCapture({
           enabled,
           cameraGranted: true,
-          cameraMaxWidth: 3840,
-          cameraMaxHeight: 2160,
-          cameraMaxFps: 30,
-          measured4kProbe: { durationSec: 12, fps: 30, maxQueueDepth: 2 },
-          pacedUplinkBps: 50_000_000,
           adapter: makeAdapter({
             wakeLock: {
               request: async () => ({
@@ -244,7 +240,7 @@ describe("useVideoKeeperCapture", () => {
 
     await act(async () => {
       const started = await result.current.startRecording();
-      expect(started?.rung).toBe("4k30");
+      expect(started?.rung).toBe("1080p30");
     });
 
     await act(async () => {
@@ -254,7 +250,7 @@ describe("useVideoKeeperCapture", () => {
       });
     });
 
-    expect(result.current.status?.rung).toBe("1080p60");
+    expect(result.current.status?.rung).toBe("720p30");
 
     await act(async () => {
       await result.current.reportPressure({
@@ -263,7 +259,7 @@ describe("useVideoKeeperCapture", () => {
       });
     });
 
-    expect(result.current.status?.rung).toBe("1080p30");
+    expect(result.current.status?.rung).toBe("360p30");
 
     rerender({ enabled: false });
     expect(result.current.status).toBeNull();
@@ -379,6 +375,10 @@ describe("useVideoKeeperCapture", () => {
 
   it("bridges an optional mediaStream through startBrowserVideoCapture and drains fragments on stop", async () => {
     const sealedSizes: number[] = [];
+    const recording = concatBytes(
+      fmp4Init(),
+      fmp4Fragment({ startSec: 0, durationSec: 2 }),
+    );
     let rec!: {
       state: string;
       ondataavailable: ((ev: MediaRecorderEventLike) => void) | null;
@@ -415,9 +415,8 @@ describe("useVideoKeeperCapture", () => {
                 rec.state = "inactive";
                 rec.ondataavailable?.({
                   data: {
-                    size: 4,
-                    arrayBuffer: async () =>
-                      new Uint8Array([1, 2, 3, 4]).buffer,
+                    size: recording.length,
+                    arrayBuffer: async () => recording.slice().buffer,
                   },
                   timecode: 2_000,
                 });
@@ -443,7 +442,7 @@ describe("useVideoKeeperCapture", () => {
       expect(stopped?.phase).toBe("stopped");
     });
 
-    expect(sealedSizes).toEqual([4]);
+    expect(sealedSizes).toEqual([recording.length]);
   });
 
   it("clears runtimeRef and surfaces error if startBrowserVideoCapture throws during startRecording", async () => {
@@ -566,8 +565,8 @@ describe("useVideoKeeperCapture", () => {
         ptsSec: 2,
       });
     });
-    expect(closeCounts).toHaveLength(2);
-    expect(closeCounts[1]).toBe(0);
+    expect(closeCounts).toHaveLength(3);
+    expect(closeCounts[2]).toBe(0);
 
     rerender({
       enabled: false,
