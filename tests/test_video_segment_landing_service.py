@@ -265,6 +265,56 @@ class TestAudioOnlySovereigntyAndSecurity:
 
 
 class TestLandingContinuityAndUndo:
+    def test_one_bad_segment_fails_only_its_own_take(self, tmp_path: Path) -> None:
+        """A segment with no sync row blocks its own take, never another take (#6533)."""
+        ws = _make_workspace(tmp_path)
+        ws_root = ws.path.parent
+
+        def spec(take: str, sha: str) -> VideoSegmentSpec:
+            return VideoSegmentSpec(
+                take_id=take,
+                participant_id="p1",
+                camera_id="cam_host",
+                segment_index=0,
+                rung_id="1080p",
+                width=1920,
+                height=1080,
+                fps=30.0,
+                start_session_sec=0.0,
+                duration_sec=10.0,
+                sha256=sha,
+            )
+
+        _, sha_a, _ = _write_seg(ws_root, "raw/segments/a0.mp4", b"take-a-seg0")
+        _, sha_b, _ = _write_seg(ws_root, "raw/segments/b0.mp4", b"take-b-seg0")
+        land_video_segment(ws, segment=spec("take_a", sha_a), segment_path="raw/segments/a0.mp4")
+        cam = ws.project.timeline.cameras[0]
+        bad = next(m for m in cam.media if m.kind == "segment")
+        bad.sync.clear()
+
+        # Take B lands and audits although take A holds a broken segment.
+        res_b = land_video_segment(
+            ws, segment=spec("take_b", sha_b), segment_path="raw/segments/b0.mp4"
+        )
+        assert res_b.deduplicated is False
+        audit_b = audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="take_b")
+        assert [s.media_id for s in audit_b.spans] == [res_b.media_id]
+
+        # Take A still fails closed on its own broken segment.
+        with pytest.raises(CodedValueError, match="missing a sync row"):
+            audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="take_a")
+
+        # A segment whose take cannot be read is never silently left out.
+        bad.sync[:] = []
+        bad.label = "not-json"
+        with pytest.raises(CodedValueError, match="malformed landing metadata"):
+            audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="take_b")
+
+    def test_segment_take_id_reads_only_a_named_take(self) -> None:
+        assert svc._segment_take_id('{"take_id": " t1 "}') == "t1"
+        for raw in (None, "", "not-json", "[]", '{"take_id": ""}', '{"take_id": 3}'):
+            assert svc._segment_take_id(raw) is None
+
     def test_multi_rung_landing_dedup_audit_conflicts_and_undo(self, tmp_path: Path) -> None:
         ws = _make_workspace(tmp_path, extra_file_media=True)
         ws_root = ws.path.parent
