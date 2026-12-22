@@ -749,9 +749,9 @@ def test_a_take_that_starts_during_a_download_cancels_it_and_resumes_after_stop(
     assert world.get(key).state is _S.LANDED
 
 
-def test_decline_then_stop_is_refused_and_purged(world: World) -> None:
+def test_a_decline_as_the_take_starts_is_refused_and_purged(world: World) -> None:
     world.start_take()
-    world.consent(False)
+    _consent_at(world, False, 0)
     world.ack_audio(0, ((0, 0, 4.0),))
     world.stop_take()
     key = world.row(0, 0, world.mp4(2.0))
@@ -779,7 +779,7 @@ def _declined_take(world: World) -> None:
     world.land_audio()
 
 
-def _assert_refused_and_purged(world: World, key: VideoSegmentKey) -> None:
+def _assert_refused_and_purged(world: World, key: VideoSegmentKey, *, landed: int = 0) -> None:
     row = world.get(key)
     assert (row.state, row.reason, row.purge_owed) == (_S.REFUSED, "consent_withdrawn", False)
     final = Path(world.project().workspace_dir) / video_segment_relpath(
@@ -787,7 +787,7 @@ def _assert_refused_and_purged(world: World, key: VideoSegmentKey) -> None:
     )
     assert not final.exists()
     assert world.client.head_object(row.object_key) is None
-    assert world.media() == []
+    assert len(world.media()) == landed
 
 
 def test_video_before_a_decline_and_after_the_next_accept_lands(world: World) -> None:
@@ -797,6 +797,80 @@ def test_video_before_a_decline_and_after_the_next_accept_lands(world: World) ->
     world.drain(world.worker())
     assert world.get(before).state is _S.LANDED
     assert world.get(after).state is _S.LANDED
+
+
+def _left_take(world: World, how: str) -> None:
+    world.start_take()
+    world.ack_audio(0, ((0, 0, 14.0),))
+    if how == "decline":
+        _consent_at(world, False, 4_000)
+    else:
+        world.svc.submit(
+            _cmd("RemoveParticipant", payload={"participant_id": world.guest}),
+            now_wall_ms=world.wall + 4_000,
+        )
+    world.stop_take()
+    world.land_audio()
+
+
+@pytest.mark.parametrize("how", ["decline", "remove"])
+def test_a_guest_who_leaves_mid_take_keeps_the_video_from_before(world: World, how: str) -> None:
+    _left_take(world, how)
+    before = world.row(0, 0, world.mp4(2.0), start=1.0)
+    straddles = world.row(0, 1, world.mp4(2.0), start=3.0)
+    after = world.row(0, 2, world.mp4(2.0), start=6.0)
+    world.drain(world.worker())
+    assert world.get(before).state is _S.LANDED
+    _assert_refused_and_purged(world, straddles, landed=1)
+    _assert_refused_and_purged(world, after, landed=1)
+
+
+def test_a_take_without_consent_windows_refuses_a_guest_still_declined_at_stop(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.record import video_landing_authority as authority
+
+    _left_take(world, "decline")
+    key = world.row(0, 0, world.mp4(2.0), start=1.0)
+    real = authority._roster
+
+    def windowless(project: Any, session_id: str) -> Any:
+        snap = real(project, session_id)
+        takes = [t.model_copy(update={"consent_windows": {}}) for t in snap.takes]
+        return snap.model_copy(update={"takes": takes})
+
+    monkeypatch.setattr(authority, "_roster", windowless)
+    world.drain(world.worker())
+    _assert_refused_and_purged(world, key)
+
+
+def test_a_guest_with_no_consent_window_in_the_take_is_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.record import video_landing_authority as authority
+
+    _declined_take(world)
+    key = world.row(0, 0, world.mp4(2.0), start=1.0)
+    real = authority._roster
+
+    def without_guest(project: Any, session_id: str) -> Any:
+        snap = real(project, session_id)
+        takes = [
+            t.model_copy(
+                update={
+                    "consent_windows": {
+                        pid: spans for pid, spans in t.consent_windows.items() if pid != world.guest
+                    }
+                    or {"someone-else": []}
+                }
+            )
+            for t in snap.takes
+        ]
+        return snap.model_copy(update={"takes": takes})
+
+    monkeypatch.setattr(authority, "_roster", without_guest)
+    world.drain(world.worker())
+    _assert_refused_and_purged(world, key)
 
 
 @pytest.mark.parametrize("state", [_S.OPEN, _S.UPLOADED], ids=["open", "uploaded"])
