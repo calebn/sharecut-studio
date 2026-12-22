@@ -186,10 +186,11 @@ describe("useLevelProfileWarm", () => {
 
   it("retries a deferred unit without launching the next rate", async () => {
     fetchWarm.mockResolvedValueOnce(reply("deferred"));
-    renderHook(() => useWarm(true, false));
+    const { result } = renderHook(() => useWarm(true, false));
     await idle();
     await idle();
     expect(warmCalls()).toHaveLength(1);
+    expect(result.current?.phase).toBe("activity");
     await act(() => vi.advanceTimersByTimeAsync(PROFILE_WARM_RETRY_MS));
     await idle();
     expect(units().map((unit) => unit.sample_rate)).toEqual([
