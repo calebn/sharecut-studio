@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +19,11 @@ from podcast_mcp.project import transcript_context
 from podcast_mcp.util.tracks import dialogue_track_ids
 
 if TYPE_CHECKING:
-    pass
+    from podcast_mcp.edits.audio_cache import TrackAudioCache
+    from podcast_mcp.edits.pause_floor import PeerTrackSpeechIndex
+    from podcast_mcp.edits.session_air import SessionAir
+    from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
+    from podcast_mcp.engines.session_timeline import SessionTimeline
 
 log = logging.getLogger(__name__)
 
@@ -199,6 +203,25 @@ def _clamp_to_candidate(
     if end <= start:
         return None
     return start, end
+
+
+@dataclass(frozen=True)
+class _PrepareContext:
+    """``audio_caches`` holds the other dialogue tracks' decodes for the voiced-speech
+    check of a session ripple; a track absent from it is not checked. ``session_air``
+    is the run's rooms and sounds, read once, for the air a pause trim reads on each
+    track.
+    """
+
+    defaults: dict[str, Any]
+    audio_cache: TrackAudioCache | None = None
+    speaker_context: _SpeakerCutContext | None = None
+    word_index: CutWordIndex | None = None
+    peer_indexes: dict[str, PeerTrackSpeechIndex] | None = None
+    audio_caches: Mapping[str, TrackAudioCache] | None = None
+    session_air: SessionAir | None = None
+    timeline_caches: TrackRmsCacheSet | None = None
+    timeline: SessionTimeline | None = None
 
 
 @dataclass(frozen=True)

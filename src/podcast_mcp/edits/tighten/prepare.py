@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -16,19 +16,20 @@ from podcast_mcp.edits.boundary_snap import (
     sync_optimized_cut_range,
 )
 from podcast_mcp.edits.breath_detect import (
-    PauseAirSkip,
     detect_adjacent_breath,
     extend_cut_for_breaths,
 )
 from podcast_mcp.edits.cut_placement import CutRejected
 from podcast_mcp.edits.cut_proof import shared_timeline_rms_caches
 from podcast_mcp.edits.cut_quality import (
+    CutRisk,
     assess_cut_risk,
     optimize_and_assess,
     recommend_cut_fade_ms,
 )
 from podcast_mcp.edits.cut_safety import ResolvedCutScope
 from podcast_mcp.edits.filler_pacing import (
+    PacedPad,
     apply_filler_pacing,
     pause_trim_is_imperceptible,
 )
@@ -37,9 +38,7 @@ from podcast_mcp.edits.session_air import MeasuredPause, SessionAir
 from podcast_mcp.edits.tighten_reasons import (
     LIKELY_LAUGH_FLAG,
 )
-from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
-    EditDecision,
     EpisodeProject,
 )
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
@@ -57,6 +56,7 @@ from podcast_mcp.edits.tighten.candidate import (
     _cut_span_is_bleed_not_owner,
     _CutCandidate,
     _edit_mode,
+    _PrepareContext,
     _SpeakerCutContext,
 )
 from podcast_mcp.edits.tighten.gate import (
@@ -65,10 +65,14 @@ from podcast_mcp.edits.tighten.gate import (
     _gate_cut_edges,
     _GatedCut,
 )
-from podcast_mcp.edits.tighten.plan import (
-    _cut_minimum_sec,
-    _CutPlan,
+from podcast_mcp.edits.tighten.pause_trim import (
+    _observe_pause,
+    _ObservedPause,
+    _pause_geometry,
+    _PauseGeometry,
+    _retention_trials,
 )
+from podcast_mcp.edits.tighten.plan import _CutPlan
 from podcast_mcp.edits.timeline_ops import LaneUnavailable, bind_pause_effects
 
 log = logging.getLogger(__name__)
@@ -159,7 +163,6 @@ def _compose_review_state(
     *,
     mute_mode: bool,
     flags: tuple[str, ...],
-    gated_guard: Any,
     guard: Any,
 ) -> tuple[str, bool]:
     reason = (
@@ -168,8 +171,6 @@ def _compose_review_state(
     policy = cut_policy.sound_policy(candidate.reason, "mute" if mute_mode else "ripple")
     assert policy is not None
     review_required = candidate.review_only or policy.proposal_review
-    if gated_guard and gated_guard.blocked:
-        review_required = True
     for flag in flags:
         review_required = review_required or flag != _AIR_EDGES_FLAG
         reason = f"{reason}:{flag}"
@@ -180,47 +181,45 @@ def _compose_review_state(
     return reason, review_required
 
 
-def _prepare_candidate(
+@dataclass(frozen=True)
+class _SnappedCut:
+    opt: OptimizedCutRange
+    span: tuple[float, float]
+    risk: CutRisk
+
+
+@dataclass(frozen=True)
+class _PacedCut:
+    opt: OptimizedCutRange
+    span: tuple[float, float]
+    pad: PacedPad | None
+
+
+@dataclass(frozen=True)
+class _PauseTrim:
+    gated: _GatedCut
+    pause_verified_for_coalesce: bool = False
+    peer_observation_span: tuple[float, float] | None = None
+    measured: ResolvedCutScope | None = None
+
+
+def _snap_cut(
     project: EpisodeProject,
     candidate: _CutCandidate,
-    defaults: dict[str, Any],
-    *,
-    audio_cache: TrackAudioCache | None = None,
-    speaker_context: _SpeakerCutContext | None = None,
-    word_index: CutWordIndex | None = None,
-    peer_indexes: dict[str, PeerTrackSpeechIndex] | None = None,
-    audio_caches: Mapping[str, TrackAudioCache] | None = None,
-    session_air: SessionAir | None = None,
-    timeline_caches: TrackRmsCacheSet | None = None,
-    timeline: SessionTimeline | None = None,
-    _retention_retry: bool = False,
-) -> _PreparedCut | CutRejected:
-    """Waveform-optimize, risk-assess and edge-check one candidate. Read-only w.r.t.
-    project (no mutation) -- safe to call from multiple threads concurrently, as
-    long as each call gets its own jump-measurement cache (below); audio_cache
-    (one per track, decoded once) is read-only and safe to share across threads.
-    ``audio_caches`` holds the other dialogue tracks' decodes for the voiced-speech
-    check of a session ripple; a track absent from it is not checked. ``session_air``
-    is the run's rooms and sounds, read once, for the air a pause trim reads on each
-    track.
-    """
-    tighten = defaults.get("tighten", {})
-    leave_in = bool(tighten.get("leave_in_if_risky", True))
+    ctx: _PrepareContext,
+    jump_cache: dict[tuple[str, float], float | None],
+) -> _SnappedCut | CutRejected:
     track_id = candidate.track_id
-    # Fresh per-candidate cache: assess_cut_risk and recommend_cut_fade_ms both
-    # measure the join jump at the same boundaries in the common case (no breath
-    # extension moved them) -- share one measurement instead of taking it twice.
-    jump_cache: dict[tuple[str, float], float | None] = {}
     opt, risk = optimize_and_assess(
         project,
         track_id,
         candidate.start,
         candidate.end,
         filler_confidence=candidate.filler_confidence,
-        defaults=defaults,
+        defaults=ctx.defaults,
         cache=jump_cache,
-        audio_cache=audio_cache,
-        word_index=word_index,
+        audio_cache=ctx.audio_cache,
+        word_index=ctx.word_index,
     )
     cut_start, cut_end = opt.start, opt.end
     if candidate.strictly_bounded:
@@ -236,40 +235,303 @@ def _prepare_candidate(
         track_id,
         cut_start,
         cut_end,
-        defaults=defaults,
-        audio_cache=audio_cache,
-        word_index=word_index,
+        defaults=ctx.defaults,
+        audio_cache=ctx.audio_cache,
+        word_index=ctx.word_index,
     )
     extended = _clamp_to_candidate(candidate, *extend_cut_for_breaths(cut_start, cut_end, breaths))
     if extended is None:
         return CutRejected("bounds")
-    cut_start, cut_end = extended
-    guard_span = (cut_start, cut_end)
     # Sync pre-pacing bounds (strictly_bounded clamp / breath extension) without tagging
     # pacing re-anchor, so unpaced cuts (e.g. pause trims) never receive +pacing_reanchor.
-    opt = _sync_cut_opt(opt, candidate, guard_span, defaults, pacing=False)
+    opt = _sync_cut_opt(opt, candidate, extended, ctx.defaults, pacing=False)
+    return _SnappedCut(opt, extended, risk)
 
-    mute_mode = _edit_mode(tighten) == "mute"
+
+def _pace_cut(
+    project: EpisodeProject,
+    candidate: _CutCandidate,
+    ctx: _PrepareContext,
+    snapped: _SnappedCut,
+    *,
+    mute_mode: bool,
+) -> _PacedCut | CutRejected:
     paced = apply_filler_pacing(
         project,
-        track_id,
-        cut_start,
-        cut_end,
-        defaults=defaults,
+        candidate.track_id,
+        *snapped.span,
+        defaults=ctx.defaults,
         cut_kind=candidate.cut_kind,
         # Bounded candidates never widen or add a pad (pause never grows).
         allow_gap_expand=not candidate.strictly_bounded,
         keeps_time=mute_mode,
-        audio_cache=audio_cache,
+        audio_cache=ctx.audio_cache,
     )
     if paced is None:
         return CutRejected("pacing")
     paced_span = _clamp_to_candidate(candidate, paced.start, paced.end)
     if paced_span is None:
         return CutRejected("bounds")
-    cut_start, cut_end = paced_span
-    if abs(paced_span[0] - guard_span[0]) > 1e-9 or abs(paced_span[1] - guard_span[1]) > 1e-9:
-        opt = _sync_cut_opt(opt, candidate, paced_span, defaults, pacing=True)
+    opt = snapped.opt
+    if abs(paced_span[0] - snapped.span[0]) > 1e-9 or abs(paced_span[1] - snapped.span[1]) > 1e-9:
+        opt = _sync_cut_opt(opt, candidate, paced_span, ctx.defaults, pacing=True)
+    return _PacedCut(opt, paced_span, paced.pad)
+
+
+def _gate_paced_cut(
+    project: EpisodeProject,
+    candidate: _CutCandidate,
+    ctx: _PrepareContext,
+    paced: _PacedCut,
+    *,
+    mute_mode: bool,
+) -> _GatedCut | CutRejected:
+    plan = _CutPlan.for_cut(*paced.span, mute=mute_mode, pad=paced.pad, reason=candidate.reason)
+    gated = _gate_cut_edges(
+        project,
+        candidate,
+        plan,
+        defaults=ctx.defaults,
+        audio_cache=ctx.audio_cache,
+        audio_caches=ctx.audio_caches,
+        word_index=ctx.word_index,
+        session_air=ctx.session_air,
+        timeline_caches=ctx.timeline_caches,
+        speaker_context=ctx.speaker_context,
+    )
+    if not isinstance(gated, _GatedCut):
+        return gated
+    final = (gated.plan.start, gated.plan.end)
+    if _clamp_to_candidate(candidate, *final) != final:
+        return CutRejected("bounds")
+    return gated
+
+
+def _trim_pause(
+    project: EpisodeProject,
+    candidate: _CutCandidate,
+    ctx: _PrepareContext,
+    gated: _GatedCut,
+    jump_cache: dict[tuple[str, float], float | None],
+    *,
+    late_peer_checks: Callable[[], ResolvedCutScope | CutRejected],
+    retention_retry: bool,
+) -> _PauseTrim | _PreparedCut | CutRejected:
+    track_id = candidate.track_id
+    plan = gated.plan
+    geometry = _pause_geometry(project, candidate, ctx, plan)
+    if isinstance(geometry, CutRejected):
+        return geometry
+    splice_fade_ms = recommend_cut_fade_ms(
+        project,
+        track_id,
+        plan.start,
+        plan.end,
+        cut_kind="pause",
+        defaults=ctx.defaults,
+        cache=jump_cache,
+        audio_cache=ctx.audio_cache,
+    )
+    observed = _observe_pause(project, candidate, ctx, plan, geometry, splice_fade_ms)
+    if isinstance(observed, CutRejected):
+        return observed
+    original = cut_placement.original_pause_support(
+        project, track_id, geometry.words, observed.observation, timeline=geometry.timeline
+    )
+    if isinstance(original, CutRejected):
+        return original
+    quiet = merge_intervals(
+        (float(piece.source_start), float(piece.source_end)) for piece in original.pieces
+    )
+    retained = sum(hi - lo for lo, hi in subtract_intervals(quiet, [(plan.start, plan.end)]))
+    before, after = geometry.words
+    floor, _solo = retained_pause_floor_sec(
+        project,
+        track_id,
+        before.end,
+        after.start,
+        ctx.defaults,
+        ctx.peer_indexes,
+        timeline=geometry.timeline,
+    )
+    shortfall = max(0.0, floor - retained)
+    if shortfall > 1e-6:
+        if retention_retry or original.seconds < floor - 1e-6:
+            return CutRejected("no_air")
+        return _retry_narrower_trim(
+            project,
+            candidate,
+            replace(ctx, session_air=observed.air),
+            _retention_trials(candidate, plan, quiet, floor, shortfall),
+            late_peer_checks=late_peer_checks,
+        )
+    trim = _bind_pause_trim(project, candidate, ctx, gated, geometry, observed)
+    if isinstance(trim, CutRejected) or not isinstance(observed.observation, MeasuredPause):
+        return trim
+    return _measure_pause_scope(project, candidate, ctx, trim, geometry, observed)
+
+
+def _retry_narrower_trim(
+    project: EpisodeProject,
+    candidate: _CutCandidate,
+    ctx: _PrepareContext,
+    trials: list[tuple[float, float]],
+    *,
+    late_peer_checks: Callable[[], ResolvedCutScope | CutRejected],
+) -> _PreparedCut | CutRejected:
+    for start, end in trials:
+        preserved = replace(
+            candidate,
+            start=start,
+            end=end,
+            min_start=start,
+            max_end=end,
+            decision_id=candidate.hit_id,
+        )
+        retry = _prepare_candidate(project, preserved, ctx, _retention_retry=True)
+        if isinstance(retry, CutRejected):
+            continue
+        finished = _finish_candidate(project, retry, ctx.defaults, audio_cache=ctx.audio_cache)
+        if not isinstance(finished, CutRejected):
+            # The retry only vouches for its narrower span; the parent still owes
+            # the checks it would have failed before the retry existed.
+            late = late_peer_checks()
+            if isinstance(late, CutRejected):
+                return late
+            return replace(retry, candidate=candidate)
+    return CutRejected("no_air")
+
+
+def _bind_pause_trim(
+    project: EpisodeProject,
+    candidate: _CutCandidate,
+    ctx: _PrepareContext,
+    gated: _GatedCut,
+    geometry: _PauseGeometry,
+    observed: _ObservedPause,
+) -> _PauseTrim | CutRejected:
+    plan, span = gated.plan, geometry.span
+    removal = RippleRemoval.of([TrackExtent(candidate.track_id, float(span[0]), float(span[1]))])
+    loss = float(span[1] - span[0]) - (plan.replace_gap_sec or 0.0)
+    session_silence = observed.air.silence_around(float(span[0]), float(span[1]))
+    heard = gated.heard_pause or session_silence or candidate.pause_sec
+    pause_verified_for_coalesce = session_silence is not None and heard == session_silence
+    if loss <= 0:
+        return CutRejected("pause_not_shorter")
+    if heard is not None and pause_trim_is_imperceptible(loss, heard):
+        return CutRejected("imperceptible")
+    effects = bind_pause_effects(
+        project,
+        float(span[0]),
+        removal,
+        observation=observed.observation,
+        splice_fade_ms=observed.splice_fade_ms,
+        defaults=ctx.defaults,
+    )
+    if isinstance(effects, LaneUnavailable):
+        return CutRejected("pause_effects", (effects,))
+    gated = replace(gated, plan=replace(plan, effects=effects), heard_pause=heard)
+    return _PauseTrim(gated, pause_verified_for_coalesce)
+
+
+def _measure_pause_scope(
+    project: EpisodeProject,
+    candidate: _CutCandidate,
+    ctx: _PrepareContext,
+    trim: _PauseTrim,
+    geometry: _PauseGeometry,
+    observed: _ObservedPause,
+) -> _PauseTrim | CutRejected:
+    track_id = candidate.track_id
+    plan = trim.gated.plan
+    st = geometry.timeline
+    observation_span = observed.observation_span
+    final_span = st.exact_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
+    if final_span is None or not (
+        observation_span[0] <= final_span[0] < final_span[1] <= observation_span[1]
+    ):
+        return CutRejected("source_geometry")
+    support = tuple(
+        (float(s), float(e))
+        for s, e in st.map_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
+    )
+    try:
+        outcome = _cut_scope(
+            project,
+            track_id,
+            plan.start,
+            plan.end,
+            peer_scoped=True,
+            defaults=ctx.defaults,
+            caches=ctx.timeline_caches,
+            speaker_context=ctx.speaker_context,
+            _admissible_spans=support,
+        )
+    except ValueError:
+        return CutRejected("scope")
+    if isinstance(outcome, CutRejected):
+        return outcome
+    return replace(
+        trim,
+        gated=replace(trim.gated, guard=outcome.guard),
+        peer_observation_span=observation_span,
+        measured=outcome,
+    )
+
+
+def _assess_shipped_cut(
+    project: EpisodeProject,
+    candidate: _CutCandidate,
+    ctx: _PrepareContext,
+    plan: _CutPlan,
+    opt: OptimizedCutRange,
+    risk: CutRisk,
+    jump_cache: dict[tuple[str, float], float | None],
+) -> tuple[OptimizedCutRange, CutRisk]:
+    span = (plan.start, plan.end)
+    opt = _sync_cut_opt(opt, candidate, span, ctx.defaults)
+    if not plan.checks.score_joins or span != (opt.start, opt.end) or opt_was_reanchored(opt):
+        # Risk was measured on the optimized span, as a splice; re-assess the cut that ships.
+        risk = assess_cut_risk(
+            project,
+            candidate.track_id,
+            *span,
+            filler_confidence=candidate.filler_confidence,
+            boundary_confidence=opt.confidence,
+            defaults=ctx.defaults,
+            cache=jump_cache,
+            audio_cache=ctx.audio_cache,
+            word_index=ctx.word_index,
+            score_joins=plan.checks.score_joins,
+        )
+    return opt, risk
+
+
+def _prepare_candidate(
+    project: EpisodeProject,
+    candidate: _CutCandidate,
+    ctx: _PrepareContext,
+    *,
+    _retention_retry: bool = False,
+) -> _PreparedCut | CutRejected:
+    """Waveform-optimize, risk-assess and edge-check one candidate. Read-only w.r.t.
+    project (no mutation) -- safe to call from multiple threads concurrently, as
+    long as each call gets its own jump-measurement cache (below); ctx.audio_cache
+    (one per track, decoded once) is read-only and safe to share across threads.
+    """
+    tighten = ctx.defaults.get("tighten", {})
+    leave_in = bool(tighten.get("leave_in_if_risky", True))
+    # Fresh per-candidate cache: assess_cut_risk and recommend_cut_fade_ms both
+    # measure the join jump at the same boundaries in the common case (no breath
+    # extension moved them) -- share one measurement instead of taking it twice.
+    jump_cache: dict[tuple[str, float], float | None] = {}
+    snapped = _snap_cut(project, candidate, ctx, jump_cache)
+    if isinstance(snapped, CutRejected):
+        return snapped
+    mute_mode = _edit_mode(tighten) == "mute"
+    paced = _pace_cut(project, candidate, ctx, snapped, mute_mode=mute_mode)
+    if isinstance(paced, CutRejected):
+        return paced
     # A ripple is a session cut whoever speaks over it: peer speech is a review flag the
     # person confirms at approval, never a narrower scope. Only a mute stays on its track.
     scope = "track" if mute_mode else "session"
@@ -279,257 +541,38 @@ def _prepare_candidate(
         _late_peer_checks,
         project,
         candidate,
-        guard_span=guard_span,
-        scope_span=(cut_start, cut_end),
+        guard_span=snapped.span,
+        scope_span=paced.span,
         mute_mode=mute_mode,
-        defaults=defaults,
-        timeline_caches=timeline_caches,
-        speaker_context=speaker_context,
-        word_index=word_index,
+        defaults=ctx.defaults,
+        timeline_caches=ctx.timeline_caches,
+        speaker_context=ctx.speaker_context,
+        word_index=ctx.word_index,
     )
-    plan = _CutPlan.for_cut(
-        cut_start, cut_end, mute=mute_mode, pad=paced.pad, reason=candidate.reason
-    )
-    gated = _gate_cut_edges(
-        project,
-        candidate,
-        plan,
-        defaults=defaults,
-        audio_cache=audio_cache,
-        audio_caches=audio_caches,
-        word_index=word_index,
-        session_air=session_air,
-        timeline_caches=timeline_caches,
-        speaker_context=speaker_context,
-    )
-    if not isinstance(gated, _GatedCut):
+    gated = _gate_paced_cut(project, candidate, ctx, paced, mute_mode=mute_mode)
+    if isinstance(gated, CutRejected):
         return gated
-    plan, guard, flags = gated.plan, gated.guard, gated.flags
-    peer_observation_span = None
-    pause_verified_for_coalesce = False
-    measured: ResolvedCutScope | None = None
-    if _clamp_to_candidate(candidate, plan.start, plan.end) != (plan.start, plan.end):
-        return CutRejected("bounds")
+    trim = _PauseTrim(gated)
     if candidate.cut_kind == "pause" and not mute_mode:
-        st = timeline or (session_air.timeline if session_air else None) or SessionTimeline(project)
-        words = cut_placement.pause_words(
+        outcome = _trim_pause(
             project,
-            candidate.track_id,
-            candidate.start,
-            candidate.gap_end or candidate.end,
-            timeline=st,
+            candidate,
+            ctx,
+            gated,
+            jump_cache,
+            late_peer_checks=late_peer_checks,
+            retention_retry=_retention_retry,
         )
-        if isinstance(words, CutRejected):
-            return words
-        before, after = words
-        before_span = st.exact_source_span(track_id, SourceSec(before.start), SourceSec(before.end))
-        after_span = st.exact_source_span(track_id, SourceSec(after.start), SourceSec(after.end))
-        span = st.exact_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
-        if before_span is None or after_span is None or span is None:
-            return CutRejected("source_geometry")
-        air = session_air or SessionAir(
-            project,
-            audio_caches={
-                **(audio_caches or {}),
-                **({track_id: audio_cache} if audio_cache is not None else {}),
-            },
-            timeline=st,
-        )
-        splice_fade_ms = recommend_cut_fade_ms(
-            project,
-            track_id,
-            plan.start,
-            plan.end,
-            cut_kind="pause",
-            defaults=defaults,
-            cache=jump_cache,
-            audio_cache=audio_cache,
-        )
-        held_edit = EditDecision(
-            id=candidate.hit_id,
-            track_id=track_id,
-            start=plan.start,
-            end=plan.end,
-            crossfade_ms=splice_fade_ms,
-            timebase="source",
-        )
-        held_args = (project, held_edit, span, words, defaults)
-        held = (
-            cut_placement.held_pause_observation_span(*held_args, timeline=timeline)
-            if timeline is not None
-            else cut_placement.held_pause_observation_span(*held_args)
-        )
-        acoustic = bool(tighten.get("breath_handling", {}).get("enabled", True))
-        observation_span = (held.lo, held.hi)
-        observation = air.pause_observation(*observation_span, acoustic=acoustic, proposing=True)
-        if isinstance(observation, PauseAirSkip):
-            return CutRejected(observation.value)
-        original = cut_placement.original_pause_support(
-            project, track_id, words, observation, timeline=st
-        )
-        if isinstance(original, CutRejected):
-            return original
-        quiet = merge_intervals(
-            (float(piece.source_start), float(piece.source_end)) for piece in original.pieces
-        )
-        retained = sum(hi - lo for lo, hi in subtract_intervals(quiet, [(plan.start, plan.end)]))
-        floor, _solo = retained_pause_floor_sec(
-            project, track_id, before.end, after.start, defaults, peer_indexes, timeline=st
-        )
-        shortfall = max(0.0, floor - retained)
-        if shortfall > 1e-6:
-            if _retention_retry or original.seconds < floor - 1e-6:
-                return CutRejected("no_air")
-            inside = [
-                (max(lo, plan.start), min(hi, plan.end))
-                for lo, hi in quiet
-                if min(hi, plan.end) > max(lo, plan.start)
-            ]
-
-            def reserve(amount: float, *, right: bool) -> float | None:
-                remaining = amount
-                for lo, hi in reversed(inside) if right else inside:
-                    if hi - lo >= remaining - 1e-6:
-                        return hi - remaining if right else lo + remaining
-                    remaining -= hi - lo
-                return None
-
-            trials = []
-            if quiet:
-                lo, hi = quiet[-1]
-                preferred = hi - floor
-                if lo <= preferred and plan.start < preferred < plan.end:
-                    trials.append((plan.start, preferred))
-            right = reserve(shortfall, right=True)
-            left = reserve(shortfall, right=False)
-            if right is not None:
-                trials.append((plan.start, right))
-            if left is not None:
-                trials.append((left, plan.end))
-            split_left = reserve(shortfall / 2, right=False)
-            split_right = reserve(shortfall / 2, right=True)
-            if split_left is not None and split_right is not None:
-                trials.append((split_left, split_right))
-            seen = set()
-            for start, end in trials:
-                if (
-                    (start, end) in seen
-                    or start < plan.start
-                    or end > plan.end
-                    or end - start <= _cut_minimum_sec(candidate)
-                    or (start, end) == (plan.start, plan.end)
-                ):
-                    continue
-                seen.add((start, end))
-                preserved = replace(
-                    candidate,
-                    start=start,
-                    end=end,
-                    min_start=start,
-                    max_end=end,
-                    decision_id=candidate.hit_id,
-                )
-                retry = _prepare_candidate(
-                    project,
-                    preserved,
-                    defaults,
-                    audio_cache=audio_cache,
-                    speaker_context=speaker_context,
-                    word_index=word_index,
-                    peer_indexes=peer_indexes,
-                    audio_caches=audio_caches,
-                    session_air=air,
-                    timeline_caches=timeline_caches,
-                    timeline=timeline,
-                    _retention_retry=True,
-                )
-                if isinstance(retry, CutRejected):
-                    continue
-                finished = _finish_candidate(project, retry, defaults, audio_cache=audio_cache)
-                if not isinstance(finished, CutRejected):
-                    # The retry only vouches for its narrower span; the parent still owes
-                    # the checks it would have failed before the retry existed.
-                    late = late_peer_checks()
-                    if isinstance(late, CutRejected):
-                        return late
-                    return replace(retry, candidate=candidate)
-            return CutRejected("no_air")
-        removal = RippleRemoval.of([TrackExtent(track_id, float(span[0]), float(span[1]))])
-        loss = float(span[1] - span[0]) - (plan.replace_gap_sec or 0.0)
-        session_silence = air.silence_around(float(span[0]), float(span[1]))
-        heard = gated.heard_pause or session_silence or candidate.pause_sec
-        pause_verified_for_coalesce = session_silence is not None and heard == session_silence
-        gated = replace(gated, heard_pause=heard)
-        if loss <= 0:
-            return CutRejected("pause_not_shorter")
-        if heard is not None and pause_trim_is_imperceptible(loss, heard):
-            return CutRejected("imperceptible")
-        effects = bind_pause_effects(
-            project,
-            float(span[0]),
-            removal,
-            observation=observation,
-            splice_fade_ms=splice_fade_ms,
-            defaults=defaults,
-        )
-        if isinstance(effects, LaneUnavailable):
-            return CutRejected("pause_effects", (effects,))
-        plan = replace(plan, effects=effects)
-        if isinstance(observation, MeasuredPause):
-            final_span = st.exact_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
-            if final_span is None or not (
-                observation_span[0] <= final_span[0] < final_span[1] <= observation_span[1]
-            ):
-                return CutRejected("source_geometry")
-            support = tuple(
-                (float(s), float(e))
-                for s, e in st.map_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
-            )
-            try:
-                outcome = _cut_scope(
-                    project,
-                    track_id,
-                    plan.start,
-                    plan.end,
-                    peer_scoped=True,
-                    defaults=defaults,
-                    caches=timeline_caches,
-                    speaker_context=speaker_context,
-                    _admissible_spans=support,
-                )
-            except ValueError:
-                return CutRejected("scope")
-            if isinstance(outcome, CutRejected):
-                return outcome
-            measured = outcome
-            guard = measured.guard
-            gated = replace(gated, guard=guard)
-            peer_observation_span = observation_span
-    checks = plan.checks
-    cut_start, cut_end = plan.start, plan.end
-    opt = _sync_cut_opt(opt, candidate, (cut_start, cut_end), defaults)
-    if (
-        not checks.score_joins
-        or (cut_start, cut_end) != (opt.start, opt.end)
-        or opt_was_reanchored(opt)
-    ):
-        # Risk was measured on the optimized span, as a splice; re-assess the cut that ships.
-        risk = assess_cut_risk(
-            project,
-            track_id,
-            cut_start,
-            cut_end,
-            filler_confidence=candidate.filler_confidence,
-            boundary_confidence=opt.confidence,
-            defaults=defaults,
-            cache=jump_cache,
-            audio_cache=audio_cache,
-            word_index=word_index,
-            score_joins=checks.score_joins,
-        )
+        if not isinstance(outcome, _PauseTrim):
+            return outcome
+        trim = outcome
+    plan, guard = trim.gated.plan, trim.gated.guard
+    opt, risk = _assess_shipped_cut(
+        project, candidate, ctx, plan, paced.opt, snapped.risk, jump_cache
+    )
 
     reason, review_required = _compose_review_state(
-        candidate, mute_mode=mute_mode, flags=flags, gated_guard=gated.guard, guard=guard
+        candidate, mute_mode=mute_mode, flags=gated.flags, guard=guard
     )
 
     if risk.too_risky:
@@ -542,7 +585,7 @@ def _prepare_candidate(
     if isinstance(first_scope, CutRejected):
         return first_scope
     # A measured pause is judged by its own, later scope; every other cut by the first.
-    resolved = first_scope if measured is None else measured
+    resolved = first_scope if trim.measured is None else trim.measured
     if not mute_mode and resolved.scope == "track":
         review_required = True
 
@@ -554,9 +597,9 @@ def _prepare_candidate(
         scope=scope,
         reason=reason,
         review_required=review_required,
-        heard_pause=gated.heard_pause,
-        pause_verified_for_coalesce=pause_verified_for_coalesce,
-        peer_observation_span=peer_observation_span,
+        heard_pause=trim.gated.heard_pause,
+        pause_verified_for_coalesce=trim.pause_verified_for_coalesce,
+        peer_observation_span=trim.peer_observation_span,
         peers_speaking=bool(guard is not None and guard.blocked),
     )
 
@@ -648,9 +691,7 @@ def _analyze_candidate(
     session_air: SessionAir | None = None,
     timeline_caches: TrackRmsCacheSet | None = None,
 ) -> _AnalyzedCut | CutRejected:
-    prepared = _prepare_candidate(
-        project,
-        candidate,
+    ctx = _PrepareContext(
         defaults,
         audio_cache=audio_cache,
         speaker_context=speaker_context,
@@ -660,6 +701,7 @@ def _analyze_candidate(
         session_air=session_air,
         timeline_caches=timeline_caches,
     )
+    prepared = _prepare_candidate(project, candidate, ctx)
     if isinstance(prepared, CutRejected):
         return prepared
     return _finish_candidate(project, prepared, defaults, audio_cache=audio_cache)
@@ -693,9 +735,7 @@ def analyze_candidates(
         timeline_caches = shared_timeline_rms_caches(project, defaults=defaults)
 
     def analyze(candidate: _CutCandidate) -> _AnalyzedCut | CutRejected:
-        prepared = _prepare_candidate(
-            project,
-            candidate,
+        ctx = _PrepareContext(
             defaults,
             audio_cache=audio_caches.get(candidate.track_id),
             speaker_context=speaker_context,
@@ -706,10 +746,9 @@ def analyze_candidates(
             timeline_caches=timeline_caches,
             timeline=timeline,
         )
+        prepared = _prepare_candidate(project, candidate, ctx)
         if isinstance(prepared, CutRejected):
             return prepared
-        return _finish_candidate(
-            project, prepared, defaults, audio_cache=audio_caches.get(candidate.track_id)
-        )
+        return _finish_candidate(project, prepared, defaults, audio_cache=ctx.audio_cache)
 
     return run_parallel(candidates, analyze, max_workers=max_workers)
