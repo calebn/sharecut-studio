@@ -810,7 +810,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   `_expand_camera_spans` split windows by active co-camera sets, keeping the first
   9 distinct cameras (`normalize_shot_cameras`, `MAX_SHOT_CAMERAS`);
   `compute_composite_tile_rects` draws the render plan contract's cells
-  (`layout_grid`) on even pixel edges, and `build_composite_chunk_render_args`
+  (`layout_grid`) on edges rounded down to even pixels (a tile can be 1 px smaller
+  than the plan's slot where a cut falls on an odd pixel), and `build_composite_chunk_render_args`
   overlays each tile on a black canvas. The NLE handoff gives each camera its own
   video track (V1 to V9) tagged with the layout name.
 - **Cover crops (`Camera.framing_default`, `Shot.framing`):** `resolve_frame_box`
