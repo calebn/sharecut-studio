@@ -1,11 +1,7 @@
 import { commandLabel } from "../../commands/labels";
 import { ToggleButton } from "../../ui";
 
-/**
- * The visible way into and out of Script focus (Shift+T): the timeline folds
- * to its overview strip and the Script takes the stage. One button for both
- * homes, the timeline corner and the focus bar over the Script.
- */
+/** Shared by the timeline corner and the focus bar, so one button covers both ways in and out of Script focus. */
 export function ScriptFocusButton({
   on,
   onToggle,
