@@ -490,16 +490,17 @@ class CameraFrameMixin:
         ]
 
     def picture_at(self, t: float) -> Picture:
-        cameras = self._project.timeline.cameras
-        if not cameras:
-            return Picture("no_camera", None, None)
         shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
-        current = _shot_at(shots, t)
-        order = self._angle_order(current, shots, t)
-        if current is not None and current.cam in order:
+        return self._picture_at(t, shots, _shot_at(shots, t))
+
+    def _picture_at(self, t: float, shots: Sequence[Shot], current: Shot | None) -> Picture:
+        """*shots* is sorted by start and *current* is the one playing at *t*."""
+        cameras = self._project.timeline.cameras
+        if current is not None and any(cam.id == current.cam for cam in cameras):
             first = _usable(self.camera_frame_at(current.cam, t), allow_hold=True)
             if first is not None:
                 return Picture("hold" if first.how == "hold" else "frame", first.camera_id, first)
+        order = self._angle_order(current, shots, t)
         for allow_hold in (False, True):
             for cam_id in order:
                 frame = _usable(self.camera_frame_at(cam_id, t), allow_hold=allow_hold)
@@ -529,8 +530,8 @@ class CameraFrameMixin:
         out: list[PictureSpan] = []
         for lo, hi in pairwise(sorted(points)):
             mid = (lo + hi) / 2.0
-            picture = self.picture_at(mid)
             current = _shot_at(shots, mid)
+            picture = self._picture_at(mid, shots, current)
             also = tuple(current.also) if current and current.cam == picture.camera_id else ()
             piece = PictureSpan(lo, hi, picture.kind, picture.camera_id, also)
             if out and replace(out[-1], end=hi) == replace(piece, start=out[-1].start):
