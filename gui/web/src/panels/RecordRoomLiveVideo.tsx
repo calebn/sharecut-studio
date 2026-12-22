@@ -29,6 +29,7 @@ export type RecordRoomLiveVideoProps = {
   readonly online?: boolean;
   readonly viewerWidth?: ViewerWidth;
   readonly audioUploadActive?: boolean;
+  readonly snapshotReceivedAtMs?: number | null;
   readonly people?: readonly {
     readonly id?: string;
     readonly speaking?: boolean;
@@ -54,6 +55,7 @@ type RecordRoomLiveVideoActiveProps = RecordRoomLiveVideoProps & {
 
 function RecordRoomLiveVideoActive({
   snapshot,
+  snapshotReceivedAtMs,
   localParticipantId,
   online = true,
   viewerWidth = "desktop",
@@ -99,10 +101,16 @@ function RecordRoomLiveVideoActive({
   const cameraGranted = cameraStatus === "granted";
   const preflightCameraGranted =
     !cameraGrantFailed(cameraStatus) && cameraStatus !== "lost";
-  const clockRef = useRef({ snapshot, receivedAtMs: performance.now() });
+  const clockRef = useRef({
+    snapshot,
+    receivedAtMs: snapshotReceivedAtMs ?? performance.now(),
+  });
   useEffect(() => {
-    clockRef.current = { snapshot, receivedAtMs: performance.now() };
-  }, [snapshot]);
+    clockRef.current = {
+      snapshot,
+      receivedAtMs: snapshotReceivedAtMs ?? performance.now(),
+    };
+  }, [snapshot, snapshotReceivedAtMs]);
   const takeClockSec = useCallback(() => {
     const { snapshot: latest, receivedAtMs } = clockRef.current;
     return recordingClockMs(latest, performance.now() - receivedAtMs) / 1000;

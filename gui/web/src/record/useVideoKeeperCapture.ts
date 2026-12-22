@@ -135,10 +135,8 @@ export function useVideoKeeperCapture(
   const [prevAudioUploadProp, setPrevAudioUploadProp] = useState(
     audioUploadActiveProp,
   );
-  const [prevStorageResetKey, setPrevStorageResetKey] =
-    useState(storageResetKey);
   const [prevUploadScopeKey, setPrevUploadScopeKey] = useState(uploadScopeKey);
-  const [opfsUnavailable, setOpfsUnavailable] = useState(false);
+  const [opfsDeniedKey, setOpfsDeniedKey] = useState<string | null>(null);
   const [preflight, setPreflight] = useState<VideoPreflightReport | null>(null);
   const [preflighting, setPreflighting] = useState(false);
   const [status, setStatus] = useState<VideoKeeperStatus | null>(null);
@@ -158,7 +156,7 @@ export function useVideoKeeperCapture(
     setStatus(null);
     setPacerSnapshot(null);
     setUploadStats(EMPTY_UPLOAD_STATS);
-    setOpfsUnavailable(false);
+    setOpfsDeniedKey(null);
     setAudioUploadOverride(null);
     setError(null);
   }
@@ -166,19 +164,16 @@ export function useVideoKeeperCapture(
     setPrevAudioUploadProp(audioUploadActiveProp);
     setAudioUploadOverride(null);
   }
-  if (prevStorageResetKey !== storageResetKey) {
-    setPrevStorageResetKey(storageResetKey);
-    setOpfsUnavailable(false);
-  }
   if (prevUploadScopeKey !== uploadScopeKey) {
     setPrevUploadScopeKey(uploadScopeKey);
     setUploadStats(EMPTY_UPLOAD_STATS);
+    setOpfsDeniedKey(null);
   }
 
   const storageMode: VideoKeeperStorageMode =
     writer !== undefined
       ? "custom"
-      : storageBackend !== undefined || (opfsEligible && !opfsUnavailable)
+      : storageBackend !== undefined || (opfsEligible && opfsDeniedKey === null)
         ? "opfs"
         : "memory";
 
@@ -206,12 +201,12 @@ export function useVideoKeeperCapture(
     uploadSegmentRef.current = uploadSegment;
   }, [uploadSegment]);
   const takeProgressRef = useRef<TakeProgress>({
-    takeIndex,
+    takeKey: "",
     nextSegmentIndex: 0,
     totalDurableBytes: 0,
     endSec: 0,
   });
-  const runtimeTakeIndexRef = useRef<number>(takeIndex);
+  const runtimeTakeKeyRef = useRef("");
 
   const releaseAudioGate = useCallback(() => {
     const release = audioGateReleaseRef.current;
@@ -254,14 +249,12 @@ export function useVideoKeeperCapture(
     return nextPacer;
   }, [enabled, pacerOptions, online, audioUploadActive, syncAudioGate]);
 
-  const takeIndexRef = useRef(takeIndex);
   const writerKeyRef = useRef(writerKey);
   const prevResetKeyRef = useRef(storageResetKey);
   const prevUploadScopeRef = useRef(uploadScopeKey);
   useInsertionEffect(() => {
-    takeIndexRef.current = takeIndex;
     writerKeyRef.current = writerKey;
-  }, [takeIndex, writerKey]);
+  }, [writerKey]);
 
   const resetTakeUploads = useCallback(() => {
     uploadEpochRef.current += 1;
@@ -281,7 +274,7 @@ export function useVideoKeeperCapture(
       if (existing && existing.key === writerKey) {
         return existing;
       }
-      if (!opfsEligible || opfsUnavailable) {
+      if (!opfsEligible || opfsDeniedKey === writerKey) {
         return null;
       }
       const callEpoch = epochRef.current;
@@ -295,7 +288,7 @@ export function useVideoKeeperCapture(
         takeIndex,
         opfsRoot,
         onOpfsDenied: () => {
-          if (mountedRef.current) setOpfsUnavailable(true);
+          if (mountedRef.current) setOpfsDeniedKey(callWriterKey);
         },
       });
       if (!nextEntry) return null;
@@ -316,12 +309,13 @@ export function useVideoKeeperCapture(
         retireOwnedVideoWriter(winner);
       }
       ownedOpfsWriterRef.current = nextEntry;
+      setOpfsDeniedKey(null);
       return nextEntry;
     }, [
       writer,
       writerKey,
       opfsEligible,
-      opfsUnavailable,
+      opfsDeniedKey,
       storageBackend,
       validSessionId,
       validParticipantId,
@@ -392,7 +386,7 @@ export function useVideoKeeperCapture(
     resetTakeUploads();
     fallbackWriterRef.current = null;
     takeProgressRef.current = {
-      takeIndex: takeIndexRef.current,
+      takeKey: "",
       nextSegmentIndex: 0,
       totalDurableBytes: 0,
       endSec: 0,
@@ -545,6 +539,7 @@ export function useVideoKeeperCapture(
 
       return executeHookStartRecording({
         takeIndex,
+        uploadScopeKey,
         cameraId: normalizedCameraId,
         bucketConfigured,
         preflightParams,
@@ -569,7 +564,7 @@ export function useVideoKeeperCapture(
           (fallbackWriterRef.current ??= createMemoryWriterSink()),
         takeProgressRef,
         runtimeRef,
-        runtimeTakeIndexRef,
+        runtimeTakeKeyRef,
         runtimeOwnedWriterRef,
         ownedOpfsWriterRef,
         captureRef,
@@ -592,6 +587,7 @@ export function useVideoKeeperCapture(
       preflightParams,
       normalizedCameraId,
       takeIndex,
+      uploadScopeKey,
       bucketConfigured,
       nowMs,
       audioClockSec,
@@ -620,7 +616,7 @@ export function useVideoKeeperCapture(
         if (!nextStatus) return null;
         takeProgressRef.current = advanceTakeProgress(
           takeProgressRef.current,
-          runtimeTakeIndexRef.current,
+          runtimeTakeKeyRef.current,
           nextStatus,
         );
         if (mountedRef.current) {

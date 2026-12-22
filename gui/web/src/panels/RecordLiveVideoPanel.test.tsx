@@ -331,6 +331,34 @@ describe("RecordLiveVideoPanel", () => {
     expect(screen.queryByText(/MiB saved/)).toBeNull();
   });
 
+  it("does not title a memory-held backlog as saved on this device", () => {
+    render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        keeperSegments={[]}
+        browserKeeper={{
+          preflight: null,
+          tier: "K2",
+          badge: null,
+          storageMode: "memory",
+          status: null,
+          pacerSnapshot: null,
+          audioUploadActive: false,
+          error: null,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("region", { name: "Held on this page only" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Saved on this device")).toBeNull();
+    expect(screen.queryByText(/on device/)).toBeNull();
+  });
+
   it("renders durable bytes saved and sealed segments count in active and stopped keeper states", async () => {
     const { container, rerender } = render(
       <RecordLiveVideoPanel

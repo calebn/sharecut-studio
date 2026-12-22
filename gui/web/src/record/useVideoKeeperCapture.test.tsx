@@ -1078,6 +1078,83 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     unmount();
   });
 
+  it.each([
+    ["sessionId", { sessionId: "room-b", participantId: "p_a" }],
+    ["participantId", { sessionId: "room-a", participantId: "p_b" }],
+  ])("starts take progress over when %s changes mid-take", async (_, next) => {
+    let clockSec = 100;
+    const spans: [number, number, number][] = [];
+    const { result, rerender, unmount } = renderHook(
+      (scope: { sessionId: string; participantId: string }) =>
+        useVideoKeeperCapture({
+          ...hookOptions(),
+          ...scope,
+          writer: makeMemoryWriter(),
+          takeClockSec: () => clockSec,
+          onSegmentSealed: (segment) =>
+            spans.push([
+              segment.segmentIndex,
+              segment.segmentStartedSec,
+              segment.segmentEndedSec,
+            ]),
+        }),
+      { initialProps: { sessionId: "room-a", participantId: "p_a" } },
+    );
+
+    await act(async () => {
+      await result.current.startRecording();
+      await result.current.pushFragment({
+        data: new Uint8Array([1]),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+    });
+    rerender(next);
+    clockSec = 0;
+    await act(async () => {
+      await result.current.stopRecording();
+    });
+    await recordSegment(() => result.current, new Uint8Array([2]));
+
+    expect(spans).toEqual([
+      [0, 100, 102],
+      [0, 0, 2],
+    ]);
+    unmount();
+  });
+
+  it("does not call a memory-held take's bytes saved after the take changes", async () => {
+    vi.stubGlobal("navigator", {
+      storage: {
+        getDirectory: async () => {
+          throw new DOMException("Denied", "SecurityError");
+        },
+      },
+    });
+    try {
+      const { result, rerender, unmount } = renderHook(
+        ({ takeIndex }: { takeIndex: number }) =>
+          useVideoKeeperCapture({
+            ...hookOptions(),
+            sessionId: "room-denied",
+            participantId: "p_ok",
+            takeIndex,
+          }),
+        { initialProps: { takeIndex: 0 } },
+      );
+      await recordSegment(() => result.current, new Uint8Array([1, 2]));
+      expect(result.current.storageMode).toBe("memory");
+
+      rerender({ takeIndex: 1 });
+
+      expect(result.current.status?.totalDurableBytes).toBe(2);
+      expect(result.current.storageMode).toBe("memory");
+      unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("closes a finished take's OPFS writer only after its uploads are done", async () => {
     const base = createCrashableVideoStorage();
     let closed = 0;
