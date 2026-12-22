@@ -1032,6 +1032,8 @@ read pipeline settings.
 | `PODCAST_RATE_LIMIT_READ_BURST` | `60` | Burst allowance for host read requests. |
 | `PODCAST_RATE_LIMIT_MUTATE_RPM` | `60` | Requests per minute allowed for host mutating requests. |
 | `PODCAST_RATE_LIMIT_MUTATE_BURST` | `20` | Burst allowance for host mutating requests. |
+| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_RPM` | `120` | Requests per minute allowed for guest video upload requests. |
+| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_BURST` | `40` | Burst allowance for guest video upload requests. |
 | `PODCAST_GUEST_WS_PRESENCE_RPM` | `900` | Requests per minute allowed for guest presence websocket messages. |
 | `PODCAST_GUEST_WS_PRESENCE_BURST` | `60` | Burst allowance for guest presence websocket messages. |
 | `PODCAST_GUEST_WS_PRESENCE_TOKEN_RPM` | `3600` | Requests per minute allowed for guest presence messages per share token. |
