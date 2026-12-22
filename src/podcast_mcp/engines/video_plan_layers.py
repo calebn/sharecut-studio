@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from fractions import Fraction
-from typing import Literal, NamedTuple, TypedDict, get_args
+from typing import Literal, NamedTuple, get_args
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.engines.video_reframe import NormalizedRect
 from podcast_mcp.models import Camera, Shot
