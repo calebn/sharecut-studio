@@ -66,6 +66,7 @@ export interface EditFacts {
   /** A social clip the host already approved, so Approve has nothing left to do. */
   readonly socialApproved: boolean;
   readonly clipboardHasAudio: boolean;
+  readonly tappedWord: boolean;
   readonly role: EditRole;
 }
 
@@ -350,6 +351,7 @@ export function editFacts(
   ctx: {
     readonly role: EditRole;
     readonly clipboardHasAudio: boolean;
+    readonly tappedWord: boolean;
     readonly canApply: boolean;
   },
 ): EditFacts {
@@ -387,6 +389,7 @@ export function editFacts(
         ?.approved ??
         false),
     clipboardHasAudio: ctx.clipboardHasAudio,
+    tappedWord: ctx.tappedWord,
     role: ctx.role,
   };
 }

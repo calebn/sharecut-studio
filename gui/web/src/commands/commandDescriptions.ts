@@ -52,6 +52,7 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Cuts each selected track in two at the playhead, or every dialogue track when none is selected",
   "edit.split":
     "Splits the selected clips at the playhead, or at both edges of the selected words or range; with nothing selected, splits every dialogue track at the playhead",
+  "edit.selectWord": "Selects the word you tapped in the Script",
   "edit.hear": "Plays the stretch of the episode you selected",
   "edit.hearBefore":
     "Plays the selected suggestion or automatic region as it is now, before any change",

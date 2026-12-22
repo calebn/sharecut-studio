@@ -12,6 +12,7 @@ import {
   MIRA,
 } from "../../test/actionBarFixtures";
 import type { ProjectView, Selection } from "../../types/project";
+import { findTranscriptWord } from "../../utils/transcript";
 import { EditActionBar } from "./EditActionBar";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -207,5 +208,34 @@ describe("the phone dock verbs for the marker kinds", () => {
     const approve = screen.queryByRole("button", { name: "Approve" });
     if (approve) await userEvent.click(approve);
     expect(api.updateSocialClipDetails).not.toHaveBeenCalled();
+  });
+});
+
+describe("Select on the dock after a tapped word", () => {
+  const tappedThis = () => {
+    const live = EDIT_SELECTIONS.liveWords;
+    if (live?.kind !== "transcriptRange") throw new Error("not words");
+    const word = findTranscriptWord(
+      project(),
+      live.trackId,
+      live.startWordIndex,
+    )!;
+    return {
+      trackId: live.trackId,
+      sourceId: null,
+      wordIndex: live.startWordIndex,
+      start: word.start,
+    };
+  };
+
+  it("leads the playhead verbs, selects, and keeps focus in the dock", async () => {
+    host(null, { tappedWord: tappedThis() });
+    render(<EditActionBar form="dock" root={null} />);
+    expect(names()[0]).toBe("Select");
+    await userEvent.click(screen.getByRole("button", { name: "Select" }));
+    expect(useDawStore.getState().selection?.kind).toBe("transcriptRange");
+    expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
+    expect(names()).toEqual(expect.arrayContaining(["Hear", "Cut"]));
+    expect(dock().contains(document.activeElement)).toBe(true);
   });
 });

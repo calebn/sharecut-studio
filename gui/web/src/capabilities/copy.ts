@@ -604,6 +604,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Inspect",
     tooltip: "Open the Inspector for the selection (I)",
   },
+  "daw.edit.selectWord": { label: "Select word", tooltip: "Select word" },
   "daw.edit.more": {
     label: "More",
     tooltip: "More actions for the selection (.)",

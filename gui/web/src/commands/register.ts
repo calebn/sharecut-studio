@@ -18,6 +18,7 @@ import { registerNavigationCommands } from "./navigation";
 import { registerProjectMediaCommands } from "./projectMedia";
 import { registerRangeCommands } from "./rangeActions";
 import { registerRoomToneBedCommands } from "./roomToneBed";
+import { registerSelectTappedWordCommand } from "./selectTappedWord";
 import { registerSpeakerMoveLaneSpanCommands } from "./speakerMoveLaneSpan";
 import { registerSpeakerSplitCommands } from "./speakerSplit";
 import { registerStageHandoffCommand } from "./stageHandoff";
@@ -50,6 +51,7 @@ export function registerDawCommands(): void {
   registerStageHandoffCommand();
   registerPrimaryEditingCommands();
   registerEditVerbCommands();
+  registerSelectTappedWordCommand();
   registerViewCommands();
   registerHistoryCommands();
   registerClipboardCommands();

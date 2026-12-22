@@ -174,6 +174,7 @@ export function barScene(
   }: { role?: EditRole; clipboardHasAudio?: boolean } = {},
 ): BarScene {
   const facts = editFacts(selection, project, {
+    tappedWord: false,
     role,
     clipboardHasAudio,
     canApply: role !== "readOnly",

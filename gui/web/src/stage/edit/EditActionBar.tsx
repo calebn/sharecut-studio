@@ -213,6 +213,7 @@ function EditActionBarImpl({
     shareCapabilities,
     frozenReview,
     moreRequest,
+    tappedWord,
   } = useDawStore(
     useShallow((s) => ({
       selection: s.selection,
@@ -221,6 +222,7 @@ function EditActionBarImpl({
       shareCapabilities: s.shareCapabilities,
       frozenReview: s.frozenReview,
       moreRequest: s.moreRequest,
+      tappedWord: s.tappedWord,
     })),
   );
   const gates = useDawStore(
@@ -246,8 +248,16 @@ function EditActionBarImpl({
         projectPath,
         shareCapabilities,
         frozenReview,
+        tappedWord,
       }),
-    [selection, project, projectPath, shareCapabilities, frozenReview],
+    [
+      selection,
+      project,
+      projectPath,
+      shareCapabilities,
+      frozenReview,
+      tappedWord,
+    ],
   );
   useSyncExternalStore(
     selection?.kind === "bleedAttenuation"
@@ -317,9 +327,26 @@ function EditActionBarImpl({
   useEffect(() => {
     factsRef.current = facts;
   }, [facts]);
+  // Select leaves the bar once it has run; focus that was on it stays in the bar.
+  const vanishing = useRef<{ bar: Element; button: Element } | null>(null);
+  useLayoutEffect(() => {
+    const held = vanishing.current;
+    if (!held || held.button.isConnected) return;
+    vanishing.current = null;
+    if (document.activeElement !== document.body) return;
+    held.bar
+      .querySelector<HTMLElement>(
+        "button:not([disabled]):not([aria-disabled=true])",
+      )
+      ?.focus({ preventScroll: true });
+  });
   const onVerb = useCallback(
     (id: BarId, arg?: string) => {
       const live = factsRef.current;
+      const button = document.activeElement;
+      const bar = button?.closest(".sys-actions");
+      if (id === "selectWord" && button && bar)
+        vanishing.current = { bar, button };
       if (live) void runEditVerb(id, live, arg);
       // Options opens a nested sheet; it has not run the action. Keep the
       // folded Tools parent mounted until the user runs an actual verb.

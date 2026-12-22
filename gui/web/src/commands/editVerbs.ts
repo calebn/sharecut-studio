@@ -33,6 +33,7 @@ import {
   SEGMENT_INSERT_HOST_ONLY,
   segmentSelectionOf,
 } from "../edit/segmentSelection";
+import { tappedWordOf } from "../edit/tappedWord";
 import {
   canApplyPass12,
   canManageProjects,
@@ -152,12 +153,14 @@ export function editFactsOf(
     | "projectPath"
     | "shareCapabilities"
     | "frozenReview"
+    | "tappedWord"
   >,
 ): EditFacts | null {
   if (!s.project) return null;
   return editFacts(s.selection, s.project, {
     role: editRoleOf(s),
     clipboardHasAudio: getClipboard() != null,
+    tappedWord: tappedWordOf(s) !== null,
     canApply:
       rangeEditMode(s.projectPath, s.shareCapabilities, s.frozenReview) ===
       "edit",
@@ -825,6 +828,8 @@ async function dispatch(
       return recordHere();
     case "paste":
       return executePointerCommand("edit.paste");
+    case "selectWord":
+      return executePointerCommand("edit.selectWord");
     case "export":
       return exportVerb(facts, arg);
     case "remove": {
@@ -906,6 +911,7 @@ async function exportVerb(
 // The bar draws what resolveBar says minus what is not wired yet, so no button is a dead end.
 export const WIRED_VERBS: Readonly<Record<EditKind, readonly BarId[]>> = {
   playhead: [
+    "selectWord",
     "split",
     "addChapter",
     "record",

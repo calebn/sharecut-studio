@@ -8,6 +8,7 @@ import { ariaShortcutOf, hintOf, verbOf } from "./verbDisplay";
 import { VERBS, type VerbId } from "./verbs";
 
 export type MoreCommandId =
+  | "selectWord"
   | "paste"
   | "copy"
   | "saveSegment"
@@ -26,12 +27,17 @@ export type MoreCommandId =
 
 export type SegmentedBarId = "joinType";
 
-/** `paste` is the one command that sits in the bar itself, on the playhead. */
+/** `selectWord` and `paste` are the commands that sit in the bar itself, on the playhead. */
 export type BarId = VerbId | MoreCommandId | SegmentedBarId;
 
 export type MoreRowId = MoreCommandId | "mute";
 
-export type Guard = "holdsCut" | "hasGap" | "host" | "clipboardHasAudio";
+export type Guard =
+  | "holdsCut"
+  | "hasGap"
+  | "host"
+  | "clipboardHasAudio"
+  | "tappedWord";
 
 type Rule<Id> = { readonly id: Id; readonly when?: Guard };
 
@@ -42,6 +48,7 @@ export type ActionSet = {
 
 /** Design-system element 7 order, with the ids it leaves unplaced put where every set reads in spec order. */
 export const EDIT_ORDER: readonly BarId[] = [
+  "selectWord",
   "hear",
   "joinType",
   "hearBefore",
@@ -72,6 +79,7 @@ const row = (id: MoreRowId, when?: Guard): Rule<MoreRowId> => ({ id, when });
 export const ACTION_SETS: Readonly<Record<EditKind, ActionSet>> = {
   playhead: {
     bar: [
+      bar("selectWord", "tappedWord"),
       bar("split"),
       bar("addChapter"),
       bar("record", "host"),
@@ -211,6 +219,7 @@ const GUARDS: Readonly<Record<Guard, (facts: EditFacts) => boolean>> = {
   hasGap: (facts) => facts.hasGap,
   host: (facts) => facts.role === "host",
   clipboardHasAudio: (facts) => facts.clipboardHasAudio,
+  tappedWord: (facts) => facts.tappedWord,
 };
 
 /** The verb a cut, shorten or lower suggestion's table default names; a suggestion that removes audio is Cut; every other suggestion is Approve. */
@@ -295,6 +304,7 @@ export function resolveBar(facts: EditFacts): ResolvedBar {
 const MORE_COMMANDS: Readonly<
   Record<MoreCommandId, { label: string; icon: SystemIconName | null }>
 > = {
+  selectWord: { label: "Select", icon: "text-select" },
   paste: { label: "Paste", icon: "clipboard-paste" },
   copy: { label: "Copy", icon: "copy" },
   saveSegment: { label: "Save as segment", icon: null },

@@ -26,6 +26,7 @@ const facts = (over: Partial<EditFacts>): EditFacts => ({
   commentResolved: false,
   socialApproved: false,
   clipboardHasAudio: false,
+  tappedWord: false,
   role: "host",
   ...over,
 });
@@ -433,6 +434,38 @@ const matrix: [string, Partial<EditFacts>, ResolvedBar][] = [
     },
   ],
   [
+    "playhead after a tap",
+    { kind: "playhead", count: 0, tappedWord: true },
+    {
+      leading: null,
+      bar: [
+        "selectWord",
+        "split",
+        "addChapter",
+        "record",
+        "export",
+        "insertSegment",
+      ],
+      more: [],
+      primary: null,
+    },
+  ],
+  [
+    "playhead after a tap, editor guest",
+    { kind: "playhead", count: 0, role: "editor", tappedWord: true },
+    {
+      leading: null,
+      bar: ["selectWord", "split", "addChapter"],
+      more: [],
+      primary: null,
+    },
+  ],
+  [
+    "playhead after a tap, read-only guest",
+    { kind: "playhead", count: 0, role: "readOnly", tappedWord: true },
+    { leading: null, bar: ["hear", "comment"], more: [], primary: null },
+  ],
+  [
     "words, read-only guest",
     { kind: "words", role: "readOnly", holdsCut: true },
     {
@@ -458,6 +491,7 @@ describe("resolveBar", () => {
 describe("EDIT_ORDER", () => {
   it("is the element 7 sequence, literally", () => {
     expect([...EDIT_ORDER]).toEqual([
+      "selectWord",
       "hear",
       "joinType",
       "hearBefore",

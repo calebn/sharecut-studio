@@ -1,6 +1,15 @@
 import type { CommandDef } from "./types";
 
 export const EDIT_CLIP_COMMANDS: Record<string, CommandDef> = {
+  "edit.selectWord": {
+    id: "edit.selectWord",
+    category: "edit",
+    label: "Select word",
+    shortLabel: "Select",
+    when: "editStage",
+    paletteRunnable: false,
+    notes: "Select in the phone action dock, after a tap on a Script word",
+  },
   "edit.restoreClipBleed": {
     id: "edit.restoreClipBleed",
     mutates: true,
