@@ -283,7 +283,19 @@ for (const cell of phones) {
     }) => {
       await withShareableProject(async (projectPath) => {
         await openProject(page, projectPath);
+        // A finger, not phone.showText's mouse click: a mouse press turns the
+        // pointer fine, which holds the Script's first tip back until the cut
+        // reloads the transcript, where it can take the Undo tip's place.
+        if (!landscape) {
+          await page
+            .getByRole("group", { name: "Edit surface" })
+            .getByRole("button", { name: "Script", exact: true })
+            .tap();
+        }
         await phone.showText(page);
+        if (!landscape) {
+          await expect(tip(page, "Touch and hold a word")).toBeVisible();
+        }
         if (cell.root !== 16) {
           await page.evaluate((px) => {
             document.documentElement.style.fontSize = `${px}px`;
