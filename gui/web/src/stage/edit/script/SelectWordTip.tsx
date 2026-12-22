@@ -2,12 +2,7 @@ import { useEffect } from "react";
 import { CoachTip } from "../../../system/CoachTip";
 import { useCoachTip } from "../../../system/useCoachTip";
 
-/**
- * Teaches the phone's first selection gesture once: a tap only seeks, and
- * touch and hold is what selects a word and brings Hear, Cut and Fix text.
- * Raised when the Script has words, hung above the foot of the Script so the
- * dock stays clear, and gone on the next press.
- */
+/** A phone tap only seeks; touch and hold is what selects a word, so the Script teaches that once. */
 export function SelectWordTip({ ready }: { ready: boolean }) {
   const tip = useCoachTip("selectWord");
   const { show } = tip;
