@@ -55,6 +55,11 @@ describe("one shortcut notation (#6510 ONB-06)", () => {
     expect(chordLabel({ key: "Z", mod: true, shift: true }, true)).toBe("⌘⇧Z");
     expect(chordLabel({ key: "Space" }, false)).toBe("Space");
     expect(chordLabel({ key: "/" }, false)).toBe("/");
+    expect(chordLabel({ key: "Backspace" }, false)).toBe("Backspace");
+    expect(chordLabel({ key: "Enter", shift: true }, false)).toBe(
+      "Shift+Enter",
+    );
+    expect(chordLabel({ key: "ArrowUp", alt: true }, false)).toBe("Alt+↑");
   });
 
   it("matches the palette's form for the same command", () => {
@@ -68,6 +73,7 @@ describe("one shortcut notation (#6510 ONB-06)", () => {
       "Ctrl+Shift+A",
     );
     expect(formatDisplayFromAria("Meta+A", true)).toBe("⌘A");
+    expect(formatDisplayFromAria("Control+X", true)).toBe("⌃X");
     expect(formatDisplayFromAria("Shift+Space", false)).toBe("Shift+Space");
   });
 });

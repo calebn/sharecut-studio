@@ -47,7 +47,7 @@ export function chordLabel(
       spec.mod ? "Mod" : "",
       spec.alt ? "Alt" : "",
       spec.shift ? "Shift" : "",
-      CAP_NAMES[spec.key] ?? spec.key,
+      spec.key,
     ].filter(Boolean),
     apple,
   );
