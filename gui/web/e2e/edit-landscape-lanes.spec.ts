@@ -73,3 +73,81 @@ for (const [label, px] of [
     });
   });
 }
+
+/** The Script sits wholly above the Player, or is not drawn at all. */
+async function expectNothingBehindPlayer(page: Page) {
+  const player = await page.locator(".stage-frame-player").boundingBox();
+  expect(player).not.toBeNull();
+  for (const selector of [".edit-timeline-col", ".edit-script"]) {
+    const box = await page.locator(selector).boundingBox();
+    if (box) {
+      expect(box.y + box.height, selector).toBeLessThanOrEqual(player!.y + 0.5);
+    }
+  }
+}
+
+async function openShort(
+  page: Page,
+  size: { width: number; height: number },
+  px: number,
+  check: () => Promise<void>,
+) {
+  await page.setViewportSize(size);
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await setRootFontSize(page, px);
+    await expect(page.locator("html")).toHaveAttribute("data-frame-short", "");
+    await check();
+  });
+}
+
+test("852x269 shrinks the lanes so both are whole, with 44 px clips", async ({
+  page,
+}) => {
+  await openShort(page, { width: 852, height: 269 }, 16, async () => {
+    await expectEveryLaneWhole(page);
+    for (const clip of await page.locator(".lane-row .clip-block").all()) {
+      expect((await clip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await expectNothingBehindPlayer(page);
+    await expect(page.locator(".edit-script")).toBeHidden();
+    await page.screenshot({ path: test.info().outputPath("852x269.png") });
+    // Room again (the bars went away): the Script and the floor return.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(page.locator(".edit-script-body")).toBeVisible();
+    await page.setViewportSize({ width: 852, height: 269 });
+    await expect(page.locator(".edit-script")).toBeHidden();
+    await expectEveryLaneWhole(page);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Tools/ }).click();
+    await page.getByRole("button", { name: /Script focus/ }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".edit-script-body")).toBeVisible();
+    await expectNothingBehindPlayer(page);
+  });
+});
+
+test("852x269 at 150% text keeps the floor, and the lanes scroll", async ({
+  page,
+}) => {
+  await openShort(page, { width: 852, height: 269 }, 24, async () => {
+    await expect
+      .poll(
+        async () =>
+          (await page.locator(".lane-row").first().boundingBox())!.height,
+      )
+      .toBe(78);
+    await expectNothingBehindPlayer(page);
+  });
+});
+
+for (const px of [16, 24]) {
+  test(`914x331 keeps every lane whole at a ${px} px root`, async ({
+    page,
+  }) => {
+    await openShort(page, { width: 914, height: 331 }, px, async () => {
+      await expectEveryLaneWhole(page);
+      await expectNothingBehindPlayer(page);
+    });
+  });
+}
