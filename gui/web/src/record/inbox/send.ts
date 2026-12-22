@@ -41,7 +41,6 @@ export type SendResult =
 
 type Answered<T> = Exclude<Reply<T>, { kind: "unreachable" }>;
 
-/** Folds what the broker said into the stored attempt. */
 export function absorb<T>(
   store: AttemptStore,
   headerHash: string,
@@ -68,7 +67,6 @@ export function absorb<T>(
   });
 }
 
-/** Ends an attempt whose file is no longer the one that was hashed. */
 function abandonSource(
   store: AttemptStore,
   headerHash: string,

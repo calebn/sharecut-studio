@@ -1,5 +1,3 @@
-/** The browser's Web Locks and BroadcastChannel, shaped as the inbox takes them. */
-
 import type { InboxChannel, LeaseLocks } from "./inbox";
 
 /** Null when there is no lock API: the client then runs without a lease. */

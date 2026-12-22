@@ -298,7 +298,6 @@ export function createAttemptStore(
               store("attempts").put(attempt);
             };
           };
-          request.onerror = () => undefined;
         });
       } catch (error) {
         if (!taken) throw error;
