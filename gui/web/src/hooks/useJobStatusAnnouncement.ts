@@ -5,6 +5,7 @@ import { useDaw } from "../state/useDaw";
 import { isTerminalJobStatus } from "../utils/pipeline";
 import {
   jobFailureLine,
+  jobPhaseLine,
   pipelineStateSentence,
 } from "../utils/pipelineProgress";
 
@@ -29,9 +30,14 @@ export function useJobStatusAnnouncement(): void {
   const chipJob = activityJob ?? pipelineJob;
   const jobId = chipJob?.id;
   const jobStatus = chipJob?.status;
-  const jobMessage = chipJob && jobFailureLine(chipJob);
   const jobKind = chipJob?.kind;
   const chipTerminal = jobStatus != null && isTerminalJobStatus(jobStatus);
+  // A live job speaks its phase, not each count it ticks through (DA-04).
+  const jobMessage =
+    chipJob &&
+    (chipTerminal
+      ? jobFailureLine(chipJob)
+      : jobPhaseLine(jobFailureLine(chipJob)));
 
   const observation = useMemo<JobChipObservation | null>(() => {
     if (!jobStatus || jobKind === "render_preview") return null;

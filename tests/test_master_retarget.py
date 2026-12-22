@@ -68,7 +68,7 @@ def test_a_changed_loudness_target_re_masters_the_next_export(
     assert _integrated_lufs(eng, _delivered_wav(ws)) == pytest.approx(-19.0, abs=0.5)
     assert quieter.master["target_integrated_lufs"] == -19.0
     assert quieter.master_summary().startswith(
-        "Mastered to target -19.0 LUFS / -1.5 dBTP; measured"
+        "Mastered to target \u221219.0 LUFS / \u22121.5 dBTP; measured"
     )
     qc = json.loads((ws.project.artifacts_dir() / "master_qc.json").read_text())
     assert qc["target_integrated_lufs"] == -19.0
@@ -167,12 +167,12 @@ def test_master_summary_says_no_true_peak_reading_not_none(peak: object) -> None
         "measured": {"integrated_lufs": -16.1, "true_peak_db": peak},
     }
     summary = AudioExportResult([], master).master_summary()
-    assert summary.endswith("measured -16.1 LUFS / no true-peak reading")
+    assert summary.endswith("measured \u221216.1 LUFS / no true-peak reading")
     assert "None" not in summary and "inf" not in summary and "nan" not in summary
 
 
-@pytest.mark.parametrize("peak", [-1.7, -0.0])
-def test_master_summary_still_prints_a_measured_true_peak(peak: float) -> None:
+@pytest.mark.parametrize(("peak", "said"), [(-1.7, "\u22121.7"), (-0.0, "0.0")])
+def test_master_summary_still_prints_a_measured_true_peak(peak: float, said: str) -> None:
     from podcast_mcp.services.pipeline.service import AudioExportResult
 
     master = {
@@ -180,4 +180,7 @@ def test_master_summary_still_prints_a_measured_true_peak(peak: float) -> None:
         "target_true_peak_db": -1.5,
         "measured": {"integrated_lufs": -16.1, "true_peak_db": peak},
     }
-    assert AudioExportResult([], master).master_summary().endswith(f"/ {peak} dBTP")
+    summary = AudioExportResult([], master).master_summary()
+    assert summary.endswith(f"/ {said} dBTP")
+    # A real minus sign (U+2212): a screen reader says "minus", not "dash" (DA-04).
+    assert "-" not in summary

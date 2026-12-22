@@ -1642,7 +1642,7 @@ def test_a_qc_tolerance_change_re_judges_a_reused_master(minimal_project: Path) 
     strict = {**defaults, "master": {**defaults["master"], "qc_lufs_tolerance_lu": 0.1}}
     with patch.object(steps, "ffmpeg", return_value=eng):
         summary = steps.master_loudness(ws.project, strict)
-    assert summary.startswith("reused mastered.wav: -17.2 LUFS")
+    assert summary.startswith("reused mastered.wav: \u221217.2 LUFS")
     assert eng.master_loudness.call_count == 1
     assert json.loads(qc_path.read_text())["within_tolerance"] is False
 

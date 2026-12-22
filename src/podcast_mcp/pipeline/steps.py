@@ -52,6 +52,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.progress import ProgressTask, raise_if_cancel_requested, resolve_progress_task
 from podcast_mcp.util.project_state import current_cancel_check, with_render_lock
+from podcast_mcp.util.text import signed_number
 from podcast_mcp.util.tracks import tracks_with_audio
 
 log = logging.getLogger(__name__)
@@ -1200,7 +1201,7 @@ def _reuse_current_master(
     measured = qc.get("measured")
     if not measured or measured.get("integrated_lufs") is None:
         return "reused mastered.wav (loudness unmeasured)"
-    lufs = measured["integrated_lufs"]
+    lufs = signed_number(measured["integrated_lufs"])
     if qc.get("within_tolerance"):
         return f"reused mastered.wav: {lufs} LUFS (within tolerance)"
     return f"reused mastered.wav: {lufs} LUFS ({len(qc.get('issues') or [])} QC issues)"
@@ -1213,21 +1214,28 @@ def _media_seconds_reporter(
 
     ``passes`` full decodes of one input share a bar: pass ``pass_index`` (0-based)
     fills ``[i*T, (i+1)*T]`` of ``passes*T`` so the bar stays monotonic.
+
+    A callback the engine reuses for another decode (the limiter's renders) starts
+    again from 0 s; that run is named "``verb`` (pass N)" so the text never counts
+    backwards under one label.
     """
     last = -1
+    run = 1
 
     def report(done_sec: float, total_sec: float) -> None:
-        nonlocal last
-        whole = int(done_sec)
-        if whole == last:
-            return
-        last = whole
+        nonlocal last, run
         per_pass = max(1, math.ceil(total_sec))
-        whole = min(whole, per_pass)
+        whole = min(int(done_sec), per_pass)
+        if last - 1 <= whole <= last:
+            return  # same second, or one second of -progress jitter: never count back
+        if whole < last:
+            run += 1  # a larger drop is the engine starting another decode
+        last = whole
+        label = verb if run == 1 else f"{verb} (pass {run})"
         task.advance_to(
             pass_index * per_pass + whole,
             total=passes * per_pass,
-            message=f"{verb} {whole} of {per_pass} s",
+            message=f"{label} {whole} of {per_pass} s",
         )
 
     return report
@@ -1307,19 +1315,19 @@ def master_loudness(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
                     true_peak_db=target.true_peak_db,
                     lra=target.lra,
                     on_measure_progress=_media_seconds_reporter(
-                        sub, verb="Measuring", pass_index=0, passes=2
+                        sub, verb="Measuring loudness", pass_index=0, passes=2
                     ),
                     on_progress=_media_seconds_reporter(
-                        sub, verb="Normalizing", pass_index=1, passes=2
+                        sub, verb="Normalizing loudness", pass_index=1, passes=2
                     ),
                 )
                 if sub.total:
                     # Both passes finished; -progress stops short of the last second.
                     sub.advance_to(sub.total)
-            prog.set_phase("measure", "Measuring loudness…")
-            with prog.child("master_qc_measure", "Measuring mastered loudness") as sub:
+            prog.set_phase("measure", "Checking master loudness…")
+            with prog.child("master_qc_measure", "Checking master loudness") as sub:
                 measured = eng.measure_loudness_full(
-                    tmp, on_progress=_media_seconds_reporter(sub, verb="Measured")
+                    tmp, on_progress=_media_seconds_reporter(sub, verb="Checking master loudness")
                 )
                 if sub.total:
                     sub.advance_to(sub.total)
@@ -1331,8 +1339,9 @@ def master_loudness(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
         write_json_atomic(qc_path, qc)
         write_mastered_hash(project, target, fingerprint)
 
-    if measured and measured.get("integrated_lufs") is not None:
-        lufs = measured["integrated_lufs"]
+    measured_lufs = measured.get("integrated_lufs") if measured else None
+    if measured_lufs is not None:
+        lufs = signed_number(measured_lufs)
         if result is not None and result.limiter is not None:
             kind = "gain + limiter"
         else:

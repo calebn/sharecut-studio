@@ -126,6 +126,19 @@ export function pipelineKindLabel(
   return "Activity";
 }
 
+/** A running count closing a message: "53 of 60 s", "(3 of 5)", "2 of 4 tracks". */
+const TRAILING_COUNT =
+  /[\s:,·]*(?:\(\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?\)|\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?(?:\s+(?:s|sec|seconds|tracks?|files?|items?|stems?|segments?|clips?|takes?|steps?|chunks?))?)\s*$/i;
+
+/**
+ * A running job's line without its closing count ("Normalizing loudness 53 of
+ * 60 s" -> "Normalizing loudness"), so the live region speaks a phase change,
+ * not every second or item. Undefined when nothing but the count is left.
+ */
+export function jobPhaseLine(line: string | undefined): string | undefined {
+  return line?.replace(TRAILING_COUNT, "") || undefined;
+}
+
 export function jobFailureLine(job: PipelineJobSnapshot): string | undefined {
   const model = modelNeededOfJob(job);
   if (model) return notDownloadedLine(model);
