@@ -40,14 +40,14 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(videoRequests).toEqual([]);
   });
 
-  test("opens Video studio sheet, switches tabs, handles Program Escape, and passes axe on Chromium and WebKit", async ({
+  test("opens Video studio sheet, switches tabs, previews a camera while Alt+1 is held, closes on Escape, and passes axe on Chromium and WebKit", async ({
     page,
     browserName,
   }) => {
     const pageErrors: Error[] = [];
     page.on("pageerror", (error) => pageErrors.push(error));
 
-    await enableVideoCapabilityAndStubApi(page, { patchHostSocket: true });
+    await enableVideoCapabilityAndStubApi(page);
     await openHostProject(page);
 
     const videoButton = page.getByRole("button", {

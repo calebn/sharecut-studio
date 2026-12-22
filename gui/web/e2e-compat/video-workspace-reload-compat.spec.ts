@@ -336,7 +336,7 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
     const pageErrors: Error[] = [];
     page.on("pageerror", (error) => pageErrors.push(error));
 
-    await enableVideoCapabilityAndStubApi(page, { patchHostSocket: true });
+    await enableVideoCapabilityAndStubApi(page);
 
     const readinessBase = {
       visible: true,
