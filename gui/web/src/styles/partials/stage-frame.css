@@ -160,8 +160,6 @@ html[data-surface="home"][data-shell] {
   grid-row: 1;
 }
 
-/* A short touch screen gives up the header's spare pixels when that keeps every
-   lane whole (timeline/shortLaneFit.ts). */
 html[data-frame-short] .stage-frame[data-lanes-trim] .sys-app-header {
   block-size: var(--touch-fixed);
 }

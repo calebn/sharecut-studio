@@ -16,7 +16,6 @@ export interface EditWorkspaceViewProps {
   scriptHidden: boolean;
   /** Shift+T gives the Script the whole stage. */
   scriptFocus: boolean;
-  /** A folded stacked frame cannot hold the Script under the lanes: it is not drawn. */
   scriptNoRoom?: boolean;
   /** The lanes are all whole under their floor: they keep it, and the Script is clipped. */
   lanesFirst?: boolean;

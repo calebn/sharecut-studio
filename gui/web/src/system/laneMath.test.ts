@@ -9,9 +9,14 @@ import {
 } from "./laneMath";
 
 describe("clampLaneHeight", () => {
+  it("lets a caller lower the floor for a shrunk lane", () => {
+    expect(clampLaneHeight(65)).toBe(72);
+    expect(clampLaneHeight(65, 64)).toBe(65);
+    expect(clampLaneHeight(60, 64)).toBe(64);
+  });
+
   it("holds a lane to 72 through 240 px", () => {
     expect(clampLaneHeight(60)).toBe(72);
-    expect(clampLaneHeight(65)).toBe(65);
     expect(clampLaneHeight(72)).toBe(72);
     expect(clampLaneHeight(104)).toBe(104);
     expect(clampLaneHeight(240)).toBe(240);

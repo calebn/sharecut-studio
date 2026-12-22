@@ -17,7 +17,6 @@ const LANE = `[data-testid="${timelineTestIds.lane}"]`;
  */
 export type ScriptRoom = "full" | "clipped" | "hidden";
 
-/** Null when the lanes are not laid out. */
 export function scriptRoom(workspace: HTMLElement): ScriptRoom | null {
   if (!isFrameFolded()) return "full";
   const column = workspace.querySelector(".edit-timeline-col");
@@ -56,8 +55,8 @@ export function useScriptFits(
       if (!workspace) return;
       // A software keyboard shrinks the frame: never hide the field being typed in.
       if (workspace.querySelector(".edit-script:focus-within")) return;
-      const room = scriptRoom(workspace);
-      if (room !== null) setDrawn(room);
+      const next = scriptRoom(workspace);
+      if (next !== null) setDrawn(next);
     },
     stacked,
   );

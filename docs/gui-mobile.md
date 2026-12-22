@@ -148,7 +148,7 @@ held sideways) compact the editor:
   or closing never resizes lanes under a finger; **Fit tracks to window
   height** (Commands and shortcuts) still fills the stage. When the tracks
   almost fit (#4947, such as two tracks at 852 x 269 in Safari), the lanes
-  shrink to 64 or 65px so each is whole, and a folded frame's header trims from
+  shrink to between 64 and 71px so each is whole, and a folded frame's header trims from
   49 to 45px if only that makes room (`shrunkShortLane`,
   `timeline/shortLaneFit.ts`); if a track would still be cut, the floor stays
   and the lanes scroll. On a folded stacked frame where every lane is whole under its

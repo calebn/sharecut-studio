@@ -74,7 +74,6 @@ for (const [label, px] of [
   });
 }
 
-/** The Script sits wholly above the Player, or is not drawn at all. */
 async function expectNothingBehindPlayer(page: Page) {
   const player = await page.locator(".stage-frame-player").boundingBox();
   expect(player).not.toBeNull();
@@ -106,13 +105,19 @@ test("852x269 shrinks the lanes so both are whole, with 44 px clips", async ({
 }) => {
   await openShort(page, { width: 852, height: 269 }, 16, async () => {
     await expectEveryLaneWhole(page);
+    const rowHeight = (await page.locator(".lane-row").first().boundingBox())!
+      .height;
+    expect(rowHeight).toBeLessThan(72);
+    await expect(page.locator(".lane-row .sys-lane")).toHaveCount(2);
+    for (const lane of await page.locator(".lane-row .sys-lane").all()) {
+      expect((await lane.boundingBox())!.height).toBe(rowHeight);
+    }
     for (const clip of await page.locator(".lane-row .clip-block").all()) {
       expect((await clip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     await expectNothingBehindPlayer(page);
     await expect(page.locator(".edit-script")).toBeHidden();
     await page.screenshot({ path: test.info().outputPath("852x269.png") });
-    // Room again (the bars went away): the Script and the floor return.
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(page.locator(".edit-script-body")).toBeVisible();
     await page.setViewportSize({ width: 852, height: 269 });

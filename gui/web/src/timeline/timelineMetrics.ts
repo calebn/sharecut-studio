@@ -147,14 +147,7 @@ export function shortTouchFloorPx(rootFontPx: number): number {
   return Math.max(LANE_HEIGHT, Math.ceil(rootFontPx * SHORT_TOUCH_FLOOR_REM));
 }
 
-/**
- * A short touch screen whose tracks almost fit (#4947) draws lanes under the
- * floor, giving up the header's spare pixels if it must, only when that shows
- * every track whole. Null keeps the floor and the lanes scroll. A floor that
- * large text raised for the identity chip is never undercut.
- */
 export function shrunkShortLane(input: {
-  /** Height under the ruler and marker lane with the header untrimmed. */
   spacePx: number;
   headerSparePx: number;
   trackCount: number;

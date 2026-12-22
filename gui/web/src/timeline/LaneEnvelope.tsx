@@ -10,6 +10,7 @@ import {
 import { dbToGain } from "../system/envelopeMath";
 import type { AutomationEnvelope, ClipRow } from "../types/project";
 import { sortedVolumePoints } from "../utils/envelopes";
+import { SHRUNK_LANE_MIN_PX } from "../utils/layout";
 import { ClipGainDips } from "./ClipGainDips";
 import {
   finitePoints,
@@ -141,6 +142,7 @@ export const LaneEnvelope = memo(function LaneEnvelope({
         pxPerSecond={zoomPxPerSec}
         width={winPx}
         height={laneHeight}
+        floorPx={SHRUNK_LANE_MIN_PX}
       />
       <Envelope
         key={projectEpoch}
@@ -151,6 +153,7 @@ export const LaneEnvelope = memo(function LaneEnvelope({
         pxPerSecond={zoomPxPerSec}
         width={winPx}
         height={laneHeight}
+        floorPx={SHRUNK_LANE_MIN_PX}
         duration={duration}
         selected={selected}
         visible

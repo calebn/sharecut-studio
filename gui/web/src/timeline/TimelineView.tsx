@@ -507,14 +507,16 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   });
   const refitLanes = useCallback(() => {
     const inputs = fitInputsRef.current;
-    const shrunk =
-      inputs.fit.kind === "touchShort"
-        ? fitShortLanes(scrollRef.current, {
-            trackCount: inputs.trackCount,
-            markerLaneHeightPx: inputs.markerLaneHeightPx,
-            floorPx: inputs.fit.floorPx,
-          })
-        : clearShortLanes(scrollRef.current);
+    let shrunk: number | null = null;
+    if (inputs.fit.kind === "touchShort") {
+      shrunk = fitShortLanes(scrollRef.current, {
+        trackCount: inputs.trackCount,
+        markerLaneHeightPx: inputs.markerLaneHeightPx,
+        floorPx: inputs.fit.floorPx,
+      });
+    } else {
+      clearShortLanes(scrollRef.current);
+    }
     const next =
       shrunk ??
       resolveLaneHeight({
@@ -647,14 +649,9 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   // Unmounting (shell switch, project close) drops the measured width and
   // drawn lane height, so the next timeline's first render uses the shell
   // estimate and a height step falls back to the saved fixed px.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    return () => {
-      clearShortLanes(el);
-    };
-  }, []);
   useLayoutEffect(
     () => () => {
+      clearShortLanes(scrollRef.current);
       const s = useDawStore.getState();
       s.resetTimelineViewportWidth();
       s.setDrawnLaneHeightPx(null);
