@@ -21,6 +21,7 @@ import type {
   RecordUploadStatus,
   RecordUploadTransport,
 } from "./upload/transport";
+import { memoryUploadTransport } from "./upload/transport";
 
 function makeBootstrap(
   over: Partial<RecordRecoveryBootstrap> = {},
@@ -456,6 +457,39 @@ describe("RecordRecoveryView", () => {
         screen.getByRole("heading", { level: 1, name: "Saved to project" }),
       ).toBeInTheDocument();
     });
+  });
+
+  it("retries a part that timed out without waiting for a tap on Retry", async () => {
+    const sink = new MemorySink();
+    await seedKeeperWav(sink, { pcmBytes: 64_000 });
+    const transport = memoryUploadTransport();
+    const send = transport.put;
+    const put = vi
+      .fn<RecordUploadTransport["put"]>(send)
+      .mockRejectedValueOnce(
+        new DOMException("The server didn't answer.", "TimeoutError"),
+      );
+    transport.put = put;
+
+    render(
+      <RecordRecoveryView
+        bootstrap={makeBootstrap({ takes: takesFor(64_000) })}
+        token="recover-tok"
+        uploadOptions={{
+          sinkFactory: async () => sink,
+          transport,
+          offlinePollMs: 40,
+        }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Saved to project",
+      }),
+    ).toBeInTheDocument();
+    expect(put).toHaveBeenCalledTimes(2);
   });
 
   it("shows Saved to project with no false warning when all takes are already uploaded", async () => {
