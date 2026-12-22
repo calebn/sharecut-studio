@@ -20,6 +20,7 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS
 from podcast_mcp.services.app import recent_projects as recent
 from podcast_mcp.services.app.workspace import ProjectWorkspace
+from podcast_mcp.services.media import VideoPrepareQueue
 from podcast_mcp.util import host_platform, workspace_admission
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.workspace_admission import capture_workspace
@@ -275,6 +276,22 @@ def test_blank_create_leaves_project_that_replaced_its_reservation(local, monkey
         ProjectWorkspace.open(competing.path).project.workspace_ref
         == competing.project.workspace_ref
     )
+
+
+def test_duplicate_pauses_video_preparation_for_the_copy(tmp_path, monkeypatch):
+    source = _make(tmp_path, "Original")
+    queue = VideoPrepareQueue()
+    monkeypatch.setattr(recent, "video_prepare_queue", lambda: queue)
+    real, paused = recent.copy_relocated_workspace, []
+
+    def copy(*args, **kwargs):
+        paused.append(dict(queue._paused))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(recent, "copy_relocated_workspace", copy)
+    recent.duplicate_project(source)
+    assert paused == [{source.parent.resolve(): 1}]
+    assert not queue._paused
 
 
 def test_duplicate_leaves_project_that_replaced_its_reservation(tmp_path, monkeypatch):

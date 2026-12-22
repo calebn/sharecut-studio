@@ -187,10 +187,14 @@ for _mod, _syms in (
         "plan_project_overlay_layout ripple_project_overlays",
     ),
     (
+        "video_prepare",
+        "CameraPrepareStatus PrepareState VideoPrepareQueue video_prepare_queue",
+    ),
+    (
         "video_proxies",
         "CacheEvictionResult CameraVideoSource ProxyBuildResult ProxyJobOutcome "
         "StillExtractResult VideoProxyService VideoProxyStorageStatus project_camera_quick_fps "
-        "project_has_cameras resolve_project_camera_source",
+        "project_camera_sources project_has_cameras resolve_project_camera_source",
     ),
     (
         "video_program",

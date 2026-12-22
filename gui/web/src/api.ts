@@ -520,8 +520,8 @@ export {
   syncVideoCameras,
 } from "./api/videoIngest";
 export type {
-  BuildVideoProxiesOptions,
   VideoCameraMediaResponse,
+  VideoCameraPrepareResponse,
   VideoCameraResponse,
   VideoCameraSyncSummaryResponse,
   VideoCamerasResponse,
@@ -530,15 +530,15 @@ export type {
   VideoManifestSegmentResponse,
   VideoManifestSpriteResponse,
   VideoManifestStillResponse,
-  VideoProxyBuildResponse,
-  VideoProxyJobOutcomeResponse,
   VideoStillResponse,
 } from "./api/videoMonitor";
 export {
-  buildVideoProxies,
+  cancelVideoPrepare,
   fetchVideoCameras,
   fetchVideoManifest,
+  fetchVideoPrepare,
   fetchVideoStill,
+  startVideoPrepare,
 } from "./api/videoMonitor";
 export type {
   BucketLifecycleRuleSummaryResponse,

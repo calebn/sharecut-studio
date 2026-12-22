@@ -18,7 +18,7 @@ import shutil
 import stat
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -31,6 +31,7 @@ from podcast_mcp.engines.video_cache import (
     CacheBucket,
     DiskUsageFn,
     VideoCacheLocation,
+    compute_cache_budget_bytes,
     ensure_cache_entry,
     evict_lru,
     inspect_cache_storage,
@@ -99,7 +100,9 @@ from podcast_mcp.services.media._video_proxies_build import (
 )
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.progress import ProgressReporter
 
@@ -122,6 +125,14 @@ _ASSET_MIME_TYPES: Mapping[str, str] = MappingProxyType(
         ".webp": "image/webp",
     }
 )
+# The monitor re-reads a manifest while previews are being built; hashing a long camera's
+# published segments again each time would read gigabytes.
+CACHE_FULL = "video_cache_full"
+DISK_LOW = "video_disk_low"
+NO_ROOM_CODES = frozenset({CACHE_FULL, DISK_LOW})
+MIN_FREE_BYTES = 5 * 1024**3  # left free on the disk (5% of a small one) by background builds
+
+_ASSET_SHA256: BoundedCache[tuple[str, FileStamp], str] = BoundedCache(maxsize=32_768)
 _ENTRY_LOCKS: dict[tuple[str, str], threading.Lock] = {}
 _ENTRY_LOCKS_GUARD = threading.Lock()
 
@@ -188,6 +199,15 @@ class _Published:
 def _entry_lock(cache_root: Path, quick_fp: str) -> threading.Lock:
     with _ENTRY_LOCKS_GUARD:
         return _ENTRY_LOCKS.setdefault((str(cache_root), quick_fp), threading.Lock())
+
+
+def _asset_sha256(path: Path) -> str:
+    key = (str(path), file_stamp(path))
+    digest = _ASSET_SHA256.get(key)
+    if digest is None:
+        digest = sha256_file(path)
+        _ASSET_SHA256.put(key, digest)
+    return digest
 
 
 def _scan_bucket(
@@ -303,6 +323,17 @@ def resolve_project_camera_source(
     return CameraVideoSource(fp, media_path, duration, v.width, v.height, v.fps_num / v.fps_den)
 
 
+def project_camera_sources(project: EpisodeProject, workspace: Path) -> list[CameraVideoSource]:
+    """Every camera file previews can be built from; one without video metadata is left out."""
+    sources = []
+    for fp in project_camera_quick_fps(project):
+        try:
+            sources.append(resolve_project_camera_source(project, workspace, fp))
+        except CodedValueError:
+            continue
+    return sources
+
+
 def _still_filename(plan: FullResStillPlan, crop: PixelCrop | None) -> str:
     base = f"still_{plan.pts_ms:010d}"
     if crop is None:
@@ -397,9 +428,14 @@ class VideoProxyService:
         tiers: Sequence[ProxyTier] = _DEFAULT_TIERS,
         should_cancel: Callable[[], bool] | None = None,
         max_jobs: int | None = None,
+        skip_keys: Collection[str] = (),
         progress: ProgressReporter | None = None,
     ) -> ProxyBuildResult:
-        """Build sprites, then base proxies outward from the playhead, then optional 1080p."""
+        """Build sprites, then base proxies outward from the playhead, then optional 1080p.
+
+        Assets in *skip_keys* are left out, so a caller building one asset at a time can move
+        past one that keeps failing.
+        """
         fp = _require_source(source)
         if max_jobs is not None and (
             isinstance(max_jobs, bool) or not isinstance(max_jobs, int) or max_jobs < 0
@@ -417,6 +453,8 @@ class VideoProxyService:
                 tiers=tiers,
                 include_1080p_local=include_1080p_local,
             )
+            if skip_keys:
+                queue = tuple(job for job in queue if job.asset_key not in skip_keys)
             grid = plan_sprite_sheets(fp, source.duration_sec)
             outcomes, cancelled = execute_proxy_build_queue(
                 queue,
@@ -429,6 +467,17 @@ class VideoProxyService:
         return ProxyBuildResult(
             fp, outcomes, cancelled, loc.cache_root, loc.redirected_for_cloud_sync
         )
+
+    def preview_counts(
+        self, source: CameraVideoSource, *, include_1080p_local: bool = False
+    ) -> tuple[int, int]:
+        """``(published, planned)`` sprite sheets and proxy segments for *source*."""
+        fp = _require_source(source)
+        cached = _cached_assets(self.cache_location(), fp)
+        planned = plan_proxy_build_queue(
+            fp, source.duration_sec, include_1080p_local=include_1080p_local
+        )
+        return sum(job.asset_key in cached for job in planned), len(planned)
 
     @staticmethod
     def _plan_still(
@@ -499,21 +548,23 @@ class VideoProxyService:
                 end = min(duration, start + spec.segment_duration_sec)
                 key = _asset_key(spec.cache_bucket, item.name)
                 segments.append(
-                    ManifestSegment(item.index, start, end, sha256_file(item.path), item.size, key)
+                    ManifestSegment(
+                        item.index, start, end, _asset_sha256(item.path), item.size, key
+                    )
                 )
             if segments:
                 tiers[spec.tier] = tuple(segments)
         sheet_count = len(plan_sprite_sheets(fp, duration).sheets)
         sprites = tuple(
             ManifestSpriteEntry(
-                item.index, sha256_file(item.path), item.size, _asset_key("sprites", item.name)
+                item.index, _asset_sha256(item.path), item.size, _asset_key("sprites", item.name)
             )
             for item in _scan_bucket(_bucket_dir(loc, fp, "sprites"), _SHEET_RE)
             if item.index < sheet_count
         )
         stills = tuple(
             ManifestStillEntry(
-                item.index, sha256_file(item.path), item.size, _asset_key("stills", item.name)
+                item.index, _asset_sha256(item.path), item.size, _asset_key("stills", item.name)
             )
             for item in _scan_bucket(_bucket_dir(loc, fp, "stills"), _STILL_RE)
         )
@@ -542,6 +593,30 @@ class VideoProxyService:
             result.bytes_after,
             result.budget_bytes,
         )
+
+    def make_room(self, keep_quick_fps: Iterable[str]) -> str | None:
+        """Evict old entries until there is room to build; an error code when there is none.
+
+        ``video_cache_full`` when *keep_quick_fps* alone fill the budget, and ``video_disk_low``
+        when building on would leave the disk too full for recording and saving.
+        """
+        result = self.evict_video_cache(active_quick_fps=keep_quick_fps)
+        if result.bytes_after >= result.budget_bytes:
+            return CACHE_FULL
+        missing = self._missing_free_bytes()
+        if missing > 0:
+            self.evict_video_cache(
+                target_bytes=max(0, result.bytes_after - missing), active_quick_fps=keep_quick_fps
+            )
+            missing = self._missing_free_bytes()
+        return DISK_LOW if missing > 0 else None
+
+    def _missing_free_bytes(self) -> int:
+        """How far the disk is below the free space background builds leave on it."""
+        _budget, total, free = compute_cache_budget_bytes(
+            self.cache_location().cache_root, disk_usage=self._disk_usage
+        )
+        return min(MIN_FREE_BYTES, total // 20) - free
 
     def inspect_video_cache_storage(
         self, *, active_quick_fps: Iterable[str] = ()

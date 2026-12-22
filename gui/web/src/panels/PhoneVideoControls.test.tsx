@@ -28,6 +28,9 @@ import { PhoneVideoControls } from "./PhoneVideoControls";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   autoReframeCamera: vi.fn(),
+  cancelVideoPrepare: async () => [],
+  fetchVideoPrepare: async () => [],
+  startVideoPrepare: async () => [],
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
   setCameraReframe: vi.fn(),

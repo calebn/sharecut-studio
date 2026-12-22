@@ -104,7 +104,7 @@ from podcast_mcp.services.app import WorkspaceQuiescingError, reconcile_pending_
 from podcast_mcp.services.collaboration import sweep_all_pending
 from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.jobs import SetupRunQueue, shared_job_manager
-from podcast_mcp.services.media import TranscriptContextBusyError
+from podcast_mcp.services.media import TranscriptContextBusyError, video_prepare_queue
 from podcast_mcp.services.record import VideoLandingWorker
 from podcast_mcp.services.support import DiagnosticsOutboxWorker
 from podcast_mcp.util import host_platform
@@ -321,6 +321,7 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
         from podcast_mcp.services.record import flush_pending_leaves
 
         await asyncio.to_thread(flush_pending_leaves)
+        await asyncio.to_thread(video_prepare_queue().stop)
         await asyncio.to_thread(handoff.stopped, app)
         cross_process_bridge().stop_all()
 

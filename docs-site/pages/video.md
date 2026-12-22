@@ -23,7 +23,8 @@ When `PODCAST_VIDEO` is unset or off:
 
 - Six read-only status endpoints (`/api/video/cameras`, `/api/video/storage`, `/api/video/overlays`, `/api/video/export/readiness`, `/api/video/cameras/{camera_id}/segments/continuity`, `/api/video/native-capture/backend`) return HTTP **200** with `visible: false`.
 - `GET /api/video/openh264/status` returns HTTP **200** with `video_gate_enabled: false` and `view.visible: false` (until video has ever been used).
-- All mutating video routes plus `/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, `/api/video/proxies/{quick_fp}/build`, and `/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP **403** with `X-Sharecut-Error-Code: video_disabled`.
+- `GET /api/video/prepare` returns HTTP **200** with no cameras.
+- All mutating video routes plus `/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, and `/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP **403** with `X-Sharecut-Error-Code: video_disabled`.
 - `VideoStudioHost` and `GuestReviewPicture` render `null` with zero DOM nodes and zero network calls.
 
 ## Host Video HTTP API
@@ -47,7 +48,9 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `GET` | `/api/video/storage` | `host_gate` | Inspect derived video cache budget, volume space, and per-tier byte usage |
 | `POST` | `/api/video/storage/evict` | `host_gate` | Evict reclaimable derived assets while pinning `active_quick_fps` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | Read proxy/sprite manifest for a camera media fingerprint |
-| `POST` | `/api/video/proxies/{quick_fp}/build` | `host_gate` | Build 360p/540p (and optional 1080p) proxies and filmstrip sprites |
+| `GET` | `/api/video/prepare` | `host_gate` | Per-camera progress of the previews: how many exist, and whether the rest are being built |
+| `POST` | `/api/video/prepare` | `host_gate` | Build every camera's missing filmstrips and 360p/540p (and optional 1080p) proxies in the background, nearest the playhead first |
+| `POST` | `/api/video/prepare/cancel` | `host_gate` | Stop building previews and keep the finished ones |
 | `GET` | `/api/video/still/{quick_fp}` | `host_gate` | Extract or serve a scrubbed frame still for a camera fingerprint |
 | `GET` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | Stream derived proxy, sprite, or still bytes (`Accept-Ranges: bytes`, `nosniff`) |
 | `HEAD` | `/api/video/assets/{quick_fp}/{asset_path:path}` | `media_host_gate` | Probe byte length and headers for derived video assets |

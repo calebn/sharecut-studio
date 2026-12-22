@@ -62,6 +62,7 @@ STAMPED = {
     "podcast_mcp/services/media/storage_release.py",
     "podcast_mcp/services/media/storage_restore.py",
     "podcast_mcp/services/media/storage_sync.py",
+    "podcast_mcp/services/media/video_proxies.py",
     "podcast_mcp/services/media/waveform.py",
     "podcast_mcp/util/batch_scope.py",
     "podcast_mcp/util/model_manifest.py",

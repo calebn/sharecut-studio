@@ -31,6 +31,7 @@ import {
 } from "../video/videoReframeMath";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
+import { VideoPrepareStatus } from "./VideoPrepareStatus";
 
 const SECTION_LABEL = "Phone video controls";
 
@@ -252,6 +253,7 @@ export function PhoneVideoControlsView({
             </div>
           </div>
         ) : null}
+        <VideoPrepareStatus model={model.prepare} />
       </div>
 
       <div className="phone-video-section" aria-label="Camera angle sheet">

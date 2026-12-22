@@ -2,26 +2,29 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   videoCamera,
   videoManifest,
-  videoProxyBuild,
+  videoPrepareRow,
   videoStill,
 } from "../test/videoMonitorFixtures";
 import {
-  buildVideoProxies,
+  cancelVideoPrepare,
   fetchVideoCameras,
   fetchVideoManifest,
+  fetchVideoPrepare,
   fetchVideoStill,
+  startVideoPrepare,
 } from "./videoMonitor";
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
 const PATH_QUERY = `path=${encodeURIComponent(PROJECT_PATH)}`;
 
 function reply(body: unknown, init?: ResponseInit) {
-  return vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-      ...init,
-    }),
+  return vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+        ...init,
+      }),
   );
 }
 
@@ -142,63 +145,64 @@ describe("videoMonitor API adapter", () => {
     );
   });
 
-  it("posts proxy build request with encoded quick_fp, JSON payload, and AbortSignal", async () => {
-    const expected = videoProxyBuild({ quick_fp: "fp/with space" });
-    const spy = reply(expected);
-    const controller = new AbortController();
+  it("starts, reads and cancels video preparation", async () => {
+    const rows = [videoPrepareRow({ state: "building", done: 1 })];
+    const spy = reply({ visible: true, cameras: rows });
+    const { signal } = new AbortController();
 
     await expect(
-      buildVideoProxies(
-        PROJECT_PATH,
-        "fp/with space",
-        { playheadSec: 18.5, include1080p: true, maxJobs: 4 },
-        controller.signal,
-      ),
-    ).resolves.toEqual(expected);
+      startVideoPrepare(PROJECT_PATH, { playheadSec: 18.5 }, signal),
+    ).resolves.toEqual(rows);
+    await startVideoPrepare(PROJECT_PATH, { playheadSec: 0, retry: true });
+    await expect(fetchVideoPrepare(PROJECT_PATH, signal)).resolves.toEqual(
+      rows,
+    );
+    await expect(cancelVideoPrepare(PROJECT_PATH, signal)).resolves.toEqual(
+      rows,
+    );
 
-    const [url, init] = spy.mock.calls[0]!;
-    expect(url as string).toBe(
-      `/api/video/proxies/fp%2Fwith%20space/build?${PATH_QUERY}`,
-    );
-    expect(init?.method).toBe("POST");
-    expect(init?.signal).toBe(controller.signal);
-    expect(new Headers(init?.headers).get("Content-Type")).toBe(
-      "application/json",
-    );
-    expect(typeof init?.body).toBe("string");
-    expect(JSON.parse(init?.body as string)).toEqual({
-      playhead_sec: 18.5,
-      include_1080p: true,
-      max_jobs: 4,
-    });
+    const calls = spy.mock.calls.map(([url, init]) => [
+      init?.method ?? "GET",
+      url,
+      init?.body ? JSON.parse(init.body as string) : null,
+    ]);
+    const url = `/api/video/prepare?${PATH_QUERY}`;
+    expect(calls).toEqual([
+      ["POST", url, { playhead_sec: 18.5, retry: false }],
+      ["POST", url, { playhead_sec: 0, retry: true }],
+      ["GET", url, null],
+      ["POST", `/api/video/prepare/cancel?${PATH_QUERY}`, null],
+    ]);
+    expect(spy.mock.calls[0]![1]?.signal).toBe(signal);
   });
 
-  it("validates proxy build inputs and rejects malformed responses", async () => {
-    const spy = reply(videoProxyBuild());
-    await expect(buildVideoProxies("  ", "fp-cam-a")).rejects.toThrow(
+  it("refuses bad preparation input and unreadable answers", async () => {
+    const spy = reply({ visible: false });
+    await expect(startVideoPrepare("  ", { playheadSec: 0 })).rejects.toThrow(
       /episode path/,
     );
-    await expect(
-      buildVideoProxies("share:guest-token", "fp-cam-a"),
-    ).rejects.toThrow(/shared view/i);
-    await expect(buildVideoProxies(PROJECT_PATH, "   ")).rejects.toThrow(
-      /fingerprint/,
+    await expect(fetchVideoPrepare("share:guest-token")).rejects.toThrow(
+      /shared view/i,
     );
-    await expect(
-      buildVideoProxies(PROJECT_PATH, "fp-cam-a", { playheadSec: -1 }),
-    ).rejects.toThrow(/non-negative/);
-    await expect(
-      buildVideoProxies(PROJECT_PATH, "fp-cam-a", { playheadSec: Number.NaN }),
-    ).rejects.toThrow(/non-negative/);
-    await expect(
-      buildVideoProxies(PROJECT_PATH, "fp-cam-a", { maxJobs: 1.5 }),
-    ).rejects.toThrow(/whole number/);
+    for (const playheadSec of [-1, Number.NaN]) {
+      await expect(
+        startVideoPrepare(PROJECT_PATH, { playheadSec }),
+      ).rejects.toThrow(/non-negative/);
+    }
     expect(spy).not.toHaveBeenCalled();
+    await expect(fetchVideoPrepare(PROJECT_PATH)).resolves.toEqual([]);
 
-    reply({ quick_fp: "fp-cam-a", outcomes: "nope" });
-    await expect(buildVideoProxies(PROJECT_PATH, "fp-cam-a")).rejects.toThrow(
-      /unreadable/,
-    );
+    for (const body of [
+      "nope",
+      { cameras: "nope" },
+      { cameras: [{ ...videoPrepareRow(), state: "paused" }] },
+      { cameras: [{ ...videoPrepareRow(), done: -1 }] },
+    ]) {
+      reply(body);
+      await expect(fetchVideoPrepare(PROJECT_PATH)).rejects.toThrow(
+        /unreadable/,
+      );
+    }
   });
 
   it("accepts optional null/valid framing_default and rejects malformed framing_default", async () => {

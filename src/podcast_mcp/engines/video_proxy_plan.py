@@ -17,7 +17,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from types import MappingProxyType
 from typing import Any, Literal
@@ -327,7 +327,10 @@ def plan_proxy_build_queue(
     sprite_rows: int = DEFAULT_SPRITE_ROWS,
     cached_keys: Iterable[str] = (),
 ) -> tuple[ProxyBuildJob, ...]:
-    """Schedule sprites first (priority 0), base proxies outward (1), then 1080p local (2)."""
+    """Schedule sprites first (priority 0), base proxies outward (1), then 1080p local (2).
+
+    Base tiers take turns, so a phone (360p) gets a picture as soon as a computer (540p) does.
+    """
     fp = _quick_fp(quick_fp)
     dur = _flt(duration_sec, "duration_sec", positive=True)
     playhead = min(dur, _flt(playhead_sec, "playhead_sec"))
@@ -363,7 +366,9 @@ def plan_proxy_build_queue(
             ProxyBuildJob(0, "sprite_sheet", None, sheet_idx, start_s, end_s, sheet.asset_key, dist)
         )
 
-    def _append_tier_jobs(spec: ProxyTierSpec, priority: int, kind: BuildJobKind) -> None:
+    def _tier_jobs(
+        spec: ProxyTierSpec, priority: int, kind: BuildJobKind
+    ) -> Iterator[ProxyBuildJob]:
         seg_dur = spec.segment_duration_sec
         count = max(1, math.ceil(dur / seg_dur))
         center = min(count - 1, int(playhead // seg_dur))
@@ -373,12 +378,12 @@ def plan_proxy_build_queue(
                 continue
             s0 = seg_idx * seg_dur
             s1 = min(dur, s0 + seg_dur)
-            jobs.append(ProxyBuildJob(priority, kind, spec.tier, seg_idx, s0, s1, key, dist))
+            yield ProxyBuildJob(priority, kind, spec.tier, seg_idx, s0, s1, key, dist)
 
-    for spec in base_tiers:
-        _append_tier_jobs(spec, 1, "proxy_segment")
+    base = [job for spec in base_tiers for job in _tier_jobs(spec, 1, "proxy_segment")]
+    jobs.extend(sorted(base, key=lambda job: job.distance_from_playhead))
     if want_1080p:
-        _append_tier_jobs(PROXY_TIER_SPECS["proxy_1080p_local"], 2, "proxy_1080p_segment")
+        jobs.extend(_tier_jobs(PROXY_TIER_SPECS["proxy_1080p_local"], 2, "proxy_1080p_segment"))
     return tuple(jobs)
 
 

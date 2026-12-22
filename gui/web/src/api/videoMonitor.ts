@@ -1,8 +1,8 @@
 import type {
+  VideoCameraPrepareResponse,
   VideoCameraResponse,
   VideoCamerasResponse,
   VideoManifestResponse,
-  VideoProxyBuildResponse,
   VideoStillResponse,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
@@ -10,6 +10,7 @@ import { apiFetch } from "./http";
 export type {
   VideoCameraFramingResponse,
   VideoCameraMediaResponse,
+  VideoCameraPrepareResponse,
   VideoCameraResponse,
   VideoCameraSyncSummaryResponse,
   VideoCamerasResponse,
@@ -17,8 +18,6 @@ export type {
   VideoManifestSegmentResponse,
   VideoManifestSpriteResponse,
   VideoManifestStillResponse,
-  VideoProxyBuildResponse,
-  VideoProxyJobOutcomeResponse,
   VideoStillResponse,
 } from "../types/api.generated";
 
@@ -27,15 +26,9 @@ export type VideoCamerasSnapshot = {
   readonly cameras: readonly VideoCameraResponse[];
 };
 
-export type BuildVideoProxiesOptions = {
-  readonly playheadSec?: number;
-  readonly include1080p?: boolean;
-  readonly maxJobs?: number;
-};
-
 const CAMERAS_PATH = "/api/video/cameras";
 const MANIFEST_PATH = "/api/video/manifest";
-const PROXIES_PATH = "/api/video/proxies";
+const PREPARE_PATH = "/api/video/prepare";
 const STILL_PATH = "/api/video/still";
 
 function requireProjectPath(projectPath: string): string {
@@ -82,37 +75,20 @@ function isNonNegInt(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
-function isValidProxyOutcome(entry: unknown): boolean {
+const PREPARE_STATES: ReadonlySet<unknown> = new Set<
+  VideoCameraPrepareResponse["state"]
+>(["idle", "building", "ready", "failed", "cancelled"]);
+
+function isValidPrepareRow(
+  entry: unknown,
+): entry is VideoCameraPrepareResponse {
   return (
     isRecord(entry) &&
-    typeof entry.asset_key === "string" &&
-    entry.asset_key.trim().length > 0 &&
-    typeof entry.kind === "string" &&
-    entry.kind.trim().length > 0 &&
-    (entry.tier === undefined ||
-      entry.tier === null ||
-      typeof entry.tier === "string") &&
-    typeof entry.status === "string" &&
-    entry.status.trim().length > 0 &&
-    isNonNegInt(entry.byte_size) &&
-    (entry.reason === undefined ||
-      entry.reason === null ||
-      typeof entry.reason === "string")
-  );
-}
-
-function isValidProxyBuild(body: unknown): body is VideoProxyBuildResponse {
-  return (
-    isRecord(body) &&
-    typeof body.quick_fp === "string" &&
-    body.quick_fp.trim().length > 0 &&
-    Array.isArray(body.outcomes) &&
-    body.outcomes.every(isValidProxyOutcome) &&
-    isNonNegInt(body.built) &&
-    isNonNegInt(body.cached) &&
-    isNonNegInt(body.failed) &&
-    typeof body.cancelled === "boolean" &&
-    typeof body.redirected_for_cloud_sync === "boolean"
+    typeof entry.quick_fp === "string" &&
+    entry.quick_fp.trim().length > 0 &&
+    PREPARE_STATES.has(entry.state) &&
+    isNonNegInt(entry.done) &&
+    isNonNegInt(entry.total)
   );
 }
 
@@ -266,50 +242,66 @@ export async function fetchVideoStill(
   return body;
 }
 
-/** Host-only build of playable proxy segments and scrubbing sprites for one camera `quick_fp`. */
-export async function buildVideoProxies(
+async function prepareRequest(
+  path: string,
   projectPath: string,
-  quickFp: string,
-  options: BuildVideoProxiesOptions = {},
-  signal?: AbortSignal,
-): Promise<VideoProxyBuildResponse> {
-  const cleanFp = requireQuickFp(quickFp);
-  const playheadSec = options.playheadSec ?? 0;
-  if (!isFiniteNonNeg(playheadSec)) {
-    throw new Error("A non-negative playhead time is required.");
-  }
-  if (options.maxJobs !== undefined && !isNonNegInt(options.maxJobs)) {
-    throw new Error("Max jobs must be a non-negative whole number.");
-  }
-  const payload: {
-    playhead_sec: number;
-    include_1080p: boolean;
-    max_jobs?: number;
-  } = {
-    playhead_sec: playheadSec,
-    include_1080p: Boolean(options.include1080p),
-  };
-  if (options.maxJobs !== undefined) {
-    payload.max_jobs = options.maxJobs;
-  }
+  init: RequestInit,
+): Promise<readonly VideoCameraPrepareResponse[]> {
   const res = await apiFetch(
     projectPath,
-    {
-      host: withProjectPath(
-        `${PROXIES_PATH}/${encodeURIComponent(cleanFp)}/build`,
-        projectPath,
-      ),
-    },
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal,
-    },
+    { host: withProjectPath(path, projectPath) },
+    init,
   );
   const body: unknown = await res.json();
-  if (!isValidProxyBuild(body)) {
-    throw new Error("The video proxy build response was unreadable.");
+  const cameras = isRecord(body) ? (body.cameras ?? []) : null;
+  if (!Array.isArray(cameras) || !cameras.every(isValidPrepareRow)) {
+    throw new Error("The video preparation status was unreadable.");
   }
-  return body;
+  return cameras;
+}
+
+/** How many previews each camera has, and whether the host is building the rest. */
+export async function fetchVideoPrepare(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<readonly VideoCameraPrepareResponse[]> {
+  return prepareRequest(PREPARE_PATH, projectPath, {
+    signal,
+    cache: "no-store",
+  });
+}
+
+/**
+ * Build the missing previews of every camera in the background, nearest the
+ * playhead first. Safe to repeat: a running build follows the new playhead, and
+ * one that failed or was cancelled starts again only with `retry`.
+ */
+export async function startVideoPrepare(
+  projectPath: string,
+  options: { readonly playheadSec: number; readonly retry?: boolean },
+  signal?: AbortSignal,
+): Promise<readonly VideoCameraPrepareResponse[]> {
+  if (!isFiniteNonNeg(options.playheadSec)) {
+    throw new Error("A non-negative playhead time is required.");
+  }
+  return prepareRequest(PREPARE_PATH, projectPath, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playhead_sec: options.playheadSec,
+      retry: Boolean(options.retry),
+    }),
+    signal,
+  });
+}
+
+/** Stop building previews; the finished ones stay. */
+export async function cancelVideoPrepare(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<readonly VideoCameraPrepareResponse[]> {
+  return prepareRequest(`${PREPARE_PATH}/cancel`, projectPath, {
+    method: "POST",
+    signal,
+  });
 }

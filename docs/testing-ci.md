@@ -557,7 +557,7 @@ with axe before the collected results are asserted.
 | opens Video studio sheet, switches tabs, previews a camera while Alt+1 is held, closes on Escape, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | keeps phone strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | renders PhoneVideoControls and exercises Off -> Mini and Workspace toggles on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
-| exercises Monitor proxy build, live lower-third overlay, and Reframe crop, captions, and arrow keys on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| exercises Monitor preview preparation, live lower-third overlay, and Reframe crop, captions, and arrow keys on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | fills overlay playhead/speaker quick-picks, saves inline PATCH edit, and jumps to Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | scans Riverside folder, shows Cameras badges, Monitor framing/filmstrip sprites, and hydrates Reframe framing and captions on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Export video and social clip with Burn captions, and prefills Segments reclaim then opens Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |

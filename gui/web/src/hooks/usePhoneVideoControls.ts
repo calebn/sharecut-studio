@@ -6,10 +6,12 @@ import {
   fetchVideoManifest,
   type ReframeUpdateResponse,
   setCameraReframe,
+  type VideoCameraPrepareResponse,
   type VideoCameraResponse,
   type VideoManifestResponse,
   type WireReframeAspect,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import type {
   PhoneMonitorSize,
@@ -19,7 +21,12 @@ import type {
   FrameSourceTierDecision,
   MonitorInteractionMode,
 } from "../video/frameSourceTiers";
-import { omitRecordKey } from "../video/monitorHelpers";
+import {
+  dropProjectKeys,
+  needsNewManifest,
+  omitRecordKey,
+  syncedQuickFp,
+} from "../video/monitorHelpers";
 import { manifestTierSegments } from "../video/monitorSlotMedia";
 import {
   type AngleSheetLayoutKind,
@@ -40,6 +47,7 @@ import {
   patchCameraFramingDefault,
 } from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
+import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
 const LOAD_FAILED = "Couldn't read project cameras. Try again.";
 const WIRE_ASPECTS = new Set<string>(["16:9", "9:16", "1:1"]);
@@ -71,6 +79,7 @@ export type PhoneVideoControlsModel = {
   readonly activeQuickFp: string | null;
   readonly activeManifest: VideoManifestResponse | null;
   readonly manifestLoading: boolean;
+  readonly prepare: VideoPrepareModel;
   readonly activeLayout: AngleSheetLayoutKind;
   readonly monitorSize: PhoneMonitorSize;
   readonly sheetDetent: PhoneSheetDetent;
@@ -90,6 +99,7 @@ export type PhoneVideoControlsModel = {
   readonly reloadEpoch: number;
 };
 
+const readPlayheadSec = () => useDawStore.getState().playheadSec;
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
 const INITIAL_REFRAME = createCompactReframeState();
 
@@ -129,41 +139,6 @@ function asWireAspect(aspect: string): WireReframeAspect {
 
 function cameraHasSyncedMedia(cam: VideoCameraResponse): boolean {
   return cam.media.some((m) => m.synced);
-}
-
-function primaryQuickFp(cam: VideoCameraResponse | null): string | null {
-  if (!cam) return null;
-  const preferred =
-    cam.media.find(
-      (item) =>
-        item.synced &&
-        typeof item.quick_fp === "string" &&
-        item.quick_fp.trim() !== "",
-    ) ??
-    cam.media.find(
-      (item) =>
-        typeof item.quick_fp === "string" && item.quick_fp.trim() !== "",
-    );
-  return preferred && typeof preferred.quick_fp === "string"
-    ? preferred.quick_fp.trim()
-    : null;
-}
-
-function dropProjectKeys<T>(
-  map: Readonly<Record<string, T>>,
-  projectPath: string,
-): Readonly<Record<string, T>> {
-  const prefix = `${projectPath}\0`;
-  let changed = false;
-  const next: Record<string, T> = {};
-  for (const [k, v] of Object.entries(map)) {
-    if (k.startsWith(prefix)) {
-      changed = true;
-    } else {
-      next[k] = v;
-    }
-  }
-  return changed ? next : map;
 }
 
 /**
@@ -443,7 +418,7 @@ export function usePhoneVideoControls(
   );
 
   const effectiveMonitorSize = angleSheet.sheet.monitor.effectiveSize;
-  const activeQuickFp = visible ? primaryQuickFp(activeCamera) : null;
+  const activeQuickFp = visible ? syncedQuickFp(activeCamera) : null;
   const manifestScopeKey =
     active &&
     visible &&
@@ -519,6 +494,27 @@ export function usePhoneVideoControls(
     manifestScopeKey !== null
       ? (ownGet(manifestByKey, manifestScopeKey) ?? null)
       : null;
+  const onPreviewsBuilt = useCallback(
+    async (row: VideoCameraPrepareResponse, signal: AbortSignal) => {
+      const fp = row.quick_fp;
+      const scopeKey = cameraScopedKey(projectPath, fp);
+      const loaded = ownGet(manifestByKey, scopeKey) ?? null;
+      // Another angle's list is loaded when that angle is first picked.
+      if (loaded === null && fp !== activeQuickFp) return;
+      if (!needsNewManifest(loaded, row, readPlayheadSec())) return;
+      const manifest = await fetchVideoManifest(projectPath, fp, signal);
+      if (signal.aborted) return;
+      setManifestByKey((prev) => ({ ...prev, [scopeKey]: manifest }));
+    },
+    [activeQuickFp, manifestByKey, projectPath],
+  );
+  const prepare = useVideoPrepare({
+    enabled: manifestScopeKey !== null,
+    projectPath,
+    mediaKey: cameras.map(syncedQuickFp).filter(Boolean).join("\n"),
+    getTargetSec: readPlayheadSec,
+    onProgress: onPreviewsBuilt,
+  });
   const manifestLoading =
     manifestScopeKey !== null &&
     activeManifest === null &&
@@ -769,6 +765,7 @@ export function usePhoneVideoControls(
     activeQuickFp,
     activeManifest,
     manifestLoading,
+    prepare,
     activeLayout,
     monitorSize,
     sheetDetent,

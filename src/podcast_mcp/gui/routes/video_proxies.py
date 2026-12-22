@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TypeVar
 
@@ -15,14 +15,18 @@ from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.services.media import (
     CameraVideoSource,
+    PrepareState,
     VideoProxyService,
     project_camera_quick_fps,
+    project_camera_sources,
     project_has_cameras,
     resolve_project_camera_source,
+    video_prepare_queue,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
+from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 
 router = APIRouter()
 media_router = APIRouter()
@@ -49,10 +53,24 @@ class VideoStorageEvictRequest(BaseModel):
     active_quick_fps: list[StrictStr] = Field(default_factory=list)
 
 
-class VideoProxyBuildRequest(BaseModel):
+class VideoPrepareRequest(BaseModel):
     playhead_sec: StrictFloat | StrictInt = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     include_1080p: StrictBool = False
-    max_jobs: StrictInt | None = Field(default=None, ge=0)
+    retry: StrictBool = False
+
+
+class VideoCameraPrepareResponse(_FromAttr):
+    quick_fp: str
+    state: PrepareState
+    done: int
+    total: int
+    failed: int = 0
+    error_code: str | None = None
+
+
+class VideoPrepareResponse(BaseModel):
+    visible: bool = False
+    cameras: list[VideoCameraPrepareResponse] = Field(default_factory=list)
 
 
 class VideoProxyStorageResponse(_FromAttr):
@@ -117,25 +135,6 @@ class VideoManifestResponse(BaseModel):
     sprites: list[VideoManifestSpriteResponse]
     stills: list[VideoManifestStillResponse]
     manifest_version: str
-
-
-class VideoProxyJobOutcomeResponse(_FromAttr):
-    asset_key: str
-    kind: str
-    tier: str | None = None
-    status: str
-    byte_size: int
-    reason: str | None = None
-
-
-class VideoProxyBuildResponse(_FromAttr):
-    quick_fp: str
-    outcomes: list[VideoProxyJobOutcomeResponse]
-    built: int
-    cached: int
-    failed: int
-    cancelled: bool
-    redirected_for_cloud_sync: bool
 
 
 class VideoStillResponse(_FromAttr):
@@ -265,23 +264,75 @@ def video_manifest(
     )
 
 
-@router.post("/api/video/proxies/{quick_fp}/build", response_model=VideoProxyBuildResponse)
-def video_proxies_build(
-    quick_fp: str,
-    body: VideoProxyBuildRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> VideoProxyBuildResponse:
-    svc, source = _camera_context(request, path, quick_fp)
-    result = _call(
-        lambda: svc.build_camera_proxies(
-            source,
+def _prepare_response(
+    svc: VideoProxyService,
+    sources: Sequence[CameraVideoSource],
+    workspace: WorkspaceRef | Path,
+) -> VideoPrepareResponse:
+    rows = _call(lambda: video_prepare_queue().status(svc, sources, workspace=workspace))
+    return VideoPrepareResponse(
+        visible=True, cameras=[VideoCameraPrepareResponse.model_validate(row) for row in rows]
+    )
+
+
+def _prepare_context(
+    request: Request, path: str | None
+) -> tuple[VideoProxyService, list[CameraVideoSource], WorkspaceRef | Path]:
+    _require_video_enabled()
+    project, workspace = _load_active_project(request, path)
+    if not project_has_cameras(project):
+        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+    return (
+        _service(request, workspace),
+        project_camera_sources(project, workspace),
+        project_ref(project),
+    )
+
+
+@router.get("/api/video/prepare", response_model=VideoPrepareResponse)
+def video_prepare_status(request: Request, path: str | None = Query(None)) -> VideoPrepareResponse:
+    """How many of each camera's previews exist, and whether the rest are being built."""
+    if not video_enabled():
+        return VideoPrepareResponse()
+    project_path = _active_project_path(request, path)
+    if project_path is None:
+        return VideoPrepareResponse()
+    project = load_project(project_path)
+    if not project_has_cameras(project):
+        return VideoPrepareResponse()
+    workspace = project_path.parent
+    return _prepare_response(
+        _service(request, workspace),
+        project_camera_sources(project, workspace),
+        project_ref(project),
+    )
+
+
+@router.post("/api/video/prepare", response_model=VideoPrepareResponse)
+def video_prepare_start(
+    body: VideoPrepareRequest, request: Request, path: str | None = Query(None)
+) -> VideoPrepareResponse:
+    """Build the missing previews of every camera in the background, nearest the playhead first."""
+    svc, sources, workspace = _prepare_context(request, path)
+    _call(
+        lambda: video_prepare_queue().request(
+            svc,
+            sources,
+            workspace=workspace,
             playhead_sec=float(body.playhead_sec),
-            include_1080p_local=body.include_1080p,
-            max_jobs=body.max_jobs,
+            include_1080p=body.include_1080p,
+            retry=body.retry,
         )
     )
-    return VideoProxyBuildResponse.model_validate(result)
+    return _prepare_response(svc, sources, workspace)
+
+
+@router.post("/api/video/prepare/cancel", response_model=VideoPrepareResponse)
+def video_prepare_cancel(request: Request, path: str | None = Query(None)) -> VideoPrepareResponse:
+    """Stop building previews and keep the finished ones."""
+    svc, sources, workspace = _prepare_context(request, path)
+    video_prepare_queue().cancel(workspace)
+    return _prepare_response(svc, sources, workspace)
 
 
 @router.get("/api/video/still/{quick_fp}", response_model=VideoStillResponse)

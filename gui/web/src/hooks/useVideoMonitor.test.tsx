@@ -1,19 +1,18 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  buildVideoProxies,
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoStill,
+  startVideoPrepare,
   type VideoCamerasSnapshot,
   type VideoManifestResponse,
-  type VideoProxyBuildResponse,
 } from "../api";
 import {
   videoCamera,
   videoCameraMedia,
   videoManifest,
-  videoProxyBuild,
+  videoPrepareRow,
   videoStill,
 } from "../test/videoMonitorFixtures";
 import { useVideoMonitor } from "./useVideoMonitor";
@@ -22,7 +21,7 @@ vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return {
     ...actual,
-    buildVideoProxies: vi.fn(),
+    startVideoPrepare: vi.fn(async () => []),
     fetchVideoCameras: vi.fn(),
     fetchVideoManifest: vi.fn(),
     fetchVideoStill: vi.fn(),
@@ -374,167 +373,69 @@ describe("useVideoMonitor", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
   });
 
-  it("builds proxies at playhead, prevents overlap, and refreshes camera manifest", async () => {
-    const emptyManifest = videoManifest({
-      quick_fp: "fp-cam-a",
-      tiers: {},
-      sprites: [],
-    });
-    const builtManifest = videoManifest({
-      quick_fp: "fp-cam-a",
-      manifest_version: "v2",
-    });
-    const pendingBuild = deferred<VideoProxyBuildResponse>();
+  it("prepares every camera from the playhead and loads the previews as they are built", async () => {
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
-      cameras: [videoCamera({ camera_id: "cam-a" })],
+      cameras: [
+        videoCamera({ camera_id: "cam-a" }),
+        videoCamera({
+          camera_id: "cam-b",
+          media: [videoCameraMedia({ quick_fp: "fp-cam-b" })],
+        }),
+      ],
     });
-    vi.mocked(fetchVideoManifest)
-      .mockResolvedValueOnce(emptyManifest)
-      .mockResolvedValueOnce(builtManifest);
-    vi.mocked(buildVideoProxies).mockReturnValue(pendingBuild.promise);
+    const empty = { tiers: {}, sprites: [] };
+    const built = new Set(["fp-cam-b"]);
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_path, fp) =>
+      videoManifest({ quick_fp: fp, ...(built.has(fp) ? {} : empty) }),
+    );
+    vi.mocked(startVideoPrepare).mockImplementationOnce(async () => {
+      built.add("fp-cam-a");
+      return [
+        videoPrepareRow({ quick_fp: "fp-cam-a" }),
+        videoPrepareRow({ quick_fp: "fp-cam-b" }),
+      ];
+    });
 
     const { result } = renderHook(() =>
       useVideoMonitor({
         enabled: true,
-        projectPath: "/ep-proxy",
+        projectPath: "/ep-prepare",
         playheadSec: 9.5,
         mode: "playing",
       }),
     );
 
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.cameras[0]?.tierDecision.reason).toBe(
-      "waiting_for_proxy",
+    await waitFor(() =>
+      expect(result.current.cameras[0]?.tierDecision.tier).toBe("proxy_540p"),
     );
-
-    let firstCall!: Promise<VideoProxyBuildResponse | null>;
-    let overlappingCall!: Promise<VideoProxyBuildResponse | null>;
-    act(() => {
-      firstCall = result.current.buildProxies();
-      overlappingCall = result.current.buildProxies();
-    });
-
-    expect(result.current.buildingProxies).toBe(true);
-    expect(buildVideoProxies).toHaveBeenCalledTimes(1);
-    expect(buildVideoProxies).toHaveBeenCalledWith(
-      "/ep-proxy",
-      "fp-cam-a",
-      { playheadSec: 9.5, include1080p: false },
+    expect(startVideoPrepare).toHaveBeenCalledTimes(1);
+    expect(startVideoPrepare).toHaveBeenCalledWith(
+      "/ep-prepare",
+      { playheadSec: 9.5, retry: false },
       expect.any(AbortSignal),
     );
-    await expect(overlappingCall).resolves.toBeNull();
-
-    const buildResponse = videoProxyBuild();
-    await act(async () => {
-      pendingBuild.resolve(buildResponse);
-      await firstCall;
-    });
-
-    expect(result.current.buildingProxies).toBe(false);
-    expect(result.current.lastProxyBuild).toEqual(buildResponse);
-    expect(result.current.proxyBuildError).toBeNull();
-    expect(result.current.cameras[0]?.manifest?.manifest_version).toBe("v2");
-    expect(result.current.cameras[0]?.tierDecision.tier).toBe("proxy_540p");
+    expect(result.current.prepare.cameras).toHaveLength(2);
+    // Only the camera that gained previews is read again.
+    expect(
+      vi.mocked(fetchVideoManifest).mock.calls.map(([, fp]) => fp),
+    ).toEqual(["fp-cam-a", "fp-cam-b", "fp-cam-a"]);
   });
 
-  it("aborts and resets proxy build state on camera or project switch", async () => {
-    const camA = videoCamera({ camera_id: "cam-a" });
-    const camB = videoCamera({
-      camera_id: "cam-b",
-      media: [videoCameraMedia({ quick_fp: "fp-cam-b" })],
-    });
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [camA, camB],
-    });
-    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
-
-    const pendingBuild = deferred<VideoProxyBuildResponse>();
-    let capturedSignal: AbortSignal | undefined;
-    vi.mocked(buildVideoProxies).mockImplementation(
-      (_path, _fp, _opts, signal) => {
-        capturedSignal = signal;
-        return pendingBuild.promise;
-      },
-    );
-
-    const { result, rerender } = renderHook(
-      ({ path }: { path: string }) =>
-        useVideoMonitor({ enabled: true, projectPath: path }),
-      { initialProps: { path: "/ep-one" } },
-    );
-
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    act(() => {
-      void result.current.buildProxies();
-    });
-    expect(result.current.buildingProxies).toBe(true);
-
-    act(() => {
-      result.current.setSelectedCameraId("cam-b");
-    });
-    expect(capturedSignal?.aborted).toBe(true);
-    expect(result.current.buildingProxies).toBe(false);
-    expect(result.current.lastProxyBuild).toBeNull();
-
-    // Stale completion after switching cameras does not revive old build state.
-    await act(async () => {
-      pendingBuild.resolve(videoProxyBuild());
-      await Promise.resolve();
-    });
-    expect(result.current.lastProxyBuild).toBeNull();
-
-    // Surfaces errors cleanly and clears them on projectPath switch.
-    vi.mocked(buildVideoProxies).mockRejectedValueOnce(
-      new Error("FFmpeg busy"),
-    );
-    await act(async () => {
-      await result.current.buildProxies();
-    });
-    expect(result.current.proxyBuildError).toBe("FFmpeg busy");
-    expect(result.current.error).toBeNull();
-
-    rerender({ path: "/ep-two" });
-    expect(result.current.proxyBuildError).toBeNull();
-    await waitFor(() => expect(result.current.loading).toBe(false));
-  });
-
-  it("keeps buildingProxies true through manifest refresh and surfaces refresh failures", async () => {
-    const builtManifest = deferred<VideoManifestResponse>();
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [videoCamera({ camera_id: "cam-a" })],
-    });
-    vi.mocked(fetchVideoManifest)
-      .mockResolvedValueOnce(
-        videoManifest({ quick_fp: "fp-cam-a", tiers: {}, sprites: [] }),
-      )
-      .mockReturnValueOnce(builtManifest.promise);
-    vi.mocked(buildVideoProxies).mockResolvedValueOnce(videoProxyBuild());
-
-    const { result } = renderHook(() =>
-      useVideoMonitor({ enabled: true, projectPath: "/ep-refresh" }),
-    );
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    let call!: Promise<VideoProxyBuildResponse | null>;
-    act(() => {
-      call = result.current.buildProxies();
-    });
-    await waitFor(() => expect(buildVideoProxies).toHaveBeenCalledTimes(1));
-    expect(result.current.buildingProxies).toBe(true);
-    expect(result.current.lastProxyBuild).toBeNull();
-
-    await act(async () => {
-      builtManifest.reject(new Error("Manifest locked"));
-      await call;
-    });
-
-    expect(result.current.buildingProxies).toBe(false);
-    expect(result.current.lastProxyBuild).toEqual(videoProxyBuild());
-    expect(result.current.proxyBuildError).toBe("Manifest locked");
+  it("prepares nothing for an audio-only episode or cameras without media", async () => {
+    vi.mocked(fetchVideoCameras)
+      .mockResolvedValueOnce({ visible: false, cameras: [] })
+      .mockResolvedValueOnce({
+        visible: true,
+        cameras: [videoCamera({ media: [] })],
+      });
+    for (const projectPath of ["/ep-audio", "/ep-empty"]) {
+      const { result } = renderHook(() =>
+        useVideoMonitor({ enabled: true, projectPath }),
+      );
+      await waitFor(() => expect(result.current.loading).toBe(false));
+    }
+    expect(startVideoPrepare).not.toHaveBeenCalled();
   });
 
   it("distinguishes controlled parent echoes from external initialCameraId jumps per project", async () => {
@@ -705,35 +606,6 @@ describe("useVideoMonitor", () => {
       await latestRefresh;
     });
     expect(result.current.loading).toBe(false);
-    expect(result.current.cameras).toHaveLength(2);
-
-    // buildProxies superseding an in-flight refresh aborts and clears loading cleanly.
-    const supersededRefresh = deferred<VideoCamerasSnapshot>();
-    const proxyBuild = deferred<VideoProxyBuildResponse>();
-    vi.mocked(fetchVideoCameras).mockReturnValueOnce(supersededRefresh.promise);
-    vi.mocked(buildVideoProxies).mockReturnValueOnce(proxyBuild.promise);
-
-    let bgRefresh!: Promise<void>;
-    act(() => {
-      bgRefresh = result.current.refresh();
-    });
-    expect(result.current.loading).toBe(true);
-
-    let proxyCall!: Promise<VideoProxyBuildResponse | null>;
-    act(() => {
-      proxyCall = result.current.buildProxies();
-    });
-    expect(result.current.loading).toBe(false);
-    expect(result.current.buildingProxies).toBe(true);
-
-    await act(async () => {
-      supersededRefresh.resolve({ visible: true, cameras: [camA] });
-      await bgRefresh;
-      proxyBuild.resolve(videoProxyBuild());
-      await proxyCall;
-    });
-    expect(result.current.loading).toBe(false);
-    expect(result.current.buildingProxies).toBe(false);
     expect(result.current.cameras).toHaveLength(2);
   });
 });

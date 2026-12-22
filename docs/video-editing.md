@@ -94,10 +94,10 @@ and the web app reads `host.video` through `useModels().video`. When disabled, r
 (`/api/video/cameras`, `/api/video/storage`, `/api/video/overlays`,
 `/api/video/export/readiness`, `/api/video/cameras/{camera_id}/segments/continuity`,
 `/api/video/native-capture/backend`) return HTTP 200 with `visible: false`,
+`GET /api/video/prepare` returns HTTP 200 with no cameras,
 `GET /api/video/openh264/status` returns HTTP 200 with `video_gate_enabled: false`
 and `view.visible: false` (until video has ever been used), while mutations and
-`/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`,
-`/api/video/proxies/{quick_fp}/build`, and
+`/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, and
 `/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP 403 with
 `X-Sharecut-Error-Code: video_disabled`. Video UI controls remain hidden until
 `host.video` / `video_enabled` is true (and the gate is removed in `#6073`).
@@ -744,10 +744,37 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `video_proxies.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_multipart.py`, `video_native_capture.py`, `video_review_picture.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_multipart.py`, `video_native_capture.py`, `video_review_picture.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video.py`, `src/podcast_mcp/mcp/tools/video.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `camera_frame_tool` / `video_program_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
+
+## Background preview preparation
+
+Opening a video surface (the desktop monitor, or the phone monitor while it is
+on) posts to `/api/video/prepare`. The host answers at once and builds what the
+cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
+
+- **Order:** one worker thread builds one file at a time and takes turns between
+  cameras. Each camera gets its filmstrip first, then its 540p and 360p playback
+  files outward from the playhead. A request with a new playhead reorders what is left.
+- **Beside other work:** it runs outside the pipeline job slot, so an export or a
+  pipeline step never waits for it, and at a lower CPU priority on macOS and Linux.
+  Each file holds the workspace lease on its own. Moving a project drains the
+  queue. Duplicating one pauses it, and the build carries on after the copy.
+- **Progress:** `GET /api/video/prepare` counts files in the cache, so progress
+  survives a restart. The web app asks every 1 to 4 seconds and loads a camera's
+  manifest again when there is video at the playhead that it does not list yet, and
+  after that each time the list has grown by half.
+- **Stopping:** `POST /api/video/prepare/cancel` ends the running FFmpeg process
+  and keeps finished files. A cancelled or failed camera starts again only with
+  `retry: true`. Three failures in a row stop a camera.
+- **Disk budget:** before the first file and then every 20 files, the queue removes
+  the least recently used previews of cameras the project no longer has, to stay
+  inside the cache budget. If the project's own cameras fill it, preparation stops
+  with `video_cache_full`. It also keeps 5 GiB (5% of a small disk) free, giving up
+  old previews first, and stops with `video_disk_low` when that is not enough.
+  Opening the monitor again tries both of these again.
 
 ## Chunked FFmpeg render engine
 
@@ -819,7 +846,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/export/social-clip` | `host_gate` | `video_export:video_export_social_clip` |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | `video_export:video_export_social_clip_render` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | `video_proxies:video_manifest` |
-| `POST` | `/api/video/proxies/{quick_fp}/build` | `host_gate` | `video_proxies:video_proxies_build` |
+| `GET` | `/api/video/prepare` | `host_gate` | `video_proxies:video_prepare_status` |
+| `POST` | `/api/video/prepare` | `host_gate` | `video_proxies:video_prepare_start` |
+| `POST` | `/api/video/prepare/cancel` | `host_gate` | `video_proxies:video_prepare_cancel` |
 | `GET` | `/api/video/still/{quick_fp}` | `host_gate` | `video_proxies:video_still` |
 | `GET` | `/api/video/storage` | `host_gate` | `video_proxies:video_storage_status` |
 | `POST` | `/api/video/storage/evict` | `host_gate` | `video_proxies:video_storage_evict` |

@@ -1752,9 +1752,21 @@
     },
     {
       "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_proxies:video_proxies_build",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_prepare_status",
+      "method": "GET",
+      "path": "/api/video/prepare"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_prepare_start",
       "method": "POST",
-      "path": "/api/video/proxies/{quick_fp}/build"
+      "path": "/api/video/prepare"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_prepare_cancel",
+      "method": "POST",
+      "path": "/api/video/prepare/cancel"
     },
     {
       "gate": "host",

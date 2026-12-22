@@ -152,11 +152,7 @@ export type VideoStudioStubOptions = {
   readonly captionsConfig?: CaptionsConfigStub;
   readonly socialClips?: readonly SocialClipStub[];
   readonly programVideo?: ProgramView | null;
-};
-
-export type ProxyBuildCall = {
-  readonly quickFp: string;
-  readonly payload: Record<string, unknown>;
+  readonly prepareState?: "building" | "ready" | "cancelled";
 };
 
 export type OverlayPatchCall = {
@@ -175,13 +171,15 @@ export type AutoReframeCall = {
 
 export type VideoStudioStubState = {
   readonly overlays: StubOverlayEntry[];
-  readonly proxyBuildCalls: ProxyBuildCall[];
+  readonly prepareCalls: PayloadCall[];
   readonly overlayPatchCalls: OverlayPatchCall[];
   readonly folderDiscoverCalls: PayloadCall[];
   readonly exportRenderCalls: PayloadCall[];
   readonly socialClipRenderCalls: PayloadCall[];
   readonly autoReframeCalls: AutoReframeCall[];
   manifestFetchCount: number;
+  /** What the stubbed host answers about building previews. */
+  prepareState: "building" | "ready" | "cancelled";
 };
 
 export function makeManifest(quickFp: string) {
@@ -301,13 +299,14 @@ export async function enableVideoCapabilityAndStubApi(
 ): Promise<VideoStudioStubState> {
   const state: VideoStudioStubState = {
     overlays: [...(options.initialOverlays ?? [])],
-    proxyBuildCalls: [],
+    prepareCalls: [],
     overlayPatchCalls: [],
     folderDiscoverCalls: [],
     exportRenderCalls: [],
     socialClipRenderCalls: [],
     autoReframeCalls: [],
     manifestFetchCount: 0,
+    prepareState: options.prepareState ?? "ready",
   };
 
   const docSections: { readonly key: string; readonly value: unknown }[] = [
@@ -556,37 +555,29 @@ export async function enableVideoCapabilityAndStubApi(
       return;
     }
 
-    if (
-      method === "POST" &&
-      pathname.startsWith("/api/video/proxies/") &&
-      pathname.endsWith("/build")
-    ) {
-      const encodedFp = pathname.slice(
-        "/api/video/proxies/".length,
-        -"/build".length,
-      );
-      const quickFp = decodeURIComponent(encodedFp) || "fp-cam-a";
-      const payload = parseJsonBody(request.postDataJSON());
-      state.proxyBuildCalls.push({ quickFp, payload });
+    if (pathname.startsWith("/api/video/prepare")) {
+      if (pathname.endsWith("/cancel")) {
+        state.prepareState = "cancelled";
+      } else if (method === "POST") {
+        const payload = parseJsonBody(request.postDataJSON());
+        state.prepareCalls.push({ payload });
+        if (payload.retry === true) state.prepareState = "building";
+      }
+      const total = 12;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          quick_fp: quickFp,
-          outcomes: [
+          cameras: [
             {
-              asset_key: `proxies/${quickFp}/540p/0000.mp4`,
-              kind: "proxy_540p",
-              tier: "540p",
-              status: "built",
-              byte_size: 512_000,
+              quick_fp: "fp-cam-a",
+              state: state.prepareState,
+              done: state.prepareState === "ready" ? total : 3,
+              total,
+              failed: 0,
+              error_code: null,
             },
           ],
-          built: 1,
-          cached: 0,
-          failed: 0,
-          cancelled: false,
-          redirected_for_cloud_sync: false,
         }),
       });
       return;

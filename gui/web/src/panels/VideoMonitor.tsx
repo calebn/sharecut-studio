@@ -5,7 +5,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import type { VideoProxyBuildResponse } from "../api";
 import { seekTransport } from "../commands/seek";
 import {
   type CameraMonitorState,
@@ -46,9 +45,9 @@ import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { ConnectedVideoFilmstripBar } from "./VideoFilmstripBar";
 import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
+import { VideoPrepareStatus } from "./VideoPrepareStatus";
 
 const SECTION_LABEL = "Video monitor";
-const PROXY_BUSY_REASON = "Building video proxies…";
 const REFRESH_BUSY_REASON = "Refreshing cameras.";
 const ASPECT_OPTIONS: readonly AspectRatio[] = ["16:9", "9:16", "1:1", "4:5"];
 const LAYOUT_OPTIONS: readonly {
@@ -109,46 +108,6 @@ function slotStyle(
 function formatLipOffsetMs(offsetMs: number): string {
   if (offsetMs === 0) return "0 ms";
   return offsetMs > 0 ? `+${offsetMs} ms` : `${offsetMs} ms`;
-}
-
-function pluralWord(count: number, singular: string, plural: string): string {
-  return count === 1 ? singular : plural;
-}
-
-function proxyBuildSummary(result: VideoProxyBuildResponse): string {
-  let segments = 0;
-  let sprites = 0;
-  for (const outcome of result.outcomes) {
-    if (outcome.status !== "built" && outcome.status !== "cached") continue;
-    if (outcome.kind === "sprite_sheet") {
-      sprites += 1;
-    } else {
-      segments += 1;
-    }
-  }
-  const hasReady = segments > 0 || sprites > 0;
-  const counts = `${segments} ${pluralWord(segments, "segment", "segments")}, ${sprites} ${pluralWord(sprites, "sprite", "sprites")}`;
-  let lead: string;
-  if (result.cancelled) {
-    lead = `Proxy build cancelled: ${result.built} built, ${result.cached} cached (${counts})`;
-  } else if (
-    !hasReady &&
-    result.built === 0 &&
-    result.cached === 0 &&
-    result.failed > 0
-  ) {
-    lead = `Couldn't build proxies (${result.failed} ${pluralWord(result.failed, "item", "items")} failed)`;
-  } else if (result.failed > 0) {
-    lead = `Proxies updated: ${result.built} built, ${result.cached} cached (${counts}), ${result.failed} failed`;
-  } else if (result.built === 0 && result.cached === 0 && !hasReady) {
-    lead = "Proxies up to date (0 segments, 0 sprites)";
-  } else {
-    lead = `Proxies ready: ${result.built} built, ${result.cached} cached (${counts})`;
-  }
-  const tail = result.redirected_for_cloud_sync
-    ? ". Stored in local cache away from cloud sync."
-    : ".";
-  return `${lead}${tail}`;
 }
 
 function activeAssetSummary(
@@ -316,11 +275,9 @@ export function VideoMonitorPanel({
             disabledReason={
               model.busy
                 ? BUSY_REASON
-                : model.buildingProxies
-                  ? PROXY_BUSY_REASON
-                  : model.loading
-                    ? REFRESH_BUSY_REASON
-                    : undefined
+                : model.loading
+                  ? REFRESH_BUSY_REASON
+                  : undefined
             }
             aria-busy={model.loading || undefined}
             onClick={() => void model.refresh()}
@@ -458,6 +415,8 @@ export function VideoMonitorPanel({
         />
       ) : null}
 
+      <VideoPrepareStatus model={model.prepare} />
+
       <div className="video-monitor-footer">
         <div
           className="video-monitor-sync-group"
@@ -515,28 +474,11 @@ export function VideoMonitorPanel({
         <div className="video-monitor-actions">
           <Button
             disabledReason={
-              model.buildingProxies
-                ? PROXY_BUSY_REASON
-                : model.busy
-                  ? BUSY_REASON
-                  : !selectedEntry?.quickFp
-                    ? "Select a camera with video media first."
-                    : undefined
-            }
-            aria-busy={model.buildingProxies || undefined}
-            onClick={() => void model.buildProxies()}
-          >
-            {model.buildingProxies ? "Building proxies…" : "Build proxies"}
-          </Button>
-          <Button
-            disabledReason={
               model.busy
                 ? BUSY_REASON
-                : model.buildingProxies
-                  ? PROXY_BUSY_REASON
-                  : !selectedEntry?.quickFp
-                    ? "Select a camera with video media first."
-                    : undefined
+                : !selectedEntry?.quickFp
+                  ? "Select a camera with video media first."
+                  : undefined
             }
             aria-busy={model.busy || undefined}
             onClick={() =>
@@ -548,12 +490,6 @@ export function VideoMonitorPanel({
         </div>
       </div>
 
-      {model.lastProxyBuild && !model.buildingProxies && (
-        <p className="video-monitor-proxy-status" role="status">
-          {proxyBuildSummary(model.lastProxyBuild)}
-        </p>
-      )}
-      <InlineError message={model.proxyBuildError} />
       <InlineError message={model.error} />
     </section>
   );

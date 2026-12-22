@@ -6,11 +6,13 @@ import math
 import os
 import re
 import stat
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from podcast_mcp.engines.ffmpeg import runtime as ffmpeg_runtime
 from podcast_mcp.engines.ffmpeg.video_args import (
     build_proxy_transcode_args,
     build_sprite_sheet_args,
@@ -165,7 +167,19 @@ def _failure_reason(exc: Exception) -> str:
 
 
 def _default_runner(argv: Sequence[str]) -> None:
-    process.run(argv, check=True, capture_output=True, timeout=_RUN_TIMEOUT_SEC)
+    """Run ffmpeg; inside a ``render_cancel_scope`` a cancel stops the run itself."""
+    cancel_check = current_cancel_check()
+    if cancel_check is None:
+        process.run(argv, check=True, capture_output=True, timeout=_RUN_TIMEOUT_SEC)
+        return
+    deadline = time.monotonic() + _RUN_TIMEOUT_SEC
+
+    def stop_requested() -> bool:
+        if time.monotonic() >= deadline:
+            raise process.TimeoutExpired(list(argv), _RUN_TIMEOUT_SEC)
+        return cancel_check()
+
+    ffmpeg_runtime._run_cancellable(list(argv), stop_requested)
 
 
 def _run_and_publish(
