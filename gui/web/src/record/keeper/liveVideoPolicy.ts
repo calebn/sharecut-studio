@@ -4,6 +4,7 @@
  * #6040, `spec-record Q7`). Zero DOM/window/storage calls.
  */
 
+import type { LiveVideoSendCaps } from "../monitor/meshVideo.ts";
 import {
   type ComputePressureLevel,
   PRESSURE_THRESHOLDS,
@@ -543,5 +544,25 @@ export function evaluateGuestVideoPreflight(
     audioReserveProtected: availTotal === null || availTotal >= reserve,
     reducedRecoveryBadge: tier === "K3",
     warnings,
+  };
+}
+
+/**
+ * What the local camera may send to each peer under `plan`, or `null` when it
+ * sends nothing: live video off, no local participant, or the local person not
+ * admitted (no consent, camera off, audio only, or past the 4-camera cap).
+ */
+export function localLiveVideoSendCaps(
+  plan: LiveVideoRoomPlan | null,
+  localParticipantId: string | undefined,
+): LiveVideoSendCaps | null {
+  const id = localParticipantId?.trim();
+  if (!plan?.liveVideoEnabled || !id) return null;
+  const admitted = plan.admissions.some((a) => a.id === id && a.videoAdmitted);
+  if (!admitted || plan.perPeerBitrateBps <= 0 || plan.fps <= 0) return null;
+  return {
+    maxBitrateBps: plan.perPeerBitrateBps,
+    maxFramerate: plan.fps,
+    maxHeight: plan.height,
   };
 }

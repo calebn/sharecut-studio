@@ -8,6 +8,7 @@ import {
   LIVE_VIDEO_MIN_BPS,
   LIVE_VIDEO_WIDTH,
   type LiveVideoParticipantInput,
+  localLiveVideoSendCaps,
   MAX_LIVE_VIDEO_PARTICIPANTS,
   planLiveVideoRoom,
   planRecordRoomVideoTiles,
@@ -364,5 +365,44 @@ describe("evaluateGuestVideoPreflight", () => {
         pacedUplinkBps: -500,
       }),
     ).toThrow(RangeError);
+  });
+});
+
+describe("localLiveVideoSendCaps", () => {
+  const room = (count: number, extra = {}) =>
+    planLiveVideoRoom({
+      availableUplinkBps: 2_500_000,
+      participants: makeParticipants(count),
+      ...extra,
+    });
+
+  it("sends an admitted local camera at the plan's per-peer rate and 360p15", () => {
+    expect(localLiveVideoSendCaps(room(3), "p-1")).toEqual({
+      maxBitrateBps: LIVE_VIDEO_MAX_BPS,
+      maxFramerate: LIVE_VIDEO_FPS,
+      maxHeight: LIVE_VIDEO_HEIGHT,
+    });
+  });
+
+  it("sends nothing past the 4-camera cap, without an id, or with video off", () => {
+    expect(localLiveVideoSendCaps(room(6), "p-5")).toBeNull();
+    expect(localLiveVideoSendCaps(room(3), undefined)).toBeNull();
+    expect(localLiveVideoSendCaps(room(3), "  ")).toBeNull();
+    expect(localLiveVideoSendCaps(null, "p-1")).toBeNull();
+    expect(
+      localLiveVideoSendCaps(room(3, { pressureLevel: "critical" }), "p-1"),
+    ).toBeNull();
+    expect(
+      localLiveVideoSendCaps(room(3, { availableUplinkBps: 200_000 }), "p-1"),
+    ).toBeNull();
+  });
+
+  it("follows pressure down to a lower rate and frame rate", () => {
+    const caps = localLiveVideoSendCaps(
+      room(3, { pressureLevel: "serious" }),
+      "p-1",
+    );
+    expect(caps?.maxBitrateBps).toBe(200_000);
+    expect(caps?.maxFramerate).toBe(10);
   });
 });

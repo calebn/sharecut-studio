@@ -159,6 +159,7 @@ vi.mock("./mesh", () => ({
     }
     dispose() {}
     setLocalStream() {}
+    setLocalVideo() {}
     setSendEnabled() {}
     syncPeers() {}
     async handleSignal() {}

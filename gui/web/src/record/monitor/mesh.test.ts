@@ -1440,4 +1440,157 @@ describe("RecordMesh ICE expiry, refresh, promote-back-to-direct, and network tr
     expect(createAnsIdx).toBeGreaterThan(setRemoteIdx);
     answererMesh.dispose();
   });
+
+  describe("live room video", () => {
+    class FakeStream {
+      readonly tracks: MediaStreamTrack[];
+      constructor(tracks: MediaStreamTrack[] = []) {
+        this.tracks = tracks;
+      }
+      getVideoTracks() {
+        return this.tracks.filter((t) => t.kind === "video");
+      }
+    }
+    const caps = { maxBitrateBps: 350_000, maxFramerate: 15, maxHeight: 360 };
+    function camera(): MediaStreamTrack {
+      return {
+        kind: "video",
+        enabled: true,
+        muted: false,
+      } as unknown as MediaStreamTrack;
+    }
+    function guestMesh(
+      role: "guest" | "producer",
+      sent: Array<{ description?: { type: string } }>,
+      created: FakePC[],
+      extra: Partial<ConstructorParameters<typeof RecordMesh>[0]> = {},
+    ) {
+      return new RecordMesh({
+        localId: "A",
+        role,
+        localStream: stream(),
+        send: (payload) => sent.push(payload),
+        onRemoteTrack: () => undefined,
+        onRemoteGone: () => undefined,
+        createPeer: (config) => {
+          const pc = new FakePC(config);
+          created.push(pc);
+          return pc as unknown as RTCPeerConnection;
+        },
+        ...extra,
+      });
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("adds a camera sender beside the mic and offers it once", async () => {
+      vi.stubGlobal("MediaStream", FakeStream);
+      const sent: Array<{ description?: { type: string } }> = [];
+      const created: FakePC[] = [];
+      const mesh = guestMesh("guest", sent, created);
+      mesh.syncPeers(["B"]);
+      await flush();
+      await flush();
+      const offersBefore = sent.filter((r) => r.description?.type === "offer");
+      const pc = created[0];
+      if (!pc) throw new Error("no peer");
+      pc.signalingState = "stable";
+      pc.remoteDescription = { type: "answer", sdp: "answer-sdp" };
+      const cam = camera();
+      mesh.setLocalVideo({ track: cam, caps });
+      await flush();
+      await flush();
+      expect(pc.senders.map((s) => s.track?.kind)).toEqual(["audio", "video"]);
+      const offersAfter = sent.filter((r) => r.description?.type === "offer");
+      expect(offersAfter.length).toBe(offersBefore.length + 1);
+      mesh.setLocalVideo({ track: cam, caps: { ...caps } });
+      await flush();
+      expect(pc.senders).toHaveLength(2);
+      mesh.dispose();
+    });
+
+    it("keeps the camera on when the mic is muted", async () => {
+      vi.stubGlobal("MediaStream", FakeStream);
+      const created: FakePC[] = [];
+      const mesh = guestMesh("guest", [], created);
+      mesh.syncPeers(["B"]);
+      mesh.setLocalVideo({ track: camera(), caps });
+      await flush();
+      await flush();
+      mesh.setSendEnabled(false);
+      const [mic, cam] = created[0]?.senders ?? [];
+      expect(mic?.track?.enabled).toBe(false);
+      expect(cam?.track?.kind).toBe("video");
+      expect(cam?.track?.enabled).toBe(true);
+      mesh.dispose();
+    });
+
+    it("stops sending the camera in place for audio only", async () => {
+      vi.stubGlobal("MediaStream", FakeStream);
+      const created: FakePC[] = [];
+      const mesh = guestMesh("guest", [], created);
+      mesh.syncPeers(["B"]);
+      mesh.setLocalVideo({ track: camera(), caps });
+      await flush();
+      await flush();
+      mesh.setLocalVideo(null);
+      await flush();
+      await flush();
+      expect(created[0]?.senders.map((s) => s.track?.kind ?? null)).toEqual([
+        "audio",
+        null,
+      ]);
+      mesh.dispose();
+    });
+
+    it("never sends a camera from a producer or with zero caps", async () => {
+      vi.stubGlobal("MediaStream", FakeStream);
+      const created: FakePC[] = [];
+      const producer = guestMesh("producer", [], created);
+      producer.syncPeers(["B"]);
+      producer.setLocalVideo({ track: camera(), caps });
+      await flush();
+      await flush();
+      expect(created[0]?.senders.every((s) => s.track === null)).toBe(true);
+      producer.dispose();
+
+      const guestCreated: FakePC[] = [];
+      const guest = guestMesh("guest", [], guestCreated);
+      guest.syncPeers(["B"]);
+      guest.setLocalVideo({
+        track: camera(),
+        caps: { ...caps, maxBitrateBps: 0 },
+      });
+      await flush();
+      await flush();
+      expect(guestCreated[0]?.senders.map((s) => s.track?.kind)).toEqual([
+        "audio",
+      ]);
+      guest.dispose();
+    });
+
+    it("routes a peer's camera to onRemoteVideo, never to the audio mix", async () => {
+      vi.stubGlobal("MediaStream", FakeStream);
+      const created: FakePC[] = [];
+      const audio = vi.fn();
+      const video = vi.fn();
+      const mesh = guestMesh("guest", [], created, {
+        onRemoteTrack: audio,
+        onRemoteVideo: video,
+      });
+      mesh.syncPeers(["B"]);
+      await flush();
+      const cam = camera();
+      created[0]?.ontrack?.({ streams: [], track: cam });
+      expect(audio).not.toHaveBeenCalled();
+      expect(video).toHaveBeenCalledTimes(1);
+      expect(video.mock.calls[0]?.[0]).toBe("B");
+      expect(video.mock.calls[0]?.[1]).toBeInstanceOf(FakeStream);
+      mesh.syncPeers([]);
+      expect(video).toHaveBeenLastCalledWith("B", null);
+      mesh.dispose();
+    });
+  });
 });

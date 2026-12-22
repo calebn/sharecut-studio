@@ -2,12 +2,15 @@ import { useEffect, useId, useRef } from "react";
 import {
   type CameraDeviceOption,
   type CameraPermissionStatus,
+  type LiveVideoSendCaps,
   type LocalLiveVideoMode,
+  localLiveVideoSendCaps,
   type ParticipantAdmissionReason,
   type RecordLiveVideoModel,
   type UseRecordLiveVideoOptions,
   type UseVideoKeeperCaptureResult,
   useRecordLiveVideo,
+  useRemoteLiveVideo,
   type VideoKeeperStatus,
   type VideoKeeperStorageMode,
   type VideoPreflightReport,
@@ -21,6 +24,7 @@ import {
   ToggleButton,
 } from "../ui";
 import type { PillTone } from "../ui/pillClassName";
+import { RecordLiveTileVideo } from "./RecordLiveTileVideo";
 
 export type RecordLiveCameraViewProps = {
   readonly status: CameraPermissionStatus;
@@ -140,11 +144,16 @@ export function RecordLiveVideoBody({
   headingLevel = 3,
   localCamera = null,
   browserKeeper = null,
+  remoteVideo,
+  localParticipantId,
 }: {
   readonly model: RecordLiveVideoModel;
   readonly headingLevel?: 2 | 3;
   readonly localCamera?: RecordLiveCameraViewProps | null;
   readonly browserKeeper?: RecordLiveKeeperViewProps | null;
+  /** Peers' live cameras by participant id. */
+  readonly remoteVideo?: ReadonlyMap<string, MediaStream>;
+  readonly localParticipantId?: string;
 }) {
   const { roomPlan, tilePlan, preflight, preflightWarnings, backlog } = model;
   const cameraSelectId = useId();
@@ -495,26 +504,38 @@ export function RecordLiveVideoBody({
           role="region"
           aria-label="Room participant tiles"
         >
-          {tilePlan.videoTiles.map((tile) => (
-            <article
-              key={tile.id}
-              className={[
-                "record-live-tile",
-                tile.staticSpeakingBorder ? "record-live-tile--speaking" : "",
-                tile.autoplayPulse ? "record-live-tile--pulse" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            >
-              <p className="record-live-tile-name">{tile.displayName}</p>
-              <div className="record-live-video-row">
-                <Pill tone="ok">{tile.aspectRatio}</Pill>
-                {tile.staticSpeakingBorder ? (
-                  <Pill tone="neutral">Speaking</Pill>
+          {tilePlan.videoTiles.map((tile) => {
+            const peerStream =
+              tile.id === localParticipantId
+                ? undefined
+                : remoteVideo?.get(tile.id);
+            return (
+              <article
+                key={tile.id}
+                className={[
+                  "record-live-tile",
+                  tile.staticSpeakingBorder ? "record-live-tile--speaking" : "",
+                  tile.autoplayPulse ? "record-live-tile--pulse" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                {peerStream ? (
+                  <RecordLiveTileVideo
+                    stream={peerStream}
+                    name={tile.displayName}
+                  />
                 ) : null}
-              </div>
-            </article>
-          ))}
+                <p className="record-live-tile-name">{tile.displayName}</p>
+                <div className="record-live-video-row">
+                  <Pill tone="ok">{tile.aspectRatio}</Pill>
+                  {tile.staticSpeakingBorder ? (
+                    <Pill tone="neutral">Speaking</Pill>
+                  ) : null}
+                </div>
+              </article>
+            );
+          })}
           {tilePlan.audioTiles.map((tile) => (
             <article
               key={tile.id}
@@ -557,6 +578,8 @@ export type RecordLiveVideoPanelProps = UseRecordLiveVideoOptions & {
   readonly localCamera?: RecordLiveCameraViewProps | null;
   readonly browserKeeper?: RecordLiveKeeperViewProps | null;
   readonly onEffectiveModeChange?: (mode: LocalLiveVideoMode) => void;
+  /** What the local camera may send to each peer now (`null`: nothing). */
+  readonly onLocalSendCaps?: (caps: LiveVideoSendCaps | null) => void;
 };
 
 /**
@@ -569,15 +592,35 @@ export function RecordLiveVideoPanel({
   localCamera = null,
   browserKeeper = null,
   onEffectiveModeChange,
+  onLocalSendCaps,
   ...options
 }: RecordLiveVideoPanelProps) {
   const model = useRecordLiveVideo(options);
+  const remoteVideo = useRemoteLiveVideo();
   const effectiveMode = resolveEffectiveLocalMode(model);
   useEffect(() => {
     if (model.visible) {
       onEffectiveModeChange?.(effectiveMode);
     }
   }, [effectiveMode, model.visible, onEffectiveModeChange]);
+  const sendCaps = localLiveVideoSendCaps(
+    model.roomPlan,
+    options.localParticipantId,
+  );
+  const sendBps = sendCaps?.maxBitrateBps ?? 0;
+  const sendFps = sendCaps?.maxFramerate ?? 0;
+  const sendHeight = sendCaps?.maxHeight ?? 0;
+  useEffect(() => {
+    onLocalSendCaps?.(
+      sendBps > 0
+        ? {
+            maxBitrateBps: sendBps,
+            maxFramerate: sendFps,
+            maxHeight: sendHeight,
+          }
+        : null,
+    );
+  }, [onLocalSendCaps, sendBps, sendFps, sendHeight]);
   if (!model.visible) {
     return null;
   }
@@ -587,6 +630,8 @@ export function RecordLiveVideoPanel({
       headingLevel={headingLevel}
       localCamera={localCamera}
       browserKeeper={browserKeeper}
+      remoteVideo={remoteVideo}
+      localParticipantId={options.localParticipantId}
     />
   );
 }

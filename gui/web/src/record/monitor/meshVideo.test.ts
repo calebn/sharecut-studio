@@ -1,0 +1,259 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  applyVideoSendCaps,
+  audioSender,
+  capsAllowVideo,
+  dropRemoteVideo,
+  type LiveVideoSendCaps,
+  sameLocalVideo,
+  scaleDownFor,
+  syncVideoSender,
+  type VideoSlot,
+  watchRemoteVideo,
+} from "./meshVideo";
+
+class FakeStream {
+  readonly tracks: MediaStreamTrack[];
+  constructor(tracks: MediaStreamTrack[] = []) {
+    this.tracks = tracks;
+  }
+  getVideoTracks() {
+    return this.tracks.filter((t) => t.kind === "video");
+  }
+}
+
+const CAPS: LiveVideoSendCaps = {
+  maxBitrateBps: 350_000,
+  maxFramerate: 15,
+  maxHeight: 360,
+};
+
+function videoTrack(height = 720): MediaStreamTrack {
+  return {
+    kind: "video",
+    muted: false,
+    getSettings: () => ({ height }),
+  } as unknown as MediaStreamTrack;
+}
+
+type FakeSender = {
+  track: MediaStreamTrack | null;
+  params: RTCRtpSendParameters;
+  replaceTrack: (t: MediaStreamTrack | null) => Promise<void>;
+  getParameters: () => RTCRtpSendParameters;
+  setParameters: (p: RTCRtpSendParameters) => Promise<void>;
+};
+
+function sender(track: MediaStreamTrack | null = null): FakeSender {
+  const s: FakeSender = {
+    track,
+    params: { encodings: [{}] } as RTCRtpSendParameters,
+    replaceTrack: async (t) => {
+      s.track = t;
+    },
+    getParameters: () => s.params,
+    setParameters: vi.fn(async (p: RTCRtpSendParameters) => {
+      s.params = p;
+    }),
+  };
+  return s;
+}
+
+function slotWith(pc: object): VideoSlot {
+  return {
+    pc: pc as RTCPeerConnection,
+    dead: false,
+    videoSender: null,
+    videoCaps: null,
+    remoteVideo: null,
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("MediaStream", FakeStream);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("live video send caps", () => {
+  it("allows video only with a positive rate, frame rate and height", () => {
+    expect(capsAllowVideo(CAPS)).toBe(true);
+    expect(capsAllowVideo({ ...CAPS, maxBitrateBps: 0 })).toBe(false);
+    expect(capsAllowVideo({ ...CAPS, maxFramerate: 0 })).toBe(false);
+    expect(capsAllowVideo({ ...CAPS, maxHeight: Number.NaN })).toBe(false);
+  });
+
+  it("scales a tall camera down to the plan's height and leaves a small one", () => {
+    expect(scaleDownFor(videoTrack(720), 360)).toBe(2);
+    expect(scaleDownFor(videoTrack(1080), 360)).toBe(3);
+    expect(scaleDownFor(videoTrack(240), 360)).toBe(1);
+    expect(scaleDownFor(null, 360)).toBe(1);
+  });
+
+  it("sets the encoder ceilings on the first encoding", async () => {
+    const s = sender(videoTrack(720));
+    await applyVideoSendCaps(s as unknown as RTCRtpSender, CAPS);
+    expect(s.params.encodings[0]).toMatchObject({
+      maxBitrate: 350_000,
+      maxFramerate: 15,
+      scaleResolutionDownBy: 2,
+    });
+  });
+
+  it("keeps going when the engine refuses the parameters", async () => {
+    const s = sender(videoTrack());
+    s.setParameters = vi.fn(async () => {
+      throw new Error("InvalidModificationError");
+    });
+    await expect(
+      applyVideoSendCaps(s as unknown as RTCRtpSender, CAPS),
+    ).resolves.toBeUndefined();
+  });
+
+  it("treats the same track at the same caps as no change", () => {
+    const t = videoTrack();
+    expect(
+      sameLocalVideo({ track: t, caps: CAPS }, { track: t, caps: { ...CAPS } }),
+    ).toBe(true);
+    expect(
+      sameLocalVideo(
+        { track: t, caps: CAPS },
+        { track: t, caps: { ...CAPS, maxFramerate: 10 } },
+      ),
+    ).toBe(false);
+    expect(sameLocalVideo(null, null)).toBe(true);
+    expect(sameLocalVideo({ track: t, caps: CAPS }, null)).toBe(false);
+  });
+});
+
+describe("syncVideoSender", () => {
+  it("adds one sender for the first camera and asks for a new offer", async () => {
+    const added = sender();
+    const pc = {
+      addTrack: vi.fn((t: MediaStreamTrack) => {
+        added.track = t;
+        return added;
+      }),
+    };
+    const slot = slotWith(pc);
+    const track = videoTrack();
+    const offer = await syncVideoSender(slot, { track, caps: CAPS }, null);
+    expect(offer).toBe(true);
+    expect(pc.addTrack).toHaveBeenCalledTimes(1);
+    expect(slot.videoSender).toBe(added);
+    expect(added.params.encodings[0]?.maxBitrate).toBe(350_000);
+  });
+
+  it("swaps the track in place, re-caps it and never re-adds", async () => {
+    const existing = sender(videoTrack());
+    const pc = { addTrack: vi.fn() };
+    const slot = slotWith(pc);
+    slot.videoSender = existing as unknown as RTCRtpSender;
+    slot.videoCaps = CAPS;
+    const next = videoTrack(360);
+    const offer = await syncVideoSender(
+      slot,
+      { track: next, caps: { ...CAPS, maxBitrateBps: 200_000 } },
+      null,
+    );
+    expect(offer).toBe(false);
+    expect(pc.addTrack).not.toHaveBeenCalled();
+    expect(existing.track).toBe(next);
+    expect(existing.params.encodings[0]?.maxBitrate).toBe(200_000);
+  });
+
+  it("empties the sender for audio only without renegotiating", async () => {
+    const existing = sender(videoTrack());
+    const slot = slotWith({ addTrack: vi.fn() });
+    slot.videoSender = existing as unknown as RTCRtpSender;
+    slot.videoCaps = CAPS;
+    const offer = await syncVideoSender(slot, null, null);
+    expect(offer).toBe(false);
+    expect(existing.track).toBeNull();
+    expect(slot.videoCaps).toBeNull();
+  });
+
+  it("does nothing on a closed peer", async () => {
+    const pc = { addTrack: vi.fn() };
+    const slot = slotWith(pc);
+    slot.dead = true;
+    expect(
+      await syncVideoSender(slot, { track: videoTrack(), caps: CAPS }, null),
+    ).toBe(false);
+    expect(pc.addTrack).not.toHaveBeenCalled();
+  });
+});
+
+describe("audioSender", () => {
+  it("skips an empty video sender that a remote offer created", () => {
+    const remoteVideoSender = sender();
+    const mic = sender();
+    const pc = {
+      getSenders: () => [remoteVideoSender, mic],
+      getTransceivers: () => [
+        { sender: remoteVideoSender, receiver: { track: { kind: "video" } } },
+        { sender: mic, receiver: { track: { kind: "audio" } } },
+      ],
+    };
+    expect(audioSender(slotWith(pc))).toBe(mic);
+  });
+
+  it("skips the peer's own camera sender", () => {
+    const camera = sender(null);
+    const mic = sender({ kind: "audio" } as MediaStreamTrack);
+    const slot = slotWith({ getSenders: () => [camera, mic] });
+    slot.videoSender = camera as unknown as RTCRtpSender;
+    expect(audioSender(slot)).toBe(mic);
+  });
+});
+
+describe("watchRemoteVideo", () => {
+  it("reports the camera, drops it on mute and ended, and ignores a closed mesh", () => {
+    const track = videoTrack() as MediaStreamTrack & {
+      onmute: (() => void) | null;
+      onunmute: (() => void) | null;
+      onended: (() => void) | null;
+    };
+    const slot = slotWith({});
+    const seen: Array<MediaStream | null> = [];
+    let open = true;
+    watchRemoteVideo(
+      slot,
+      track,
+      () => open,
+      (s) => seen.push(s),
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBe(slot.remoteVideo);
+    track.onmute?.();
+    track.onunmute?.();
+    expect(seen.map((s) => s !== null)).toEqual([true, false, true]);
+    track.onended?.();
+    expect(seen.at(-1)).toBeNull();
+    expect(slot.remoteVideo).toBeNull();
+    open = false;
+    track.onunmute?.();
+    expect(seen).toHaveLength(4);
+  });
+
+  it("waits for frames before reporting a muted track", () => {
+    const track = { ...videoTrack(), muted: true } as MediaStreamTrack;
+    const seen: Array<MediaStream | null> = [];
+    watchRemoteVideo(
+      slotWith({}),
+      track,
+      () => true,
+      (s) => seen.push(s),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it("forgets a closed peer's camera once", () => {
+    const slot = slotWith({});
+    slot.remoteVideo = new MediaStream();
+    expect(dropRemoteVideo(slot)).toBe(true);
+    expect(dropRemoteVideo(slot)).toBe(false);
+  });
+});

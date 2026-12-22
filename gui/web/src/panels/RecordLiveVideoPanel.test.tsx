@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VideoPreflightReport } from "../record";
@@ -12,6 +12,10 @@ import {
   selectInitialVideoRung,
 } from "../record/keeper/videoCapabilities";
 import type { VideoSegmentReclaimInput } from "../record/keeper/videoReclaim";
+import {
+  resetLiveVideoBridge,
+  setRemoteLiveVideo,
+} from "../record/monitor/liveVideoBridge";
 import { expectNoA11yViolations } from "../test/a11y";
 import { RecordLiveVideoPanel } from "./RecordLiveVideoPanel";
 
@@ -67,6 +71,58 @@ const KEEPER_SEGMENTS: readonly VideoSegmentReclaimInput[] = [
 describe("RecordLiveVideoPanel", () => {
   afterEach(() => {
     window.localStorage.clear();
+    resetLiveVideoBridge();
+  });
+
+  it("shows a peer's live camera in their tile, never the local person's", async () => {
+    const remote = { id: "remote-cam" } as MediaStream;
+    const { container } = render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        localParticipantId="peer-1"
+        prefersReducedMotion={true}
+      />,
+    );
+    expect(container.querySelector(".record-live-tile-video")).toBeNull();
+    act(() => {
+      setRemoteLiveVideo("peer-2", remote);
+      setRemoteLiveVideo("peer-1", { id: "own" } as MediaStream);
+    });
+    const videos = container.querySelectorAll<HTMLVideoElement>(
+      ".record-live-tile-video",
+    );
+    expect(videos).toHaveLength(1);
+    expect(videos[0]?.srcObject).toBe(remote);
+    expect(videos[0]?.muted).toBe(true);
+    expect(screen.getByLabelText("Participant 2's camera")).toBeTruthy();
+    act(() => setRemoteLiveVideo("peer-2", null));
+    expect(container.querySelector(".record-live-tile-video")).toBeNull();
+    await expectNoA11yViolations(container);
+  });
+
+  it("reports what the local camera may send, and nothing once audio only", async () => {
+    const onLocalSendCaps = vi.fn();
+    render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        localParticipantId="peer-1"
+        storageKeyScope="room-send-caps"
+        onLocalSendCaps={onLocalSendCaps}
+      />,
+    );
+    expect(onLocalSendCaps).toHaveBeenLastCalledWith({
+      maxBitrateBps: 500_000,
+      maxFramerate: 15,
+      maxHeight: 360,
+    });
+    const calls = onLocalSendCaps.mock.calls.length;
+    await userEvent.click(screen.getByRole("radio", { name: "Audio only" }));
+    expect(onLocalSendCaps).toHaveBeenLastCalledWith(null);
+    expect(onLocalSendCaps.mock.calls.length).toBe(calls + 1);
   });
 
   it("renders null when PODCAST_VIDEO or room video capability is off", () => {

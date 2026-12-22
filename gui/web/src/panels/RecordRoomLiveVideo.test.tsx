@@ -10,6 +10,10 @@ import {
   type RecordSnapshot,
   type VideoPreflightBrowserAdapter,
 } from "../record";
+import {
+  getLocalLiveVideo,
+  resetLiveVideoBridge,
+} from "../record/monitor/liveVideoBridge";
 import { expectNoA11yViolations } from "../test/a11y";
 import { RecordRoomLiveVideo } from "./RecordRoomLiveVideo";
 
@@ -1059,6 +1063,80 @@ describe("RecordRoomLiveVideo", () => {
 
     await waitFor(() => expect(startsSec).toHaveLength(1));
     expect(startsSec[0]).toBeGreaterThanOrEqual(90);
+    unmount();
+  });
+
+  it("offers the camera to peers only while it is on, consented and admitted", async () => {
+    resetLiveVideoBridge();
+    const user = userEvent.setup();
+    const cam = makeFakeStream("cam-front");
+    const { unmount } = render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot()}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        headingLevel={2}
+        cameraNavigator={{
+          mediaDevices: {
+            getUserMedia: vi.fn(async () => cam.stream),
+            enumerateDevices: vi.fn(async () => []),
+          },
+        }}
+        preflightAdapter={makePreflightAdapter()}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await waitFor(() => {
+      expect(getLocalLiveVideo()?.track).toBe(cam.track);
+    });
+    expect(getLocalLiveVideo()?.caps).toEqual({
+      maxBitrateBps: 500_000,
+      maxFramerate: 15,
+      maxHeight: 360,
+    });
+    await user.click(screen.getByRole("radio", { name: "Audio only" }));
+    await waitFor(() => {
+      expect(getLocalLiveVideo()).toBeNull();
+    });
+    await user.click(screen.getByRole("radio", { name: "Camera on" }));
+    await waitFor(() => {
+      expect(getLocalLiveVideo()?.track).toBe(cam.track);
+    });
+    unmount();
+    expect(getLocalLiveVideo()).toBeNull();
+  });
+
+  it("never offers a camera for a guest who has not consented", async () => {
+    resetLiveVideoBridge();
+    const user = userEvent.setup();
+    const cam = makeFakeStream("cam-front");
+    const snapshot = makeSnapshot();
+    const unconsented = {
+      ...snapshot,
+      participants: snapshot.participants.map((p) =>
+        p.participant_id === "p_g1" ? { ...p, consented: false } : p,
+      ),
+    };
+    const { unmount } = render(
+      <RecordRoomLiveVideo
+        snapshot={unconsented}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={{
+          mediaDevices: {
+            getUserMedia: vi.fn(async () => cam.stream),
+            enumerateDevices: vi.fn(async () => []),
+          },
+        }}
+        preflightAdapter={makePreflightAdapter()}
+      />,
+    );
+    const enable = screen.queryByRole("button", { name: "Enable camera" });
+    if (enable) await user.click(enable);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getLocalLiveVideo()).toBeNull();
     unmount();
   });
 });
