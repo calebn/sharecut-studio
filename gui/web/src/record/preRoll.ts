@@ -3,7 +3,7 @@ import { useDawStore } from "../state/dawStore";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { roomToneRoundLeftMs } from "./hostControls";
 import { prepareHostKeeperStorage } from "./hostKeeperStorage";
-import { hostRecordsMic } from "./hostRecording";
+import { hostRecordsMic, someoneAccepted } from "./hostRecording";
 import { useRecordHostStore } from "./hostStore";
 import { submitHostRecordTransport } from "./hostTransport";
 import {
@@ -15,7 +15,6 @@ import {
 import {
   hasHardBlocker,
   MIC_OFF_NO_GUEST_REASON,
-  nobodyAccepted,
   refusedAtCountdownCopy,
   startPromptFor,
   uncoveredPendingIds,
@@ -131,7 +130,7 @@ export function shouldPreRoll(
     snapshot.state === "lobby" &&
     !snapshot.takes?.length &&
     snapshot.pre_roll_enabled !== false &&
-    hasHardBlocker(snapshot) === false &&
+    !hasHardBlocker(snapshot) &&
     uncoveredPendingIds(snapshot, without).length === 0 &&
     roomToneRoundLeftMs(snapshot, elapsedSinceSnapshotMs) === 0 &&
     !preRollActive(snapshot, elapsedSinceSnapshotMs)
@@ -255,7 +254,7 @@ export async function recordOrSkipPreRoll({
   }
   if (snapshot && uncoveredPendingIds(snapshot, without).length > 0) {
     if (!hasHardBlocker(snapshot)) {
-      if (nobodyAccepted(snapshot)) {
+      if (!someoneAccepted(snapshot)) {
         throw new Error(MIC_OFF_NO_GUEST_REASON);
       }
       store.setStartPromptOpen(true);

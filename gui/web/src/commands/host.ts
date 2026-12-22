@@ -65,13 +65,13 @@ export function hostProjectGate(ctx: CommandContext): ExecuteResult | null {
   const gate = evaluateWhen("hostProjectLoaded", ctx);
   return gate.ok ? null : { status: "disabled", reason: gate.reason };
 }
-/** Same rule and reason as the `recordRoomOpen` when-clause (handlers run with skipWhen). */
 function stringIds(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((id): id is string => typeof id === "string")
     : [];
 }
 
+/** Same rule and reason as the `recordRoomOpen` when-clause (handlers run with skipWhen). */
 function recordRoomGate(ctx: CommandContext): ExecuteResult | null {
   const gate = evaluateWhen("recordRoomOpen", ctx);
   return gate.ok ? null : { status: "disabled", reason: gate.reason };
