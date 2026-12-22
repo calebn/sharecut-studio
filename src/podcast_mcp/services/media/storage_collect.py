@@ -10,9 +10,11 @@ disk; otherwise nothing is copied. A file is copied only when it is a regular fi
 matches the size and quick fingerprint recorded at import; a source whose file is gone is
 ``offline`` (relink it first) and one whose bytes changed is ``changed``. Each copy is checked
 against the recorded SHA-256, or hashed now when none was recorded, and the original must not
-change while it is read. All moved sources are saved in one project write, which is one undo
-step; undo points them back at the originals and leaves the copies on disk, where the next
-collect reuses them. Originals are never changed or deleted.
+change while it is read. A copy is created under a free name and never replaces a file that
+is already there. All moved sources are saved in one project write, which is one undo step;
+undo points them back at the originals and leaves the copies on disk, where the next collect
+reuses one whose sha256 is known. Originals are never changed or deleted, and a copy is
+removed only when this run created it and the saved project does not point at it.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ import stat
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, get_args
+from typing import BinaryIO, Literal, get_args
 
 from typing_extensions import TypedDict
 
@@ -32,7 +34,6 @@ from podcast_mcp.engines.video_identity import compute_quick_fp, stream_sha256
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.workspace_paths import workspace_relpath
 
@@ -62,6 +63,7 @@ RECORD_FAILED = "storage_collect_record_failed"
 PROJECT_CHANGED = "storage_collect_project_changed"
 
 DiskFreeFn = Callable[[Path], int]
+_COPY_CHUNK = 16 * 1024 * 1024
 
 
 class CollectItem(TypedDict):
@@ -183,25 +185,46 @@ def _matches(path: Path, pending: _Pending) -> bool:
         return False
 
 
-def _destination(project: EpisodeProject, pending: _Pending, taken: set[Path]) -> tuple[Path, bool]:
-    """Where the copy goes, and whether an identical copy is already there.
-
-    ``taken`` holds the destinations other files of this run already claimed.
-    """
+def _candidates(project: EpisodeProject, pending: _Pending) -> list[Path]:
     video = any(s.video is not None for s in pending.sources)
     directory = project.raw_dir() / "video" if video else project.raw_dir()
-    name = pending.original.name
-    candidates = [name, f"{pending.sources[0].id}_{name}"]
-    candidates += [f"{pending.sources[0].id}_{n}_{name}" for n in range(2, 100)]
-    for candidate in candidates:
-        dest = directory / candidate
-        if dest in taken:
-            continue
-        if not dest.exists() and not dest.is_symlink():
-            return dest, False
-        if pending.sha256 is not None and _matches(dest, pending):
-            return dest, True
-    raise OSError("no free file name for the copy")
+    name, sid = pending.original.name, pending.sources[0].id
+    names = [name, f"{sid}_{name}"] + [f"{sid}_{n}_{name}" for n in range(2, 100)]
+    return [directory / n for n in names]
+
+
+def _key(path: Path) -> str:
+    # Names that differ only by case are one file on default APFS and NTFS.
+    return str(path).casefold()
+
+
+def _reusable(project: EpisodeProject, path: Path, pending: _Pending) -> bool:
+    """An identical copy an earlier collect left in the project, safe to point at.
+
+    Needs a recorded sha256 to prove the bytes, and must be a plain file of the project's
+    own: not a link, not reached through a linked folder, and not the original itself.
+    """
+    if pending.sha256 is None:
+        return False
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return False
+        if not path.resolve().is_relative_to(project.workspace_path().resolve()):
+            return False
+        if os.path.samefile(path, pending.original):
+            return False
+    except OSError:
+        return False
+    return _matches(path, pending)
+
+
+def _copy_into(original: Path, out: BinaryIO, dest: Path) -> None:
+    with out, open(original, "rb") as source:
+        shutil.copyfileobj(source, out, _COPY_CHUNK)
+        out.flush()
+        os.fsync(out.fileno())
+    shutil.copystat(original, dest)
 
 
 class _Run:
@@ -212,6 +235,7 @@ class _Run:
         self.disk_free = disk_free
         self.items: list[CollectItem] = []
         self.pending: list[_Pending] = []
+        self.claimed: set[str] = set()
 
     def add(
         self,
@@ -247,19 +271,27 @@ class _Run:
         self.pending.append(_Pending(path, original, sources, fp.size_bytes, fp.digest, sha256))
 
     def plan(self) -> int | None:
-        """Pick each destination; returns the free bytes, or None when the run fits no disk."""
+        """Find copies to reuse and the bytes to copy; None when the run does not fit on disk.
+
+        The destinations shown here are a forecast: a copy takes its name only when it is
+        created, and never replaces a file that is already there.
+        """
         need = 0
-        taken: set[Path] = set()
-        for pending in list(self.pending):
-            try:
-                pending.dest, reuse = _destination(self.project, pending, taken)
-            except OSError:
-                self.pending.remove(pending)
-                self.add(pending.path, "failed", pending.size, COPY_FAILED)
+        for pending in self.pending:
+            candidates = [
+                c for c in _candidates(self.project, pending) if _key(c) not in self.claimed
+            ]
+            reuse = next((c for c in candidates if _reusable(self.project, c, pending)), None)
+            if reuse is not None:
+                pending.dest, pending.reused = reuse, True
+                self.claimed.add(_key(reuse))
                 continue
-            pending.reused = reuse
-            taken.add(pending.dest)
-            need += 0 if reuse else pending.size
+            free_name = next((c for c in candidates if not c.exists() and not c.is_symlink()), None)
+            if free_name is not None:
+                pending.dest = free_name
+                if not self.apply:
+                    self.claimed.add(_key(free_name))
+            need += pending.size
         free = self.disk_free(self.project.raw_dir())
         if need > free:
             for pending in self.pending:
@@ -274,24 +306,46 @@ class _Run:
 
     def copy(self) -> None:
         for pending in list(self.pending):
-            error = self._copy_one(pending)
+            error = None if pending.reused else self._copy_one(pending)
             if error is not None:
                 self.pending.remove(pending)
                 status: CollectStatus = "changed" if error == CHANGED else "failed"
                 self.add(pending.path, status, pending.size, error)
 
+    def _create(self, pending: _Pending) -> BinaryIO | None:
+        """Create the copy's file under the first free name; it never replaces a file."""
+        for dest in _candidates(self.project, pending):
+            if _key(dest) in self.claimed:
+                continue
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                out = open(dest, "xb")  # noqa: SIM115 - closed by _copy_into
+            except FileExistsError:
+                continue
+            except OSError as exc:
+                log.warning("storage collect could not create a copy: %s", type(exc).__name__)
+                return None
+            pending.dest, pending.copied = dest, True
+            self.claimed.add(_key(dest))
+            return out
+        return None
+
     def _copy_one(self, pending: _Pending) -> str | None:
-        assert pending.dest is not None
-        if pending.reused:
-            return None
         try:
             before = file_stamp(pending.original)
-            copy_file_atomic(pending.original, pending.dest)
+        except OSError:
+            return COPY_FAILED
+        out = self._create(pending)
+        if out is None:
+            return COPY_FAILED
+        assert pending.dest is not None
+        try:
+            _copy_into(pending.original, out, pending.dest)
             after = file_stamp(pending.original)
         except OSError as exc:
             log.warning("storage collect copy failed: %s", type(exc).__name__)
+            self._drop(pending)
             return COPY_FAILED
-        pending.copied = True
         if before != after:
             self._drop(pending)
             return CHANGED
@@ -309,9 +363,12 @@ class _Run:
         if not self.pending:
             return
         moved: dict[str, _Pending] = {p.path: p for p in self.pending}
+        done: set[str] = set()
+        referenced: set[str] = set()
+        committed = False
 
-        def write(project: EpisodeProject) -> set[str]:
-            done: set[str] = set()
+        def write(project: EpisodeProject) -> None:
+            done.clear()
             for source in project.sources:
                 pending = moved.get(source.path)
                 storage = source.storage
@@ -329,28 +386,35 @@ class _Run:
                     }
                 )
                 done.add(pending.path)
-            return done
+            referenced.clear()
+            referenced.update(s.path for s in project.sources)
+
+        def saved(_revision: object) -> None:
+            nonlocal committed
+            committed = True
 
         try:
-            done = _submit(self.ws, len(moved), write)
+            _submit(self.ws, len(moved), write, saved)
         except Exception as exc:
             log.warning("storage collect record failed: %s", type(exc).__name__)
-            for p in self.pending:
-                self._drop(p)
-                self.add(p.path, "failed", p.size, RECORD_FAILED)
-            return
+            if not committed:
+                for p in self.pending:
+                    self._drop(p)
+                    self.add(p.path, "failed", p.size, RECORD_FAILED)
+                return
         for p in self.pending:
             if p.path in done:
                 self.add(p.path, "collected", p.size, dest=self._rel(p))
-            else:
+                continue
+            if self._rel(p) not in referenced:
                 self._drop(p)
-                self.add(p.path, "failed", p.size, PROJECT_CHANGED)
+            self.add(p.path, "failed", p.size, PROJECT_CHANGED)
 
     def _rel(self, pending: _Pending) -> str | None:
         return None if pending.dest is None else workspace_relpath(self.project, pending.dest)
 
     def _drop(self, pending: _Pending) -> None:
-        """Remove a copy this run made; a reused copy from an earlier run stays."""
+        """Remove a copy this run created; a reused copy from an earlier run stays."""
         if pending.dest is None or not pending.copied or pending.reused:
             return
         try:
@@ -360,12 +424,15 @@ class _Run:
 
 
 def _submit(
-    ws: ProjectWorkspace, count: int, write: Callable[[EpisodeProject], set[str]]
-) -> set[str]:
+    ws: ProjectWorkspace,
+    count: int,
+    write: Callable[[EpisodeProject], None],
+    saved: Callable[[object], None],
+) -> None:
     from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 
     label = f"collect {count} file{'s' if count != 1 else ''} into the project"
-    return submit_system_mutation(
+    submit_system_mutation(
         ws,
         label,
         write,
@@ -375,6 +442,7 @@ def _submit(
         history=SystemHistorySpec(
             before=f"before {label}", after=label, operation="storage_collect"
         ),
+        on_committed=saved,
     )
 
 

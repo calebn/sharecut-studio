@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -167,7 +168,10 @@ def test_cli_and_mcp_report_the_same_plan(tmp_path: Path) -> None:
     assert tool.is_error is False
     cli = CliRunner().invoke(cli_app, ["storage", "collect", str(project_path), "--json"])
     assert cli.exit_code == 0, cli.output
-    assert json.loads(cli.output) == tool.structured_content
+    # Free space is read live, so it may move between the two calls.
+    cli_wire, tool_wire = json.loads(cli.output), dict(tool.structured_content or {})
+    cli_wire.pop("free_bytes"), tool_wire.pop("free_bytes")
+    assert cli_wire == tool_wire
 
     text = CliRunner().invoke(cli_app, ["storage", "collect", str(project_path)])
     assert "would_collect -> raw/video/a.mp4" in text.output
@@ -186,3 +190,59 @@ def test_an_applied_run_with_a_failure_exits_one(tmp_path: Path) -> None:
     result = CliRunner().invoke(cli_app, ["storage", "collect", str(project_path), "--apply"])
     assert result.exit_code == 1
     assert "offline" in result.output
+
+
+def test_a_failure_after_the_save_keeps_the_copy_the_project_points_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.document_sync import system_submit
+
+    project_path, _ = _referenced(tmp_path)
+
+    def broken(*_a: object, **_k: object) -> None:
+        raise RuntimeError("journal unavailable")
+
+    monkeypatch.setattr(system_submit, "_journal_and_publish", broken)
+    (item,) = collect_media(str(project_path), apply=True).wire()["items"]
+    assert item["status"] == "collected"
+    source = _camera_source(project_path)
+    assert source.storage.mode == "copy"
+    assert (project_path.parent / source.path).read_bytes() == PAYLOAD
+
+
+def test_a_file_that_appears_at_the_planned_name_is_never_replaced(tmp_path: Path) -> None:
+    project_path, _ = _referenced(tmp_path)
+    intruder = project_path.parent / "raw" / "video" / "a.mp4"
+
+    def another_run_wrote_first(_d: Path) -> int:
+        intruder.parent.mkdir(parents=True, exist_ok=True)
+        intruder.write_bytes(b"someone else's copy")
+        return 10**12
+
+    wire = collect_media(str(project_path), apply=True, disk_free=another_run_wrote_first).wire()
+    (item,) = wire["items"]
+    assert item["status"] == "collected" and item["dest"] != "raw/video/a.mp4"
+    assert intruder.read_bytes() == b"someone else's copy"
+    assert (project_path.parent / str(item["dest"])).read_bytes() == PAYLOAD
+
+
+def test_names_that_differ_only_by_case_get_distinct_copies(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    upper = _fake_file(tmp_path / "card1", "A.MP4", PAYLOAD)
+    lower = _fake_file(tmp_path / "card2", "a.mp4", PAYLOAD + b"2")
+    _import(ws, [upper], storage_mode="reference")
+    _import(ws, [lower], storage_mode="reference", label="Wide")
+    wire = collect_media(str(ws.path), apply=True).wire()
+    dests = [str(i["dest"]).casefold() for i in wire["items"]]
+    assert wire["collected"] == 2 and len(set(dests)) == 2
+
+
+def test_the_original_itself_is_never_reused_as_the_copy(tmp_path: Path) -> None:
+    project_path, original = _referenced(tmp_path)
+    linked = project_path.parent / "raw" / "video" / "a.mp4"
+    linked.parent.mkdir(parents=True, exist_ok=True)
+    os.link(original, linked)
+    (item,) = collect_media(str(project_path), apply=True).wire()["items"]
+    assert item["status"] == "collected" and item["dest"] != "raw/video/a.mp4"
+    assert not os.path.samefile(project_path.parent / str(item["dest"]), original)
+    assert original.read_bytes() == PAYLOAD

@@ -393,9 +393,10 @@ run fits on the project's disk. Each copy is checked against the recorded
 SHA-256 (hashed now when none was recorded) before the source points at it with
 storage mode `copy`, and all moved sources are saved in one undo step. An
 offline original is reported `offline`: relink it, then collect again.
+A copy is created under a free name and never replaces a file already there.
 Originals are never changed or deleted. Undo points the sources back at the
 originals and keeps the copies, which the next collect reuses instead of copying
-again.
+again when the file's sha256 is known.
 
 ## Encoding and 4K
 

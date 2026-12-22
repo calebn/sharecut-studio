@@ -200,7 +200,7 @@ def collect_cmd(
             if item["dest"]:
                 line += f" -> {item['dest']}"
             typer.echo(f"{line} [{item['error']}]" if item["error"] else line)
-        if not wire["items"]:
+        if all(item["status"] == "inside" for item in wire["items"]):
             typer.echo("Every file is already inside the project.")
         elif apply:
             typer.echo(f"Copied {wire['bytes_copied']} bytes from {wire['collected']} file(s).")
