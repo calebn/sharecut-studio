@@ -219,7 +219,7 @@ def test_each_still_covers_the_frames_nearest_after_it(service: VideoProxyServic
     ]
 
 
-def test_a_frozen_link_needs_only_the_files_the_edit_plays(service: VideoProxyService) -> None:
+def test_a_missing_preview_leaves_one_gap_on_a_published_link(service: VideoProxyService) -> None:
     media = media_file("m0", sync_to("m0", offset_sec=0.0), duration=40.0)
     project = _keyed(
         lane_project(
@@ -233,9 +233,25 @@ def test_a_frozen_link_needs_only_the_files_the_edit_plays(service: VideoProxySe
     assert len(picture["pinnedVersion"]["expectedSegmentHashes"]) == 3
 
     (service.cache_location().cache_root / _FPS["m0"] / "proxies/540p/seg_00002.mp4").unlink()
-    assert _picture(service, project, frozen=True) is None
-    live = _picture(service, project)
-    assert [row[2] for row in _shown(live)] == ["seg_00000.mp4", "seg_00003.mp4"]
+    for frozen in (True, False):
+        gappy = _picture(service, project, frozen=frozen)
+        assert [row[2] for row in _shown(gappy)] == ["seg_00000.mp4", "seg_00003.mp4"]
+
+
+def test_a_published_link_pins_the_size_with_most_previews(service: VideoProxyService) -> None:
+    media = media_file("m0", sync_to("m0", offset_sec=0.0), duration=40.0)
+    project = _keyed(
+        lane_project([lane_clip("a", 0.0, 0.0, 40.0)], cameras=[make_camera(CAMERA_ID, [media])])
+    )
+    _cache(service, "m0", _segments(4, skip=[1, 2]))
+    _cache(service, "m0", [f"proxies/360p/seg_{k:05d}.mp4" for k in (0, 1, 3)])
+
+    picture = _picture(service, project, frozen=True)
+
+    assert picture is not None
+    pinned = picture["versionedManifests"]["frozenManifest"]["segments"]
+    assert [(seg["index"], seg["startSec"]) for seg in pinned] == [(0, 0.0), (1, 10.0), (2, 30.0)]
+    assert picture["pinnedVersion"]["expectedSegmentHashes"] == [seg["hash"] for seg in pinned]
 
 
 def test_an_edit_changes_the_manifest_version(service: VideoProxyService) -> None:
