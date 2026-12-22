@@ -529,6 +529,7 @@ describe("RecordRoomLiveVideo", () => {
     const storage = createCrashableVideoStorage();
     let failUpload = true;
     const uploadedBytes: Uint8Array[] = [];
+    const startsSec: number[] = [];
     const recorders: {
       state: string;
       ondataavailable: ((ev: MediaRecorderEventLike) => void) | null;
@@ -588,9 +589,10 @@ describe("RecordRoomLiveVideo", () => {
     });
 
     const uploadSegment = async (
-      _seg: unknown,
+      seg: { readonly segmentStartedSec: number },
       readBytes: (start: number, end: number) => Promise<Uint8Array>,
     ) => {
+      startsSec.push(seg.segmentStartedSec);
       const bytes = await readBytes(0, 64);
       if (failUpload) {
         throw new Error("Segment upload error");
@@ -600,7 +602,7 @@ describe("RecordRoomLiveVideo", () => {
 
     const { container, rerender } = render(
       <RecordRoomLiveVideo
-        snapshot={makeSnapshot({ state: "recording" })}
+        snapshot={makeSnapshot({ state: "recording", recording_ms: 30_000 })}
         localParticipantId="p_g1"
         videoEnabled={true}
         audioUploadActive={true}
@@ -669,6 +671,8 @@ describe("RecordRoomLiveVideo", () => {
 
     expect(await screen.findByText(/Video uploads: 1 uploaded/)).toBeTruthy();
     expect(uploadedBytes).toEqual([new Uint8Array([1, 2, 3, 4, 5])]);
+    expect(Math.min(...startsSec)).toBeGreaterThanOrEqual(30);
+    expect(Math.max(...startsSec)).toBeLessThan(60);
     await expectNoA11yViolations(container);
   });
 

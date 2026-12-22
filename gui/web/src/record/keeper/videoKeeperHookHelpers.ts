@@ -76,6 +76,7 @@ export type UseVideoKeeperCaptureOptions = {
   readonly uploadSegment?: VideoSegmentUploadHandler;
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly audioClockSec?: () => number;
+  readonly takeClockSec?: () => number;
   readonly pacerOptions?: VideoUploadPacerOptions;
   readonly peer?: PeerConnectionLike;
   readonly channel?: DataChannelLike;
@@ -175,6 +176,7 @@ export function createConfiguredKeeperRuntime(params: {
   readonly resolvedWriter: VideoWriterSink;
   readonly nowMs: () => number;
   readonly audioClockSec?: () => number;
+  readonly takeClockSec?: () => number;
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly pacer: VideoUploadPacer;
   readonly peer?: PeerConnectionLike;
@@ -225,6 +227,7 @@ export function createConfiguredKeeperRuntime(params: {
     }),
     nowMs: params.nowMs,
     audioClockSec: params.audioClockSec,
+    takeClockSec: params.takeClockSec,
     writer: resolvedWriter,
     digestSha256:
       digestSha256 ??
@@ -359,6 +362,7 @@ export type HookStorageIdentity = {
   readonly opfsEligible: boolean;
   readonly writerKey: string;
   readonly storageResetKey: string;
+  readonly uploadScopeKey: string;
 };
 
 export function resolveHookStorageIdentity(params: {
@@ -388,6 +392,7 @@ export function resolveHookStorageIdentity(params: {
     opfsEligible,
     writerKey,
     storageResetKey,
+    uploadScopeKey: `${validSessionId ?? ""}|${validParticipantId ?? ""}`,
   };
 }
 
@@ -395,6 +400,7 @@ export type TakeProgress = {
   readonly takeIndex: number;
   readonly nextSegmentIndex: number;
   readonly totalDurableBytes: number;
+  readonly endSec: number;
 };
 
 export function advanceTakeProgress(
@@ -409,6 +415,7 @@ export function advanceTakeProgress(
     return currentProgress;
   }
   return {
+    ...currentProgress,
     takeIndex: runtimeTakeIndex,
     nextSegmentIndex: Math.max(
       currentProgress.nextSegmentIndex,
@@ -466,12 +473,12 @@ export async function executeHookStartRecording(params: {
   readonly pacer: VideoUploadPacer;
   readonly nowMs: () => number;
   readonly audioClockSec?: () => number;
+  readonly takeClockSec?: () => number;
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly peer?: PeerConnectionLike;
   readonly channel?: DataChannelLike;
   readonly mediaStream: MediaStreamLike | null;
   readonly captureFactories?: BrowserVideoCaptureFactories;
-  readonly uploadTakeEpoch: number;
   readonly uploadSignal: AbortSignal;
   readonly isCurrentStart: () => boolean;
   readonly ensureOwnedOpfsWriter: () => Promise<OwnedOpfsWriter | null>;
@@ -488,7 +495,6 @@ export async function executeHookStartRecording(params: {
     segment: SealedSegmentDescriptor,
     targetWriter: VideoWriterSink,
     inFlightReads: Set<Promise<unknown>> | null,
-    takeEpoch: number,
     signal: AbortSignal,
   ) => void;
   readonly onNotice?: (notice: KeeperNotice) => void;
@@ -509,6 +515,7 @@ export async function executeHookStartRecording(params: {
       takeIndex,
       nextSegmentIndex: 0,
       totalDurableBytes: 0,
+      endSec: 0,
     };
   }
   const startProgress = takeProgressRef.current;
@@ -542,17 +549,25 @@ export async function executeHookStartRecording(params: {
       resolvedWriter,
       nowMs: params.nowMs,
       audioClockSec: params.audioClockSec,
+      takeClockSec: () =>
+        Math.max(params.takeClockSec?.() ?? 0, takeProgressRef.current.endSec),
       digestSha256: params.digestSha256,
       pacer: params.pacer,
       peer: params.peer,
       channel: params.channel,
       onSegmentSealed: (segment) => {
+        const progress = takeProgressRef.current;
+        if (progress.takeIndex === segment.takeIndex) {
+          takeProgressRef.current = {
+            ...progress,
+            endSec: Math.max(progress.endSec, segment.segmentEndedSec),
+          };
+        }
         params.onSegmentSealed?.(segment);
         params.enqueueSealedSegment(
           segment,
           resolvedWriter,
           ownedEntry?.inFlightReads ?? null,
-          params.uploadTakeEpoch,
           params.uploadSignal,
         );
       },

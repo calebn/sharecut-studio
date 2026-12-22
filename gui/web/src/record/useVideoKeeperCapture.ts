@@ -30,13 +30,14 @@ import type {
 } from "./keeper/videoKeeperRuntime";
 import {
   createMemoryWriterSink,
+  createSegmentUploadJob,
   EMPTY_UPLOAD_STATS,
   errorMessage,
-  type FailedSegmentUpload,
   type OwnedOpfsWriter,
   openOwnedOpfsWriterEntry,
   retireOwnedVideoWriter,
-  scheduleSealedSegmentUpload,
+  type SegmentUploadJob,
+  scheduleSegmentUploadPart,
   type VideoKeeperStorageMode,
   type VideoRecoveryDescriptor,
   type VideoSegmentUploadHandler,
@@ -102,6 +103,7 @@ export function useVideoKeeperCapture(
     uploadSegment,
     digestSha256,
     audioClockSec,
+    takeClockSec,
     pacerOptions,
     peer,
     channel,
@@ -119,6 +121,7 @@ export function useVideoKeeperCapture(
     opfsEligible,
     writerKey,
     storageResetKey,
+    uploadScopeKey,
   } = resolveHookStorageIdentity({
     sessionId,
     participantId,
@@ -134,6 +137,7 @@ export function useVideoKeeperCapture(
   );
   const [prevStorageResetKey, setPrevStorageResetKey] =
     useState(storageResetKey);
+  const [prevUploadScopeKey, setPrevUploadScopeKey] = useState(uploadScopeKey);
   const [opfsUnavailable, setOpfsUnavailable] = useState(false);
   const [preflight, setPreflight] = useState<VideoPreflightReport | null>(null);
   const [preflighting, setPreflighting] = useState(false);
@@ -165,6 +169,9 @@ export function useVideoKeeperCapture(
   if (prevStorageResetKey !== storageResetKey) {
     setPrevStorageResetKey(storageResetKey);
     setOpfsUnavailable(false);
+  }
+  if (prevUploadScopeKey !== uploadScopeKey) {
+    setPrevUploadScopeKey(uploadScopeKey);
     setUploadStats(EMPTY_UPLOAD_STATS);
   }
 
@@ -191,7 +198,7 @@ export function useVideoKeeperCapture(
   const ownedOpfsWriterRef = useRef<OwnedOpfsWriter | null>(null);
   const uploadAbortRef = useRef<AbortController>(new AbortController());
   const activeUploadTasksRef = useRef<Set<UploadTaskHandle<void>>>(new Set());
-  const failedUploadsRef = useRef<Map<string, FailedSegmentUpload>>(new Map());
+  const failedUploadsRef = useRef<Map<string, SegmentUploadJob>>(new Map());
   const uploadSegmentRef = useRef<VideoSegmentUploadHandler | undefined>(
     uploadSegment,
   );
@@ -202,6 +209,7 @@ export function useVideoKeeperCapture(
     takeIndex,
     nextSegmentIndex: 0,
     totalDurableBytes: 0,
+    endSec: 0,
   });
   const runtimeTakeIndexRef = useRef<number>(takeIndex);
 
@@ -249,6 +257,7 @@ export function useVideoKeeperCapture(
   const takeIndexRef = useRef(takeIndex);
   const writerKeyRef = useRef(writerKey);
   const prevResetKeyRef = useRef(storageResetKey);
+  const prevUploadScopeRef = useRef(uploadScopeKey);
   useInsertionEffect(() => {
     takeIndexRef.current = takeIndex;
     writerKeyRef.current = writerKey;
@@ -321,27 +330,18 @@ export function useVideoKeeperCapture(
       takeIndex,
     ]);
 
-  const enqueueSealedSegment = useCallback(
-    (
-      segment: SealedSegmentDescriptor,
-      targetWriter: VideoWriterSink,
-      inFlightReads: Set<Promise<unknown>> | null,
-      takeEpoch: number,
-      signal: AbortSignal,
-    ) => {
+  const startUploadJob = useCallback(
+    (job: SegmentUploadJob) => {
       const pacer = ensurePacer();
       const handler = uploadSegmentRef.current;
       if (!pacer || !handler) return;
-      scheduleSealedSegmentUpload({
+      const uploadEpoch = uploadEpochRef.current;
+      scheduleSegmentUploadPart({
+        job,
         pacer,
         handler,
-        segment,
-        writer: targetWriter,
-        inFlightReads,
-        takeEpoch,
-        signal,
-        isActiveEpoch: () =>
-          mountedRef.current && uploadEpochRef.current === takeEpoch,
+        isActive: () =>
+          mountedRef.current && uploadEpochRef.current === uploadEpoch,
         activeTasks: activeUploadTasksRef.current,
         onSuccess: (key) => {
           failedUploadsRef.current.delete(key);
@@ -352,8 +352,8 @@ export function useVideoKeeperCapture(
               failedUploadsRef.current.size === 0 ? null : prev.lastUploadError,
           }));
         },
-        onFailure: (entry, key, err) => {
-          failedUploadsRef.current.set(key, entry);
+        onFailure: (failed, err) => {
+          failedUploadsRef.current.set(failed.key, failed);
           setUploadStats((prev) => ({
             ...prev,
             failedCount: failedUploadsRef.current.size,
@@ -363,6 +363,26 @@ export function useVideoKeeperCapture(
       });
     },
     [ensurePacer],
+  );
+
+  const enqueueSealedSegment = useCallback(
+    (
+      segment: SealedSegmentDescriptor,
+      targetWriter: VideoWriterSink,
+      inFlightReads: Set<Promise<unknown>> | null,
+      signal: AbortSignal,
+    ) => {
+      if (signal.aborted || !uploadSegmentRef.current) return;
+      startUploadJob(
+        createSegmentUploadJob({
+          segment,
+          writer: targetWriter,
+          inFlightReads,
+          signal,
+        }),
+      );
+    },
+    [startUploadJob],
   );
 
   const teardownActive = useCallback(() => {
@@ -375,6 +395,7 @@ export function useVideoKeeperCapture(
       takeIndex: takeIndexRef.current,
       nextSegmentIndex: 0,
       totalDurableBytes: 0,
+      endSec: 0,
     };
 
     const owned = ownedOpfsWriterRef.current;
@@ -422,11 +443,11 @@ export function useVideoKeeperCapture(
   useEffect(() => {
     const changed = prevResetKeyRef.current !== storageResetKey;
     prevResetKeyRef.current = storageResetKey;
+    const leftRoom = prevUploadScopeRef.current !== uploadScopeKey;
+    prevUploadScopeRef.current = uploadScopeKey;
     if (!enabled) return;
-    if (changed) {
-      resetTakeUploads();
-      fallbackWriterRef.current = null;
-    }
+    if (leftRoom) resetTakeUploads();
+    if (changed) fallbackWriterRef.current = null;
     const owned = ownedOpfsWriterRef.current;
     if (owned && owned.key !== writerKey) {
       ownedOpfsWriterRef.current = null;
@@ -434,7 +455,7 @@ export function useVideoKeeperCapture(
         retireOwnedVideoWriter(owned);
       }
     }
-  }, [enabled, storageResetKey, writerKey, resetTakeUploads]);
+  }, [enabled, storageResetKey, uploadScopeKey, writerKey, resetTakeUploads]);
 
   const setAudioUploadActive = useCallback(
     (active: boolean) => {
@@ -532,12 +553,12 @@ export function useVideoKeeperCapture(
         pacer,
         nowMs,
         audioClockSec,
+        takeClockSec,
         digestSha256,
         peer,
         channel,
         mediaStream,
         captureFactories,
-        uploadTakeEpoch: uploadEpochRef.current,
         uploadSignal: uploadAbortRef.current.signal,
         isCurrentStart: () =>
           mountedRef.current &&
@@ -574,6 +595,7 @@ export function useVideoKeeperCapture(
       bucketConfigured,
       nowMs,
       audioClockSec,
+      takeClockSec,
       digestSha256,
       peer,
       channel,
@@ -678,16 +700,10 @@ export function useVideoKeeperCapture(
       failedCount: 0,
       lastUploadError: null,
     }));
-    for (const entry of entries) {
-      enqueueSealedSegment(
-        entry.segment,
-        entry.writer,
-        entry.inFlightReads,
-        entry.takeEpoch,
-        entry.abortSignal,
-      );
+    for (const job of entries) {
+      startUploadJob(job);
     }
-  }, [enabled, enqueueSealedSegment]);
+  }, [enabled, startUploadJob]);
 
   const recoverSegments = useCallback(
     async (

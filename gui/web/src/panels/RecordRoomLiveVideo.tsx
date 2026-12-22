@@ -10,6 +10,7 @@ import {
   mapRoomToLiveVideo,
   prefersReducedMotionNow,
   type RecordSnapshot,
+  recordingClockMs,
   resolveLiveVideoRoomGate,
   useCameraPermission,
   useVideoKeeperCapture,
@@ -98,6 +99,14 @@ function RecordRoomLiveVideoActive({
   const cameraGranted = cameraStatus === "granted";
   const preflightCameraGranted =
     !cameraGrantFailed(cameraStatus) && cameraStatus !== "lost";
+  const clockRef = useRef({ snapshot, receivedAtMs: performance.now() });
+  useEffect(() => {
+    clockRef.current = { snapshot, receivedAtMs: performance.now() };
+  }, [snapshot]);
+  const takeClockSec = useCallback(() => {
+    const { snapshot: latest, receivedAtMs } = clockRef.current;
+    return recordingClockMs(latest, performance.now() - receivedAtMs) / 1000;
+  }, []);
   const keeper = useVideoKeeperCapture({
     enabled: true,
     sessionId: snapshot.session_id,
@@ -115,6 +124,7 @@ function RecordRoomLiveVideoActive({
     uploadSegment,
     mediaStream: cameraStream,
     captureFactories,
+    takeClockSec,
   });
 
   const mountedRef = useRef(true);

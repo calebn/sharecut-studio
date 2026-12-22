@@ -847,6 +847,26 @@ closes. The video keeper ([video-editing.md](video-editing.md#local-recording))
 is the first user. Uploading during the take keeps the backlog after Stop short,
 and the bucket already holds most of the take if the device loses its copy.
 
+**Browser video keeper queue (client only; no upload handler is wired in the
+app yet).** `useVideoKeeperCapture` hands a sealed segment to its
+`uploadSegment` handler one 16 MiB part at a time, one paced task per part, with
+the pacer's abort signal, and one video task runs at a time. Audio queued during
+a part goes before the next part. A retry resumes at the part that failed.
+
+- **Takes.** Queued, running and failed uploads carry over into the next take,
+  and the old take's storage writer stays open until they finish. They end only
+  when the video keeper is disabled or unmounted, or the session or participant
+  changes.
+- **Clock.** A sealed segment's start and end are on the take recording clock
+  (`recording_ms`, pauses excluded), read when capture starts, so a camera turned
+  on mid-take or resumed after a pause does not restart at zero. A segment never
+  starts before the previous one in the same take ended.
+- **Digest.** The segment SHA-256 is computed in 16 MiB reads and does not need
+  WebCrypto.
+- **Memory fallback.** Without device storage the segment exists only in the
+  page. The panel then reads "not saved to device", and the relay notice asks the
+  person to keep the page open instead of saying the video is safe.
+
 ## Clock and landing on the timeline
 
 Host beacons `session_start` (host wall clock + monotonic) on the existing
