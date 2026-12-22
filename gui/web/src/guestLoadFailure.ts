@@ -42,7 +42,7 @@ const MAX_RETRY_AFTER_SEC = 120;
 const BAD_LINK_TITLE = "This link doesn't open anything";
 const BAD_LINK_SENTENCE = "Ask the person who sent it for a new link.";
 
-const NOT_LOADED_TITLE = "This link did not load";
+export const NOT_LOADED_TITLE = "This link did not load";
 export const STILL_NOT_LOADING = "Still not loading.";
 
 const retryAfterMs = (seconds: number | null): number =>

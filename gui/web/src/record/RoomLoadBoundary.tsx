@@ -1,40 +1,19 @@
-import { Component, type ReactNode } from "react";
-import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import type { ReactNode } from "react";
+import { LoadBoundary, ReloadCover } from "../LoadBoundary";
 import { NETWORK_COVER_COPY, ROOM_ERROR_COVER_COPY } from "./bootCopy";
-import { GuestCovers } from "./GuestCovers";
-import { isChunkLoadError } from "./isChunkLoadError";
 
-function RoomLoadCover({ chunk }: { chunk: boolean }) {
-  const copy = chunk ? NETWORK_COVER_COPY : ROOM_ERROR_COVER_COPY;
-  useDocumentTitle(`${copy.title} | ShareCut Studio`);
+export function RoomLoadBoundary({ children }: { children: ReactNode }) {
   return (
-    <GuestCovers
-      cover={{
-        size: "page",
-        ...copy,
-        primary: { label: "Reload", onClick: () => window.location.reload() },
-      }}
-    />
+    <LoadBoundary
+      cover={(failure) => (
+        <ReloadCover
+          copy={
+            failure === "chunk" ? NETWORK_COVER_COPY : ROOM_ERROR_COVER_COPY
+          }
+        />
+      )}
+    >
+      {children}
+    </LoadBoundary>
   );
-}
-
-type State = { failure: { chunk: boolean } | null };
-
-export class RoomLoadBoundary extends Component<
-  { children: ReactNode },
-  State
-> {
-  state: State = { failure: null };
-
-  static getDerivedStateFromError(error: unknown): State {
-    return { failure: { chunk: isChunkLoadError(error) } };
-  }
-
-  render() {
-    const { failure } = this.state;
-    if (failure) {
-      return <RoomLoadCover chunk={failure.chunk} />;
-    }
-    return this.props.children;
-  }
 }

@@ -83,6 +83,8 @@ const LAYER_TABLE: readonly {
     layer: "views",
     entries: [
       "App",
+      "LoadBoundary",
+      "StudioLoadBoundary",
       "dawApp",
       "main",
       "TransportEngine",
