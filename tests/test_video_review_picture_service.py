@@ -829,22 +829,21 @@ def test_video_proxy_service_build_guest_review_picture_gating_and_sanitization(
     assert len(frozen["pinnedVersion"]["expectedSegmentHashes"]) == 2
     assert "liveManifest" not in frozen["versionedManifests"]
 
-    # Gappy frozen proxy sequence fails closed instead of crashing.
+    # A published link still shows the previews that are left.
     (cache_dir / "proxies/360p/seg_00000.mp4").unlink()
     (cache_dir / "proxies/540p/seg_00000.mp4").unlink()
-    assert (
-        svc.build_guest_review_picture(
-            cam_proj,
-            token="tok 1",
-            video_enabled=True,
-            deliver_listen=False,
-            capabilities=["play", "view"],
-            guest_mode="view",
-            frozen_review=True,
-            review_version_id="ver-1",
-        )
-        is None
+    gappy = svc.build_guest_review_picture(
+        cam_proj,
+        token="tok 1",
+        video_enabled=True,
+        deliver_listen=False,
+        capabilities=["play", "view"],
+        guest_mode="view",
+        frozen_review=True,
+        review_version_id="ver-1",
     )
+    assert gappy is not None
+    assert len(gappy["pinnedVersion"]["expectedSegmentHashes"]) == 1
 
 
 def test_video_proxy_service_multipart_camera_media_offsets_and_cross_part_gaps(
@@ -964,16 +963,22 @@ def test_video_proxy_service_multipart_camera_media_offsets_and_cross_part_gaps(
     proj.sources[0].video.duration_sec = 20.0
     follow_whole_lane(proj, offsets={"cm0": 0.0, "cm1": -20.0})
     (root / fp2 / "proxies/540p/seg_00001.mp4").unlink()
-    assert (
-        svc.build_guest_review_picture(
-            proj,
-            token="tok-m",
-            video_enabled=True,
-            deliver_listen=False,
-            capabilities=["play", "view"],
-            guest_mode="view",
-            frozen_review=True,
-            review_version_id="v1",
-        )
-        is None
+    with_gap = svc.build_guest_review_picture(
+        proj,
+        token="tok-m",
+        video_enabled=True,
+        deliver_listen=False,
+        capabilities=["play", "view"],
+        guest_mode="view",
+        frozen_review=True,
+        review_version_id="v1",
     )
+    assert with_gap is not None
+    shown = [e for e in with_gap["manifest"]["entries"] if e["tier"] == "proxy_540p"]
+    assert [(e["segmentIndex"], e["startSec"], e["endSec"]) for e in shown] == [
+        (0, 0.0, 10.0),
+        (2, 20.0, 30.0),
+    ]
+    pinned = with_gap["versionedManifests"]["frozenManifest"]["segments"]
+    assert [(s["index"], s["startSec"]) for s in pinned] == [(0, 0.0), (1, 20.0)]
+    assert with_gap["pinnedVersion"]["expectedSegmentHashes"] == [s["hash"] for s in pinned]

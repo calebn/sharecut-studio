@@ -218,18 +218,23 @@ def _segments(entries: Sequence[ReviewPictureManifestEntry]) -> tuple[ReviewSegm
     )
 
 
-def _pick_canonical_segments(
+def _complete_segments(
     by_tier: Mapping[ProxyTier, list[ReviewPictureManifestEntry]],
-) -> tuple[tuple[ReviewSegmentDescriptor, ...] | None, bool]:
-    """Return ``(contiguous_segments, has_any_proxy_segments)``."""
-    any_proxies = any(by_tier.values())
+) -> tuple[ReviewSegmentDescriptor, ...] | None:
+    """The previews of the best size that has every one the edit needs. Stills alone need none."""
     for tier in ("proxy_540p", "proxy_360p"):
         segs = _segments(by_tier[tier])
         if segs and _contiguous_segments(segs):
-            return segs, any_proxies
-    if not any_proxies:
-        return (), False
-    return None, True
+            return segs
+    return None if any(by_tier.values()) else ()
+
+
+def _ready_segments(
+    by_tier: Mapping[ProxyTier, list[ReviewPictureManifestEntry]],
+) -> tuple[ReviewSegmentDescriptor, ...]:
+    """The previews of the size that has most of them, counted from 0 as a pinned list must be."""
+    fullest = max((by_tier["proxy_540p"], by_tier["proxy_360p"]), key=len)
+    return tuple(replace(seg, index=pos) for pos, seg in enumerate(_segments(fullest)))
 
 
 def build_project_guest_review_picture(
@@ -280,9 +285,10 @@ def build_project_guest_review_picture(
         frozen_review=frozen_review,
         review_version_id=clean_vid,
     )
-    canonical_segs, has_proxy_segs = _pick_canonical_segments(proxies)
-    if frozen_review and canonical_segs is None and has_proxy_segs:
-        return None
+    canonical_segs = _complete_segments(proxies)
+    if frozen_review and canonical_segs is None:
+        # One preview still missing, or one that can't be made, must not hide all the others.
+        canonical_segs = _ready_segments(proxies)
 
     frozen_manifest: VersionedReviewPictureManifest | None = None
     pinned_version: PinnedReviewPictureVersion | None = None
