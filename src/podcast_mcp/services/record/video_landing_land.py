@@ -40,6 +40,7 @@ from podcast_mcp.services.record.video_upload_multipart import MISMATCH_SUFFIX
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.workspace_admission import operation, project_ref
+from podcast_mcp.util.write_failure import ProjectWriteFailedError, is_disk_full
 
 if TYPE_CHECKING:
     from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle
@@ -49,7 +50,13 @@ log = logging.getLogger(__name__)
 _S = VideoSegmentState
 _R = VideoSegmentReason
 OVERRUN_TOLERANCE_SEC = 0.5
+HASH_READS = 2
+DISK_FULL_STATUS = 507
 CLIENT_ID = "system:video_landing"
+
+
+class CameraRaceError(Exception):
+    pass
 
 
 def _length(declared: float, measured: float) -> float:
@@ -78,7 +85,7 @@ def _prelock(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> bool |
             return True
         cycle.defer(row, _R.PROJECT_BUSY)
         return False
-    if _hash_ok(path, row.sha256):
+    if any(_hash_ok(path, row.sha256) for _ in range(HASH_READS)):
         return None
     aside = path.with_name(path.name + MISMATCH_SUFFIX)
     path.replace(aside)
@@ -131,7 +138,7 @@ def _add_camera(ws: ProjectWorkspace, camera_id: str, track_id: str) -> None:
     def apply(project: EpisodeProject) -> None:
         track = project.track_by_id(track_id)
         if track is None or any(cam.id == camera_id for cam in project.timeline.cameras):
-            raise CodedValueError("camera cannot be added", code="conflict")
+            raise CameraRaceError("camera cannot be added")
         project.timeline.cameras.append(
             Camera(id=camera_id, label=f"{track.label} camera", follows_track_id=track_id)
         )
@@ -177,17 +184,17 @@ def _land_error(cycle: VideoLandingCycle, row: VideoSegmentRow, exc: Exception) 
     )
     if found is not None:
         return _mark_landed(cycle, row, found)
-    if isinstance(exc, RecordLandingError):
-        cycle.defer(row, _R.PROJECT_BUSY)
-        return False
     if isinstance(exc, CodedValueError):
         if exc.code == "conflict":
             overlap = "overlaps" in str(exc)
             return _refuse(cycle, row, _R.SEGMENT_OVERLAP if overlap else _R.SEGMENT_CONFLICT)
-        if exc.code in {"missing_media", "sha256_mismatch"}:
-            cycle.defer(row, _R.PROJECT_BUSY)
-            return False
-    return _refuse(cycle, row, _R.PROJECT_REFUSED)
+        if exc.code not in {"missing_media", "sha256_mismatch"}:
+            return _refuse(cycle, row, _R.PROJECT_REFUSED)
+    full = is_disk_full(exc) or (
+        isinstance(exc, ProjectWriteFailedError) and exc.status == DISK_FULL_STATUS
+    )
+    cycle.defer(row, _R.DISK_FULL if full else _R.PROJECT_BUSY)
+    return False
 
 
 def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
@@ -196,10 +203,17 @@ def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
     rel = video_segment_relpath(
         row.session_id, row.participant_id, row.take_index, row.segment_index, row.sha256
     )
-    early = _prelock(cycle, row, rel)
-    if early is not None:
-        return early
     outer = ProjectWorkspace.open(cycle.path)
+    already = find_landed_segment(
+        outer.project,
+        take_id=video_take_id(row.session_id, row.take_index, row.participant_id),
+        segment_index=row.segment_index,
+        sha256=row.sha256,
+    )
+    if already is None:
+        early = _prelock(cycle, row, rel)
+        if early is not None:
+            return early
     held = time.monotonic()
     try:
         with (

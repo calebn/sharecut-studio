@@ -288,6 +288,8 @@ class VideoLandingCycle:
     def _mark_take_open(self) -> None:
         store = self.store()
         for row in store.non_terminal_rows():
+            if row.state is _S.LAND_FAILED:
+                continue
             if row.reason != _R.TAKE_OPEN.value or row.retry_after_ns != 0:
                 store.defer(
                     row.key,
