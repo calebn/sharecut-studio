@@ -388,6 +388,8 @@ def _blob(**overrides: Any) -> bytes:
         _blob(text=["a", "b"]),
         _blob(start=[0.0, 1.0, "x"]),
         _blob(start=[0.0, 1.0, float("nan")]),
+        _blob(start=[0.0, 1.0, 10**400]),
+        _blob(confidence=[0.5, 10**400, None]),
         _blob(extra=[1]),
         _blob(runs={"segment_avg_logprob": [[0.1, 2]]}),
         _blob(runs={"segment_avg_logprob": [[0.1, 4]]}),

@@ -114,10 +114,17 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _float(value: int | float) -> float:
+    try:
+        return float(value)
+    except OverflowError:
+        raise _bad("a number is too large") from None
+
+
 def _time(value: Any) -> float:
     if not _is_number(value):
         raise _bad("a time is not a number")
-    number = float(value)
+    number = _float(value)
     if not math.isfinite(number):
         raise _bad("a time is not finite")
     return number
@@ -128,7 +135,7 @@ def _optional_float(value: Any) -> float | None:
         return None
     if not _is_number(value):
         raise _bad("a score is not a number")
-    number = float(value)
+    number = _float(value)
     return number if math.isfinite(number) else None
 
 

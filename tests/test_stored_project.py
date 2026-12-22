@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
+from podcast_mcp.models import episode as episode_model
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, ProjectUnreadableError
 from podcast_mcp.models.project_format import STEPS, migrate_document, pack_project
@@ -23,6 +25,7 @@ from podcast_mcp.models.transcript import (
 )
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
+from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.project.transcript_objects import (
     MIGRATED_OBJECTS_KEY,
     hydrate_section,
@@ -268,3 +271,43 @@ def test_episode_cat_prints_the_project_with_its_words_readable(tmp_path: Path) 
     printed = json.loads(result.output)
     assert printed["transcripts"]["per_track"][0]["words"][0]["text"] == "host0"
     assert "\n  " in result.output
+
+
+def test_a_load_that_loses_a_blob_to_a_newer_file_reads_the_newer_file_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(tmp_path)
+    real = episode_model.hydrate_document
+    calls: list[int] = []
+
+    def racing(data: dict[str, Any], workspace: Path) -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            old = data["transcripts"]["per_track"][0]["words_ref"]["sha256"]
+            newer = ProjectStore(ws.path).load()
+            newer.transcripts[0].words[0].text = "newer"
+            save_project(newer, ws.path)
+            (ws.path.parent / OBJECTS_DIRNAME / old).unlink()
+        real(data, workspace)
+
+    monkeypatch.setattr(episode_model, "hydrate_document", racing)
+    assert load_project(ws.path).transcripts[0].words[0].text == "newer"
+
+
+def test_a_missing_blob_is_not_retried_when_the_file_did_not_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(tmp_path)
+    sha = json.loads(ws.path.read_bytes())["transcripts"]["per_track"][0]["words_ref"]["sha256"]
+    (ws.path.parent / OBJECTS_DIRNAME / sha).unlink()
+    real = episode_model.hydrate_document
+    calls: list[int] = []
+
+    def counting(data: dict[str, Any], workspace: Path) -> None:
+        calls.append(1)
+        real(data, workspace)
+
+    monkeypatch.setattr(episode_model, "hydrate_document", counting)
+    with pytest.raises(ProjectUnreadableError):
+        load_project(ws.path)
+    assert len(calls) == 1

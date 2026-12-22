@@ -55,7 +55,7 @@ from podcast_mcp.models.transcript import (
     TranscriptKey,
     TranscriptsSection,
 )
-from podcast_mcp.project.object_store import ObjectStore
+from podcast_mcp.project.object_store import ObjectStore, ObjectUnavailableError
 from podcast_mcp.project.transcript_objects import hydrate_document
 from podcast_mcp.util.atomic_file import read_text_shared
 from podcast_mcp.util.batch_scope import scoped
@@ -474,12 +474,27 @@ def load_project(path: Path) -> EpisodeProject:
 
 
 def _load_admitted_project(path: Path) -> EpisodeProject:
+    text = _read_project_text(path)
     try:
-        text = read_text_shared(path)
+        return _parse_project(path, text)
+    except ObjectUnavailableError:
+        # A commit and sweep can replace the file and drop a blob between the two reads.
+        fresh = _read_project_text(path)
+        if fresh == text:
+            raise
+        return _parse_project(path, fresh)
+
+
+def _read_project_text(path: Path) -> str:
+    try:
+        return read_text_shared(path)
     except FileNotFoundError as exc:
         raise project_not_found(path) from exc
     except UnicodeDecodeError as exc:
         raise _unreadable_project("not text") from exc
+
+
+def _parse_project(path: Path, text: str) -> EpisodeProject:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
