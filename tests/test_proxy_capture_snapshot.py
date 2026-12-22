@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import cProfile
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -61,9 +60,10 @@ def mixed_workspace(
 def _capture(ws: ProjectWorkspace, track_id: str | None = None) -> tuple[ManifestInputs, int]:
     engine = FFmpegEngine()
     defaults = ws.effective_config()
-    profile = cProfile.Profile()
     with batch_scope():
-        inputs = profile.runcall(capture_manifest_inputs, ws.project, engine, defaults, track_id)
+        inputs, calls = _run_counting_own_calls(
+            lambda: capture_manifest_inputs(ws.project, engine, defaults, track_id)
+        )
         for sealed in inputs.all():
             sealed.validate(ws.project, engine, defaults=defaults)
             assert sealed.source.is_file()
@@ -75,10 +75,7 @@ def _capture(ws: ProjectWorkspace, track_id: str | None = None) -> tuple[Manifes
         sealed.context_track_id for sealed in inputs.all()
     }
     assert all(len(hash_) == 64 for _, hash_ in artifacts)
-    snapshots = sum(
-        entry.callcount for entry in profile.getstats() if entry.code is snapshot_project.__code__
-    )
-    return inputs, snapshots
+    return inputs, calls[snapshot_project.__code__]
 
 
 def _run_counting_own_calls(func: Callable[[], Any]) -> tuple[Any, Counter[CodeType]]:
