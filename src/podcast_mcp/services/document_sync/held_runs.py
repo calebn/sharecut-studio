@@ -69,14 +69,16 @@ def _comments_read(project: EpisodeProject, requested: Collection[str]) -> list[
     ]
 
 
-def _files_read(project: EpisodeProject) -> dict[str, str]:
+def _files_read(project: EpisodeProject) -> list[tuple[str, str]]:
     workspace = project.workspace_path()
     paths = [
         workspace / "transcript_context.yaml",
         workspace / "show_glossary.yaml",
         *(project.artifacts_dir() / "speaker_profiles").glob("*.json"),
     ]
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
+    return sorted(
+        (p.name, hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths if p.is_file()
+    )
 
 
 def applied_to_digest(
