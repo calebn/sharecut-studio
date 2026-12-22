@@ -39,6 +39,7 @@ from podcast_mcp.services.media.video_ingest import _sync_row
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import sha256_file
 
 logger = logging.getLogger(__name__)
@@ -186,6 +187,10 @@ class _SegmentMeta:
     sync_offset_sec: float
     sync_confidence: float
     anchors: tuple[SegmentLedgerAnchor, ...]
+
+
+class SegmentCameraTakenError(Exception):
+    """The camera a landing meant to add cannot be added any more; read the project again."""
 
 
 def _err(msg: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -415,11 +420,13 @@ def select_segment_landing_transport(
 
 
 def _verify_segment_file(
-    ws_root: Path, segment_path: Path | str, spec: VideoSegmentSpec
+    ws_root: Path, segment_path: Path | str, spec: VideoSegmentSpec, verified: FileStamp | None
 ) -> tuple[Path, str, int, str, str]:
     resolved = _resolve_contained_path(ws_root, segment_path, label="segment_path")
     if not resolved.is_file():
         raise _err("Segment media file is absent on disk.", "missing_media")
+    if verified is not None and file_stamp(resolved) != verified:
+        raise _err("Segment media file changed after it was checked.", "sha256_mismatch")
     actual_bytes = resolved.stat().st_size
     if actual_bytes <= 0:
         raise _err("Segment media file is empty (0 bytes).")
@@ -430,8 +437,8 @@ def _verify_segment_file(
             raise _err(f"Size mismatch: expected {spec.expected_bytes}, got {actual_bytes}.")
     if not isinstance(spec.sha256, str) or _SHA256_HEX_RE.fullmatch(spec.sha256) is None:
         raise _err("sha256 must be a 64-char hex SHA-256")
-    actual_sha = sha256_file(resolved).lower()
-    if not hmac.compare_digest(actual_sha, spec.sha256.lower()):
+    actual_sha = spec.sha256.lower()
+    if verified is None and not hmac.compare_digest(sha256_file(resolved).lower(), actual_sha):
         raise _err("Segment SHA-256 digest verification failed.", "sha256_mismatch")
     qfp = spec.quick_fp if spec.quick_fp is not None else compute_quick_fp(resolved).digest
     rel = resolved.relative_to(ws_root.expanduser().resolve()).as_posix()
@@ -491,6 +498,7 @@ def _persist_landed_segment(
     plan: _eng.SegmentLandingPlan,
     rel: str,
     vinfo: VideoStreamInfo,
+    new_camera: Camera | None,
 ) -> None:
     m, sy = plan.media, plan.sync
     meta_str = _encode_segment_meta(plan)
@@ -502,6 +510,11 @@ def _persist_landed_segment(
     sync_row = _sync_row(meas, f"sync_{m.media_id}")
 
     def apply(project: EpisodeProject) -> None:
+        if new_camera is not None:
+            taken = any(c.id == cam_id for c in project.timeline.cameras)
+            if taken or project.track_by_id(new_camera.follows_track_id) is None:
+                raise SegmentCameraTakenError(cam_id)
+            project.timeline.cameras.append(new_camera.model_copy(deep=True))
         cam = _require_camera(project, cam_id)
         store = MediaStorage(
             mode="copy", quick_fp=m.quick_fp, sha256=m.sha256, size_bytes=m.durable_bytes
@@ -535,8 +548,15 @@ def land_video_segment(
     segment: VideoSegmentSpec,
     segment_path: Path | str,
     expected_segment_count: int | None = None,
+    new_camera: Camera | None = None,
+    verified: FileStamp | None = None,
 ) -> LandVideoSegmentResult:
-    """Verify, continuity-check, and atomically record one landed recording segment."""
+    """Verify, continuity-check, and atomically record one landed recording segment.
+
+    ``new_camera`` is added in the same undo step as its first segment. ``verified`` is the
+    file's stamp from before the caller hashed it to ``segment.sha256``: an unchanged stamp
+    stands in for a second read of the whole file, which can take half a minute.
+    """
     if not isinstance(segment, VideoSegmentSpec):
         raise _err("segment must be a VideoSegmentSpec.")
     if (
@@ -546,10 +566,12 @@ def land_video_segment(
     ):
         raise _err("codec must be a clean non-empty string.")
     codec, fps_frac = segment.codec.strip(), _fps_fraction(segment.fps)
-    cam = _require_camera(ws.project, segment.camera_id)
+    if new_camera is not None and new_camera.id != segment.camera_id:
+        raise _err("new_camera must be the segment's camera.")
+    cam = new_camera or _require_camera(ws.project, segment.camera_id)
     lead_id = _resolve_lead_source_id(ws.project, cam, segment.lead_source_id)
     resolved_file, rel, nbytes, actual_sha, qfp = _verify_segment_file(
-        ws.path.parent, segment_path, segment
+        ws.path.parent, segment_path, segment, verified
     )
     args = (segment.take_id, segment.participant_id, cam.id, segment.segment_index, segment.rung_id)
     dims = (segment.width, segment.height, float(segment.fps), segment.start_session_sec)
@@ -604,7 +626,9 @@ def land_video_segment(
         lands, expected_segment_count=expected_segment_count
     )
     if vinfo_to_persist is not None:
-        _persist_landed_segment(ws, cam_id=cam.id, plan=plan, rel=rel, vinfo=vinfo_to_persist)
+        _persist_landed_segment(
+            ws, cam_id=cam.id, plan=plan, rel=rel, vinfo=vinfo_to_persist, new_camera=new_camera
+        )
     head = (m.media_id, out_src_id, cam.id, m.take_id, m.segment_index, m.rung_id, out_rel)
     sync_out = (method, plan.sync.confidence, plan.sync.status == "synced")
     missing, cont = reconciled.missing_segment_indices, _to_continuity_result(cont_plan)
