@@ -1911,7 +1911,7 @@ word, and once they leave reads the cover "Your recording didn't finish saving".
 file ACK lands the dock reads "Saved to project. You can close this page." with
 **Done**, which leaves the room and closes the page where the browser allows, and is held
 for the same reasons. Leave closes this page's room connection, which
-the server records as the guest leaving (the host's tile reads Left), and the page shows
+the server records as the guest leaving (the host's tile reads Left if they took part in a take), and the page shows
 the "You left the room" Cover with **Join again**. Covers replace the room for an invalid
 link, "The room is full" (**Try again**), "Invite link closed", "You left the room"
 (**Join again**), "Your recording didn't finish saving" and "This session has ended". One
