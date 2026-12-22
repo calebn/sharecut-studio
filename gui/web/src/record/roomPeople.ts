@@ -1,6 +1,6 @@
 import type { RoomSaving } from "../system/roomTileModel";
 import type { RoomPerson } from "../system/roomViewModel";
-import { participantName } from "./participantName";
+import { participantName, participantNumber } from "./participantName";
 import { HOST_PARTICIPANT_ID, presenceOf } from "./participantPresence";
 import { tookPartInAnyTake } from "./takePart";
 import type { RecordSnapshot } from "./types";
@@ -43,7 +43,11 @@ export function roomPeople(
     const entry: RoomPerson = {
       id: participant.participant_id,
       role: participant.role,
-      person: { name: participantName(participant), colorIndex: index },
+      person: {
+        name: participantName(participant),
+        number: participantNumber(participant),
+        colorIndex: index,
+      },
       presence: presenceOf(participant, you, takeOpen),
       leavesNoTile:
         !you &&
