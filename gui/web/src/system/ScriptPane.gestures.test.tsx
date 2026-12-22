@@ -190,7 +190,7 @@ describe("ScriptPane mouse drag", () => {
     fireEvent.pointerUp(target, { ...MOUSE, ...near });
     fireEvent.click(target, { detail: 1 });
     expect(onSelectionStart).not.toHaveBeenCalled();
-    expect(onCaret.mock.calls).toEqual([[12]]);
+    expect(onCaret.mock.calls).toEqual([[12, "tap"]]);
     expect(onSeek.mock.calls).toEqual([[12]]);
     expect(onSelect).not.toHaveBeenCalled();
     expect(body).not.toHaveAttribute("data-selecting");
@@ -216,7 +216,7 @@ describe("ScriptPane mouse drag", () => {
     onSelect.mockClear();
     advance(200);
     fireEvent.click(stop(20), { detail: 0 });
-    expect(onCaret.mock.calls).toEqual([[20]]);
+    expect(onCaret.mock.calls).toEqual([[20, "tap"]]);
     expect(onSelect).not.toHaveBeenCalled();
   });
 
@@ -231,7 +231,7 @@ describe("ScriptPane mouse drag", () => {
     onSelect.mockClear();
     onCaret.mockClear();
     fireEvent.click(stop(20), { detail: 1 });
-    expect(onCaret.mock.calls).toEqual([[20]]);
+    expect(onCaret.mock.calls).toEqual([[20, "tap"]]);
     expect(onSelect).not.toHaveBeenCalled();
   });
 
@@ -246,7 +246,7 @@ describe("ScriptPane mouse drag", () => {
     expect(onCaret).not.toHaveBeenCalled();
     advance(200);
     fireEvent.click(stop(14), { detail: 0 });
-    expect(onCaret.mock.calls).toEqual([[14]]);
+    expect(onCaret.mock.calls).toEqual([[14, "tap"]]);
     expect(onSelect).not.toHaveBeenCalled();
   });
 
@@ -601,7 +601,7 @@ describe("ScriptPane touch", () => {
       fireEvent.click(word("small"), { detail: 1 });
     };
     tap();
-    expect(onCaret.mock.calls).toEqual([[12]]);
+    expect(onCaret.mock.calls).toEqual([[12, "tap"]]);
     expect(onSelect).not.toHaveBeenCalled();
     expect(onFixText).not.toHaveBeenCalled();
     advance(349);
@@ -635,7 +635,10 @@ describe("ScriptPane touch", () => {
     rerender(pane(null));
     tap();
 
-    expect(onCaret.mock.calls).toEqual([[12], [12]]);
+    expect(onCaret.mock.calls).toEqual([
+      [12, "tap"],
+      [12, "tap"],
+    ]);
     expect(onFixText).not.toHaveBeenCalled();
   });
 
@@ -725,7 +728,7 @@ describe("ScriptPane touch tap snap", () => {
   it("a tap in a gap takes the nearest word: caret and seek once, no selection, and the click after it is swallowed", () => {
     const { body, onCaret, onSeek, onSelect } = setup();
     tapAt(body, GAP);
-    expect(onCaret.mock.calls).toEqual([[13]]);
+    expect(onCaret.mock.calls).toEqual([[13, "tap"]]);
     expect(onSeek.mock.calls).toEqual([[13]]);
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.click(stop(13), { detail: 1 });
@@ -739,13 +742,13 @@ describe("ScriptPane touch tap snap", () => {
     expect(onCaret).not.toHaveBeenCalled();
     expect(onSeek).not.toHaveBeenCalled();
     tapAt(body, { clientX: 295, clientY: 96 });
-    expect(onCaret.mock.calls).toEqual([[19]]);
+    expect(onCaret.mock.calls).toEqual([[19, "tap"]]);
   });
 
   it("a tap right of a line end takes its last word", () => {
     const { body, onCaret } = setup();
     tapAt(body, { clientX: 298, clientY: 62 });
-    expect(onCaret.mock.calls).toEqual([[14]]);
+    expect(onCaret.mock.calls).toEqual([[14, "tap"]]);
   });
 
   it("a tap beyond the caps takes nothing", () => {
@@ -785,7 +788,7 @@ describe("ScriptPane touch tap snap", () => {
     fireEvent.pointerDown(body, { ...FINGER, ...GAP });
     fireEvent.pointerMove(body, { ...FINGER, clientX: 177, clientY: 72 });
     fireEvent.pointerUp(body, { ...FINGER, ...GAP });
-    expect(onCaret.mock.calls).toEqual([[13]]);
+    expect(onCaret.mock.calls).toEqual([[13, "tap"]]);
   });
 
   it("a pointercancel takes nothing", () => {
@@ -827,7 +830,7 @@ describe("ScriptPane touch tap snap", () => {
     fling(body);
     advance(101);
     tapAt(body, GAP);
-    expect(onCaret.mock.calls).toEqual([[13]]);
+    expect(onCaret.mock.calls).toEqual([[13, "tap"]]);
   });
 
   it("a scroll that no fling left does not hold a tap back", () => {
@@ -842,7 +845,7 @@ describe("ScriptPane touch tap snap", () => {
     fling(body);
     tapAt(stop(12), centre(12));
     fireEvent.click(stop(12), { detail: 1 });
-    expect(onCaret.mock.calls).toEqual([[12]]);
+    expect(onCaret.mock.calls).toEqual([[12, "tap"]]);
   });
 
   it("a fling ends at the next touch: after a word tap and a scroll, a gap tap snaps", () => {
@@ -853,7 +856,7 @@ describe("ScriptPane touch tap snap", () => {
     onCaret.mockClear();
     fireEvent.scroll(body);
     tapAt(body, GAP);
-    expect(onCaret.mock.calls).toEqual([[13]]);
+    expect(onCaret.mock.calls).toEqual([[13, "tap"]]);
   });
 
   it("a refused tap clears the fling: the next scroll and gap tap snap", () => {
@@ -863,7 +866,7 @@ describe("ScriptPane touch tap snap", () => {
     expect(onCaret).not.toHaveBeenCalled();
     fireEvent.scroll(body);
     tapAt(body, GAP);
-    expect(onCaret.mock.calls).toEqual([[13]]);
+    expect(onCaret.mock.calls).toEqual([[13, "tap"]]);
   });
 
   it("after a gap press that never lifts, a same-id touch on a word still starts a hold", () => {
@@ -890,7 +893,7 @@ describe("ScriptPane touch tap snap", () => {
     fireEvent.pointerDown(stop(12), { ...other, ...centre(12) });
     fireEvent.pointerUp(stop(12), { ...other, ...centre(12) });
     fireEvent.click(stop(12), { detail: 1 });
-    expect(onCaret.mock.calls).toEqual([[12]]);
+    expect(onCaret.mock.calls).toEqual([[12, "tap"]]);
   });
 
   it("a tap on a button takes nothing, wherever it is", () => {

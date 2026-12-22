@@ -102,7 +102,7 @@ describe("ScriptPane words", () => {
     const onSelect = vi.fn();
     render(<ScriptPane {...props({ onCaret, onSeek, onSelect })} />);
     await user.click(word("small"));
-    expect(onCaret.mock.calls).toEqual([[12]]);
+    expect(onCaret.mock.calls).toEqual([[12, "tap"]]);
     expect(onSeek.mock.calls).toEqual([[12]]);
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -401,7 +401,11 @@ describe("ScriptPane keyboard", () => {
     expect(word("Welcome")).toHaveAttribute("tabindex", "-1");
     await user.keyboard("{ArrowLeft}{ArrowLeft}");
     expect(word("large")).toHaveFocus();
-    expect(onCaret.mock.calls).toEqual([[20], [19], [18]]);
+    expect(onCaret.mock.calls).toEqual([
+      [20, "key"],
+      [19, "key"],
+      [18, "key"],
+    ]);
   });
 
   it("reports the start of a pill as the caret, and does not seek on arrows", async () => {
@@ -411,7 +415,7 @@ describe("ScriptPane keyboard", () => {
     render(<ScriptPane {...props({ turns: MARKED, onCaret, onSeek })} />);
     word("back").focus();
     await user.keyboard("{ArrowRight}");
-    expect(onCaret.mock.calls).toEqual([[2]]);
+    expect(onCaret.mock.calls).toEqual([[2, "key"]]);
     expect(onSeek).not.toHaveBeenCalled();
   });
 
@@ -426,7 +430,10 @@ describe("ScriptPane keyboard", () => {
     expect(word("first?")).toHaveFocus();
     await user.keyboard("{Home}");
     expect(word("Welcome")).toHaveFocus();
-    expect(onCaret.mock.calls).toEqual([[53], [0]]);
+    expect(onCaret.mock.calls).toEqual([
+      [53, "key"],
+      [0, "key"],
+    ]);
   });
 
   it("extends from the real anchor after plain arrows moved the caret", async () => {

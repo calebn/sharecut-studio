@@ -35,8 +35,8 @@ export function useLiveScript(base: ScriptPaneProps) {
       caret === undefined
         ? base.carets
         : [{ before: caret }, ...(base.carets ?? []).filter((c) => c.person)],
-    onCaret: (before) => {
-      base.onCaret?.(before);
+    onCaret: (before, from) => {
+      base.onCaret?.(before, from);
       setCaret(before);
       setSelection(null);
     },

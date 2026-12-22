@@ -388,7 +388,7 @@ describe("ScriptHost window", () => {
     render(<ScriptHost />);
     expect(hasWord(`a${WINDOW_MARGIN + 20}`)).toBe(false);
     const last = (WINDOW_MARGIN + 1) * 2 - 1;
-    act(() => lastProps.current?.onCaret?.(last));
+    act(() => lastProps.current?.onCaret?.(last, "key"));
     expect(hasWord(`a${WINDOW_MARGIN + 20}`)).toBe(true);
   });
 

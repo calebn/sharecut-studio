@@ -27,6 +27,7 @@ import type { StageId } from "../types/stage";
 import type { SeamRollPreview } from "../utils/clipEdgePreview";
 import type { LaneHeightMode } from "../utils/laneHeightPref";
 import type { PlaybackSpeed } from "../utils/playbackSpeedPref";
+import type { TappedWord } from "../utils/rangeSelect";
 import type { RippleTrim } from "../utils/ripplePreview";
 import type { WaveformScaleMode } from "../waveform/types";
 import type { AfterCutSliceState } from "./afterCutSlice";
@@ -367,6 +368,8 @@ export interface DawState extends HistoryPreviewSliceState {
   timelineViewportWidth: number;
   /** The one selection: every selected target, one kind. `selection.ts` derives the track and clip sets from it. */
   selection: Selection;
+  tappedWord: TappedWord | null;
+  setTappedWord: (word: TappedWord | null) => void;
   linkedReveal: LinkedRevealRequest | null;
   rangeArmed: boolean;
   rangeDraft: RangeDraft | null;

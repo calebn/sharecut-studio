@@ -425,3 +425,67 @@ describe("Backspace with only a caret", () => {
     expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
 });
+
+describe("the tapped word Select acts on", () => {
+  const phone = () => useDawStore.setState({ shellBreakpoint: "phone" });
+  const tapped = () => state().tappedWord;
+
+  beforeEach(() => {
+    state().setTappedWord(null);
+    phone();
+  });
+
+  it("is written by a tap on the phone", async () => {
+    render(<Harness />);
+    await userEvent.click(wordButton("so"));
+    expect(tapped()).toEqual({
+      trackId: "host",
+      sourceId: null,
+      wordIndex: 2,
+      start: 11,
+    });
+  });
+
+  it("is dropped when the caret moves by keyboard", async () => {
+    render(<Harness />);
+    await userEvent.click(wordButton("so"));
+    await userEvent.keyboard("{ArrowRight}");
+    expect(tapped()).toBeNull();
+  });
+
+  it("is dropped by clearing a selection", async () => {
+    render(<Harness />);
+    await selectWord(userEvent, wordButton("and"));
+    await userEvent.keyboard("{Escape}");
+    expect(tapped()).toBeNull();
+  });
+
+  it("is dropped when the Script closes", async () => {
+    const view = render(<Harness />);
+    await userEvent.click(wordButton("so"));
+    view.unmount();
+    expect(tapped()).toBeNull();
+  });
+
+  it("is dropped on leaving the phone layout", async () => {
+    render(<Harness />);
+    await userEvent.click(wordButton("so"));
+    act(() => useDawStore.setState({ shellBreakpoint: "desktop" }));
+    expect(tapped()).toBeNull();
+  });
+
+  it("is never written for a cut word", async () => {
+    render(<Harness />);
+    act(() => cutOutWord(1, "know", "h1"));
+    act(() => useDawStore.setState({ showCutAwayUtterances: true }));
+    await userEvent.click(wordButton("know"));
+    expect(tapped()).toBeNull();
+  });
+
+  it("is never written on desktop", async () => {
+    useDawStore.setState({ shellBreakpoint: "desktop" });
+    render(<Harness />);
+    await userEvent.click(wordButton("so"));
+    expect(tapped()).toBeNull();
+  });
+});

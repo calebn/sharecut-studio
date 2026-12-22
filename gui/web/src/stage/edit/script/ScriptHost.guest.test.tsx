@@ -173,3 +173,24 @@ describe("ScriptHost guest matrix", () => {
     expect(screen.getByText("Read only")).toBeInTheDocument();
   });
 });
+
+describe("ScriptHost guest tap on a phone", () => {
+  it.each([
+    ["a viewer", "view", ["play", "view"], false],
+    ["a comment-only link", "comment", ["play", "view", "comment"], false],
+    ["a suggest link", "comment", COMMENTER_CAPABILITIES, true],
+  ] as const)(
+    "offers Select or not to %s",
+    async (_who, guestMode, capabilities, offered) => {
+      seedScript({
+        projectPath: "share:abc",
+        guestMode,
+        shareCapabilities: [...capabilities],
+      });
+      useDawStore.setState({ shellBreakpoint: "phone", tappedWord: null });
+      render(<ScriptHost />);
+      await userEvent.click(word("back"));
+      expect(useDawStore.getState().tappedWord !== null).toBe(offered);
+    },
+  );
+});

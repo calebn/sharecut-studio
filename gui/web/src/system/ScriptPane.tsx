@@ -515,7 +515,7 @@ export type ScriptPaneProps = {
   /** The chip's count when `turns` is only a window of the transcript. */
   unsureCount?: number;
   /** The caret moved: a click, or a plain arrow, Home or End. It sits before word `before`. */
-  onCaret?: (before: number) => void;
+  onCaret?: (before: number, from: "tap" | "key") => void;
   /**
    * The selection changed and is settled: a click, Shift with a key or a click,
    * a grip, or a drag or long press let go. The one callback a host writes the
@@ -1390,7 +1390,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         landOn(index);
         const now = live.current;
         caretRef.current = index;
-        now.props.onCaret?.(index);
+        now.props.onCaret?.(index, "tap");
         now.props.onSeek?.(index);
         if (mouseDetail !== undefined) {
           if (mouseDetail === 2) {
@@ -1686,7 +1686,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             now.props.onSelect?.(moved.selection);
           } else if (moved.caret !== undefined) {
             caretRef.current = moved.caret;
-            now.props.onCaret?.(moved.caret);
+            now.props.onCaret?.(moved.caret, "key");
           }
         },
         seam: (id) => live.current.props.onSeamSelect?.(id),
