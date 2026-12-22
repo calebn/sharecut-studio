@@ -343,13 +343,28 @@ def _plan_from_project_media(
     return _eng.SegmentLandingPlan(media=desc, sync=sync_row, remux_required=False)
 
 
+def _segment_take_id(raw: str | None) -> str | None:
+    """The take a segment's landing metadata names, or None when it is unreadable."""
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else None
+    except json.JSONDecodeError:
+        return None
+    take = data.get("take_id") if isinstance(data, Mapping) else None
+    return take.strip() if isinstance(take, str) and take.strip() else None
+
+
 def _camera_segment_plans(
     project: EpisodeProject, cam: Camera, take_id: str | None
 ) -> tuple[str, list[_eng.SegmentLandingPlan]]:
-    plans = [_plan_from_project_media(project, cam, m) for m in cam.media if m.kind == "segment"]
+    segments = [m for m in cam.media if m.kind == "segment"]
     if take_id is not None:
         tid = _clean_str(take_id, "take_id")
-        return tid, [p for p in plans if p.media.take_id == tid]
+        # Keep only this take's segments before decoding them, so one bad
+        # segment fails its own take, not every take on the camera (#6533).
+        # A segment whose take cannot be read stays in and still fails closed.
+        own = [m for m in segments if _segment_take_id(m.label) in (tid, None)]
+        return tid, [_plan_from_project_media(project, cam, m) for m in own]
+    plans = [_plan_from_project_media(project, cam, m) for m in segments]
     takes = sorted({p.media.take_id for p in plans})
     if len(takes) > 1:
         raise _err("Camera has segments from multiple takes; pass take_id explicitly.")
