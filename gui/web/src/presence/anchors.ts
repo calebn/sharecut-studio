@@ -22,22 +22,53 @@ export function presenceAnchor(
   return [kind, ...clean].join(":").slice(0, 96);
 }
 
+type Fnv = { hi: number; lo: number };
+const FNV_START: Fnv = { hi: 0xcbf29ce4, lo: 0x84222325 };
+
+/** FNV-1a 64 in two 32-bit halves (BigInt costs far more per word), continued from `from`. */
+function fnv1a64(text: string, from: Fnv): Fnv {
+  let { hi, lo } = from;
+  for (let i = 0; i < text.length; i += 1) {
+    lo = (lo ^ text.charCodeAt(i)) >>> 0;
+    // times 0x100000001b3 = 2^40 + 0x1b3, modulo 2^64
+    const low = lo * 0x1b3;
+    hi =
+      (Math.imul(hi, 0x1b3) + Math.floor(low / 0x100000000) + (lo << 8)) >>> 0;
+    lo = low >>> 0;
+  }
+  return { hi, lo };
+}
+
+const HEX16 = Array.from({ length: 256 }, (_, byte) =>
+  byte.toString(16).padStart(2, "0"),
+);
+const hex8 = (half: number) =>
+  HEX16[half >>> 24]! +
+  HEX16[(half >>> 16) & 255]! +
+  HEX16[(half >>> 8) & 255]! +
+  HEX16[half & 255]!;
+
+/** The word anchors of one recording: hashes the part every word shares once. */
+export function transcriptWordAnchorsOf(
+  trackId: string,
+  sourceId: string | null,
+): (wordIndex: number) => string {
+  const shared = fnv1a64(
+    `${JSON.stringify([trackId, sourceId]).slice(0, -1)},`,
+    FNV_START,
+  );
+  return (wordIndex) => {
+    const { hi, lo } = fnv1a64(`${JSON.stringify(wordIndex)}]`, shared);
+    return `transcript:word:${hex8(hi)}${hex8(lo)}`;
+  };
+}
+
 export function transcriptWordPresenceAnchor(
   trackId: string,
   sourceId: string | null,
   wordIndex: number,
 ): string {
-  const identity = JSON.stringify([trackId, sourceId, wordIndex]);
-  let hash = 0xcbf29ce484222325n;
-  for (let i = 0; i < identity.length; i += 1) {
-    hash ^= BigInt(identity.charCodeAt(i));
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  return presenceAnchor(
-    "transcript",
-    "word",
-    hash.toString(16).padStart(16, "0"),
-  );
+  return transcriptWordAnchorsOf(trackId, sourceId)(wordIndex);
 }
 
 export function presenceAnchorProps(id: string): Record<string, string> {

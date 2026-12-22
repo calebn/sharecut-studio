@@ -1,4 +1,4 @@
-import { transcriptWordPresenceAnchor } from "../../../presence/anchors";
+import { transcriptWordAnchorsOf } from "../../../presence/anchors";
 import type { PersonData } from "../../../system/personData";
 import type {
   ScriptMark,
@@ -382,6 +382,16 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
   const cutFirst = new Map<string, number>();
   const cutLast = new Map<string, number>();
   const turns: ScriptTurn[] = [];
+  const anchorers = new Map<string, (wordIndex: number) => string>();
+  const anchorOf = (ref: ScriptWordRef, wordIndex: number) => {
+    const key = JSON.stringify([ref.trackId, ref.sourceId]);
+    let anchor = anchorers.get(key);
+    if (!anchor) {
+      anchor = transcriptWordAnchorsOf(ref.trackId, ref.sourceId);
+      anchorers.set(key, anchor);
+    }
+    return anchor(wordIndex);
+  };
   let previousEnd: number | null = null;
 
   for (const [turnAt, draft] of drafts.entries()) {
@@ -428,11 +438,7 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
         text: word.text,
         ...(word.ref.wordIndex != null && !word.cut
           ? {
-              anchor: transcriptWordPresenceAnchor(
-                word.ref.trackId,
-                word.ref.sourceId,
-                word.ref.wordIndex,
-              ),
+              anchor: anchorOf(word.ref, word.ref.wordIndex),
             }
           : {}),
         ...(word.mark ? { mark: word.mark } : {}),
