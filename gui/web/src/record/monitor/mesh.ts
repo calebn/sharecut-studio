@@ -110,6 +110,7 @@ export class RecordMesh {
   private readonly peers = new Map<string, PeerSlot>();
   private readonly wanted = new Set<string>();
   private readonly gens = new Map<string, number>();
+  private localGen: number | undefined;
   private readonly reconnecting = new Set<string>();
   private readonly restarting = new Set<string>();
   private readonly dirtyGens = new Set<string>();
@@ -240,7 +241,8 @@ export class RecordMesh {
     return { peers, viaRelay, restartCount: this.restartCount };
   }
 
-  syncPeers(peers: Array<string | MeshPeerRef>): void {
+  syncPeers(peers: Array<string | MeshPeerRef>, localGen?: number): void {
+    this.localGen = localGen;
     const refs = peers
       .map((peer) => (typeof peer === "string" ? { id: peer, gen: 0 } : peer))
       .filter((peer) => peer.id && peer.id !== this.localId);
@@ -312,11 +314,10 @@ export class RecordMesh {
     if (msg.to !== this.localId || msg.from === this.localId || this.closed) {
       return Promise.resolve();
     }
-    const expected = this.gens.get(msg.from);
     if (
       msg.connected_wall_ms != null &&
-      expected != null &&
-      msg.connected_wall_ms !== expected
+      this.localGen != null &&
+      msg.connected_wall_ms < this.localGen
     ) {
       return Promise.resolve();
     }
