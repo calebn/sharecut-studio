@@ -129,7 +129,7 @@ def track_audio_payload(
         if c.timing is not None:
             # Only while set (drift only when nonzero), so older hashes stay valid. `method`
             # and `evidence` are provenance; they change no sample.
-            clip_payload.update(timing_hash_payload(c.timing))
+            clip_payload.update(timing_hash_payload(c.timing, stable=stable))
             clip_payload["micro_fade_ms"] = shell_micro_fade_ms([c], defaults)
         if c.bleed_restore is not None:
             clip_payload["bleed_restore"] = c.bleed_restore.model_dump(mode="json")

@@ -18,13 +18,15 @@ def source_frames(frames: int, scale: float) -> int:
     return frames if scale == 1 else round(frames / scale)
 
 
-def timing_hash_payload(timing: ClipTiming) -> dict[str, Any]:
-    """A timed clip's render hash entries: its steps, and for drift the rate and resampler."""
+def timing_hash_payload(timing: ClipTiming, *, stable: bool) -> dict[str, Any]:
+    """A timed clip's hash entries: its steps and drift rate, and unless ``stable`` the resampler."""
     payload: dict[str, Any] = {
         "timing": [{"at": s.at, "delta_sec": s.delta_sec} for s in timing.steps]
     }
     if timing.drift_ppm:
-        payload |= {"drift_ppm": timing.drift_ppm, "varispeed_phase_shift": VARISPEED_PHASE_SHIFT}
+        payload["drift_ppm"] = timing.drift_ppm
+        if not stable:
+            payload["varispeed_phase_shift"] = VARISPEED_PHASE_SHIFT
     return payload
 
 
