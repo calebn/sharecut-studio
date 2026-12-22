@@ -72,7 +72,7 @@ describe("useRecordUpload outage", () => {
     const { result, unmount } = await start(transport);
     expect(result.current.retrying).toBe(true);
     expect(result.current.error).toBeNull();
-    expect(result.current.outage.audio?.transient).toBe(true);
+    expect(result.current.outage?.audio?.transient).toBe(true);
     await wait(29_000);
     expect(result.current.error).toBeNull();
     await wait(2_000);
@@ -109,7 +109,20 @@ describe("useRecordUpload outage", () => {
 
   it("clears on the first pass that succeeds, and counts the next outage afresh", async () => {
     const transport = memoryUploadTransport();
-    const good = transport.status;
+    const good: RecordUploadTransport["status"] = async () => ({
+      segments: [
+        {
+          take_index: 0,
+          participant_id: "p_a",
+          segment_index: 0,
+          acked_parts: [0],
+          file_ack: true,
+          expected_parts: 1,
+          landed: false,
+          land_failed: false,
+        },
+      ],
+    });
     transport.status = async () => {
       throw offline();
     };
@@ -119,7 +132,7 @@ describe("useRecordUpload outage", () => {
     transport.status = good;
     await wait(2_000);
     expect(result.current.error).toBeNull();
-    expect(result.current.outage.audio).toBeUndefined();
+    expect(result.current.outage?.audio).toBeUndefined();
     expect(result.current.retrying).toBe(false);
     transport.status = async () => {
       throw offline();

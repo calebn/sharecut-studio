@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pcmWavHeader } from "../../audio/wavHeader";
 import { keeperMetaBytes, seedPendingKeeper } from "../../test/keepers";
+import { ApiError } from "../../utils/apiError";
 import { sha256Hex } from "../keeper/fingerprint";
 import {
   holdKeeperReclaim,
@@ -342,7 +343,7 @@ describe("useRecordUpload", () => {
   it("raises an upload error when the status call fails and this device holds a segment", async () => {
     const transport = memoryUploadTransport();
     transport.status = async () => {
-      throw new TypeError("Failed to fetch");
+      throw new ApiError("Not allowed", null, 403);
     };
     const sink = sinkForTakes();
     const { result, unmount } = renderHook(() =>
@@ -357,7 +358,7 @@ describe("useRecordUpload", () => {
         sink,
       }),
     );
-    await waitFor(() => expect(result.current.error).toBe("Failed to fetch"));
+    await waitFor(() => expect(result.current.error).toBe("Not allowed"));
     unmount();
   });
 

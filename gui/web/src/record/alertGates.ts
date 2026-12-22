@@ -90,3 +90,32 @@ export function mutedSpeechGate(
     fired: state.fired || speechMs >= MUTED_SPEECH_NEEDED_MS,
   };
 }
+
+const UPLOAD_OUTAGE_GRACE_MS = 30_000;
+
+export type UploadPipe = "audio" | "video";
+
+export type UploadOutage = {
+  sinceMs: number;
+  transient: boolean;
+  message?: string;
+  probed?: boolean;
+};
+
+export type UploadOutages = Partial<Record<UploadPipe, UploadOutage>>;
+
+export function uploadOutageEndsMs(outage: UploadOutage): number {
+  return outage.sinceMs + UPLOAD_OUTAGE_GRACE_MS;
+}
+
+export function uploadOutageGate(
+  outage: UploadOutage | null | undefined,
+  nowMs: number,
+): "calm" | "failed" | null {
+  if (!outage) {
+    return null;
+  }
+  return outage.transient && nowMs < uploadOutageEndsMs(outage)
+    ? "calm"
+    : "failed";
+}

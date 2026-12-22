@@ -470,6 +470,7 @@ function GuestRoomSession({
     state === "stopped" &&
     (upload.pending ||
       upload.total > 0 ||
+      upload.retrying ||
       !!upload.error ||
       upload.recoverable);
   const sheetHeld = holdsJoinSheet({
@@ -550,7 +551,7 @@ function GuestRoomSession({
     upload: producer ? null : upload,
     outcome,
     tookPart: producer ? undefined : inTake,
-    connected,
+    connected: connected && !upload.retrying,
   });
   const lostTake = producer ? null : lostTakeDockLine(phase, host);
   const alerts = guestRoomAlerts(
@@ -568,6 +569,7 @@ function GuestRoomSession({
       mutedSpeech,
       phase,
       inTake,
+      uploadRetrying: upload.retrying,
       micCheckFailed: keeper.micCheckFailed,
       notice: keeperActions.notice,
     },

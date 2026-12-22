@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { errorMessage } from "../../utils/apiError";
+import type { UploadOutages } from "../alertGates";
 import {
   canReclaimKeeperSegment,
   createKeeperReclaimTracker,
@@ -23,6 +23,12 @@ import {
   type SegmentSave,
 } from "../saveStatus";
 import { UPLOAD_STALLED_COPY } from "../types";
+import {
+  afterFailure,
+  createHostProbe,
+  readStatus,
+  useOutageGate,
+} from "./outage";
 import { uploadKeeperWav } from "./pump";
 import { finalizedSegmentHoldsAudio, inspectKeeperRecovery } from "./recovery";
 import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
@@ -51,6 +57,8 @@ export type RecordUploadProgress = {
   pending: boolean;
   recoverable: boolean;
   error: string | null;
+  outage?: UploadOutages;
+  retrying?: boolean;
   /** Each complete local segment's save state, in take and segment order. */
   segments: SegmentSave[];
 };
@@ -113,6 +121,8 @@ const EMPTY: RecordUploadProgress = {
   pending: false,
   recoverable: false,
   error: null,
+  outage: {},
+  retrying: false,
   segments: [],
 };
 
@@ -134,7 +144,7 @@ type RestartInputs = Pick<
   "enabled" | "sessionId" | "participantId" | "transport" | "sink"
 >;
 
-type UploadObservation =
+export type UploadObservation =
   | { kind: "inactive" }
   | { kind: "active" }
   | {
@@ -144,13 +154,21 @@ type UploadObservation =
       totalBefore: number;
       chunks: { acked: number; total: number };
       live: SegmentSave;
+      partSent: boolean;
       passSegments: readonly SegmentSave[];
     }
   | {
       kind: "pass-complete";
       progress: RecordUploadProgress;
     }
-  | { kind: "pass-failed"; cause: unknown; holdsSegment: boolean };
+  | {
+      kind: "pass-failed";
+      cause: unknown;
+      holdsSegment: boolean;
+      sinceMs: number;
+      probed: boolean;
+    }
+  | { kind: "host-answered" };
 
 async function holdsKeeperSegment(
   sink: ByteSink,
@@ -195,6 +213,8 @@ class UploadPoller {
     }
     let cancelled = false;
     let inFlight = false;
+    let pass = 0;
+    let quietSinceMs: number | null = null;
     let stalledTicks = 0;
     let lastAcked = -1;
     let lastTotal = -1;
@@ -203,11 +223,25 @@ class UploadPoller {
     let refreshAfterCleanup = false;
     const abort = new AbortController();
     this.observe({ kind: "active" });
+    const probe = createHostProbe({
+      abort: abort.signal,
+      readCommitted,
+      quietSinceMs: () => quietSinceMs,
+      currentPass: () => (!cancelled && inFlight ? pass : null),
+      holdsSegment: holdsKeeperSegment,
+      observe: this.observe,
+    });
     const tick = async () => {
-      if (inFlight || cancelled) {
+      if (cancelled) {
+        return;
+      }
+      if (inFlight) {
+        void probe();
         return;
       }
       inFlight = true;
+      pass += 1;
+      const passStartedAt = Date.now();
       const current = readCommitted();
       const { sessionId, participantId, transport, sink, takeIndex } = current;
       const stopped = current.roomState === "stopped";
@@ -245,7 +279,8 @@ class UploadPoller {
               cleanupInFlight = false;
             });
         }
-        const remote = await transport.status(abort.signal);
+        const remote = await readStatus(transport, abort.signal);
+        quietSinceMs = Date.now();
         let acked = 0;
         let total = 0;
         let landFailed = false;
@@ -361,6 +396,7 @@ class UploadPoller {
           entry.landed = false;
           const ackedBefore = acked;
           const totalBefore = total;
+          let reports = 0;
           const result = await uploadKeeperWav({
             wav,
             takeIndex: take,
@@ -374,6 +410,10 @@ class UploadPoller {
             signal: abort.signal,
             onProgress: (chunks) => {
               if (cancelled) return;
+              reports += 1;
+              if (reports > 1) {
+                quietSinceMs = Date.now();
+              }
               // Publish mid-pass: the pass runs as long as every segment's
               // upload, and a person watching sees only what this publishes.
               const live: SegmentSave = {
@@ -399,6 +439,7 @@ class UploadPoller {
                 totalBefore,
                 chunks,
                 live,
+                partSent: reports > 1,
                 passSegments: segments,
               });
             },
@@ -476,6 +517,8 @@ class UploadPoller {
               pending: false,
               recoverable,
               segments,
+              outage: {},
+              retrying: false,
               error: recoveryError || (stalled ? UPLOAD_STALLED_COPY : null),
             },
           });
@@ -487,6 +530,8 @@ class UploadPoller {
         this.observe({
           kind: "pass-failed",
           cause: err,
+          sinceMs: quietSinceMs === null ? passStartedAt : Date.now(),
+          probed: false,
           holdsSegment: await holdsKeeperSegment(
             sink,
             sessionId,
@@ -496,6 +541,7 @@ class UploadPoller {
         });
       } finally {
         inFlight = false;
+        quietSinceMs = null;
         if (refreshAfterCleanup && !cancelled) {
           refreshAfterCleanup = false;
           window.setTimeout(() => void tick(), 0);
@@ -543,6 +589,7 @@ function rescope(
     ...prev,
     takes: sameStore(from, to) ? prev.takes : EMPTY.takes,
     remote: sameStore(from, to) ? prev.remote : EMPTY.remote,
+    outage: sameStore(from, to) ? prev.outage : EMPTY.outage,
     fileAck: false,
     landed: false,
     notRecorded: null,
@@ -565,12 +612,19 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
           case "inactive":
             setProgress((prev) =>
               prev.fileAck
-                ? { ...prev, uploading: false, pending: false }
+                ? { ...prev, uploading: false, pending: false, outage: {} }
                 : { ...EMPTY, takes: prev.takes, remote: prev.remote },
             );
             break;
           case "active":
-            setProgress((prev) => ({ ...prev, pending: true, error: null }));
+            setProgress((prev) => ({
+              ...prev,
+              pending: true,
+              error: null,
+              outage: prev.outage?.audio
+                ? { audio: { ...prev.outage.audio, message: undefined } }
+                : prev.outage,
+            }));
             break;
           case "chunk-progress":
             setProgress((prev) => ({
@@ -582,6 +636,7 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
               landed: false,
               uploading: true,
               pending: false,
+              outage: event.partSent ? {} : prev.outage,
               segments: mergeSegmentSaves(prev.segments, [
                 ...event.passSegments,
                 event.live,
@@ -592,12 +647,12 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
             setProgress(event.progress);
             break;
           case "pass-failed":
-            setProgress((prev) => ({
-              ...prev,
-              uploading: false,
-              pending: false,
-              error: event.holdsSegment ? errorMessage(event.cause) : null,
-            }));
+            setProgress((prev) => afterFailure(prev, event));
+            break;
+          case "host-answered":
+            setProgress((prev) =>
+              prev.outage?.audio?.probed ? { ...prev, outage: {} } : prev,
+            );
             break;
         }
       }),
@@ -633,7 +688,7 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
     ],
   );
 
-  return progress;
+  return useOutageGate(progress);
 }
 
 export type HostUploadPoll = {

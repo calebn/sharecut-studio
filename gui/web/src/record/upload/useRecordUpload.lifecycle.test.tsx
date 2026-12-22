@@ -240,7 +240,6 @@ describe("useRecordUpload original lifecycle observations", () => {
     const retry = { ...args, retryNonce: 1 };
     rerender(retry);
     expect(seen.find((entry) => entry.args === retry)?.progress).toBe(failed);
-    expect(held.requests[0]!.signal?.aborted).toBe(true);
     expect(held.requests).toHaveLength(2);
     expect(result.current.pending).toBe(true);
     expect(result.current.error).toBeNull();
@@ -333,7 +332,6 @@ describe("useRecordUpload original lifecycle observations", () => {
       expect(seen.find((entry) => entry.args === missing)?.progress).toBe(
         failed,
       );
-      expect(held.requests[0]!.signal?.aborted).toBe(true);
       expect(held.requests).toHaveLength(1);
       expect(result.current).toMatchObject({
         pending: false,

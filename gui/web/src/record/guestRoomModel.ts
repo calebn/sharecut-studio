@@ -1,6 +1,9 @@
 import type { CoverProps } from "../system/Cover";
 import type { JoinMic } from "../system/joinSheetModel";
-import type { RoomAlertInput } from "../system/roomAlertModel";
+import {
+  CONNECTION_LOST_PAUSED_COPY,
+  type RoomAlertInput,
+} from "../system/roomAlertModel";
 import { clockText, type RoomPhase } from "../system/roomPhase";
 import type { RoomPerson, RoomRole } from "../system/roomViewModel";
 
@@ -74,6 +77,7 @@ function hasOwnUpload(upload: RecordUploadProgress | null | undefined) {
         upload.uploading ||
         upload.recoverable ||
         upload.total > 0 ||
+        upload.retrying ||
         upload.error),
   );
 }
@@ -373,18 +377,24 @@ export function guestRoomAlerts(
   source: Omit<RoomAlertSource, "hydrateError"> & {
     phase: RoomPhase;
     inTake: boolean;
+    uploadRetrying?: boolean;
     notice?: string | null;
   },
   actions: RoomAlertActions = {},
 ): RoomAlertInput[] {
-  const { phase, inTake, notice, ...rest } = source;
+  const { phase, inTake, uploadRetrying, notice, ...rest } = source;
+  const alerts = roomAlerts({ ...rest, hydrateError: null }, actions);
   const connectionLost =
-    inTake && phase.kind === "reconnecting" && !phase.paused;
-  const alerts = roomAlerts({ ...rest, hydrateError: null }, actions).filter(
-    (alert) => !(connectionLost && alert.kind === "saving-failed"),
-  );
+    inTake &&
+    phase.kind === "reconnecting" &&
+    (!phase.paused || uploadRetrying) &&
+    !alerts.some((alert) => alert.kind === "saving-failed");
   if (connectionLost) {
-    alerts.push({ kind: "connection-lost" });
+    alerts.push(
+      phase.paused
+        ? { kind: "connection-lost", message: CONNECTION_LOST_PAUSED_COPY }
+        : { kind: "connection-lost" },
+    );
   }
   if (notice) {
     alerts.push({ kind: "notice", message: notice });

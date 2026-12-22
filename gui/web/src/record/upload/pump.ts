@@ -1,6 +1,14 @@
+import { withAbortTimeout } from "../../utils/abortTimeout";
 import type { KeeperClipRegion } from "../keeper/clipRegions";
 import { keeperPcmParts, sha256Hex } from "./chunker";
 import type { RecordUploadTransport } from "./transport";
+
+const PART_TIMEOUT_FLOOR_MS = 60_000;
+const PART_MIN_BYTES_PER_SECOND = 8 * 1024;
+
+function partTimeoutMs(bytes: number): number {
+  return PART_TIMEOUT_FLOOR_MS + (bytes / PART_MIN_BYTES_PER_SECOND) * 1000;
+}
 
 /**
  * Upload a finalized full-quality recording WAV. Pending (still-open or abandoned) segments are
@@ -86,22 +94,28 @@ export async function uploadKeeperWav(args: {
     const digest = await sha256Hex(data);
     // Hashing yields; a cancel that landed meanwhile must not still send the part.
     args.signal?.throwIfAborted?.();
-    const result = await args.transport.put({
-      takeIndex: args.takeIndex,
-      segmentIndex: args.segmentIndex,
-      partSeq,
-      data,
-      digest,
-      fileSha256: final ? fileSha : undefined,
-      final,
-      joinOffsetMs: args.joinOffsetMs,
-      clippingRegions: final ? args.clippingRegions : undefined,
-      clippingTruncated: final ? args.clippingTruncated : undefined,
-      kind: args.kind,
-      inputDevice: final ? args.inputDevice : undefined,
-      expectedParts: parts.length,
-      signal: args.signal,
-    });
+    const result = await withAbortTimeout(
+      partTimeoutMs(data.byteLength),
+      "The server didn't answer.",
+      (signal) =>
+        args.transport.put({
+          takeIndex: args.takeIndex,
+          segmentIndex: args.segmentIndex,
+          partSeq,
+          data,
+          digest,
+          fileSha256: final ? fileSha : undefined,
+          final,
+          joinOffsetMs: args.joinOffsetMs,
+          clippingRegions: final ? args.clippingRegions : undefined,
+          clippingTruncated: final ? args.clippingTruncated : undefined,
+          kind: args.kind,
+          inputDevice: final ? args.inputDevice : undefined,
+          expectedParts: parts.length,
+          signal,
+        }),
+      args.signal,
+    );
     acked.add(partSeq);
     args.onProgress?.({
       acked: acked.size,
