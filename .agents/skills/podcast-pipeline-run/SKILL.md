@@ -125,6 +125,7 @@ and `podcast pipeline run ... --set k=v` (repeatable, run-only override never sa
 ```
 episode/
 ├── episode.sharecut
+├── objects/       # transcript words; keep with episode.sharecut
 ├── raw/
 ├── transcripts/
 ├── artifacts/

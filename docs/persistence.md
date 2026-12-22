@@ -176,7 +176,7 @@ state. Packet scans use a bounded process-local revision cache, described in
 [audio-engineering.md](audio-engineering.md#audio-extent-admission), with no new sidecar
 or project schema field.
 
-The authoritative combined transcript is stored in `episode.sharecut`. `transcripts/` holds no copy of it. Pure read projections never save or normalize the stored artifact. See [history.md](history.md) for the combined transcript lifecycle and exact Undo/Redo behavior.
+The authoritative combined transcript is stored in `objects/`, referenced by `episode.sharecut`. `transcripts/` holds no copy of it. Pure read projections never save or normalize the stored artifact. See [history.md](history.md) for the combined transcript lifecycle and exact Undo/Redo behavior.
 
 ## Balance measurement provenance
 

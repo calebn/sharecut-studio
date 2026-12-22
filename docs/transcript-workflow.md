@@ -77,7 +77,7 @@ podcast pipeline run --project episode.sharecut --unattended              # auto
 
 ## What reconcile fixes (and does not)
 
-**Fixes:** Words tagged `bleed` or `inaudible` get `suppressed: true` and are **omitted** from the combined transcript and search/play gating. The per-track transcripts in `episode.sharecut` still retain all words.
+**Fixes:** Words tagged `bleed` or `inaudible` get `suppressed: true` and are **omitted** from the combined transcript and search/play gating. The per-track transcripts in the project (blobs in `objects/`, referenced by `episode.sharecut`) still retain all words.
 
 Reconcile computes one target per word, so a repeat run on an unchanged project reports zero changes and a scoped pass reaches the same target as a full pass. The rules are in [transcript-reconcile.md](transcript-reconcile.md).
 

@@ -17,6 +17,7 @@ a UTF-8 name and open it again.
 ```
 my_episode/
 ├── episode.sharecut
+├── objects/             # Transcript words, named by sha256 (required with the project file)
 ├── raw/                 # Source recordings (never overwritten)
 ├── transcripts/         # ASR and prosody caches
 ├── history/             # Undo/redo snapshots (editable state only)

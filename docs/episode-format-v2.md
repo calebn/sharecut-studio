@@ -10,6 +10,7 @@ Version `2.0` is the **single source of truth** for editable project state. CLI,
 my_episode/
 ├── episode.sharecut        # v2 project (required)
 ├── raw/                    # Source / consolidated audio (never overwritten by edits)
+├── objects/                # Transcript words, named by sha256 (required with the project file)
 ├── transcripts/            # ASR and prosody caches only (not authoritative)
 ├── history/
 │   ├── index.json          # Mirror of project.history (optional)
@@ -47,9 +48,9 @@ Changing only point IDs leaves audio render and reconciliation fingerprints
 unchanged. Volume-point times, values, and saved order contribute to those
 fingerprints.
 
-## Transcripts (canonical in project file)
+## Transcripts (canonical in the project)
 
-After transcription, **`transcripts.per_track`** must be present in `episode.sharecut`. Each entry:
+After transcription, **`transcripts.per_track`** must be present in `episode.sharecut`. The words themselves are not in that file: each entry holds `words_ref` (`sha256` and `count` of a packed blob in `objects/`) and `archived` ranges, and `combined` is a reference of the same kind. A project file without its `objects/` blobs does not open. Loaded (and printed by `podcast episode cat`), each entry reads:
 
 ```json
 {
@@ -63,13 +64,13 @@ After transcription, **`transcripts.per_track`** must be present in `episode.sha
 
 Word `start`/`end` (and combined utterance times) are **source-media seconds** on that track's raw file — never the edited timeline. Edits move clips, not word times.
 
-`transcripts.per_track[].archived_words` retains words removed by audio cuts. Each entry stores an `ordinal` and the complete `word` object, including source times, confidence, ignored/suppressed flags, alignment evidence, and suppression locks. The containing transcript supplies its `(track_id, source_id)` identity. Older projects default to an empty archive. The archive is part of the project and history snapshots, not a new sidecar.
+In the loaded project, `transcripts.per_track[].archived_words` retains words removed by audio cuts (stored as `archived` ranges over the same blob). Each entry stores an `ordinal` and the complete `word` object, including source times, confidence, ignored/suppressed flags, alignment evidence, and suppression locks. The containing transcript supplies its `(track_id, source_id)` identity. Older projects default to an empty archive. The archive is part of the project and history snapshots, not a new sidecar.
 
 Cuts remove overlapping words from the active `words` list and retain them in this archive. Boundary expansion restores a word only when matching source clips cover its entire source span. Partial restoration keeps it archived. Archived words stay out of combined text, search, and export until restored. Existing cuts made before archival have no automatic word recovery; History undo can recover the original transcript snapshot.
 
 `transcripts.combined` holds time-ordered utterances for search, NL cuts, and SRT export. Exports map these to the timeline clock at write time.
 
-Files under `transcripts/` are **ASR and prosody caches only**. The words and the combined transcript live in `episode.sharecut`; no per-track or combined JSON copy is written.
+Files under `transcripts/` are **ASR and prosody caches only**. The words and the combined transcript live in `objects/`, referenced by `episode.sharecut`; no per-track or combined JSON copy is written.
 
 `transcripts.per_track[].asr_language` is the normalized language code ASR decoded in (the explicit `transcribe.language`, or the detected language on an auto run); absent in projects made before it, which are compared by `transcripts.per_track[].language` (`en` by default) and are never stamped with the requested language. A different explicit `transcribe.language` re-transcribes the track ([pipeline.md](pipeline.md)). `transcripts.per_track[].audio_sha256` is the full SHA-256 of the media the words were transcribed from (stamped by the ASR step; legacy or seeded transcripts have none and are adopted on the next run unless ASR cache names show they came from other audio). Each word may carry `suspect_hallucination: true` when its loudest 10 ms frame is under the track's own audibility floor (`LevelProfile.audibility_floor_db`) or is digital silence; a flag only, the word is kept. Words re-timed by the forced aligner carry `alignment_score` (the mean CTC posterior of the frames used, 0..1; unset for Whisper's own times). A word whose span `transcribe_tracks` trimmed as implausible for its token class carries `trimmed_from: [start, end]`, its span before the trim (#979, [transcript-workflow.md § Word-span plausibility](transcript-workflow.md)); unset otherwise. A word whose start `align_tracks` moved onto where the speaker's own track opens, because the start reached only another mic, carries `snapped_from`: the start it had before (#1059, [multitrack-ingest.md § Word starts missing from their own track](multitrack-ingest.md#word-starts-missing-from-their-own-track)). Every `align_tracks` run puts that start back and judges the word again, so the field holds only while the start is still missing; unset otherwise. A word a person re-timed (Adjust word timing, `set_word_timing_tool`, `podcast transcript set-word-timing`) carries `timing_edited: true` and no `snapped_from`: its start is the person's, and `align_tracks` neither moves nor flags it (its open comment is withdrawn on the next run). Every in-place change to a word's times goes through `TranscriptWord.retime`, apart from the `align_tracks` snap itself: Adjust word timing sets `timing_edited` and clears `snapped_from`, while forced alignment (`apply_word_spans`, including an unaligned word its clamp moves) and the implausible-span trim clear both. The trim skips `timing_edited` words, since a person's span is deliberate. Correct phrase and a find-replace that changes the word count rebuild the words over the old span: every rebuilt word carries `timing_edited` when any old word had it (and then none carries `snapped_from`); otherwise an old word's `snapped_from` moves to the rebuilt word that starts where it started (always the first), and a snap with no such word is dropped with its start. Word text corrections, suppression and the other copy-based edits keep both fields; re-transcription replaces the words, so neither survives. A word over its class cap that holds more of its speaker's voice than the cap carries `overlong: true` instead: its times are untouched and the refine queue carries it as `anomalous_word_duration`. `audio_size` and `audio_mtime_ns` record the media's size and mtime when the hash was taken; when both still match, the next run reuses the hash instead of re-reading the file (a file replaced with the same size and mtime counts as unchanged; force re-transcribes it). `transcripts.per_track[].user_edited` becomes true when a person or agent corrects, suppresses, unlocks suppression, ignores or verifies words; re-transcription refuses to replace such a transcript in unattended runs. `transcripts.per_track[].word_aligner` names the forced aligner (`onnx-base`) that re-timed the words when `transcribe.forced_alignment.enabled` placed at least one of them; it is unset for Whisper's own times, and `transcribe_tracks` counts reused transcripts without it as "not re-timed" when they have words in a language the aligner supports (English) (run-only `retime_words` re-times them from the ASR cache without Whisper; see [transcript-workflow.md](transcript-workflow.md)). `transcripts.per_track[].alignment_score_method` records the per-word score definition that produced `alignment_score` (currently `mean_emitting_posterior_v1`); a transcript whose value differs from the current one, including one re-timed before scores existed (unset), also counts as "not re-timed", so Re-time words re-scores it.
 
@@ -162,7 +163,7 @@ Untrimmed `podcast ingest consolidate` places each speaker's primary clip on the
 
 ## History
 
-Each undo point stores a **full snapshot** of editable sections (not a diff): `sources`, `timeline`, `editorial`, `transcripts`, `mix`, `social`, `feed`, `review`, `render_last_completed_step`, `meta.name` and `meta.ingest_alignment` when present, so undoing a project rename restores the old name.
+Each undo point stores a **full snapshot** of editable sections (not a diff; transcript words by reference into `objects/`): `sources`, `timeline`, `editorial`, `transcripts`, `mix`, `social`, `feed`, `review`, `render_last_completed_step`, `meta.name` and `meta.ingest_alignment` when present, so undoing a project rename restores the old name.
 
 ## Review comments
 
