@@ -391,7 +391,6 @@ export function PrepareView({
       </h2>
       {profile}
       {topology}
-      {splitSpeakers}
       <div
         id={ids.readyBody}
         className="sys-prepare-ready-body"
@@ -450,7 +449,7 @@ export function PrepareView({
             );
           })}
         </section>
-        {compact ? null : ready}
+        {compact ? splitSpeakers : ready}
         <section className="sys-prepare-aside" aria-labelledby={ids.help}>
           <h2 id={ids.help} className="sys-prepare-title">
             Help the transcriber

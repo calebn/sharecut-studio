@@ -1339,3 +1339,25 @@ describe("advisory recording checks wording", () => {
     expect(screen.queryByText(/idle/i)).toBeNull();
   });
 });
+
+describe("Split speakers entry placement", () => {
+  const entry = <p>Split entry</p>;
+  const follows = (a: Node, b: Node) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("comes after Sources on a phone", () => {
+    atWidth(PHONE_WIDTH);
+    render(<PrepareView {...props({ ...DONE, splitSpeakers: entry })} />);
+    const sources = screen.getByRole("region", { name: "Sources" });
+    expect(follows(sources, screen.getByText("Split entry"))).toBe(true);
+  });
+
+  it("stays in Getting ready on a wide screen", () => {
+    render(<PrepareView {...props({ ...DONE, splitSpeakers: entry })} />);
+    expect(
+      within(screen.getByRole("region", { name: "Getting ready" })).getByText(
+        "Split entry",
+      ),
+    ).toBeVisible();
+  });
+});
