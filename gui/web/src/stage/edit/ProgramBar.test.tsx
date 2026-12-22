@@ -496,4 +496,13 @@ describe("ProgramBar", () => {
     open(DIRECTED);
     expect(screen.queryByRole("button", { name: /^(Play|Pause)$/ })).toBeNull();
   });
+
+  it("names the Video studio row apart from the Edit row behind it", async () => {
+    open(DIRECTED);
+    render(<ProgramBar withPlay />);
+    expect(
+      screen.getByRole("region", { name: "Program in Video studio" }),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(document.body);
+  });
 });
