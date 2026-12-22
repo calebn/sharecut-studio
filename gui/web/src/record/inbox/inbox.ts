@@ -168,11 +168,11 @@ export function createGuestInbox(deps: InboxDeps) {
     queueStep = 0;
     queueAt = 0;
   };
-  const note = async <T>(sent: Promise<Reply<T>>): Promise<Reply<T>> => {
+  async function note<T>(sent: Promise<Reply<T>>): Promise<Reply<T>> {
     const reply = await sent;
     answered(reply);
     return reply;
-  };
+  }
   const broker: InboxBroker = {
     intent: (auth, header, signal) =>
       note(deps.broker.intent(auth, header, signal)),

@@ -108,7 +108,7 @@ export async function driveAttempt(
     }
   };
 
-  const take = async <T>(reply: Reply<T>): Promise<Answered<T>> => {
+  async function take<T>(reply: Reply<T>): Promise<Answered<T>> {
     if (reply.kind === "unreachable") {
       throw new Stop({
         kind: "unreachable",
@@ -120,15 +120,15 @@ export async function driveAttempt(
     attempt = next;
     check();
     return reply;
-  };
+  }
 
-  const accept = async <T>(reply: Reply<T>): Promise<T> => {
+  async function accept<T>(reply: Reply<T>): Promise<T> {
     const answer = await take(reply);
     if (answer.kind === "refused") {
       throw new Stop({ kind: "refused", refused: answer.refused });
     }
     return answer.value;
-  };
+  }
 
   const upload = async (target: Target, body: Sealed): Promise<void> => {
     const digest = sha256(body);
