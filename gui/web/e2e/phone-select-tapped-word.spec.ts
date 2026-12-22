@@ -21,10 +21,12 @@ import {
 } from "./transcriptEdit";
 import { withBrowserPages } from "./twoBrowserPages";
 
-function proof(page: Page, name: string): Promise<Buffer> {
-  const dir = process.env.SELECT_PROOF_DIR;
-  if (dir) fs.mkdirSync(dir, { recursive: true });
-  return page.screenshot(dir ? { path: path.join(dir, `${name}.png`) } : {});
+const PROOF_DIR = process.env.UI_PROOF_DIR;
+
+async function proof(page: Page, name: string): Promise<void> {
+  if (!PROOF_DIR) return;
+  fs.mkdirSync(PROOF_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(PROOF_DIR, `${name}.png`) });
 }
 
 const dock = (page: Page) => page.getByRole("group", { name: "Edit actions" });

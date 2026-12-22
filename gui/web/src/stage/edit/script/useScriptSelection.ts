@@ -122,7 +122,6 @@ export function useScriptSelection(
   mayRange: boolean,
   /** The window edge hook: told where a settled selection or caret lands. */
   reached: (index: number) => void,
-  /** The action dock is there to offer Select on a tapped word. */
   offerSelect = false,
 ): ScriptSelectionProps {
   const stored = useDawStore((s) => s.selection);
