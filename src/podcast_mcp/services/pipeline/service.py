@@ -79,7 +79,7 @@ from podcast_mcp.util.progress import (
     resolve_progress_task,
 )
 from podcast_mcp.util.project_state import FileRevision, render_cancel_scope, render_lock
-from podcast_mcp.util.text import count_noun
+from podcast_mcp.util.text import count_noun, signed_number
 
 log = logging.getLogger(__name__)
 
@@ -199,8 +199,8 @@ class AudioExportResult:
         if not self.master:
             return "Master QC report missing"
         target = (
-            f"{self.master['target_integrated_lufs']} LUFS / "
-            f"{self.master['target_true_peak_db']} dBTP"
+            f"{signed_number(self.master['target_integrated_lufs'])} LUFS / "
+            f"{signed_number(self.master['target_true_peak_db'])} dBTP"
         )
         measured = self.master.get("measured") or {}
         if measured.get("integrated_lufs") is None:
@@ -209,12 +209,13 @@ class AudioExportResult:
         # None (unread, or digital silence, which the parser stores as None) and non-finite
         # values are not a level; neither are bools or strings.
         peak_text = (
-            f"{peak} dBTP"
+            f"{signed_number(peak)} dBTP"
             if isinstance(peak, int | float) and not isinstance(peak, bool) and math.isfinite(peak)
             else "no true-peak reading"
         )
         return (
-            f"Mastered to target {target}; measured {measured['integrated_lufs']} LUFS / "
+            f"Mastered to target {target}; "
+            f"measured {signed_number(measured['integrated_lufs'])} LUFS / "
             f"{peak_text}"
         )
 

@@ -67,3 +67,16 @@ def size_text(count: int) -> str:
     if count < 1_000_000_000:
         return f"{count / 1_000_000:.0f} MB"
     return f"{count / 1_000_000_000:.1f} GB"
+
+
+MINUS_SIGN = "\u2212"
+
+
+def signed_number(value: float) -> str:
+    """``str(value)`` with a real minus sign (U+2212) for copy a person reads or hears.
+
+    ``-16.0`` -> ``"\u221216.0"``: a screen reader says "minus 16", not "dash 16".
+    Negative zero prints as ``"0.0"``.
+    """
+    text = str(abs(value)) if value == 0 else str(value)
+    return MINUS_SIGN + text[1:] if text.startswith("-") else text

@@ -655,6 +655,35 @@ describe("owned outcome transactions", () => {
     );
   });
 
+  it("speaks an export's phase changes, not each second it counts (DA-04)", () => {
+    render(<StatusLive />);
+    const heard: string[] = [];
+    const tick = (message: string) => {
+      const seq = st().statusAnnouncementSeq;
+      act(() => {
+        st().setActivityJob(
+          pipelineJobSnapshot({
+            id: "x1",
+            kind: "export",
+            status: "running",
+            message,
+          }),
+        );
+      });
+      if (st().statusAnnouncementSeq !== seq) heard.push(spoken());
+    };
+    for (const s of [1, 2, 30, 60]) tick(`Measuring loudness ${s} of 60 s`);
+    for (const s of [5, 53, 60]) tick(`Normalizing loudness ${s} of 60 s`);
+    for (const s of [3, 59]) tick(`Normalizing loudness (pass 2) ${s} of 60 s`);
+    tick("Building proxies (3 of 5)");
+    expect(heard).toEqual([
+      "Activity is running. Measuring loudness",
+      "Activity is running. Normalizing loudness",
+      "Activity is running. Normalizing loudness (pass 2)",
+      "Activity is running. Building proxies",
+    ]);
+  });
+
   it("keeps Pipeline progress when a receipt failure shares the live region", () => {
     const failed = beginResult("failed");
     render(<StatusLive />);

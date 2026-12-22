@@ -988,11 +988,49 @@ def test_master_loudness_reports_both_passes_on_one_bar(minimal_project, sample_
     assert total % 2 == 0
     assert currents[-1] == total
     messages = [e.message or "" for e in loudnorm_updates]
-    assert any(m.startswith("Measuring") for m in messages)
-    assert any(m.startswith("Normalizing") for m in messages)
+    assert any(m.startswith("Measuring loudness") for m in messages)
+    assert any(m.startswith("Normalizing loudness") for m in messages)
 
     qc_updates = [e for e in rec.events if e.task_id == "master_qc_measure" and e.kind == "update"]
     assert qc_updates
+    assert all((e.message or "").startswith("Checking master loudness") for e in qc_updates)
+
+
+def test_media_seconds_reporter_names_a_restarted_decode_so_its_text_never_counts_back():
+    """DA-04: the limiter reuses one callback for several renders; each restart is a new pass."""
+    task = MagicMock()
+    report = steps._media_seconds_reporter(
+        task, verb="Normalizing loudness", pass_index=1, passes=2
+    )
+    for done in (0.0, 30.2, 60.0, 0.4, 59.0, 60.0, 0.0, 55.0, 60.0):
+        report(done, 60.0)
+    messages = [c.kwargs["message"] for c in task.advance_to.call_args_list]
+    assert messages == [
+        "Normalizing loudness 0 of 60 s",
+        "Normalizing loudness 30 of 60 s",
+        "Normalizing loudness 60 of 60 s",
+        "Normalizing loudness (pass 2) 0 of 60 s",
+        "Normalizing loudness (pass 2) 59 of 60 s",
+        "Normalizing loudness (pass 2) 60 of 60 s",
+        "Normalizing loudness (pass 3) 0 of 60 s",
+        "Normalizing loudness (pass 3) 55 of 60 s",
+        "Normalizing loudness (pass 3) 60 of 60 s",
+    ]
+    assert {c.kwargs["total"] for c in task.advance_to.call_args_list} == {120}
+
+
+def test_media_seconds_reporter_ignores_a_one_second_step_back():
+    """DA-04: -progress jitter of a second is neither a new pass nor a count back."""
+    task = MagicMock()
+    report = steps._media_seconds_reporter(task, verb="Measuring loudness")
+    for done in (10.0, 9.6, 11.0, 61.5, 59.9, 60.0):
+        report(done, 60.0)
+    messages = [c.kwargs["message"] for c in task.advance_to.call_args_list]
+    assert messages == [
+        "Measuring loudness 10 of 60 s",
+        "Measuring loudness 11 of 60 s",
+        "Measuring loudness 60 of 60 s",
+    ]
 
 
 def test_master_loudness_limits_a_peaky_premix_onto_the_target(
@@ -1007,7 +1045,7 @@ def test_master_loudness_limits_a_peaky_premix_onto_the_target(
     steps.assemble_timeline(proj, defaults)
     summary = steps.master_loudness(proj, defaults)
     qc = json.loads((proj.artifacts_dir() / "master_qc.json").read_text(encoding="utf-8"))
-    assert summary == "mastered to -16.0 LUFS (gain + limiter, within tolerance)"
+    assert summary == "mastered to \u221216.0 LUFS (gain + limiter, within tolerance)"
     assert qc["issues"] == []
     assert qc["within_tolerance"] is True
     # The real premix stats, not a processed intermediate: +7.6 dB would put

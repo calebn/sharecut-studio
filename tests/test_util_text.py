@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-from podcast_mcp.util.text import collapse_whitespace, count_noun, lexicon_form, normalize_text
+from podcast_mcp.util.text import (
+    collapse_whitespace,
+    count_noun,
+    lexicon_form,
+    normalize_text,
+    signed_number,
+)
 
 
 @pytest.mark.parametrize(
@@ -40,3 +46,18 @@ def test_normalize_text_lowercases_collapsed_text() -> None:
 )
 def test_lexicon_form_strips_edge_punctuation_only(text: str, expected: str) -> None:
     assert lexicon_form(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (-16.0, "\u221216.0"),
+        (-1.5, "\u22121.5"),
+        (-0.0, "0.0"),
+        (0, "0"),
+        (2.5, "2.5"),
+        (-3, "\u22123"),
+    ],
+)
+def test_signed_number_uses_a_real_minus_sign(value: float, expected: str) -> None:
+    assert signed_number(value) == expected

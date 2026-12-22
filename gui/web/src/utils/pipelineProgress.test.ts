@@ -10,6 +10,7 @@ import {
 import {
   hasDeterminateProgress,
   jobHeadline,
+  jobPhaseLine,
   pipelineChromeLabel,
   pipelineKindLabel,
   pipelineProgressPercent,
@@ -362,5 +363,37 @@ describe("jobHeadline", () => {
         }),
       ),
     ).toBe("Pipeline finished");
+  });
+});
+
+describe("jobPhaseLine", () => {
+  it("drops the closing count so only a phase change is new", () => {
+    expect(jobPhaseLine("Normalizing loudness 53 of 60 s")).toBe(
+      "Normalizing loudness",
+    );
+    expect(jobPhaseLine("Normalizing loudness (pass 2) 5 of 60 s")).toBe(
+      "Normalizing loudness (pass 2)",
+    );
+    expect(jobPhaseLine("Building proxies (3 of 5)")).toBe("Building proxies");
+    expect(jobPhaseLine("Rendering chunk 2 of 9")).toBe("Rendering chunk");
+  });
+
+  it("keeps a closing status word and a count inside other words", () => {
+    expect(jobPhaseLine("Step 2 of 5 done")).toBe("Step 2 of 5 done");
+    expect(jobPhaseLine("Built proxy (Intro 3 of 5)")).toBe(
+      "Built proxy (Intro 3 of 5)",
+    );
+    expect(jobPhaseLine("Checking master loudness 12 of 60 s")).toBe(
+      "Checking master loudness",
+    );
+  });
+
+  it("keeps a line with no closing count, and drops a bare count", () => {
+    expect(jobPhaseLine("Writing deliverables…")).toBe("Writing deliverables…");
+    expect(jobPhaseLine("Kit entry 2 of 4 (Intro) failed")).toBe(
+      "Kit entry 2 of 4 (Intro) failed",
+    );
+    expect(jobPhaseLine("3 of 5")).toBeUndefined();
+    expect(jobPhaseLine(undefined)).toBeUndefined();
   });
 });
