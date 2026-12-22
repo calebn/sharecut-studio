@@ -1,0 +1,21 @@
+/* Visible cues around the Edit Script: the focus bar and the phone's touch-and-hold tip. */
+
+/* The Script focus bar: the overview strip with the Focus button that leaves the mode. */
+.edit-script-focus-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-end: var(--space-3);
+}
+
+.edit-script-focus-bar > .edit-overview {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.sys-script-select-tip {
+  position: relative;
+  flex: none;
+  block-size: 0;
+  padding-inline: var(--space-3);
+}
