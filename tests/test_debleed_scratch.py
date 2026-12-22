@@ -14,6 +14,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import debleed_pipeline, debleed_samples
 from podcast_mcp.engines.align import load_mono_window
+from podcast_mcp.engines.debleed_envelope import downsample_for_coupling
 from podcast_mcp.engines.debleed_hybrid import apply_hybrid_debleed
 from podcast_mcp.engines.debleed_pipeline import debleed_config_from_defaults, run_project_debleed
 from podcast_mcp.engines.debleed_samples import SampleScratch, copy_float32
@@ -226,7 +227,7 @@ def test_enough_disk_and_unknown_durations_pass_the_check(
     gb = 10**9
     _free_disk(monkeypatch, 3 * gb)
     # 3 h x 4 tracks at 48 kHz is 22.1 GB, 1.8 GB per track hour.
-    with pytest.raises(OSError, match=r"about 22\.1 GB .* 3\.0 GB is free"):
+    with pytest.raises(OSError, match=r"about 22\.2 GB .* 3\.0 GB is free"):
         debleed_pipeline._require_scratch_space(tmp_path, [3 * 3600.0] * 4, [0.0] * 4, 48000)
     _free_disk(monkeypatch, 23 * gb)
     debleed_pipeline._require_scratch_space(tmp_path, [3 * 3600.0] * 4, [0.0] * 4, 48000)
@@ -236,17 +237,60 @@ def test_enough_disk_and_unknown_durations_pass_the_check(
 
 
 def test_offsets_extend_the_estimate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _free_disk(monkeypatch, 10**9)
+    _free_disk(monkeypatch, 5 * 10**8)
     debleed_pipeline._require_scratch_space(tmp_path, [10.0, 10.0], [0.0, 0.0], 8000)
     with pytest.raises(OSError, match="De-bleed needs"):
         debleed_pipeline._require_scratch_space(tmp_path, [10.0, 10.0], [0.0, 5000.0], 8000)
 
 
-def test_disk_errors_reach_the_pipeline_job_with_their_numbers() -> None:
-    exc = OSError(errno.ENOSPC, "De-bleed needs about 22.1 GB of free disk space; 3.0 GB is free.")
+def _refusal(tmp_path: Path, durations: list[float], rate: int) -> OSError:
+    with pytest.raises(OSError) as err:
+        debleed_pipeline._require_scratch_space(tmp_path, durations, [0.0] * len(durations), rate)
+    return err.value
+
+
+@pytest.mark.parametrize(
+    ("durations", "rate"),
+    [([55.0] * 3, 11025), ([55.0] * 3, 8000), ([120.0, 5.0, 5.0, 5.0], 16000)],
+)
+def test_estimate_covers_the_files_a_run_writes_and_no_more(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, durations: list[float], rate: int
+) -> None:
+    longest = int(max(durations) * rate)
+    with SampleScratch(tmp_path) as scratch:
+        couple = downsample_for_coupling(
+            scratch.allocate(longest, np.float32), rate, allocate=scratch.allocate
+        )[0].size
+    own = sum(int(d * rate) for d in durations)
+    written = 6 * own + len(durations) * (4 * longest + 4 * couple)
+    slack = len(durations) * 2**19
+    _free_disk(monkeypatch, written)
+    _refusal(tmp_path, durations, rate)
+    _free_disk(monkeypatch, written + slack)
+    debleed_pipeline._require_scratch_space(tmp_path, durations, [0.0] * len(durations), rate)
+
+
+def test_refusal_figures_differ_when_need_and_free_round_alike(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _free_disk(monkeypatch, 2_020_000_000)
+    message = str(_refusal(tmp_path, [4000.0], 48000))
+    assert "needs about 2.1 GB of free disk space; 2.0 GB is free" in message
+
+
+def test_disk_shortfall_reaches_the_job_and_submit_with_its_numbers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _free_disk(monkeypatch, 3 * 10**9)
+    exc = _refusal(tmp_path, [3 * 3600.0] * 4, 48000)
+    assert exc.errno == errno.ENOSPC
+    said = "De-bleed needs about 22.2 GB of free disk space; 3.0 GB is free."
     shown = short_fail_message(failure_text(exc))
-    assert shown is not None and "De-bleed needs about 22.1 GB" in shown
-    assert project_write_failed(exc) is not None
+    assert shown is not None and shown.startswith(said)
+    failed = project_write_failed(exc)
+    assert failed is not None
+    assert failed.status == 507
+    assert str(failed).startswith(said)
 
 
 @pytest.fixture

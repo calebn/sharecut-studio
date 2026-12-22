@@ -19,7 +19,6 @@ transcripts exist (pass 2 before ``clean_audio`` / ``assemble_timeline`` or on d
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import json
 import math
@@ -43,7 +42,7 @@ from podcast_mcp.engines.debleed_audio_io import (
 from podcast_mcp.engines.debleed_audio_io import (
     write_restored_debleed_wav as write_restored_debleed_wav,
 )
-from podcast_mcp.engines.debleed_envelope import COUPLE_RATE, resolve_profiles
+from podcast_mcp.engines.debleed_envelope import coupling_factor, resolve_profiles
 from podcast_mcp.engines.debleed_expander import LagExpanderConfig
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig, apply_hybrid_debleed
 from podcast_mcp.engines.debleed_roomtone import (
@@ -69,10 +68,12 @@ from podcast_mcp.util.fingerprint import file_stamp, stamped_sha256
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, workspace_relpath
+from podcast_mcp.util.write_failure import DiskSpaceShortError
 
 DEBLEED_ENGINE_REV = 3
 _DEFAULT_SAMPLE_RATE = 48000
 _GB = 1e9
+_FILE_ROUNDING_BYTES = 1 << 18
 
 
 @dataclass(frozen=True)
@@ -501,24 +502,25 @@ def _require_scratch_space(
 ) -> None:
     """Refuse before any decode when the volume cannot hold the scratch files and outputs.
 
-    Per track and sample: raw float32 (4 bytes), processed float32 (4), the 8 kHz copy
-    (``4 * COUPLE_RATE / sample_rate``) and the PCM16 output (2). Without every duration the
-    size is unknown and a write that runs out of space raises the same error later.
+    Each track keeps its raw float32 decode and its PCM16 output at its own length, and a
+    processed float32 file and a float32 coupling copy at the length of the whole timeline.
+    ``_FILE_ROUNDING_BYTES`` per track covers WAV headers and filesystem block rounding.
+    Without every duration the size is unknown and a write that runs out of space fails later.
     """
     if not durations_sec or any(d is None or not math.isfinite(d) or d <= 0 for d in durations_sec):
         return
+    lengths = [math.ceil((d or 0.0) * sample_rate) for d in durations_sec]
     start = min(offsets)
-    samples = round(
-        max(o - start + (d or 0.0) for o, d in zip(offsets, durations_sec, strict=True))
-        * sample_rate
+    timeline = max(
+        math.ceil((o - start) * sample_rate) + n for o, n in zip(offsets, lengths, strict=True)
     )
-    needed = samples * len(durations_sec) * (10 + 4 * COUPLE_RATE / sample_rate)
+    coupled = timeline // coupling_factor(sample_rate)
+    needed = sum(6 * n + 4 * (timeline + coupled) + _FILE_ROUNDING_BYTES for n in lengths)
     free = shutil.disk_usage(directory).free
     if needed > free:
-        raise OSError(
-            errno.ENOSPC,
-            f"De-bleed needs about {needed / _GB:.1f} GB of free disk space; "
-            f"{free / _GB:.1f} GB is free.",
+        raise DiskSpaceShortError(
+            f"De-bleed needs about {math.ceil(needed / _GB * 10) / 10:.1f} GB of free disk space; "
+            f"{math.floor(free / _GB * 10) / 10:.1f} GB is free. Free some space, then try again."
         )
 
 
