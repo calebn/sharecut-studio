@@ -82,6 +82,7 @@ describe("RecordLiveVideoPanel", () => {
         roomCapabilityVideo={true}
         participants={makeParticipants(2)}
         localParticipantId="peer-1"
+        preflightInput={null}
         prefersReducedMotion={true}
       />,
     );
@@ -110,6 +111,7 @@ describe("RecordLiveVideoPanel", () => {
         roomCapabilityVideo={true}
         participants={makeParticipants(2)}
         localParticipantId="peer-1"
+        preflightInput={null}
         storageKeyScope="room-send-caps"
         onLocalSendCaps={onLocalSendCaps}
       />,
