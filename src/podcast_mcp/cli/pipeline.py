@@ -17,6 +17,7 @@ from podcast_mcp.services.pipeline import (
     PipelineRunResult,
     PipelineService,
     VariantExportResult,
+    format_step_lines,
     parse_export_target,
     stale_stream_notices,
 )
@@ -107,10 +108,7 @@ def pipeline_run(
 
 
 def _echo_run_report(result: PipelineRunResult, notices: list[str]) -> None:
-    for log in result.steps:
-        line = f"  {log.status:<5} {log.step}"
-        if log.message:
-            line = f"{line}: {log.message}"
+    for line in format_step_lines(result.steps):
         typer.echo(line)
     for line in result.qc_report_lines():
         typer.echo(line)
