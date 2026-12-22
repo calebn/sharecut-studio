@@ -40,6 +40,7 @@ export interface PipelineStepProgress {
 export interface PipelineJobSnapshot {
   id: string;
   retry_of?: string;
+  item_id?: string;
   project_path: string;
   from_step: string | null;
   only_step: string | null;
@@ -50,6 +51,7 @@ export interface PipelineJobSnapshot {
     | "export"
     | "analyze"
     | "split_speakers"
+    | "debleed"
     | "agent"
     | (string & {});
   label?: string | null;

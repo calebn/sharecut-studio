@@ -37,3 +37,10 @@ describe("analyze job slot classification", () => {
     expect(isPipelineKindJob({ kind: "analyze" })).toBe(false);
   });
 });
+
+describe("bleed removal job slot classification", () => {
+  it("is a pipeline slot job, so the mix refresh waits for it", () => {
+    expect(isPipelineSlotJob({ kind: "debleed" })).toBe(true);
+    expect(isPipelineKindJob({ kind: "debleed" })).toBe(false);
+  });
+});

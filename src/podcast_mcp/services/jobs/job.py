@@ -27,6 +27,7 @@ from podcast_mcp.services.jobs.job_results import (
     BootstrapJobSnapshot,
     GuestJob,
     GuestJobsStatus,
+    HeldItemRef,
     JobSnapshot,
     LiveStepProgress,
     RetryOf,
@@ -236,6 +237,7 @@ KIND_META: dict[str, KindMeta] = {
         "Video export",
         frozenset({"video_render", "video_social_clip_render"}),
     ),
+    "debleed": KindMeta("Bleed removal stopped", "Remove bleed", frozenset({"debleed"})),
     "agent": KindMeta("Activity cancelled", "Activity", frozenset()),
     "bootstrap": KindMeta("Bootstrap cancelled", "Bootstrap", frozenset({"bootstrap"})),
 }
@@ -510,9 +512,12 @@ class Job:
             progress: LiveStepProgress = (
                 {"step_progress": step_progress} if step_progress is not None else {}
             )
+            item = (self.config or {}).get("item_id") if self.kind == "debleed" else None
+            held: HeldItemRef = {} if item is None else {"item_id": str(item)}
             return {
                 "id": self.id,
                 **retry,
+                **held,
                 "project_path": "" if self.kind == "agent" else self.project_path,
                 "from_step": self.from_step,
                 "only_step": self.only_step,

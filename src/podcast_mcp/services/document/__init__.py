@@ -70,8 +70,8 @@ if TYPE_CHECKING:
         cross_process_lease,
     )
     from podcast_mcp.services.document.debleed_prepare import (
-        PREPARED_COMMANDS,
         DebleedCommand,
+        authored_inputs,
         prepare_debleed,
     )
     from podcast_mcp.services.document.deliver import (
@@ -333,7 +333,6 @@ __all__ = [
     "PENDING_PREVIEW_PAD_MAX_SEC",
     "PENDING_PREVIEW_PAD_MIN_SEC",
     "POOL_WAIT_SEC",
-    "PREPARED_COMMANDS",
     "PREVIEW_POOL_WAIT_SEC",
     "RETAKE_ANSWERS_FILENAME",
     "RETAKE_CLASSES",
@@ -499,6 +498,7 @@ __all__ = [
     "WordTimingTarget",
     "WordsIgnoredResult",
     "apply_deliver_skip",
+    "authored_inputs",
     "await_room_tone_pools",
     "build_golden_ear",
     "camera_frame_probe",
@@ -544,7 +544,7 @@ _MODULE_BY_NAME = {
     "AlignAcceptService": "align_accept",
     "AnalysisService": "analysis",
     "DebleedCommand": "debleed_prepare",
-    "PREPARED_COMMANDS": "debleed_prepare",
+    "authored_inputs": "debleed_prepare",
     "prepare_debleed": "debleed_prepare",
     "DEFAULT_AUDIO_CLIP_SR": "audio_clip",
     "MAX_AUDIO_CLIP_BYTES": "audio_clip",

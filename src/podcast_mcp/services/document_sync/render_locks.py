@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager, nullcontext
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.held_runs import runs_in_background
 from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC, render_lock
 
 
@@ -28,13 +29,14 @@ def request_render_lock(
 
 
 def held_render_lock(project: EpisodeProject, ids: object) -> AbstractContextManager[None]:
-    """The render lock when the approved ``ids`` name a held item that rerenders stems.
+    """The render lock when the approved ``ids`` name a held item that rerenders stems here.
 
     Reads the in-memory project before the project lock is held.
     """
     if isinstance(ids, list) and any(
         e.command_proposal is not None
         and e.id in ids
+        and not runs_in_background(e)
         and _wants_render_lock(e.command_proposal.command_type, e.command_proposal.payload)
         for e in project.edit_decisions
     ):

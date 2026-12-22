@@ -3894,6 +3894,7 @@ export interface SilenceIslandWire {
 export interface SlotJobSnapshot {
   id: string;
   retry_of?: string;
+  item_id?: string;
   project_path: string;
   from_step: string | null;
   only_step: string | null;
@@ -3906,6 +3907,7 @@ export interface SlotJobSnapshot {
     | "analyze"
     | "split_speakers"
     | "video_export"
+    | "debleed"
     | "agent";
   label: string | null;
   tool_id: string | null;

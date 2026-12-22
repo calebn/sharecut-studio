@@ -3,16 +3,38 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
-from podcast_mcp.engines.debleed_plan import prepare_project_debleed
+from podcast_mcp.engines.debleed_plan import authored_digest, prepare_project_debleed
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.progress import ProgressReporter
 from podcast_mcp.util.project_state import snapshot_project
 from podcast_mcp.util.tracks import existing_stem_path
 
 DebleedCommand = Literal["DebleedTracks", "SetTrackDebleed"]
-PREPARED_COMMANDS = frozenset(get_args(DebleedCommand))
+
+
+def _run_copy(
+    ws: ProjectWorkspace, command_type: DebleedCommand, payload: Mapping[str, Any]
+) -> EpisodeProject | None:
+    """A copy of the project as the command would run on it, or ``None`` when it runs no DSP."""
+    with ws.transaction():
+        snap = snapshot_project(ws.project)
+    if command_type == "SetTrackDebleed":
+        track = snap.track_by_id(str(payload["track_id"]))
+        if track is None or not payload["enabled"] or existing_stem_path(snap, track.id) is None:
+            return None
+        track.debleed_disabled = False
+    return snap
+
+
+def authored_inputs(
+    ws: ProjectWorkspace, command_type: DebleedCommand, payload: Mapping[str, Any]
+) -> str | None:
+    """Digest of what a person set that the run reads; reconcile alone leaves it unchanged."""
+    snap = _run_copy(ws, command_type, payload)
+    return None if snap is None else authored_digest(snap, ws.effective_config())
 
 
 def prepare_debleed(
@@ -24,14 +46,10 @@ def prepare_debleed(
     cancel_check: Callable[[], bool] | None = None,
 ) -> str | None:
     """Fill the de-bleed cache; why ``DebleedTracks`` would change nothing, else ``None``."""
-    with ws.transaction():
-        snap = snapshot_project(ws.project)
+    snap = _run_copy(ws, command_type, payload)
+    if snap is None:
+        return None
     force = bool(payload.get("force", False))
-    if command_type == "SetTrackDebleed":
-        track = snap.track_by_id(str(payload["track_id"]))
-        if track is None or not payload["enabled"] or existing_stem_path(snap, track.id) is None:
-            return None
-        track.debleed_disabled = False
     idle = prepare_project_debleed(
         snap, ws.effective_config(), force=force, progress=progress, cancel_check=cancel_check
     )

@@ -1251,6 +1251,7 @@
       "advisory": {
         "include": [
           "src/podcast_mcp/engines/debleed_pipeline.py",
+          "src/podcast_mcp/engines/debleed_plan.py",
           "src/podcast_mcp/engines/debleed_hybrid.py"
         ]
       }

@@ -8,6 +8,7 @@ const PIPELINE_SLOT_KINDS = new Set<string>([
   "render_preview",
   "analyze",
   "split_speakers",
+  "debleed",
 ]);
 
 /** Pipeline tab jobs — not bounce/export/agent/render-preview/analyze chrome. */
@@ -17,7 +18,7 @@ export function isPipelineKindJob(
   return (job?.kind ?? "pipeline") === "pipeline";
 }
 
-/** Single-flight slot jobs (pipeline / bounce / export / render_preview / analyze / split_speakers). */
+/** Single-flight slot jobs (pipeline / bounce / export / render_preview / analyze / split_speakers / debleed). */
 export function isPipelineSlotJob(
   job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,
 ): boolean {
