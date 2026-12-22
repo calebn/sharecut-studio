@@ -631,7 +631,7 @@ def runner(world, monkeypatch, skip_run_preflight):
             gate.wait(5)
         finally:
             finished.set()
-        return SimpleNamespace(last_step=None, job_result=dict)
+        return SimpleNamespace(last_step=None, steps=[], job_result=dict)
 
     monkeypatch.setattr("podcast_mcp.services.pipeline.PipelineService.run", fake_run)
     world.gate, world.started, world.calls = gate, started, calls

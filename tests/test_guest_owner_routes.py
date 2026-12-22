@@ -67,7 +67,7 @@ def world(minimal_project, sample_wav, tmp_workspace, monkeypatch, skip_run_pref
     )["token"]
     monkeypatch.setattr(
         "podcast_mcp.services.pipeline.PipelineService.run",
-        lambda self, **_kwargs: SimpleNamespace(last_step=None, job_result=dict),
+        lambda self, **_kwargs: SimpleNamespace(last_step=None, steps=[], job_result=dict),
     )
     monkeypatch.setattr(
         "podcast_mcp.services.pipeline.PipelineService.export_audio",
