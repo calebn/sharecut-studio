@@ -10,12 +10,13 @@ import {
   type RecordSnapshot,
   type VideoPreflightBrowserAdapter,
 } from "../record";
+import { concatBytes } from "../record/keeper/fmp4";
 import {
   getLocalLiveVideo,
   resetLiveVideoBridge,
 } from "../record/monitor/liveVideoBridge";
 import { expectNoA11yViolations } from "../test/a11y";
-import { concatBytes, fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
+import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import { RecordRoomLiveVideo } from "./RecordRoomLiveVideo";
 
 const recordingBytes = concatBytes(
@@ -208,7 +209,6 @@ describe("RecordRoomLiveVideo", () => {
     });
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Local camera preview")).toBeNull();
-    // Preflight shows real capacity, non-zero estimate, and Keep storage BEFORE Enable camera.
     expect(await screen.findByText("Reduced recovery")).toBeTruthy();
     expect(screen.queryByText(/0 B estimated/)).toBeNull();
     expect(screen.getByRole("button", { name: "Keep storage" })).toBeTruthy();

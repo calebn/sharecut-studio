@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { concatBytes, fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
+import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import {
   type BrowserVideoFragment,
   DEFAULT_FRAGMENT_DURATION_MS,
@@ -14,6 +14,7 @@ import {
   type VideoEncoderLike,
   type VideoFrameLike,
 } from "./browserVideoCapture";
+import { concatBytes } from "./fmp4";
 import { VIDEO_RUNG_SPECS } from "./videoCapabilities";
 
 function deferred<T = void>() {
