@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from podcast_mcp.edits.tighten.propose import keep_on_reproposal
+from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.models.actor import HostAgent, current_host_actor
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.services.app import ProjectWorkspace
@@ -18,7 +20,6 @@ from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSumm
 from podcast_mcp.services.document_sync.payloads import validate_payload
 
 if TYPE_CHECKING:
-    from podcast_mcp.models import EditDecision
     from podcast_mcp.services.document_sync.service import DocumentSyncService
 
 log = logging.getLogger(__name__)
@@ -33,6 +34,10 @@ _NOT_APPLIED_TO: dict[str, Any] = {
     "timeline": {"tracks": {"__all__": {"proxy"}}},
     "sources": {"__all__": {"storage"}},
 }
+_COMMENT_COMMANDS = frozenset({"ResolveComment", "SetActionDone"})
+_OPEN_COMMENT_COMMANDS = frozenset(
+    {"SetProgramMode", "SetDirectorParams", "PinShot", "UnpinShots", "SetShotAngle"}
+)
 
 
 def is_prepared(item: EditDecision) -> bool:
@@ -41,10 +46,54 @@ def is_prepared(item: EditDecision) -> bool:
     return proposal is not None and proposal.command_type in PREPARED_COMMANDS
 
 
-def applied_to_digest(svc: DocumentSyncService) -> str:
-    """Digest of the project and settings a held item applies to, less review and derived state."""
+def _read_by_a_replay(edit: EditDecision, asked: bool, existed: bool) -> bool:
+    if existed:
+        return not (asked and edit.review_required)
+    return not edit.review_required or not keep_on_reproposal(edit)
+
+
+def _comments_read(project: EpisodeProject, requested: Collection[str]) -> list[Any]:
+    proposals = [
+        e.command_proposal
+        for e in project.edit_decisions
+        if e.command_proposal is not None and e.id in requested
+    ]
+    named = {
+        str(p.payload.get("comment_id")) for p in proposals if p.command_type in _COMMENT_COMMANDS
+    }
+    every_open = any(p.command_type in _OPEN_COMMENT_COMMANDS for p in proposals)
+    return [
+        c.model_dump(mode="json")
+        for c in project.review.comments
+        if c.id in named or (every_open and not c.resolved)
+    ]
+
+
+def _files_read(project: EpisodeProject) -> dict[str, str]:
+    workspace = project.workspace_path()
+    paths = [
+        workspace / "transcript_context.yaml",
+        workspace / "show_glossary.yaml",
+        *(project.artifacts_dir() / "speaker_profiles").glob("*.json"),
+    ]
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
+
+
+def applied_to_digest(
+    svc: DocumentSyncService, requested: Collection[str], existing: Collection[str]
+) -> str:
+    """Digest of what a held replay reads; ``existing`` is the pending ids at lock release."""
+    project = svc.ws.project
     state = {
-        "project": svc.ws.project.model_dump(mode="json", exclude=_NOT_APPLIED_TO),
+        "project": project.model_dump(mode="json", exclude=_NOT_APPLIED_TO),
+        "pending": {
+            e.id: e.model_dump(mode="json")
+            for e in project.edit_decisions
+            if _read_by_a_replay(e, e.id in requested, e.id in existing)
+        },
+        "comments": _comments_read(project, requested),
+        "snapshots": [s.model_dump(mode="json") for s in project.history.snapshots],
+        "files": _files_read(project),
         "config": svc.ws.effective_config(),
     }
     return hashlib.sha256(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()

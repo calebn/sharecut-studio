@@ -16,8 +16,8 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.edits.cut_policy import decision_policy, review_kind, sound_kind
 from podcast_mcp.edits.tighten.propose import (
     _edit_payload,
-    _keep_on_reproposal,
     format_tighten_propose_summary,
+    keep_on_reproposal,
 )
 from podcast_mcp.edits.tighten_hits import (
     is_harsh_tighten_hit,
@@ -160,7 +160,7 @@ KEEP_CASES = [
 
 @pytest.mark.parametrize(("reason", "applied", "review", "kept"), KEEP_CASES)
 def test_keep_on_reproposal(reason: str | None, applied: bool, review: bool, kept: bool) -> None:
-    assert _keep_on_reproposal(_decision(reason, applied=applied, review=review)) is kept
+    assert keep_on_reproposal(_decision(reason, applied=applied, review=review)) is kept
 
 
 def test_summary_counts_match_sound_kind_buckets() -> None:

@@ -843,6 +843,154 @@ def test_a_write_no_later_item_applies_to_does_not_hold_the_approval(
     assert (result["approved_ids"], result["held"]) == (items, [])
 
 
+def _filler(start: float, end: float, **extra: Any) -> dict[str, Any]:
+    entry = {"track_id": "host", "start": start, "end": end, "reason": "filler: um"}
+    return {**entry, "applied": False, **extra}
+
+
+def _pending(svc: DocumentSyncService) -> list[tuple[str, float, float]]:
+    svc.ws.reload()
+    return [(e.id, e.start, e.end) for e in svc.ws.project.edit_decisions if not e.command_proposal]
+
+
+def _plan_filler(cell: Path, start: float, end: float, *, review_required: bool) -> None:
+    other = DocumentSyncService.open(cell)
+    host(other, "ApplyEditPlan", edits=[_filler(start, end)], review_required=review_required)
+
+
+def _retime_filler(cell: Path) -> None:
+    other = DocumentSyncService.open(cell)
+    ((item, _, _),) = _pending(other)
+    host(
+        other,
+        "UpdatePendingEdit",
+        id=item,
+        start=49.2,
+        end=56.0,
+        snap=False,
+        expected=pending_baseline(other.ws.project, item),
+    )
+
+
+def _reject_filler(cell: Path) -> None:
+    other = DocumentSyncService.open(cell)
+    host(other, "RejectEdits", ids=[_pending(other)[0][0]])
+
+
+def _approve_around_filler(
+    lab: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    meanwhile: Callable[[Path], None],
+    *,
+    later: Callable[[Path], tuple[str, dict[str, Any]]] = lambda cell: ("ApplyAutoEdits", {}),
+    name_the_filler: bool = False,
+    setup: Callable[[Path], None] = lambda cell: None,
+) -> tuple[DocumentSyncService, list[str], dict[str, Any]]:
+    cell = _cell(lab, tmp_path, drop_plan=True)
+    setup(cell)
+    svc = DocumentSyncService.open(cell)
+    command_type, payload = later(cell)
+    items = [hold(svc, "DebleedTracks", force=False), hold(svc, command_type, **payload)]
+    _plan_filler(cell, 57.2, 57.6, review_required=False)
+    ((filler, _, _),) = _pending(svc)
+    if name_the_filler:
+        items.append(filler)
+    entered, gate = _fake_dsp(monkeypatch)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(host, svc, "ApproveEdits", ids=items)
+        try:
+            assert entered.wait(30)
+            meanwhile(cell)
+        finally:
+            gate.set()
+        result = future.result(60)
+    svc.ws.reload()
+    return svc, items, result
+
+
+_PENDING_CHANGES = {
+    "retime": _retime_filler,
+    "new_auto": lambda cell: _plan_filler(cell, 49.2, 51.6, review_required=False),
+    "reject": _reject_filler,
+    "new_generated_review": lambda cell: _plan_filler(cell, 49.2, 51.6, review_required=True),
+    "word_list": _other("AddGlossaryEntry", heard="sharecutt", corrected="Sharecut"),
+}
+
+
+@pytest.mark.parametrize("change", _PENDING_CHANGES)
+def test_a_change_to_what_a_later_replay_reads_leaves_the_items_pending(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    svc, items, result = _approve_around_filler(
+        lab, tmp_path, monkeypatch, _PENDING_CHANGES[change]
+    )
+    assert [(h["id"], h["code"]) for h in result["held"]] == [
+        (item, "pending_edit_changed") for item in items
+    ]
+    assert (result["approved_ids"], result["count"]) == ([], 0)
+    assert svc.ws.project.editorial.edit_log == []
+
+
+def test_a_named_pending_edit_retimed_during_the_prepare_holds_every_item(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc, items, result = _approve_around_filler(
+        lab, tmp_path, monkeypatch, _retime_filler, name_the_filler=True
+    )
+    assert [h["id"] for h in result["held"]] == items
+    assert result["held"][-1]["reason"].startswith("This edit changed")
+    assert _pending(svc) == [(items[-1], 49.2, 56.0)]
+
+
+@pytest.mark.parametrize(
+    "change", [None, "suggestion", "comment"], ids=["nothing", "suggestion", "comment"]
+)
+def test_an_approval_around_pending_edits_is_not_held_by_harmless_writes(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str | None
+) -> None:
+    meanwhile = _HARMLESS[change] if change else lambda cell: None
+    svc, items, result = _approve_around_filler(lab, tmp_path, monkeypatch, meanwhile)
+    assert (result["approved_ids"], result["held"]) == (items, [])
+    assert [r.operation for r in svc.ws.project.editorial.edit_log].count("apply_prefix_edits") == 1
+
+
+def _comment(cell: Path) -> str:
+    return ProjectWorkspace.open(cell).project.review.comments[0].id
+
+
+def _reply(cell: Path) -> None:
+    other = DocumentSyncService.open(cell)
+    host(other, "AddReply", comment_id=_comment(cell), body="wait", author="guest")
+
+
+def test_a_reply_on_a_thread_a_held_item_resolves_keeps_the_items_pending(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, items, result = _approve_around_filler(
+        lab,
+        tmp_path,
+        monkeypatch,
+        _reply,
+        later=lambda cell: ("ResolveComment", {"comment_id": _comment(cell), "by": "host"}),
+        setup=_other("AddComment", body="cut?", author="host", timeline_start=1.0),
+    )
+    assert [h["id"] for h in result["held"]] == items
+
+
+def test_a_snapshot_renamed_during_the_prepare_keeps_the_items_pending(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def rename(cell: Path) -> None:
+        saved = ProjectWorkspace.open(cell).project.history.snapshots[0]
+        host(DocumentSyncService.open(cell), "RenameSnapshot", snapshot_id=saved.id, name="b")
+
+    _, items, result = _approve_around_filler(
+        lab, tmp_path, monkeypatch, rename, setup=_other("SaveSnapshot", name="a")
+    )
+    assert [h["id"] for h in result["held"]] == items
+
+
 @pytest.mark.parametrize(
     ("make_it_idle", "why"),
     [

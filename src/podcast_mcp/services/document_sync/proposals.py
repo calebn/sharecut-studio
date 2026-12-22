@@ -150,6 +150,7 @@ class _Report:
     decided: set[str] = field(default_factory=set)
     approved: set[str] = field(default_factory=set)
     seen: dict[str, dict[str, Any]] = field(default_factory=dict)
+    pending: set[str] = field(default_factory=set)
     applied_to: str = ""
 
 
@@ -217,7 +218,9 @@ def _approve_each(
     report.known = {e.id for e in project.edit_decisions} | {
         i for record in project.editorial.edit_log for i in record.decision_ids
     }
-    moved = ready is not None and applied_to_digest(svc) != report.applied_to
+    moved = ready is not None and (
+        applied_to_digest(svc, requested, report.pending) != report.applied_to
+    )
     todo: list[EditDecision] = []
     for item in project.edit_decisions:
         if item.id not in requested or item.id in report.decided:
@@ -288,7 +291,8 @@ def _approve_each(
         if e.id in requested and e.id not in report.decided
     }
     if waiting is not None:
-        report.applied_to = applied_to_digest(svc)
+        report.pending = {e.id for e in svc.ws.project.edit_decisions}
+        report.applied_to = applied_to_digest(svc, requested, report.pending)
     return waiting
 
 

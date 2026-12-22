@@ -106,7 +106,7 @@ def format_tighten_propose_summary(
     )
 
 
-def _keep_on_reproposal(decision: EditDecision) -> bool:
+def keep_on_reproposal(decision: EditDecision) -> bool:
     """Whether ``replace_existing`` re-proposal keeps an existing decision.
 
     Re-proposal replaces every pending decision the generator owns, so Find hits
@@ -129,7 +129,7 @@ def _keep_on_reproposal(decision: EditDecision) -> bool:
 
 def propose_tighten_replaces(project: EpisodeProject) -> bool:
     """True when a ``replace_existing`` re-proposal would drop any existing decision."""
-    return any(not _keep_on_reproposal(e) for e in project.edit_decisions)
+    return any(not keep_on_reproposal(e) for e in project.edit_decisions)
 
 
 def _edit_payload(
@@ -290,7 +290,7 @@ def propose_tighten_edits(
     # DSP gather/analysis below succeeds (the pipeline step path has no
     # ProjectWorkspace.mutate rollback).
     retained = (
-        [e for e in project.edit_decisions if _keep_on_reproposal(e)] if replace_existing else None
+        [e for e in project.edit_decisions if keep_on_reproposal(e)] if replace_existing else None
     )
 
     # Share path resolutions, recording stats, and file decodes across gather, analysis,
