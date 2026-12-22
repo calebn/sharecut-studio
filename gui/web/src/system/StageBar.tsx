@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useDawStore } from "../state/dawStore";
 import type { StageId } from "../types/stage";
 import { afterPaint } from "../ui/afterPaint";
 import { TabList } from "../ui/Tabs";
@@ -54,30 +55,15 @@ export function StageBar({
     on: active,
   });
   if (pick.on !== active) setPick({ id: null, on: active });
-  const cancelPick = useRef<(() => void) | null>(null);
-  const dropPick = () => {
-    const waiting = cancelPick.current !== null;
-    cancelPick.current?.();
-    cancelPick.current = null;
-    setPick({ id: null, on: active });
-    return waiting;
-  };
-  useLayoutEffect(() => {
-    cancelPick.current?.();
-    cancelPick.current = null;
-  }, [active]);
   const select = (id: StageId) => {
-    if (form !== "tabs") return onTabSelect(id);
-    const waiting = dropPick();
-    if (id === active) {
-      if (!waiting) onTabSelect(id);
-      return;
-    }
+    if (form !== "tabs" || id === active) return onTabSelect(id);
+    const asked = useDawStore.getState();
     setPick({ id, on: active });
-    cancelPick.current = afterPaint(() => {
-      cancelPick.current = null;
+    afterPaint(() => {
       setPick({ id: null, on: active });
-      onTabSelect(id);
+      const now = useDawStore.getState();
+      if (now.stage === asked.stage && now.projectPath === asked.projectPath)
+        onTabSelect(id);
     });
   };
   const tabs = shown.map((stage) => {

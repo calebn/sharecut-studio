@@ -18,20 +18,27 @@ it("runs once, in a task after the frame", () => {
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("runs once when no frame is drawn", () => {
+it("waits 1000 ms when no frame is drawn", () => {
   vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
   const run = vi.fn();
   afterPaint(run);
-  vi.advanceTimersByTime(500);
+  vi.advanceTimersByTime(999);
+  expect(run).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("does not run after a cancel, before or after the frame", () => {
-  const run = vi.fn();
-  afterPaint(run)();
-  const cancel = afterPaint(run);
-  vi.advanceTimersToNextFrame();
-  cancel();
-  vi.advanceTimersByTime(500);
-  expect(run).not.toHaveBeenCalled();
-});
+it.each(["pointerdown", "keydown", "click"])(
+  "runs once, before the page sees a %s that comes first",
+  (type) => {
+    const seen: string[] = [];
+    const page = () => seen.push("page");
+    document.body.addEventListener(type, page);
+    afterPaint(() => seen.push("run"));
+    document.body.dispatchEvent(new Event(type, { bubbles: true }));
+    document.body.dispatchEvent(new Event(type, { bubbles: true }));
+    vi.advanceTimersByTime(2000);
+    document.body.removeEventListener(type, page);
+    expect(seen).toEqual(["run", "page", "page"]);
+  },
+);

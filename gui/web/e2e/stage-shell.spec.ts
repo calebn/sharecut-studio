@@ -1676,6 +1676,37 @@ test.describe("Stage shell on a phone", () => {
     );
   });
 
+  test("a second Deliver tap that beats the switch returns to the list", async ({
+    page,
+    isolatedProject,
+  }) => {
+    await page.clock.install();
+    await renderPreview(page, isolatedProject);
+    await openStageProject(page, isolatedProject);
+    await goToStage(page, "deliver");
+    await openDeliverOutput(page, "Listen link");
+    await goToStage(page, "edit");
+    const play = player(page).getByRole("button", { name: /^(Play|Pause)$/ });
+    await play.tap();
+    await expect(play).toHaveAttribute("aria-label", /Pause/);
+    await expectPlaybackProgress(page.locator(".sys-player-now").first(), 0);
+
+    // No frame or timer runs while the clock is paused, so the switch waits.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+    await stageTab(page, "deliver").tap();
+    await expect(stageTab(page, "deliver")).toHaveAttribute("data-current", "");
+    await expect(stageTab(page, "edit")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await stageTab(page, "deliver").tap();
+    await page.clock.resume();
+
+    await expect(deliverRow(page, "Episode file")).toBeVisible();
+    await expect(deliverPage(page).locator(".dv-back-btn")).toBeHidden();
+    await expect(play).toHaveAttribute("aria-label", /Pause/);
+  });
+
   test("Skip to player works without shifting layout or clipping", async ({
     page,
   }) => {

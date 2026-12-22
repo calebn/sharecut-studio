@@ -218,8 +218,12 @@ describe("the phone tab bar paints a tap before it switches", () => {
       .getAllByRole("tab")
       .filter((tab) => tab.hasAttribute("data-current"))
       .map((tab) => tab.querySelector(".sys-stage-label")?.textContent);
-  const tap = (name: string) =>
-    fireEvent.click(screen.getByRole("tab", { name }));
+  const tap = (name: string) => {
+    const tab = screen.getByRole("tab", { name });
+    fireEvent.pointerDown(tab);
+    fireEvent.click(tab);
+  };
+  const drain = () => act(() => void vi.advanceTimersByTime(2000));
   const frame = () => act(() => void vi.advanceTimersByTime(20));
 
   function bar(onTabSelect = vi.fn(), active: StageId = "edit") {
@@ -234,10 +238,30 @@ describe("the phone tab bar paints a tap before it switches", () => {
     return { ...view, onTabSelect };
   }
 
+  function storeBar() {
+    const onTabSelect = vi.fn((stage: StageId) =>
+      useDawStore.setState({ stage }),
+    );
+    function Wired() {
+      const active = useDawStore((s) => s.stage);
+      return (
+        <StageBar
+          active={active}
+          onSelect={vi.fn()}
+          onTabSelect={onTabSelect}
+          form="tabs"
+        />
+      );
+    }
+    return { ...render(<Wired />), onTabSelect };
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
+    useDawStore.setState({ stage: "edit", projectPath: "/tmp/a.json" });
   });
   afterEach(() => {
+    drain();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -261,31 +285,61 @@ describe("the phone tab bar paints a tap before it switches", () => {
     expect(onTabSelect.mock.calls).toEqual([["review"]]);
   });
 
-  it("runs only the last of several quick taps", () => {
-    const { onTabSelect } = bar();
+  it("runs quick taps in order", () => {
+    const { onTabSelect } = storeBar();
     tap("Prepare");
     tap("Review");
     tap("Deliver");
     expect(current()).toEqual(["Deliver"]);
-    act(() => void vi.advanceTimersByTime(500));
-    expect(onTabSelect.mock.calls).toEqual([["deliver"]]);
+    drain();
+    expect(onTabSelect.mock.calls).toEqual([
+      ["prepare"],
+      ["review"],
+      ["deliver"],
+    ]);
   });
 
-  it("drops the pick when the stage changes from elsewhere", () => {
-    const { onTabSelect, rerender } = bar();
+  it("does not take the tap's own click or arrow key as the next input", () => {
+    const { onTabSelect } = bar();
     tap("Review");
-    rerender(
-      <StageBar
-        active="deliver"
-        onSelect={vi.fn()}
-        onTabSelect={onTabSelect}
-        form="tabs"
-      />,
-    );
-    expect(current()).toEqual(["Deliver"]);
-    act(() => void vi.advanceTimersByTime(500));
+    expect(onTabSelect).not.toHaveBeenCalled();
+    drain();
+    onTabSelect.mockClear();
+    const edit = screen.getByRole("tab", { name: "Edit" });
+    act(() => edit.focus());
+    fireEvent.keyDown(edit, { key: "ArrowRight" });
+    expect(current()).toEqual(["Review"]);
     expect(onTabSelect).not.toHaveBeenCalled();
   });
+
+  const elsewhere = {
+    stage: { stage: "deliver" as const },
+    project: { projectPath: "/tmp/b.json" },
+  };
+
+  it.each(["stage", "project"] as const)(
+    "drops the pick when the %s changes during the wait",
+    (what) => {
+      const { onTabSelect } = storeBar();
+      tap("Review");
+      act(() => useDawStore.setState(elsewhere[what]));
+      drain();
+      expect(onTabSelect).not.toHaveBeenCalled();
+      expect(current()).toEqual([what === "stage" ? "Deliver" : "Edit"]);
+    },
+  );
+
+  it.each(["stage", "project"] as const)(
+    "drops the pick when the %s changes after the bar unmounts",
+    (what) => {
+      const { onTabSelect, unmount } = storeBar();
+      tap("Review");
+      unmount();
+      act(() => useDawStore.setState(elsewhere[what]));
+      drain();
+      expect(onTabSelect).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps the tap when the bar unmounts before the switch", () => {
     const { onTabSelect, unmount } = bar();
@@ -309,20 +363,19 @@ describe("the phone tab bar paints a tap before it switches", () => {
     expect(onTabSelect.mock.calls).toEqual([["edit"]]);
   });
 
-  it("only cancels a waiting pick when the active tab is tapped", () => {
+  it("runs both commands in order when the active tab is tapped next", () => {
     const { onTabSelect } = bar();
     tap("Review");
     tap("Edit");
+    expect(onTabSelect.mock.calls).toEqual([["review"], ["edit"]]);
     expect(current()).toEqual(["Edit"]);
-    act(() => void vi.advanceTimersByTime(500));
-    expect(onTabSelect).not.toHaveBeenCalled();
   });
 
   it("switches without an animation frame, as in a hidden tab", () => {
     vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
     const { onTabSelect } = bar();
     tap("Review");
-    act(() => void vi.advanceTimersByTime(99));
+    act(() => void vi.advanceTimersByTime(999));
     expect(onTabSelect).not.toHaveBeenCalled();
     act(() => void vi.advanceTimersByTime(1));
     expect(onTabSelect.mock.calls).toEqual([["review"]]);
