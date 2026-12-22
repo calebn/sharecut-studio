@@ -32,8 +32,6 @@ export type VideoFilmstripBarProps = {
   readonly playheadSec?: number;
   /** Where the show reads this file; the strip then takes and gives show seconds. */
   readonly timeline?: CameraTimeline;
-  /** How far the picture runs ahead of the playhead, for lip sync. */
-  readonly offsetSec?: number;
   readonly initialSec?: number;
   readonly getInitialSec?: () => number;
   readonly onSeek: (sec: number) => void;
@@ -123,7 +121,6 @@ export function VideoFilmstripBar({
   manifest: shownManifest,
   playheadSec: showPlayheadSec,
   timeline: shownTimeline,
-  offsetSec = 0,
   initialSec = 0,
   getInitialSec,
   onSeek,
@@ -141,9 +138,7 @@ export function VideoFilmstripBar({
     };
   const quickFp = manifest?.quick_fp ?? "";
   const toFileSec = (showSec: number) =>
-    timeline
-      ? nearestFileSec(timeline, quickFp, Math.max(0, showSec + offsetSec))
-      : showSec;
+    timeline ? nearestFileSec(timeline, quickFp, showSec) : showSec;
   const playheadSec =
     showPlayheadSec === undefined ? undefined : toFileSec(showPlayheadSec);
   const track = useMemo(
@@ -234,15 +229,13 @@ export function VideoFilmstripBar({
 
   const toShowSec = (fileSec: number, direction = 0) => {
     if (!timeline) return fileSec;
-    const showSec = showPlayheadSec ?? getInitialSec?.() ?? initialSec;
-    const pictureSec = nearestShowSec(
+    return nearestShowSec(
       timeline,
       quickFp,
       fileSec,
-      showSec + offsetSec,
+      showPlayheadSec ?? getInitialSec?.() ?? initialSec,
       direction,
     );
-    return Math.max(0, pictureSec - offsetSec);
   };
 
   const commitSeek = (nextSec: number, dragging: boolean) => {

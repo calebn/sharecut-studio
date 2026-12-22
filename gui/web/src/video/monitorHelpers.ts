@@ -10,15 +10,8 @@ import type {
 } from "../api";
 import type { AspectRatio, CompositorLayoutKind } from "./compositorLayout";
 import type { AvailableVideoTiers } from "./frameSourceTiers";
-import {
-  audioClockToVideoTargetSec,
-  clampLipOffsetMs,
-} from "./lipSyncCalibration";
 import { findMatchingSegment, manifestTierSegments } from "./monitorSlotMedia";
 import { gridOf, gridSize, isGrid, PROGRAM_GRIDS } from "./programGrids";
-
-export const MIN_MONITOR_LIP_OFFSET_MS = -150;
-export const MAX_MONITOR_LIP_OFFSET_MS = 150;
 
 const VALID_ASPECT_RATIOS: readonly AspectRatio[] = [
   "16:9",
@@ -45,31 +38,6 @@ export function parseStoredAspectRatio(raw: string | null): AspectRatio {
 
 export function parseStoredLayout(raw: string | null): MonitorLayout | null {
   return MONITOR_LAYOUTS.find((candidate) => candidate === raw) ?? null;
-}
-
-export function clampMonitorLipOffsetMs(value: number): number {
-  const clamped = clampLipOffsetMs(value);
-  return Math.max(
-    MIN_MONITOR_LIP_OFFSET_MS,
-    Math.min(MAX_MONITOR_LIP_OFFSET_MS, Math.round(clamped)),
-  );
-}
-
-export function parseStoredLipOffset(raw: string | null): number {
-  if (raw === null) return 0;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed)) return 0;
-  return clampMonitorLipOffsetMs(parsed);
-}
-
-export function liveTargetVideoSec(
-  getPlayheadSec: (() => number) | undefined,
-  playheadSec: number,
-  lipOffsetMs: number,
-): number {
-  const livePlayhead = getPlayheadSec ? getPlayheadSec() : playheadSec;
-  const safeSec = Number.isFinite(livePlayhead) ? Math.max(0, livePlayhead) : 0;
-  return Math.max(0, audioClockToVideoTargetSec(safeSec, lipOffsetMs));
 }
 
 export function primaryQuickFp(camera: VideoCameraResponse): string | null {

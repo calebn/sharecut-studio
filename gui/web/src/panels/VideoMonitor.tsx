@@ -8,8 +8,6 @@ import {
 import { seekTransport } from "../commands/seek";
 import {
   type CameraMonitorState,
-  MAX_MONITOR_LIP_OFFSET_MS,
-  MIN_MONITOR_LIP_OFFSET_MS,
   useVideoMonitor,
   type VideoMonitorModel,
 } from "../hooks/useVideoMonitor";
@@ -45,8 +43,10 @@ import {
   slotBadgeAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
+import { pictureSec } from "../video/pictureClock";
 import { gridLabel, gridsFor } from "../video/programGrids";
 import { MonitorCameraSlots } from "./MonitorCameraSlots";
+import { PictureSyncControls } from "./PictureSyncControls";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { ConnectedVideoFilmstripBar } from "./VideoFilmstripBar";
 import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
@@ -107,11 +107,6 @@ function createSpriteUrlResolver(
     const assetUrl = buildMonitorAssetUrl(quickFp, safeAssetKey);
     return assetUrl ? withSessionTokenQuery(assetUrl) : null;
   };
-}
-
-function formatLipOffsetMs(offsetMs: number): string {
-  if (offsetMs === 0) return "0 ms";
-  return offsetMs > 0 ? `+${offsetMs} ms` : `${offsetMs} ms`;
 }
 
 function slotAsset(entry: CameraMonitorState, showSec: number): string | null {
@@ -308,8 +303,6 @@ export function VideoMonitorPanel({
 
   const layouts = layoutOptions(model);
   const slates = model.framePlan.slots.filter((slot) => slot.kind === "slate");
-  const atMinLip = model.lipOffsetMs <= MIN_MONITOR_LIP_OFFSET_MS;
-  const atMaxLip = model.lipOffsetMs >= MAX_MONITOR_LIP_OFFSET_MS;
 
   return (
     <section
@@ -417,7 +410,6 @@ export function VideoMonitorPanel({
           ))}
           <MonitorCameraSlots
             frame={model}
-            lipOffsetMs={model.lipOffsetMs}
             reloadEpoch={model.reloadEpoch}
             selectedCameraId={model.selectedCameraId}
           >
@@ -446,7 +438,6 @@ export function VideoMonitorPanel({
           getInitialSec={getPlayheadSec}
           resolveSpriteUrl={resolveSpriteUrl}
           timeline={selectedEntry.timeline}
-          offsetSec={model.lipOffsetMs / 1000}
           onSeek={
             onSeek ??
             ((sec: number) => {
@@ -459,58 +450,7 @@ export function VideoMonitorPanel({
       <VideoPrepareStatus model={model.prepare} />
 
       <div className="video-monitor-footer">
-        <div
-          className="video-monitor-sync-group"
-          role="group"
-          aria-label="Lip-sync calibration"
-        >
-          <span className="video-monitor-sync-label">Lip-sync offset</span>
-          <Button
-            disabledReason={
-              atMinLip ? "Reached minimum -150 ms offset." : undefined
-            }
-            onClick={() => model.nudgeLipOffset(-10)}
-          >
-            -10 ms
-          </Button>
-          <Button
-            disabledReason={
-              atMinLip ? "Reached minimum -150 ms offset." : undefined
-            }
-            onClick={() => model.nudgeLipOffset(-5)}
-          >
-            -5 ms
-          </Button>
-          <output className="video-monitor-sync-readout" aria-live="polite">
-            {formatLipOffsetMs(model.lipOffsetMs)}
-          </output>
-          <Button
-            disabledReason={
-              atMaxLip ? "Reached maximum +150 ms offset." : undefined
-            }
-            onClick={() => model.nudgeLipOffset(5)}
-          >
-            +5 ms
-          </Button>
-          <Button
-            disabledReason={
-              atMaxLip ? "Reached maximum +150 ms offset." : undefined
-            }
-            onClick={() => model.nudgeLipOffset(10)}
-          >
-            +10 ms
-          </Button>
-          <Button
-            disabledReason={
-              model.lipOffsetMs === 0
-                ? "Offset is already centered."
-                : undefined
-            }
-            onClick={() => model.resetLipOffset()}
-          >
-            Reset
-          </Button>
-        </div>
+        <PictureSyncControls />
 
         <div className="video-monitor-actions">
           <CaptureFrameButton model={model} entry={selectedEntry} />
@@ -548,7 +488,7 @@ function VideoMonitorHost({
   const model = useVideoMonitor({
     enabled: true,
     projectPath,
-    getPlayheadSec: readPlayheadSec,
+    getPlayheadSec: pictureSec,
     mode: isPlaying ? "playing" : "paused",
     hostLocal1080pOptIn: useFullHdPreviews(),
     initialCameraId,

@@ -13,7 +13,6 @@ import {
   DESKTOP_MONITOR_MAX_HEIGHT_FRACTION,
   DESKTOP_MONITOR_MIN_HEIGHT_PX,
   DESKTOP_MONITOR_WIDE_COLUMN_PX,
-  evaluateClampedAVSync,
   PHONE_MONITOR_HEIGHTS_PX,
   type PipCorner,
   type PixelRect,
@@ -616,50 +615,6 @@ describe("compositorLayout", () => {
     });
   });
 
-  describe("evaluateClampedAVSync", () => {
-    it("clamps negative pre-roll target to 0 and holds at audioSec=0, lipOffsetMs=-200", () => {
-      const res = evaluateClampedAVSync({
-        audioSec: 0,
-        lipOffsetMs: -200,
-        actualVideoSec: 0,
-        fps: 30,
-        clipDurationSec: 60,
-      });
-      expect(res.rawTargetVideoSec).toBeCloseTo(-0.2, 6);
-      expect(res.clampedTargetVideoSec).toBe(0);
-      expect(res.clamped).toBe(true);
-      expect(res.action).toBe("hold");
-      expect(res.playbackRate).toBe(1);
-      expect(res.seekToSec).toBeNull();
-      expect(res.audioClockTouched).toBe(false);
-    });
-
-    it("clamps upper target to clipDurationSec and passes mid-clip targets through", () => {
-      const endClamped = evaluateClampedAVSync({
-        audioSec: 59.9,
-        lipOffsetMs: 300,
-        actualVideoSec: 60,
-        fps: 30,
-        clipDurationSec: 60,
-      });
-      expect(endClamped.rawTargetVideoSec).toBeCloseTo(60.2, 6);
-      expect(endClamped.clampedTargetVideoSec).toBe(60);
-      expect(endClamped.clamped).toBe(true);
-      expect(endClamped.action).toBe("hold");
-
-      const midClipNudge = evaluateClampedAVSync({
-        audioSec: 10.0,
-        lipOffsetMs: 50,
-        actualVideoSec: 10.0,
-        fps: 30,
-        clipDurationSec: 60,
-      });
-      expect(midClipNudge.clamped).toBe(false);
-      expect(midClipNudge.action).toBe("nudge_rate");
-      expect(midClipNudge.playbackRate).toBeGreaterThan(1);
-    });
-  });
-
   describe("RangeError input validation", () => {
     it("rejects non-finite, non-positive, and out-of-range inputs", () => {
       expect(() =>
@@ -740,15 +695,6 @@ describe("compositorLayout", () => {
           viewportWidth: 390,
           viewportHeight: 844,
           textScale: 0,
-        }),
-      ).toThrow(RangeError);
-      expect(() =>
-        evaluateClampedAVSync({
-          audioSec: 0,
-          lipOffsetMs: 0,
-          actualVideoSec: 0,
-          fps: 30,
-          clipDurationSec: -1,
         }),
       ).toThrow(RangeError);
     });

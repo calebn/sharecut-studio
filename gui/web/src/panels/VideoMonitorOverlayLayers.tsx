@@ -6,6 +6,7 @@ import {
   type MonitorOverlayPreviewBundle,
   planActiveMonitorOverlays,
 } from "../video/monitorOverlays";
+import { pictureSec } from "../video/pictureClock";
 import type { ActiveOverlayLayer } from "../video/videoOverlaysModel";
 
 function overlayLayerStyle(
@@ -170,15 +171,14 @@ function LivePlayheadOverlayLayers(
       overlayPlanSignature(
         bundle,
         aspectRatio,
-        useDawStore.getState().playheadSec,
+        pictureSec(),
         canvasWidth,
         canvasHeight,
       ),
     [aspectRatio, bundle, canvasHeight, canvasWidth],
   );
   useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const playheadSec = useDawStore.getState().playheadSec;
-  return <VideoMonitorOverlayLayers {...props} playheadSec={playheadSec} />;
+  return <VideoMonitorOverlayLayers {...props} playheadSec={pictureSec()} />;
 }
 
 /**

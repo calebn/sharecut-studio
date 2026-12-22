@@ -1,6 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { useDawStore } from "../state/dawStore";
 import { quantizeReviewTimeSec } from "../video/mapReviewShareToPicture";
+import { pictureSec } from "../video/pictureClock";
 
 function noopSubscribe(): () => void {
   return () => undefined;
@@ -32,7 +33,7 @@ function lastEdgeAtOrBefore(edges: readonly number[], sec: number): number {
 /**
  * Tracks which stretch of the Review picture is playing without subscribing to
  * raw `playheadSec` ticks in React render state: the value changes only when the
- * playhead crosses one of `edges`, or each 10 s when there are none. Attaches zero
+ * picture crosses one of `edges`, or each 10 s when there are none. Attaches zero
  * store listeners when disabled or when an explicit time override is supplied.
  */
 export function useQuantizedPlayheadSec(
@@ -59,7 +60,7 @@ export function useQuantizedPlayheadSec(
     if (!enabled) {
       return undefined;
     }
-    return quantize(useDawStore.getState().playheadSec);
+    return quantize(pictureSec());
   }, [edges, enabled, explicitQuantizedSec]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);

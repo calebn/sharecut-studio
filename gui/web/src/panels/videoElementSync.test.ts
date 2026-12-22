@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bindPlaybackClock } from "../audio/playbackClock";
 import { useDawStore } from "../state/dawStore";
 import { attachVideoElementClockSync } from "./videoElementSync";
 
@@ -118,5 +119,115 @@ describe("attachVideoElementClockSync while playing", () => {
       segmentEndSec: 4,
     })();
     expect(play).not.toHaveBeenCalled();
+  });
+});
+
+describe("attachVideoElementClockSync at other speeds", () => {
+  afterEach(() =>
+    useDawStore.setState({ playheadSec: 0, isPlaying: false, playbackRate: 1 }),
+  );
+
+  it("runs the picture at the speed of the sound", () => {
+    useDawStore.setState({ playheadSec: 2, isPlaying: true, playbackRate: 2 });
+    const { video } = slowVideo(10);
+    const play = vi.spyOn(video, "play").mockResolvedValue();
+    const detach = attachVideoElementClockSync(video, { segmentStartSec: 0 });
+    expect(play).toHaveBeenCalled();
+    expect(video.playbackRate).toBeCloseTo(2, 1);
+    detach();
+    expect(video.playbackRate).toBe(1);
+  });
+
+  it("steps back from frame to frame in reverse", () => {
+    useDawStore.setState({ playheadSec: 5, isPlaying: true, playbackRate: -1 });
+    const { video, seeks, land } = slowVideo(10);
+    const play = vi.spyOn(video, "play").mockResolvedValue();
+    const detach = attachVideoElementClockSync(video, { segmentStartSec: 0 });
+    land();
+    useDawStore.setState({ playheadSec: 4 });
+    expect(seeks).toEqual([5, 4]);
+    expect(play).not.toHaveBeenCalled();
+    expect(video.playbackRate).toBe(1);
+    detach();
+  });
+});
+
+/** A `<video>` that plays and lands its seeks at once. */
+function runningVideo(durationSec: number) {
+  const video = document.createElement("video");
+  const seeks: number[] = [];
+  let current = 0;
+  let paused = true;
+  Object.defineProperties(video, {
+    duration: { value: durationSec },
+    paused: { get: () => paused },
+    currentTime: {
+      get: () => current,
+      set: (sec: number) => {
+        seeks.push(sec);
+        current = sec;
+      },
+    },
+  });
+  vi.spyOn(video, "play").mockImplementation(async () => {
+    paused = false;
+  });
+  vi.spyOn(video, "pause").mockImplementation(() => {
+    paused = true;
+  });
+  const tick = (sec: number) => {
+    if (!paused) current += sec * video.playbackRate;
+  };
+  return { video, seeks, tick };
+}
+
+describe("attachVideoElementClockSync on slow headphones", () => {
+  const DELAY_SEC = 0.3;
+  let unbind = () => {};
+  beforeEach(() => {
+    unbind = bindPlaybackClock(
+      () => null,
+      () => ({ outputLatency: DELAY_SEC }) as AudioContext,
+    );
+  });
+  afterEach(() => {
+    unbind();
+    useDawStore.setState({ playheadSec: 0, isPlaying: false, playbackRate: 1 });
+  });
+
+  it.each([1, 2])(
+    "stands still until the sound arrives, then stays with it at %sx",
+    (playbackRate) => {
+      useDawStore.setState({ playheadSec: 10, isPlaying: false, playbackRate });
+      const { video, seeks, tick } = runningVideo(60);
+      const detach = attachVideoElementClockSync(video, { segmentStartSec: 0 });
+      expect(seeks).toEqual([10]);
+      const step = 1 / 60;
+      for (let at = step; at < 3; at += step) {
+        tick(step);
+        useDawStore.setState({
+          playheadSec: 10 + at * playbackRate,
+          isPlaying: true,
+        });
+        const heardSec = 10 + (at - DELAY_SEC) * playbackRate;
+        expect(
+          Math.abs(video.currentTime - Math.max(10, heardSec)),
+        ).toBeLessThan(0.1);
+      }
+      // Not one jump after the first.
+      expect(seeks).toEqual([10]);
+      expect(video.paused).toBe(false);
+      detach();
+    },
+  );
+
+  it("asks which output is in use, for the figure kept for it", async () => {
+    const enumerateDevices = vi.fn(async () => []);
+    vi.stubGlobal("navigator", { mediaDevices: { enumerateDevices } });
+    const { video } = runningVideo(10);
+    const detach = attachVideoElementClockSync(video, { segmentStartSec: 0 });
+    expect(enumerateDevices).toHaveBeenCalledOnce();
+    detach();
+    vi.unstubAllGlobals();
   });
 });

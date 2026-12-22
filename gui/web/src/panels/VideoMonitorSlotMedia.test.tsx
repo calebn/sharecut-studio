@@ -67,7 +67,6 @@ describe("VideoMonitorSlotMedia", () => {
           ptsMs: 1000,
         }}
         fit="contain"
-        lipOffsetMs={0}
       />,
     );
 
@@ -95,7 +94,6 @@ describe("VideoMonitorSlotMedia", () => {
           ptsMs: 2000,
         }}
         fit="cover"
-        lipOffsetMs={0}
       />,
     );
     expect(container.querySelector("img")).toHaveAttribute(
@@ -121,7 +119,6 @@ describe("VideoMonitorSlotMedia", () => {
             tier: "proxy_540p",
           }}
           fit="cover"
-          lipOffsetMs={100}
           fps={30}
         />
       );
@@ -136,9 +133,9 @@ describe("VideoMonitorSlotMedia", () => {
     expect(video).toHaveAttribute("data-fit", "cover");
 
     const stub = stubMediaElement(video, { currentTime: 0, paused: true });
-    // loadedmetadata applies initial paused segment-local time (65 + 0.1 - 60 = 5.1s).
+    // loadedmetadata applies initial paused segment-local time (65 - 60 = 5s).
     fireEvent(video, new Event("loadedmetadata"));
-    expect(stub.readTime()).toBeCloseTo(5.1, 4);
+    expect(stub.readTime()).toBeCloseTo(5, 4);
     expect(video.playbackRate).toBe(1);
     expect(stub.playSpy).not.toHaveBeenCalled();
 
@@ -213,7 +210,7 @@ describe("VideoMonitorSlotMedia", () => {
     };
 
     const { container } = render(
-      <VideoMonitorSlotMedia entry={entry} fit="cover" lipOffsetMs={0} />,
+      <VideoMonitorSlotMedia entry={entry} fit="cover" />,
     );
     expect(container.querySelector("video")).toHaveAttribute(
       "src",
@@ -263,7 +260,7 @@ describe("VideoMonitorSlotMedia", () => {
     };
 
     const { container } = render(
-      <VideoMonitorSlotMedia entry={entry} fit="contain" lipOffsetMs={0} />,
+      <VideoMonitorSlotMedia entry={entry} fit="contain" />,
     );
     const img1 = container.querySelector("img") as HTMLImageElement;
     expect(img1).toHaveAttribute(
@@ -321,7 +318,7 @@ describe("VideoMonitorSlotMedia", () => {
       },
     };
     const { container } = render(
-      <VideoMonitorSlotMedia entry={entry} fit="contain" lipOffsetMs={0} />,
+      <VideoMonitorSlotMedia entry={entry} fit="contain" />,
     );
     const video = () => container.querySelector("video") as HTMLVideoElement;
     const shows = (file: string) =>
@@ -365,7 +362,7 @@ describe("VideoMonitorSlotMedia", () => {
       },
     };
     const { container } = render(
-      <VideoMonitorSlotMedia entry={entry} fit="contain" lipOffsetMs={0} />,
+      <VideoMonitorSlotMedia entry={entry} fit="contain" />,
     );
     const video = container.querySelector("video") as HTMLVideoElement;
     const img = container.querySelector("img") as HTMLImageElement;
@@ -402,7 +399,7 @@ describe("VideoMonitorSlotMedia", () => {
       },
     };
     const { container } = render(
-      <VideoMonitorSlotMedia entry={entry} fit="contain" lipOffsetMs={0} />,
+      <VideoMonitorSlotMedia entry={entry} fit="contain" />,
     );
     const tried: string[] = [];
     for (let video = container.querySelector("video"); video; ) {
@@ -433,11 +430,7 @@ describe("VideoMonitorSlotMedia", () => {
     };
 
     const { container, rerender } = render(
-      <VideoMonitorSlotMedia
-        surface={stillSurface}
-        fit="cover"
-        lipOffsetMs={0}
-      />,
+      <VideoMonitorSlotMedia surface={stillSurface} fit="cover" />,
     );
     const unframedImg = container.querySelector("img") as HTMLImageElement;
     expect(unframedImg).not.toHaveAttribute("data-framed");
@@ -447,7 +440,6 @@ describe("VideoMonitorSlotMedia", () => {
       <VideoMonitorSlotMedia
         surface={stillSurface}
         fit="cover"
-        lipOffsetMs={0}
         framing={{ cx: 0.25, cy: 0.75, zoom: 2 }}
       />,
     );
@@ -470,7 +462,6 @@ describe("VideoMonitorSlotMedia", () => {
       <VideoMonitorSlotMedia
         surface={videoSurface}
         fit="cover"
-        lipOffsetMs={0}
         framing={{ cx: 0.32, cy: 0.68, zoom: 1.6 }}
         sourceUv={{ u0: 0.16375, u1: 0.47625, v0: 0.3675, v1: 0.9925 }}
       />,
@@ -494,7 +485,6 @@ describe("VideoMonitorSlotMedia", () => {
       <VideoMonitorSlotMedia
         surface={videoSurface}
         fit="cover"
-        lipOffsetMs={0}
         framing={null}
       />,
     );
@@ -519,7 +509,6 @@ describe("VideoMonitorSlotMedia", () => {
       <VideoMonitorSlotMedia
         surface={stillSurface}
         fit="contain"
-        lipOffsetMs={0}
         reloadEpoch={0}
       />,
     );
@@ -532,7 +521,6 @@ describe("VideoMonitorSlotMedia", () => {
       <VideoMonitorSlotMedia
         surface={stillSurface}
         fit="contain"
-        lipOffsetMs={0}
         reloadEpoch={1}
       />,
     );
@@ -564,7 +552,6 @@ describe("VideoMonitorSlotMedia", () => {
       <VideoMonitorSlotMedia
         surface={videoSurface}
         fit="contain"
-        lipOffsetMs={0}
         reloadEpoch={1}
       />,
     );
@@ -578,7 +565,6 @@ describe("VideoMonitorSlotMedia", () => {
       <VideoMonitorSlotMedia
         surface={videoSurface}
         fit="contain"
-        lipOffsetMs={0}
         reloadEpoch={2}
       />,
     );
@@ -638,7 +624,7 @@ describe("VideoMonitorSlotMedia", () => {
     };
     useDawStore.setState({ playheadSec: 9.9, isPlaying: true });
     const { container } = render(
-      <VideoMonitorSlotMedia entry={entry} fit="cover" lipOffsetMs={0} />,
+      <VideoMonitorSlotMedia entry={entry} fit="cover" />,
     );
     const video = container.querySelector("video") as HTMLVideoElement;
     const stub = stubMediaElement(video, { currentTime: 12.9, paused: false });

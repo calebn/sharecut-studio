@@ -55,6 +55,7 @@ import {
   planPhoneAngleSheet,
   resolvePhoneEditorVideoTier,
 } from "../video/phoneEditControls";
+import { pictureSec } from "../video/pictureClock";
 import { gridOf } from "../video/programGrids";
 import { announceVideoEdit, sendVideoEdit } from "../video/videoEdits";
 import { programShown } from "../video/videoProgramViewModel";
@@ -130,7 +131,6 @@ export type PhoneVideoControlsModel = {
   readonly reloadEpoch: number;
 };
 
-const readPlayheadSec = () => useDawStore.getState().playheadSec;
 const NO_PRESSES: readonly AspectPress[] = [];
 const NO_SHOTS: ProgramView["shots"] = [];
 
@@ -303,7 +303,7 @@ export function usePhoneVideoControls(
   const shownPicture = useShownPicture(
     followsShow ? program : null,
     picture,
-    readPlayheadSec,
+    pictureSec,
   );
   const leadId = shownPicture?.cameras[0];
   const activeCamera = followsShow
@@ -357,7 +357,7 @@ export function usePhoneVideoControls(
   const lastAutoReframe = reframeState.autoFramed ? autoReframe : null;
 
   const previewOn = active && visible && effectiveMonitorSize !== "off";
-  const shownFiles = useShownFiles(timelines, readPlayheadSec);
+  const shownFiles = useShownFiles(timelines, pictureSec);
   const entries = useMemo<readonly CameraMonitorState[]>(() => {
     const wanted = shownPicture
       ? [...shownPicture.cameras, ...shownPicture.near]
@@ -433,7 +433,7 @@ export function usePhoneVideoControls(
     enabled: previewOn && mediaKey !== "",
     projectPath,
     mediaKey,
-    getTargetSec: readPlayheadSec,
+    getTargetSec: pictureSec,
     onProgress: onPreviewsBuilt,
   });
   const awaitsManifest = ({ quickFp, manifest }: CameraMonitorState) =>

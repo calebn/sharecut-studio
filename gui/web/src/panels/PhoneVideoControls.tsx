@@ -25,6 +25,7 @@ import type {
   CompactReframeButton,
   PanDirection,
 } from "../video/phoneEditControls";
+import { pictureSec } from "../video/pictureClock";
 import { programShown } from "../video/videoProgramViewModel";
 import {
   deriveSourceAspect,
@@ -33,6 +34,7 @@ import {
 } from "../video/videoReframeMath";
 import { PhoneFramedCamera, PhoneProgramTiles } from "./PhoneProgramTiles";
 import { PhoneShowTiles } from "./PhoneShowTiles";
+import { PictureSyncControls } from "./PictureSyncControls";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 import { VideoPrepareStatus } from "./VideoPrepareStatus";
@@ -56,8 +58,6 @@ const DETENT_OPTIONS: readonly {
   { id: "half", label: "Half" },
   { id: "expanded", label: "Expanded" },
 ];
-
-const readPlayheadSec = () => useDawStore.getState().playheadSec;
 
 function tierLabel(tier: SlotBadge): string {
   if (tier === "proxy_360p") return "360p mobile";
@@ -158,7 +158,7 @@ export function PhoneVideoControlsView({
     previewOn && model.followsShow ? "no_picture" : model.tierDecision.tier;
   // Renders again only when the badge changes, not on each tick.
   const badge = useDaw(() =>
-    previewEntry ? slotBadgeAt(previewEntry, readPlayheadSec()) : emptyBadge,
+    previewEntry ? slotBadgeAt(previewEntry, pictureSec()) : emptyBadge,
   );
 
   return (
@@ -247,7 +247,6 @@ export function PhoneVideoControlsView({
                   <VideoMonitorSlotMedia
                     entry={previewEntry ?? undefined}
                     fit="contain"
-                    lipOffsetMs={0}
                     reloadEpoch={model.reloadEpoch}
                   />
                   <div
@@ -362,6 +361,9 @@ export function PhoneVideoControlsView({
           </p>
         ) : null}
       </div>
+
+      {/* Phone browsers seldom tell how late their headphones play. */}
+      {previewOn ? <PictureSyncControls /> : null}
 
       <InlineError message={model.error} />
     </section>

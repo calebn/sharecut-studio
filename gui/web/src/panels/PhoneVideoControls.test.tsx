@@ -226,6 +226,12 @@ describe("PhoneVideoControls", () => {
       screen.getByText(/Camera: Guest angle · Aspect: 9:16/),
     ).toBeInTheDocument();
 
+    // For headphones that play late, where the phone does not tell by how much.
+    const lipSync = screen.getByRole("group", { name: "Lip sync" });
+    await userEvent.click(
+      within(lipSync).getByRole("button", { name: "-50 ms" }),
+    );
+    expect(within(lipSync).getByRole("status")).toHaveTextContent("-50 ms");
     await expectNoA11yViolations(container);
   });
 

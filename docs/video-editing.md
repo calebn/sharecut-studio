@@ -927,6 +927,19 @@ Picking a camera in "Camera to reframe" shows all of its picture with a crop box
 **Show** there goes back to the show. A project without a Program always shows one camera
 this way.
 
+While playing, the picture follows the sound that leaves the speakers, not the playhead.
+The playhead is the audio clock, and headphones, Bluetooth ones most of all, play a moment
+late (`pictureClock.ts`). So every video surface, the phone and a review link too, holds the
+picture back by the delay the browser tells (`baseLatency` plus `outputLatency`). It waits at
+the start of play and at a seek, and never steps back to before them.
+At faster speeds the picture runs at the speed of the sound, and in reverse it steps.
+
+Some browsers don't tell the delay, or tell it wrong. **Lip sync** under the monitor, and in the phone's video controls, moves
+the picture by up to 500 ms either way, and **Check** beeps and flashes once a second to
+judge it by. The figure is kept in this browser for each output it can name, so headphones
+and speakers have their own. It changes only what this browser shows while playing, never a
+paused frame or the export.
+
 While paused, the monitor shows the playback file at the exact frame. Once the playhead has
 rested for 250 ms, the original's full-resolution frame takes its place, for up to four cameras
 on screen, the lead camera first (`hooks/usePausedStills.ts`, `GET
@@ -1088,7 +1101,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Previews links still show (#6044):** a published or paused link can show a camera file the
   edit no longer has. `ReviewService.shared_picture_files` names those files (a link that was turned off counts while Undo is open), and the cache
   neither clears them, nor counts them as reclaimable, nor drops them to make room.
-- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `frameSourceTiers`, `lipSyncCalibration`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
 

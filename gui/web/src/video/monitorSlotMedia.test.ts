@@ -505,7 +505,6 @@ describe("a paused slot", () => {
 describe("computeMonitorVideoSyncAction", () => {
   it("starts inside the file, follows its rate, and never seeks past the stretch", () => {
     const stretch = {
-      lipOffsetMs: 0,
       segmentStartSec: 4,
       segmentEndSec: 11,
       mediaStartSec: 3,
@@ -534,7 +533,6 @@ describe("computeMonitorVideoSyncAction", () => {
   it("holds one frame at rate 0 while the audio plays", () => {
     const held = computeMonitorVideoSyncAction({
       audioSec: 4.2,
-      lipOffsetMs: 0,
       segmentStartSec: 4,
       segmentEndSec: 4.3,
       mediaStartSec: 9.5,
@@ -549,11 +547,9 @@ describe("computeMonitorVideoSyncAction", () => {
     });
   });
 
-  it("applies lip offset, segment-local subtraction, hold deadband, rate nudge, and hard seek", () => {
-    // Target: 72.5 + 0.1 = 72.6 => segmentStartSec 60 => localTargetSec 12.6
+  it("applies segment-local subtraction, hold deadband, rate nudge, and hard seek", () => {
     const hold = computeMonitorVideoSyncAction({
-      audioSec: 72.5,
-      lipOffsetMs: 100,
+      audioSec: 72.6,
       segmentStartSec: 60,
       segmentEndSec: 120,
       actualLocalSec: 12.605, // 0.15 frames at 30fps <= 0.5 frames
@@ -570,8 +566,7 @@ describe("computeMonitorVideoSyncAction", () => {
 
     // 1.5 frames behind -> rate nudge within [0.97, 1.03]
     const nudge = computeMonitorVideoSyncAction({
-      audioSec: 72.5,
-      lipOffsetMs: 100,
+      audioSec: 72.6,
       segmentStartSec: 60,
       segmentEndSec: 120,
       actualLocalSec: 12.55,
@@ -586,8 +581,7 @@ describe("computeMonitorVideoSyncAction", () => {
 
     // >3 frames off -> hard seek
     const seek = computeMonitorVideoSyncAction({
-      audioSec: 72.5,
-      lipOffsetMs: 100,
+      audioSec: 72.6,
       segmentStartSec: 60,
       segmentEndSec: 120,
       actualLocalSec: 10,
@@ -606,7 +600,6 @@ describe("computeMonitorVideoSyncAction", () => {
   it("pauses and keeps playbackRate=1 when audio is paused", () => {
     const paused = computeMonitorVideoSyncAction({
       audioSec: 15,
-      lipOffsetMs: 0,
       segmentStartSec: 0,
       segmentEndSec: 60,
       actualLocalSec: 4,

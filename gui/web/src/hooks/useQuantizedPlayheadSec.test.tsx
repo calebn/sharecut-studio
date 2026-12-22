@@ -1,7 +1,10 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bindPlaybackClock } from "../audio/playbackClock";
 import { useDawStore } from "../state/dawStore";
 import { useQuantizedPlayheadSec } from "./useQuantizedPlayheadSec";
+
+const CUT = [0, 11, 30];
 
 function Probe({
   enabled,
@@ -54,6 +57,23 @@ describe("useQuantizedPlayheadSec", () => {
     });
     expect(view.getByText("20")).toBeTruthy();
     expect(renders).toEqual([0, 10, 20]);
+  });
+
+  it("changes at a cut when the listener hears it, not before", () => {
+    const unbind = bindPlaybackClock(
+      () => null,
+      () => ({ outputLatency: 0.3 }) as AudioContext,
+    );
+    const play = (playheadSec: number) =>
+      act(() => useDawStore.setState({ playheadSec, isPlaying: true }));
+    play(9);
+    const view = render(<Probe enabled edges={CUT} onRender={() => {}} />);
+    play(11.05);
+    expect(view.getByText("0")).toBeTruthy();
+    play(11.35);
+    expect(view.getByText("11")).toBeTruthy();
+    unbind();
+    act(() => useDawStore.setState({ isPlaying: false }));
   });
 
   it("changes only when the playhead crosses an edge of the edit", () => {

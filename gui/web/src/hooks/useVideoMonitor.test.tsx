@@ -218,37 +218,6 @@ describe("useVideoMonitor", () => {
     expect(result.current.cameras[0]!.camera.camera_id).toBe("cam-b");
   });
 
-  it("clamps lip-sync offset to [-150, +150] ms, moves the target second, and resets cleanly", async () => {
-    vi.mocked(fetchVideoCameras).mockResolvedValue({
-      visible: true,
-      cameras: [videoCamera()],
-    });
-    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
-
-    const { result } = renderHook(() =>
-      useVideoMonitor({
-        enabled: true,
-        projectPath: "/episodes/sync.sharecut",
-        playheadSec: 10,
-      }),
-    );
-
-    await waitFor(() => expect(result.current.visible).toBe(true));
-    expect(result.current.lipOffsetMs).toBe(0);
-    expect(result.current.readTargetSec()).toBe(10);
-
-    act(() => result.current.nudgeLipOffset(200));
-    expect(result.current.lipOffsetMs).toBe(150);
-    expect(result.current.readTargetSec()).toBe(10.15);
-
-    act(() => result.current.nudgeLipOffset(-500));
-    expect(result.current.lipOffsetMs).toBe(-150);
-    expect(result.current.readTargetSec()).toBe(9.85);
-
-    act(() => result.current.resetLipOffset());
-    expect(result.current.lipOffsetMs).toBe(0);
-  });
-
   it.each(["16:9", "9:16", "1:1", "4:5"] as const)(
     "fills most of a %s frame with a grid of six",
     async (aspectRatio) => {
@@ -386,7 +355,7 @@ describe("useVideoMonitor", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("ignores non-finite lip-sync deltas and keeps error scoped on load failure", async () => {
+  it("keeps error scoped on load failure", async () => {
     vi.mocked(fetchVideoCameras).mockRejectedValue(new Error("Host busy"));
     const { result, rerender } = renderHook(
       ({ path }: { path: string }) =>
@@ -395,8 +364,6 @@ describe("useVideoMonitor", () => {
     );
 
     await waitFor(() => expect(result.current.error).toBe("Host busy"));
-    act(() => result.current.nudgeLipOffset(Number.NaN));
-    expect(result.current.lipOffsetMs).toBe(0);
 
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: false,
