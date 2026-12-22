@@ -1,4 +1,3 @@
-/** What the Review queue says after a decision, or why it waits. */
 export const WAIVE_NOTE = "Approved after listening in Review";
 export const CHANGED_MESSAGE =
   "The transcript changed after you reviewed it. Review it again, then mark it checked.";
