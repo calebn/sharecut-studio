@@ -1088,7 +1088,7 @@ def test_master_loudness_qc_says_when_the_limiter_did_not_converge(
     steps.assemble_timeline(proj, defaults)
     summary = steps.master_loudness(proj, defaults)
     qc = json.loads((proj.artifacts_dir() / "master_qc.json").read_text(encoding="utf-8"))
-    assert summary == "mastered to -17.7 LUFS (gain + limiter, 1 QC issues)"
+    assert summary == "mastered to \u221217.7 LUFS (gain + limiter, 1 QC issues)"
     assert qc["within_tolerance"] is False
     assert qc["issues"] == ["Limiter did not converge after 3 renders (-17.7 LUFS, target -16.0)"]
     assert qc["limiter"]["converged"] is False
