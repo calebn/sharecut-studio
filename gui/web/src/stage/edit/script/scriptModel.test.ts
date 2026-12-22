@@ -502,12 +502,11 @@ describe("buildScriptModel", () => {
       false,
     ]);
     // A caller that names the dropped utterance word lands on its cut word.
-    expect(
-      model.indexOf({ trackId: "host", sourceId: null, wordIndex: 1 }),
-    ).toBe(1);
-    expect(
-      model.indexOf({ trackId: "host", sourceId: null, wordIndex: 2 }, "last"),
-    ).toBe(2);
+    for (const wordIndex of [1, 2]) {
+      const ref = { trackId: "host", sourceId: null, wordIndex };
+      expect(model.indexOf(ref)).toBe(wordIndex);
+      expect(model.indexOf(ref, "last")).toBe(wordIndex);
+    }
   });
 
   it("shows a primary cut word once with canonical transcript identity", () => {
@@ -1049,6 +1048,77 @@ describe("words the project does not index", () => {
     expect(
       wordsTargetOf(model, { kind: "words", anchor: 1, head: 1 }),
     ).toBeNull();
+  });
+
+  it("keys a word without an index by where it sits", () => {
+    const real = utterance("host", "Maya", [word("real", 0, 1)]);
+    const model = buildScriptModel(input([real, bare("rest")]));
+    const keys = model.turns.flatMap((t) => t.words.map((w) => w.key));
+    expect(keys).toEqual(["host::0", "host::@1"]);
+  });
+});
+
+describe("a word listed three times", () => {
+  it("numbers the repeats and looks up the first and last copy", () => {
+    const twice = utterance("host", "Maya", [word("b", 2, 2)]);
+    const model = buildScriptModel(input([twice, twice, twice]));
+    const keys = model.turns.flatMap((t) => t.words.map((w) => w.key));
+    const ref = { trackId: "host", sourceId: null, wordIndex: 2 };
+    expect(keys).toEqual(["host::2", "host::2~2", "host::2~3"]);
+    expect(model.indexOf(ref)).toBe(0);
+    expect(model.indexOf(ref, "last")).toBe(2);
+  });
+});
+
+describe("one word index on two recordings of a track", () => {
+  it("keeps their keys, anchors and lookups apart", () => {
+    const on = (source_id: string) =>
+      utterance("host", "Maya", [word("b", 2, 2)], { source_id });
+    const model = buildScriptModel(input([on("a"), on("b"), on("a")]));
+    const words = model.turns.flatMap((t) => t.words);
+    expect(words.map((w) => w.key)).toEqual([
+      "host:a:2",
+      "host:b:2",
+      "host:a:2~2",
+    ]);
+    expect(words.map((w) => w.anchor)).toEqual(
+      ["a", "b", "a"].map((source) =>
+        transcriptWordPresenceAnchor("host", source, 2),
+      ),
+    );
+    const ref = (sourceId: string) => ({
+      trackId: "host",
+      sourceId,
+      wordIndex: 2,
+    });
+    expect(model.indexOf(ref("a"), "last")).toBe(2);
+    expect(model.indexOf(ref("b"))).toBe(1);
+    expect(model.indexOf(ref("b"), "last")).toBe(1);
+  });
+});
+
+describe("recordings whose word keys collide", () => {
+  it("still gives each word the anchor of its own track and source", () => {
+    const recordings = [
+      ["host", null],
+      ["host", ""],
+      ["a", "b:c"],
+      ["a:b", "c"],
+    ] as const;
+    const model = buildScriptModel(
+      input(
+        recordings.map(([trackId, sourceId], at) =>
+          utterance(trackId, "Maya", [word("hi", at, at)], {
+            source_id: sourceId,
+          }),
+        ),
+      ),
+    );
+    expect(model.turns.flatMap((t) => t.words.map((w) => w.anchor))).toEqual(
+      recordings.map(([trackId, sourceId], at) =>
+        transcriptWordPresenceAnchor(trackId, sourceId, at),
+      ),
+    );
   });
 });
 

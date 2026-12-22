@@ -77,8 +77,20 @@ export function speakerColorIndex(trackPosition: number): number {
 
 /** Stable name for a word: the key the pane carries on `ScriptWord.key`. */
 export function wordKey(ref: ScriptWordRef): string {
-  return `${ref.trackId}:${ref.sourceId ?? ""}:${ref.wordIndex ?? ""}`;
+  return `${recordingKey(ref)}${ref.wordIndex ?? ""}`;
 }
+
+/** The part of `wordKey` every word of one recording shares. */
+const recordingKey = (ref: ScriptWordRef) =>
+  `${ref.trackId}:${ref.sourceId ?? ""}:`;
+
+/** Where one recording's words sit in the model, by word index. `last` and `repeats` hold only words listed twice. */
+type RecordingSlots = {
+  key: string;
+  first: Map<number, number>;
+  last: Map<number, number>;
+  repeats: Map<number, number>;
+};
 
 function cutWordKey(
   ref: ScriptWordRef,
@@ -290,7 +302,7 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
   const shownAtJoin = new Set<string>();
   // The utterance copies dropped below, by project word key, so a caller that
   // names one still finds its cut word at the join.
-  const droppedAt = new Map<string, string>();
+  const droppedAt: Array<{ ref: ScriptWordRef; cutKey: string }> = [];
   for (const boundary of boundaries) {
     const words = boundary.cutaway_word_ids.filter(
       (word) =>
@@ -311,14 +323,12 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
           sourceId: utterance.source_id ?? null,
           wordIndex: word.word_index ?? null,
         };
-        const cutKey = cutWordKey(ref, word.text);
-        if (
-          word.mappable === false &&
-          word.word_index != null &&
-          shownAtJoin.has(cutKey)
-        ) {
-          droppedAt.set(wordKey(ref), cutKey);
-          continue;
+        if (word.mappable === false && word.word_index != null) {
+          const cutKey = cutWordKey(ref, word.text);
+          if (shownAtJoin.has(cutKey)) {
+            droppedAt.push({ ref, cutKey });
+            continue;
+          }
         }
         const mark = markOf(
           word,
@@ -376,30 +386,64 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
   const cutAt: boolean[] = [];
   const seeks: Array<number | null> = [];
   const starts: number[] = [];
-  const first = new Map<string, number>();
-  const last = new Map<string, number>();
-  const seen = new Map<string, number>();
+  const recordings = new Map<string, RecordingSlots>();
+  const slotsOf = (ref: ScriptWordRef): RecordingSlots => {
+    const key = recordingKey(ref);
+    let slots = recordings.get(key);
+    if (!slots) {
+      slots = {
+        key,
+        first: new Map(),
+        last: new Map(),
+        repeats: new Map(),
+      };
+      recordings.set(key, slots);
+    }
+    return slots;
+  };
+  // Not held in `recordings`: its string key runs together ids that anchors
+  // keep apart (a null and an empty source, a ":" inside an id).
+  const anchorers = new Map<
+    string,
+    Map<string | null, (wordIndex: number) => string>
+  >();
+  const anchorerOf = ({ trackId, sourceId }: ScriptWordRef) => {
+    let bySource = anchorers.get(trackId);
+    if (!bySource) {
+      bySource = new Map();
+      anchorers.set(trackId, bySource);
+    }
+    let anchorOf = bySource.get(sourceId);
+    if (!anchorOf) {
+      anchorOf = transcriptWordAnchorsOf(trackId, sourceId);
+      bySource.set(sourceId, anchorOf);
+    }
+    return anchorOf;
+  };
   const cutFirst = new Map<string, number>();
   const cutLast = new Map<string, number>();
   const turns: ScriptTurn[] = [];
-  const anchorers = new Map<string, (wordIndex: number) => string>();
-  const anchorOf = (ref: ScriptWordRef, wordIndex: number) => {
-    const key = JSON.stringify([ref.trackId, ref.sourceId]);
-    let anchor = anchorers.get(key);
-    if (!anchor) {
-      anchor = transcriptWordAnchorsOf(ref.trackId, ref.sourceId);
-      anchorers.set(key, anchor);
-    }
-    return anchor(wordIndex);
-  };
   let previousEnd: number | null = null;
 
   for (const [turnAt, draft] of drafts.entries()) {
     const words: ScriptWord[] = [];
     let turnStart: number | null = null;
     let turnEnd: number | null = null;
+    let slots: RecordingSlots | null = null;
+    let slotsFor: ScriptWordRef | null = null;
+    let anchorOf: ((wordIndex: number) => string) | null = null;
     for (const word of draft.words) {
       const index = refs.length;
+      if (
+        !slots ||
+        !anchorOf ||
+        slotsFor?.trackId !== word.ref.trackId ||
+        slotsFor.sourceId !== word.ref.sourceId
+      ) {
+        slots = slotsOf(word.ref);
+        anchorOf = anchorerOf(word.ref);
+        slotsFor = word.ref;
+      }
       refs.push(word.ref);
       seeks.push(word.seek);
       starts.push(word.start);
@@ -417,16 +461,18 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
         }
       }
       // A word with no index has no project name: key it by where it sits.
-      const base =
-        word.ref.wordIndex == null
-          ? `${wordKey(word.ref)}@${index}`
-          : wordKey(word.ref);
-      const repeat = seen.get(base) ?? 0;
-      seen.set(base, repeat + 1);
-      if (word.ref.wordIndex != null) {
-        if (!first.has(base)) first.set(base, index);
-        last.set(base, index);
-        if (word.cut && word.ref.wordIndex < 0) {
+      const { wordIndex } = word.ref;
+      const base = `${slots.key}${wordIndex ?? `@${index}`}`;
+      let repeat = 0;
+      if (wordIndex != null) {
+        if (slots.first.has(wordIndex)) {
+          repeat = (slots.repeats.get(wordIndex) ?? 0) + 1;
+          slots.repeats.set(wordIndex, repeat);
+          slots.last.set(wordIndex, index);
+        } else {
+          slots.first.set(wordIndex, index);
+        }
+        if (word.cut && wordIndex < 0) {
           const cutKey = cutWordKey(word.ref, word.text);
           if (!cutFirst.has(cutKey)) cutFirst.set(cutKey, index);
           cutLast.set(cutKey, index);
@@ -436,10 +482,8 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
         index,
         key: repeat === 0 ? base : `${base}~${repeat + 1}`,
         text: word.text,
-        ...(word.ref.wordIndex != null && !word.cut
-          ? {
-              anchor: anchorOf(word.ref, word.ref.wordIndex),
-            }
+        ...(wordIndex != null && !word.cut
+          ? { anchor: anchorOf(wordIndex) }
           : {}),
         ...(word.mark ? { mark: word.mark } : {}),
         ...(word.lowConfidence ? { lowConfidence: true } : {}),
@@ -464,20 +508,25 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
     if (turnEnd != null) previousEnd = turnEnd;
   }
 
-  for (const [key, cutKey] of droppedAt) {
+  for (const { ref, cutKey } of droppedAt) {
     const at = cutFirst.get(cutKey);
-    if (at === undefined) continue;
-    first.set(key, at);
-    last.set(key, cutLast.get(cutKey) ?? at);
+    if (at === undefined || ref.wordIndex == null) continue;
+    const slots = slotsOf(ref);
+    slots.first.set(ref.wordIndex, at);
+    slots.last.set(ref.wordIndex, cutLast.get(cutKey) ?? at);
   }
 
   return {
     turns,
     refs,
-    indexOf: (ref, side = "first") =>
-      ref.wordIndex == null
-        ? undefined
-        : (side === "first" ? first : last).get(wordKey(ref)),
+    indexOf: (ref, side = "first") => {
+      if (ref.wordIndex == null) return undefined;
+      const slots = recordings.get(recordingKey(ref));
+      const first = slots?.first.get(ref.wordIndex);
+      return side === "first"
+        ? first
+        : (slots?.last.get(ref.wordIndex) ?? first);
+    },
     seekSecOf: (index) => seeks[index] ?? NO_TIME,
     timeOf: (index) => times[index] ?? NO_TIME,
     isCut: (index) => cutAt[index] === true,
