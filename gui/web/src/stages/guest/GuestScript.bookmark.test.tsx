@@ -2,10 +2,8 @@ import { render } from "@testing-library/react";
 import { forwardRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { guestScriptOf } from "../../stage/hosts/guestScript";
-import type {
-  ScriptPaneProps,
-  ScriptPaneReadingPosition,
-} from "../../system/ScriptPane";
+import type { ScriptPaneProps } from "../../system/ScriptPane";
+import type { ScriptPaneReadingPosition } from "../../system/scriptReading";
 import { GuestScript } from "./GuestScript";
 import { GUEST_SCRIPT } from "./guestFixture";
 import { useGuestReading } from "./useGuestReading";

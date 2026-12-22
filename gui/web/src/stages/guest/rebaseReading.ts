@@ -4,8 +4,8 @@ import {
   selectionEndOf,
 } from "../../edit/selectionFollow";
 import type { GuestScriptModel } from "../../stage/hosts/guestScript";
-import type { ScriptPaneReadingPosition } from "../../system/ScriptPane";
 import type { ScriptTurn } from "../../system/scriptPieces";
+import type { ScriptPaneReadingPosition } from "../../system/scriptReading";
 
 export type GuestBookmark = {
   position: ScriptPaneReadingPosition;

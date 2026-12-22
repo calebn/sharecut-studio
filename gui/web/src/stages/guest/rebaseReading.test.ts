@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { guestScriptOf } from "../../stage/hosts/guestScript";
-import type { ScriptPaneReadingPosition } from "../../system/ScriptPane";
 import type { ScriptTurn } from "../../system/scriptPieces";
+import type { ScriptPaneReadingPosition } from "../../system/scriptReading";
 import { captureReading, rebaseReading } from "./rebaseReading";
 
 function replacementFor(

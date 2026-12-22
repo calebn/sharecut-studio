@@ -272,8 +272,10 @@ const SURFACE_GESTURES: Record<string, string> = {
     "a press or key anywhere on the Deliver stage clears the carried chapter refusal so a later change starts clean; it starts no gesture and owns no timeline target",
   "system/RecordButton.tsx":
     "the Record button: a 600 ms press-and-hold stops a live take, and Enter or Space asks first; it is not a timeline target",
-  "system/ScriptPane.tsx":
-    "observes native scrolling to retain the guest reading place; word-selection gestures remain in useScriptGestures and grips remain in SelectionHandles",
+  "system/readingBodyHandlers.ts":
+    "observes native scrolling on the Script body to retain the guest reading place; word-selection gestures remain in useScriptGestures and grips remain in SelectionHandles",
+  "system/useReadingViewport.ts":
+    "a pointerup or pointercancel on the window ends a scrollbar drag of the Script body for the guest reading place; it starts no gesture",
   "system/ScrubField.tsx":
     "the scrub field: a horizontal drag previews a number and saves one value on release; it is an inspector field, not a timeline target",
   "system/useCoachTip.ts":

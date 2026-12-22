@@ -76,7 +76,7 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
   "system/useGrab.ts",
   "system/useSourceReorder.ts",
   // A selection-handle drag in progress takes Escape from the window, wherever focus is, and puts back the selection the grip took, so the cancel does not depend on the grip holding focus.
-  "system/ScriptPane.tsx",
+  "system/useScriptHandles.ts",
   // The same window-level listener, to prove the keys the ruler and the marker lane handle never reach the keymap.
   "system/Ruler.test.tsx",
   "system/MarkerLane.test.tsx",
@@ -154,7 +154,7 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "stages/deliver/DeliverWide.tsx",
   "stages/deliver/DeliverListToPage.tsx",
   // The script pane's words, cut pills and suggested runs are one tab stop: Left and Right, Home and End move among them, Up and Down move by line, Shift extends the selection, Alt+Shift+Left and Right move its start, Enter selects a word or, on a selected word, starts Fix text, F2 starts Fix text, and Esc clears the selection. The margin controls (speaker name, time) take Enter like buttons; Space is Play/Pause through the keymap (data-space-plays).
-  "system/ScriptPane.tsx",
+  "system/ScriptTurnView.tsx",
   "system/ScriptSpeakerLabel.tsx",
   // The seam's button hands its keys and a roving tab index to the host that moves focus among marks; the script pane does so for its cut pills, which join the pane's one tab stop.
   "system/Seam.tsx",
@@ -417,7 +417,7 @@ describe("command governance", () => {
   it("writes data-space-plays only in keymap/typing.ts and spreads SPACE_PLAYS on every Space-plays object", () => {
     const literal = "data-space-plays";
     const owners = [
-      "system/ScriptPane.tsx",
+      "system/ScriptTurnView.tsx",
       "system/Seam.tsx",
       "system/Marker.tsx",
       "system/Clip.tsx",
