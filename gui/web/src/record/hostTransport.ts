@@ -22,7 +22,7 @@ function isSupersededStart(err: unknown): boolean {
 
 async function storeCurrentRoom(path: string): Promise<boolean> {
   const current = await loadHostRecordState(path).catch(() => null);
-  if (!current) {
+  if (!current || useDawStore.getState().projectPath !== path) {
     return false;
   }
   useRecordHostStore.getState().setSnapshot(current);

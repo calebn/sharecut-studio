@@ -416,6 +416,18 @@ describe("submitHostRecordTransport", () => {
       expect(useRecordHostStore.getState().startPending).toBe(false);
     });
 
+    it("does not store a reread room that belongs to a project the host has left", async () => {
+      postHost.mockRejectedValueOnce(
+        new ApiError("cannot start", "record_start_waiting", 400),
+      );
+      loadState.mockImplementationOnce(async () => {
+        useDawStore.getState().hydrate("/tmp/other.json", minimalProject());
+        return room({ server_time_ns: 7 });
+      });
+      await expect(submitHostRecordTransport("PreRoll", {})).rejects.toThrow();
+      expect(useRecordHostStore.getState().snapshot).toBeNull();
+    });
+
     it("stores the reread room after a PreRoll refused for a guest who is waiting", async () => {
       postHost.mockRejectedValueOnce(
         new ApiError("cannot start", "record_start_waiting", 400),

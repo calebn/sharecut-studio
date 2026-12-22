@@ -1284,6 +1284,18 @@ describe("Record stage", () => {
       expect(prompt()).toBeNull();
       expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
     });
+
+    it("closes an open prompt when the host leaves the Record stage", async () => {
+      setRoom(waiting());
+      const view = mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record" }),
+      );
+      await screen.findByRole("group", { name: /hasn't joined/ });
+      act(() => useDawStore.setState({ stage: "edit" }));
+      view.unmount();
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
+    });
   });
 
   it("makes the first room and opens Invite when Home sent the host here", async () => {
