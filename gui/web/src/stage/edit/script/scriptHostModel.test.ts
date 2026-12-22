@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { clipRow, minimalProject, sampleTrack } from "../../../test/fixtures";
-import type { CombinedUtterance, ProjectView } from "../../../types/project";
+import type {
+  CombinedUtterance,
+  ProjectView,
+  TrackView,
+} from "../../../types/project";
 import { patchClipTrim } from "../../../utils/ripplePreview";
 import { longUtterances } from "./scriptHostFixtures";
 import {
@@ -71,7 +75,7 @@ describe("scriptModelFor memoization", () => {
     expect(scriptModelFor(relabeledDuration)).toBe(first);
   });
 
-  it("rebuilds when utterances, boundaries, pending_edits, or tracks change reference", () => {
+  it("rebuilds when utterances, boundaries, or pending_edits change reference", () => {
     const base = projectWithTranscript();
     const first = scriptModelFor(base);
 
@@ -96,12 +100,63 @@ describe("scriptModelFor memoization", () => {
       pending_edits: [...base.pending_edits],
     };
     expect(scriptModelFor(withPending)).not.toBe(first);
+  });
 
-    const withTracks = {
-      ...base,
-      tracks: [...base.tracks],
+  it("keeps the model when the tracks are copied, muted or faded", () => {
+    const base = projectWithTranscript();
+    const first = scriptModelFor(base);
+
+    expect(scriptModelFor({ ...base, tracks: [...base.tracks] })).toBe(first);
+    const mixed = base.tracks.map((track) => ({
+      ...track,
+      muted: true,
+      gain_db: -6,
+    }));
+    expect(scriptModelFor({ ...base, tracks: mixed })).toBe(first);
+  });
+
+  it("rebuilds with the new name and colour when a speaker, the order or the list changes", () => {
+    const base = projectWithTranscript();
+    const first = scriptModelFor(base);
+    const [mira, tomas] = base.tracks as [TrackView, TrackView];
+    const speakersOf = (tracks: TrackView[]) => {
+      const built = scriptModelFor({ ...base, tracks });
+      expect(built).not.toBe(first);
+      return new Map(
+        built.model.turns.map((turn) => [turn.speakerId, turn.speaker]),
+      );
     };
-    expect(scriptModelFor(withTracks)).not.toBe(first);
+
+    const unnamed = longUtterances(6).map((u) => ({ ...u, speaker: "" }));
+    const bare = { ...base, transcript: { utterances: unnamed } };
+    const renamed = scriptModelFor({
+      ...bare,
+      tracks: [{ ...mira, speaker: "Maya" }, tomas],
+    });
+    expect(renamed).not.toBe(scriptModelFor(bare));
+    expect(
+      renamed.model.turns.find((turn) => turn.speakerId === "mira-voice")
+        ?.speaker.name,
+    ).toBe("Maya");
+
+    expect(speakersOf([tomas, mira]).get("mira-voice")?.colorIndex).toBe(1);
+    const added = sampleTrack({ id: "intro", speaker: "Intro" });
+    const shifted = speakersOf([added, mira, tomas]);
+    expect(shifted.get("mira-voice")?.colorIndex).toBe(1);
+    expect(shifted.get("tomas-voice")?.colorIndex).toBe(2);
+  });
+
+  it("keeps only the latest roster's model for the same transcript", () => {
+    const base = projectWithTranscript();
+    const first = scriptModelFor(base);
+    const [mira, tomas] = base.tracks as [TrackView, TrackView];
+
+    const swapped = scriptModelFor({ ...base, tracks: [tomas, mira] });
+    expect(swapped).not.toBe(first);
+
+    const back = scriptModelFor(base);
+    expect(back).not.toBe(first);
+    expect(scriptModelFor(base)).toBe(back);
   });
 
   it("keeps distinct empty-transcript projects cached without thrashing", () => {

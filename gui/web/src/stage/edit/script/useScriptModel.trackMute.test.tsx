@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyDocumentSnapshot,
   refreshDocumentDisplay,
@@ -14,6 +14,7 @@ import {
   scriptWord,
   seedScript,
 } from "../../../test/scriptHostKit";
+import * as scriptModelModule from "./scriptModel";
 import { useScriptModel } from "./useScriptModel";
 
 const mounted = () => renderHook(() => useScriptModel());
@@ -54,6 +55,18 @@ describe("useScriptModel track mute", () => {
     expect(markedIn(result)).toEqual(["guest"]);
     act(() => setTracks({}));
     expect(markedIn(result)).toEqual([]);
+  });
+
+  it("marks a saved mute without building the model again", () => {
+    const { result } = mounted();
+    const build = vi.spyOn(scriptModelModule, "buildScriptModel");
+    try {
+      act(() => setTracks({ guest: true }));
+      expect(markedIn(result)).toEqual(["guest"]);
+      expect(build).not.toHaveBeenCalled();
+    } finally {
+      build.mockRestore();
+    }
   });
 
   it("updates a shown Script for a listen mute and not for a solo", () => {
