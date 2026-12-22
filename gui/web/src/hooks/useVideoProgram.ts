@@ -60,7 +60,6 @@ export type VideoProgramModel = {
   readonly syncedCameraCount: number;
   readonly shots: readonly ProgramShotView[];
   readonly activeShot: ProgramShotView | null;
-  readonly inFlightShotId: string | null;
   readonly directShowCard: ReturnType<typeof buildDirectTheShowCard>;
   readonly toolbar: ReturnType<typeof buildProgramToolbarState>;
   readonly modeOptions: readonly ProgramModeOption[];
@@ -271,7 +270,6 @@ export function useVideoProgram(
     syncedCameraCount: cameras.filter((c) => c.synced).length,
     shots,
     activeShot,
-    inFlightShotId: session.inFlightShotId,
     directShowCard,
     toolbar,
     modeOptions: toolbar.modeOptions,

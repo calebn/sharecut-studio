@@ -1,6 +1,6 @@
 import type { ProgramShotView, ProgramView } from "../types/project.generated";
 import { formatTimeShort } from "../utils/time";
-import { explainShotAngle } from "./programSwitchState";
+import { explainShotAngle, shotReason } from "./programSwitchState";
 
 const plural = (n: number, one: string, many: string) =>
   `${String(n)} ${n === 1 ? one : many}`;
@@ -15,13 +15,7 @@ export function reviewLine(
   const label = video.cameras[at]?.label.trim() || `Camera ${String(at + 1)}`;
   const camera =
     speakerName && speakerName !== label ? `${label} (${speakerName})` : label;
-  const why = explainShotAngle(
-    shot.reason?.trim()
-      ? shot.reason
-      : shot.source === "pinned"
-        ? "manual_pin"
-        : "director_choice",
-  ).title;
+  const why = explainShotAngle(shotReason(shot)).title;
   const place = position
     ? `Switch ${String(position.index + 1)} of ${String(position.total)}`
     : "Switch";

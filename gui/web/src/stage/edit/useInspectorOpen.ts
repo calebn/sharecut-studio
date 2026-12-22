@@ -37,12 +37,15 @@ export function useInspectorOpen(
       sessionRegion: s.sessionRegion,
       inspectorKey: s.inspectorKey,
     }));
+  const studioOpen = useDawStore((s) => s.programSession?.studioOpen ?? false);
   const touch = shell !== "desktop";
   const drafting =
     rangeArmed && rangeDraft != null && !isRangeSelection(selection);
   const open =
     drafting ||
+    // The Video studio covers the shot's Inspector, which is back when it closes.
     (selection != null &&
+      !(studioOpen && selection.kind === "shot") &&
       inspectorOpenFor(selection, inspectorKey) &&
       (!touch || opensSheet(selection, screen)));
   const close = useCallback(() => {

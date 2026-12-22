@@ -216,7 +216,9 @@ export function useDawKeymapListener(): void {
           }
           if (cmd.release) {
             if (e.repeat) return;
-            held ??= { code: e.code, id: cmd.id };
+            // The newest key wins, so rolling from Alt+1 to Alt+2 keeps the preview.
+            if (held && held.id !== cmd.id) release();
+            held = { code: e.code, id: cmd.id };
             await execute(
               cmd.id,
               { ...argsFromKeyEvent(e, cmd.id), on: true },

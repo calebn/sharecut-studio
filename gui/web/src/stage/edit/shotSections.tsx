@@ -178,7 +178,11 @@ export function useShotSectionsFor(
   const video = useDawStore((s) => s.project?.video);
   const tracks = useDawStore((s) => s.project?.tracks);
   const comments = useDawStore((s) => s.project?.comments);
-  const inFlight = useDawStore((s) => s.programSession?.inFlightShotId ?? null);
+  const saving = useDawStore(
+    (s) =>
+      shotId !== null &&
+      (s.programSession?.inFlightShotIds.includes(shotId) ?? false),
+  );
   return useMemo(() => {
     if (shotId === null) return null;
     const shot = video?.shots.find((entry) => entry.id === shotId);
@@ -198,9 +202,9 @@ export function useShotSectionsFor(
       cameras: video.cameras,
       speakerName: track?.speaker?.trim() || track?.label?.trim() || null,
       comment: comments?.find((c) => c.id === shot.held_by_comment) ?? null,
-      saving: inFlight === shot.id,
+      saving,
     });
-  }, [comments, handlers, inFlight, shotId, tracks, video]);
+  }, [comments, handlers, saving, shotId, tracks, video]);
 }
 
 export function useShotSections(

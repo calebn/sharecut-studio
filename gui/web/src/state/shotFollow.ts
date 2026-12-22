@@ -1,16 +1,38 @@
 import type { Selection } from "../types/project";
 import { firstReviewId } from "../utils/programReview";
+import { inspectKeyOf } from "./selection";
 import { selectionPatch } from "./selectionSlice";
 import type { DawStore } from "./types";
 
 type ShotFollowState = Pick<
   DawStore,
+  | "project"
   | "selection"
   | "inspectorKey"
   | "pendingRefineGate"
   | "programSession"
   | "playheadSec"
 >;
+
+/**
+ * The shot now in the place of *id*, by the middle of its old span. None after
+ * an edit that changed the episode's length: the same time may be another moment.
+ */
+function replacementOf(
+  id: string,
+  before: DawStore["project"],
+  next: DawStore["project"],
+): string | null {
+  const old = before?.video?.shots.find((shot) => shot.id === id);
+  if (!old || before?.timeline_duration_sec !== next?.timeline_duration_sec) {
+    return null;
+  }
+  const middle = (old.start + old.end) / 2;
+  return (
+    next?.video?.shots.find((shot) => shot.start <= middle && middle < shot.end)
+      ?.id ?? null
+  );
+}
 
 export function shotFollowPatch(
   state: ShotFollowState,
@@ -23,10 +45,15 @@ export function shotFollowPatch(
   const { selection } = state;
   const selectionGone = selection?.kind === "shot" && !exists(selection.id);
   if (!reviewGone && !selectionGone) return {};
+  const inspecting =
+    selection?.kind === "shot" &&
+    state.inspectorKey === inspectKeyOf(selection);
   const moved =
     reviewGone && next?.video
       ? firstReviewId(next.video, state.playheadSec)
-      : null;
+      : selectionGone && inspecting
+        ? replacementOf(selection.id, state.project, next)
+        : null;
   const followed: Selection =
     moved === null
       ? selectionGone
@@ -39,7 +66,7 @@ export function shotFollowPatch(
       : selectionPatch(
           selection,
           followed,
-          state.inspectorKey,
+          inspecting ? inspectKeyOf(followed) : state.inspectorKey,
           state.pendingRefineGate,
           null,
         );

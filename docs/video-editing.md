@@ -565,7 +565,8 @@ The Video studio Program panel (`panels/VideoProgramPanel.tsx`, driven by
 `hooks/useVideoProgram.ts`) reads this Program from `ProjectView.video` and runs no
 director of its own. The panel, the Program bar and the keys all send through
 `video/programSend.ts`: `SetProgramMode` (the mode toggle and **Direct the show**),
-`PinShot` (sent when a live pin ends: pause, Stop, a seek, or leaving the episode, with the
+`PinShot` (sent when a live pin ends: pause, Stop, a seek, or leaving the episode through
+Home, Open or a move, which waits for the send, with the
 end at the last second played; and from a paused key, from the playhead to the next cut,
 with no `end`), `SetShotAngle` (a shot's angle chips and **Pin shot**), `UnpinShots` (**Unpin shot**) and
 `MarkShotsReviewed` (one shot from **Mark reviewed**, and **Mark all reviewed** with no ids,
@@ -600,7 +601,7 @@ project they stay unbound and the video rows stay out of Commands and shortcuts.
 | Key | What it does |
 | --- | --- |
 | 1 to 9 | Switch to that camera, by key position (the number pad and AZERTY too). While playing it starts or moves a live switch; paused it pins from the playhead to the next cut; with a range selected it pins over the range; while reviewing or with a shot selected it sets that shot's angle. The family cannot be remapped. |
-| Alt+1 to 9 | Show that camera in the Monitor while held, only while the Video studio is open (Edit has no picture to preview into until VID-08). Writes nothing, ends when the digit or Alt is released and ignores key repeat. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
+| Alt+1 to 9 | Show that camera in the Monitor while held, only while the Video studio is open (Edit has no picture to preview into until VID-08). Writes nothing, ends when the last digit pressed or Alt is released and ignores key repeat. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
 | W, G | The wide, and a grid (G again cycles 2-up, 3-up and 4-up), with the same targets as the digits. They remap like any single-key row. |
 | Esc | Ends the live switch, then review, then the selection. Inside the Video studio sheet the same keys work, and Esc ends the live switch, then review, before it closes the sheet. |
 | Left, Right, Enter | While reviewing: previous switch, next switch (neither marks), and mark reviewed. Stepping goes by start time from the shot under review, so a re-angle does not lose the place; at either end it says First switch or Last switch. Marking the last switch wraps to the earliest unreviewed one, or ends review when none is left. |
@@ -611,7 +612,9 @@ top of the Video studio sheet, where a Play and Pause button leads it. On deskto
 the sheet is modal and the Player bar is inert behind it; on a phone it is a non-modal bottom
 sheet that stops above the Player bar and tab bar, which stay live. It shows the card, the live switch with **End**, the review row,
 the summary "Director made 212 switches" with **Review switches** and **Mark all reviewed**
-under **More**, "All 212 switches reviewed", "Director on · no switches yet", or "Director off".
+under **More**, "All 212 switches reviewed", "Director on · no switches yet", or "Director off · 14 pinned shots"
+with **Direct the show** under **More**. Switches are counted as the shots the director chose, the
+ones review steps through; the toast, MCP and the CLI use the same count.
 A running live switch shows ahead of the card. The review row reads "Switch 3 of 212 · 12:04 ·
 Cam 2 (Sam) · Active speaker", counts by position among the director's switches, and has
 **Inspect** (I), which opens the Shot inspector and keeps it on the switch as you step. **Review switches** opens on the first
@@ -620,7 +623,9 @@ never marks; **Mark reviewed** sends one `MarkShotsReviewed` and moves on.
 
 A shot selection lives only while review is on it, an open Shot inspector shows it or the
 Video studio is open; ending review or closing the studio hands the keys back to live
-switching, and a project change drops a selection whose shot is gone. Selecting a shot
+switching. When an edit replaces the shot and keeps the
+episode's length, an open Inspector moves to the shot now in its place; otherwise the
+selection is dropped. The Video studio hides the Inspector's shot while it is open. Selecting a shot
 (`{kind: "shot"}`, local to the client and never sent over the wire) opens
 the Inspector's **Shot** section (angle chips, why this angle, **Pin shot** or **Unpin shot**,
 **Mark reviewed**, **Reframe…**; a shot held by an open comment names it, "Held by a comment:

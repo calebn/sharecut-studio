@@ -18,6 +18,7 @@ import { withAbortTimeout } from "../utils/abortTimeout";
 import { errorMessage, openPathFailure } from "../utils/apiError";
 import { homeUrl, projectUrl } from "../utils/projectUrl";
 import { toastCopy } from "../utils/toastCatalog";
+import { saveLivePinBeforeLeaving } from "../video/leavingProgram";
 import { registerCommand } from "./execute";
 import { enqueueTrackMutate } from "./trackMutation";
 import type { ExecuteResult } from "./types";
@@ -136,6 +137,7 @@ function closeProjectAndGoHome(failure: string): ExecuteResult {
   useDawStore.getState().announceStatus(toastCopy("project.closing"));
   const projectPath = useDawStore.getState().projectPath;
   void (async () => {
+    await saveLivePinBeforeLeaving();
     try {
       await withAbortTimeout(
         PROJECT_CLOSE_TIMEOUT_MS,
@@ -225,6 +227,7 @@ async function resolveOpenTarget(given: string): Promise<OpenTargetOutcome> {
   }
   if ("unavailable" in picked && picked.unavailable) {
     // No OS folder picker here: Home's Open other asks for the folder in a path field.
+    await saveLivePinBeforeLeaving();
     window.location.assign(homeUrl(window.location.href, { openOther: true }));
     return { kind: "navigated" };
   }
@@ -257,6 +260,9 @@ async function drainProjectOpens(initialGiven: string): Promise<void> {
           .getState()
           .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
         break;
+      }
+      if (target.path !== useDawStore.getState().projectPath) {
+        await saveLivePinBeforeLeaving();
       }
       try {
         const out = await openEpisodeProject(target.path);

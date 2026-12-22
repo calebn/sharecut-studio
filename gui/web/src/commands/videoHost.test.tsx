@@ -334,6 +334,36 @@ describe("a selected shot", () => {
     expect(gate.ok).toBe(false);
   });
 
+  it("keeps the Inspector open on the shot that took this one's place", () => {
+    const cut = (...rows: readonly (readonly [string, number, number])[]) =>
+      programView({
+        mode: "auto",
+        cameras: CAMERAS,
+        shots: rows.map(([id, start, end]) =>
+          programShot(id, start, end, "cam-1"),
+        ),
+      });
+    const inspected = () => {
+      const { selection, inspectorKey } = useDawStore.getState();
+      return [selection, inspectorKey];
+    };
+    const { rerender } = mount(cut(["a", 0, 5], ["b", 5, 10]));
+    select("b");
+    act(() => useDawStore.getState().setInspectorOpen(true));
+    rerender({ video: cut(["a", 0, 6], ["c", 6, 10]) });
+    expect(inspected()).toEqual([{ kind: "shot", id: "c" }, "shot:c"]);
+    // A cut moved everything after it, so 6 s to 10 s is other material now.
+    act(() => {
+      const { project, setProject } = useDawStore.getState();
+      setProject({
+        ...project!,
+        timeline_duration_sec: 32,
+        video: cut(["a", 0, 6], ["d", 6, 10]),
+      });
+    });
+    expect(inspected()).toEqual([null, null]);
+  });
+
   it("moves review to the first unreviewed switch at the playhead when an edit re-cuts its shot", () => {
     const cut = (...ids: string[]) =>
       programView({

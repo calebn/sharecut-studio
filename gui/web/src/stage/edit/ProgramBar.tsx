@@ -18,6 +18,7 @@ import { dismissCard, isCardDismissed } from "../../video/programCardDismissal";
 import {
   canDirect,
   hasUnreviewed,
+  isFirstRun,
   programShown,
   syncedCameraCount,
 } from "../../video/videoProgramViewModel";
@@ -52,7 +53,7 @@ export function ProgramBar({
 
   const path = session.hostPath;
   const dismissed = dismissedHere?.[path] ?? isCardDismissed(path);
-  const saving = session.inFlightShotId !== null;
+  const saving = session.inFlightShotIds.length > 0;
   const review = session.reviewShotId
     ? video.shots.find((shot) => shot.id === session.reviewShotId)
     : undefined;
@@ -84,7 +85,7 @@ export function ProgramBar({
         </CommandButton>
       </>
     );
-  } else if (canDirect(video) && !dismissed) {
+  } else if (isFirstRun(video) && !dismissed) {
     label = "Direct the show";
     body = (
       <div className="program-bar-card">
@@ -115,7 +116,7 @@ export function ProgramBar({
       </div>
     );
   } else if (review) {
-    const held = saving && session.inFlightShotId === review.id;
+    const held = session.inFlightShotIds.includes(review.id);
     const cam = cams.find((c) => c.id === review.cam);
     const track = tracks?.find((t) => t.id === cam?.follows_track_id);
     body = (

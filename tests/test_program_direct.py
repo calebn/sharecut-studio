@@ -347,7 +347,7 @@ def test_a_full_direct_with_nothing_locked_equals_direct_episode() -> None:
     ]
     got = [(s.start, s.end, s.cam, s.reason) for s in project.timeline.program.shots]
     assert got == expected
-    assert switch_count(project.timeline.program.shots, TALK_SEC) == plan.switch_count
+    assert switch_count(project.timeline.program.shots) == len(expected)
 
 
 def test_an_unrounded_cut_inside_an_auto_program_saves(tmp_path: Path) -> None:

@@ -75,7 +75,7 @@ const WHEN_HINTS: Record<string, string> = {
   programReviewing:
     "While reviewing the director's switches, in Edit or with the Video studio open (desktop or tablet)",
   programHasUnreviewed: "The director made switches you have not reviewed",
-  programCanDirect: "Two synced cameras, manual mode and no shots yet",
+  programCanDirect: "Two synced cameras and the director off",
 };
 
 const MARKER_START = "<!-- keymap-cheatsheet:generated -->";

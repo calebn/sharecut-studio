@@ -17,6 +17,7 @@ import {
   PROGRAM_GRID_CYCLE,
   type ProgramGridLayout,
   type ProgramSwitchState,
+  shotReason,
 } from "./programSwitchState";
 
 export type { ProgramMode };
@@ -197,12 +198,14 @@ export const hasUnreviewed = (
   view?.shots.some((s) => s.source === "auto" && !s.reviewed) ?? false;
 
 export const canDirect = (
-  view: Pick<ProgramView, "cameras" | "shots" | "mode"> | null | undefined,
+  view: Pick<ProgramView, "cameras" | "mode"> | null | undefined,
 ): boolean =>
-  view != null &&
-  view.mode === "manual" &&
-  view.shots.length === 0 &&
-  syncedCameraCount(view) >= 2;
+  view != null && view.mode === "manual" && syncedCameraCount(view) >= 2;
+
+/** Nothing cut yet: the time to offer the director as a card. */
+export const isFirstRun = (
+  view: Pick<ProgramView, "cameras" | "shots" | "mode"> | null | undefined,
+): boolean => canDirect(view) && view?.shots.length === 0;
 
 export const programShown = (
   view: Pick<ProgramView, "cameras" | "shots"> | null | undefined,
@@ -486,21 +489,12 @@ export function buildShotInspectorModel(input: {
     (layout && layout !== "single" ? LAYOUT_LABELS.get(layout) : camLabel) ??
     camLabel;
   const speakerName = optStr(extras.speakerName, "speakerName");
-  const exp = explainShotAngle(
-    shot.reason?.trim()
-      ? shot.reason
-      : source === "pinned"
-        ? "manual_pin"
-        : "director_choice",
-    {
-      ...(speakerName ? { speakerName } : {}),
-      ...(cameraLabel ? { cameraLabel } : {}),
-      ...(extras.cutLeadMs !== undefined
-        ? { cutLeadMs: extras.cutLeadMs }
-        : {}),
-      lockedBy,
-    },
-  );
+  const exp = explainShotAngle(shotReason(shot), {
+    ...(speakerName ? { speakerName } : {}),
+    ...(cameraLabel ? { cameraLabel } : {}),
+    ...(extras.cutLeadMs !== undefined ? { cutLeadMs: extras.cutLeadMs } : {}),
+    lockedBy,
+  });
   return {
     ...BASE_INSPECTOR,
     ...exp,

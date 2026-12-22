@@ -34,10 +34,15 @@ function shotIdOf(command: ProgramCommand): string | null {
   }
 }
 
-function markInFlight(path: string, value: string | null) {
+function updateInFlight(
+  path: string,
+  next: (ids: readonly string[]) => readonly string[],
+): void {
   const { programSession, patchProgramSession } = useDawStore.getState();
   if (programSession?.hostPath === path) {
-    patchProgramSession({ inFlightShotId: value });
+    patchProgramSession({
+      inFlightShotIds: next(programSession.inFlightShotIds),
+    });
   }
 }
 
@@ -46,7 +51,7 @@ export async function sendProgram(
   command: ProgramCommand,
 ): Promise<ProgramOutcome> {
   const mine = shotIdOf(command) ?? NO_SHOT_IN_FLIGHT;
-  markInFlight(path, mine);
+  updateInFlight(path, (ids) => [...ids, mine]);
   try {
     const reply = await sendProgramCommand(path, command);
     if (reply.queued) {
@@ -76,9 +81,8 @@ export async function sendProgram(
       told: copy !== undefined,
     };
   } finally {
-    const live = useDawStore.getState().programSession;
-    if (live?.hostPath === path && live.inFlightShotId === mine) {
-      markInFlight(path, null);
-    }
+    updateInFlight(path, (ids) =>
+      ids.filter((_, index) => index !== ids.indexOf(mine)),
+    );
   }
 }

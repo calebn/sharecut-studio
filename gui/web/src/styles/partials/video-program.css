@@ -254,6 +254,10 @@
   color: var(--color-text-secondary);
 }
 
+.ui-control[data-variant="primary"] .program-bar-cap {
+  color: inherit;
+}
+
 .program-bar-card {
   display: flex;
   flex-direction: column;

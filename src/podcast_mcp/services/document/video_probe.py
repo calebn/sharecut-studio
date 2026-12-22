@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict
 from podcast_mcp.edits.program_direct import (
     LockedBy,
     comment_holds,
-    duration_of,
     locks,
     switch_count,
 )
@@ -97,10 +96,9 @@ def camera_frame_probe(project_path: Path | str, camera_id: str, at_sec: float) 
 
 def program_view(project: EpisodeProject) -> ProgramView:
     program = project.timeline.program
-    duration = duration_of(project)
     held = locks(project)
     commented = comment_holds(project)
-    count = switch_count(program.shots, duration)
+    count = switch_count(program.shots)
     return ProgramView(
         mode="auto" if program.director.enabled else "manual",
         director={name: getattr(program.director, name) for name in Director.model_fields},

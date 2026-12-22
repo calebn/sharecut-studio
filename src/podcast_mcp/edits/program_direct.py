@@ -246,7 +246,7 @@ def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set
             same = (old.start, old.end) == (start, end)
             shots.append(old if same else old.model_copy(update={"start": start, "end": end}))
             continue
-        reason = ENGINE_REASON[sh.reason]
+        reason = ENGINE_REASON.get(sh.reason)  # a part of a shot whose pin is gone has none
         twin = dropped.get((sh.camera_id, start, end))
         if twin is not None:
             shots.append(twin.model_copy(update={"reason": reason}))
@@ -347,11 +347,6 @@ def direct_full(project: EpisodeProject) -> None:
     redirect_program(project, [(0.0, duration_of(project))], 0.0)
 
 
-def switch_count(shots: Sequence[Shot], duration: float) -> int:
-    count, prev, cursor = 0, None, 0.0
-    for shot in sorted(shots, key=lambda s: (s.start, s.end)):
-        if shot.start - cursor > _EPS and prev is not None:
-            count, prev = count + 1, None
-        count += int(prev is not None and shot.cam != prev)
-        prev, cursor = shot.cam, max(cursor, shot.end)
-    return count + int(prev is not None and duration - cursor > _EPS)
+def switch_count(shots: Sequence[Shot]) -> int:
+    """How many shots the director chose: what review steps through, so every count agrees."""
+    return sum(shot.source == "auto" for shot in shots)

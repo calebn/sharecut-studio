@@ -199,6 +199,25 @@ describe("Program keys through the keymap listener", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it("keeps the preview when the fingers roll from one digit to the next", async () => {
+    setup(VIDEO);
+    act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));
+    const canvas = screen.getByTestId("canvas");
+    const preview = () => useDawStore.getState().programSession?.previewIndex;
+    const lift = (digit: string) =>
+      act(() => {
+        fireEvent.keyUp(canvas, { key: digit, code: `Digit${digit}` });
+      });
+    press(canvas, { key: "1", code: "Digit1", altKey: true });
+    await vi.waitFor(() => expect(preview()).toBe(0));
+    press(canvas, { key: "2", code: "Digit2", altKey: true });
+    await vi.waitFor(() => expect(preview()).toBe(1));
+    lift("1");
+    expect(preview()).toBe(1);
+    lift("2");
+    await vi.waitFor(() => expect(preview()).toBeNull());
+  });
+
   it("previews a camera while Alt is held and drops it when the digit is released", async () => {
     setup(VIDEO);
     act(() => useDawStore.getState().patchProgramSession({ studioOpen: true }));

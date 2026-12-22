@@ -7,6 +7,7 @@ import {
   type SheetScreen,
 } from "../../inspector/selectionSurface";
 import { useDawStore } from "../../state/dawStore";
+import { emptyProgramSession } from "../../state/programSessionSlice";
 import { inspectKeyOf } from "../../state/selection";
 import { clipRow, minimalProject, sampleTrack } from "../../test/fixtures";
 import { stubMatchMedia } from "../../test/matchMedia";
@@ -44,6 +45,27 @@ afterEach(() => {
 });
 
 describe("useInspectorOpen on the phone", () => {
+  it("hides a shot while the Video studio covers it and brings it back after", () => {
+    useDawStore.setState({
+      ...inspected({ kind: "shot", id: "s1" }),
+      programSession: emptyProgramSession("/tmp/p.json"),
+    });
+    const studio = (studioOpen: boolean) =>
+      act(() => useDawStore.getState().patchProgramSession({ studioOpen }));
+    for (const shell of ["phone", "desktop"] as const) {
+      const { result, unmount } = renderHook(() =>
+        useInspectorOpen(shell, "timeline"),
+      );
+      expect(result.current.open).toBe(true);
+      studio(true);
+      expect(result.current.open).toBe(false);
+      studio(false);
+      expect(result.current.open).toBe(true);
+      unmount();
+    }
+    useDawStore.setState({ programSession: null });
+  });
+
   it("opens the same sheet for a timeline target on every shell", () => {
     for (const shell of ["phone", "tablet", "desktop"] as const) {
       const { result } = renderHook(() => useInspectorOpen(shell, "timeline"));

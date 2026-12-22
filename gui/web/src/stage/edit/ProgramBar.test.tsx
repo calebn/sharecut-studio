@@ -131,6 +131,33 @@ describe("ProgramBar", () => {
     );
   });
 
+  it("offers Direct the show under More beside pinned shots, not as the card", async () => {
+    open(
+      programView({
+        mode: "manual",
+        cameras: CAMERAS,
+        shots: [
+          programShot("p1", 0, 5, CAMERAS[0]!.id, {
+            source: "pinned",
+            locked_by: "pin",
+          }),
+        ],
+      }),
+    );
+    expect(screen.getByText("Director off · 1 pinned shot")).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Direct the show" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: /Direct the show/ }),
+    );
+    expect(sent).toHaveBeenCalledWith(PATH, {
+      kind: "mode",
+      payload: { mode: "auto" },
+    });
+  });
+
   it("keeps Not now on this device and tells where the command lives", async () => {
     open(FRESH);
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
