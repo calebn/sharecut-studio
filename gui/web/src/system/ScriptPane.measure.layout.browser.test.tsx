@@ -112,6 +112,14 @@ for (const theme of ["light", "dark"] as const) {
       expect(box.avatar?.width).toBe(20);
     });
 
+    it("shows the turn time without a hover", async () => {
+      await setup();
+      const box = await render(375);
+      const time = box.host.querySelector(".sys-script-time");
+      expect(matchMedia("(pointer: fine)").matches).toBe(true);
+      expect(time && getComputedStyle(time).opacity).toBe("1");
+    });
+
     it("switches layout at 28.5rem of Script width", async () => {
       await setup();
       expectStacked(await render(455));
