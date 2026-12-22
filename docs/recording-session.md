@@ -2006,16 +2006,16 @@ The upload poller keeps an `outage` fact for each upload pipe (`audio` today, so
 use the same gate, `uploadOutageGate` in `record/alertGates.ts`), while the device holds a segment.
 
 - A transient failure (no network, an abort, a timeout, or a 502, 503 or 504) is retried
-  every 2 s as before, and nothing is raised as failed for 30 s from the first one. The guest sees
+  every 2 s, and nothing is raised as failed for 30 s from the first one. The guest sees
   the connection alert and the Reconnecting pill. After Stop the dock keeps its Saving line.
-- Any other failure (a 403, another refusal, or a storage error) raises "Saving stopped." at once,
+- Any other failure (a refusal such as a 403, another server error, or a storage error) raises "Saving stopped." at once,
   and a later network failure does not take it back.
 - A status request that has no answer after 10 s is a failed pass. A part may take 60 s plus its
   size at 8 KiB/s. While a part is in flight and nothing has been acknowledged for 4 s, the
   poller also asks for status, so a silent host is noticed and a slow, moving upload is not
   called an outage.
-- A successful pass or a newly acknowledged part clears the outage. The host's own uploads use
-  the same 30 s.
+- A successful pass or a newly acknowledged part clears the outage. So does a status answer, if
+  only those in-flight status requests had failed. The host's own uploads use the same 30 s.
 
 ### Decision: Not now before connect closes the sheet and queues the decline
 
