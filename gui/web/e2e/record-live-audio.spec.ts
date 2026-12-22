@@ -81,7 +81,6 @@ async function watchSinks(page: Page): Promise<void> {
   });
 }
 
-/** Amplitude (0 to 1) of `hz` in what this page sends to its speakers now. */
 async function heard(page: Page, hz: number): Promise<number> {
   return page.evaluate((frequency) => {
     let loudest = 0;
