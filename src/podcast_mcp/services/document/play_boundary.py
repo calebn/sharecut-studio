@@ -218,8 +218,6 @@ class _PlayBoundary(_PlayCache):
         proposed_start, proposed_end = self._boundary_window(
             proposed, track_id, proposed_seam, pad_sec
         )
-        # No render_lock: these read the sources and write private temps and content-addressed
-        # files, so an audition never waits behind the proxy rebuild that follows an edit (#6008).
         current_path = self._boundary_render(
             current, track_id, expected_token, "current", current_start, current_end
         )
