@@ -119,6 +119,9 @@ __all__ = ["apply_ws_client_message", "apply_ws_viewer_state", "create_app"]
 
 log = logging.getLogger(__name__)
 
+# Response compression skips zip files, which gain nothing from it.
+_NEVER_GZIP = (*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/zip", *BUNDLE_FILE_TYPES)
+
 _DEAD_SHARE_HEAD = '<title>ShareCut Studio</title>\n    <meta name="robots" content="noindex" />'
 
 
@@ -406,11 +409,7 @@ def create_app(
     app.add_middleware(
         GZipMiddleware,
         minimum_size=500,
-        exclude_content_types=(
-            *DEFAULT_EXCLUDED_CONTENT_TYPES,
-            "application/zip",
-            *BUNDLE_FILE_TYPES,
-        ),
+        exclude_content_types=_NEVER_GZIP,
     )
     app.add_middleware(MaxBodySizeMiddleware, limit=gui_max_body_bytes())
     app.add_middleware(HostOriginBindingMiddleware)
