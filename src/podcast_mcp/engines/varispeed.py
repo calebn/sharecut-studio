@@ -7,12 +7,25 @@ clip, and plays that body through one ``VarispeedAudio`` that stretches it to it
 
 from __future__ import annotations
 
-from podcast_mcp.engines.audio import Audio, VarispeedAudio
+from typing import Any
+
+from podcast_mcp.engines.audio import VARISPEED_PHASE_SHIFT, Audio, VarispeedAudio
+from podcast_mcp.models.clip_timing import ClipTiming
 
 
 def source_frames(frames: int, scale: float) -> int:
     """The source frames that play over ``frames`` timeline frames at ``scale``."""
     return frames if scale == 1 else round(frames / scale)
+
+
+def timing_hash_payload(timing: ClipTiming) -> dict[str, Any]:
+    """A timed clip's render hash entries: its steps, and for drift the rate and resampler."""
+    payload: dict[str, Any] = {
+        "timing": [{"at": s.at, "delta_sec": s.delta_sec} for s in timing.steps]
+    }
+    if timing.drift_ppm:
+        payload |= {"drift_ppm": timing.drift_ppm, "varispeed_phase_shift": VARISPEED_PHASE_SHIFT}
+    return payload
 
 
 def drift_body(body: Audio, scale: float, timeline_sec: float, source_sec: float) -> Audio:

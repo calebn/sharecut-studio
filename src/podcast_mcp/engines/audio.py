@@ -157,10 +157,11 @@ class MaskAudio:
     source_transforms: tuple[FrameTransform, ...] = ()
 
 
-# Base rate of a varispeed resample. FFmpeg's resampler keeps rate times phases (256 here)
-# within an int, and this base still states a rate to 0.09 ppm.
+# Base rate of a varispeed resample. FFmpeg's resampler does not initialise when base times
+# phases, reduced against the target rate, exceeds INT32_MAX / 2. 128 phases keep every target
+# rate under that, and this base states a rate to 0.09 ppm.
 VARISPEED_BASE_RATE = 6_000_000
-VARISPEED_PHASE_SHIFT = 8
+VARISPEED_PHASE_SHIFT = 7
 
 
 @dataclass(frozen=True)

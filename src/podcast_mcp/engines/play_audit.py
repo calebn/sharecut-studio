@@ -23,6 +23,7 @@ from podcast_mcp.engines.mute_regions import (
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV, shell_micro_fade_ms
+from podcast_mcp.engines.varispeed import timing_hash_payload
 from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, Track, TrackRole
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic
@@ -128,9 +129,7 @@ def track_audio_payload(
         if c.timing is not None:
             # Only while set (drift only when nonzero), so older hashes stay valid. `method`
             # and `evidence` are provenance; they change no sample.
-            steps = c.timing.steps
-            clip_payload["timing"] = [{"at": s.at, "delta_sec": s.delta_sec} for s in steps]
-            clip_payload.update({"drift_ppm": c.timing.drift_ppm} if c.timing.drift_ppm else {})
+            clip_payload.update(timing_hash_payload(c.timing))
             clip_payload["micro_fade_ms"] = shell_micro_fade_ms([c], defaults)
         if c.bleed_restore is not None:
             clip_payload["bleed_restore"] = c.bleed_restore.model_dump(mode="json")

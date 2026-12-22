@@ -663,7 +663,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #6502: additive mono_chunks generator in ungated_audio (streams what load_mono_full returns);
 # track_evidence never calls it, and load_mono_full/held_mono_full are untouched, so recorded
 # track-evidence samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "6c0bc3d781963c75"
+# #6529: VARISPEED_PHASE_SHIFT only feeds the render of a VarispeedAudio, which plan_audio declines,
+# so recorded evidence is unchanged.
+EVIDENCE_CODE_PIN = "95d402b644e1b3c2"
 EVIDENCE_RECORD_REV_PIN = 3
 
 
