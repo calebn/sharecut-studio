@@ -118,13 +118,18 @@ export function installFocusTooltips(doc: Document = document): () => void {
       try {
         bubble.showPopover();
       } catch {
-        // Not in the top layer; it still draws at its z-index.
+        // Not in the top layer: drop the attribute, which would hide it, so it draws at its z-index.
+        bubble.removeAttribute("popover");
       }
     }
     place();
     watch = new view.MutationObserver(() => {
       if (!anchor || !bubble) return;
-      const next = anchor.isConnected ? tipOf(anchor) : null;
+      // A removed or reordered control can lose focus with no focusout.
+      const next =
+        anchor.isConnected && anchor === doc.activeElement
+          ? tipOf(anchor)
+          : null;
       if (next === null) return hide();
       if (bubble.textContent !== next) {
         bubble.textContent = next;
