@@ -743,3 +743,34 @@ def test_dispatch_guard_checks_real_head_current_main_and_ancestry(release_repo:
     assert run(current, head) != 0
     git(release_repo, "merge", "-q", "main", "--no-edit")
     assert run(current, git(release_repo, "rev-parse", "HEAD")) == 0
+
+
+def test_dispatch_guard_format_checks_abort_without_errexit(release_repo: Path) -> None:
+    # bash 3.2 (macOS) does not stop on a failing [[ ]] under set -e; running
+    # without -e shows the same thing on any bash.
+    workflow = load_github_yaml(ROOT / ".github/workflows/test.yml")
+    guard = next(
+        step["run"]
+        for step in workflow["jobs"]["pytest-quality"]["steps"]
+        if step.get("name") == "Verify final release integration identity"
+    )
+    git(release_repo, "remote", "add", "origin", str(release_repo))
+    base = git(release_repo, "rev-parse", "main")
+    head = git(release_repo, "rev-parse", "HEAD")
+
+    def run(expected_base: str, ref: str = "refs/heads/main") -> int:
+        return subprocess.run(
+            ["bash", "-o", "pipefail", "-c", guard],
+            cwd=release_repo,
+            env=os.environ
+            | {
+                "EXPECTED_BASE": expected_base,
+                "EXPECTED_BASE_REF": ref,
+                "EXPECTED_HEAD": head,
+            },
+            capture_output=True,
+        ).returncode
+
+    assert run(base) == 0
+    assert run(base[:12]) != 0
+    assert run(base, "main") != 0
