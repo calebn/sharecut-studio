@@ -153,8 +153,17 @@ export const TOAST_COPY = {
     `Undid ${undone} of ${total}. Can't undo the rest: the project changed since.`,
   "feedback.undoStale":
     "Can't undo: the project changed since. Nothing was undone.",
+  "framing.autoFound": (found: {
+    readonly face_frames: number;
+    readonly sampled_frames: number;
+    readonly confidence: number;
+    readonly split_recommended: boolean;
+  }) =>
+    `Auto-frame found faces in ${found.face_frames} of ${found.sampled_frames} frames, confidence ${Math.round(found.confidence * 100)}%${found.split_recommended ? ". Split view suggested." : ""}`,
   "framing.cameraCleared": "Cleared camera framing",
   "framing.cameraSaved": "Saved camera framing",
+  "framing.crop": (cx: number, cy: number, zoom: number) =>
+    `Crop at ${Math.round(cx * 100)}% across, ${Math.round(cy * 100)}% down, zoom ${zoom}x`,
   "framing.queued": "Framing change queued. Reconnect to send it.",
   "framing.shotCleared": "Cleared shot framing",
   "framing.shotSaved": "Saved shot framing. The shot is pinned.",

@@ -220,4 +220,33 @@ describe("useVideoWorkspace", () => {
       expect(useDawStore.getState().playheadSec).toBe(1);
     }
   });
+
+  it("keeps the last shot picked with the playhead at the end of the show", () => {
+    const path = "/episodes/ep-end.sharecut";
+    showEpisode(path, {
+      shots: [
+        programShot("shot-1", 0, 50, "cam-a"),
+        programShot("shot-2", 50, 60, "cam-a"),
+      ],
+    });
+    useDawStore.setState({
+      playheadSec: 60,
+      programSession: emptyProgramSession(path),
+    });
+    vi.mocked(seekTransport).mockClear();
+    const { result } = renderHook(() =>
+      useVideoWorkspace({ enabled: true, projectPath: path }),
+    );
+    const back = () => {
+      act(() => result.current.selectTab("monitor"));
+      act(() => result.current.selectTab("reframe"));
+    };
+    act(() => result.current.openReframeForShot("shot-2", "cam-a"));
+    expect(seekTransport).not.toHaveBeenCalled();
+    back();
+    expect(result.current.focusedShotId).toBe("shot-2");
+    act(() => result.current.selectShot("shot-1"));
+    back();
+    expect(result.current.focusedShotId).toBeNull();
+  });
 });

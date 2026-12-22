@@ -625,8 +625,6 @@ export type CropScope = {
   readonly key: string;
   /** The crop without the unsaved changes. */
   readonly saved: ShownCrop;
-  /** `saved` with what waits offline: what the project has once that is sent. */
-  readonly held: ShownCrop;
   readonly crop: ShownCrop;
   /** The camera's crop, which a shot without its own shows. */
   readonly cameraCrop: ShownCrop;
@@ -661,7 +659,6 @@ export function cropScope(
       shotId: null,
       key: cameraKey,
       saved: savedCamera,
-      held: heldCamera,
       crop: camera,
       cameraCrop: camera,
       own: false,
@@ -679,7 +676,6 @@ export function cropScope(
     shotId: shot.id,
     key,
     saved,
-    held: { ...saved, ...queued?.values },
     crop: { ...saved, ...shownEdits(edits, key, program) },
     cameraCrop,
     own: box !== null || queued !== undefined,
