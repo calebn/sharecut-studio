@@ -107,8 +107,10 @@ Two host-only routes sit beside the waiver: `POST /api/transcript/refine/done` (
 
 The host-only `POST /api/transcript/refine/waive` endpoint accepts `{path,
 reason}` and records the waiver through `TranscriptRefineService` with source
-`user`. The GUI exposes it only when an approval receives the transcript-refine
-gate error. A replayed (queued) approval refused by the gate shows the same
+`user`. The Edit inspector exposes it when an approval receives the
+transcript-refine gate error. Review offers it on the card as soon as a cut verb
+is pressed while the check is pending, also on a never-transcribed episode, which
+has no Check row or badge (the prompt then has no **Check** link). A replayed (queued) approval refused by the gate shows the same
 **Cut anyway** button in its **Needs attention**
 row in the Review queue. There is no text box: Cut anyway saves the canned reason "Cut anyway, chosen by the host". Share guests cannot use this recovery path; waiving never approves
 the pending edit automatically.

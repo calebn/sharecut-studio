@@ -948,6 +948,24 @@ describe("Review host opening selection", () => {
     ).toBeNull();
   });
 
+  it("still offers Cut anyway on a never-transcribed episode, which has no Check", async () => {
+    server.status = "pending";
+    server.pending = [F1];
+    useDawStore.getState().hydrate(PATH, { ...projectOf(), transcript: null });
+    useDawStore.setState({ stage: "review", guestMode: null });
+    render(<App />);
+    await waitFor(() => expect(heading()).toBe("filler f1"));
+    await waitFor(() => {
+      press("Enter");
+      expect(screen.getByRole("button", { name: "Cut anyway" })).toBeVisible();
+    });
+    expect(wire.post).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /^Check / })).toBeNull();
+    await userEvent.click(await cutAnyway());
+    await waitFor(() => expect(sent("ApproveEdits")).toHaveLength(1));
+    expect(order).toEqual(["waive", "ApproveEdits"]);
+  });
+
   it("keeps the card after a key was pressed on it before the Check arrived", async () => {
     server.status = "pending";
     const release = holdStatus();
