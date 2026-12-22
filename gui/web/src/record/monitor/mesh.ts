@@ -109,6 +109,7 @@ export class RecordMesh {
   private sendEnabled = true;
   private readonly peers = new Map<string, PeerSlot>();
   private readonly wanted = new Set<string>();
+  private readonly early = new Map<string, RecordSignal[]>();
   private readonly gens = new Map<string, number>();
   private localGen: number | undefined;
   private readonly reconnecting = new Set<string>();
@@ -266,6 +267,7 @@ export class RecordMesh {
       } else if (prev !== undefined && prev !== gen) {
         this.reconnectPeer(id);
       }
+      this.replayEarly(id);
     }
   }
 
@@ -324,6 +326,7 @@ export class RecordMesh {
     let slot = this.peers.get(msg.from);
     if (!slot) {
       if (!this.wanted.has(msg.from)) {
+        this.holdEarly(msg);
         return Promise.resolve();
       }
       slot = this.openPeer(msg.from);
@@ -331,8 +334,25 @@ export class RecordMesh {
     return this.enqueue(slot, () => this.applySignal(slot, msg));
   }
 
+  /** A peer can signal before this page's roster lists it; nothing resends it. */
+  private holdEarly(msg: RecordSignal): void {
+    const held = this.early.get(msg.from) ?? [];
+    held.push(msg);
+    while (held.length > PENDING_ICE_MAX) held.shift();
+    this.early.set(msg.from, held);
+  }
+
+  private replayEarly(peerId: string): void {
+    const held = this.early.get(peerId) ?? [];
+    this.early.delete(peerId);
+    for (const msg of held) {
+      void this.handleSignal(msg).catch((err: unknown) => this.onError?.(err));
+    }
+  }
+
   dispose(): void {
     this.closed = true;
+    this.early.clear();
     this.unbindNetworkListeners();
     this.wanted.clear();
     this.reconnecting.clear();
@@ -766,6 +786,7 @@ export class RecordMesh {
       this.dirtyGens.delete(peerId);
       this.flightGen.delete(peerId);
       this.gens.delete(peerId);
+      this.early.delete(peerId);
     }
     this.restarting.delete(peerId);
     this.paths.delete(peerId);
