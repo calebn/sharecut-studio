@@ -309,13 +309,15 @@ export function endRoomReadiness(
   }
   if (lacking.length > 0) {
     const people = Array.from(new Set(lacking.map((entry) => entry.id))).map(
-      (id) => ({
-        participant_id: id,
-        name:
-          snapshot.participants
-            .filter((p) => p.participant_id === id)
-            .map(participantName)[0] || "a guest",
-      }),
+      (id) => {
+        const person = snapshot.participants.find(
+          (p) => p.participant_id === id,
+        );
+        return {
+          participant_id: id,
+          name: (person && participantName(person)) || "a guest",
+        };
+      },
     );
     return {
       status: "lost",
