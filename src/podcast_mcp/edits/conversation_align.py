@@ -27,6 +27,7 @@ from podcast_mcp.edits.align_lag_steps import LATENCY_RATE
 from podcast_mcp.edits.align_notes import (
     STEPS_NOT_CORRECTED,
     rate_kept_note,
+    uncorrected_drift_note,
     uncorrected_steps_note,
 )
 from podcast_mcp.engines import bleed_lag_segments, bleed_latency
@@ -201,6 +202,7 @@ class AlignResult:
     lag_segments: dict[str, bleed_lag_segments.LagSteps] = field(default_factory=dict)
     reference_note: str | None = None
     steps_note: str | None = None
+    drift_note: str | None = None
     lane_rates: dict[str, float] = field(default_factory=dict)
     _retained_timed_clips: frozenset[tuple[str, str]] = field(
         default_factory=frozenset, init=False, repr=False, compare=False
@@ -228,7 +230,7 @@ class AlignResult:
             parts = [f"{p.track_id}:{p.offset_sec:+.2f}s/{p.method}" for p in moved]
             listed = _list_preview(parts)
             base = f"{len(moved)} moved ({listed}); ref={self.reference_track_id}"
-        notes: list[str] = []
+        notes: list[str] = [self.drift_note] if self.drift_note else []
         if retained:
             notes.append(f"kept existing timing for {_list_preview(retained)}")
         locked = sorted({p.track_id for p in self.plans if p.method in ("hold", "manual")})
@@ -1646,7 +1648,7 @@ def plan_with_steadier_reference(
     *,
     defaults: EffectiveConfig,
 ) -> AlignResult:
-    """:func:`_plan_with_steadier_reference`, then say where latency steps were left uncorrected."""
+    """:func:`_plan_with_steadier_reference`, then say what drift and latency steps were left."""
     result = _plan_with_steadier_reference(project, defaults=defaults)
     result.lane_rates = {
         c.track_id: c.timing.drift_ppm for c in project.clips if c.timing and c.timing.drift_ppm
@@ -1661,6 +1663,7 @@ def plan_with_steadier_reference(
             plan.detail = (
                 f"{plan.detail}; {rate_kept_note([plan.track_id], result.lane_rates, named=False)}"
             )
+    result.drift_note = uncorrected_drift_note(project, result)
     note = uncorrected_steps_note(
         result.latency, result.reference_track_id, [p.detail for p in result.plans]
     )

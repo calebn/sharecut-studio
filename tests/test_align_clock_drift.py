@@ -208,6 +208,8 @@ def _call(
     repeats: int = 3,
     steps_on: str = "audra",
     tail_on: str = "lana",
+    seed: int = 21,
+    gated: tuple[str, ...] = ("audra",),
 ) -> ProjectWorkspace:
     """A 26 minute three-way call: ``lana`` runs 145 ms late, ``audra`` (gated) 100 ms late.
 
@@ -219,9 +221,10 @@ def _call(
         latency={"audra": 0.1, "lana": 0.145},
         ppm={"audra": ppm, "caleb": caleb_ppm} if ppm or caleb_ppm else None,
         steps={steps_on: steps} if steps else None,
-        gated=("audra",),
+        gated=gated,
         tail_sec={tail_on: lana_tail_sec},
         repeats=repeats,
+        seed=seed,
     )
     lengths = {name: samples.size / bh.RATE for name, samples in audio.items()}
     return bh.workspace(tmp_path, audio, duration_sec=lengths)
@@ -426,3 +429,48 @@ def test_a_reference_with_steps_and_no_real_trend_moves_nothing_on_rerun(tmp_pat
     assert len(placed) == 1 and "not corrected" not in placed.pop()
     moved = [next(p.offset_sec for p in r.plans if p.track_id == "audra") for r in runs]
     assert moved == pytest.approx([moved[0]] * 3, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("seed", "gated", "tail_sec", "repeats"),
+    [
+        (21, ("audra",), 0.0, 3),  # one lane moved, nothing said
+        (7, ("audra",), 1.0, 3),  # the other lanes left in place
+        (3, (), 1.0, 5),  # the other lanes only proposed
+    ],
+)
+def test_a_longest_file_that_drifts_with_small_steps_is_named_as_not_corrected(
+    tmp_path: Path, seed: int, gated: tuple[str, ...], tail_sec: float, repeats: int
+) -> None:
+    """With 60 ms jitter-buffer steps on an 80 ppm slow reference, no clock rate gets written."""
+    ws = _call(
+        tmp_path,
+        ppm=80.0,
+        steps=0.06,
+        lana_tail_sec=tail_sec,
+        tail_on="audra",
+        repeats=repeats,
+        seed=seed,
+        gated=gated,
+    )
+
+    runs = _again(ws, runs=2)
+
+    assert runs[0].reference_track_id == "audra"
+    assert all(c.timing is None for c in ws.project.clips)
+    for result in runs:
+        summary = result.summary()
+        assert "clock drift not corrected: audra (audra.wav)" in summary
+        assert "nudge" in summary and "replace that file" in summary
+        assert "caleb (caleb.wav)" not in summary and "lana (lana.wav)" not in summary
+
+
+@pytest.mark.parametrize("seed", [21, 7])
+@pytest.mark.parametrize(("ppm", "steps"), [(0.0, 0.0), (0.0, 0.06), (80.0, 0.0)])
+def test_a_healthy_or_corrected_call_is_not_told_about_clock_drift(
+    tmp_path: Path, seed: int, ppm: float, steps: float
+) -> None:
+    ws = _call(tmp_path, ppm=ppm, steps=steps, lana_tail_sec=1.0, tail_on="audra", seed=seed)
+
+    for result in _again(ws, runs=2):
+        assert "clock drift not corrected" not in result.summary()

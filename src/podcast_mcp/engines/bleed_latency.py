@@ -30,6 +30,12 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 
 from podcast_mcp.engines.bleed_echo import overlap_normalized_ncc
+from podcast_mcp.engines.bleed_lag_levels import (
+    MAX_LINEAR_DRIFT_RATE,
+    MIN_SUPPORTED_WINDOWS,
+    _drift_levels,
+    _has_steps,
+)
 from podcast_mcp.engines.envelope_lag import LEVEL_FLOOR_DB, PEER_OPEN_DB, envelope_lag
 
 FRAME_SEC = 0.03
@@ -44,7 +50,6 @@ _MIN_COARSE_QUIET_BLOCKS = 40
 WINDOW_SEC = 30.0
 DOMINANCE_DB = 6.0
 MIN_WINDOW_FRAMES = 100
-MIN_SUPPORTED_WINDOWS = 5
 MIN_LEVEL_WINDOWS = 10
 MIN_INLIER_SHARE = 0.6
 # Window lags within this of a pair's median are inliers; a solved pair residual beyond
@@ -59,10 +64,6 @@ TOLERANCE_SEC = 0.04
 # and four envelope hops. Re-measuring an aligned lane moves its estimate by a hop or
 # less (2.5 ms on the lab), well inside it.
 DEADBAND_SEC = 0.02
-# Clean linear crystal-oscillator clock drift (50-150 ppm typical, up to 300 ppm worst-case
-# consumer codec) stays modelable and solvable; steeper rates (e.g. 500 ppm runaway clock)
-# or erratic non-linear wandering are flagged as unmodelable drift.
-MAX_LINEAR_DRIFT_RATE = 300e-6
 MIN_LEVEL_DRIFT_RATE = 20e-6
 
 PairReason = Literal["consistent", "no_bleed", "scattered", "drifting"]
@@ -111,6 +112,10 @@ class PairLag:
     intercept_sec: float | None = None
     stepped: bool = False
     steps_only: bool = False
+    # The drift of the pair's plateau levels (:func:`_drift_levels`). Unlike the time-ordered
+    # slope, small steps do not hide it. Reported only; the solve does not read it.
+    clock_rate_sec_per_sec: float | None = None
+    clock_trend_sec: float | None = None
 
 
 @dataclass(frozen=True)
@@ -406,8 +411,9 @@ def measure_pair(
     slope = _theil_sen(times, lags, runs)
     stepped = steps_only = False
     fit = _line_fit(times, lags, runs, slope, tolerance_sec, deadband_sec)
+    levels = _drift_levels(times, lags, deadband_sec) if inliers >= MIN_LEVEL_WINDOWS else None
+    clock_rate = levels[1] if levels else None
     if by_level and fit.reason == "drifting" and inliers >= MIN_LEVEL_WINDOWS:
-        levels = _drift_levels(times, lags, deadband_sec)
         leveled = levels and _line_fit(
             times, lags, levels[0], levels[1], tolerance_sec, deadband_sec, stepped_ok=True
         )
@@ -434,7 +440,47 @@ def measure_pair(
         intercept_sec=_centre_intercept(times, lags, slope),
         stepped=stepped,
         steps_only=steps_only,
+        clock_rate_sec_per_sec=clock_rate,
+        clock_trend_sec=None if clock_rate is None else clock_rate * float(np.ptp(times)),
     )
+
+
+def clock_drift_lane(solution: LatencySolution) -> tuple[str, float] | None:
+    """The one lane whose clock drifts against every other, with its drift in seconds.
+
+    Needs at least three tracks. Every measured pair touching the lane drifts the same way
+    (over the tolerance, at ``MIN_LEVEL_DRIFT_RATE`` or more), those pairs reach every other
+    track, and every measured pair among the other tracks holds steady. Anything less
+    names no lane.
+    """
+    measured = [p for p in solution.pairs if p.clock_rate_sec_per_sec is not None]
+    tracks = {t.track_id for t in solution.tracks}
+    if len(tracks) < 3:
+        return None
+
+    def drifts(p: PairLag) -> bool:
+        return (
+            abs(p.clock_trend_sec or 0.0) > solution.settings.tolerance_sec
+            and abs(p.clock_rate_sec_per_sec or 0.0) >= MIN_LEVEL_DRIFT_RATE
+        )
+
+    found: list[tuple[str, float]] = []
+    for lane in sorted(tracks):
+        touching = [p for p in measured if lane in (p.source_track_id, p.mic_track_id)]
+        others = [p for p in measured if p not in touching]
+        reached = {t for p in touching for t in (p.source_track_id, p.mic_track_id)}
+        if reached != tracks or not others or any(map(drifts, others)):
+            continue
+        if not all(map(drifts, touching)):
+            continue
+        rates = [
+            float(p.clock_rate_sec_per_sec or 0.0) * (1 if p.source_track_id == lane else -1)
+            for p in touching
+        ]
+        if min(rates) > 0 or max(rates) < 0:
+            trend = float(np.median([abs(p.clock_trend_sec or 0.0) for p in touching]))
+            found.append((lane, trend))
+    return found[0] if len(found) == 1 else None
 
 
 def _drifts(fit: _LineFit, slope: float, tolerance_sec: float) -> bool:
@@ -445,53 +491,6 @@ def _drifts(fit: _LineFit, slope: float, tolerance_sec: float) -> bool:
 def _centre_intercept(times: np.ndarray, lags: np.ndarray, slope: float) -> float:
     """The lag line at second 0; a window's lag holds at its centre, not its first frame."""
     return float(np.median(lags - slope * (times + WINDOW_SEC / 2)))
-
-
-def _drift_levels(
-    times: np.ndarray, lags: np.ndarray, deadband_sec: float
-) -> tuple[np.ndarray, float] | None:
-    """Windows labelled by their plateau level, and the drift rate that lines them up.
-
-    A latency that steps and holds, on a clock that drifts, draws parallel sloped
-    plateaus. The rate is the one that puts the most window pairs within ``deadband_sec``
-    of each other once the slope is taken out (the smallest on a tie, so a steady lane
-    keeps none); the windows are then grouped into levels, the rate is refined from pairs
-    inside one level, and the grouping is redone. ``None`` unless the levels are few and
-    long-lived: each holds at least ``MIN_SUPPORTED_WINDOWS`` windows on average, so a
-    scatter of lags does not become a staircase of one-window levels that fits anything.
-    """
-    rates = np.linspace(-MAX_LINEAR_DRIFT_RATE, MAX_LINEAR_DRIFT_RATE, 301)
-    gap = lags[:, None] - lags[None, :]
-    span = times[:, None] - times[None, :]
-    close = np.array([(np.abs(gap - rate * span) <= deadband_sec).sum() for rate in rates])
-    best = np.flatnonzero(close == close.max())
-    rate = float(rates[best[np.argmin(np.abs(rates[best]))]])
-    labels = _level_labels(lags - rate * times, deadband_sec)
-    same = (labels[:, None] == labels[None, :]) & (span > 0)
-    if same.any():
-        rate = float(np.median((gap / np.where(span == 0, 1.0, span))[same]))
-        labels = _level_labels(lags - rate * times, deadband_sec)
-    if labels.max() + 1 > times.size / MIN_SUPPORTED_WINDOWS:
-        return None
-    return labels, rate
-
-
-def _has_steps(
-    times: np.ndarray, lags: np.ndarray, levels: tuple[np.ndarray, float], tolerance_sec: float
-) -> bool:
-    """Whether two levels each hold ``MIN_SUPPORTED_WINDOWS`` windows and sit over the tolerance apart."""
-    labels, rate = levels
-    held = np.flatnonzero(np.bincount(labels) >= MIN_SUPPORTED_WINDOWS)
-    centres = [float(np.median((lags - rate * times)[labels == k])) for k in held]
-    return len(centres) >= 2 and max(centres) - min(centres) > tolerance_sec
-
-
-def _level_labels(values: np.ndarray, deadband_sec: float) -> np.ndarray:
-    """Label ``values`` by level: sorted neighbours more than ``deadband_sec`` apart split."""
-    order = np.argsort(values)
-    labels = np.empty(values.size, dtype=int)
-    labels[order] = np.concatenate([[0], np.cumsum(np.diff(values[order]) > deadband_sec)])
-    return labels
 
 
 class _LineFit(NamedTuple):
