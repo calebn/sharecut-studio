@@ -94,7 +94,14 @@ async function expectCardFits(card: Locator, width: number): Promise<void> {
     const popup = el.closest(".ui-menu-popup") ?? el;
     const rects = [el, popup].map((node) => node.getBoundingClientRect());
     const clipped = [el, ...el.querySelectorAll("*")]
-      .filter((node) => node.scrollWidth > node.clientWidth + 1)
+      .filter(
+        (node) =>
+          node.scrollWidth > node.clientWidth + 1 &&
+          !(
+            node.matches(".avatar-card-name") &&
+            getComputedStyle(node).textOverflow === "ellipsis"
+          ),
+      )
       .map((node) => node.className);
     return { rects: rects.map((r) => [r.left, r.right]), clipped };
   });
@@ -376,10 +383,9 @@ test.describe("people show link roles on a phone", () => {
             const menu = await openPeopleMenu(page, faceNamed(page, named));
             await expect(menu).toContainText(LONG_NAME);
             await expect(menu).toContainText("Commenter");
-            await expectCardFits(
-              menu.locator(".avatar-card[role=group]").first(),
-              PHONE.width,
-            );
+            const card = menu.locator(".avatar-card[role=group]").first();
+            await expect(card).toHaveAttribute("aria-label", named);
+            await expectCardFits(card, PHONE.width);
             await page.keyboard.press("Escape");
           }
         },
