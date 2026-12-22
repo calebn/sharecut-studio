@@ -37,6 +37,8 @@ async function pendingSnapshot(page: Page) {
     pending_edits: {
       id: string;
       track_id: string;
+      type: string;
+      timebase?: string;
       source_start: number;
       source_end: number;
     }[];
@@ -62,6 +64,13 @@ test("pending suggestions show a compact card, keep drafts and save a typed star
       start: 2,
       end: 8,
       snap: false,
+      expected: {
+        track_id: created!.track_id,
+        type: created!.type,
+        timebase: created!.timebase ?? "source",
+        start: created!.source_start,
+        end: created!.source_end,
+      },
     },
     projectPath,
   );
