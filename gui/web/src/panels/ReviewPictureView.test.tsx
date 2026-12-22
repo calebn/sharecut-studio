@@ -141,12 +141,19 @@ describe("ReviewPictureView", () => {
     );
 
     expect(screen.getByText("540p")).toBeInTheDocument();
-    expect(screen.getByText("review/tok-1/540p/seg-0.mp4")).toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "review/tok-1/540p/seg-0.mp4",
+    );
+    expect(container.textContent).not.toContain("tok-1");
     expect(container.textContent).not.toContain("/var/host");
 
     await user.click(screen.getByRole("radio", { name: "Save data" }));
     expect(screen.getByText("360p")).toBeInTheDocument();
-    expect(screen.getByText("review/tok-1/360p/seg-0.mp4")).toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "review/tok-1/360p/seg-0.mp4",
+    );
     expect(
       window.localStorage.getItem("sharecut:review-picture:save-data:tok-1"),
     ).toBe("save_data");
@@ -162,13 +169,98 @@ describe("ReviewPictureView", () => {
       thumbnailStillKey: "review/tok-1/stills/still-0.jpg",
       segmentHash: "hash-still",
     });
-    expect(
-      screen.getByText(
-        /Attached frame @ 6\.50s \(rev-v2\): review\/tok-1\/stills\/still-0\.jpg/,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Attached the frame at 0:07.")).toBeInTheDocument();
 
     await expectNoA11yViolations(container);
+  });
+
+  it("loads nothing of the picture once it is off, and remembers that", async () => {
+    const user = userEvent.setup();
+    const view = () => (
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        rawManifest={GUEST_MANIFEST}
+        storageKeyScope="tok-off"
+        quantizedTimeSec={4}
+      />
+    );
+    const { container, unmount } = render(view());
+    await user.click(screen.getByRole("radio", { name: "Off" }));
+    expect(container.querySelector("video, img")).toBeNull();
+    expect(
+      screen.getByText("Picture is off. Audio plays as usual."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Attach frame to comment" }),
+    ).toBeDisabled();
+    await expectNoA11yViolations(container);
+    unmount();
+
+    const again = render(view());
+    expect(again.container.querySelector("video, img")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Off" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Auto" }));
+    expect(again.container.querySelector("video")).not.toBeNull();
+  });
+
+  it("shows only a still before the first play, and no video without one", () => {
+    const { container, rerender } = render(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        rawManifest={GUEST_MANIFEST}
+        started={false}
+      />,
+    );
+    expect(container.querySelector("img")).toHaveAttribute(
+      "src",
+      "review/tok-1/stills/still-0.jpg",
+    );
+    expect(container.querySelector("video")).toBeNull();
+    expect(screen.getByText("Still")).toBeInTheDocument();
+
+    const noStill = {
+      ...GUEST_MANIFEST,
+      entries: GUEST_MANIFEST.entries.filter(
+        (entry) => entry.tier !== "full_res_still",
+      ),
+    };
+    rerender(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        rawManifest={noStill}
+        started={false}
+      />,
+    );
+    expect(container.querySelector("video, img")).toBeNull();
+    expect(screen.getByText("Press Play to see the picture.")).toBeVisible();
+
+    const opensLater = {
+      ...noStill,
+      entries: noStill.entries.map((entry) => ({ ...entry, startSec: 5 })),
+    };
+    rerender(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        rawManifest={opensLater}
+        started={false}
+      />,
+    );
+    expect(screen.getByText("No picture here; audio continues.")).toBeVisible();
+    expect(screen.queryByText("360p")).toBeNull();
+
+    rerender(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        rawManifest={noStill}
+        started={true}
+      />,
+    );
+    expect(container.querySelector("video")).not.toBeNull();
   });
 
   it("shows pinned missing fallback and egress-exhausted audio-only state cleanly", () => {
@@ -348,12 +440,10 @@ describe("ReviewPictureView", () => {
     expect(img).toHaveAttribute("data-media-kind", "still");
     await expectNoA11yViolations(container);
 
-    // Media error hides broken <img> cleanly while keeping fallback URI/tier copy visible.
+    // Media error hides the broken <img> and says so, without showing the address.
     fireEvent.error(img as HTMLImageElement);
     expect(container.querySelector("img")).toBeNull();
-    expect(
-      screen.getByText("/api/review/tok-1/stills/still-0.jpg"),
-    ).toBeInTheDocument();
+    expect(container.textContent).not.toContain("tok-1");
 
     // Switching to another active URL recovers cleanly; switching to proxy renders <video>.
     rerender(
@@ -433,9 +523,6 @@ describe("ReviewPictureView", () => {
     fireEvent.error(firstImg as HTMLImageElement);
 
     expect(container.querySelector("img")).toBeNull();
-    expect(
-      screen.getByText("/api/review/tok-1/stills/still-retry.jpg"),
-    ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
       "Picture couldn't load; audio review stays active.",
     );

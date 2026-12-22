@@ -159,7 +159,6 @@ describe("GuestReviewPicture", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "Review picture" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("review/tok-1/360p/seg-0.mp4")).toBeInTheDocument();
     expect(container.querySelector("video")).toHaveAttribute(
       "src",
       "review/tok-1/360p/seg-0.mp4",
@@ -305,6 +304,15 @@ describe("GuestReviewPicture", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "Review picture" }),
     ).toBeInTheDocument();
+    // Nothing of the video loads until the guest plays or moves the playhead.
+    expect(container.querySelector("video, img")).toBeNull();
+    expect(screen.getByText("Press Play to see the picture.")).toBeVisible();
+    expect(screen.queryByText("360p")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Attach frame to comment" }),
+    ).toBeEnabled();
+    act(() => useDawStore.setState({ playheadSec: 1 }));
+    act(() => useDawStore.setState({ playheadSec: 0 }));
     expect(container.querySelector("video")).toHaveAttribute(
       "src",
       "/api/review/tok-boot/picture/fp1/proxies/360p/seg_00000.mp4",

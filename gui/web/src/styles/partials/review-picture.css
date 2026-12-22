@@ -77,14 +77,6 @@
   background: var(--color-bg-elevated);
 }
 
-.review-picture-caption {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
 .review-picture-meta {
   margin: 0;
   font-family: var(--font-family-mono);

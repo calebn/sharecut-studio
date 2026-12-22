@@ -126,25 +126,28 @@ describe("GuestReviewPicture live quantized playback and capability gate", () =>
       />,
     );
 
-    expect(
-      screen.getByText("review/tok-live/540p/seg-0.mp4"),
-    ).toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "review/tok-live/540p/seg-0.mp4",
+    );
 
     // Sub-10s playhead changes keep the seg-0 bucket without changing DOM.
     act(() => {
       useDawStore.setState({ playheadSec: 8.75 });
     });
-    expect(
-      screen.getByText("review/tok-live/540p/seg-0.mp4"),
-    ).toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "review/tok-live/540p/seg-0.mp4",
+    );
 
     // Crossing into the 20s bucket switches the displayed segment and still.
     act(() => {
       useDawStore.setState({ playheadSec: 24.35 });
     });
-    expect(
-      screen.getByText("review/tok-live/540p/seg-20.mp4"),
-    ).toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "review/tok-live/540p/seg-20.mp4",
+    );
 
     await user.click(
       screen.getByRole("button", { name: "Attach frame to comment" }),
