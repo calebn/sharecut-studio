@@ -188,6 +188,34 @@ afterEach(() => {
 });
 
 describe("monitor resource original lifecycle", () => {
+  it("holds each remote stream in a muted playing element until the peer goes", async () => {
+    const playing: HTMLMediaElement[] = [];
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockImplementation(function (this: HTMLMediaElement) {
+        playing.push(this);
+        return Promise.resolve();
+      });
+    const pause = vi
+      .spyOn(HTMLMediaElement.prototype, "pause")
+      .mockImplementation(() => undefined);
+    const { unmount } = renderHook(() => useRecordMonitor(args()));
+    track("first");
+    track("second");
+    const [first, second] = playing;
+    expect(playing.map((el) => el.muted)).toEqual([true, true]);
+    expect(first!.srcObject).toBeNull();
+    expect(second!.srcObject).toEqual({ id: "second" });
+    act(() => fixture.meshes[0]!.onRemoteGone("peer"));
+    await tick(10);
+    expect(second!.srcObject).toBeNull();
+    track("third");
+    unmount();
+    expect(playing[2]!.srcObject).toBeNull();
+    play.mockRestore();
+    pause.mockRestore();
+  });
+
   it("retains peer feedback in disable layout, then clears feedback but keeps error and generation", async () => {
     const initial = args();
     const seen: { input: Args; monitor: Monitor }[] = [];
