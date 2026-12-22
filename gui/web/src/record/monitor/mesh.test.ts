@@ -214,7 +214,8 @@ describe("RecordMesh", () => {
     mesh.syncPeers(["B"]);
     await flush();
     await flush();
-    expect(created[0]?.transceivers).toEqual([{ direction: "sendrecv" }]);
+    expect(created[0]?.transceivers).toEqual([]);
+    expect(created[0]?.senders).toHaveLength(1);
     expect(created[0]?.senders[0]?.track?.kind).toBe("audio");
     mesh.setSendEnabled(false);
     expect(created[0]?.senders[0]?.track?.enabled).toBe(false);
@@ -513,7 +514,7 @@ describe("RecordMesh", () => {
     mesh.dispose();
   });
 
-  it("ignores signals whose connected_wall_ms does not match the mesh gen", async () => {
+  it("reads a signal's connected_wall_ms as this page's own connection", async () => {
     const created: FakePC[] = [];
     const mesh = new RecordMesh({
       localId: "C",
@@ -528,24 +529,79 @@ describe("RecordMesh", () => {
         return pc as unknown as RTCPeerConnection;
       },
     });
-    mesh.syncPeers([{ id: "B", gen: 5 }]);
+    mesh.syncPeers([{ id: "B", gen: 9 }], 5);
     await flush();
-    await mesh.handleSignal({
-      type: "Signal",
-      from: "B",
-      to: "C",
-      connected_wall_ms: 4,
-      description: { type: "offer", sdp: "stale" },
-    });
+    const offer = (connected_wall_ms: number, sdp: string) =>
+      mesh.handleSignal({
+        type: "Signal",
+        from: "B",
+        to: "C",
+        connected_wall_ms,
+        description: { type: "offer", sdp },
+      });
+    await offer(4, "for an earlier connection of this page");
     expect(created[0]?.remoteDescription).toBeNull();
+    await offer(5, "current");
+    expect(created[0]?.remoteDescription?.sdp).toBe("current");
+    await offer(6, "newer than the roster this page holds");
+    expect(created[0]?.remoteDescription?.sdp).toBe(
+      "newer than the roster this page holds",
+    );
+    mesh.dispose();
+  });
+
+  it("sends on the audio transceiver that a peer's offer created", async () => {
+    const offered = { direction: "recvonly" };
+    class OfferedPC extends FakePC {
+      override async setRemoteDescription(desc: {
+        type: string;
+        sdp: string;
+      }) {
+        await super.setRemoteDescription(desc);
+        const sender: FakeSender = {
+          track: null,
+          replaceTrack: async (next) => {
+            sender.track = next as FakeSender["track"];
+          },
+        };
+        this.senders.push(sender);
+        Object.assign(offered, {
+          sender,
+          receiver: { track: { kind: "audio" } },
+        });
+      }
+      getTransceivers() {
+        return "sender" in offered ? [offered] : [];
+      }
+    }
+    const created: OfferedPC[] = [];
+    const sent: Array<{ description?: { type: string } }> = [];
+    const mesh = new RecordMesh({
+      localId: "C",
+      role: "guest",
+      localStream: null,
+      send: (payload) => sent.push(payload),
+      onRemoteTrack: () => undefined,
+      onRemoteGone: () => undefined,
+      createPeer: (config) => {
+        const pc = new OfferedPC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+    mesh.syncPeers(["B"]);
     await mesh.handleSignal({
       type: "Signal",
       from: "B",
       to: "C",
-      connected_wall_ms: 5,
-      description: { type: "offer", sdp: "fresh" },
+      description: { type: "offer", sdp: "remote" },
     });
-    expect(created[0]?.remoteDescription?.sdp).toBe("fresh");
+    mesh.setLocalStream(stream());
+    await flush();
+    await flush();
+    expect(created[0]?.senders).toHaveLength(1);
+    expect(created[0]?.senders[0]?.track?.kind).toBe("audio");
+    expect(offered.direction).toBe("sendrecv");
     mesh.dispose();
   });
 
