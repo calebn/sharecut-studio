@@ -613,13 +613,10 @@ export function registerHostCommands(): void {
     "room.mute",
     roomKey((k) => k.mute),
   );
-  const startFromKey = roomKey((k) => k.start);
-  registerCommand("room.take", (): ExecuteResult => {
-    if (useRecordHostStore.getState().startPromptOpen) {
-      return { status: "ok" };
-    }
-    return startFromKey();
-  });
+  registerCommand(
+    "room.take",
+    roomKey((k) => k.start),
+  );
   registerCommand(
     "room.stop",
     roomKey((k) => k.stop),

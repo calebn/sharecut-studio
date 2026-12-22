@@ -109,6 +109,7 @@ import {
   trayTakes,
 } from "./recordStageModel";
 import { ANOTHER_CHANGE, Flow, type ShareFlow } from "./shareFlowContext";
+import { useCloseHiddenStartPrompt } from "./useCloseHiddenStartPrompt";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
 import { useSoloRoomStart } from "./useSoloRoomStart";
 import { useTunnelStatus } from "./useTunnelStatus";
@@ -694,6 +695,9 @@ function RecordStageBody({
           },
         }
       : undefined;
+  useCloseHiddenStartPrompt(
+    startPromptView?.open === true && phase.kind !== "preroll",
+  );
   const { onCreateRoom, onCreateSoloRoom, ourRoom } = useSoloRoomStart({
     room,
     project,

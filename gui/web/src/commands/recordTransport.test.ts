@@ -319,17 +319,38 @@ describe("record.start with a guest who has not joined", () => {
     await vi.waitFor(() =>
       expect(useRecordHostStore.getState().startPromptOpen).toBe(true),
     );
-    const handler = vi.fn();
+    expect(await execute("room.take")).toEqual({ status: "ok" });
+    await Promise.resolve();
+    expect(submit).not.toHaveBeenCalled();
+    expect(useRecordHostStore.getState().startPromptOpen).toBe(true);
+    setRoomKeys(null);
+  });
+
+  it("starts on R during a count even when a stale prompt flag is set", async () => {
+    const { setRoomKeys } = await import("../state/roomKeys");
+    useRecordHostStore.setState({
+      snapshot: recordSnapshot({
+        state: "lobby",
+        take_index: -1,
+        start_blockers: [],
+        pre_roll: { round: 1, requested_wall_ms: 0, duration_ms: 3000 },
+        pre_roll_left_ms: 3000,
+        participants: [
+          recordParticipant({ participant_id: "p_host", role: "host" }),
+        ],
+      }),
+      startPromptOpen: true,
+    });
     setRoomKeys({
       take: "idle",
-      start: handler,
+      start: () => void execute("record.start"),
       stop: undefined,
       pause: undefined,
       mute: undefined,
     });
     expect(await execute("room.take")).toEqual({ status: "ok" });
-    expect(handler).not.toHaveBeenCalled();
-    expect(submit).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]?.[0]).toBe("Start");
     setRoomKeys(null);
   });
 });
