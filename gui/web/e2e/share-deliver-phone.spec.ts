@@ -5,7 +5,11 @@ import { settleAnimations } from "./motion";
 import { createRecordRoom } from "./recordRoom";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
-import { createReviewShare } from "./shareNavigation";
+import {
+  createListenLink,
+  createReviewShare,
+  exportEpisode,
+} from "./shareNavigation";
 import {
   deliverPage,
   goToStage,
@@ -559,7 +563,7 @@ for (const { cell, theme } of withAppearance(CELLS)) {
     }) => {
       await withShareableProject(async (projectPath) => {
         await openProject(page, projectPath);
-        await createReviewShare(page, projectPath, "viewer");
+        await createListenLink(page, projectPath);
         await setRootFontSize(page, LARGE_ROOT_PX);
         await setTheme(page, theme);
         await goToStage(page, "deliver");
@@ -716,10 +720,11 @@ for (const { cell, theme } of withAppearance(SENTENCE_CELLS)) {
       });
     });
 
-    test("the Deliver Listen row says Made when you copy it in full", async ({
+    test("the Deliver Listen row says Not shared yet in full", async ({
       page,
     }) => {
       await withShareableProject(async (projectPath) => {
+        await exportEpisode(page, projectPath);
         await openProject(page, projectPath);
         await setRootFontSize(page, cell.root);
         await setTheme(page, theme);
@@ -730,7 +735,7 @@ for (const { cell, theme } of withAppearance(SENTENCE_CELLS)) {
         });
         await region.scrollIntoViewIfNeeded();
         await expect(region).toBeVisible();
-        const sentence = region.getByText("Made when you copy it", {
+        const sentence = region.getByText("Not shared yet", {
           exact: true,
         });
         await expect(sentence).toBeVisible();
@@ -882,7 +887,7 @@ for (const { cell, theme } of withAppearance(CELLS)) {
       }) => {
         await withShareableProject(async (projectPath) => {
           await openProject(page, projectPath);
-          await createReviewShare(page, projectPath, "viewer");
+          await createListenLink(page, projectPath);
           await setRootFontSize(page, rootPx);
           await setTheme(page, theme);
           await goToStage(page, "deliver");
@@ -1319,6 +1324,7 @@ test.describe("phone system share sheet for Listen link (H10)", () => {
           },
         });
       });
+      await exportEpisode(page, projectPath);
       await openProject(page, projectPath);
       await goToStage(page, "deliver");
       await openDeliverOutput(page, "Listen link");
@@ -1327,11 +1333,14 @@ test.describe("phone system share sheet for Listen link (H10)", () => {
       });
       await region.scrollIntoViewIfNeeded();
 
+      const makeBtn = region.getByRole("button", {
+        name: "Share link to the episode",
+      });
+      await expect(makeBtn).toBeVisible();
+      await makeBtn.tap();
       const shareBtn = region.getByRole("button", {
         name: "Share listen link",
       });
-      await expect(shareBtn).toBeVisible();
-      await shareBtn.tap();
       await expect(
         region.getByRole("button", { name: "Copied listen link" }),
       ).toBeVisible();

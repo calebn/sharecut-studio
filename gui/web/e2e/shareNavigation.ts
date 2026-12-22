@@ -88,6 +88,47 @@ export async function createReviewShare(
   return body.share.token;
 }
 
+/**
+ * Export the episode and wait for it: a Listen link plays the latest export, so
+ * none can be made before there is one.
+ */
+export async function exportEpisode(
+  host: Page,
+  projectPath: string,
+): Promise<void> {
+  const started = await host.request.post("/api/export/deliverables", {
+    data: { path: projectPath },
+  });
+  expect(started.ok(), await started.text()).toBeTruthy();
+  const { job_id } = (await started.json()) as { job_id: string };
+  await expect
+    .poll(
+      async () => {
+        const response = await host.request.get("/api/pipeline/status");
+        const body = (await response.json()) as {
+          jobs?: { id: string; status: string }[];
+          job?: { id: string; status: string };
+        };
+        const jobs = body.jobs ?? (body.job ? [body.job] : []);
+        return jobs.find((job) => job.id === job_id)?.status;
+      },
+      { timeout: 45_000 },
+    )
+    .toBe("ok");
+}
+
+/** Export `projectPath` and make its Listen link, as Deliver's Make link does. */
+export async function createListenLink(
+  host: Page,
+  projectPath: string,
+): Promise<void> {
+  await exportEpisode(host, projectPath);
+  const created = await host.request.post("/api/shares", {
+    data: { path: projectPath, listen: true },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+}
+
 async function waitHostFrameReady(page: Page): Promise<void> {
   await expect(page.locator(".stage-frame")).toBeVisible({
     timeout: PROXY_MANIFEST_TIMEOUT_MS,
