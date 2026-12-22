@@ -195,7 +195,7 @@ class HistoryManager:
         except (OSError, ValueError) as exc:  # ValueError includes pydantic.ValidationError
             log.warning("History snapshot %s is missing or unreadable", entry.snapshot_file)
             raise CodedValueError(
-                "History can't move to that step because its saved state is missing.",
+                "History can't use that step because its saved state is missing.",
                 code="history_step_missing",
             ) from exc
 
