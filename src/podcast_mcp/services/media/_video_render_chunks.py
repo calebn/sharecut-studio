@@ -279,6 +279,9 @@ def mux_chunks_to_dest(
         digest = hashlib.sha256(chunk_paths[0].name.encode("utf-8")).hexdigest()
         return _published_size(out_dest), digest, False
 
+    # FFmpeg skips a missing file and still succeeds, with a hole in the picture.
+    if any(_published_size(chunk_path) == 0 for chunk_path in chunk_paths):
+        raise _err("A rendered piece went missing. Export again.", "video_render_failed")
     concat_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         mode="w",

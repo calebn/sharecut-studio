@@ -956,6 +956,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   is the render summary. Cancel stops FFmpeg itself (`_video_ffmpeg_run.py`) and keeps
   the pieces already rendered in the cache, so the next export picks up from there. The
   panel follows the job with `runVideoExport.ts` and shows it in a `JobProgressRow`.
+- **Piece cache (#6038):** rendered pieces stay in `cache/video_chunks`, so an export after
+  an edit renders only what changed. After each export of the whole program,
+  `_video_piece_cache.py` drops the pieces unused for longest until the folder fits the
+  camera preview budget (20 GB or a tenth of the disk, whichever is less). The pieces of
+  the export that just ran always stay.
 - **Overlays & ASS captions:** `_video_render_overlays.py`
   (`_probe_image_dimensions`) supports `PNG`, `JPEG`, `GIF`, `BMP`, and `WebP`
   alongside `broll` clips via `_append_overlays_and_ass`;

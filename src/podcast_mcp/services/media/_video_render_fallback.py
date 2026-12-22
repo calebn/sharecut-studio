@@ -14,6 +14,7 @@ from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_piece_cache import mark_used
 from podcast_mcp.services.media._video_render_captions import render_clip_ass_text
 from podcast_mcp.services.media._video_render_chunks import (
     RenderTarget,
@@ -172,6 +173,7 @@ def _index_tier_cache(
         slices_by_idx[spec.index] = slices
         rel_by_idx[spec.index] = rel
         if _published_size(cpath) > 0:
+            mark_used(cpath)
             cached[subhash] = rel
     return _TierCacheIndex(target, cand, slices_by_idx, rel_by_idx, cached)
 
