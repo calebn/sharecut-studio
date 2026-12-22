@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,7 @@ def test_raw_e2e_seed_keeps_track_state_on_first_envelope_save(tmp_path: Path) -
     data["meta"]["workspace_dir"] = str(tmp_path)
     project_path = tmp_path / "episode.sharecut"
     project_path.write_text(json.dumps(data))
+    shutil.copytree(_COMMITTED / "objects", tmp_path / "objects")
     before = data["timeline"]["tracks"]
 
     workspace = ProjectWorkspace.open(project_path)

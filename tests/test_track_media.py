@@ -92,7 +92,7 @@ def test_apply_full_span_media_and_store_path(minimal_project, sample_wav, tmp_p
     assert again.track_by_id("host") is not None
     # Saved JSON uses portable workspace_dir
     raw_json = Path(minimal_project).read_text(encoding="utf-8")
-    assert '"workspace_dir": "."' in raw_json
+    assert '"workspace_dir":"."' in raw_json
 
 
 def test_clip_media_duration_prefers_source_then_lane_then_clip(tmp_path):

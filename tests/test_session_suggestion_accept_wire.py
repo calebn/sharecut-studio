@@ -7314,12 +7314,12 @@ def test_wire_accept_preserves_missing_combined_and_exact_undo_redo(ws, name, su
     scenario = SCENARIOS[name]
     sid = scenario.build(ws)
     ws.reload()
-    before = snapshot_editable_state(ws.project)
+    before = snapshot_editable_state(ws.project)[0]
     count = len(ws.project.history.entries)
     assert before["transcripts"]["combined"] is None
     assert "ok" in call(surface, ws, scenario.steps[0], sid)
     ws.reload()
-    after = snapshot_editable_state(ws.project)
+    after = snapshot_editable_state(ws.project)[0]
     assert len(ws.project.history.entries) == count + 1
     assert after["transcripts"]["combined"] is None
     assert after["timeline"] != before["timeline"]
@@ -7328,8 +7328,8 @@ def test_wire_accept_preserves_missing_combined_and_exact_undo_redo(ws, name, su
     with write_grant(WriteGrantKind.DISPATCHER):
         HistoryService(ws).undo()
     ws.reload()
-    assert snapshot_editable_state(ws.project) == before
+    assert snapshot_editable_state(ws.project)[0] == before
     with write_grant(WriteGrantKind.DISPATCHER):
         HistoryService(ws).redo()
     ws.reload()
-    assert snapshot_editable_state(ws.project) == after
+    assert snapshot_editable_state(ws.project)[0] == after

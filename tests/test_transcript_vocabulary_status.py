@@ -101,7 +101,7 @@ def test_same_size_same_mtime_in_place_change_invalidates_by_ctime(minimal_proje
     assert _get(client, minimal_project).json()["needs_retranscription"] is False
     before = minimal_project.stat()
     text = minimal_project.read_text().replace(
-        '"vocabulary_revision": "alpha"', '"vocabulary_revision": "bravo"'
+        '"vocabulary_revision":"alpha"', '"vocabulary_revision":"bravo"'
     )
     minimal_project.write_text(text)
     os.utime(minimal_project, ns=(before.st_atime_ns, before.st_mtime_ns))
@@ -146,7 +146,7 @@ def test_changed_invalid_project_preserves_endpoint_failure(minimal_project, cor
     if corrupt == "meta":
         data["meta"] = None
     if corrupt == "word":
-        data["transcripts"]["per_track"][0]["words"][0]["start"] = "bad"
+        data["transcripts"]["per_track"][0]["words_ref"]["sha256"] = "0" * 64
     if corrupt == "revision":
         data["transcripts"]["per_track"][0]["vocabulary_revision"] = []
     minimal_project.write_text("{broken" if corrupt == "json" else json.dumps(data))

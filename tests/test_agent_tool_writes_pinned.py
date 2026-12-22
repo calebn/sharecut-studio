@@ -233,7 +233,9 @@ def unexpected_writes(
         c.startswith(GATE_JOURNAL) for c in changed
     )
     excused = (*JOURNALED_PREFIXES, *(GATED_APPLY_OUTPUTS if gated else ()))
-    return [c for c in changed if not c.startswith(excused)]
+    # A packed transcript object is inert until the project file references it, and a reference
+    # shows up as an ``episode.sharecut:`` section change, which this same filter judges.
+    return [c for c in changed if not c.startswith((*excused, "objects/"))]
 
 
 CONDITIONAL_APPLY_TOOLS = frozenset({"propose_edits", "propose_social_clips_tool"})

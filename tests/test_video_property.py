@@ -66,6 +66,7 @@ from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_
 from podcast_mcp.models.timeline import ClipMuteRegion
 from podcast_mcp.models.video import ProgramOutput
 from podcast_mcp.project.invariants import project_invariant_violations
+from podcast_mcp.project.object_store import MemoryObjects
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
@@ -342,9 +343,9 @@ def assert_program_after(
         assert all(0.0 <= s <= e <= limit + GEOMETRY_EPS for s, e, _, _ in after.values())
 
 
-def restore_hop(project: EpisodeProject, pair: tuple[dict, dict]) -> None:
-    apply_editable_snapshot(project, pair[0])
-    apply_editable_snapshot(project, pair[1])
+def restore_hop(project: EpisodeProject, pair: tuple[tuple[dict, dict], tuple[dict, dict]]) -> None:
+    for snap, blobs in pair:
+        apply_editable_snapshot(project, snap, MemoryObjects(blobs))
 
 
 def timeline_state(project: EpisodeProject) -> str:

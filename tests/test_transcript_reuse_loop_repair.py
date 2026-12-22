@@ -213,7 +213,8 @@ def test_a_2_24_file_with_one_full_confidence_word_still_loses_its_stored_loop(
     words[5].confidence = 1.0
     _project(minimal_project, sample_wav, tmp_workspace, words)
     path = minimal_project
-    document = json.loads(path.read_text("utf-8"))
+    # The model dump carries words inline, as a 2.24 build saved them.
+    document = load_project(path).model_dump(mode="json", by_alias=True)
     document["version"] = "2.24"
     for transcript in document["transcripts"]["per_track"]:
         for word in transcript["words"]:

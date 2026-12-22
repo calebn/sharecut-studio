@@ -84,9 +84,10 @@ def test_clip_rejects_tampered_audio_or_labels(tmp_path: Path, suffix: str) -> N
         builder.load_clip(clip, tmp_path)
 
 
-def test_builder_reproduces_checked_in_audio_labels_and_mirrors(tmp_path: Path) -> None:
+def test_builder_reproduces_checked_in_audio_and_labels(tmp_path: Path) -> None:
     builder = _load_builder()
     shutil.copy(FIXTURE / "episode.sharecut", tmp_path)
+    shutil.copytree(FIXTURE / "objects", tmp_path / "objects")
     canned = tmp_path / "canned.json"
     assert builder.main(["--fixture", str(tmp_path), "--canned", str(canned)]) == 0
     project = load_project(tmp_path / "episode.sharecut")
@@ -118,12 +119,7 @@ def test_builder_reproduces_checked_in_audio_labels_and_mirrors(tmp_path: Path) 
         np.testing.assert_array_equal(source[start : start + raw.size], raw)
         assert np.count_nonzero(source[:start]) == 0
         assert np.count_nonzero(source[start + raw.size :]) == 0
-        mirror = tmp_path / "transcripts" / f"{layout.track_id}.json"
-        assert json.loads(mirror.read_text()) == transcript.model_dump(mode="json", by_alias=True)
     assert project.transcript_data.combined is not None
-    assert json.loads((tmp_path / "transcripts" / "combined.json").read_text()) == (
-        project.transcript_data.combined.model_dump(mode="json", by_alias=True)
-    )
     for relative, digest in manifest["output_sha256"].items():
         assert builder.sha256(tmp_path / relative) == digest
         assert (tmp_path / relative).read_bytes() == (FIXTURE / relative).read_bytes()
