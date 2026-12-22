@@ -97,8 +97,8 @@ function Live({ width, ...props }: ScriptPaneProps & { width?: string }) {
         carets={carets}
         showCutText={showCutText}
         following={following}
-        onCaret={(before) => {
-          props.onCaret?.(before);
+        onCaret={(before, from) => {
+          props.onCaret?.(before, from);
           setCaret(before);
           setSelection(null);
         }}
@@ -138,7 +138,7 @@ export const Reading: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "small" }));
-    await expect(args.onCaret).toHaveBeenLastCalledWith(12);
+    await expect(args.onCaret).toHaveBeenLastCalledWith(12, "tap");
     await expect(args.onSeek).toHaveBeenLastCalledWith(12);
     await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{/Shift}");
     await expect(
@@ -912,7 +912,7 @@ export const ClickPlacesACaret: Story = {
       within(canvasElement).getByRole("button", { name: "small" }),
     );
     await expect(args.onSeek).toHaveBeenLastCalledWith(12);
-    await expect(args.onCaret).toHaveBeenLastCalledWith(12);
+    await expect(args.onCaret).toHaveBeenLastCalledWith(12, "tap");
     await expect(args.onSelect).not.toHaveBeenCalled();
     await expect(args.onFixText).not.toHaveBeenCalled();
   },

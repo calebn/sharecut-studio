@@ -70,10 +70,14 @@ describe("ScriptPane up and down", () => {
     word("sound").focus();
     await user.keyboard("{ArrowDown}");
     expect(word("Thanks")).toHaveFocus();
-    expect(onCaret.mock.calls).toEqual([[20]]);
+    expect(onCaret.mock.calls).toEqual([[20, "key"]]);
     await user.keyboard("{ArrowUp}{ArrowUp}");
     expect(word("how")).toHaveFocus();
-    expect(onCaret.mock.calls).toEqual([[20], [15], [10]]);
+    expect(onCaret.mock.calls).toEqual([
+      [20, "key"],
+      [15, "key"],
+      [10, "key"],
+    ]);
   });
 
   it("walks down a column and starts again from the new column after a sideways move", async () => {
@@ -84,9 +88,15 @@ describe("ScriptPane up and down", () => {
     word("Welcome").focus();
     await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
     await user.keyboard("{ArrowDown}{ArrowDown}");
-    expect(onCaret.mock.calls.slice(-2)).toEqual([[9], [14]]);
+    expect(onCaret.mock.calls.slice(-2)).toEqual([
+      [9, "key"],
+      [14, "key"],
+    ]);
     await user.keyboard("{ArrowLeft}{ArrowDown}");
-    expect(onCaret.mock.calls.slice(-2)).toEqual([[13], [18]]);
+    expect(onCaret.mock.calls.slice(-2)).toEqual([
+      [13, "key"],
+      [18, "key"],
+    ]);
   });
 
   it("extends the selection a line at a time with Shift", async () => {

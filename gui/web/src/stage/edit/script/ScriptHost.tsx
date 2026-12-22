@@ -155,7 +155,14 @@ export function ScriptHost({
     stage,
     scrollTo,
   ]);
-  const selection = useScriptSelection(model, mode !== "none", win.reached);
+  const phone =
+    (layoutProp ?? (breakpoint === "phone" ? "phone" : "desktop")) === "phone";
+  const selection = useScriptSelection(
+    model,
+    mode !== "none",
+    win.reached,
+    phone && mode !== "none",
+  );
   useLayoutEffect(() => {
     owed.current = () =>
       scriptRevealOwed(
@@ -209,8 +216,6 @@ export function ScriptHost({
   };
   useEffect(() => playheadScrollRegistry.register("script", backToPlayhead));
 
-  const phone =
-    (layoutProp ?? (breakpoint === "phone" ? "phone" : "desktop")) === "phone";
   const mayReplace = mayFix && ready && loading !== true;
   const mayCut = mode === "edit" && ready && loading !== true;
 

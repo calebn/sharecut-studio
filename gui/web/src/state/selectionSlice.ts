@@ -96,6 +96,8 @@ function invalidateLocalSelection(getState: () => DawStore): void {
 type SelectionSlice = Pick<
   DawStore,
   | "selection"
+  | "tappedWord"
+  | "setTappedWord"
   | "linkedReveal"
   | "setSelection"
   | "requestSelectionReveal"
@@ -113,7 +115,11 @@ type SelectionSlice = Pick<
  */
 type SelectionPatch = Pick<
   DawStore,
-  "selection" | "pendingWireSelection" | "pendingWireReveal" | "inspectorKey"
+  | "selection"
+  | "tappedWord"
+  | "pendingWireSelection"
+  | "pendingWireReveal"
+  | "inspectorKey"
 > &
   Partial<
     Pick<
@@ -148,6 +154,7 @@ export function selectionPatch(
   const settled = settleSelection(current, next);
   return {
     selection: settled,
+    tappedWord: null,
     ...(base ? revealPatch(base, settled, reveal) : {}),
     pendingWireSelection: null,
     pendingWireReveal: null,
@@ -359,9 +366,10 @@ export function transcriptSelectionFollowPatch(
 /** A new project starts with nothing selected; a wire selection waiting for its target stays. */
 export const NO_SELECTION: Pick<
   DawStore,
-  "selection" | "inspectorKey" | "linkedReveal"
+  "selection" | "tappedWord" | "inspectorKey" | "linkedReveal"
 > = {
   selection: null,
+  tappedWord: null,
   inspectorKey: null,
   linkedReveal: null,
 };
@@ -381,12 +389,17 @@ function exactSelection(
   reveal: LinkedReveal | null,
 ): Pick<
   DawStore,
-  "selection" | "pendingWireSelection" | "pendingWireReveal" | "inspectorKey"
+  | "selection"
+  | "tappedWord"
+  | "pendingWireSelection"
+  | "pendingWireReveal"
+  | "inspectorKey"
 > &
   Pick<Partial<DawStore>, "pendingRefineGate" | "linkedReveal"> {
   const { inspectorKey, pendingRefineGate: refineGate } = state;
   return {
     selection: next,
+    tappedWord: null,
     ...revealPatch(state, next, reveal),
     pendingWireSelection: null,
     pendingWireReveal: null,
@@ -403,6 +416,8 @@ export const createSelectionSlice: StateCreator<
 > = (set, get) => ({
   selection: null as Selection,
   linkedReveal: null as DawStore["linkedReveal"],
+  tappedWord: null,
+  setTappedWord: (tappedWord) => set({ tappedWord }),
   setSelection: (selection, reveal) => {
     invalidateLocalSelection(get);
     set((s) =>

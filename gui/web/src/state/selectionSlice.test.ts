@@ -56,6 +56,67 @@ describe("local selection write ownership", () => {
   });
 });
 
+describe("the tapped word", () => {
+  const word = {
+    trackId: "host",
+    sourceId: null,
+    wordIndex: 1,
+    start: 10.5,
+  };
+  const tap = () => useDawStore.getState().setTappedWord(word);
+  const reveal: LinkedReveal | null = null;
+  const writers: [string, () => void][] = [
+    [
+      "setSelection",
+      () =>
+        useDawStore
+          .getState()
+          .setSelection({ kind: "track", trackId: "host" }, reveal),
+    ],
+    ["a clear", () => useDawStore.getState().setSelection(null, null)],
+    [
+      "selectClip",
+      () => useDawStore.getState().selectClip("c", "host", {}, reveal),
+    ],
+    [
+      "toggleTrackSelected",
+      () => useDawStore.getState().toggleTrackSelected("host", false, reveal),
+    ],
+    [
+      "selectTracks",
+      () => useDawStore.getState().selectTracks(["host"], reveal),
+    ],
+    [
+      "a remote selection",
+      () =>
+        useDawStore
+          .getState()
+          .adoptRemoteSelection({ kind: "track", trackId: "host" }),
+    ],
+  ];
+
+  it.each(writers)("is dropped by %s", (_name, write) => {
+    tap();
+    write();
+    expect(useDawStore.getState().tappedWord).toBeNull();
+  });
+
+  it("is dropped by a project switch", () => {
+    useDawStore.getState().hydrate("/tmp/a", minimalProject());
+    tap();
+    useDawStore.getState().hydrate("/tmp/b", minimalProject());
+    expect(useDawStore.getState().tappedWord).toBeNull();
+  });
+
+  it("stays through playing and seeking", () => {
+    tap();
+    useDawStore.getState().setIsPlaying(true);
+    useDawStore.getState().setPlayheadSec(42);
+    expect(useDawStore.getState().tappedWord).toEqual(word);
+    useDawStore.getState().setIsPlaying(false);
+  });
+});
+
 describe("followChapter", () => {
   const opening = { kind: "chapter", id: "Opening", time: 10 } as const;
   const interview = { kind: "chapter", id: "Interview", time: 10 } as const;

@@ -77,6 +77,8 @@ export type WordTarget = {
   wordIndex: number;
 };
 
+export type TappedWord = WordTarget & { readonly start: number };
+
 /** The word `selection` holds when it is a range of exactly one word. */
 export function oneWordOf(selection: Selection): WordTarget | null {
   if (

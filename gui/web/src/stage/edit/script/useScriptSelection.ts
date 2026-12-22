@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { execute } from "../../../commands/execute";
 import { runAndAnnounceRefusal } from "../../../commands/refusal";
 import { makeRangeTarget } from "../../../edit/rangeSelection";
@@ -101,7 +101,7 @@ export type ScriptSelectionProps = {
   carets: readonly ScriptCaret[];
   /** Left out when the viewer may not select: the pane then reads only. */
   onSelect: ((selection: WordsSelection) => void) | undefined;
-  onCaret: (before: number) => void;
+  onCaret: (before: number, from: "tap" | "key") => void;
   onClearSelection: () => void;
   onDeleteBefore: ((before: number) => boolean) | undefined;
   /** Left out with `onSelect`: a seam is picked by someone who may select. */
@@ -112,7 +112,8 @@ export type ScriptSelectionProps = {
 /**
  * The pane's selection and caret against the store. The store is written only
  * from these handlers, never from an effect, except the guest host's follow
- * effect, which re-keys a selection after an edit (no gesture). Words on one track become a
+ * effect, which re-keys a selection after an edit (no gesture), and the cleanup
+ * that drops the tapped word once Select can no longer be offered. Words on one track become a
  * `transcriptRange`; words across tracks become a `range` over that time on
  * every track they touch, which the pane draws back as its first to last word.
  */
@@ -121,6 +122,8 @@ export function useScriptSelection(
   mayRange: boolean,
   /** The window edge hook: told where a settled selection or caret lands. */
   reached: (index: number) => void,
+  /** The action dock is there to offer Select on a tapped word. */
+  offerSelect = false,
 ): ScriptSelectionProps {
   const stored = useDawStore((s) => s.selection);
   const [caret, setCaret] = useState<HostCaret | null>(null);
@@ -164,10 +167,32 @@ export function useScriptSelection(
     if (range)
       setSelection({ kind: "range", target: range }, { shownOn: ["script"] });
   });
-  const onCaret = useStableCallback((before: number) => {
+  useEffect(() => {
+    if (!offerSelect) return;
+    return () => useDawStore.getState().setTappedWord(null);
+  }, [offerSelect]);
+  const onCaret = useStableCallback((before: number, from: "tap" | "key") => {
     reached(before);
     setCaret(hostCaretAt(model, before));
     clearScriptSelection(useDawStore.getState());
+    const ref = model.refs[before];
+    const start = model.starts[before];
+    if (
+      from !== "tap" ||
+      !offerSelect ||
+      model.isCut(before) ||
+      !ref ||
+      ref.wordIndex === null ||
+      start === undefined ||
+      !Number.isFinite(start)
+    )
+      return;
+    useDawStore.getState().setTappedWord({
+      trackId: ref.trackId,
+      sourceId: ref.sourceId,
+      wordIndex: ref.wordIndex,
+      start,
+    });
   });
   const onClearSelection = useStableCallback(() => {
     if (selection?.kind === "words")
