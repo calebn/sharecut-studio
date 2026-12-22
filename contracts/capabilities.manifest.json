@@ -5129,6 +5129,30 @@
       }
     },
     {
+      "id": "daw.edit.selectWord",
+      "label": "Select word",
+      "effect": "session",
+      "tooltip": "Select word",
+      "service": "ShareCut Studio command bus \u2192 session selection",
+      "industry_standard_key": false,
+      "gates": [
+        "editStage"
+      ],
+      "surfaces": {
+        "command": "edit.selectWord",
+        "gui": [
+          "actionBar"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "Phone action dock command for a tapped word; a keyboard selects from the caret with Shift and the arrows"
+      },
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.edit.more",
       "label": "More",
       "effect": "session",

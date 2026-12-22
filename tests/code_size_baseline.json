@@ -62,7 +62,7 @@
   "web_files": {
     "api/documentEdits.ts": 1254,
     "commands/catalog.ts": 1103,
-    "commands/editVerbs.ts": 1293,
+    "commands/editVerbs.ts": 1273,
     "home/HelpDialogView.tsx": 896,
     "keymap/registry.ts": 1230,
     "record/GuestRoomApp.tsx": 913,

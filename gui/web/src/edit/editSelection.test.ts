@@ -92,6 +92,7 @@ const words = (start: number, end: number): Selection => ({
 const ctx = {
   role: "host",
   clipboardHasAudio: false,
+  tappedWord: false,
   canApply: true,
 } as const;
 
@@ -208,6 +209,7 @@ describe("editFacts", () => {
     commentResolved: false,
     socialApproved: false,
     clipboardHasAudio: false,
+    tappedWord: false,
     role: "host",
   };
 
@@ -523,6 +525,7 @@ describe("editFacts", () => {
       editFacts(null, project(), {
         role: "readOnly",
         clipboardHasAudio: true,
+        tappedWord: false,
         canApply: false,
       }),
     ).toEqual({ ...base, role: "readOnly", clipboardHasAudio: true });

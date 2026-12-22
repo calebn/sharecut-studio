@@ -9,7 +9,7 @@
 | **Empty / loading** | No transcript yet, with **Transcribe this episode** when the episode has source audio (starts the run in place and stays in Edit; opens Prepare only when the speech model is not installed) · **Transcribing** with its percent (just **Transcribing** while the run has no count to report) while a run makes the transcript; Fix text, speaker rename and Replace wait for it (Find still opens, without Cut all) · low-confidence chips when present |
 | **Out of scope** | The Review queue and Prepare (their own stages) |
 
-The first time a phone Script has words and allows selection (not on a view-only or comment-only link or a frozen review), a one-line tip reads "Touch and hold a word to select it" above the dock; the next press clears it and it does not return. A tap only seeks; touch and hold is what selects a word and brings Hear, Cut and Fix text.
+The first time a phone Script has words and allows selection (not on a view-only or comment-only link or a frozen review), a one-line tip reads "Touch and hold a word to select it" above the dock; the next press clears it and it does not return. A tap seeks and puts **Select** in the dock, which selects that word; touch and hold selects it in one step. Either way Hear, Cut and Fix text appear. On a link that cannot select, a tap only seeks.
 
 When words are selected, tap **Clear selection** in the Script
 header to return to the word. The button returns when **Fix text** closes.
