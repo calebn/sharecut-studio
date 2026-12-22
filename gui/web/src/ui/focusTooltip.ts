@@ -6,7 +6,9 @@
  * The bubble is `aria-hidden`: the title already reaches assistive tech as the control's name or description, so
  * reading it again would say it twice. It ignores pointer and touch focus (no `:focus-visible`), text fields (the
  * bubble would cover what is typed), and empty titles. Escape hides it without moving focus (WCAG 1.4.13); it also
- * hides on blur, scroll, resize and any press, and follows a title that changes while focused.
+ * hides on blur, any press, or when its control leaves the page, follows its control through scrolls and resizes,
+ * and follows a title that changes while focused. It shows as a manual popover so it draws over open menus and
+ * anchored dialogs, which sit in the top layer.
  */
 
 export const FOCUS_TOOLTIP_CLASS = "ui-focus-tooltip";
@@ -17,7 +19,7 @@ const GAP = 6;
 const EDGE = 8;
 
 const TEXT_ENTRY =
-  "input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=range],[type=color],[type=file]), textarea, select, [contenteditable]:not([contenteditable=false])";
+  "[role=textbox], [role=combobox], [role=searchbox], input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=range],[type=color],[type=file]), textarea, select, [contenteditable]:not([contenteditable=false])";
 
 function focusVisible(element: Element): boolean {
   try {
@@ -46,26 +48,35 @@ export function placeTip(
     Math.max(EDGE, viewport.width - EDGE - bubble.width),
   );
   const below = anchor.bottom + GAP;
+  const above = anchor.top - GAP - bubble.height;
   const top =
-    below + bubble.height > viewport.height - EDGE &&
-    anchor.top - GAP - bubble.height >= EDGE
-      ? anchor.top - GAP - bubble.height
-      : below;
+    below + bubble.height <= viewport.height - EDGE
+      ? below
+      : above >= EDGE
+        ? above
+        : Math.max(EDGE, viewport.height - EDGE - bubble.height);
   return { left, top };
 }
 
-/** Starts keyboard tooltips for `doc` and returns a stop function. Safe to call more than once per document. */
+const installed = new WeakMap<Document, () => void>();
+
+/** Starts keyboard tooltips for `doc` and returns a stop function. A second call for the same document reuses the first. */
 export function installFocusTooltips(doc: Document = document): () => void {
+  const running = installed.get(doc);
+  if (running) return running;
   const view = doc.defaultView;
   if (!view) return () => undefined;
   let bubble: HTMLDivElement | null = null;
   let anchor: Element | null = null;
   let watch: MutationObserver | null = null;
+  let frame = 0;
 
   const hide = () => {
     watch?.disconnect();
     watch = null;
     anchor = null;
+    if (frame) view.cancelAnimationFrame(frame);
+    frame = 0;
     bubble?.remove();
     bubble = null;
   };
@@ -76,10 +87,22 @@ export function installFocusTooltips(doc: Document = document): () => void {
     const { left, top } = placeTip(
       rect,
       { width: bubble.offsetWidth, height: bubble.offsetHeight },
-      { width: view.innerWidth, height: view.innerHeight },
+      {
+        width: doc.documentElement.clientWidth || view.innerWidth,
+        height: doc.documentElement.clientHeight || view.innerHeight,
+      },
     );
     bubble.style.left = `${left}px`;
     bubble.style.top = `${top}px`;
+  };
+
+  // Focus scrolls its control into view, and playback scrolls the timeline every frame: follow, never hide.
+  const follow = () => {
+    if (!bubble || frame) return;
+    frame = view.requestAnimationFrame(() => {
+      frame = 0;
+      place();
+    });
   };
 
   const show = (target: Element, text: string) => {
@@ -90,17 +113,27 @@ export function installFocusTooltips(doc: Document = document): () => void {
     bubble.setAttribute("aria-hidden", "true");
     bubble.textContent = text;
     doc.body.append(bubble);
+    if (typeof bubble.showPopover === "function") {
+      bubble.setAttribute("popover", "manual");
+      try {
+        bubble.showPopover();
+      } catch {
+        // Not in the top layer; it still draws at its z-index.
+      }
+    }
     place();
     watch = new view.MutationObserver(() => {
       if (!anchor || !bubble) return;
-      const next = tipOf(anchor);
-      if (next === null) hide();
-      else {
+      const next = anchor.isConnected ? tipOf(anchor) : null;
+      if (next === null) return hide();
+      if (bubble.textContent !== next) {
         bubble.textContent = next;
         place();
       }
     });
     watch.observe(target, { attributes: true, attributeFilter: ["title"] });
+    // Some engines fire no focusout when a focused control is removed, so watch for it leaving the page.
+    watch.observe(doc.body, { childList: true, subtree: true });
   };
 
   const onFocusIn = (event: FocusEvent) => {
@@ -121,15 +154,18 @@ export function installFocusTooltips(doc: Document = document): () => void {
   doc.addEventListener("focusout", onFocusOut);
   doc.addEventListener("keydown", onKeyDown, true);
   doc.addEventListener("pointerdown", hide, true);
-  view.addEventListener("scroll", hide, true);
-  view.addEventListener("resize", hide);
-  return () => {
+  view.addEventListener("scroll", follow, true);
+  view.addEventListener("resize", follow);
+  const stop = () => {
     hide();
+    installed.delete(doc);
     doc.removeEventListener("focusin", onFocusIn);
     doc.removeEventListener("focusout", onFocusOut);
     doc.removeEventListener("keydown", onKeyDown, true);
     doc.removeEventListener("pointerdown", hide, true);
-    view.removeEventListener("scroll", hide, true);
-    view.removeEventListener("resize", hide);
+    view.removeEventListener("scroll", follow, true);
+    view.removeEventListener("resize", follow);
   };
+  installed.set(doc, stop);
+  return stop;
 }

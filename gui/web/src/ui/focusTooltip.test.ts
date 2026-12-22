@@ -79,6 +79,27 @@ it("hides when the page is pressed", () => {
   expect(bubble()).toBeNull();
 });
 
+it("hides when its focused control leaves the page", async () => {
+  const remove = button("Delete take");
+  remove.focus();
+  remove.remove();
+  await Promise.resolve();
+  expect(bubble()).toBeNull();
+});
+
+it("stays up and follows its control when the page scrolls", async () => {
+  button("Pause (Space)").focus();
+  window.dispatchEvent(new Event("scroll"));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(bubble()).toHaveTextContent("Pause (Space)");
+});
+
+it("installs once per document", () => {
+  expect(installFocusTooltips(document)).toBe(stop);
+  button("Play (Space)").focus();
+  expect(document.querySelectorAll(`.${FOCUS_TOOLTIP_CLASS}`)).toHaveLength(1);
+});
+
 it("stops listening once stopped", () => {
   stop();
   button("Play (Space)").focus();

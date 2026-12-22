@@ -118,7 +118,7 @@
   /* The app toast floats over shell chrome and menus, under modal dialogs. */
   --z-toast: 70;
   --z-command-palette: 80;
-  /* The keyboard tooltip names the focused control over everything, palette included. */
+  /* The keyboard tooltip over the palette; where popovers work it shows in the top layer instead. */
   --z-tooltip: 90;
 
   /* Layout — rem chrome; px canvas (lane/ruler/marker px in utils/layout.ts) */
