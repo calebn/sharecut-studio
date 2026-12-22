@@ -190,8 +190,11 @@ export function RecordLiveVideoBody({
         uploadStats.failedCount > 0 ||
         queuedVideoUploads > 0),
   );
-  const savedLabel =
-    browserKeeper?.storageMode === "memory" ? "not saved to device" : "saved";
+  const memoryHeld = browserKeeper?.storageMode === "memory";
+  const savedLabel = memoryHeld ? "not saved to device" : "saved";
+  const backlogTitle = memoryHeld
+    ? "Held on this page only"
+    : "Saved on this device";
   const uploadSummaryParts: string[] = [];
   if (hasUploadActivity && uploadStats) {
     if (uploadStats.uploadedCount > 0 || queuedVideoUploads > 0) {
@@ -534,11 +537,11 @@ export function RecordLiveVideoBody({
         <div
           className="record-live-video-backlog"
           role="region"
-          aria-label="Saved on this device"
+          aria-label={backlogTitle}
         >
-          <p className="record-live-video-title">Saved on this device</p>
+          <p className="record-live-video-title">{backlogTitle}</p>
           <p className="record-live-video-meta">
-            {`${formatByteCount(backlog.deviceResidentBytes)} on device · ${formatByteCount(backlog.pendingAckBytes)} pending upload · ${String(model.landedSegmentCount)} landed · ${String(model.reclaimableSegmentCount)} reclaimable`}
+            {`${formatByteCount(backlog.deviceResidentBytes)} ${memoryHeld ? "in memory" : "on device"} · ${formatByteCount(backlog.pendingAckBytes)} pending upload · ${String(model.landedSegmentCount)} landed · ${String(model.reclaimableSegmentCount)} reclaimable`}
           </p>
         </div>
       ) : null}

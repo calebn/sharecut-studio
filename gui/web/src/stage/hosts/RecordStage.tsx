@@ -785,6 +785,7 @@ function RecordStageBody({
         liveVideo: (
           <RecordRoomLiveVideo
             snapshot={snapshot}
+            snapshotReceivedAtMs={receivedAtMs}
             localParticipantId={host?.participant_id ?? HOST_PARTICIPANT_ID}
             online={!room.offline}
             viewerWidth={viewerWidth}

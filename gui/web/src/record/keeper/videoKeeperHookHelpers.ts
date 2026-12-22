@@ -397,7 +397,7 @@ export function resolveHookStorageIdentity(params: {
 }
 
 export type TakeProgress = {
-  readonly takeIndex: number;
+  readonly takeKey: string;
   readonly nextSegmentIndex: number;
   readonly totalDurableBytes: number;
   readonly endSec: number;
@@ -405,11 +405,11 @@ export type TakeProgress = {
 
 export function advanceTakeProgress(
   currentProgress: TakeProgress,
-  runtimeTakeIndex: number,
+  runtimeTakeKey: string,
   nextStatus: VideoKeeperStatus,
 ): TakeProgress {
   if (
-    currentProgress.takeIndex !== runtimeTakeIndex ||
+    currentProgress.takeKey !== runtimeTakeKey ||
     nextStatus.totalDurableBytes <= currentProgress.totalDurableBytes
   ) {
     return currentProgress;
@@ -464,6 +464,7 @@ export async function stopHookCaptureAndRuntime(params: {
 
 export async function executeHookStartRecording(params: {
   readonly takeIndex: number;
+  readonly uploadScopeKey: string;
   readonly cameraId: string;
   readonly bucketConfigured: boolean;
   readonly preflightParams: PreflightProbeParams;
@@ -484,7 +485,7 @@ export async function executeHookStartRecording(params: {
   readonly getOrCreateFallbackWriter: () => VideoWriterSink;
   readonly takeProgressRef: { current: TakeProgress };
   readonly runtimeRef: { current: VideoKeeperRuntime | null };
-  readonly runtimeTakeIndexRef: { current: number };
+  readonly runtimeTakeKeyRef: { current: string };
   readonly runtimeOwnedWriterRef: { current: OwnedOpfsWriter | null };
   readonly ownedOpfsWriterRef: { current: OwnedOpfsWriter | null };
   readonly captureRef: { current: BrowserVideoCaptureSession | null };
@@ -509,9 +510,10 @@ export async function executeHookStartRecording(params: {
     runtimeOwnedWriterRef,
     ownedOpfsWriterRef,
   } = params;
-  if (takeProgressRef.current.takeIndex !== takeIndex) {
+  const takeKey = `${params.uploadScopeKey}|${String(takeIndex)}`;
+  if (takeProgressRef.current.takeKey !== takeKey) {
     takeProgressRef.current = {
-      takeIndex,
+      takeKey,
       nextSegmentIndex: 0,
       totalDurableBytes: 0,
       endSec: 0,
@@ -556,7 +558,7 @@ export async function executeHookStartRecording(params: {
       channel: params.channel,
       onSegmentSealed: (segment) => {
         const progress = takeProgressRef.current;
-        if (progress.takeIndex === segment.takeIndex) {
+        if (progress.takeKey === takeKey) {
           takeProgressRef.current = {
             ...progress,
             endSec: Math.max(progress.endSec, segment.segmentEndedSec),
@@ -587,7 +589,7 @@ export async function executeHookStartRecording(params: {
       return null;
     }
     params.runtimeRef.current = activeRuntime;
-    params.runtimeTakeIndexRef.current = takeIndex;
+    params.runtimeTakeKeyRef.current = takeKey;
     if (
       params.mediaStream &&
       (nextStatus.tier === "K2" || nextStatus.tier === "K3") &&
