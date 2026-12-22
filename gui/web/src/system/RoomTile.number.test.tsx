@@ -6,7 +6,11 @@ describe("RoomTile with a numbered name", () => {
   it("keeps the number apart from the name so a long name cannot cut it off", () => {
     render(
       <RoomTile
-        person={{ name: "Alexandra Montgomery (2)", colorIndex: 1 }}
+        person={{
+          name: "Alexandra Montgomery (2)",
+          number: "(2)",
+          colorIndex: 1,
+        }}
         presence="live"
       />,
     );
@@ -16,5 +20,15 @@ describe("RoomTile with a numbered name", () => {
     expect(screen.getByText("(2)")).not.toBe(
       screen.getByText("Alexandra Montgomery"),
     );
+  });
+
+  it("leaves brackets somebody typed inside the name", () => {
+    render(
+      <RoomTile
+        person={{ name: "Ava (1990)", colorIndex: 1 }}
+        presence="live"
+      />,
+    );
+    expect(screen.getByText("Ava (1990)")).toBeInTheDocument();
   });
 });

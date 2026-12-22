@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { roomAlertTitle } from "../system/roomAlertModel";
 import { roomPillRendering } from "../system/roomPhase";
@@ -26,6 +27,7 @@ import {
 import type { OwnTakeOutcome } from "./guestTakeOutcome";
 import { onTakeRoster, tookAnyTake, tookPart } from "./guestTakeRoster";
 import { joinHere, joinNameNote } from "./joinRoom";
+import { nameKey } from "./participantName";
 import { roomPeople } from "./roomPeople";
 import type { SegmentAckRow } from "./saveStatus";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
@@ -1637,6 +1639,19 @@ describe("storageSeenBy", () => {
     expect(seen(false, true)).toBeUndefined();
     expect(seen(true, false)).toBeUndefined();
     expect(storageSeenBy(null, me(true))).toBeUndefined();
+  });
+});
+
+describe("nameKey", () => {
+  const cases: { name: string; key: string }[] = JSON.parse(
+    readFileSync(
+      `${process.cwd()}/../../tests/fixtures/record_names/name_keys.json`,
+      "utf8",
+    ),
+  );
+
+  it.each(cases)("folds $name as the server does", ({ name, key }) => {
+    expect(nameKey(name)).toBe(key);
   });
 });
 

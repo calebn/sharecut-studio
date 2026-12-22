@@ -203,4 +203,20 @@ describe("roomPeople with two people of one name", () => {
       "Ava (2)",
     ]);
   });
+
+  it("marks only the number the server added", () => {
+    const typed = recordParticipant({
+      participant_id: "c",
+      display_name: "Ava (1990)",
+    });
+    const people = roomPeople(
+      recordSnapshot({ participants: [first, second, typed] }),
+      { youId: "b" },
+    );
+    expect(people.map((person) => person.person.number)).toEqual([
+      undefined,
+      "(2)",
+      undefined,
+    ]);
+  });
 });
