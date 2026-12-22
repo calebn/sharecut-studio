@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -17,9 +18,16 @@ from typing import Any
 import pytest
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.video_args import build_sprite_sheet_args
 from podcast_mcp.engines.video_cache import DiskUsage, touch_entry
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
-from podcast_mcp.engines.video_proxy_plan import RELAY_MAX_SEGMENT_BYTES, ManifestAudience
+from podcast_mcp.engines.video_proxy_plan import (
+    RELAY_MAX_SEGMENT_BYTES,
+    ManifestAudience,
+    SpriteSheetPlan,
+    plan_proxy_build_queue,
+    plan_sprite_sheets,
+)
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording, Track
@@ -231,6 +239,9 @@ def test_cached_rebuild_never_resolves_ffmpeg_or_probe(
         def __init__(self, ffmpeg: str | None = None) -> None:
             built.append(ffmpeg)
             self.ffmpeg = "stub-ffmpeg"
+
+        def video_keyframe_gap_sec(self, *_args: object, **_kwargs: object) -> float:
+            raise AssertionError("only an HEVC file is scanned")
 
     def stub_probe(engine: object) -> VideoEncoderProbe:
         probes.append(engine)
@@ -912,6 +923,101 @@ def test_real_ffmpeg_holds_relay_caps_on_worst_case_noise(tmp_path: Path) -> Non
     assert _no_temp_files(service)
 
 
+@pytest.mark.parametrize(
+    ("codec", "gap", "fast"),
+    [
+        ("hevc", 0.5, True),
+        ("hevc", 2.002, True),
+        ("hevc", 8.3, False),
+        ("hevc", None, False),
+        ("h264", 0.5, False),
+    ],
+)
+def test_filmstrips_decode_only_keyframes_when_they_are_close_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codec: str, gap: float | None, fast: bool
+) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    asked: list[tuple[float, float]] = []
+
+    class StubEngine:
+        def video_keyframe_gap_sec(self, path: Path, *, start_sec: float, end_sec: float) -> float:
+            assert path == tmp_path / "cam.mov"
+            asked.append((start_sec, end_sec))
+            if gap is None:
+                raise CodedValueError("no keyframe", code="probe_failed")
+            return gap
+
+    monkeypatch.setattr(service, "_resolve_engine", StubEngine)
+    service.build_camera_proxies(
+        dataclasses.replace(_source(tmp_path, duration=250.0), codec=codec)
+    )
+
+    assert asked == ([(0.0, 200.0), (199.0, 250.0)] if codec == "hevc" else [])
+    sheets = [argv for argv in runner.calls if Path(argv[-1]).suffix == ".jpg"]
+    assert ["-skip_frame" in argv for argv in sheets] == [fast, fast]
+    assert not any(
+        "-skip_frame" in argv for argv in runner.calls if Path(argv[-1]).suffix == ".mp4"
+    )
+
+
+def _brightness_clip(binary: str, clip: Path, seconds: float, keyframe_sec: int = 2) -> None:
+    """One brightness level per half second, so a picture tells its time (up to 105 s)."""
+    frames = clip.with_suffix(".gray")
+    levels = (40 + frame // 5 for frame in range(round(seconds * 10)))
+    frames.write_bytes(b"".join(bytes([min(level, 250)]) * (160 * 90) for level in levels))
+    argv = [binary, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "160x90"]
+    argv += ["-r", "10", "-i", str(frames), "-pix_fmt", "yuv420p", "-c:v", "mpeg4", "-q:v", "2"]
+    argv += ["-g", str(10 * keyframe_sec), "-sc_threshold", "1000000000", str(clip)]
+    process.run(argv, check=True, capture_output=True)
+
+
+def _tile_times(binary: str, clip: Path, sheet: SpriteSheetPlan, *, fast: bool) -> list[float]:
+    out = clip.with_suffix(".jpg")
+    argv = build_sprite_sheet_args(
+        clip, out, sheet, quality=2, keyframes_only=fast, ffmpeg_bin=binary
+    )
+    process.run(argv, check=True, capture_output=True)
+    decode = [binary, "-v", "error", "-i", str(out), "-vf", "scale=out_range=tv,format=gray"]
+    raw = process.run([*decode, "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+    centre = (raw[(t.src_y + 45) * sheet.width + t.src_x + 80] for t in sheet.tiles)
+    return [(level - 40) / 2 for level in centre]
+
+
+# 60 s ends on a full sheet; the other two end on a sheet with one short tile and one keyframe.
+@pytest.mark.parametrize("seconds", [60.0, 41.9, 40.5])
+def test_real_ffmpeg_filmstrip_tiles_show_their_own_time(tmp_path: Path, seconds: float) -> None:
+    try:
+        engine = FFmpegEngine()
+    except FFmpegPairResolutionError as exc:
+        pytest.skip(f"no ffmpeg binary resolvable on this host: {exc}")
+    clip = tmp_path / "ramp.avi"
+    _brightness_clip(engine.ffmpeg, clip, seconds)
+    gap = engine.video_keyframe_gap_sec(clip, start_sec=19.0, end_sec=40.0)
+    assert gap == pytest.approx(2.0, abs=0.01)
+
+    for sheet in plan_sprite_sheets(FP, seconds, cols=5, rows=2).sheets:
+        wanted = [tile.source_sec for tile in sheet.tiles]
+        fast = _tile_times(engine.ffmpeg, clip, sheet, fast=True)
+        assert fast == pytest.approx(wanted, abs=0.5)
+        full = _tile_times(engine.ffmpeg, clip, sheet, fast=False)
+        assert full == pytest.approx([sec + 0.5 for sec in wanted], abs=1.0)
+
+
+def test_real_scan_sees_a_long_keyframe_gap_in_a_short_last_sheet(tmp_path: Path) -> None:
+    try:
+        engine = FFmpegEngine()
+    except FFmpegPairResolutionError as exc:
+        pytest.skip(f"no ffmpeg binary resolvable on this host: {exc}")
+    clip = tmp_path / "ramp.avi"
+    _brightness_clip(engine.ffmpeg, clip, 201.9, keyframe_sec=8)
+    source = CameraVideoSource(FP, clip, 201.9, 160, 90, 10.0, "hevc")
+    last = plan_proxy_build_queue(FP, 201.9)[1]
+    assert (last.kind, last.start_sec) == ("sprite_sheet", 200.0)
+    gap = _service(tmp_path, ffmpeg_bin=None)._keyframe_gap(source, last)
+    assert gap == pytest.approx(8.0, abs=0.01)
+
+
 # --- Judge hardening (#6164) & project camera resolution ---------------------------------------
 
 
@@ -974,7 +1080,7 @@ def _video_project(tmp_path: Path) -> EpisodeProject:
             path="raw/cam1.mov",
             duration_sec=25.0,
             video=VideoStreamInfo(
-                codec="h264",
+                codec="HEVC",
                 width=1920,
                 height=1080,
                 fps_num=30000,
@@ -1050,6 +1156,7 @@ def test_project_camera_helpers_and_resolution(tmp_path: Path) -> None:
     assert project_camera_quick_fps(project) == (FP, FP_B, "nometa123456", "zerodur12345")
 
     rel_source = resolve_project_camera_source(project, tmp_path, FP)
+    assert rel_source.codec == "hevc"
     assert rel_source.source_path == tmp_path / "raw" / "cam1.mov"
     assert rel_source.duration_sec == 25.0
     assert (rel_source.width, rel_source.height) == (1920, 1080)

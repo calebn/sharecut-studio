@@ -763,6 +763,10 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
 - **Order:** one worker thread builds one file at a time and takes turns between
   cameras. Each camera gets its filmstrip first, then its 540p and 360p playback
   files outward from the playhead. A request with a new playhead reorders what is left.
+- **Filmstrips:** each file covers 200 seconds. When an HEVC camera file has a keyframe
+  at least every 2.5 seconds there, FFmpeg decodes only the keyframes, so a tile can show
+  a picture up to about a second and a half from its time. Longer gaps and other codecs
+  are decoded in full.
 - **Beside other work:** it runs outside the pipeline job slot, so an export or a
   pipeline step never waits for it, and at a lower CPU priority on macOS and Linux.
   Each file holds the workspace lease on its own. Moving a project drains the

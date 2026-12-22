@@ -665,7 +665,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # track-evidence samples and keys are unchanged.
 # #6529: VARISPEED_PHASE_SHIFT only feeds the render of a VarispeedAudio, which plan_audio declines,
 # so recorded evidence is unchanged.
-EVIDENCE_CODE_PIN = "b34b02c87ae306e5"
+# #6034: additive video_keyframe_gap_sec in ffmpeg/probe reads a camera file's packet times for its
+# filmstrip; track_evidence never calls it, so recorded samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "69b654c5adeecc03"
 EVIDENCE_RECORD_REV_PIN = 3
 
 

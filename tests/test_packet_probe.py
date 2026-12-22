@@ -402,3 +402,45 @@ def test_stream_pcm_f32_argv_puts_progress_pipe2_right_after_the_binary(tmp_path
         argv[-1],
     ]
     assert without == argv
+
+
+@pytest.mark.parametrize(
+    ("packets", "gap"),
+    [
+        # B-frames arrive out of display order; only keyframe times count.
+        ("0.0,K__\n0.1,___\n0.05,___\n1.0,K__\n1.5,___\n", 1.0),
+        # The stretch after the last keyframe counts too.
+        ("0.0,K__\n1.0,K__\n5.0,___\n", 4.0),
+        ("3.0,K__\nN/A,___\n3.0,___\n", 0.0),
+    ],
+)
+def test_the_keyframe_gap_is_the_longest_wait_for_a_keyframe(tmp_path, monkeypatch, packets, gap):
+    clip = tmp_path / "cam.mov"
+    clip.write_bytes(b"video")
+    seen = []
+
+    def run(cmd, **_kwargs):
+        seen.append(cmd)
+        return SimpleNamespace(stdout=packets, stderr="")
+
+    monkeypatch.setattr(module.runtime, "run", run)
+    found = FFmpegEngine().video_keyframe_gap_sec(clip, start_sec=199.0, end_sec=400.0)
+    assert found == pytest.approx(gap)
+    assert seen[0][seen[0].index("-read_intervals") + 1] == "199.000%400.000"
+
+
+def test_the_keyframe_gap_fails_without_a_keyframe_or_a_finished_scan(tmp_path, monkeypatch):
+    clip = tmp_path / "cam.mov"
+    clip.write_bytes(b"video")
+    monkeypatch.setattr(
+        module.runtime, "run", lambda *_a, **_k: SimpleNamespace(stdout="1.0,___\n", stderr="")
+    )
+    with pytest.raises(CodedValueError, match="no keyframe"):
+        FFmpegEngine().video_keyframe_gap_sec(clip, start_sec=0.0, end_sec=200.0)
+
+    def fail(*_args, **_kwargs):
+        raise OSError("gone")
+
+    monkeypatch.setattr(module.runtime, "run", fail)
+    with pytest.raises(CodedValueError, match="scan failed"):
+        FFmpegEngine().video_keyframe_gap_sec(clip, start_sec=0.0, end_sec=200.0)

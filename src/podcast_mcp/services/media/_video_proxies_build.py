@@ -46,6 +46,8 @@ MAX_SOURCE_DURATION_SEC = 48 * 3600.0
 MIN_SOURCE_FPS = 1.0 / 1001.0
 MAX_SOURCE_FPS = 240.0
 MAX_SOURCE_DIMENSION = 32_768
+# Phones and cameras write a keyframe every half second to two seconds; 29.97 fps lands just over.
+MAX_SPRITE_KEYFRAME_GAP_SEC = 2.5
 _RUN_TIMEOUT_SEC = 900.0
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -100,6 +102,7 @@ class CameraVideoSource:
     width: int
     height: int
     fps: float = 30.0
+    codec: str = ""
 
     def __post_init__(self) -> None:
         validate_quick_fp(self.quick_fp)
@@ -220,11 +223,20 @@ def build_job_argv(
     *,
     bin_fn: Callable[[], str],
     probe_fn: Callable[[], VideoEncoderProbe],
+    keyframe_gap_fn: Callable[[ProxyBuildJob], float | None],
 ) -> tuple[str, ...]:
     """Build deterministic FFmpeg command argv for a sprite sheet or proxy segment job."""
     if job.tier is None:
         sheet = grid.sheets[job.index]
-        return build_sprite_sheet_args(source.source_path, temp, sheet, ffmpeg_bin=bin_fn())
+        # Only HEVC: FFmpeg drops the keyframes of some open-GOP H.264 files with `nokey`.
+        gap = keyframe_gap_fn(job) if source.codec == "hevc" else None
+        return build_sprite_sheet_args(
+            source.source_path,
+            temp,
+            sheet,
+            keyframes_only=gap is not None and gap <= MAX_SPRITE_KEYFRAME_GAP_SEC,
+            ffmpeg_bin=bin_fn(),
+        )
     probe = probe_fn()
     if probe.tier == "none":
         raise CodedValueError("no video encoder is available", code="video_encoder_unavailable")
@@ -251,6 +263,7 @@ def run_proxy_job(
     runner: Runner,
     bin_fn: Callable[[], str],
     probe_fn: Callable[[], VideoEncoderProbe],
+    keyframe_gap_fn: Callable[[ProxyBuildJob], float | None],
     publish_fn: Callable[[Path, Path], Path] = publish_completed_file,
 ) -> ProxyJobOutcome:
     """Execute one proxy transcode or sprite extraction job into atomic cache storage."""
@@ -264,7 +277,15 @@ def run_proxy_job(
             loc.cache_root, source.quick_fp, bucket, name, workspace_root=loc.workspace_root
         )
         temp = dest.with_name(f"part-{Path(name).stem}-{os.getpid()}{Path(name).suffix}")
-        argv = build_job_argv(job, source, temp, grid, bin_fn=bin_fn, probe_fn=probe_fn)
+        argv = build_job_argv(
+            job,
+            source,
+            temp,
+            grid,
+            bin_fn=bin_fn,
+            probe_fn=probe_fn,
+            keyframe_gap_fn=keyframe_gap_fn,
+        )
     except CodedValueError as exc:
         failure = exc.code
     else:

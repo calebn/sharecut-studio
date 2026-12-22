@@ -186,13 +186,13 @@ class TestProxySpriteAndStillArgs:
             "media/cam.mov", "cache/sprites/sheet_0000.jpg", grid.sheets[0], interval_sec=2.0
         )
         assert s0_argv[s0_argv.index("-vf") + 1] == (
-            "trim=start=0.000000:duration=12.000000,setpts=PTS-STARTPTS,"
-            "fps=1/2,scale=160:90:flags=lanczos,tile=3x2"
+            "setpts=max(PTS-0.000000/TB\\,0),tpad=stop_mode=clone:stop_duration=14.000000,"
+            "fps=fps=1/2:start_time=0,trim=end_frame=6,scale=160:90:flags=lanczos,tile=3x2"
         )
         assert s0_argv[s0_argv.index("-frames:v") + 1] == "1"
         assert "-an" in s0_argv
 
-        # Sheet 1 starts at 12.0s: pre-roll seek before -i (11.0s), trim pre-roll inside -vf,
+        # Sheet 1 starts at 12.0s: pre-roll seek before -i (11.0s), pre-roll clamped to 0 inside -vf,
         # and NO output -ss after -i (otherwise output -ss discards tile=CxR's single PTS=0 frame).
         s1_argv = build_sprite_sheet_args(
             "media/cam.mov", "cache/sprites/sheet_0001.jpg", grid.sheets[1], interval_sec=2.0
@@ -202,9 +202,20 @@ class TestProxySpriteAndStillArgs:
         assert s1_argv[s1_argv.index("-ss") + 1] == "11.000000"
         assert "-ss" not in s1_argv[i_idx + 1 :]
         assert s1_argv[s1_argv.index("-vf") + 1] == (
-            "trim=start=1.000000:duration=8.000000,setpts=PTS-STARTPTS,"
-            "fps=1/2,scale=160:90:flags=lanczos,tile=3x2"
+            "setpts=max(PTS-1.000000/TB\\,0),tpad=stop_mode=clone:stop_duration=10.000000,"
+            "fps=fps=1/2:start_time=0,trim=end_frame=4,scale=160:90:flags=lanczos,tile=3x2"
         )
+
+        fast_argv = build_sprite_sheet_args(
+            "media/cam.mov", "cache/sprites/sheet_0001.jpg", grid.sheets[1], keyframes_only=True
+        )
+        assert fast_argv[fast_argv.index("-skip_frame") + 1] == "nokey"
+        assert fast_argv.index("-skip_frame") < fast_argv.index("-i")
+        assert fast_argv.index("-noaccurate_seek") < fast_argv.index("-i")
+        assert s1_argv[s1_argv.index("-t") + 1] == "9.000000"
+        assert fast_argv[fast_argv.index("-t") + 1] == "11.000000"
+        assert fast_argv[fast_argv.index("-vf") + 1] == s1_argv[s1_argv.index("-vf") + 1]
+        assert "-skip_frame" not in s0_argv
 
         still = plan_full_res_still(
             _FP, 4.5, duration_sec=60.0, fps=30.0, source_width=3840, source_height=2160

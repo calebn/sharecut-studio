@@ -128,9 +128,14 @@ def build_sprite_sheet_args(
     tile_width: int = DEFAULT_SPRITE_TILE_WIDTH,
     tile_height: int = DEFAULT_SPRITE_TILE_HEIGHT,
     quality: int = 4,
+    keyframes_only: bool = False,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
-    """Build FFmpeg argv rendering one :class:`SpriteSheetPlan` contact sheet."""
+    """Build FFmpeg argv rendering one :class:`SpriteSheetPlan` contact sheet.
+
+    With *keyframes_only* each tile shows the last keyframe near its time instead of an exact
+    frame, so FFmpeg skips almost all of the decoding.
+    """
     src = validate_cli_path(source_path, "source_path")
     out = validate_cli_path(output_path, "output_path")
     bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
@@ -144,11 +149,20 @@ def build_sprite_sheet_args(
     start_sec = _flt(sheet.tiles[0].source_sec, "sheet.start_sec")
     span_sec = len(sheet.tiles) * step
     seek = MediaSeek.at(start_sec, lead_sec=0.0)
+    # The first tile may need a frame from before its time, so nothing before it is dropped.
+    # The last frame is held to the end, so `fps` still fills a tile that ends the file.
     vf = (
-        f"trim=start={seek.offset(start_sec)}:duration={span_sec:.6f},setpts=PTS-STARTPTS,"
-        f"fps=1/{step:g},scale={tw}:{th}:flags=lanczos,tile={sheet.cols}x{sheet.rows}"
+        f"setpts=max(PTS-{seek.offset(start_sec)}/TB\\,0),"
+        f"tpad=stop_mode=clone:stop_duration={span_sec + step:.6f},"
+        f"fps=fps=1/{step:g}:start_time=0,trim=end_frame={len(sheet.tiles)},"
+        f"scale={tw}:{th}:flags=lanczos,tile={sheet.cols}x{sheet.rows}"
     )
-    head = [bin_cmd, *_COMMON_HEAD, *seek.input_args(end_sec=start_sec + span_sec), "-i", src]
+    head = [bin_cmd, *_COMMON_HEAD]
+    end_sec = start_sec + span_sec
+    if keyframes_only:
+        head += ["-skip_frame", "nokey", "-noaccurate_seek"]
+        end_sec += step  # `-t` counts from that earlier keyframe
+    head += [*seek.input_args(end_sec=end_sec), "-i", src]
     return (*head, "-an", "-vf", vf, "-frames:v", "1", "-q:v", str(q), out)
 
 

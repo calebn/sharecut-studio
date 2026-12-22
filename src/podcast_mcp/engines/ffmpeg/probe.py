@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -373,6 +374,48 @@ class ProbeMixin:
         if first is None or end is None:
             raise ProbeInvalidData("the video stream has no packets")
         return first, end
+
+    def video_keyframe_gap_sec(
+        self: FFmpegSelf, path: Path, *, start_sec: float, end_sec: float
+    ) -> float:
+        """Longest stretch without a new keyframe between the keyframe at or before ``start_sec``
+        and ``end_sec``."""
+        target = _validated_video_probe_path(path)
+        cmd = [
+            self.ffprobe,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=pts_time,flags",
+            "-of",
+            "csv=p=0",
+            "-read_intervals",
+            f"{start_sec:.3f}%{end_sec:.3f}",
+            "--",
+            str(target),
+        ]
+        try:
+            done = runtime.run(
+                cmd, capture_output=True, text=True, check=True, timeout=_PACKET_SCAN_TIMEOUT_SEC
+            )
+        except (TimeoutExpired, CalledProcessError, OSError) as exc:
+            raise ProbeIncomplete(f"the keyframe scan failed for {target.name}") from exc
+        times: list[float] = []
+        keys: list[float] = []
+        for line in done.stdout.splitlines():
+            stamp, _, flags = line.partition(",")
+            pts = _seconds(stamp)
+            if pts is None:
+                continue
+            times.append(pts)
+            if flags.startswith("K"):
+                keys.append(pts)
+        if not keys:
+            raise ProbeInvalidData("the video stream has no keyframe here")
+        marks = [*sorted(keys), max(times)]
+        return max(after - before for before, after in pairwise(marks))
 
     def probe(self: FFmpegSelf, path: Path, *, untrusted: bool = False) -> AudioProbe:
         cmd = [
