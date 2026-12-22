@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import type {
   VideoCameraMediaResponse,
   VideoCameraResponse,
@@ -143,7 +143,7 @@ export type VideoIngestPanelProps = {
 };
 
 export function VideoIngestPanelView({
-  model,
+  model: ingest,
   onOpenReframe,
   onOpenMonitor,
   trackOptions,
@@ -153,6 +153,9 @@ export function VideoIngestPanelView({
   /** The open project; Collect media is shown only when it is known. */
   readonly projectPath?: string;
 } & VideoIngestPanelProps) {
+  // While Collect media copies, every other camera action waits as for any action.
+  const [collecting, setCollecting] = useState(false);
+  const model = collecting ? { ...ingest, busy: true } : ingest;
   const folderPathId = useId();
   const searchRootsId = useId();
   const sourcePathsId = useId();
@@ -317,8 +320,9 @@ export function VideoIngestPanelView({
               key={projectPath}
               projectPath={projectPath}
               cameras={model.cameras}
-              busy={model.busy}
-              onCollected={model.refresh}
+              busy={ingest.busy}
+              onWorkingChange={setCollecting}
+              onCollected={ingest.refresh}
             />
           ) : null}
         </>

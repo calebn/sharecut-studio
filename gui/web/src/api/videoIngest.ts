@@ -51,6 +51,9 @@ export type CollectVideoMediaOptions = {
   readonly projectPath: string;
   /** False plans the copy and changes nothing. */
   readonly apply: boolean;
+  /** The plan the host confirmed; the server refuses an apply that would now differ. */
+  readonly expectFiles?: number;
+  readonly expectBytes?: number;
   readonly signal?: AbortSignal;
 };
 
@@ -344,7 +347,15 @@ export async function collectVideoMedia(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ apply: options.apply }),
+      body: JSON.stringify({
+        apply: options.apply,
+        ...(options.expectFiles !== undefined
+          ? { expect_files: options.expectFiles }
+          : {}),
+        ...(options.expectBytes !== undefined
+          ? { expect_bytes: options.expectBytes }
+          : {}),
+      }),
       signal: options.signal,
     },
   );

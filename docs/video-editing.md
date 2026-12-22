@@ -398,12 +398,17 @@ Originals are never changed or deleted. Undo points the sources back at the
 originals and keeps the copies, which the next collect reuses instead of copying
 again when the file's sha256 is known.
 
-In the Studio's Video cameras panel, a camera whose files are kept in place shows
-**Collect media** with the count. The first press only plans the copy and shows
-the files and size; **Copy into project** does it (`POST /api/video/cameras/collect`).
-A camera file whose original is gone shows **Offline: relink to use**, and one
-freed to your bucket shows **In your bucket** (`file_state` in
-`GET /api/video/cameras`: `present`, `missing` or `released`).
+In the Studio's Video cameras panel, a camera whose files are kept outside the
+project folder (`outside_project` in `GET /api/video/cameras`) shows **Collect
+media** with the count. The first press only plans the copy and shows the files,
+the size and why any would be skipped; **Copy into project** does it
+(`POST /api/video/cameras/collect`). The confirm sends the plan it showed
+(`expect_files`, `expect_bytes`), and the server refuses with
+`collect_plan_changed` when the copy would now differ. While it copies, the
+panel's other camera actions wait. A camera file whose original is gone, or that
+this computer cannot read, shows **Offline: relink to use**, and one freed to
+your bucket shows **In your bucket** (`file_state`: `present`, `missing` or
+`released`).
 
 ## Encoding and 4K
 

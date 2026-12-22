@@ -33,7 +33,9 @@ _T = TypeVar("_T")
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
-_CONFLICT_CODES = frozenset({"no_video", "relink_ambiguous", "insufficient_disk_space"})
+_CONFLICT_CODES = frozenset(
+    {"no_video", "relink_ambiguous", "insufficient_disk_space", "collect_plan_changed"}
+)
 _NOT_FOUND_CODES = frozenset({"relink_missing"})
 
 
@@ -95,6 +97,7 @@ class VideoCameraMediaResponse(BaseModel):
     display_height: int | None = None
     codec: str | None = None
     file_state: Literal["present", "missing", "released"] = "present"
+    outside_project: bool = False
     synced: bool
     sync: list[VideoCameraSyncSummaryResponse]
 
@@ -117,6 +120,9 @@ class VideoCameraResponse(BaseModel):
 
 class VideoCollectRequest(_StrictInput):
     apply: StrictBool = False
+    # The plan the host saw; an apply is refused when the copy would now differ from it.
+    expect_files: StrictInt | None = Field(default=None, ge=0)
+    expect_bytes: StrictInt | None = Field(default=None, ge=0)
 
 
 CollectItemStatus = Literal[
@@ -364,15 +370,36 @@ def _import_options(
 def _file_state(
     source: SourceRecording | None, workspace: Path
 ) -> Literal["present", "missing", "released"]:
-    """Whether a camera file is on this computer: the offline slate reads it."""
+    """Whether a camera file is on this computer: the offline slate reads it.
+
+    A file this computer cannot reach (no permission, a stale network mount) reads as
+    missing; the check never fails the camera list.
+    """
     if source is None:
         return "missing"
     remote = source.storage.remote if source.storage is not None else None
-    stored = Path(source.path).expanduser()
-    found = (stored if stored.is_absolute() else workspace / stored).is_file()
+    try:
+        found = _stored_path(source, workspace).is_file()
+    except (OSError, RuntimeError, ValueError):
+        found = False
     if found:
         return "present"
     return "released" if remote is not None and remote.released else "missing"
+
+
+def _stored_path(source: SourceRecording, workspace: Path) -> Path:
+    stored = Path(source.path).expanduser()
+    return stored if stored.is_absolute() else workspace / stored
+
+
+def _outside_project(source: SourceRecording | None, workspace: Path) -> bool:
+    """A file kept in place outside the project folder: what Collect media would copy."""
+    if source is None or source.storage is None or source.storage.mode != "reference":
+        return False
+    try:
+        return not _stored_path(source, workspace).resolve().is_relative_to(workspace.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return True
 
 
 def _media_view(
@@ -423,6 +450,7 @@ def _media_view(
         display_height=disp_h,
         codec=video.codec if video is not None else None,
         file_state=_file_state(source, workspace),
+        outside_project=_outside_project(source, workspace),
         synced=any(row.usable for row in media.sync),
         sync=sync_rows,
     )
@@ -652,6 +680,17 @@ def video_cameras_collect(
     _require_video_enabled()
     project_path = _require_active_project_path(request, path)
     workspace = project_path.parent
+    if body.apply and (body.expect_files is not None or body.expect_bytes is not None):
+        plan = _call(lambda: collect_media(str(project_path), apply=False).wire())
+        if (body.expect_files is not None and plan["would_collect"] != body.expect_files) or (
+            body.expect_bytes is not None and plan["bytes_to_copy"] != body.expect_bytes
+        ):
+            raise _coded_error(
+                CodedValueError(
+                    "The files to collect changed since the plan was shown. Check again.",
+                    code="collect_plan_changed",
+                )
+            )
     wire = _call(lambda: collect_media(str(project_path), apply=body.apply).wire())
     return VideoCollectResponse(
         apply=wire["apply"],

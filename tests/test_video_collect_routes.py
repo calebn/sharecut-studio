@@ -30,7 +30,7 @@ def _project(
     original.write_bytes(PAYLOAD)
     fp = compute_quick_fp(original)
     workspace = tmp_path / "ep"
-    workspace.mkdir()
+    workspace.mkdir(exist_ok=True)
     proj = EpisodeProject.create("Video Episode", str(workspace))
     proj.sources = [
         SourceRecording(id="lead", path="raw/lead.wav", speaker="Host", duration_sec=30.0),
@@ -152,3 +152,57 @@ def test_collect_is_refused_with_video_off_and_takes_only_a_bool(
     monkeypatch.setenv("PODCAST_VIDEO", "0")
     off = client.post("/api/video/cameras/collect", params={"path": str(project)}, json={})
     assert off.status_code == 403
+
+
+def test_an_unreadable_camera_file_reads_as_missing_and_keeps_the_list_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, _ = _project(tmp_path)
+    client, _ = _make_client(served_project=project)
+    real_is_file = Path.is_file
+
+    def denied(self: Path) -> bool:
+        if self.name == "cam.mov":
+            raise PermissionError(13, "blocked by privacy settings")
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", denied)
+    response = client.get("/api/video/cameras", params={"path": str(project)})
+    assert response.status_code == 200
+    assert response.json()["cameras"][0]["media"][0]["file_state"] == "missing"
+
+
+def test_outside_project_marks_only_files_collect_would_copy(tmp_path: Path) -> None:
+    project, _ = _project(tmp_path)
+    client, _ = _make_client(served_project=project)
+    assert _media(client, project)["outside_project"] is True
+    client.post("/api/video/cameras/collect", params={"path": str(project)}, json={"apply": True})
+    assert _media(client, project)["outside_project"] is False
+
+
+def test_a_reference_already_inside_the_project_is_not_outside(tmp_path: Path) -> None:
+    inside_dir = tmp_path / "ep" / "footage"
+    inside_dir.mkdir(parents=True)
+    (inside_dir / "cam.mov").write_bytes(PAYLOAD)
+    project, _ = _project(tmp_path, path="footage/cam.mov")
+    client, _ = _make_client(served_project=project)
+    media = _media(client, project)
+    assert media["outside_project"] is False and media["file_state"] == "present"
+
+
+def test_an_apply_is_refused_when_the_plan_changed(tmp_path: Path) -> None:
+    project, _ = _project(tmp_path)
+    client, _ = _make_client(served_project=project)
+    stale = client.post(
+        "/api/video/cameras/collect",
+        params={"path": str(project)},
+        json={"apply": True, "expect_files": 3, "expect_bytes": len(PAYLOAD)},
+    )
+    assert stale.status_code == 409
+    assert _media(client, project)["storage_mode"] == "reference"
+    fresh = client.post(
+        "/api/video/cameras/collect",
+        params={"path": str(project)},
+        json={"apply": True, "expect_files": 1, "expect_bytes": len(PAYLOAD)},
+    )
+    assert fresh.status_code == 200 and fresh.json()["collected"] == 1
