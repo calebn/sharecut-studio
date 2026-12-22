@@ -306,10 +306,13 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
             dataSaver.getByRole("radio", { name: "Save data" }),
           ).toHaveAttribute("aria-checked", "true");
           await expect(
-            picturePanel.getByText(
-              /Active tier: (?:360p|Still) \(Data Saver\)/,
-            ),
+            picturePanel.getByText(/^(?:360p|Still)$/),
           ).toBeVisible();
+
+          await dataSaver.getByRole("radio", { name: "Off" }).click();
+          await expect(picturePanel.locator("[data-media-kind]")).toHaveCount(
+            0,
+          );
 
           await dataSaver.getByRole("radio", { name: "Auto" }).click();
           await expect(

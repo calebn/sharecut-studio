@@ -1,6 +1,9 @@
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { useQuantizedPlayheadSec } from "../hooks/useQuantizedPlayheadSec";
+import {
+  usePlaybackStarted,
+  useQuantizedPlayheadSec,
+} from "../hooks/useQuantizedPlayheadSec";
 import { useModels } from "../models";
 import { canComment, isGuestSession } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -96,6 +99,7 @@ export function GuestReviewPicture({
     !frozenMissingPin;
   const manifest = payload?.manifest;
   const edges = useMemo(() => reviewPictureEdges(manifest), [manifest]);
+  const started = usePlaybackStarted(isEligible, projectPath);
   const resolvedQuantizedTimeSec = useQuantizedPlayheadSec(
     isEligible,
     quantizedTimeSec ?? currentTimeSec,
@@ -150,6 +154,7 @@ export function GuestReviewPicture({
       }
       canAttachFrame={allowAttachFrame}
       onAttachFrame={onAttachFrame}
+      started={started || (currentTimeSec ?? quantizedTimeSec ?? 0) > 0}
       {...mapped}
     />
   );

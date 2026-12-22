@@ -13,6 +13,7 @@ import {
   ToggleButton,
 } from "../ui";
 import type { PillTone } from "../ui/pillClassName";
+import { formatTimeShort } from "../utils/time";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
 import type { CommentFrameAttachment } from "../video/reviewPicture";
 import { attachVideoElementClockSync } from "./videoElementSync";
@@ -26,6 +27,7 @@ const SAVE_DATA_OPTIONS: readonly {
   { id: "auto", label: "Auto" },
   { id: "save_data", label: "Save data" },
   { id: "show_picture", label: "Show picture" },
+  { id: "off", label: "Off" },
 ];
 
 export type ReviewPictureAspect = "16:9" | "9:16" | "1:1" | "4:5";
@@ -46,6 +48,12 @@ function tierPillTone(tier: VideoFrameSourceTier | "none"): PillTone {
 
 function isProxyVideoTier(tier: string): boolean {
   return tier === "proxy_360p" || tier === "proxy_540p";
+}
+
+function emptyStageCopy(model: ReviewPictureModel): string {
+  if (model.waitingForPlay) return "Press Play to see the picture.";
+  if (model.pictureGap) return "No picture here; audio continues.";
+  return "Video paused to save bandwidth; audio continues unaffected.";
 }
 
 function ReviewPictureVideo({
@@ -134,8 +142,13 @@ export function ReviewPictureBody({
     activeEntry,
     manifestResolution,
     pinnedUnavailable,
+    pictureOff,
     sanitizedManifest,
   } = model;
+  // With no picture on screen there is no size to name, unless the policy chose audio only.
+  const shownTier =
+    activeEntry?.tier ??
+    (model.pictureGap || model.waitingForPlay ? null : tierSelection.tier);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
 
@@ -151,9 +164,13 @@ export function ReviewPictureBody({
 
   const attachDisabledReason = pinnedUnavailable
     ? "Pinned review version is unavailable."
-    : !activeEntry && !sanitizedManifest?.availableTiers.fullResStill
-      ? "No safe review frame is available."
-      : undefined;
+    : pictureOff
+      ? "Turn the picture on to attach a frame."
+      : !activeEntry &&
+          !model.waitingForPlay &&
+          !sanitizedManifest?.availableTiers.fullResStill
+        ? "No safe review frame is available."
+        : undefined;
 
   return (
     <section className="review-picture-panel" aria-label={SECTION_LABEL}>
@@ -164,9 +181,11 @@ export function ReviewPictureBody({
           ) : (
             <h3 className="review-picture-title">{SECTION_LABEL}</h3>
           )}
-          <Pill tone={tierPillTone(tierSelection.tier)}>
-            {tierPillLabel(tierSelection.tier)}
-          </Pill>
+          {pictureOff || shownTier === null ? null : (
+            <Pill tone={tierPillTone(shownTier)}>
+              {tierPillLabel(shownTier)}
+            </Pill>
+          )}
           {manifestResolution?.mode === "frozen" ? (
             <Pill tone={manifestResolution.ok ? "neutral" : "warning"}>
               {manifestResolution.ok
@@ -193,78 +212,61 @@ export function ReviewPictureBody({
         </SegmentedControl>
       </div>
 
-      <div className={stageClassName(aspectRatio, hasMedia)}>
-        {pinnedUnavailable ? (
-          <p className="review-picture-notice">
-            Pinned review cut is unavailable; audio review stays active.
-          </p>
-        ) : hasMedia && activeEntry && activeIsStill ? (
-          <img
-            key={retryAttempt}
-            className="review-picture-media"
-            src={activeEntry.uri}
-            alt=""
-            decoding="async"
-            data-media-kind="still"
-            onLoad={() => {
-              if (failedUrl !== null) setFailedUrl(null);
-            }}
-            onError={() => setFailedUrl(activeEntry.uri)}
-          />
-        ) : hasMedia && activeEntry && activeIsVideo ? (
-          <ReviewPictureVideo
-            key={retryAttempt}
-            uri={activeEntry.uri}
-            segmentStartSec={activeEntry.startSec ?? 0}
-            segmentEndSec={activeEntry.endSec}
-            mediaStartSec={activeEntry.mediaStartSec}
-            mediaRate={activeEntry.mediaRate}
-            onLoadedData={() => {
-              if (failedUrl !== null) setFailedUrl(null);
-            }}
-            onError={() => setFailedUrl(activeEntry.uri)}
-          />
-        ) : activeEntry ? (
-          <>
-            <p className="review-picture-meta">{activeEntry.uri}</p>
+      {pictureOff ? (
+        <p className="review-picture-notice">
+          Picture is off. Audio plays as usual.
+        </p>
+      ) : (
+        <div className={stageClassName(aspectRatio, hasMedia)}>
+          {pinnedUnavailable ? (
             <p className="review-picture-notice">
-              {`Active tier: ${tierPillLabel(tierSelection.tier)}${tierSelection.saveData ? " (Data Saver)" : ""}`}
+              Pinned review cut is unavailable; audio review stays active.
             </p>
-            {mediaFailed ? (
-              <>
-                <p className="review-picture-notice" role="status">
-                  Picture couldn&apos;t load; audio review stays active.
-                </p>
-                <div className="review-picture-row">
-                  <Button
-                    onClick={() => {
-                      setFailedUrl(null);
-                      setRetryAttempt((n) => n + 1);
-                    }}
-                  >
-                    Retry picture
-                  </Button>
-                </div>
-              </>
-            ) : null}
-          </>
-        ) : (
-          <p className="review-picture-notice">
-            {model.pictureGap
-              ? "No picture here; audio continues."
-              : "Video paused to save bandwidth; audio continues unaffected."}
-          </p>
-        )}
-      </div>
-
-      {hasMedia && activeEntry ? (
-        <div className="review-picture-caption">
-          <p className="review-picture-meta">{activeEntry.uri}</p>
-          <p className="review-picture-notice">
-            {`Active tier: ${tierPillLabel(tierSelection.tier)}${tierSelection.saveData ? " (Data Saver)" : ""}`}
-          </p>
+          ) : hasMedia && activeEntry && activeIsStill ? (
+            <img
+              key={retryAttempt}
+              className="review-picture-media"
+              src={activeEntry.uri}
+              alt=""
+              decoding="async"
+              data-media-kind="still"
+              onLoad={() => {
+                if (failedUrl !== null) setFailedUrl(null);
+              }}
+              onError={() => setFailedUrl(activeEntry.uri)}
+            />
+          ) : hasMedia && activeEntry && activeIsVideo ? (
+            <ReviewPictureVideo
+              key={retryAttempt}
+              uri={activeEntry.uri}
+              segmentStartSec={activeEntry.startSec ?? 0}
+              segmentEndSec={activeEntry.endSec}
+              mediaStartSec={activeEntry.mediaStartSec}
+              mediaRate={activeEntry.mediaRate}
+              onLoadedData={() => {
+                if (failedUrl !== null) setFailedUrl(null);
+              }}
+              onError={() => setFailedUrl(activeEntry.uri)}
+            />
+          ) : mediaFailed ? (
+            <>
+              <p className="review-picture-notice" role="status">
+                Picture couldn&apos;t load; audio review stays active.
+              </p>
+              <Button
+                onClick={() => {
+                  setFailedUrl(null);
+                  setRetryAttempt((n) => n + 1);
+                }}
+              >
+                Retry picture
+              </Button>
+            </>
+          ) : (
+            <p className="review-picture-notice">{emptyStageCopy(model)}</p>
+          )}
         </div>
-      ) : null}
+      )}
 
       {canAttachFrame ? (
         <div className="review-picture-row">
@@ -283,7 +285,7 @@ export function ReviewPictureBody({
 
       {model.lastAttachment ? (
         <p className="review-picture-meta" role="status">
-          {`Attached frame @ ${model.lastAttachment.timelineSec.toFixed(2)}s (${model.lastAttachment.manifestVersion}): ${model.lastAttachment.thumbnailStillKey}`}
+          {`Attached the frame at ${formatTimeShort(model.lastAttachment.timelineSec)}.`}
         </p>
       ) : null}
 

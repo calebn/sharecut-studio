@@ -27,7 +27,7 @@ import {
   type VersionedReviewManifest,
 } from "../video/reviewPicture";
 
-export type SaveDataChoice = "auto" | "save_data" | "show_picture";
+export type SaveDataChoice = "auto" | "save_data" | "show_picture" | "off";
 
 export type UseReviewPictureOptions = {
   readonly videoEnabled: boolean;
@@ -52,6 +52,8 @@ export type UseReviewPictureOptions = {
   readonly quantizedTimeSec?: number;
   readonly sourceSec?: number;
   readonly online?: boolean;
+  /** False until the reviewer plays or moves the playhead: until then only a still loads. */
+  readonly started?: boolean;
 };
 
 export type ReviewPictureModel = {
@@ -66,6 +68,10 @@ export type ReviewPictureModel = {
   readonly pinnedUnavailable: boolean;
   /** The edit shows no camera at this moment, or its preview isn't ready. */
   readonly pictureGap: boolean;
+  /** The reviewer turned the picture off: nothing of it is fetched. */
+  readonly pictureOff: boolean;
+  /** No still for this moment, and the video waits for the first play. */
+  readonly waitingForPlay: boolean;
   readonly lastAttachment: CommentFrameAttachment | null;
   readonly setSaveDataChoice: (choice: SaveDataChoice) => void;
   readonly attachFrameAnchor: (tSec?: number) => CommentFrameAttachment | null;
@@ -92,7 +98,9 @@ function ownGet<T>(
 function readStoredChoice(storageKey: string): SaveDataChoice {
   if (!storageKey) return "auto";
   const raw = readLocal(storageKey);
-  if (raw === "save_data" || raw === "show_picture") return raw;
+  if (raw === "save_data" || raw === "show_picture" || raw === "off") {
+    return raw;
+  }
   return "auto";
 }
 
@@ -191,6 +199,7 @@ export function useReviewPicture(
     quantizedTimeSec,
     sourceSec,
     online = true,
+    started = true,
   } = options;
 
   const sanitization = useMemo<{
@@ -330,21 +339,24 @@ export function useReviewPicture(
       ? quantizedTimeSec
       : 0;
 
+  const pictureOff = visible && saveDataChoice === "off";
   const pictureOn =
     visible &&
+    !pictureOff &&
     !pinnedUnavailable &&
     tierSelection.tier !== "none" &&
     tierSelection.tier !== "no_camera_slate" &&
     tierSelection.tier !== "offline_slate";
-  const activeEntry: GuestManifestEntry | null =
-    !pictureOn || !sanitizedManifest
-      ? null
-      : pickManifestEntryForTime(
-          sanitizedManifest.entries,
-          tierSelection.tier,
-          safeQuantizedSec,
-        );
-  const pictureGap = pictureOn && activeEntry === null;
+  const pickEntry = (tier: string, tSec: number) =>
+    pictureOn && sanitizedManifest
+      ? pickManifestEntryForTime(sanitizedManifest.entries, tier, tSec)
+      : null;
+  const playedEntry = pickEntry(tierSelection.tier, safeQuantizedSec);
+  const activeEntry = started
+    ? playedEntry
+    : pickEntry("full_res_still", safeQuantizedSec);
+  const waitingForPlay = activeEntry === null && playedEntry !== null;
+  const pictureGap = pictureOn && !waitingForPlay && activeEntry === null;
 
   const attachFrameAnchor = (tSec?: number): CommentFrameAttachment | null => {
     if (!visible || !sanitizedManifest) {
@@ -379,7 +391,9 @@ export function useReviewPicture(
         sanitizedManifest.entries,
         "full_res_still",
         safeSec,
-      ) ?? activeEntry;
+      ) ??
+      activeEntry ??
+      playedEntry;
 
     const matchedSeg =
       manifestResolution?.ok && manifestResolution.segments.length > 0
@@ -438,6 +452,8 @@ export function useReviewPicture(
     activeEntry,
     pinnedUnavailable,
     pictureGap,
+    pictureOff,
+    waitingForPlay,
     lastAttachment: visible
       ? (ownGet(attachmentByScope, scopeKey) ?? null)
       : null,

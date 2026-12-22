@@ -146,7 +146,7 @@ describe("ReviewHost picture wiring (VID-17 Slice 2)", () => {
         ],
       },
     });
-    useDawStore.setState({ handheldLandscape: true });
+    useDawStore.setState({ handheldLandscape: true, playheadSec: 1 });
     render(
       <>
         <h1 className="sr-only">Review</h1>

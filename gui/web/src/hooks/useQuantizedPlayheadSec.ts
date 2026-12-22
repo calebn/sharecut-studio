@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { useDawStore } from "../state/dawStore";
 import { quantizeReviewTimeSec } from "../video/mapReviewShareToPicture";
 
@@ -63,4 +63,27 @@ export function useQuantizedPlayheadSec(
   }, [edges, enabled, explicitQuantizedSec]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+function underWay(): boolean {
+  const { isPlaying, playheadSec } = useDawStore.getState();
+  return isPlaying || playheadSec > 0;
+}
+
+/**
+ * True once *link* has played or its playhead has moved, also after a rewind to 0:00.
+ * Renders only when that changes, not on playhead ticks.
+ */
+export function usePlaybackStarted(enabled: boolean, link: string): boolean {
+  const [startedLink, setStartedLink] = useState<string | null>(null);
+  const waiting = enabled && startedLink !== link;
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      waiting ? useDawStore.subscribe(onStoreChange) : noopSubscribe(),
+    [waiting],
+  );
+  const getSnapshot = useCallback(() => waiting && underWay(), [waiting]);
+  const now = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  if (now) setStartedLink(link);
+  return now || (enabled && startedLink === link);
 }
