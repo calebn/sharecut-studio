@@ -1,8 +1,19 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import App from "./App";
 import { resetFeaturesCache } from "./extensions/features";
 import { urlOf } from "./test/urlOf";
+
+/** The room's code loads on demand, and its first load can outlast the default one-second wait. */
+const ROOM_WAIT_MS = 5_000;
 
 const guestBootstrap = {
   mode: "record",
@@ -16,6 +27,10 @@ const guestBootstrap = {
   build: { capture: true, monitor: false, upload: false },
   expires_at: null,
 };
+
+// Longer than the wait, so a wait that runs out says what it was waiting for.
+vi.setConfig({ testTimeout: 2 * ROOM_WAIT_MS });
+afterAll(() => vi.resetConfig());
 
 describe("App record route", () => {
   beforeEach(() => {
@@ -52,11 +67,11 @@ describe("App record route", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
-    await waitFor(() => {
-      expect(
-        screen.getByRole("heading", { name: "Join the room" }),
-      ).toBeInTheDocument();
-    });
+    await screen.findByRole(
+      "heading",
+      { name: "Join the room" },
+      { timeout: ROOM_WAIT_MS },
+    );
     expect(
       fetchMock.mock.calls.some((call) =>
         urlOf(call[0] as RequestInfo | URL).includes("/api/review/"),
