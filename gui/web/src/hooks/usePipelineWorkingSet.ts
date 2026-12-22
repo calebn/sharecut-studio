@@ -233,13 +233,31 @@ export function usePipelineWorkingSet(
         ? { ...current, requestToken: token, saving: false, saveError: null }
         : current,
     );
-    const fresh = await loadPipelineConfig(owner.projectPath);
+    let fresh: PipelineConfigResponse;
+    try {
+      fresh = await loadPipelineConfig(owner.projectPath);
+    } catch (error) {
+      // This read made the first load stale; with nothing loaded, its failure
+      // is the load error, so the usual retry can still recover.
+      if (request.isCurrent(token) && !confirmed.current) {
+        setRead((current) =>
+          current.owner === owner && current.requestToken <= token
+            ? {
+                ...current,
+                requestToken: token,
+                loadError: errorMessage(error),
+              }
+            : current,
+        );
+      }
+      throw error;
+    }
     if (!request.isCurrent(token)) return null;
     confirmed.current = fresh;
     confirmedToken.current = token;
     setRead((current) =>
       current.owner === owner && current.requestToken <= token
-        ? { ...current, requestToken: token, cfg: fresh }
+        ? { ...current, requestToken: token, cfg: fresh, loadError: null }
         : current,
     );
     return fresh;

@@ -198,6 +198,25 @@ describe("pipeline working-set request ownership", () => {
     expect(putPipelineConfig).not.toHaveBeenCalled();
   });
 
+  it("reports a failed fresh read made before the first load as the load error", async () => {
+    const firstLoad = deferred<PipelineConfigResponse>();
+    const later = pipelineConfig({ unattended: true });
+    vi.mocked(loadPipelineConfig)
+      .mockReturnValueOnce(firstLoad.promise)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(later);
+    const hook = renderHook(() => usePipelineWorkingSet("/a", true));
+    await act(async () => {
+      await expect(hook.result.current.fetchFresh()).rejects.toThrow("offline");
+      firstLoad.resolve(pipelineConfig());
+    });
+    expect(hook.result.current.cfg).toBeNull();
+    expect(hook.result.current.loadError).toBe("offline");
+    act(() => hook.result.current.reload());
+    await waitFor(() => expect(hook.result.current.cfg).toBe(later));
+    expect(hook.result.current.loadError).toBeNull();
+  });
+
   it("reload immediately retires queued commands before React rerenders", async () => {
     vi.mocked(loadPipelineConfig)
       .mockResolvedValueOnce(pipelineConfig())
