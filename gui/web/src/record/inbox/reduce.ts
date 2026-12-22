@@ -26,6 +26,8 @@ export type AttemptEvent =
   | ReplyEvent
   /** The local bytes are no longer the ones that were frozen. */
   | { type: "source_changed"; atMs: number }
+  /** The local bytes are not there to be read, so nothing can be uploaded. */
+  | { type: "source_gone"; atMs: number }
   /** Another attempt took this file over. */
   | { type: "superseded"; atMs: number }
   | { type: "withdrawn" }
@@ -114,6 +116,16 @@ export function reduce(attempt: Attempt, event: AttemptEvent): Attempt {
         sealing: null,
         terminalAtMs: attempt.terminalAtMs ?? event.atMs,
       };
+    case "source_gone": {
+      const state = attempt.last?.state ?? null;
+      if (!attempt.sealing || pastUploading(state)) return attempt;
+      return {
+        ...attempt,
+        sealing: null,
+        terminalAtMs:
+          attempt.terminalAtMs ?? (state === null ? event.atMs : null),
+      };
+    }
     case "superseded":
       return {
         ...attempt,

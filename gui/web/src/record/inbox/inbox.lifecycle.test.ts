@@ -7,7 +7,6 @@ import { FakeLocks } from "../../test/inbox/fakeLocks";
 import { seedKeeper } from "../../test/inbox/keeperRig";
 import { fragmentOf, LINK, type Rig } from "../../test/inbox/rig";
 import {
-  accept,
   calls,
   envelope,
   hexBytes,
@@ -238,7 +237,10 @@ describe("17 and 18: links", () => {
     const again = r.client();
     await again.start();
     await r.settle();
-    expect(again.getSnapshot().needsAcceptance).toBe(toHex(LINK.capabilityId));
+    expect(again.getSnapshot().needsAcceptance).toMatchObject({
+      capabilityId: toHex(LINK.capabilityId),
+      keysChanged: true,
+    });
     r.clock.advance(1);
     await again.openLink(fragmentOf(LINK));
     await r.settle();
@@ -334,8 +336,7 @@ describe("30: new keys on the same capability", () => {
     });
     await r.run(10 * MINUTE);
     r.broker.register(swapped());
-    await inbox.openLink(fragmentOf(swapped()));
-    await accept(inbox, swapped());
+    await openAndAccept(inbox, swapped());
     await r.run(HOUR);
     expect(r.broker.envelopes.size).toBe(2);
     expect(view(r, 1)).toEqual({ kind: "staged" });

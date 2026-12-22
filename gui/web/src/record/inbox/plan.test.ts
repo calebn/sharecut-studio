@@ -66,6 +66,7 @@ function world(changes: Partial<World> = {}): World {
     withdrawals: new Map(),
     restarts: new Set(),
     probes: new Map([["h", "present"]]),
+    lost: new Set(),
     guest: "s/p",
     schedule: () => idle,
     silent: null,
@@ -176,7 +177,12 @@ describe("plan", () => {
         ["s/p/1/0/aa", "i"],
       ]),
     };
-    const silent = { probeAt: null, after: "attempt:h", probing: false };
+    const silent = {
+      probeAt: null,
+      after: "attempt:h",
+      controlBusy: false,
+      uploadBusy: false,
+    };
     const turn = plan(world({ ...base, silent }));
     expect(turn.run.map((e) => e.item)).toEqual(["attempt:i"]);
     const waiting = plan(

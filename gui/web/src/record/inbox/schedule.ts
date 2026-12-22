@@ -19,6 +19,7 @@ const DELAYS = {
   unreachable: [1000, 60_000, true],
   temporary: [1000, 60_000, true],
   withdraw: [1000, MAX_WAIT_MS, true],
+  stalled: [1000, MAX_WAIT_MS, true],
   paused: [60_000, MAX_WAIT_MS, false],
   poll: [30_000, 300_000, false],
   slowPoll: [MAX_WAIT_MS, MAX_WAIT_MS, false],

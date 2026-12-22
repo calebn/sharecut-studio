@@ -8,12 +8,11 @@ import fc from "fast-check";
 import { describe, it } from "vitest";
 import {
   BROKER_PORTS,
-  createModelWorld,
-  type ModelWorld,
   SINK_PORTS,
   SLOW_PORTS,
   STORE_PORTS,
-} from "../../test/inbox/modelWorld";
+} from "../../test/inbox/modelPorts";
+import { createModelWorld, type ModelWorld } from "../../test/inbox/modelWorld";
 
 type Step = fc.AsyncCommand<object, ModelWorld>;
 
@@ -166,6 +165,10 @@ const fault = named(
 );
 /* Its own command: a withdrawal during a hash is too rare a draw otherwise. */
 const slowHash = named("slowHash", [], (w) => w.fault("digest", "delay"));
+const hollow = named("hollowReplies", [fc.boolean()], (w, on) =>
+  w.hollowReplies(on),
+);
+const roomTone = named("roomTone", [guest], (w, g) => w.roomTone(g));
 const release = named("release", [], (w) => w.release());
 const lock = named("lockFile", [guest], (w, g) => w.lock(g));
 const closeDatabase = named("closeDatabase", [], (w) => w.closeDatabase());
@@ -185,6 +188,8 @@ const COMMANDS = [
   flip,
   record,
   record,
+  roomTone,
+  hollow,
   openLink,
   openLink,
   withdraw,

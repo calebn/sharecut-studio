@@ -2,7 +2,6 @@
 
 import { afterEach } from "vitest";
 import type { GuestInbox, InboxDeps } from "../../record/inbox/inbox";
-import { toHex } from "../../record/inbox/wire";
 import type { LinkKeys } from "./fakeBroker";
 import { createFakeChannels } from "./fakeChannel";
 import type { FakeLocks } from "./fakeLocks";
@@ -32,19 +31,12 @@ export function swapped(link: LinkKeys = LINK): LinkKeys {
   return { ...link, inboxPk: link.recoveryPk, recoveryPk: link.inboxPk };
 }
 
-export async function accept(
-  inbox: GuestInbox,
-  link: LinkKeys = LINK,
-): Promise<void> {
-  await inbox.acceptDisclosure(toHex(link.capabilityId), "Sam", DISCLOSURE_SHA);
-}
-
 export async function openAndAccept(
   inbox: GuestInbox,
   link: LinkKeys = LINK,
 ): Promise<void> {
-  await inbox.openLink(fragmentOf(link));
-  await accept(inbox, link);
+  const key = await inbox.openLink(fragmentOf(link));
+  await inbox.acceptDisclosure(key, "Sam", DISCLOSURE_SHA);
 }
 
 /** A started client with an accepted link; only the clock moves it on. */

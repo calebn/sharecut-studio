@@ -12,6 +12,8 @@ export type LeaseLocks = {
     options: { signal: AbortSignal },
     run: () => Promise<void>,
   ): Promise<void>;
+  /** The names of the locks any tab holds now. */
+  held(): Promise<string[]>;
 };
 
 export type InboxChannel = {
@@ -34,6 +36,7 @@ export type InboxDeps = {
   sessionId: string;
   participantId: string;
   online: Signal;
+  /** These three are this tab's own; the client adds what other tabs hold. */
   visible: Signal;
   capturing: Signal;
   hostReachable: Signal;
@@ -51,7 +54,18 @@ export function browserLocks(
   return {
     request: (name, { signal }, run) =>
       locks.request(name, { mode: "exclusive", signal }, run),
+    async held() {
+      const { held = [] } = await locks.query();
+      return held.map((lock) => lock.name ?? "");
+    },
   };
+}
+
+/** Tells the other tabs that something changed. */
+export function announce(open: InboxDeps["channel"]): void {
+  const channel = open?.();
+  channel?.post();
+  channel?.close();
 }
 
 export function browserChannel(name: string): (() => InboxChannel) | null {

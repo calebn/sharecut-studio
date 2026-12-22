@@ -4,6 +4,7 @@
  * checks what must hold after every step.
  */
 
+import { sha256 } from "@noble/hashes/sha2.js";
 import { forceCloseDatabase, IDBFactory } from "fake-indexeddb";
 import { expect } from "vitest";
 import {
@@ -17,72 +18,33 @@ import { takeRefFor } from "../../record/inbox/keys";
 import { COPY_WITHDRAWN } from "../../record/inbox/receipt";
 import type { Attempt } from "../../record/inbox/records";
 import { stateRank } from "../../record/inbox/reduce";
-import { PCM_PART_BYTES, toHex } from "../../record/inbox/wire";
-import { keeperMetaPath, keeperWavPath } from "../../record/keeper/store";
+import { listSources } from "../../record/inbox/source";
+import { PCM_PART_BYTES, parseHeader, toHex } from "../../record/inbox/wire";
+import {
+  keeperMetaPath,
+  keeperWavPath,
+  roomToneWavPath,
+} from "../../record/keeper/store";
 import type { LinkKeys } from "./fakeBroker";
 import { FakeLocks } from "./fakeLocks";
-import { seedKeeper } from "./keeperRig";
-import { createRig, fragmentOf, INBOX_SK, LINK } from "./rig";
-import { accept, hexBytes, openAndAccept, swapped, tabs } from "./scenarios";
-
-export const GUESTS = [
-  { sessionId: "sess-1", participantId: "p_0a1b2c3d" },
-  { sessionId: "sess-1", participantId: "p_ffffffff" },
-  { sessionId: "sess-2", participantId: "p_0a1b2c3d" },
-] as const;
+import { seedKeeper, wavOf } from "./keeperRig";
+import {
+  BROKER_PORTS,
+  createFaults,
+  emptied,
+  type FaultMode,
+  GUESTS,
+  guestKey,
+  link,
+  type Port,
+  SINK_PORTS,
+  STORE_PORTS,
+  takeKey,
+} from "./modelPorts";
+import { createRig, fragmentOf, INBOX_SK } from "./rig";
+import { hexBytes, openAndAccept, swapped, tabs } from "./scenarios";
 
 type Client = ReturnType<ReturnType<typeof createRig>["client"]>;
-
-/** `delay` answers after a later step; `late` acts now and answers then. */
-export type FaultMode = "before" | "after" | "unreadable" | "delay" | "late";
-
-export const BROKER_PORTS = [
-  "intent",
-  "presign",
-  "put",
-  "complete",
-  "status",
-  "withdraw",
-] as const;
-export const SINK_PORTS = ["read", "readBlob"] as const;
-/** Ports whose answer can be held while other things happen. */
-export const SLOW_PORTS: readonly string[] = [...BROKER_PORTS, "digest"];
-export const STORE_PORTS = [
-  "links",
-  "currents",
-  "freeze",
-  "get",
-  "all",
-  "commit",
-  "withdraw",
-  "withdrawals",
-  "confirmWithdrawal",
-  "requests",
-  "requestTryNow",
-  "requestRestart",
-  "status",
-  "putStatus",
-] as const;
-export type Port =
-  | "digest"
-  | (typeof BROKER_PORTS)[number]
-  | (typeof SINK_PORTS)[number]
-  | (typeof STORE_PORTS)[number];
-
-/* The model's own, so a product that names takes wrongly is not followed. */
-const takeKey = (guest: string, take: number): string => `${guest}/${take}`;
-
-const link = (guest: number, which: number): LinkKeys => ({
-  ...LINK,
-  sessionId: GUESTS[guest]?.sessionId as string,
-  capabilityId: new Uint8Array(16).fill(16 * (guest + 1) + which),
-  linkSecret: new Uint8Array(32).fill(16 * (guest + 1) + which),
-});
-
-const guestKey = (guest: number): string => {
-  const who = GUESTS[guest] as (typeof GUESTS)[number];
-  return `${who.sessionId}/${who.participantId}`;
-};
 
 export async function createModelWorld(options: {
   locks: boolean;
@@ -100,8 +62,7 @@ export async function createModelWorld(options: {
     },
   } as unknown as IDBFactory;
   const truth = createAttemptStore(factory);
-  const armed: { port: Port; mode: FaultMode }[] = [];
-  const held: (() => void)[] = [];
+  const { armed, held, fault, later, faulted } = createFaults();
   const locked = new Set<string>();
   const clients: { guest: number; inbox: Client | null }[] = [];
   const violations: string[] = [];
@@ -110,12 +71,27 @@ export async function createModelWorld(options: {
   const resolved = new Map<string, number>();
   const landed = new Set<string>();
   const restarts = new Map<string, Set<string>>();
+  /** `capability key_id` of every key set the guest agreed to. */
   const accepted = new Set<string>();
+  let hollow = false;
+  let tones = 0;
   const digests = new Map<string, string>();
   const ranks = new Map<string, number>();
   const superseded = new Set<string>();
   const takes = new Map<string, string>();
   const withdrawnAtBroker = new Set<string>();
+  const keyId = (inboxPk: Uint8Array): string =>
+    toHex(sha256(inboxPk).slice(0, 8));
+  const agreed = (made: LinkKeys): void => {
+    accepted.add(toHex(made.capabilityId));
+    accepted.add(`${toHex(made.capabilityId)} ${keyId(made.inboxPk)}`);
+  };
+  /** Which keys a header or a stored attempt was wrapped to must be agreed. */
+  const sealedFor = (name: string, capability: string, id?: Uint8Array) => {
+    if (id && !accepted.has(`${capability} ${toHex(id)}`)) {
+      violations.push(`${name} under keys that are not accepted`);
+    }
+  };
   let calls = 0;
   let extraTakes = 0;
   let bucketHangs = false;
@@ -134,55 +110,6 @@ export async function createModelWorld(options: {
     }
   }
 
-  const fault = (port: Port) => {
-    const at = armed.findIndex((entry) => entry.port === port);
-    return at < 0 ? null : (armed.splice(at, 1)[0]?.mode ?? null);
-  };
-
-  const later = () =>
-    new Promise<void>((resolve) => {
-      held.push(resolve);
-    });
-
-  function faulted<T extends object>(
-    target: T,
-    names: readonly (Port & keyof T)[],
-    failure: (name: Port) => unknown,
-  ): T {
-    const wrapped = Object.create(target) as T;
-    for (const name of names) {
-      const real = (
-        target[name] as (...args: unknown[]) => Promise<unknown>
-      ).bind(target);
-      Object.defineProperty(wrapped, name, {
-        value: async (...args: unknown[]) => {
-          const mode = fault(name);
-          if (mode === "before") return failure(name);
-          if (mode === "after") {
-            await real(...args);
-            return failure(name);
-          }
-          if (mode === "delay") {
-            await later();
-            /* An aborted request is never sent. */
-            const last = args.at(-1);
-            if (last instanceof AbortSignal && last.aborted) {
-              return failure(name);
-            }
-          }
-          const result = await real(...args);
-          if (mode === "late") await later();
-          if (mode === "unreadable" && Array.isArray(result)) {
-            const [, ...rest] = result;
-            return [{ kind: "unreachable", retryAfterMs: null }, ...rest];
-          }
-          return result;
-        },
-      });
-    }
-    return wrapped;
-  }
-
   const unreachable = { kind: "unreachable", retryAfterMs: null } as const;
 
   /** What the broker is asked, checked as it is asked. */
@@ -198,6 +125,14 @@ export async function createModelWorld(options: {
           const { capabilityId } = args[0] as { capabilityId: Uint8Array };
           if (!accepted.has(toHex(capabilityId))) {
             violations.push(`${name} for a link that is not accepted`);
+          }
+          if (name === "intent") {
+            const header = parseHeader(args[1] as Uint8Array);
+            sealedFor(name, toHex(capabilityId), header.inboxKeyId);
+          }
+          if (name === "presign" || name === "complete") {
+            const stored = r.broker.envelopes.get(args[1] as string);
+            sealedFor(name, toHex(capabilityId), stored?.header.inboxKeyId);
           }
         }
         if (name === "withdraw") {
@@ -225,7 +160,8 @@ export async function createModelWorld(options: {
           digests.set(object, toHex(sha));
         }
         if (name === "put" && bucketHangs) await later();
-        return real(...args);
+        const result = await real(...args);
+        return hollow && name !== "put" ? emptied(result) : result;
       },
     });
   }
@@ -446,6 +382,12 @@ export async function createModelWorld(options: {
         if (row.receipt.text === COPY_WITHDRAWN) {
           const key = takeKey(guestKey(guest), row.takeIndex);
           expect(withdrawnAtBroker.has(key), "Withdrawn unasked").toBe(true);
+          const held = r.broker.view(row.attemptId ?? "")?.kind;
+          /* A later Saved proof replaces it at the next poll. */
+          expect(
+            ["uploading", "staged", "picked_up", "needs_review"],
+            "Withdrawn while held",
+          ).not.toContain(held);
         }
         if (!row.receipt.offersRetry || snapshot.blocked) continue;
         const kind = attempt?.last?.state?.kind;
@@ -455,7 +397,8 @@ export async function createModelWorld(options: {
           "picked_up",
           "needs_review",
         ]).not.toContain(kind);
-        if (snapshot.leader && locks) {
+        const alone = live().filter((c) => c.guest === guest).length === 1;
+        if (snapshot.leader && (locks || alone)) {
           expect(status?.silentSince ?? null, "retry while silent").toBeNull();
         }
       }
@@ -466,6 +409,7 @@ export async function createModelWorld(options: {
   const recover = async (): Promise<void> => {
     armed.length = 0;
     locked.clear();
+    hollow = false;
     for (const release of held.splice(0)) release();
     await settle();
     r.set({
@@ -480,12 +424,44 @@ export async function createModelWorld(options: {
       const inbox = tab(guest, 0) as Client;
       const fresh = link(guest, 2);
       r.broker.renew(fresh.capabilityId);
-      accepted.add(toHex(fresh.capabilityId));
+      agreed(fresh);
       await act(() => openAndAccept(inbox, fresh));
     }
     r.filesChanged();
     r.wake();
     await advance(61 * 60_000);
+  };
+
+  /** Every sendable file of a guest that was not withdrawn has a row. */
+  const checkFiles = async (guest: number): Promise<void> => {
+    const who = GUESTS[guest] as (typeof GUESTS)[number];
+    const attempts = await truth.all();
+    const currents = await truth.currents();
+    const withdrawals = await truth.withdrawals();
+    const rows = (tab(guest, 0) as Client).getSnapshot().items;
+    const sources = await listSources(r.sink, who.sessionId, who.participantId);
+    for (const source of sources) {
+      const { takeIndex, segmentIndex, wavPath } = source;
+      const key = takeKey(guestKey(guest), takeIndex);
+      if (withdrawals.some((w) => w.key === key)) continue;
+      const bytes = r.sink.files.get(wavPath);
+      /* The direct route took it. */
+      if (!bytes) continue;
+      const segmentKey = `${guestKey(guest)}/${takeIndex}/${segmentIndex}/${toHex(sha256(bytes))}`;
+      const hash = currents.get(segmentKey);
+      const attempt = attempts.find((a) => a.headerHash === hash);
+      expect(attempt, `never prepared: ${wavPath}`).toBeDefined();
+      const row = rows.find((item) => item.attemptId === hash);
+      expect(row, `no row: ${wavPath}`).toBeDefined();
+      const at = r.broker.view(hash as string)?.kind;
+      const onHost = ["staged", "picked_up", "needs_review", "saved"];
+      if (!onHost.includes(at ?? "") && !attempt?.proven) {
+        expect(
+          ["uploading", "paused"],
+          `stalled ${segmentKey} at ${at}: ${row?.receipt.text}`,
+        ).not.toContain(row?.receipt.phase);
+      }
+    }
   };
 
   /** Progress, once faults have stopped and only the clock moved. */
@@ -494,7 +470,6 @@ export async function createModelWorld(options: {
     const currents = await truth.currents();
     const withdrawals = await truth.withdrawals();
     for (const [guest] of GUESTS.entries()) {
-      const rows = (tab(guest, 0) as Client).getSnapshot().items;
       for (const attempt of attempts) {
         const { segmentKey, takeIndex, linkKey, wavPath } = attempt.frozen;
         if (!segmentKey.startsWith(`${guestKey(guest)}/`)) continue;
@@ -506,20 +481,11 @@ export async function createModelWorld(options: {
         }
         if (currents.get(segmentKey) !== attempt.headerHash) continue;
         const present = r.sink.files.has(wavPath);
-        if (attempt.proven) {
+        if (attempt.proven && attempt.frozen.kind === "keeper") {
           expect(present, `not released: ${wavPath}`).toBe(false);
-          continue;
-        }
-        const row = rows.find((item) => item.attemptId === attempt.headerHash);
-        const at = r.broker.view(attempt.headerHash)?.kind;
-        const onHost = ["staged", "picked_up", "needs_review", "saved"];
-        if (present && !onHost.includes(at ?? "")) {
-          expect(
-            ["uploading", "paused"],
-            `stalled ${segmentKey} at ${at}: ${row?.receipt.text}`,
-          ).not.toContain(row?.receipt.phase);
         }
       }
+      await checkFiles(guest);
     }
     for (const { guest } of GUESTS.map((_, guest) => ({ guest }))) {
       const views = live()
@@ -555,6 +521,9 @@ export async function createModelWorld(options: {
     rig: r,
     check,
     async finish(): Promise<void> {
+      /* Every run has a segment after the first still to send. */
+      await world.record(0, 2, false);
+      await world.record(0, 2, false);
       await recover();
       await check();
       await checkProgress();
@@ -599,6 +568,20 @@ export async function createModelWorld(options: {
       r.filesChanged();
       await settle();
     },
+    async hollowReplies(on: boolean): Promise<void> {
+      hollow = on;
+      await settle();
+    },
+    async roomTone(guest: number): Promise<void> {
+      const who = GUESTS[guest] as (typeof GUESTS)[number];
+      tones += 1;
+      await r.sink.write(
+        roomToneWavPath(who.sessionId, who.participantId),
+        wavOf(2000, 100 + 3 * tones + guest),
+      );
+      r.filesChanged();
+      await settle();
+    },
     async openLink(
       guest: number,
       at: number,
@@ -613,8 +596,8 @@ export async function createModelWorld(options: {
       await act(async () => {
         await inbox.openLink(fragmentOf(made));
         if (!agree) return;
-        accepted.add(toHex(made.capabilityId));
-        await accept(inbox, made);
+        agreed(made);
+        await openAndAccept(inbox, made);
       });
     },
     async withdraw(guest: number, at: number, take: number): Promise<void> {

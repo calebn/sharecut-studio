@@ -166,3 +166,30 @@ it("stops an upload, gives up the lease and finishes after a start", async () =>
   expect(first.getSnapshot().leader).toBe(true);
   r.stopAll();
 });
+
+it("holds the upload while another tab can reach the host", async () => {
+  await emptyDatabase();
+  const r = createRig();
+  await seedKeeper(r.sink);
+  const tab = (hostReachable: boolean) =>
+    r.client({
+      store: createAttemptStore(),
+      locks: browserLocks(),
+      channel: browserChannel("sharecut-guest-inbox-presence"),
+      hostReachable: { get: () => hostReachable, subscribe: () => () => {} },
+    });
+  const sender = tab(false);
+  await sender.start();
+  const inRoom = tab(true);
+  await inRoom.start();
+  await openAndAccept(inRoom);
+  await expect
+    .poll(async () => (await navigator.locks.query()).held?.length)
+    .toBeGreaterThanOrEqual(2);
+  await inRoom.whenIdle();
+  await sender.whenIdle();
+  expect(r.broker.envelopes.size).toBe(0);
+  inRoom.stop();
+  await expect.poll(() => r.broker.envelopes.size).toBe(1);
+  r.stopAll();
+});

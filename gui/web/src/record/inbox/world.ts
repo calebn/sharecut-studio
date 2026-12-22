@@ -1,6 +1,6 @@
 /** Reads what is stored and what is on disk, as `plan` and `view` take it. */
 
-import { guestOf } from "./attemptStore";
+import { guestOf, withdrawalKey } from "./attemptStore";
 import type { InboxDeps } from "./ports";
 import { segmentKeyFor } from "./prepare";
 import type { Attempt } from "./records";
@@ -72,6 +72,18 @@ export async function readStored(deps: InboxDeps) {
     (attempt) => guestOf(attempt.frozen.segmentKey) === guest,
   );
   const current = await store.currents();
+  const intact = new Set(attempts.map((attempt) => attempt.headerHash));
+  /* Takes whose attempt is recorded as current but cannot be read. */
+  const lost = new Set(
+    [...current]
+      .filter(
+        ([segmentKey, hash]) =>
+          guestOf(segmentKey) === guest && !intact.has(hash),
+      )
+      .map(([segmentKey]) =>
+        withdrawalKey(guest, Number(segmentKey.split("/")[2])),
+      ),
+  );
   const withdrawals = new Map(
     (await store.withdrawals())
       .filter((w) => w.key.startsWith(`${guest}/`))
@@ -84,21 +96,40 @@ export async function readStored(deps: InboxDeps) {
     linkInForce: linkInForce(links),
     attempts,
     current,
+    lost,
     withdrawals,
     requests,
     restarts: new Set(requests.restarts),
   };
 }
 
+/** The size alone cannot tell a re-recording from the file that was frozen. */
+function sameContent(
+  probe: FileProbe,
+  attempt: Attempt,
+  file: FileFact | undefined,
+): FileProbe {
+  if (!file || (probe !== "present" && probe !== "unknown")) return probe;
+  if (file.segmentKey === null) return "unknown";
+  return file.segmentKey === attempt.frozen.segmentKey ? probe : "replaced";
+}
+
 export async function probeAttempts(
   deps: InboxDeps,
   attempts: readonly Attempt[],
+  files: readonly FileFact[],
 ): Promise<Map<string, FileProbe>> {
   const probes = new Map<string, FileProbe>();
-  for (const { headerHash, frozen } of attempts) {
+  const listed = new Map(files.map((file) => [file.source.wavPath, file]));
+  for (const attempt of attempts) {
+    const { wavPath, wavByteLength } = attempt.frozen;
     probes.set(
-      headerHash,
-      await probeFile(deps.sink, frozen.wavPath, frozen.wavByteLength),
+      attempt.headerHash,
+      sameContent(
+        await probeFile(deps.sink, wavPath, wavByteLength),
+        attempt,
+        listed.get(wavPath),
+      ),
     );
   }
   return probes;
