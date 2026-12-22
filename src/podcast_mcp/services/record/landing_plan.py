@@ -1,0 +1,75 @@
+"""The values one take land hands from phase to phase."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from podcast_mcp.services.record.landing_results import RoomToneAsk
+from podcast_mcp.services.record.recovery_results import LandConflictMode
+from podcast_mcp.services.record.state import RecordSnapshot
+
+
+@dataclass(frozen=True)
+class LandInputs:
+    snap: RecordSnapshot
+    tombstoned: set[int]
+    at_start: bool
+    landed_before_planning: bool
+    stored_origin_s: float | None
+    end_origin_s: float | None
+    anchor_s: float
+    offsets: Mapping[int, float]
+    names: Mapping[str, str]
+    roles: Mapping[str, str]
+    segments: list[dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class LandScope:
+    pending: list[dict[str, Any]]
+    pending_room_tone: list[dict[str, Any]]
+    staged: bool
+    closed: bool
+    bypass_closed_staged: bool
+    refuse_closed: bool
+
+
+@dataclass(frozen=True)
+class LandCopies:
+    keepers: list[dict[str, Any]]
+    room_tone: list[dict[str, Any]]
+    asks: list[RoomToneAsk]
+    drift_ms: float | None
+    drift: list[dict[str, Any]]
+
+
+@dataclass
+class LandSkips:
+    duplicates: list[dict[str, Any]] = field(default_factory=list)
+    conflicts: list[dict[str, Any]] = field(default_factory=list)
+    raced_beds: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class PlacedMedia:
+    clips: list[dict[str, Any]] = field(default_factory=list)
+    staged: list[dict[str, Any]] = field(default_factory=list)
+    accepted: list[dict[str, Any]] = field(default_factory=list)
+    touched: set[str] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
+class LandWrite:
+    inputs: LandInputs
+    scope: LandScope
+    copies: LandCopies
+    comments: list[dict[str, Any]]
+    conflict_mode: LandConflictMode
+    session_closed: bool | None
+    align_fallback: bool
+    workspace_dir: Path
+    history_params: dict[str, Any]
+    skips: LandSkips
