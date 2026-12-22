@@ -16,6 +16,13 @@ import {
 } from "../utils/timebase";
 import type { DocumentFileSignature } from "./cursor";
 import { reuseUnchanged, sameItems } from "./reuseUnchanged";
+import {
+  sameEdgeSuppressedWords,
+  sameIgnoredWords,
+  sameLockedWords,
+  sameRowHeader,
+  sameSuppressedOnly,
+} from "./transcriptRowHeader";
 
 export type ProjectHydration = {
   transcript_words?: boolean;
@@ -162,32 +169,13 @@ function remapOverlayWords(
   });
 }
 
-/** Same ignored words (by per-track `word_index`) on both utterance rows (#633). */
-function sameIgnoredWords(a: CombinedUtterance, b: CombinedUtterance): boolean {
-  return sameItems(a.ignored_word_indices ?? [], b.ignored_word_indices ?? []);
-}
-
-/** Same edge-suppressed attachments (by per-track `word_index`) on both utterance rows (#752). */
-function sameEdgeSuppressedWords(
-  a: CombinedUtterance,
-  b: CombinedUtterance,
+function remapWouldFillMappable(
+  words: readonly TranscriptWordView[],
+  row: CombinedUtterance,
 ): boolean {
-  return sameItems(
-    a.edge_suppressed_word_indices ?? [],
-    b.edge_suppressed_word_indices ?? [],
+  return (
+    row.mappable !== undefined && words.some((w) => w.mappable === undefined)
   );
-}
-
-/** Same suppressed_only flag on both utterance rows (#758). */
-function sameSuppressedOnly(
-  a: CombinedUtterance,
-  b: CombinedUtterance,
-): boolean {
-  return Boolean(a.suppressed_only) === Boolean(b.suppressed_only);
-}
-
-function sameLockedWords(a: CombinedUtterance, b: CombinedUtterance): boolean {
-  return sameItems(a.locked_word_indices ?? [], b.locked_word_indices ?? []);
 }
 
 function samePlacementTranslation(
@@ -338,12 +326,21 @@ function overlayTranscriptWords(
       complete = false;
       return utterance;
     }
+    if (
+      sameRowHeader(prior, utterance) &&
+      !remapWouldFillMappable(prior.words, utterance)
+    )
+      return prior;
     return {
       ...utterance,
       words: remapOverlayWords(prior.words, prior, utterance),
     };
   });
-  return { transcript: { ...incoming, utterances }, complete };
+  const kept =
+    previous && sameItems(previous.utterances, utterances)
+      ? previous.utterances
+      : utterances;
+  return { transcript: { ...incoming, utterances: kept }, complete };
 }
 
 function preserveHydratedFields(
