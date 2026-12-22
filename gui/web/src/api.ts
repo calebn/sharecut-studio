@@ -508,12 +508,15 @@ export type {
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
   VideoChapterGroupResponse,
+  VideoCollectItemResponse,
+  VideoCollectResponse,
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
   VideoImportedMediaResponse,
   VideoStorageMode,
 } from "./api/videoIngest";
 export {
+  collectVideoMedia,
   discoverVideoCameraFolder,
   importVideoCameras,
   relinkVideoCamera,

@@ -4480,6 +4480,7 @@ export interface VideoCameraMediaResponse {
   display_width?: number | null;
   display_height?: number | null;
   codec?: string | null;
+  file_state?: "present" | "missing" | "released";
   synced: boolean;
   sync: Array<VideoCameraSyncSummaryResponse>;
 }
@@ -4547,6 +4548,35 @@ export interface VideoChapterGroupResponse {
   group_key: string;
   camera_family: "gopro" | "chapter_suffix" | "single";
   file_relpaths: Array<string>;
+}
+
+export interface VideoCollectItemResponse {
+  path: string;
+  status:
+    | "would_collect"
+    | "collected"
+    | "inside"
+    | "offline"
+    | "changed"
+    | "not_file"
+    | "no_space"
+    | "failed";
+  dest?: string | null;
+  bytes: number;
+  error?: string | null;
+}
+
+export interface VideoCollectResponse {
+  apply: boolean;
+  would_collect: number;
+  collected: number;
+  inside: number;
+  offline: number;
+  failures: number;
+  bytes_to_copy: number;
+  bytes_copied: number;
+  free_bytes?: number | null;
+  items: Array<VideoCollectItemResponse>;
 }
 
 export interface VideoExportReadinessResponse {
@@ -5023,6 +5053,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;
   readonly "POST /api/transcript/replacement-preview": TranscriptReplacementPreview;
   readonly "POST /api/transcript/word-timing-context": WordTimingContext;
+  readonly "POST /api/video/cameras/collect": VideoCollectResponse;
   readonly "POST /api/video/cameras/discover-folder": VideoFolderDiscoveryResponse;
   readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;

@@ -2,6 +2,7 @@ import type {
   VideoCameraImportResponse,
   VideoCameraRelinkResponse,
   VideoCameraSyncResponse,
+  VideoCollectResponse,
   VideoFolderDiscoveryResponse,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
@@ -12,6 +13,8 @@ export type {
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
   VideoChapterGroupResponse,
+  VideoCollectItemResponse,
+  VideoCollectResponse,
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
   VideoImportedMediaResponse,
@@ -44,6 +47,13 @@ export type RelinkVideoCameraOptions = {
   readonly signal?: AbortSignal;
 };
 
+export type CollectVideoMediaOptions = {
+  readonly projectPath: string;
+  /** False plans the copy and changes nothing. */
+  readonly apply: boolean;
+  readonly signal?: AbortSignal;
+};
+
 export type SyncVideoCamerasOptions = {
   readonly projectPath: string;
   readonly cameraId?: string | null;
@@ -57,6 +67,18 @@ const DISCOVER_FOLDER_PATH = "/api/video/cameras/discover-folder";
 const IMPORT_PATH = "/api/video/cameras/import";
 const CAMERAS_BASE = "/api/video/cameras";
 const SYNC_PATH = "/api/video/cameras/sync";
+const COLLECT_PATH = "/api/video/cameras/collect";
+
+const COLLECT_STATUSES = new Set([
+  "would_collect",
+  "collected",
+  "inside",
+  "offline",
+  "changed",
+  "not_file",
+  "no_space",
+  "failed",
+]);
 
 const STORAGE_MODES = new Set<string>(["auto", "reference", "clone", "copy"]);
 const VENDOR_KINDS = new Set<string>([
@@ -152,6 +174,38 @@ function isValidRelinkResponse(
     typeof body.previous_path === "string" &&
     typeof body.path === "string" &&
     typeof body.verified_by === "string"
+  );
+}
+
+function isValidCollectItem(item: unknown): boolean {
+  return (
+    isRecord(item) &&
+    typeof item.path === "string" &&
+    typeof item.status === "string" &&
+    COLLECT_STATUSES.has(item.status) &&
+    (item.dest === undefined ||
+      item.dest === null ||
+      typeof item.dest === "string") &&
+    typeof item.bytes === "number" &&
+    (item.error === undefined ||
+      item.error === null ||
+      typeof item.error === "string")
+  );
+}
+
+function isValidCollectResponse(body: unknown): body is VideoCollectResponse {
+  return (
+    isRecord(body) &&
+    typeof body.apply === "boolean" &&
+    typeof body.would_collect === "number" &&
+    typeof body.collected === "number" &&
+    typeof body.inside === "number" &&
+    typeof body.offline === "number" &&
+    typeof body.failures === "number" &&
+    typeof body.bytes_to_copy === "number" &&
+    typeof body.bytes_copied === "number" &&
+    Array.isArray(body.items) &&
+    body.items.every(isValidCollectItem)
   );
 }
 
@@ -273,6 +327,30 @@ export async function importVideoCameras(
   const body: unknown = await res.json();
   if (!isValidImportResponse(body)) {
     throw new Error("The camera import response was unreadable.");
+  }
+  return body;
+}
+
+/**
+ * Collect media (`POST /api/video/cameras/collect`): copy camera files kept in place
+ * into the project. With `apply: false` it only plans the copy.
+ */
+export async function collectVideoMedia(
+  options: CollectVideoMediaOptions,
+): Promise<VideoCollectResponse> {
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(COLLECT_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ apply: options.apply }),
+      signal: options.signal,
+    },
+  );
+  const body: unknown = await res.json();
+  if (!isValidCollectResponse(body)) {
+    throw new Error("The collect media response was unreadable.");
   }
   return body;
 }

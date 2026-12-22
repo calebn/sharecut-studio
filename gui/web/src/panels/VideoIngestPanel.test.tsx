@@ -208,6 +208,37 @@ describe("VideoIngestPanel", () => {
     expect(alert).toHaveTextContent("Video editing is disabled");
   });
 
+  it("marks an offline camera file and one freed to the bucket, and offers Collect media for files kept in place", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Host Cam",
+          media: [
+            videoCameraMedia({
+              media_id: "m-gone",
+              file_state: "missing",
+              storage_mode: "reference",
+            }),
+            videoCameraMedia({ media_id: "m-bucket", file_state: "released" }),
+            videoCameraMedia({ media_id: "m-here", file_state: "present" }),
+          ],
+        }),
+      ],
+    });
+    renderPanel();
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    expect(within(panel).getAllByText("Offline: relink to use")).toHaveLength(
+      1,
+    );
+    expect(within(panel).getAllByText("In your bucket")).toHaveLength(1);
+    expect(
+      within(panel).getByRole("group", { name: "Collect media" }),
+    ).toHaveTextContent("1 file kept outside the project folder.");
+  });
+
   it("renders a Reframe button per camera when onOpenReframe is provided and omits it standalone", async () => {
     setHostProject();
     vi.mocked(fetchVideoCameras).mockResolvedValue({
