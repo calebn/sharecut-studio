@@ -54,7 +54,9 @@
 }
 
 @media (forced-colors: active) {
-  .sys-loudness-box .ui-segmented.sys-loudness > .ui-control[aria-checked="true"] {
+  .sys-loudness-box
+    .ui-segmented.sys-loudness
+    > .ui-control[aria-checked="true"] {
     border-block-end: 0.1875rem solid SelectedItem;
   }
 }
