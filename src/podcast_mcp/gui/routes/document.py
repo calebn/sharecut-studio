@@ -61,6 +61,7 @@ from podcast_mcp.services.document_sync import (
     host_actor_for_role,
     intent_from_wire,
 )
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.process import SPAWN_ERRORS
 from podcast_mcp.util.project_state import ProjectBusyError
 from podcast_mcp.util.sqlite_tx import is_sqlite_busy
@@ -191,6 +192,7 @@ def range_audio(
     from podcast_mcp.services.document import PlayService
 
     ws = ProjectWorkspace.open(resolve_project(path, request))
+    restore_freed(ws, wait=False)
     with operation(project_ref(ws.project)) as workspace:
         try:
             audio = PlayService(ws).play_selected_range(body.target)
@@ -320,6 +322,7 @@ def pending_preview_audio(
     from podcast_mcp.util.project_state import render_lock
 
     ws = ProjectWorkspace.open(resolve_project(path, request))
+    restore_freed(ws, wait=False)
     with operation(project_ref(ws.project)) as workspace:
         try:
             # Before any lock or cache read: a preview plays the room-tone pool Approve will use,
@@ -441,6 +444,7 @@ def session_suggestion_hear(
     The WAVs are served by ``/api/session-suggestion/hear-wav`` with the same query.
     """
     ws, service = _session_heard(request, path)
+    restore_freed(ws, wait=False)
     try:
         heard = _hear_session(ws, service, suggestion_id, mode, take_index, pad_sec)
     except KeyError as exc:
@@ -467,6 +471,7 @@ def session_suggestion_hear_wav(
     from podcast_mcp.gui.audio import pinned_audio_response
 
     ws, service = _session_heard(request, path)
+    restore_freed(ws, wait=False)
     with operation(project_ref(ws.project)) as workspace:
         try:
             heard = _hear_session(ws, service, suggestion_id, mode, take_index, pad_sec)

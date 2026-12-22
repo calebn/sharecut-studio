@@ -248,6 +248,17 @@ describe("useAutoRefreshMix", () => {
     expect(executePointerCommand).toHaveBeenCalledTimes(2);
   });
 
+  it("does not build a mix on its own while originals are freed", () => {
+    useDawStore
+      .getState()
+      .hydrate(
+        "/tmp/p.json",
+        projectWith({ premix: { exists: false }, released_originals: true }),
+      );
+    renderHook(() => useAutoRefreshMix(true));
+    expect(executePointerCommand).not.toHaveBeenCalled();
+  });
+
   it("opens a project with no mix and builds it immediately", () => {
     useDawStore
       .getState()

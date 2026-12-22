@@ -61,6 +61,7 @@ from podcast_mcp.util.project_state import (
 )
 from podcast_mcp.util.tracks import stem_path, tracks_with_audio
 from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 from .play_cache import _with_workspace
 from .play_compose import _PlayCompose
@@ -299,7 +300,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                         lock_timeout=lock_timeout,
                     )
                     sides[mode] = "ready"
-                except (CodedValueError, KeyError, ValueError):
+                except (CodedValueError, KeyError, SourceReleasedError, ValueError):
                     log.debug("pending %s not warmed for %s", mode, edit_id, exc_info=True)
                     sides[mode] = "unavailable"
                 except OSError:

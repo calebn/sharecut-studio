@@ -28,7 +28,7 @@ from podcast_mcp.models.project_format import (
 from podcast_mcp.project.io import ensure_utf8_path
 from podcast_mcp.services.app import WorkspaceQuiescingError
 from podcast_mcp.services.document_sync import CLIENT_OUTDATED_CODE, DocumentConflictError
-from podcast_mcp.services.media import TranscriptContextBusyError
+from podcast_mcp.services.media import SourceRestoringError, TranscriptContextBusyError
 from podcast_mcp.services.session_sync import (
     HostCredential,
     authorize_client,
@@ -51,11 +51,13 @@ from podcast_mcp.util.proxy_paths import is_relayed_request
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.tool_refusal import tool_refusal
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError, WorkspaceAuthorityError
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 logger = logging.getLogger(__name__)
 
 ERROR_CODE_HEADER = "X-Sharecut-Error-Code"
 NO_STORE = {"Cache-Control": "no-store"}
+RESTORING_RETRY_AFTER_SEC = "2"
 SHARE_LOGIN_PATH = "/auth/login"
 PROJECT_NOT_FOUND_CODE = "project_not_found"
 STUDIO_PERSON = HostPerson("studio", "host-gui")
@@ -201,6 +203,31 @@ async def project_busy_exception_handler(request: Request, exc: Exception) -> Re
         message = busy_message(exc)
     return await http_exception_response(
         request, coded_http_error(503, message, code=PROJECT_BUSY_CODE, headers=NO_STORE)
+    )
+
+
+def source_restoring_error(exc: SourceRestoringError, *, for_guest: bool = False) -> HTTPException:
+    """503 ``source_restoring`` with ``Retry-After``: freed originals are downloading."""
+    return coded_http_error(
+        503,
+        exc.guest_message() if for_guest else str(exc),
+        code=exc.code,
+        headers={**NO_STORE, "Retry-After": RESTORING_RETRY_AFTER_SEC},
+    )
+
+
+async def source_restoring_exception_handler(request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, SourceRestoringError)
+    return await http_exception_response(
+        request, source_restoring_error(exc, for_guest=_is_guest_request(request))
+    )
+
+
+async def source_released_exception_handler(request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, SourceReleasedError)
+    message = exc.guest_message() if _is_guest_request(request) else str(exc)
+    return await http_exception_response(
+        request, coded_http_error(404, message, code=exc.code, headers=NO_STORE)
     )
 
 

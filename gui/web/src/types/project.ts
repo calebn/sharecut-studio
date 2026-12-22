@@ -582,6 +582,7 @@ export interface ProjectView
   comments: TimelineComment[];
   render_status: {
     needs_rerender: boolean;
+    released_originals?: boolean;
     reconciliation: {
       stale: boolean;
       pending?: boolean;

@@ -11,10 +11,15 @@ from podcast_mcp.gui.routes.deps import (
     coded_http_error,
     document_conflict_error,
     room_tone_measuring_error,
+    source_restoring_error,
 )
 from podcast_mcp.services.document import RoomToneMeasuringError
 from podcast_mcp.services.document_sync import DocumentConflictError
-from podcast_mcp.services.media import StaleWaveformKeyError, WaveformBusyError
+from podcast_mcp.services.media import (
+    SourceRestoringError,
+    StaleWaveformKeyError,
+    WaveformBusyError,
+)
 from podcast_mcp.util.coded_error import GuardRefusal, HostSetupError, coded_cause
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.project_state import PROJECT_BUSY_CODE
@@ -44,6 +49,8 @@ def guest_http_error(
         return document_conflict_error(cause, for_guest=True)
     if isinstance(cause, RoomToneMeasuringError):
         return room_tone_measuring_error(cause, for_guest=True)
+    if isinstance(cause, SourceRestoringError):
+        return source_restoring_error(cause, for_guest=True)
     if isinstance(cause, WaveformBusyError):
         return coded_http_error(
             503, refusal.message, code=code, headers={"Retry-After": cause.retry_after}

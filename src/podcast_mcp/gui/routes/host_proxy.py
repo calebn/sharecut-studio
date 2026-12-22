@@ -57,6 +57,7 @@ _STATUS = {
     "clip_source_missing": 400,
     "track_has_no_media": 400,
     "invalid_arguments": 400,
+    "source_released": 404,
 }
 
 

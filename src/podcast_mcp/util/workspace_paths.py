@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from podcast_mcp.models import EpisodeProject, SourceRecording
+from podcast_mcp.models import EpisodeProject, SourceRecording, Track
 from podcast_mcp.util.batch_scope import scoped
-from podcast_mcp.util.coded_error import CodedFileNotFoundError
+from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 
 
 def resolve_within(root: Path, stored: str, *, base: Path | None = None) -> Path:
@@ -69,13 +69,60 @@ def workspace_relpath(project: EpisodeProject, path: Path) -> str:
         return str(path)
 
 
+class SourceReleasedError(CodedFileNotFoundError):
+    code = "source_released"
+
+
+def raise_if_released(exc: BaseException) -> None:
+    if isinstance(exc, SourceReleasedError):
+        raise exc
+
+
 def missing_source_error(source: SourceRecording, owner: str, path: Path) -> FileNotFoundError:
     """The error for a source file that is not on disk: coded when ``release-local`` freed it."""
     remote = None if source.storage is None else source.storage.remote
     if remote is not None and remote.released:
-        return CodedFileNotFoundError(
+        return SourceReleasedError(
             f"{owner} source {source.id!r} was freed from this computer and lives only in your "
-            "bucket. Restore the original with: podcast storage restore-local PROJECT",
-            code="source_released",
+            f"bucket. Render the episode, or run: podcast storage restore-local PROJECT"
         )
     return FileNotFoundError(f"{owner} source {source.id!r} is missing: {path}")
+
+
+def raise_if_freed(project: EpisodeProject, path: Path, owner: str) -> None:
+    if path.is_file():
+        return
+    for source in project.sources:
+        remote = None if source.storage is None else source.storage.remote
+        if remote is None or not remote.released:
+            continue
+        try:
+            stored = resolve_under_workspace(project, source.path)
+        except ValueError:
+            continue
+        if stored == path.resolve():
+            raise missing_source_error(source, owner, path)
+
+
+def source_audio_path(
+    project: EpisodeProject, track: Track, source_id: str | None, *, owner: str
+) -> Path:
+    if source_id:
+        src = project.source_by_id(source_id)
+        if src is None:
+            raise CodedValueError(
+                f"{owner} source_id {source_id!r} is not in sources[]. Re-ingest the source or fix the clip's source_id.",
+                code="clip_source_missing",
+            )
+        path = resolve_under_workspace(project, src.path)
+        if not path.is_file():
+            raise missing_source_error(src, owner, path)
+        return path
+    if not track.media:
+        raise CodedValueError(
+            f"track {track.id} has no media. Add media to that track first.",
+            code="track_has_no_media",
+        )
+    path = resolve_under_workspace(project, track.media.path)
+    raise_if_freed(project, path, owner)
+    return path

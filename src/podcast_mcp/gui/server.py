@@ -84,6 +84,8 @@ from podcast_mcp.gui.routes.deps import (
     project_unreadable_exception_handler,
     project_version_exception_handler,
     require_host,
+    source_released_exception_handler,
+    source_restoring_exception_handler,
     stale_workspace_exception_handler,
     untrusted_without_session,
 )
@@ -105,7 +107,11 @@ from podcast_mcp.services.app import WorkspaceQuiescingError, reconcile_pending_
 from podcast_mcp.services.collaboration import sweep_all_pending
 from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.jobs import SetupRunQueue, shared_job_manager
-from podcast_mcp.services.media import TranscriptContextBusyError, video_prepare_queue
+from podcast_mcp.services.media import (
+    SourceRestoringError,
+    TranscriptContextBusyError,
+    video_prepare_queue,
+)
 from podcast_mcp.services.record import VideoLandingWorker
 from podcast_mcp.services.support import DiagnosticsOutboxWorker
 from podcast_mcp.util import host_platform
@@ -114,6 +120,7 @@ from podcast_mcp.util.coded_error import GuardRefusal, HostSetupError
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.progress import register_guest_progress_sink, register_progress_sink
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError, WorkspaceAuthorityError
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 __all__ = ["apply_ws_client_message", "apply_ws_viewer_state", "create_app"]
 
@@ -343,6 +350,8 @@ def _register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StaleWorkspaceError, stale_workspace_exception_handler)
     app.add_exception_handler(ProjectVersionNewerError, project_version_exception_handler)
     app.add_exception_handler(ProjectVersionUnsupportedError, project_version_exception_handler)
+    app.add_exception_handler(SourceRestoringError, source_restoring_exception_handler)
+    app.add_exception_handler(SourceReleasedError, source_released_exception_handler)
     app.add_exception_handler(GuardRefusal, guard_exception_handler)
     app.add_exception_handler(HostSetupError, host_setup_exception_handler)
     app.add_exception_handler(ModelMissing, model_missing_exception_handler)

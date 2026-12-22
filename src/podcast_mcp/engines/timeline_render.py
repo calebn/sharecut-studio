@@ -55,7 +55,8 @@ from podcast_mcp.engines.varispeed import drift_body, source_frames
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, FadeCurve, Track
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import run
-from podcast_mcp.util.workspace_paths import missing_source_error, resolve_under_workspace
+from podcast_mcp.util.workspace_paths import raise_if_freed, resolve_under_workspace
+from podcast_mcp.util.workspace_paths import source_audio_path as _source_audio_path
 
 RENDER_SEMANTICS_REV = 29
 WINDOW_RENDER_SEMANTICS_REV = 3
@@ -89,28 +90,6 @@ def _cached_gate_fill(
     if (key := ("gf", src)) not in paths:
         paths[key] = gate_fill_paths(project, track, [src])[0]
     return paths[key]
-
-
-def _source_audio_path(
-    project: EpisodeProject, track: Track, source_id: str | None, *, owner: str
-) -> Path:
-    if source_id:
-        src = project.source_by_id(source_id)
-        if src is None:
-            raise CodedValueError(
-                f"{owner} source_id {source_id!r} is not in sources[]. Re-ingest the source or fix the clip's source_id.",
-                code="clip_source_missing",
-            )
-        path = resolve_under_workspace(project, src.path)
-        if not path.is_file():
-            raise missing_source_error(src, owner, path)
-        return path
-    if not track.media:
-        raise CodedValueError(
-            f"track {track.id} has no media. Add media to that track first.",
-            code="track_has_no_media",
-        )
-    return resolve_under_workspace(project, track.media.path)
 
 
 def _fill_source_path(
@@ -1222,6 +1201,7 @@ def render_source_with_chain(
 
     eng = engine or FFmpegEngine()
     if not src.is_file():
+        raise_if_freed(project, src, f"track {track.id}")
         raise FileNotFoundError(f"source media missing for track {track.id}: {src}")
 
     chain = next((c for c in project.processing_chains if c.track_id == track.id), None)

@@ -22,6 +22,7 @@ from podcast_mcp.services.document import (
     PlayService,
 )
 from podcast_mcp.services.document_sync import DocumentConflictError
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 router = APIRouter()
@@ -70,6 +71,7 @@ def post_boundary_audition(
     request: Request,
 ) -> BoundaryAudition:
     ws = ProjectWorkspace.open(resolve_project(body.path, request))
+    restore_freed(ws, wait=False)
     with operation(project_ref(ws.project)):
         try:
             return PlayService(ws).audition_boundary(

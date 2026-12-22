@@ -176,8 +176,10 @@ def hear_session_suggestion_tool(
     edits inside the range (pending_edits_in_range). dry_run renders the WAVs without playing.
     """
     from podcast_mcp.services.document import SessionSuggestionService
+    from podcast_mcp.services.media import restore_freed
 
     ws = ProjectWorkspace.open(project_path)
+    restore_freed(ws)
     result = SessionSuggestionService(ws).preview(
         suggestion_id,
         mode=mode,

@@ -24,6 +24,7 @@ from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.text import collapse_whitespace
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 log = logging.getLogger(__name__)
 
@@ -180,6 +181,8 @@ class ReviewTriageService:
             for item in held:
                 reasons[item.edit_id] = f"{item.code}: {item.reason}" if item.code else item.reason
             return reasons
+        except SourceReleasedError as exc:
+            return {eid: f"{exc.code}: {exc}" for eid in pending_ids}
         except Exception:
             log.debug("Advisory held_by_checks skipped during triage", exc_info=True)
             return {}

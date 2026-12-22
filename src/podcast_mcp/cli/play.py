@@ -8,6 +8,7 @@ import typer
 from podcast_mcp.cli.progress import cli_progress_task
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import PlayRequest, PlayService
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.time_parse import parse_time_sec
 
 play_app = typer.Typer(help="Play audio segments from a project.")
@@ -70,6 +71,7 @@ def play_cmd(
         if end_sec is None:
             end_sec = start_sec + 10.0
 
+        restore_freed(ws)
         result = PlayService(ws).play(
             PlayRequest(
                 source=source,
@@ -170,6 +172,7 @@ def play_ab_cmd(
 ) -> None:
     """Extract the same range at two history snapshots, then play A→gap→B once."""
     ws = ProjectWorkspace.open(project)
+    restore_freed(ws)
     result = PlayService(ws).play_history_ab(
         before_index,
         after_index,
@@ -218,6 +221,7 @@ def play_pending_preview_cmd(
 ) -> None:
     """Hear Current vs Suggested (the approved result) vs A/B for a pending edit."""
     ws = ProjectWorkspace.open(project)
+    restore_freed(ws)
     result = PlayService(ws).play_pending_preview(
         edit_id,
         mode=mode,
@@ -264,6 +268,7 @@ def play_compose_cmd(
     """Mix a subset of tracks for a timeline window (no mute/FX mutation)."""
     ws = ProjectWorkspace.open(project)
     ids = [part.strip() for part in track_ids.split(",") if part.strip()]
+    restore_freed(ws)
     result = PlayService(ws).play_compose(
         ids,
         parse_time_sec(start),

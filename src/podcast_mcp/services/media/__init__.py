@@ -137,6 +137,7 @@ if TYPE_CHECKING:
         proxy_manifest_payload,
     )
     from podcast_mcp.services.media.range_audio import render_range_audio
+    from podcast_mcp.services.media.restore_on_demand import SourceRestoringError, restore_freed
     from podcast_mcp.services.media.results import (
         GeneratingWaveformEntry,
         ReadyWaveformEntry,
@@ -188,6 +189,7 @@ if TYPE_CHECKING:
         ByoProfileError,
         ByoProfileStore,
     )
+    from podcast_mcp.services.media.storage_record import released_paths
     from podcast_mcp.services.media.storage_release import ReleaseResult, release_local
     from podcast_mcp.services.media.storage_restore import RestoreResult, restore_local
     from podcast_mcp.services.media.storage_sync import (
@@ -494,6 +496,7 @@ __all__ = [
     "SocialClipRenderResult",
     "SocialClipRequest",
     "SocialVideoClipPlanResult",
+    "SourceRestoringError",
     "SpeakerPlanService",
     "SpeakerService",
     "StagedMediaItem",
@@ -639,6 +642,7 @@ __all__ = [
     "publish_staged_items",
     "read_status",
     "release_local",
+    "released_paths",
     "relink_camera_media",
     "remove_profile",
     "render_project_captions",
@@ -647,6 +651,7 @@ __all__ = [
     "render_range_audio",
     "render_video_export",
     "resolve_project_camera_source",
+    "restore_freed",
     "restore_local",
     "review_guest_audio_path",
     "schedule_stem_waveforms",
