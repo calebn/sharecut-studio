@@ -175,6 +175,38 @@
       "note": "Fingerprint of the source a golden-ear scratch workspace was copied from; present only in that copy."
     },
     {
+      "id": "word-objects",
+      "scope": "project",
+      "paths": [
+        "objects/*"
+      ],
+      "owner": "src/podcast_mcp/project/object_store.py",
+      "role": "authoritative",
+      "deletable": false,
+      "copied_on_duplicate": true,
+      "copied_on_move": true,
+      "literals": [
+        "objects"
+      ],
+      "note": "Packed transcript words and combined transcript, named by sha256 and referenced by episode.sharecut and history; a project file without them does not open."
+    },
+    {
+      "id": "object-sweep-stamp",
+      "scope": "project",
+      "paths": [
+        "artifacts/objects.swept"
+      ],
+      "owner": "src/podcast_mcp/project/object_sweep.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "objects.swept"
+      ],
+      "note": "Modified time of the last hourly sweep of unreferenced objects; holds no data."
+    },
+    {
       "id": "project-history",
       "scope": "project",
       "paths": [
