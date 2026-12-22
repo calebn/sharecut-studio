@@ -515,12 +515,11 @@ def test_history_diff_detects_clip_change() -> None:
 
 
 def test_meta_snapshot_round_trip() -> None:
-    from podcast_mcp.project.object_store import MemoryObjects
-
     from podcast_mcp.models.project_format import (
         apply_editable_snapshot,
         snapshot_editable_state,
     )
+    from podcast_mcp.project.object_store import MemoryObjects
 
     p = _project_with_two_clips()
     p.meta.ingest_alignment = {
