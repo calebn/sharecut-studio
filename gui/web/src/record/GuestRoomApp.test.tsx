@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   configure,
   fireEvent,
   render,
@@ -306,6 +307,9 @@ describe("GuestRoomApp", () => {
   let getUserMedia: ReturnType<typeof vi.fn>;
 
   afterEach(() => {
+    // Unmount before clearing storage: a take still being sent would otherwise
+    // write its room-tone mark after the clear, and the next test would read it.
+    cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     localStorage.clear();
