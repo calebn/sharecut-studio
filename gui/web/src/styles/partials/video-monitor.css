@@ -174,6 +174,26 @@
   gap: var(--space-3);
 }
 
+.video-monitor-sync-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+}
+
+.video-monitor-sync-flash {
+  flex: none;
+  inline-size: 3rem;
+  block-size: 3rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+}
+
+.video-monitor-sync-flash[data-on="true"] {
+  background: var(--color-text-primary);
+}
+
 .video-monitor-sync-label {
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);

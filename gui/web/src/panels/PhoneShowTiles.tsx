@@ -3,10 +3,10 @@ import type {
   CameraMonitorState,
   MonitorFrame,
 } from "../hooks/useVideoMonitor";
-import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { slotPlaceVars } from "../video/monitorFrame";
 import { type SlotBadge, slotBadgeAt } from "../video/monitorSlotMedia";
+import { pictureSec } from "../video/pictureClock";
 import { MonitorCameraSlots } from "./MonitorCameraSlots";
 
 const NO_PICTURE_NOTES: Partial<Record<SlotBadge, string>> = {
@@ -16,8 +16,6 @@ const NO_PICTURE_NOTES: Partial<Record<SlotBadge, string>> = {
   offline_slate: "Offline",
 };
 
-const readPlayheadSec = () => useDawStore.getState().playheadSec;
-
 /** Names a camera on screen while its tile has no picture. */
 function TileSlate({
   entry,
@@ -26,9 +24,7 @@ function TileSlate({
   readonly entry: CameraMonitorState;
   readonly loading: boolean;
 }) {
-  const note = useDaw(
-    () => NO_PICTURE_NOTES[slotBadgeAt(entry, readPlayheadSec())],
-  );
+  const note = useDaw(() => NO_PICTURE_NOTES[slotBadgeAt(entry, pictureSec())]);
   if (note === undefined) return null;
   const { camera_id: cameraId, label } = entry.camera;
   return (
@@ -72,11 +68,7 @@ export function PhoneShowTiles({
           </div>
         ) : null;
       })}
-      <MonitorCameraSlots
-        frame={frame}
-        lipOffsetMs={0}
-        reloadEpoch={reloadEpoch}
-      >
+      <MonitorCameraSlots frame={frame} reloadEpoch={reloadEpoch}>
         {slateOf}
       </MonitorCameraSlots>
     </>

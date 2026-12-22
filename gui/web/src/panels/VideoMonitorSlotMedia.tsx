@@ -10,7 +10,6 @@ import {
 import { withSessionTokenQuery } from "../sessionAuth";
 import { useDawStore } from "../state/dawStore";
 import type { FitMode, NormalizedUvRect } from "../video/compositorLayout";
-import { liveTargetVideoSec } from "../video/monitorHelpers";
 import {
   type MonitorSlotFraming,
   type MonitorSlotLayers,
@@ -20,20 +19,18 @@ import {
   resolveSlotLayersAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
+import { pictureSec } from "../video/pictureClock";
 import { attachVideoElementClockSync } from "./videoElementSync";
 
 export type VideoMonitorSlotMediaProps = {
   readonly surface?: MonitorSlotMediaSurface;
   readonly entry?: MonitorSlotMediaInput;
   readonly fit: FitMode;
-  readonly lipOffsetMs: number;
   readonly fps?: number;
   readonly framing?: MonitorSlotFraming | null;
   readonly sourceUv?: NormalizedUvRect | null;
   readonly reloadEpoch?: number;
 };
-
-const readPlayheadSec = () => useDawStore.getState().playheadSec;
 
 type FailedMedia = {
   readonly stills: readonly string[];
@@ -63,20 +60,14 @@ function layersOf(surface: MonitorSlotMediaSurface): MonitorSlotLayers {
 
 function layersNow(
   entry: MonitorSlotMediaInput | undefined,
-  lipOffsetMs: number,
   failedUrls: readonly string[],
 ): MonitorSlotLayers {
-  return resolveSlotLayersAt(
-    entry,
-    liveTargetVideoSec(readPlayheadSec, 0, lipOffsetMs),
-    failedUrls,
-  );
+  return resolveSlotLayersAt(entry, pictureSec(), failedUrls);
 }
 
 function useSlotLayers(
   explicitSurface: MonitorSlotMediaSurface | undefined,
   entry: MonitorSlotMediaInput | undefined,
-  lipOffsetMs: number,
   failedUrls: readonly string[],
 ): MonitorSlotLayers {
   const trackPlayhead = explicitSurface === undefined && entry !== undefined;
@@ -88,9 +79,7 @@ function useSlotLayers(
   );
 
   const resolve = (): MonitorSlotLayers =>
-    explicitSurface
-      ? layersOf(explicitSurface)
-      : layersNow(entry, lipOffsetMs, failedUrls);
+    explicitSurface ? layersOf(explicitSurface) : layersNow(entry, failedUrls);
   const readKey = () => layersKey(resolve());
 
   useSyncExternalStore(subscribe, readKey, readKey);
@@ -134,7 +123,6 @@ export function VideoMonitorSlotMedia({
   surface: explicitSurface,
   entry,
   fit,
-  lipOffsetMs,
   fps,
   framing,
   sourceUv,
@@ -150,7 +138,7 @@ export function VideoMonitorSlotMedia({
       const now = last.epoch === reloadEpoch ? last : NOTHING_FAILED;
       return { ...now, [kind]: [...now[kind], url], epoch: reloadEpoch };
     });
-  const layers = useSlotLayers(explicitSurface, entry, lipOffsetMs, failedUrls);
+  const layers = useSlotLayers(explicitSurface, entry, failedUrls);
   const loads = (layer: { readonly url: string } | null) =>
     layer !== null && !failedUrls.includes(layer.url);
   const video = loads(layers.video) ? layers.video : null;
@@ -178,19 +166,10 @@ export function VideoMonitorSlotMedia({
     return attachVideoElementClockSync(element, {
       segmentStartSec,
       segmentEndSec,
-      lipOffsetMs,
       fps,
       fileTimeAt,
     });
-  }, [
-    fileTimeAt,
-    fps,
-    lipOffsetMs,
-    reloadEpoch,
-    segmentEndSec,
-    segmentStartSec,
-    videoUrl,
-  ]);
+  }, [fileTimeAt, fps, reloadEpoch, segmentEndSec, segmentStartSec, videoUrl]);
 
   const framingVars = monitorSlotMediaFramingVars(framing, sourceUv);
   const drawn = {
@@ -217,7 +196,7 @@ export function VideoMonitorSlotMedia({
           onLoadedData={() => {
             if (videos.length === 0) return;
             // A file that this one stands in for stays out, and so does a still.
-            const best = layersNow(entry, lipOffsetMs, []).video;
+            const best = layersNow(entry, []).video;
             if (best && videos.includes(best.url)) return;
             setFailed({ stills, videos: [], epoch: reloadEpoch });
           }}
@@ -233,7 +212,7 @@ export function VideoMonitorSlotMedia({
           onLoad={() => {
             if (failedUrls.length === 0) return;
             // One that only stands in for a video that failed keeps that video out.
-            const best = layersNow(entry, lipOffsetMs, []).still;
+            const best = layersNow(entry, []).still;
             if (entry && best?.url !== still.url) return;
             setFailed(NOTHING_FAILED);
           }}

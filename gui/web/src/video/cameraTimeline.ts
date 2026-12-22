@@ -11,7 +11,7 @@ export type FileTime = {
   readonly rate: number;
 };
 
-/** The lip offset moves the picture up to this far past the end of the show. */
+/** The playhead stops up to this far past the end of the show. */
 export const HOLD_LAST_FRAME_SEC = 0.15;
 
 /** Close enough to the end of a stretch to be its last frame, and still in it. */

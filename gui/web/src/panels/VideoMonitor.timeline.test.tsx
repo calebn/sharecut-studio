@@ -328,7 +328,7 @@ describe("VideoMonitor on an edited show", () => {
     if (isPlaying) playTo(121);
     dragTo(119);
     const { calls } = vi.mocked(seekTransport).mock;
-    expect(calls.at(-1)?.[0]).toBeCloseTo(119 - offsetMs / 1000, 5);
+    expect(calls.at(-1)?.[0]).toBeCloseTo(119, 5);
     if (isPlaying) playTo(125);
     fireEvent.pointerUp(slider, { clientX: 119, pointerId: 1 });
     // Let go, the strip shows the file and the moment of the picture.

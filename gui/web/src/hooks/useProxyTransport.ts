@@ -761,15 +761,17 @@ export function useProxyTransport(): boolean {
   useEffect(() => {
     if (!timelineActive) return;
     // Null while a store seek is pending: the engine still reports the pre-seek time.
-    return bindPlaybackClock(() =>
-      useDawStore.getState().projectPath === projectPath &&
-      !useDawStore.getState().sourcePreview &&
-      useDawStore.getState().isPlaying &&
-      useDawStore.getState().playheadSeekRevision ===
-        appliedSeekRevision.current &&
-      rafRef.current != null
-        ? (engineRef.current?.currentTimeSec() ?? null)
-        : null,
+    return bindPlaybackClock(
+      () =>
+        useDawStore.getState().projectPath === projectPath &&
+        !useDawStore.getState().sourcePreview &&
+        useDawStore.getState().isPlaying &&
+        useDawStore.getState().playheadSeekRevision ===
+          appliedSeekRevision.current &&
+        rafRef.current != null
+          ? (engineRef.current?.currentTimeSec() ?? null)
+          : null,
+      () => ctxRef.current?.ctx ?? null,
     );
   }, [timelineActive, projectPath]);
 

@@ -2,7 +2,7 @@
  * Pure compositor slot media resolver and audio-clock drift sync planner
  * (`#6035` VID-08 Slice 6). Maps `CameraMonitorState` + `targetVideoSec` into
  * fail-closed still/video asset URLs and computes segment-local `<video>`
- * playback corrections over `lipSyncCalibration.ts`.
+ * playback corrections over `avSyncCorrection.ts`.
  */
 
 import type {
@@ -10,6 +10,7 @@ import type {
   VideoManifestSegmentResponse,
   VideoStillResponse,
 } from "../api";
+import { type AVSyncAction, evaluateAVSyncError } from "./avSyncCorrection";
 import {
   type CameraTimeline,
   type FileTime,
@@ -20,11 +21,6 @@ import {
   type NormalizedUvRect,
 } from "./compositorLayout";
 import type { VideoFrameSourceTier } from "./frameSourceTiers";
-import {
-  type AVSyncAction,
-  audioClockToVideoTargetSec,
-  evaluateAVSyncError,
-} from "./lipSyncCalibration";
 import { clampFramingDraft } from "./videoReframeMath";
 
 export type MonitorSlotMediaInput = {
@@ -473,7 +469,6 @@ function resolveSlotLayers(
 
 export type MonitorVideoSyncInput = {
   readonly audioSec: number;
-  readonly lipOffsetMs: number;
   readonly segmentStartSec: number;
   readonly segmentEndSec: number;
   /** Second inside the file at `segmentStartSec`. */
@@ -508,9 +503,6 @@ export function computeMonitorVideoSyncAction(
 ): MonitorVideoSyncAction {
   const safeAudioSec =
     Number.isFinite(input.audioSec) && input.audioSec >= 0 ? input.audioSec : 0;
-  const safeOffsetMs = Number.isFinite(input.lipOffsetMs)
-    ? input.lipOffsetMs
-    : 0;
   const safeStartSec =
     Number.isFinite(input.segmentStartSec) && input.segmentStartSec >= 0
       ? input.segmentStartSec
@@ -521,16 +513,12 @@ export function computeMonitorVideoSyncAction(
       : safeStartSec;
   const segmentDurationSec = Math.max(0, safeEndSec - safeStartSec);
 
-  const globalTargetSec = Math.max(
-    0,
-    audioClockToVideoTargetSec(safeAudioSec, safeOffsetMs),
-  );
   const mediaStartSec = nonNegativeOr(input.mediaStartSec, 0);
   const mediaRate = nonNegativeOr(input.mediaRate, 1);
   const mediaEndSec = mediaStartSec + segmentDurationSec * mediaRate;
   const localTargetSec =
     mediaStartSec +
-    Math.max(0, Math.min(segmentDurationSec, globalTargetSec - safeStartSec)) *
+    Math.max(0, Math.min(segmentDurationSec, safeAudioSec - safeStartSec)) *
       mediaRate;
   const safeActualLocalSec =
     Number.isFinite(input.actualLocalSec) && input.actualLocalSec >= 0

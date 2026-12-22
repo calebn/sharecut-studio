@@ -5,11 +5,6 @@
  */
 
 import type { ProgramGridLayout } from "../types/programSwitch";
-import {
-  type AVSyncCorrection,
-  audioClockToVideoTargetSec,
-  evaluateAVSyncError,
-} from "./lipSyncCalibration";
 import { gridSize, PROGRAM_GRIDS } from "./programGrids";
 
 const RATIO_KEYS = ["16:9", "9:16", "1:1", "4:5"] as const;
@@ -197,22 +192,6 @@ export type PhoneMonitorLayoutResult = Readonly<{
   requiredScriptLines: number;
   meetsScriptFloor: boolean;
 }>;
-export type ClampedAVSyncInput = Readonly<{
-  audioSec: number;
-  lipOffsetMs: number;
-  actualVideoSec: number;
-  fps: number;
-  clipDurationSec?: number;
-  ignoreFrames?: number;
-  nudgeFrames?: number;
-  maxRateNudge?: number;
-}>;
-export type ClampedAVSyncResult = AVSyncCorrection &
-  Readonly<{
-    rawTargetVideoSec: number;
-    clampedTargetVideoSec: number;
-    clamped: boolean;
-  }>;
 
 function oneOf<T extends string>(
   v: unknown,
@@ -559,22 +538,5 @@ export function resolvePhoneMonitorLayout(
     visibleScriptLines: visLines,
     requiredScriptLines: reqLines,
     meetsScriptFloor: visLines >= reqLines,
-  };
-}
-
-export function evaluateClampedAVSync(
-  input: ClampedAVSyncInput,
-): ClampedAVSyncResult {
-  const { audioSec, lipOffsetMs, clipDurationSec, ...rest } = input;
-  const raw = audioClockToVideoTargetSec(audioSec, lipOffsetMs);
-  const cap =
-    clipDurationSec === undefined ? Infinity : nonNeg(clipDurationSec, "dur");
-  const clampedSec = Math.min(cap, Math.max(0, raw));
-  const corr = evaluateAVSyncError({ ...rest, targetVideoSec: clampedSec });
-  return {
-    ...corr,
-    rawTargetVideoSec: raw,
-    clampedTargetVideoSec: clampedSec,
-    clamped: raw !== clampedSec,
   };
 }

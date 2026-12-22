@@ -30,6 +30,7 @@ import {
   shownEdits,
 } from "../video/localEdits";
 import { primaryQuickFp } from "../video/monitorHelpers";
+import { pictureSec } from "../video/pictureClock";
 import { shownPictureAt } from "../video/shownPicture";
 import {
   announceVideoEdit,
@@ -324,7 +325,7 @@ export function useVideoReframe(
     projectPath,
     cameras,
   );
-  const shownFiles = useShownFiles(timelines, playheadInShow);
+  const shownFiles = useShownFiles(timelines, pictureSec);
   const shownFile =
     (selectedCameraId && ownGet(shownFiles, selectedCameraId)) || firstFile;
   const sourceAspect = deriveSourceAspect(selectedCamera, shownFile);

@@ -15,13 +15,11 @@ type CameraSlotPlan = Extract<CompositorSlotPlan, { kind: "camera" }>;
  */
 export function MonitorCameraSlots({
   frame: { cameras, framePlan, hiddenCameraIds, cropOf },
-  lipOffsetMs,
   reloadEpoch,
   selectedCameraId = null,
   children,
 }: {
   readonly frame: MonitorFrame;
-  readonly lipOffsetMs: number;
   readonly reloadEpoch: number;
   readonly selectedCameraId?: string | null;
   /** What to draw over a camera on screen. */
@@ -49,7 +47,6 @@ export function MonitorCameraSlots({
         <VideoMonitorSlotMedia
           entry={entry}
           fit={slot?.fit ?? "cover"}
-          lipOffsetMs={lipOffsetMs}
           framing={cropOf(cameraId, slot?.slotIndex === 0)}
           sourceUv={slot?.sourceUv}
           reloadEpoch={reloadEpoch}

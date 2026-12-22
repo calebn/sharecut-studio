@@ -1,6 +1,7 @@
+import { subscribeOutputRoute } from "../audio/outputRoute";
 import { useDawStore } from "../state/dawStore";
-import { audioClockToVideoTargetSec } from "../video/lipSyncCalibration";
 import { computeMonitorVideoSyncAction } from "../video/monitorSlotMedia";
+import { pictureMomentAt } from "../video/pictureClock";
 import { REVIEW_SEGMENT_DURATION_SEC } from "../video/reviewPicture";
 
 export type VideoClockSyncOptions = {
@@ -8,7 +9,6 @@ export type VideoClockSyncOptions = {
   readonly segmentEndSec?: number;
   readonly mediaStartSec?: number;
   readonly mediaRate?: number;
-  readonly lipOffsetMs?: number;
   readonly fps?: number;
   /**
    * The moment of this element's own file at a show second, or null where the
@@ -19,10 +19,11 @@ export type VideoClockSyncOptions = {
   ) => { readonly sec: number; readonly rate: number } | null;
 };
 
-type TransportClockSnapshot = {
-  readonly playheadSec: number;
-  readonly isPlaying: boolean;
-};
+type TransportClockSnapshot = Parameters<typeof pictureMomentAt>[0];
+
+/** What browsers take as a `<video>` rate; outside it they throw. */
+const MIN_ELEMENT_RATE = 0.0625;
+const MAX_ELEMENT_RATE = 16;
 
 /**
  * The stretch of the clock this element covers and where its file starts in it.
@@ -87,13 +88,7 @@ export function syncVideoElementToAudioClock(
     Number.isFinite(options.segmentStartSec) && options.segmentStartSec >= 0
       ? options.segmentStartSec
       : 0;
-  const showSec = Math.max(
-    0,
-    audioClockToVideoTargetSec(
-      storeState.playheadSec,
-      options.lipOffsetMs ?? 0,
-    ),
-  );
+  const { sec: showSec, waits } = pictureMomentAt(storeState);
   const file = options.fileTimeAt
     ? options.fileTimeAt(showSec)
     : { sec: showSec, rate: 1 };
@@ -101,11 +96,12 @@ export function syncVideoElementToAudioClock(
     if (!video.paused) video.pause?.();
     return;
   }
-  // At rate 0 the show holds one frame of the file while the audio plays.
-  const runs = storeState.isPlaying && file.rate > 0;
+  // At rate 0 the show holds one frame of the file while the audio plays. A
+  // `<video>` can't run backward, so in reverse it steps from seek to seek.
+  const rate = file.rate * storeState.playbackRate;
+  const runs = storeState.isPlaying && rate > 0 && !waits;
   const sync = computeMonitorVideoSyncAction({
     audioSec: file.sec,
-    lipOffsetMs: 0,
     segmentStartSec,
     ...resolveStretch(video, segmentStartSec, options),
     mediaRate: options.mediaRate,
@@ -119,7 +115,12 @@ export function syncVideoElementToAudioClock(
   if (sync.seekToSec !== null && !video.seeking) {
     video.currentTime = sync.seekToSec;
   }
-  const playbackRate = sync.playbackRate * (runs ? file.rate : 1);
+  const playbackRate = runs
+    ? Math.min(
+        MAX_ELEMENT_RATE,
+        Math.max(MIN_ELEMENT_RATE, sync.playbackRate * rate),
+      )
+    : sync.playbackRate;
   if (video.playbackRate !== playbackRate) {
     video.playbackRate = playbackRate;
   }
@@ -156,6 +157,8 @@ export function attachVideoElementClockSync(
     syncNow(useDawStore.getState());
   };
 
+  // The nudge belongs to the output in use, so that has to be known.
+  const leaveRoute = subscribeOutputRoute(syncToStore);
   syncNow(initial);
   video.addEventListener("loadedmetadata", syncToStore);
   video.addEventListener("seeked", syncToStore);
@@ -173,6 +176,7 @@ export function attachVideoElementClockSync(
 
   return () => {
     unsubscribe();
+    leaveRoute();
     video.removeEventListener("loadedmetadata", syncToStore);
     video.removeEventListener("seeked", syncToStore);
     if (video.playbackRate !== 1) {

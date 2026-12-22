@@ -166,7 +166,7 @@ describe("VideoMonitor", () => {
     expect(await within(viewport).findAllByText("360p proxy")).toHaveLength(6);
   });
 
-  it("renders compositor viewport, aspect/layout selectors, tier pills, lip-sync calibration, and passes axe", async () => {
+  it("renders compositor viewport, aspect/layout selectors, tier pills, lip sync, and passes axe", async () => {
     setHostProject();
     const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
     const camB = videoCamera({
@@ -227,11 +227,11 @@ describe("VideoMonitor", () => {
     expect(within(viewport).getByText("Guest")).toBeInTheDocument();
 
     const syncGroup = within(monitor).getByRole("group", {
-      name: "Lip-sync calibration",
+      name: "Lip sync",
     });
-    await user.click(within(syncGroup).getByRole("button", { name: "+10 ms" }));
-    await user.click(within(syncGroup).getByRole("button", { name: "+5 ms" }));
-    expect(within(syncGroup).getByRole("status")).toHaveTextContent("+15 ms");
+    await user.click(within(syncGroup).getByRole("button", { name: "+50 ms" }));
+    await user.click(within(syncGroup).getByRole("button", { name: "-10 ms" }));
+    expect(within(syncGroup).getByRole("status")).toHaveTextContent("+40 ms");
 
     await user.click(within(syncGroup).getByRole("button", { name: "Reset" }));
     expect(within(syncGroup).getByRole("status")).toHaveTextContent("0 ms");

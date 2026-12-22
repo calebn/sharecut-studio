@@ -357,11 +357,7 @@ export function VideoReframePanelView({
         }
       >
         {hasPreviewMedia ? (
-          <VideoMonitorSlotMedia
-            entry={previewEntry}
-            fit="contain"
-            lipOffsetMs={0}
-          />
+          <VideoMonitorSlotMedia entry={previewEntry} fit="contain" />
         ) : null}
         <div
           ref={pictureRef}

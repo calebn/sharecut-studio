@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadProxyManifest, NETWORK_ERROR_CODE } from "../api";
 import { loadDocumentState, rememberFrozenReview } from "../api/project";
 import { cachedFetchArrayBuffer, pruneLinkAudio } from "../audio/chunkCache";
-import { playbackPositionSec } from "../audio/playbackClock";
+import { playbackDelaySec, playbackPositionSec } from "../audio/playbackClock";
 import { playbackMeterSource } from "../audio/playbackMeterSource";
 import { leavePlaybackSession } from "../audio/playbackSession";
 import { ProxyEngine } from "../audio/proxyEngine";
@@ -64,6 +64,7 @@ const engine = vi.hoisted(() => ({
 }));
 const audioContexts = vi.hoisted(() => {
   class MockAudioContext {
+    outputLatency = 0.2;
     state: string = "running";
     resume = vi.fn(async () => undefined);
     suspend = vi.fn(async () => undefined);
@@ -195,6 +196,7 @@ describe("useProxyTransport", () => {
     });
     expect(engine.play).toHaveBeenCalledWith(10);
     expect(playbackPositionSec()).toBe(30);
+    expect(playbackDelaySec()).toBe(0.2);
 
     act(() => useDawStore.getState().setPlayheadSec(25));
     act(() => {

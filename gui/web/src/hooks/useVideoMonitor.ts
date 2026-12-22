@@ -31,18 +31,13 @@ import {
 } from "../video/monitorFrame";
 import {
   availableTiersFor,
-  clampMonitorLipOffsetMs,
   layoutForCameras,
-  liveTargetVideoSec,
-  MAX_MONITOR_LIP_OFFSET_MS,
-  MIN_MONITOR_LIP_OFFSET_MS,
   type MonitorLayout,
   needsNewManifest,
   omitRecordKey,
   ownGet,
   parseStoredAspectRatio,
   parseStoredLayout,
-  parseStoredLipOffset,
   primaryQuickFp,
 } from "../video/monitorHelpers";
 import { slotFileTime } from "../video/monitorSlotMedia";
@@ -63,11 +58,8 @@ import { usePausedStills } from "./usePausedStills";
 import { useProjectMutation } from "./useProjectMutation";
 import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
-export { MAX_MONITOR_LIP_OFFSET_MS, MIN_MONITOR_LIP_OFFSET_MS };
-
 const ASPECT_STORAGE_KEY = "sharecut:videoMonitor:aspectRatio";
 const LAYOUT_STORAGE_KEY = "sharecut:videoMonitor:layout";
-const LIP_OFFSET_STORAGE_PREFIX = "sharecut:videoMonitor:lipOffsetMs:";
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
 
 type MonitorSnapshot = {
@@ -122,14 +114,11 @@ export type VideoMonitorModel = {
   readonly leadCropShotId: string | null;
   /** Cameras to load out of sight, so that the next cut shows them at once. */
   readonly hiddenCameraIds: readonly string[];
-  readonly lipOffsetMs: number;
-  /** The show second the picture is at now: the playhead plus the lip offset. */
+  /** The show second the picture is at now, see `pictureClock`. */
   readonly readTargetSec: () => number;
   readonly setSelectedCameraId: (cameraId: string) => void;
   readonly setAspectRatio: (ratio: AspectRatio) => void;
   readonly setLayout: (layout: MonitorLayout) => void;
-  readonly nudgeLipOffset: (deltaMs: number) => void;
-  readonly resetLipOffset: () => void;
   readonly captureStill: () => Promise<void>;
   readonly refresh: () => Promise<void>;
 };
@@ -139,14 +128,6 @@ export type MonitorFrame = Pick<
   VideoMonitorModel,
   "cameras" | "framePlan" | "hiddenCameraIds" | "cropOf"
 >;
-
-function readStoredLipOffset(projectPath: string): number {
-  const clean = projectPath.trim();
-  if (!clean) return 0;
-  return parseStoredLipOffset(
-    readLocal(`${LIP_OFFSET_STORAGE_PREFIX}${clean}`),
-  );
-}
 
 async function loadMonitorSnapshot(
   projectPath: string,
@@ -247,9 +228,6 @@ export function useVideoMonitor(
     readonly projectPath: string;
     readonly expected: string | null;
   } | null>(null);
-  const [lipOffsetByPath, setLipOffsetByPath] = useState<
-    Readonly<Record<string, number>>
-  >({});
 
   const {
     run: runMutation,
@@ -409,15 +387,9 @@ export function useVideoMonitor(
     picture,
     error: timelineError,
   } = useCameraTimelines(Boolean(scoped?.visible), projectPath, reloadEpoch);
-  const lipOffsetMs = useMemo(() => {
-    if (!active) return 0;
-    const mem = lipOffsetByPath[projectPath];
-    if (mem !== undefined) return mem;
-    return readStoredLipOffset(projectPath);
-  }, [active, lipOffsetByPath, projectPath]);
   const readTargetSec = useCallback(
-    () => liveTargetVideoSec(getPlayheadSec, playheadSec, lipOffsetMs),
-    [getPlayheadSec, lipOffsetMs, playheadSec],
+    () => getPlayheadSec?.() ?? playheadSec,
+    [getPlayheadSec, playheadSec],
   );
   const shownFiles = useShownFiles(timelines, readTargetSec);
   const program = useDaw((s) => s.project?.video);
@@ -614,31 +586,6 @@ export function useVideoMonitor(
     writeLocal(LAYOUT_STORAGE_KEY, next);
   }, []);
 
-  const updateLipOffset = useCallback(
-    (nextMs: number) => {
-      if (!active) return;
-      const clamped = clampMonitorLipOffsetMs(nextMs);
-      setLipOffsetByPath((prev) => ({ ...prev, [projectPath]: clamped }));
-      writeLocal(
-        `${LIP_OFFSET_STORAGE_PREFIX}${projectPath.trim()}`,
-        String(clamped),
-      );
-    },
-    [active, projectPath],
-  );
-
-  const nudgeLipOffset = useCallback(
-    (deltaMs: number) => {
-      if (!Number.isFinite(deltaMs)) return;
-      updateLipOffset(lipOffsetMs + deltaMs);
-    },
-    [lipOffsetMs, updateLipOffset],
-  );
-
-  const resetLipOffset = useCallback(() => {
-    updateLipOffset(0);
-  }, [updateLipOffset]);
-
   const showStill = useCallback(
     (quickFp: string, still: VideoStillResponse) => {
       setSnapshot((prev) =>
@@ -732,13 +679,10 @@ export function useVideoMonitor(
     cropOf,
     leadCropShotId: leadCrop && (shownPicture?.shotId ?? null),
     hiddenCameraIds,
-    lipOffsetMs,
     readTargetSec,
     setSelectedCameraId,
     setAspectRatio,
     setLayout,
-    nudgeLipOffset,
-    resetLipOffset,
     captureStill,
     refresh,
   };

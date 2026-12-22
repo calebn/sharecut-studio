@@ -1,14 +1,8 @@
 /**
- * Pure lip-sync calibration, audio-to-video presentation mapping, and deadband
- * compositor drift correction (`#6035` VID-08).
- *
- * The audio worklet clock owns timeline time; video presentation follows via
- * `lipOffsetMs` (`[-500, +500]` ms) and gently nudges rate or seeks video
- * without ever disturbing the audio clock.
+ * Deadband drift correction for camera video (`#6035` VID-08): the audio clock
+ * owns the time, and the picture follows with gentle rate nudges or a seek.
  */
 
-export const MIN_LIP_OFFSET_MS = -500;
-export const MAX_LIP_OFFSET_MS = 500;
 export const DEFAULT_IGNORE_ERROR_FRAMES = 0.5;
 export const DEFAULT_NUDGE_ERROR_FRAMES = 3.0;
 export const DEFAULT_MAX_RATE_NUDGE = 0.03;
@@ -18,52 +12,6 @@ function assertFinite(value: number, label: string): number {
     throw new RangeError(`${label} must be finite (got ${String(value)})`);
   }
   return value;
-}
-
-export function clampLipOffsetMs(offsetMs: number): number {
-  assertFinite(offsetMs, "lipOffsetMs");
-  if (offsetMs === 0) return 0;
-  return Math.min(MAX_LIP_OFFSET_MS, Math.max(MIN_LIP_OFFSET_MS, offsetMs));
-}
-
-export function audioClockToVideoTargetSec(
-  audioSec: number,
-  lipOffsetMs: number,
-): number {
-  assertFinite(audioSec, "audioSec");
-  const clampedMs = clampLipOffsetMs(lipOffsetMs);
-  return audioSec + clampedMs / 1000;
-}
-
-export type SnappedCameraPts = {
-  readonly frameIndex: number;
-  readonly ptsSec: number;
-};
-
-/**
- * Snap a mapped target time to the largest camera frame PTS at or before
- * `targetSec` (`D-video-piece-sampling`).
- */
-export function snapToCameraPts(
-  targetSec: number,
-  fps: number,
-  durationSec?: number,
-): SnappedCameraPts {
-  assertFinite(targetSec, "targetSec");
-  assertFinite(fps, "fps");
-  if (fps <= 0) {
-    throw new RangeError(`fps must be > 0 (got ${String(fps)})`);
-  }
-  let bounded = Math.max(0, targetSec);
-  if (durationSec !== undefined) {
-    assertFinite(durationSec, "durationSec");
-    bounded = Math.min(bounded, Math.max(0, durationSec));
-  }
-  const frameIndex = Math.max(0, Math.floor(bounded * fps + 1e-9));
-  return {
-    frameIndex,
-    ptsSec: frameIndex / fps,
-  };
 }
 
 export type AVSyncAction = "hold" | "nudge_rate" | "hard_seek";
@@ -148,37 +96,5 @@ export function evaluateAVSyncError(input: AVSyncErrorInput): AVSyncCorrection {
     errorSec,
     errorFrames,
     audioClockTouched: false,
-  };
-}
-
-export type FlashBeepCalibrationResult = {
-  readonly lipOffsetMs: number;
-  readonly sampleCount: number;
-  readonly spreadMs: number;
-};
-
-/**
- * Derive a robust clamped `lipOffsetMs` from measured flash-vs-beep offsets.
- */
-export function calibrateFromFlashBeepSamples(
-  samplesMs: readonly number[],
-): FlashBeepCalibrationResult {
-  const valid = samplesMs
-    .filter((v) => Number.isFinite(v))
-    .slice()
-    .sort((a, b) => a - b);
-  if (valid.length === 0) {
-    return { lipOffsetMs: 0, sampleCount: 0, spreadMs: 0 };
-  }
-  const mid = Math.floor(valid.length / 2);
-  const median =
-    valid.length % 2 === 1
-      ? (valid[mid] ?? 0)
-      : ((valid[mid - 1] ?? 0) + (valid[mid] ?? 0)) / 2;
-  const spreadMs = (valid[valid.length - 1] ?? 0) - (valid[0] ?? 0);
-  return {
-    lipOffsetMs: Math.round(clampLipOffsetMs(median) * 100) / 100,
-    sampleCount: valid.length,
-    spreadMs,
   };
 }
