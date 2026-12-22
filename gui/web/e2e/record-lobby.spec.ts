@@ -2357,7 +2357,6 @@ test.describe("join sheet on a phone", () => {
             panel.locator('[data-step="name"]'),
             `${where} row`,
           ).toBeFocused();
-          // The row is a programmatic landing, not a control: it draws no ring.
           const landing = await guest.evaluate(() => {
             const row = document.activeElement as HTMLElement;
             const style = getComputedStyle(row);

@@ -293,11 +293,8 @@ export function JoinSheet({
       return;
     }
 
-    // The late Input picker, or a level warning after it, can push the focused
-    // button below the scrollable rows. Reveal it and its focus ring within
-    // them. An inset ring needs no room of its own.
     const style = getComputedStyle(target);
-    const ring = Math.max(
+    const ringOutset = Math.max(
       0,
       (Number.parseFloat(style.outlineWidth) || 0) +
         (Number.parseFloat(style.outlineOffset) || 0),
@@ -305,7 +302,7 @@ export function JoinSheet({
     const bottom =
       body.getBoundingClientRect().bottom -
       (Number.parseFloat(getComputedStyle(body).borderBottomWidth) || 0);
-    const hidden = target.getBoundingClientRect().bottom + ring - bottom;
+    const hidden = target.getBoundingClientRect().bottom + ringOutset - bottom;
     if (hidden > 0) body.scrollTop += Math.ceil(hidden);
     pending.scrollTop = body.scrollTop;
   }, [hasMicInputs, next, micNoteCount]);

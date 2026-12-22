@@ -78,7 +78,6 @@ const SCENARIOS: Scenario[] = [
     narrow: true,
     badge: "badge",
     chip: "none",
-    // Refresh preview no longer fits this bar; level 6 is the step that hides it.
     fit: 6,
   },
   {

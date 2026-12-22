@@ -41,7 +41,6 @@ type VerticalSpan = Readonly<{ top: number; bottom: number }>;
 type HorizontalSpan = Readonly<{ left: number; right: number }>;
 type MeasuredRect = VerticalSpan & HorizontalSpan;
 
-/** The fixed touch floor (`--touch-fixed`): no control fits in a thinner strip. */
 const TOUCH_FIXED_PX = 44;
 
 /** When the floating toast covers the scrollport's lower edge, allow the
