@@ -83,11 +83,14 @@ def test_speech_probs_give_the_model_its_own_buffer() -> None:
     vad = vad_silero.SileroVAD()
     samples = _speechlike(vad_silero.SileroVAD.WINDOW_SAMPLES * 4)
     seen: list[np.ndarray] = []
+    run = vad._model.session.run
 
-    def model(arr: np.ndarray, **_: int) -> np.ndarray:
-        seen.append(arr)
-        return np.zeros(4, dtype=np.float32)
+    class Session:
+        def run(self, names: None, feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
+            seen.append(feeds["input"])
+            return run(names, feeds)
 
-    with patch.object(vad, "_model", model):
+    with patch.object(vad._model, "session", Session()):
         vad.speech_probs(samples)
+    assert len(seen) == 1
     assert not np.shares_memory(seen[0], samples)

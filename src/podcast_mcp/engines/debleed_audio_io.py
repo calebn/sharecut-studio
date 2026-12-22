@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import wave
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -104,11 +105,10 @@ def _pcm16_bytes(samples: np.ndarray) -> bytes:
     return np.round(clipped * 32767.0).astype("<i2").tobytes()
 
 
-def _write_pcm16_wav(
-    path: Path, samples: np.ndarray, sample_rate: int, *, channels: int = 1
-) -> None:
-    pcm = _pcm16_bytes(samples)
-    header = pcm_wav_header(len(pcm), sample_rate=sample_rate, channels=channels)
+def write_pcm16_mono_wav(path: Path, samples: np.ndarray, sample_rate: int) -> None:
+    """Write mono floating/int audio as PCM16 WAV atomically."""
+    pcm = _pcm16_bytes(np.asarray(samples, dtype=np.float64).reshape(-1))
+    header = pcm_wav_header(len(pcm), sample_rate=sample_rate, channels=1)
 
     def _write(handle: Any) -> None:
         handle.write(header)
@@ -117,26 +117,37 @@ def _write_pcm16_wav(
     atomic_write(path, _write)
 
 
-def write_pcm16_mono_wav(path: Path, samples: np.ndarray, sample_rate: int) -> None:
-    """Write mono floating/int audio as PCM16 WAV atomically."""
-    _write_pcm16_wav(
-        path, np.asarray(samples, dtype=np.float64).reshape(-1), sample_rate, channels=1
-    )
+def _pcm16_wav_shape(path: Path) -> tuple[int, int, int] | None:
+    """``(sample_rate, channels, frames)`` of a PCM16 WAV, or ``None`` for anything else.
 
-
-def _try_read_pcm16_wav(path: Path) -> tuple[int, int, np.ndarray] | None:
-    import wave
-
+    Frames are counted by reading them: a cut-off file, or a RIFF or data size that is wrong,
+    holds fewer than its header says. A payload that ends inside a frame is ``None``.
+    """
     try:
-        with open_wav(path) as handle:
-            if handle.getsampwidth() != 2 or handle.getcomptype() != "NONE":
+        with open_wav(path) as wav:
+            if wav.getsampwidth() != 2 or wav.getcomptype() != "NONE":
                 return None
-            sr = handle.getframerate()
-            ch = handle.getnchannels()
-            raw = np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2")
-            return sr, ch, raw.reshape(-1, ch)
+            declared = wav.getnframes()
+            size = sum(
+                len(wav.readframes(min(PCM_STREAM_CHUNK_FRAMES, declared - at)))
+                for at in range(0, declared, PCM_STREAM_CHUNK_FRAMES)
+            )
+            frames, partial = divmod(size, 2 * wav.getnchannels())
+            return None if partial else (wav.getframerate(), wav.getnchannels(), frames)
     except (OSError, wave.Error, EOFError, ValueError):
         return None
+
+
+def _read_pcm16_frames(wav: wave.Wave_read, first: int, count: int) -> np.ndarray:
+    wav.setpos(first)
+    data = wav.readframes(count)
+    if len(data) != count * 2 * wav.getnchannels():
+        raise _audio_changed()
+    return np.frombuffer(data, dtype="<i2").reshape(count, -1)
+
+
+def _audio_changed() -> CodedValueError:
+    return CodedValueError("audio changed while it was being read", code="audio_changed_while_read")
 
 
 def _restore_mask(
@@ -205,15 +216,46 @@ def _write_restored_stream(
                 deb, _ = deb_reader.window_samples(at, end)
                 src, _ = raw_reader.window_samples(at, end)
                 if deb.size != end - at or src.size != end - at:
-                    raise CodedValueError(
-                        "audio changed while it was being read", code="audio_changed_while_read"
-                    )
+                    raise _audio_changed()
                 mask = _restore_mask(at, end - at, total, sample_rate, restore_regions, fade_sec)
                 handle.write(
                     _pcm16_bytes(
                         deb.astype(np.float64) * (1.0 - mask) + src.astype(np.float64) * mask
                     )
                 )
+
+    atomic_write(out, _write)
+
+
+def _write_restored_pcm16(
+    debleed: Path,
+    raw: Path,
+    restore_regions: Sequence[tuple[float, float]],
+    out: Path,
+    *,
+    sample_rate: int,
+    channels: int,
+    frames: int,
+    fade_sec: float,
+) -> None:
+    """Blend two PCM16 WAVs a block at a time; samples outside the regions are copied as they are."""
+    header = pcm_wav_header(frames * channels * 2, sample_rate=sample_rate, channels=channels)
+
+    def _write(handle: Any) -> None:
+        handle.write(header)
+        with open_wav(debleed) as deb_wav, open_wav(raw) as raw_wav:
+            for at in range(0, frames, PCM_STREAM_CHUNK_FRAMES):
+                count = min(PCM_STREAM_CHUNK_FRAMES, frames - at)
+                block = _read_pcm16_frames(deb_wav, at, count)
+                mask = _restore_mask(at, count, frames, sample_rate, restore_regions, fade_sec)
+                hit = mask > 0.0
+                if np.any(hit):
+                    weight = mask[hit, None]
+                    src = _read_pcm16_frames(raw_wav, at, count)
+                    mixed = block[hit] * (1.0 - weight) + src[hit] * weight
+                    block = block.copy()
+                    block[hit] = np.clip(np.rint(mixed), -32768, 32767).astype("<i2")
+                handle.write(block.tobytes())
 
     atomic_write(out, _write)
 
@@ -227,30 +269,21 @@ def write_restored_debleed_wav(
     fade_sec: float = _RESTORE_FADE_SEC,
 ) -> Path:
     """Blend raw source audio back over ``restore_regions`` on top of ``debleed_path``."""
-    wav_debleed = _try_read_pcm16_wav(debleed_path)
-    wav_raw = _try_read_pcm16_wav(raw_path)
-    if (
-        wav_debleed is not None
-        and wav_raw is not None
-        and wav_debleed[0] == wav_raw[0]
-        and wav_debleed[1] == wav_raw[1]
-    ):
-        sr, ch, deb_i16 = wav_debleed
-        _, _, raw_i16 = wav_raw
-        n = min(deb_i16.shape[0], raw_i16.shape[0])
-        if n == 0:
-            _write_pcm16_wav(out_path, deb_i16, sr, channels=ch)
-            return out_path
-        mask = _restore_mask(0, n, n, sr, restore_regions, fade_sec)
-        blended_i16 = deb_i16[:n].copy()
-        nz = mask > 0.0
-        if np.any(nz):
-            m = mask[nz, None]
-            mixed = deb_i16[:n][nz].astype(np.float64) * (1.0 - m) + (
-                raw_i16[:n][nz].astype(np.float64) * m
-            )
-            blended_i16[nz] = np.clip(np.rint(mixed), -32768, 32767).astype("<i2")
-        _write_pcm16_wav(out_path, blended_i16, sr, channels=ch)
+    deb_shape = _pcm16_wav_shape(debleed_path)
+    raw_shape = _pcm16_wav_shape(raw_path)
+    if deb_shape is not None and raw_shape is not None and deb_shape[:2] == raw_shape[:2]:
+        rate, channels, deb_frames = deb_shape
+        frames = min(deb_frames, raw_shape[2])
+        _write_restored_pcm16(
+            debleed_path,
+            raw_path,
+            restore_regions if frames else (),
+            out_path,
+            sample_rate=rate,
+            channels=channels,
+            frames=frames or deb_frames,
+            fade_sec=fade_sec,
+        )
         return out_path
 
     info = probe_media(debleed_path)
