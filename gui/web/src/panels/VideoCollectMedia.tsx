@@ -140,10 +140,9 @@ export function VideoCollectMedia({
         }
       } finally {
         abortRef.current = null;
-        if (!controller.signal.aborted) {
-          setWorking(false);
-          onWorkingChange(false);
-        }
+        // Always tell the panel, also when an unmount aborted the request.
+        onWorkingChange(false);
+        if (!controller.signal.aborted) setWorking(false);
       }
     },
     [basis, onCollected, onWorkingChange, projectPath],

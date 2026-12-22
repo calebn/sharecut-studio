@@ -397,7 +397,9 @@ def _outside_project(source: SourceRecording | None, workspace: Path) -> bool:
     if source is None or source.storage is None or source.storage.mode != "reference":
         return False
     try:
-        return not _stored_path(source, workspace).resolve().is_relative_to(workspace.resolve())
+        stored = _stored_path(source, workspace)
+        # Collect media copies a link's bytes too, wherever it points.
+        return stored.is_symlink() or not stored.resolve().is_relative_to(workspace.resolve())
     except (OSError, RuntimeError, ValueError):
         return True
 
@@ -680,18 +682,14 @@ def video_cameras_collect(
     _require_video_enabled()
     project_path = _require_active_project_path(request, path)
     workspace = project_path.parent
-    if body.apply and (body.expect_files is not None or body.expect_bytes is not None):
-        plan = _call(lambda: collect_media(str(project_path), apply=False).wire())
-        if (body.expect_files is not None and plan["would_collect"] != body.expect_files) or (
-            body.expect_bytes is not None and plan["bytes_to_copy"] != body.expect_bytes
-        ):
-            raise _coded_error(
-                CodedValueError(
-                    "The files to collect changed since the plan was shown. Check again.",
-                    code="collect_plan_changed",
-                )
-            )
-    wire = _call(lambda: collect_media(str(project_path), apply=body.apply).wire())
+    wire = _call(
+        lambda: collect_media(
+            str(project_path),
+            apply=body.apply,
+            expect_files=body.expect_files,
+            expect_bytes=body.expect_bytes,
+        ).wire()
+    )
     return VideoCollectResponse(
         apply=wire["apply"],
         would_collect=wire["would_collect"],

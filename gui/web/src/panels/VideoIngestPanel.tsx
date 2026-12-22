@@ -154,7 +154,11 @@ export function VideoIngestPanelView({
   readonly projectPath?: string;
 } & VideoIngestPanelProps) {
   // While Collect media copies, every other camera action waits as for any action.
-  const [collecting, setCollecting] = useState(false);
+  // The flag names the project it was set for, so a switch mid-copy never leaves the
+  // next project's panel busy.
+  const [collectingPath, setCollectingPath] = useState<string | null>(null);
+  const collecting =
+    projectPath !== undefined && collectingPath === projectPath;
   const model = collecting ? { ...ingest, busy: true } : ingest;
   const folderPathId = useId();
   const searchRootsId = useId();
@@ -321,7 +325,15 @@ export function VideoIngestPanelView({
               projectPath={projectPath}
               cameras={model.cameras}
               busy={ingest.busy}
-              onWorkingChange={setCollecting}
+              onWorkingChange={(working) =>
+                setCollectingPath((current) =>
+                  working
+                    ? projectPath
+                    : current === projectPath
+                      ? null
+                      : current,
+                )
+              }
               onCollected={ingest.refresh}
             />
           ) : null}

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -78,6 +78,7 @@ function renderCollect(overrides: Partial<Props> = {}) {
   return {
     ...props,
     rerender: (next: Partial<Props>) => view.rerender(tree(next)),
+    unmount: view.unmount,
   };
 }
 
@@ -151,6 +152,25 @@ describe("VideoCollectMedia", () => {
     expect(
       screen.getByText("2 files kept outside the project folder."),
     ).toBeInTheDocument();
+  });
+
+  it("frees the panel when it unmounts mid-request", async () => {
+    const user = userEvent.setup();
+    vi.mocked(collectVideoMedia).mockImplementationOnce(
+      ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    const view = renderCollect();
+    await user.click(screen.getByRole("button", { name: "Collect media" }));
+    expect(view.onWorkingChange).toHaveBeenLastCalledWith(true);
+    view.unmount();
+    await waitFor(() =>
+      expect(view.onWorkingChange).toHaveBeenLastCalledWith(false),
+    );
   });
 
   it("waits while another camera action runs", () => {
