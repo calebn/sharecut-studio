@@ -614,7 +614,7 @@ describe("PlayerBar", () => {
       expect(screen.getByText("Updating mix")).toBeVisible();
       expect(screen.queryByText("Mix out of date")).toBeNull();
       expect(
-        screen.queryByRole("button", { name: "Refresh preview" }),
+        screen.queryByRole("button", { name: "Refresh mix now" }),
       ).toBeNull();
     });
 
@@ -649,7 +649,7 @@ describe("PlayerBar", () => {
       const { unmount } = render(<PlayerBar />);
       expect(screen.getByText("Mix out of date")).toBeVisible();
       expect(
-        screen.getByRole("button", { name: "Refresh preview" }),
+        screen.getByRole("button", { name: "Refresh mix now" }),
       ).toBeVisible();
       unmount();
       useDawStore.getState().setProject(

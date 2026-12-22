@@ -177,9 +177,11 @@ export function PlayerStatePills({
         <Button
           variant="link"
           className="sys-player-retry sys-player-mix-action"
+          // Readiness also has a "Refresh mix"; no two controls share a name.
+          aria-label="Refresh mix now"
           onClick={mixAction.onAction}
         >
-          Refresh preview
+          Refresh mix
         </Button>
       ) : null}
       {state === "error" ? (
