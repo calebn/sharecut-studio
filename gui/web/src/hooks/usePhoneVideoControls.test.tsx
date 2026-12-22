@@ -12,6 +12,7 @@ import {
 import { useDawStore } from "../state/dawStore";
 import {
   cutTimeline,
+  showTimelines,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -70,7 +71,7 @@ describe("usePhoneVideoControls", () => {
         }),
       ],
     });
-    vi.mocked(fetchCameraTimelines).mockResolvedValue({});
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(showTimelines());
     vi.mocked(fetchVideoManifest).mockImplementation(async (_p, fp) =>
       videoManifest({ quick_fp: fp }),
     );
@@ -422,9 +423,11 @@ describe("usePhoneVideoControls", () => {
   });
 
   it("loads the file that the show reads at the playhead", async () => {
-    vi.mocked(fetchCameraTimelines).mockResolvedValue({
-      "cam-a": cutTimeline(),
-    });
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({
+        "cam-a": cutTimeline(),
+      }),
+    );
     const { result } = renderHook(() =>
       usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
     );

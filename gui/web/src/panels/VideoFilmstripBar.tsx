@@ -114,12 +114,12 @@ function frameBadgeText(tile: ResolvedFilmstripTile | null): string | null {
 
 type HeldFile = Pick<
   VideoFilmstripBarProps,
-  "manifest" | "timeline" | "resolveSpriteUrl"
+  "cameraId" | "cameraLabel" | "manifest" | "timeline" | "resolveSpriteUrl"
 >;
 
 export function VideoFilmstripBar({
-  cameraId,
-  cameraLabel,
+  cameraId: shownCameraId,
+  cameraLabel: shownCameraLabel,
   manifest: shownManifest,
   playheadSec: showPlayheadSec,
   timeline: shownTimeline,
@@ -131,11 +131,14 @@ export function VideoFilmstripBar({
 }: VideoFilmstripBarProps) {
   // A drag stays on the file it began on, also when the show moves on to the next.
   const [held, setHeld] = useState<HeldFile | null>(null);
-  const { manifest, timeline, resolveSpriteUrl } = held ?? {
-    manifest: shownManifest,
-    timeline: shownTimeline,
-    resolveSpriteUrl: resolveShownUrl,
-  };
+  const { cameraId, cameraLabel, manifest, timeline, resolveSpriteUrl } =
+    held ?? {
+      cameraId: shownCameraId,
+      cameraLabel: shownCameraLabel,
+      manifest: shownManifest,
+      timeline: shownTimeline,
+      resolveSpriteUrl: resolveShownUrl,
+    };
   const quickFp = manifest?.quick_fp ?? "";
   const toFileSec = (showSec: number) =>
     timeline
@@ -282,7 +285,7 @@ export function VideoFilmstripBar({
     if (sec === null) return;
     pointerScrubbingRef.current = true;
     activePointerIdRef.current = pointerId;
-    setHeld({ manifest, timeline, resolveSpriteUrl });
+    setHeld({ cameraId, cameraLabel, manifest, timeline, resolveSpriteUrl });
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch {

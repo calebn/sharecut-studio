@@ -207,11 +207,16 @@ describe("videoMonitor API adapter", () => {
     }
   });
 
-  it("reads where the show uses each camera, by camera", async () => {
+  it("reads where the show uses each camera, and what is on screen", async () => {
     const row = cutTimeline();
-    const spy = reply({ cameras: [row] });
+    const picture = [
+      [0, 5, "cam-a", ["cam-b"]],
+      [5, 9, null, []],
+    ];
+    const spy = reply({ cameras: [row], picture });
     await expect(fetchCameraTimelines(PROJECT_PATH)).resolves.toEqual({
-      "cam-a": row,
+      cameras: { "cam-a": row },
+      picture,
     });
     expect(spy.mock.calls[0]?.[0]).toBe(`/api/video/timeline?${PATH_QUERY}`);
   });
@@ -223,6 +228,11 @@ describe("videoMonitor API adapter", () => {
     [{ cameras: [cutTimeline({ spans: [[0, 5, 2, 0, 1]] })] }],
     [{ cameras: [cutTimeline({ spans: [[0, 5, 0, -1, 1]] })] }],
     [{ cameras: [{ ...cutTimeline(), spans: [[0, 5, 0, 0]] }] }],
+    [{ picture: "nope" }],
+    [{ picture: [[0, 5, "cam-a"]] }],
+    [{ picture: [[0, 5, 1, []]] }],
+    [{ picture: [[0, -5, "cam-a", []]] }],
+    [{ picture: [[0, 5, "cam-a", [1]]] }],
   ])("refuses unreadable camera timing %#", async (body) => {
     reply(body);
     await expect(fetchCameraTimelines(PROJECT_PATH)).rejects.toThrow(

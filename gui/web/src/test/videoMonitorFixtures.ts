@@ -1,3 +1,4 @@
+import type { ShowPictureRow, ShowTimelines } from "../api";
 import type {
   VideoCameraMediaResponse,
   VideoCameraPrepareResponse,
@@ -141,4 +142,12 @@ export function cutTimeline(
     ],
     ...overrides,
   };
+}
+
+/** The host's answer about the show: each camera's files and what is on screen. */
+export function showTimelines(
+  cameras: ShowTimelines["cameras"] = {},
+  picture: readonly ShowPictureRow[] = [],
+): ShowTimelines {
+  return { cameras, picture };
 }

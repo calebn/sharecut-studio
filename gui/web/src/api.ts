@@ -523,6 +523,8 @@ export {
   syncVideoCameras,
 } from "./api/videoIngest";
 export type {
+  ShowPictureRow,
+  ShowTimelines,
   VideoCameraMediaResponse,
   VideoCameraPrepareResponse,
   VideoCameraResponse,

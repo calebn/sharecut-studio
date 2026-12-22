@@ -9,10 +9,13 @@ from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Camera
+from podcast_mcp.services.media._video_export_paths import normalize_shot_cameras
 
 # (show start, show end, index into ``files``, second in that file at the start, file seconds
 # per show second). A held frame has rate 0. Stretches with no picture are left out.
 FileSpan = tuple[float, float, int, float, float]
+# (show start, show end, lead camera or None for no picture, the cameras tiled beside it).
+PictureRow = tuple[float, float, str | None, tuple[str, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +64,20 @@ def camera_timelines(project: EpisodeProject) -> tuple[CameraTimeline, ...]:
         synced = any(row.usable for media in camera.media for row in media.sync)
         out.append(CameraTimeline(camera.id, synced, tuple(f.quick_fp for f in files), spans))
     return tuple(out)
+
+
+def picture_rows(project: EpisodeProject) -> tuple[PictureRow, ...]:
+    """The cameras on screen across the whole show."""
+    rows: list[PictureRow] = []
+    timeline = SessionTimeline(project, frozen=True)
+    for span in timeline.picture_spans(0.0, duration_of(project)):
+        lead = span.camera_id
+        also = normalize_shot_cameras(lead, span.also)[1:] if lead is not None else ()
+        if rows and rows[-1][2:] == (lead, also):
+            rows[-1] = (rows[-1][0], span.end, lead, also)
+        else:
+            rows.append((span.start, span.end, lead, also))
+    return tuple(rows)
 
 
 def camera_file_seconds(project: EpisodeProject, show_sec: float) -> tuple[tuple[str, float], ...]:

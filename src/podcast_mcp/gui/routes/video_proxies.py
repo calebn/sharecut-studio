@@ -19,6 +19,7 @@ from podcast_mcp.services.media import (
     VideoProxyService,
     camera_file_seconds,
     camera_timelines,
+    picture_rows,
     project_camera_quick_fps,
     project_camera_sources,
     project_has_cameras,
@@ -66,8 +67,12 @@ class VideoCameraTimelineResponse(_FromAttr):
 
 
 class VideoTimelineResponse(BaseModel):
+    """``picture`` rows are show start, show end, the lead camera (null: no picture), and the
+    cameras tiled beside it."""
+
     visible: bool = False
     cameras: list[VideoCameraTimelineResponse] = Field(default_factory=list)
+    picture: list[tuple[float, float, str | None, list[str]]] = Field(default_factory=list)
 
 
 class VideoPrepareRequest(BaseModel):
@@ -283,7 +288,7 @@ def video_manifest(
 
 @router.get("/api/video/timeline", response_model=VideoTimelineResponse)
 def video_timeline(request: Request, path: str | None = Query(None)) -> VideoTimelineResponse:
-    """Map show time to camera file time, so the monitor follows cuts and camera sync."""
+    """Map show time to camera files and shots, so the monitor follows cuts and camera sync."""
     if not video_enabled():
         return VideoTimelineResponse()
     project_path = _active_project_path(request, path)
@@ -292,9 +297,11 @@ def video_timeline(request: Request, path: str | None = Query(None)) -> VideoTim
     project = load_project(project_path)
     if not project_has_cameras(project):
         return VideoTimelineResponse()
-    rows = _call(lambda: camera_timelines(project))
+    cameras, picture = _call(lambda: (camera_timelines(project), picture_rows(project)))
     return VideoTimelineResponse(
-        visible=True, cameras=[VideoCameraTimelineResponse.model_validate(row) for row in rows]
+        visible=True,
+        cameras=[VideoCameraTimelineResponse.model_validate(row) for row in cameras],
+        picture=[(start, end, lead, list(also)) for start, end, lead, also in picture],
     )
 
 

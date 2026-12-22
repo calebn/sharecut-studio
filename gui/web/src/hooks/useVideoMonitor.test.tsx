@@ -12,6 +12,7 @@ import {
 import { programCamera } from "../test/programFixtures";
 import {
   cutTimeline,
+  showTimelines,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -27,7 +28,7 @@ vi.mock("../api", async (importOriginal) => {
     ...actual,
     startVideoPrepare: vi.fn(async () => []),
     fetchVideoCameras: vi.fn(),
-    fetchCameraTimelines: vi.fn(async () => ({})),
+    fetchCameraTimelines: vi.fn(async () => ({ cameras: {}, picture: [] })),
     fetchVideoManifest: vi.fn(),
     fetchVideoStill: vi.fn(),
   };
@@ -475,9 +476,11 @@ describe("useVideoMonitor", () => {
     );
     vi.mocked(fetchVideoStill).mockResolvedValue(videoStill());
     const timeline = cutTimeline();
-    vi.mocked(fetchCameraTimelines).mockResolvedValueOnce({
-      "cam-a": timeline,
-    });
+    vi.mocked(fetchCameraTimelines).mockResolvedValueOnce(
+      showTimelines({
+        "cam-a": timeline,
+      }),
+    );
 
     const { result, rerender } = renderHook(
       ({ playheadSec }) =>
@@ -624,6 +627,9 @@ describe("useVideoMonitor", () => {
       cameras: [landscapeCam, uprightCam],
     });
     vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+    vi.mocked(fetchCameraTimelines).mockResolvedValueOnce(
+      showTimelines({}, [[0, 5, "cam-a", []]]),
+    );
 
     const { result } = renderHook(() =>
       useVideoMonitor({ enabled: true, projectPath: "/ep-framing" }),

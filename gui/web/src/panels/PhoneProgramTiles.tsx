@@ -30,10 +30,10 @@ function wantOf(item: AngleStripItem): PickWant {
  * next cut when paused, or over the selected range or shot.
  */
 export function PhoneProgramTiles({
-  onShow,
+  onSwitch,
 }: {
-  /** The one camera a press puts in the Program, so the preview shows it too. */
-  readonly onShow: (cameraId: string) => void;
+  /** A press put one camera in the Program, so the preview shows the show again. */
+  readonly onSwitch: () => void;
 }) {
   const program = useDawStore((s) => s.project?.video);
   const hostPath = useDawStore((s) => s.programSession?.hostPath ?? "");
@@ -63,7 +63,7 @@ export function PhoneProgramTiles({
             onClick={() => {
               switchTo(item);
               if (typeof pick !== "string" && item.tileKind !== "grid") {
-                onShow(pick.cam);
+                onSwitch();
               }
             }}
           >
@@ -92,7 +92,7 @@ export function PhoneProgramTiles({
   );
 }
 
-/** Picks the camera to preview and reframe without switching the Program. */
+/** Previews and reframes the camera the show has on screen, or a picked one. */
 export function PhoneFramedCamera({
   model,
 }: {
@@ -100,6 +100,16 @@ export function PhoneFramedCamera({
 }) {
   return (
     <SegmentedControl label="Camera to reframe" role="radiogroup">
+      <ToggleButton
+        quiet
+        role="radio"
+        aria-checked={model.followsShow}
+        pressed={model.followsShow}
+        disabledReason={model.busy ? BUSY_REASON : undefined}
+        onClick={model.followShow}
+      >
+        Show
+      </ToggleButton>
       {model.angleSheet.tiles.map((tile) => (
         <ToggleButton
           key={tile.tileId}

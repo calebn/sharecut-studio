@@ -10,9 +10,10 @@ from tests.video_fixtures import (
     sync_to,
 )
 
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.video import MediaStorage
-from podcast_mcp.services.media import camera_file_seconds, camera_timelines
+from podcast_mcp.models.video import MediaStorage, Shot
+from podcast_mcp.services.media import camera_file_seconds, camera_timelines, picture_rows
 
 
 def _name_files(project: EpisodeProject) -> EpisodeProject:
@@ -65,3 +66,39 @@ def test_chapters_name_their_own_file_and_an_unsynced_camera_has_no_spans() -> N
         (300.0, 600.0, first.files[1]),
     ]
     assert (second.synced, second.spans) == (False, ())
+
+
+def test_the_picture_follows_shots_grids_and_a_fallback_angle() -> None:
+    short = make_camera("cam1", [media_file("m1", sync_to("m1"), duration=30.0)])
+    project = lane_project(
+        [lane_clip("a", 0.0, 0.0, 40.0)],
+        cameras=[make_camera(CAMERA_ID, [media_file("m0", sync_to("m0"))]), short],
+        shots=[
+            Shot(id="a", start=0.0, end=5.0, cam=CAMERA_ID),
+            Shot(id="b", start=5.0, end=10.0, cam=CAMERA_ID),
+            Shot(id="c", start=10.0, end=20.0, cam=CAMERA_ID, also=["cam1"]),
+            Shot(id="d", start=20.0, end=40.0, cam="cam1", also=[CAMERA_ID]),
+        ],
+    )
+    # The second camera's file ends at 28 s of the show, so the first one takes over.
+    assert picture_rows(project) == (
+        (0.0, 10.0, CAMERA_ID, ()),
+        (10.0, 20.0, CAMERA_ID, ("cam1",)),
+        (20.0, 28.0, "cam1", (CAMERA_ID,)),
+        (28.0, 40.0, CAMERA_ID, ()),
+    )
+
+
+def test_a_frame_held_between_two_clips_stays_in_the_same_row() -> None:
+    project = lane_project([lane_clip("a", 0.0, 0.0, 4.0), lane_clip("b", 4.5, 10.0, 14.0)])
+    kinds = [s.kind for s in SessionTimeline(project).picture_spans(0.0, 8.5)]
+    assert kinds == ["frame", "hold", "frame"]
+    assert picture_rows(project) == ((0.0, 8.5, CAMERA_ID, ()),)
+
+
+def test_no_camera_is_a_row_without_a_picture() -> None:
+    late = make_camera(CAMERA_ID, [media_file("m", sync_to("m", offset_sec=-6.0))])
+    project = lane_project([lane_clip("a", 0.0, 0.0, 10.0)], cameras=[late])
+    assert picture_rows(project) == ((0.0, 6.0, None, ()), (6.0, 10.0, CAMERA_ID, ()))
+    loose = lane_project([lane_clip("a", 0.0, 0.0, 10.0)], cameras=[make_camera("c", [])])
+    assert picture_rows(loose) == ((0.0, 10.0, None, ()),)

@@ -33,7 +33,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoPrepare: async () => [],
   startVideoPrepare: async () => [],
   fetchVideoCameras: vi.fn(),
-  fetchCameraTimelines: async () => ({}),
+  fetchCameraTimelines: async () => ({ cameras: {}, picture: [] }),
   fetchVideoManifest: vi.fn(),
 }));
 

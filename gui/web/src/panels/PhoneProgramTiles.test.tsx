@@ -35,7 +35,14 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoPrepare: async () => [],
   startVideoPrepare: async () => [],
   fetchVideoCameras: vi.fn(),
-  fetchCameraTimelines: async () => ({}),
+  fetchCameraTimelines: async () => ({
+    cameras: {},
+    picture: [
+      [0, 5, "cam-1", []],
+      [5, 10, "cam-2", ["cam-1"]],
+      [10, 15, null, []],
+    ],
+  }),
   fetchVideoManifest: vi.fn(),
   submitDocumentCommand: vi.fn(),
 }));
@@ -108,6 +115,8 @@ const framed = (name: string) =>
   within(
     screen.getByRole("radiogroup", { name: "Camera to reframe" }),
   ).getByRole("radio", { name });
+const previewed = () =>
+  within(screen.getByRole("region", { name: "Phone video preview" }));
 
 describe("PhoneProgramTiles", () => {
   beforeEach(() => {
@@ -136,19 +145,20 @@ describe("PhoneProgramTiles", () => {
     vi.resetAllMocks();
   });
 
-  it("pins the tapped camera to the next cut when paused, and shows it", async () => {
+  it("pins the tapped camera to the next cut when paused, and shows the show", async () => {
     const { tiles, user, container } = await mount(
       programView({ cameras: [HOST, GUEST, LATE], shots: SHOTS }),
     );
     const host = tiles.getByRole("button", { name: "Host" });
     expect(host).toHaveAttribute("aria-pressed", "true");
-    expect(framed("Host")).toBeChecked();
+    await user.click(framed("Guest"));
 
     await user.click(tiles.getByRole("button", { name: "Guest" }));
     expect(commands()).toEqual([
       { kind: "pin", payload: { cam: "cam-2", start: 2 } },
     ]);
-    expect(framed("Guest")).toBeChecked();
+    expect(framed("Show")).toBeChecked();
+    expect(framed("Guest")).not.toBeChecked();
     // The tile follows the Program, which has not changed until the host replies.
     expect(host).toHaveAttribute("aria-pressed", "true");
 
@@ -157,7 +167,6 @@ describe("PhoneProgramTiles", () => {
       kind: "pin",
       payload: { cam: "cam-1", start: 2 },
     });
-    expect(framed("Host")).toBeChecked();
 
     act(() => useDawStore.setState({ playheadSec: 7 }));
     expect(tiles.getByRole("button", { name: "Guest" })).toHaveAttribute(
@@ -181,14 +190,16 @@ describe("PhoneProgramTiles", () => {
       "true",
     );
     expect(sent).not.toHaveBeenCalled();
+    expect(previewed().getByText("Guest")).toBeVisible();
 
     // The grid leads with the live camera, and the framed camera stays put.
+    await user.click(framed("Host"));
     await user.click(tiles.getByRole("button", { name: "Grid (2-up)" }));
     expect(useDawStore.getState().programSession?.livePin?.pick).toEqual({
       cam: "cam-2",
       also: ["cam-1"],
     });
-    expect(framed("Guest")).toBeChecked();
+    expect(framed("Host")).toBeChecked();
   });
 
   it("switches to the wide and to a grid", async () => {
@@ -197,7 +208,6 @@ describe("PhoneProgramTiles", () => {
     );
     act(() => useDawStore.setState({ playheadSec: 7 }));
     await user.click(tiles.getByRole("button", { name: "Wide" }));
-    expect(framed("Host")).toBeChecked();
     await user.click(tiles.getByRole("button", { name: "Grid (2-up)" }));
     expect(commands()).toEqual([
       { kind: "pin", payload: { cam: "cam-1", start: 7 } },
@@ -225,6 +235,42 @@ describe("PhoneProgramTiles", () => {
       await user.click(tile);
     }
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("previews the show's lead camera until one is picked", async () => {
+    const { user, container } = await mount(
+      programView({ cameras: [HOST, GUEST], shots: SHOTS }),
+    );
+    const playTo = (playheadSec: number) =>
+      act(() => useDawStore.setState({ playheadSec }));
+    expect(framed("Show")).toBeChecked();
+    expect(previewed().getByText("Host")).toBeVisible();
+    playTo(7);
+    expect(previewed().getByText("Guest")).toBeVisible();
+    await expectNoA11yViolations(container);
+
+    await user.click(framed("Host"));
+    expect(framed("Show")).not.toBeChecked();
+    expect(previewed().getByText("Host")).toBeVisible();
+
+    await user.click(framed("Show"));
+    expect(previewed().getByText("Guest")).toBeVisible();
+    playTo(2);
+    expect(previewed().getByText("Host")).toBeVisible();
+  });
+
+  it("reframes the camera on screen while it follows the show", async () => {
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
+    const { user } = await mount(
+      programView({ cameras: [HOST, GUEST], shots: SHOTS }),
+    );
+    act(() => useDawStore.setState({ playheadSec: 7 }));
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "SetCameraFraming",
+      expect.objectContaining({ camera_id: "cam-2" }),
+    );
   });
 
   it("picks the camera to reframe without switching", async () => {

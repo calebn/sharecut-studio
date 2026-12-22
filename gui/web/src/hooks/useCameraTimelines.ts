@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchCameraTimelines } from "../api";
+import {
+  fetchCameraTimelines,
+  type ShowPictureRow,
+  type ShowTimelines,
+} from "../api";
 import { useDawStore } from "../state/dawStore";
+import type { ProgramView } from "../types/project.generated";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { type CameraTimelines, shownFileAt } from "../video/cameraTimeline";
+import { type ShownPicture, shownPictureAt } from "../video/shownPicture";
 
 const LOAD_FAILED =
   "Couldn't read where the show uses each camera. Refresh the cameras to try again.";
@@ -12,13 +18,13 @@ const SETTLE_MS = 150;
 
 type Loaded = {
   readonly projectPath: string;
-  readonly timelines: CameraTimelines | null;
+  readonly show: ShowTimelines | null;
   readonly error: string | null;
 };
 
 /** Keeps the camera objects that did not change, so playing previews stay as they are. */
 function reuseCameras(
-  prev: CameraTimelines | null,
+  prev: CameraTimelines | undefined,
   next: CameraTimelines,
 ): CameraTimelines {
   if (!prev) return next;
@@ -37,7 +43,7 @@ function reuseCameras(
 }
 
 /**
- * Where the edited show reads each camera file, read again after every edit of
+ * Where the edited show reads each camera file and what it has on screen, read again after every edit of
  * the clips or the cameras, and when `reloadKey` changes. The last answer stays
  * until the next one is in, also when the host cannot give one.
  */
@@ -45,7 +51,11 @@ export function useCameraTimelines(
   enabled: boolean,
   projectPath: string,
   reloadKey: unknown,
-): Pick<Loaded, "timelines" | "error"> {
+): {
+  readonly timelines: CameraTimelines | null;
+  readonly picture: readonly ShowPictureRow[] | null;
+  readonly error: string | null;
+} {
   const clips = useDawStore((s) => s.project?.clips);
   const video = useDawStore((s) => s.project?.video);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -58,25 +68,28 @@ export function useCameraTimelines(
     }
     const controller = new AbortController();
     const settle = (
-      change: (last: CameraTimelines | null) => Omit<Loaded, "projectPath">,
+      change: (last: ShowTimelines | null) => Omit<Loaded, "projectPath">,
     ) =>
       setLoaded((prev) => ({
         projectPath,
-        ...change(prev?.projectPath === projectPath ? prev.timelines : null),
+        ...change(prev?.projectPath === projectPath ? prev.show : null),
       }));
     const ask = () => {
       fetchCameraTimelines(projectPath, controller.signal).then(
         (next) => {
           if (controller.signal.aborted) return;
           settle((last) => ({
-            timelines: reuseCameras(last, next),
+            show: {
+              cameras: reuseCameras(last?.cameras, next.cameras),
+              picture: next.picture,
+            },
             error: null,
           }));
         },
         (failure: unknown) => {
           if (controller.signal.aborted || isAbortError(failure)) return;
           settle((last) => ({
-            timelines: last,
+            show: last,
             error: errorMessage(failure, LOAD_FAILED),
           }));
         },
@@ -95,7 +108,8 @@ export function useCameraTimelines(
   const current =
     enabled && loaded?.projectPath === projectPath ? loaded : null;
   return {
-    timelines: current?.timelines ?? null,
+    timelines: current?.show?.cameras ?? null,
+    picture: current?.show?.picture ?? null,
     error: current?.error ?? null,
   };
 }
@@ -120,4 +134,27 @@ export function useShownFiles(
     const rows: readonly [string, string | null][] = JSON.parse(key);
     return Object.fromEntries(rows);
   }, [key]);
+}
+
+/**
+ * What `program` has on screen at the playhead, or null without one. Renders only
+ * when that changes, not on each tick.
+ */
+export function useShownPicture(
+  program: Pick<ProgramView, "cameras" | "shots"> | null,
+  picture: readonly ShowPictureRow[] | null,
+  readShowSec: () => number,
+): ShownPicture | null {
+  const key = useDawStore((s) =>
+    JSON.stringify(
+      program &&
+        shownPictureAt(
+          program,
+          picture,
+          s.programSession?.livePin?.pick ?? null,
+          readShowSec(),
+        ),
+    ),
+  );
+  return useMemo(() => JSON.parse(key), [key]);
 }

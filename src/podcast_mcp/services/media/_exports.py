@@ -185,7 +185,7 @@ for _mod, _syms in (
         "apply_remove_overlay apply_update_overlay list_project_overlays "
         "plan_project_overlay_layout",
     ),
-    ("camera_timeline", "CameraTimeline camera_file_seconds camera_timelines"),
+    ("camera_timeline", "CameraTimeline camera_file_seconds camera_timelines picture_rows"),
     (
         "video_prepare",
         "CameraPrepareStatus PrepareState VideoPrepareQueue video_prepare_queue",

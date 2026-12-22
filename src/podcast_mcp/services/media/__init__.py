@@ -37,6 +37,7 @@ if TYPE_CHECKING:
         CameraTimeline,
         camera_file_seconds,
         camera_timelines,
+        picture_rows,
     )
     from podcast_mcp.services.media.daw_session import (
         daw_format_blocker,
@@ -585,6 +586,7 @@ __all__ = [
     "parse_target",
     "part_checksum_support",
     "pcm_block",
+    "picture_rows",
     "plan_project_overlay_layout",
     "plan_project_social_clip",
     "plan_project_video_export",

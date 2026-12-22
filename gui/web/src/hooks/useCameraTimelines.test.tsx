@@ -3,8 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchCameraTimelines } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
-import { cutTimeline } from "../test/videoMonitorFixtures";
-import { useCameraTimelines, useShownFiles } from "./useCameraTimelines";
+import { programView } from "../test/programFixtures";
+import { cutTimeline, showTimelines } from "../test/videoMonitorFixtures";
+import {
+  useCameraTimelines,
+  useShownFiles,
+  useShownPicture,
+} from "./useCameraTimelines";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -12,8 +17,11 @@ vi.mock("../api", async (importOriginal) => ({
 }));
 
 const fetchMock = vi.mocked(fetchCameraTimelines);
-const first = { "cam-a": cutTimeline() };
-const second = { "cam-a": cutTimeline({ spans: [[0, 5, 0, 9, 1]] }) };
+const first = showTimelines({ "cam-a": cutTimeline() }, [[0, 30, "cam-a", []]]);
+const second = showTimelines(
+  { "cam-a": cutTimeline({ spans: [[0, 5, 0, 9, 1]] }) },
+  [[0, 5, null, []]],
+);
 
 const render = (projectPath = "/ep", enabled = true) =>
   renderHook(
@@ -38,8 +46,12 @@ describe("useCameraTimelines", () => {
 
   it("asks again after a clip edit and keeps the last answer until then", async () => {
     const { result } = render();
-    expect(result.current).toEqual({ timelines: null, error: null });
-    await waitFor(() => expect(result.current.timelines).toBe(first));
+    expect(result.current).toEqual({
+      timelines: null,
+      picture: null,
+      error: null,
+    });
+    await waitFor(() => expect(result.current.timelines).toBe(first.cameras));
 
     let answer: (value: typeof second) => void = () => undefined;
     fetchMock.mockReturnValueOnce(
@@ -50,37 +62,40 @@ describe("useCameraTimelines", () => {
     // A drag of the clip gain changes the clips many times.
     for (let tick = 0; tick < 20; tick += 1) editClips();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(result.current.timelines).toBe(first);
+    expect(result.current.timelines).toBe(first.cameras);
 
     await act(async () => answer(second));
-    expect(result.current.timelines).toEqual(second);
+    expect(result.current).toMatchObject({
+      timelines: second.cameras,
+      picture: second.picture,
+    });
   });
 
   it("keeps the same camera objects when an edit moved nothing", async () => {
     const { result } = render();
-    await waitFor(() => expect(result.current.timelines).toBe(first));
-    const answer = Promise.resolve({ "cam-a": cutTimeline() });
+    await waitFor(() => expect(result.current.timelines).toBe(first.cameras));
+    const answer = Promise.resolve(showTimelines({ "cam-a": cutTimeline() }));
     fetchMock.mockReturnValueOnce(answer);
     editClips();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await act(async () => {
       await answer;
     });
-    expect(result.current.timelines).toBe(first);
+    expect(result.current.timelines).toBe(first.cameras);
   });
 
   it("keeps the last answer when the next one fails", async () => {
     const { result } = render();
-    await waitFor(() => expect(result.current.timelines).toBe(first));
+    await waitFor(() => expect(result.current.timelines).toBe(first.cameras));
     fetchMock.mockRejectedValueOnce(new Error("Host is busy."));
     editClips();
     await waitFor(() => expect(result.current.error).toBe("Host is busy."));
-    expect(result.current.timelines).toBe(first);
+    expect(result.current.timelines).toBe(first.cameras);
   });
 
   it("drops the answer of another episode", async () => {
     const { result, rerender } = render();
-    await waitFor(() => expect(result.current.timelines).toBe(first));
+    await waitFor(() => expect(result.current.timelines).toBe(first.cameras));
     fetchMock.mockReturnValueOnce(new Promise(() => undefined));
     rerender({ path: "/other" });
     expect(result.current.timelines).toBeNull();
@@ -92,6 +107,7 @@ describe("useCameraTimelines", () => {
     await waitFor(() =>
       expect(result.current).toEqual({
         timelines: null,
+        picture: null,
         error: "The camera timing was unreadable.",
       }),
     );
@@ -110,7 +126,10 @@ describe("useShownFiles", () => {
     let renders = 0;
     const { result } = renderHook(() => {
       renders += 1;
-      return useShownFiles(first, () => useDawStore.getState().playheadSec);
+      return useShownFiles(
+        first.cameras,
+        () => useDawStore.getState().playheadSec,
+      );
     });
     const at = (playheadSec: number) =>
       act(() => useDawStore.setState({ playheadSec }));
@@ -120,6 +139,36 @@ describe("useShownFiles", () => {
     expect(renders).toBe(1);
     at(21);
     expect(result.current).toEqual({ "cam-a": "fp-cam-a-2" });
+    expect(renders).toBe(2);
+  });
+});
+
+describe("useShownPicture", () => {
+  afterEach(() => useDawStore.setState({ playheadSec: 0 }));
+
+  it("renders again only at a cut", () => {
+    const program = programView();
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useShownPicture(
+        program,
+        [
+          [0, 10, "camA", []],
+          [10, 20, "camB", ["camA"]],
+        ],
+        () => useDawStore.getState().playheadSec,
+      );
+    });
+    const at = (playheadSec: number) =>
+      act(() => useDawStore.setState({ playheadSec }));
+    at(5);
+    at(9.9);
+    expect(result.current?.cameras).toEqual(["camA"]);
+    expect(renders).toBe(1);
+    at(10);
+    at(15);
+    expect(result.current?.cameras).toEqual(["camB", "camA"]);
     expect(renders).toBe(2);
   });
 });

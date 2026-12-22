@@ -5,6 +5,7 @@ import type {
   VideoCameraTimelineResponse,
   VideoManifestResponse,
   VideoStillResponse,
+  VideoTimelineResponse,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
 
@@ -25,6 +26,17 @@ export type {
 export type VideoCamerasSnapshot = {
   readonly visible: boolean;
   readonly cameras: readonly VideoCameraResponse[];
+};
+
+/** One stretch of the show with the same cameras on screen. */
+export type ShowPictureRow = NonNullable<
+  VideoTimelineResponse["picture"]
+>[number];
+
+export type ShowTimelines = {
+  /** Where the show reads each camera's files, by `camera_id`. */
+  readonly cameras: Readonly<Record<string, VideoCameraTimelineResponse>>;
+  readonly picture: readonly ShowPictureRow[];
 };
 
 const CAMERAS_PATH = "/api/video/cameras";
@@ -188,22 +200,44 @@ function isValidTimeline(entry: unknown): entry is VideoCameraTimelineResponse {
   );
 }
 
-/** Where the edited show reads each camera's files, by `camera_id`. */
+function isValidPictureRow(row: unknown): row is ShowPictureRow {
+  return (
+    Array.isArray(row) &&
+    row.length === 4 &&
+    isFiniteNonNeg(row[0]) &&
+    isFiniteNonNeg(row[1]) &&
+    (row[2] === null || typeof row[2] === "string") &&
+    Array.isArray(row[3]) &&
+    row[3].every((cameraId) => typeof cameraId === "string")
+  );
+}
+
+/** Where the edited show reads each camera's files, and what it has on screen. */
 export async function fetchCameraTimelines(
   projectPath: string,
   signal?: AbortSignal,
-): Promise<Readonly<Record<string, VideoCameraTimelineResponse>>> {
+): Promise<ShowTimelines> {
   const res = await apiFetch(
     projectPath,
     { host: withProjectPath(TIMELINE_PATH, projectPath) },
     { signal, cache: "no-store" },
   );
   const body: unknown = await res.json();
-  const cameras = isRecord(body) ? (body.cameras ?? []) : null;
-  if (!Array.isArray(cameras) || !cameras.every(isValidTimeline)) {
+  const { cameras = [], picture = [] } = isRecord(body)
+    ? body
+    : { cameras: null, picture: null };
+  if (
+    !Array.isArray(cameras) ||
+    !cameras.every(isValidTimeline) ||
+    !Array.isArray(picture) ||
+    !picture.every(isValidPictureRow)
+  ) {
     throw new Error("The camera timing was unreadable.");
   }
-  return Object.fromEntries(cameras.map((row) => [row.camera_id, row]));
+  return {
+    cameras: Object.fromEntries(cameras.map((row) => [row.camera_id, row])),
+    picture,
+  };
 }
 
 /** Host-only frame-source manifest for one camera `quick_fp`. */

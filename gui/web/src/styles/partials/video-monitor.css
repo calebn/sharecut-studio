@@ -90,6 +90,10 @@
   overflow: hidden;
 }
 
+.video-monitor-slot[data-slot-kind="hidden"] {
+  visibility: hidden;
+}
+
 .video-monitor-slot[data-selected="true"] {
   border-color: var(--color-border-strong);
 }

@@ -12,17 +12,20 @@ export type FileTime = {
 };
 
 /** The lip offset moves the picture up to this far past the end of the show. */
-const HOLD_LAST_FRAME_SEC = 0.15;
+export const HOLD_LAST_FRAME_SEC = 0.15;
 
 /** Close enough to the end of a stretch to be its last frame, and still in it. */
-const INSIDE_END_SEC = 0.01;
+export const INSIDE_END_SEC = 0.01;
 /** Longer than any file, so a stretch behind counts only when there is no other. */
 const BEHIND_SEC = 1e9;
 
 type SpanRow = CameraTimeline["spans"][number];
 
-/** The last span that starts at or before `showSec`. */
-function spanIndexAt(spans: readonly SpanRow[], showSec: number): number {
+/** The last row that starts at or before `showSec`. */
+export function spanIndexAt(
+  spans: readonly (readonly [number, ...unknown[]])[],
+  showSec: number,
+): number {
   let low = 0;
   let high = spans.length;
   while (low < high) {

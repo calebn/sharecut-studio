@@ -510,7 +510,12 @@ export async function enableVideoCapabilityAndStubApi(
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ cameras: [] }),
+        body: JSON.stringify({
+          cameras: [],
+          picture: (videoSection.value as ProgramView | null)?.shots.map(
+            (shot) => [shot.start, shot.end, shot.cam, shot.also],
+          ),
+        }),
       });
       return;
     }
