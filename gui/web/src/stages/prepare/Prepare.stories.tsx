@@ -108,7 +108,7 @@ type Story = StoryObj<typeof PrepareView>;
 
 /** Holds the Cleanup choice and the Source cards the way the project will. */
 function Live(props: PrepareViewProps) {
-  const [cleanup, setCleanup] = useState<CleanupSettings>(props.cleanup);
+  const [cleanup, setCleanup] = useState<CleanupSettings | null>(props.cleanup);
   const [terms, setTerms] = useState(props.terms ?? []);
   const demo = useDemoSessions(props.sessions, props.sourceActions);
   return (
@@ -122,9 +122,9 @@ function Live(props: PrepareViewProps) {
         props.onTermsChange?.(next);
       }}
       cleanup={cleanup}
-      onCleanup={(next) => {
-        setCleanup(next);
-        props.onCleanup(next);
+      onCleanup={(change) => {
+        setCleanup((current) => (current ? { ...current, ...change } : null));
+        props.onCleanup(change);
       }}
     />
   );

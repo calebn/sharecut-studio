@@ -158,22 +158,18 @@ export function usePipelineWorkingSet(
       const pending = writeTail.current.then(async () => {
         if (epoch !== writeEpoch.current) return false;
         const token = request.begin();
+        // With nothing loaded yet this save's fresh read stands in for the
+        // first load, which the new request has just made stale.
         const base = confirmed.current;
-        if (!base) {
-          if (request.isCurrent(token)) {
+        try {
+          if (base) {
+            const optimistic = applyPatch(base, recipe(base));
             setRead((current) =>
-              current.owner === owner ? { ...current, saving: false } : current,
+              current.owner === owner && current.requestToken <= token
+                ? { ...current, requestToken: token, cfg: optimistic }
+                : current,
             );
           }
-          return false;
-        }
-        try {
-          const optimistic = applyPatch(base, recipe(base));
-          setRead((current) =>
-            current.owner === owner && current.requestToken <= token
-              ? { ...current, requestToken: token, cfg: optimistic }
-              : current,
-          );
           const fresh = await loadPipelineConfig(owner.projectPath);
           if (!request.isCurrent(token)) return false;
           confirmed.current = fresh;
@@ -199,6 +195,7 @@ export function usePipelineWorkingSet(
         } catch (error) {
           if (!request.isCurrent(token)) return false;
           const cfg = confirmed.current;
+          if (!cfg) fetchConfig(token);
           setRead((current) =>
             current.owner === owner
               ? {
@@ -224,7 +221,7 @@ export function usePipelineWorkingSet(
       );
       return pending;
     },
-    [owner, request, recordConfirmedIfNoNewerRead],
+    [owner, request, recordConfirmedIfNoNewerRead, fetchConfig],
   );
 
   const fetchFresh = useCallback(async () => {

@@ -62,8 +62,11 @@ export type PrepareViewProps = {
   /** Replaces the vocabulary field; a plain line stands in when nothing is given. */
   vocabulary?: ReactNode;
   learned?: ReactNode;
-  cleanup: CleanupSettings;
-  onCleanup: (next: CleanupSettings) => void;
+  /** `null` until the project's saved settings load. */
+  cleanup: CleanupSettings | null;
+  /** Why the Cleanup choices can't be picked yet; set while `cleanup` is null. */
+  cleanupDisabledReason?: string;
+  onCleanup: (change: Partial<CleanupSettings>) => void;
   /** One line under the title: what the plan keeps, or what the last run reused. */
   readyNote?: string;
   /** The one hand-off. `disabledReason` while the work is not done. */
@@ -159,6 +162,7 @@ export function PrepareView({
   vocabulary,
   learned,
   cleanup,
+  cleanupDisabledReason,
   onCleanup,
   handoff,
   addCount,
@@ -482,8 +486,9 @@ export function PrepareView({
                 <ToggleButton
                   key={option.id}
                   quiet
-                  pressed={cleanup.tight === option.id}
-                  onClick={() => onCleanup({ ...cleanup, tight: option.id })}
+                  pressed={cleanup?.tight === option.id}
+                  disabledReason={cleanupDisabledReason}
+                  onClick={() => onCleanup({ tight: option.id })}
                 >
                   {option.label}
                 </ToggleButton>
@@ -493,13 +498,14 @@ export function PrepareView({
               Loudness
             </p>
             <LoudnessControl
-              value={cleanup.loudness}
-              onChange={(loudness) =>
-                loudness && onCleanup({ ...cleanup, loudness })
-              }
+              value={cleanup?.loudness ?? null}
+              disabledReason={cleanupDisabledReason}
+              onChange={(loudness) => loudness && onCleanup({ loudness })}
             />
             <p className="sys-prepare-note">
-              {loudnessOf(cleanup.loudness).hint}
+              {cleanup
+                ? loudnessOf(cleanup.loudness).hint
+                : cleanupDisabledReason}
             </p>
           </div>
         </section>

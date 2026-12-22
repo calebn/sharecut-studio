@@ -9,15 +9,25 @@ import { applyCleanup, cleanupFromConfig } from "./prepareMappers";
 /**
  * Cleanup for this project: How tight sets the tighten intensity and Loudness
  * the master target in the project's saved pipeline settings, so the next run
- * (and Tighten and Export) use them.
+ * (and Tighten and Export) use them. Until those settings load there is no
+ * choice to show, so the controls wait rather than show the defaults; a pick
+ * changes only its own setting, read fresh when it saves.
  */
 export function useCleanup(workingSet: PipelineWorkingSet) {
-  const cleanup = cleanupFromConfig(workingSet.cfg?.config);
-  const { update } = workingSet;
+  const { cfg, loadError, update } = workingSet;
+  const cleanup = cfg ? cleanupFromConfig(cfg.config) : null;
+  const disabledReason = cfg
+    ? undefined
+    : loadError
+      ? "Open Advanced to try loading saved settings again"
+      : "Loading saved settings";
   const onCleanup = useCallback(
-    (next: CleanupSettings) => {
+    (change: Partial<CleanupSettings>) => {
       void update((current) => ({
-        config: applyCleanup(current.config, next),
+        config: applyCleanup(current.config, {
+          ...cleanupFromConfig(current.config),
+          ...change,
+        }),
       })).catch((error: unknown) =>
         useDawStore
           .getState()
@@ -31,5 +41,5 @@ export function useCleanup(workingSet: PipelineWorkingSet) {
     },
     [update],
   );
-  return { cleanup, onCleanup };
+  return { cleanup, cleanupDisabledReason: disabledReason, onCleanup };
 }
