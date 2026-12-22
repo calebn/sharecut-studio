@@ -2,12 +2,29 @@ import { rollJoinInterval } from "../edit/rollLimits";
 import { seamById } from "../edit/seam";
 import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import type { ProjectView } from "../types/project";
 import {
   ROLL_QUEUED_MESSAGE,
   replayIfInspected,
   rollSeam,
   rollSkipMessage,
 } from "./seamCommands";
+
+/**
+ * How far the seam can roll, from the clips beside it alone; null or undefined
+ * when they do not abut. `seamRollLimits` adds who may roll and when.
+ */
+export function seamRollInterval(project: ProjectView, seamId: string) {
+  const seam = seamById(project, seamId);
+  return (
+    seam &&
+    rollJoinInterval(
+      project.clips.tracks[seam.trackId] ?? [],
+      seam.left.id,
+      seam.right.id,
+    )
+  );
+}
 
 export function seamRollLimits(
   seamId: string,
@@ -19,14 +36,7 @@ export function seamRollLimits(
     !canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities)
   )
     return null;
-  const seam = seamById(s.project, seamId);
-  const interval =
-    seam &&
-    rollJoinInterval(
-      s.project.clips.tracks[seam.trackId] ?? [],
-      seam.left.id,
-      seam.right.id,
-    );
+  const interval = seamRollInterval(s.project, seamId);
   return interval
     ? { minMs: interval.lo * 1000, maxMs: interval.hi * 1000 }
     : null;
