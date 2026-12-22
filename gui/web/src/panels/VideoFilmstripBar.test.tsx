@@ -503,7 +503,7 @@ describe("VideoFilmstripBar", () => {
     rectSpy.mockRestore();
   });
 
-  it("ignores uncaptured cross-strip pointerMove with primary button pressed and resets drag state across readyKey changes", () => {
+  it("ignores uncaptured cross-strip pointerMove with primary button pressed and keeps a drag on its camera when another one comes on screen", () => {
     const onSeek = vi.fn();
     const manifest = videoManifest({ duration_sec: 100 });
     const { rerender } = render(
@@ -547,7 +547,6 @@ describe("VideoFilmstripBar", () => {
     fireEvent.change(slider, { target: { value: "30" } });
     expect(onSeek).toHaveBeenLastCalledWith(30);
 
-    // Mid-drag readyKey change (camera switch) resets hover Preview, drag refs, and keyboard/touch responsiveness.
     fireEvent.pointerDown(slider, {
       clientX: 100,
       button: 0,
@@ -556,6 +555,7 @@ describe("VideoFilmstripBar", () => {
     });
     expect(within(region).getByText(/Preview 00:50\.000/)).toBeInTheDocument();
 
+    // The drag crossed a cut to the guest: it goes on in the host's file.
     rerender(
       <VideoFilmstripBar
         cameraId="cam-b"
@@ -565,38 +565,17 @@ describe("VideoFilmstripBar", () => {
         onSeek={onSeek}
       />,
     );
+    fireEvent.pointerMove(slider, { clientX: 140, buttons: 1, pointerId: 5 });
+    expect(onSeek).toHaveBeenLastCalledWith(70);
+    expect(slider).toHaveAccessibleName("Scrub Host camera filmstrip");
 
-    const guestRegion = screen.getByRole("region", {
-      name: "Guest camera filmstrip",
-    });
-    const guestSlider = within(guestRegion).getByRole("slider", {
-      name: "Scrub Guest camera filmstrip",
-    });
-    expect(within(guestRegion).queryByText(/Preview /)).not.toBeInTheDocument();
-    fireEvent.change(guestSlider, { target: { value: "45" } });
+    // Let go, the same strip shows the guest.
+    fireEvent.pointerUp(slider, { pointerId: 5, pointerType: "touch" });
+    expect(slider).toHaveAccessibleName("Scrub Guest camera filmstrip");
+    expect(screen.queryByText(/Preview /)).not.toBeInTheDocument();
+    expect(slider).toHaveValue("15");
+    fireEvent.change(slider, { target: { value: "45" } });
     expect(onSeek).toHaveBeenLastCalledWith(45);
-    const guestRectSpy = vi
-      .spyOn(guestSlider, "getBoundingClientRect")
-      .mockReturnValue({
-        left: 0,
-        top: 0,
-        right: 200,
-        bottom: 40,
-        width: 200,
-        height: 40,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      });
-    fireEvent.pointerDown(guestSlider, {
-      clientX: 160,
-      button: 0,
-      pointerId: 6,
-      pointerType: "touch",
-    });
-    expect(onSeek).toHaveBeenLastCalledWith(80);
-    fireEvent.pointerUp(guestSlider, { pointerId: 6, pointerType: "touch" });
-    guestRectSpy.mockRestore();
 
     rectSpy.mockRestore();
   });

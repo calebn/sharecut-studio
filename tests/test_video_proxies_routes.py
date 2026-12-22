@@ -190,8 +190,9 @@ def test_no_open_project_hides_storage_and_refuses_camera_routes(
     resp = client.get("/api/video/storage")
     assert resp.status_code == 200
     assert resp.json()["visible"] is False
-    for url in ("/api/video/prepare", "/api/video/timeline"):
-        assert client.get(url).json() == {"visible": False, "cameras": []}
+    hidden: dict[str, Any] = {"visible": False, "cameras": []}
+    assert client.get("/api/video/prepare").json() == hidden
+    assert client.get("/api/video/timeline").json() == {**hidden, "picture": []}
 
     for method, url, payload in (
         ("POST", "/api/video/storage/evict", {}),
@@ -217,8 +218,9 @@ def test_audio_only_project_hides_storage_and_refuses_without_creating_cache(
     assert storage.status_code == 200
     assert storage.json()["visible"] is False
     assert storage.json()["total_used_bytes"] == 0
-    for url in ("/api/video/prepare", "/api/video/timeline"):
-        assert client.get(url).json() == {"visible": False, "cameras": []}
+    hidden: dict[str, Any] = {"visible": False, "cameras": []}
+    assert client.get("/api/video/prepare").json() == hidden
+    assert client.get("/api/video/timeline").json() == {**hidden, "picture": []}
     assert not (tmp_path / "audio_ep" / "artifacts" / "video").exists()
 
     for method, url, payload in (
@@ -696,6 +698,7 @@ def test_the_timeline_route_and_prepare_follow_cuts_and_sync(
                 "spans": [[0.0, 4.0, 0, 2.0, 1.0], [4.0, 14.0, 0, 12.0, 1.0]],
             }
         ],
+        "picture": [[0.0, 14.0, "cam1", []]],
     }
     # At 10 s the show reads the camera at 18 s, so its second 10 s file is built first.
     client.post("/api/video/prepare", json={"playhead_sec": 10.0})

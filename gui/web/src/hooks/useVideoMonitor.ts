@@ -8,7 +8,9 @@ import {
   type VideoManifestResponse,
   type VideoStillResponse,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
+import type { ProgramFramingView } from "../types/project.generated";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { readLocal, writeLocal } from "../utils/storage";
 import { type CameraTimeline, fileSecOf } from "../video/cameraTimeline";
@@ -17,7 +19,6 @@ import {
   type AspectRatio,
   type CompositorCameraInput,
   type CompositorFramePlan,
-  type CompositorLayoutKind,
   planCompositorFrame,
 } from "../video/compositorLayout";
 import {
@@ -33,6 +34,7 @@ import {
   liveTargetVideoSec,
   MAX_MONITOR_LIP_OFFSET_MS,
   MIN_MONITOR_LIP_OFFSET_MS,
+  type MonitorLayout,
   needsNewManifest,
   omitRecordKey,
   ownGet,
@@ -43,14 +45,21 @@ import {
   primaryQuickFp,
 } from "../video/monitorHelpers";
 import { slotFileTime } from "../video/monitorSlotMedia";
-import { gridSize, isGrid } from "../video/programGrids";
+import { gridOf, gridSize, isGrid } from "../video/programGrids";
+import { mostCamerasShown } from "../video/shownPicture";
+import { programShown } from "../video/videoProgramViewModel";
 import {
   clampFramingDraft,
   normalizeFocusId,
   resolveSelectedCameraId,
   savedCameraFraming,
+  savedShotFraming,
 } from "../video/videoReframeMath";
-import { useCameraTimelines, useShownFiles } from "./useCameraTimelines";
+import {
+  useCameraTimelines,
+  useShownFiles,
+  useShownPicture,
+} from "./useCameraTimelines";
 import { useProjectMutation } from "./useProjectMutation";
 import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
@@ -91,6 +100,8 @@ export type UseVideoMonitorOptions = {
   readonly hostLocal1080pOptIn?: boolean;
   readonly online?: boolean;
   readonly initialCameraId?: string | null;
+  /** Open on `initialCameraId` alone where the monitor would play the show. */
+  readonly startOnCamera?: boolean;
   readonly onSelectCamera?: (cameraId: string) => void;
 };
 
@@ -102,16 +113,23 @@ export type VideoMonitorModel = {
   readonly reloadEpoch: number;
   readonly prepare: VideoPrepareModel;
   readonly cameras: readonly CameraMonitorState[];
+  /** The lead camera on screen, or the picked one where the show has no picture. */
   readonly selectedCameraId: string | null;
   readonly aspectRatio: AspectRatio;
-  readonly layout: CompositorLayoutKind;
+  readonly layout: MonitorLayout;
+  readonly offersProgram: boolean;
   readonly framePlan: CompositorFramePlan;
+  /** The crop the shot on screen has for its lead camera, and that shot. */
+  readonly leadCrop: ProgramFramingView | null;
+  readonly leadCropShotId: string | null;
+  /** Cameras to load out of sight, so that the next cut shows them at once. */
+  readonly hiddenCameraIds: readonly string[];
   readonly lipOffsetMs: number;
   /** The show second the picture is at now: the playhead plus the lip offset. */
   readonly readTargetSec: () => number;
   readonly setSelectedCameraId: (cameraId: string) => void;
   readonly setAspectRatio: (ratio: AspectRatio) => void;
-  readonly setLayout: (layout: CompositorLayoutKind) => void;
+  readonly setLayout: (layout: MonitorLayout) => void;
   readonly nudgeLipOffset: (deltaMs: number) => void;
   readonly resetLipOffset: () => void;
   readonly captureStill: () => Promise<void>;
@@ -195,6 +213,7 @@ export function useVideoMonitor(
     hostLocal1080pOptIn = false,
     online = true,
     initialCameraId = null,
+    startOnCamera = false,
     onSelectCamera,
   } = options;
   const normalizedInitialCameraId = normalizeFocusId(initialCameraId);
@@ -207,8 +226,12 @@ export function useVideoMonitor(
   const [aspectRatio, setAspectRatioState] = useState<AspectRatio>(() =>
     parseStoredAspectRatio(readLocal(ASPECT_STORAGE_KEY)),
   );
-  const [layout, setLayoutState] = useState<CompositorLayoutKind>(() =>
-    parseStoredLayout(readLocal(LAYOUT_STORAGE_KEY)),
+  const [chosenLayout, setChosenLayout] = useState<MonitorLayout>(
+    () => parseStoredLayout(readLocal(LAYOUT_STORAGE_KEY)) ?? "program",
+  );
+  /** The project where one camera stands in for the show until the next layout press. */
+  const [cameraViewPath, setCameraViewPath] = useState<string | null>(
+    startOnCamera ? projectPath : null,
   );
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
@@ -377,11 +400,11 @@ export function useVideoMonitor(
     (loadingPath === projectPath ||
       (scoped === null && errorOwner !== projectPath));
 
-  const { timelines, error: timelineError } = useCameraTimelines(
-    Boolean(scoped?.visible),
-    projectPath,
-    reloadEpoch,
-  );
+  const {
+    timelines,
+    picture,
+    error: timelineError,
+  } = useCameraTimelines(Boolean(scoped?.visible), projectPath, reloadEpoch);
   const lipOffsetMs = useMemo(() => {
     if (!active) return 0;
     const mem = lipOffsetByPath[projectPath];
@@ -393,11 +416,24 @@ export function useVideoMonitor(
     [getPlayheadSec, lipOffsetMs, playheadSec],
   );
   const shownFiles = useShownFiles(timelines, readTargetSec);
-  const effectiveLayout = layoutForCameras(
-    layout,
+  const program = useDaw((s) => s.project?.video);
+  const offersProgram = programShown(program);
+  const playsShow =
+    offersProgram &&
+    chosenLayout === "program" &&
+    cameraViewPath !== projectPath;
+  const shownPicture = useShownPicture(
+    playsShow ? program : null,
+    picture,
+    readTargetSec,
+  );
+  const cameraLayout = layoutForCameras(
+    chosenLayout === "program" ? "single" : chosenLayout,
     scoped?.visible ? scoped.cameras.length : 0,
   );
-  const tiles = isGrid(effectiveLayout) ? gridSize(effectiveLayout) : 1;
+  const cameraTiles = isGrid(cameraLayout) ? gridSize(cameraLayout) : 1;
+  // The same through the show, so that a cut never changes a camera's file.
+  const tiles = playsShow ? mostCamerasShown(picture) : cameraTiles;
   const cameraStates = useMemo<readonly CameraMonitorState[]>(() => {
     if (!scoped || !scoped.visible) return [];
     return scoped.cameras.map((camera) => {
@@ -435,7 +471,7 @@ export function useVideoMonitor(
     timelines,
   ]);
 
-  const selectedCameraId = useMemo(
+  const pickedCameraId = useMemo(
     () =>
       resolveSelectedCameraId({
         cameras: scoped?.visible ? scoped.cameras : [],
@@ -473,40 +509,55 @@ export function useVideoMonitor(
     onProgress: onPreviewsBuilt,
   });
 
-  const orderedCameras = useMemo(() => {
-    if (!selectedCameraId) return cameraStates;
-    const activeCam = cameraStates.find(
-      (c) => c.camera.camera_id === selectedCameraId,
-    );
-    if (!activeCam) return cameraStates;
-    return [
-      activeCam,
-      ...cameraStates.filter((c) => c.camera.camera_id !== selectedCameraId),
-    ];
-  }, [cameraStates, selectedCameraId]);
+  const previewIndex = useDawStore(
+    (s) => s.programSession?.previewIndex ?? null,
+  );
+  const previewId =
+    previewIndex === null ? null : (program?.cameras[previewIndex]?.id ?? null);
+  const layoutIds = useMemo<readonly string[]>(() => {
+    if (shownPicture) return shownPicture.cameras;
+    const ids = cameraStates.map((entry) => entry.camera.camera_id);
+    return pickedCameraId === null
+      ? ids
+      : [pickedCameraId, ...ids.filter((id) => id !== pickedCameraId)];
+  }, [cameraStates, pickedCameraId, shownPicture]);
+  const shownIds = useMemo(
+    () => (previewId === null ? layoutIds : [previewId]),
+    [layoutIds, previewId],
+  );
+  const selectedCameraId = shownIds[0] ?? pickedCameraId;
 
-  const program = useDaw((s) => s.project?.video);
+  const leadCrop = useMemo(() => {
+    const shot = program?.shots.find((s) => s.id === shownPicture?.shotId);
+    return shot && previewId === null && shot.cam === shownIds[0]
+      ? savedShotFraming(shot, aspectRatio)
+      : null;
+  }, [aspectRatio, previewId, program, shownIds, shownPicture]);
+
+  const drawnLayout =
+    previewId !== null
+      ? "single"
+      : shownPicture
+        ? (gridOf(shownIds.length) ?? "single")
+        : cameraLayout;
   const framePlan = useMemo<CompositorFramePlan>(() => {
     const spec = ASPECT_RATIOS[aspectRatio];
-    const compositorCameras: CompositorCameraInput[] = orderedCameras.map(
-      (entry) => {
-        if (entry.tierDecision.tier === "no_camera_slate") {
-          return {
-            cameraId: entry.camera.camera_id,
-            slate: "no_camera",
-          };
+    const compositorCameras = shownIds.map(
+      (cameraId, index): CompositorCameraInput => {
+        const entry = cameraStates.find((c) => c.camera.camera_id === cameraId);
+        if (!entry || entry.tierDecision.tier === "no_camera_slate") {
+          return { cameraId, slate: "no_camera" };
         }
         if (entry.tierDecision.tier === "offline_slate") {
-          return {
-            cameraId: entry.camera.camera_id,
-            slate: "offline",
-          };
+          return { cameraId, slate: "offline" };
         }
         const dims = primaryMediaDimensions(entry.camera);
-        const saved = savedCameraFraming(program, entry.camera.camera_id);
+        const saved =
+          (index === 0 ? leadCrop : null) ??
+          savedCameraFraming(program, cameraId);
         const framing = saved && clampFramingDraft(saved);
         return {
-          cameraId: entry.camera.camera_id,
+          cameraId,
           sourceWidth: dims.width,
           sourceHeight: dims.height,
           fit: "cover",
@@ -523,19 +574,40 @@ export function useVideoMonitor(
     const scale =
       CANVAS_LONG_SIDE_PX / Math.max(spec.widthRatio, spec.heightRatio);
     return planCompositorFrame({
-      layout: effectiveLayout,
+      layout: drawnLayout,
       aspectRatio,
       canvasWidth: spec.widthRatio * scale,
       canvasHeight: spec.heightRatio * scale,
       cameras: compositorCameras,
-      gutterPx:
-        effectiveLayout === "single" || effectiveLayout === "wide" ? 0 : 8,
+      gutterPx: drawnLayout === "single" || drawnLayout === "wide" ? 0 : 8,
     });
-  }, [aspectRatio, effectiveLayout, orderedCameras, program]);
+  }, [aspectRatio, cameraStates, drawnLayout, leadCrop, program, shownIds]);
+
+  const hiddenCameraIds = useMemo(() => {
+    // Behind an Alt preview, what comes back on release stays loaded.
+    const behind =
+      previewId === null
+        ? []
+        : layoutIds.slice(
+            0,
+            shownPicture ? undefined : cameraLayout === "pip" ? 2 : cameraTiles,
+          );
+    const near = new Set([...(shownPicture?.near ?? []), ...behind]);
+    for (const slot of framePlan.slots) near.delete(slot.cameraId ?? "");
+    return [...near];
+  }, [
+    cameraLayout,
+    cameraTiles,
+    framePlan,
+    layoutIds,
+    previewId,
+    shownPicture,
+  ]);
 
   const setSelectedCameraId = useCallback(
     (cameraId: string) => {
       if (!active) return;
+      if (playsShow) setCameraViewPath(projectPath);
       setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: cameraId }));
       const expected = normalizeFocusId(cameraId);
       if (onSelectCamera && expected !== normalizedInitialCameraId) {
@@ -543,7 +615,7 @@ export function useVideoMonitor(
       }
       onSelectCamera?.(cameraId);
     },
-    [active, normalizedInitialCameraId, onSelectCamera, projectPath],
+    [active, normalizedInitialCameraId, onSelectCamera, playsShow, projectPath],
   );
 
   const setAspectRatio = useCallback((next: AspectRatio) => {
@@ -551,8 +623,9 @@ export function useVideoMonitor(
     writeLocal(ASPECT_STORAGE_KEY, next);
   }, []);
 
-  const setLayout = useCallback((next: CompositorLayoutKind) => {
-    setLayoutState(next);
+  const setLayout = useCallback((next: MonitorLayout) => {
+    setChosenLayout(next);
+    setCameraViewPath(null);
     writeLocal(LAYOUT_STORAGE_KEY, next);
   }, []);
 
@@ -649,8 +722,12 @@ export function useVideoMonitor(
     cameras: cameraStates,
     selectedCameraId,
     aspectRatio,
-    layout: effectiveLayout,
+    layout: playsShow ? "program" : cameraLayout,
+    offersProgram,
     framePlan,
+    leadCrop,
+    leadCropShotId: leadCrop && (shownPicture?.shotId ?? null),
+    hiddenCameraIds,
     lipOffsetMs,
     readTargetSec,
     setSelectedCameraId,

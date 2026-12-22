@@ -44,6 +44,8 @@ export type VideoWorkspaceModel = {
   readonly activeTab: VideoWorkspaceTabId;
   readonly tabs: readonly VideoWorkspaceTabSpec[];
   readonly focusedCameraId: string | null;
+  /** The Monitor was opened for that one camera, not for the show. */
+  readonly monitorsCamera: boolean;
   readonly focusedShotId: string | null;
   readonly selectTab: (tab: VideoWorkspaceTabId) => void;
   readonly selectCamera: (cameraId: string | null) => void;
@@ -101,6 +103,8 @@ export function useVideoWorkspace(
     Readonly<Record<string, string | null>>
   >({});
 
+  const [monitorsCamera, setMonitorsCamera] = useState(false);
+
   const activeTab: VideoWorkspaceTabId = active
     ? (ownGet(tabByPath, cleanPath) ??
       readPersistedTab(cleanPath) ??
@@ -114,6 +118,7 @@ export function useVideoWorkspace(
     : null;
 
   const switchTab = (tab: VideoWorkspaceTabId) => {
+    setMonitorsCamera(false);
     setTabByPath((prev) => ({ ...prev, [cleanPath]: tab }));
     writeLocal(storageKey(cleanPath), tab);
   };
@@ -158,6 +163,7 @@ export function useVideoWorkspace(
       }));
     }
     switchTab("monitor");
+    setMonitorsCamera(true);
   };
 
   const openReframeForCamera = (cameraId: string) => {
@@ -192,6 +198,7 @@ export function useVideoWorkspace(
     activeTab,
     tabs: VIDEO_WORKSPACE_TABS,
     focusedCameraId,
+    monitorsCamera,
     focusedShotId,
     selectTab,
     selectCamera,

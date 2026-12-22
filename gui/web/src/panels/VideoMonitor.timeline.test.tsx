@@ -21,6 +21,7 @@ import { minimalProject } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   cutTimeline,
+  showTimelines,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -130,9 +131,11 @@ describe("VideoMonitor on an edited show", () => {
   });
 
   it("captures and shows the frame of a camera that started after the show", async () => {
-    vi.mocked(fetchCameraTimelines).mockResolvedValue({
-      "cam-a": cutTimeline({ spans: [[5, 30, 0, 0, 1]] }),
-    });
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({
+        "cam-a": cutTimeline({ spans: [[5, 30, 0, 0, 1]] }),
+      }),
+    );
     const viewport = await openMonitor(12);
     await userEvent.click(
       await screen.findByRole("button", { name: "Capture frame" }),
@@ -155,15 +158,17 @@ describe("VideoMonitor on an edited show", () => {
   });
 
   it("plays the camera's next file and says where the show has no picture", async () => {
-    vi.mocked(fetchCameraTimelines).mockResolvedValue({
-      "cam-a": cutTimeline({
-        spans: [
-          [0, 20, 0, 3, 1],
-          [20, 30, 1, 0, 1],
-          [35, 40, 1, 20, 1],
-        ],
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({
+        "cam-a": cutTimeline({
+          spans: [
+            [0, 20, 0, 3, 1],
+            [20, 30, 1, 0, 1],
+            [35, 40, 1, 20, 1],
+          ],
+        }),
       }),
-    });
+    );
     const viewport = await openMonitor(12, true);
     await screen.findByRole("slider", { name: /filmstrip/ });
 
@@ -184,9 +189,11 @@ describe("VideoMonitor on an edited show", () => {
   });
 
   it("shows the frame at the playhead while paused, not a still from elsewhere", async () => {
-    vi.mocked(fetchCameraTimelines).mockResolvedValue({
-      "cam-a": cutTimeline(),
-    });
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({
+        "cam-a": cutTimeline(),
+      }),
+    );
     const viewport = await openMonitor(25);
     await userEvent.click(
       await screen.findByRole("button", { name: "Capture frame" }),
@@ -211,9 +218,11 @@ describe("VideoMonitor on an edited show", () => {
   });
 
   it("keeps the picture when the timing cannot be read again after an edit", async () => {
-    vi.mocked(fetchCameraTimelines).mockResolvedValueOnce({
-      "cam-a": cutTimeline(),
-    });
+    vi.mocked(fetchCameraTimelines).mockResolvedValueOnce(
+      showTimelines({
+        "cam-a": cutTimeline(),
+      }),
+    );
     const viewport = await openMonitor(25, true);
     await waitFor(() => expect(viewport.querySelector("video")).not.toBeNull());
     vi.mocked(fetchCameraTimelines).mockRejectedValueOnce(
@@ -233,14 +242,16 @@ describe("VideoMonitor on an edited show", () => {
     ["while the show plays on", true, 0],
     ["with the picture ahead of the sound", false, 40],
   ])("drags within one file %s", async (_name, isPlaying, offsetMs) => {
-    vi.mocked(fetchCameraTimelines).mockResolvedValue({
-      "cam-a": cutTimeline({
-        spans: [
-          [0, 120, 0, 0, 1],
-          [120, 240, 1, 0, 1],
-        ],
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({
+        "cam-a": cutTimeline({
+          spans: [
+            [0, 120, 0, 0, 1],
+            [120, 240, 1, 0, 1],
+          ],
+        }),
       }),
-    });
+    );
     await openMonitor(50, isPlaying);
     for (let step = 0; step < offsetMs; step += 10) {
       await userEvent.click(screen.getByRole("button", { name: "+10 ms" }));

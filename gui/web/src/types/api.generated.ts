@@ -4721,9 +4721,11 @@ export interface VideoStillResponse {
   within_budget: boolean;
 }
 
+/** ``picture`` rows are show start, show end, the lead camera (null: no picture), and the cameras tiled beside it. */
 export interface VideoTimelineResponse {
   visible?: boolean;
   cameras?: Array<VideoCameraTimelineResponse>;
+  picture?: Array<[number, number, string | null, Array<string>]>;
 }
 
 /** The mix trim a warm measured and the status of each side it pre-rendered. */

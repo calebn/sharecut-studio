@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seekTransport } from "../commands/seek";
@@ -520,6 +520,11 @@ describe("VideoWorkspacePanel", () => {
     expect(
       angleGroup.querySelector('button[aria-pressed="true"]'),
     ).toHaveTextContent("Guest Camera");
+    // It was opened for one camera, so it shows that one and not the show.
+    expect(screen.getByRole("button", { name: "Single" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
     // Monitor -> Reframe keeps Guest Camera focused
     await user.click(screen.getByRole("button", { name: "Reframe" }));
@@ -553,6 +558,12 @@ describe("VideoWorkspacePanel", () => {
         updatedAngleGroup.querySelector('button[aria-pressed="true"]'),
       ).toHaveTextContent("Host Camera");
     });
+    expect(
+      within(screen.getByRole("group", { name: "Monitor layout" })).getByRole(
+        "button",
+        { name: "Program" },
+      ),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("jumps from Overlays Preview button to Monitor tab and seeks transport past overlay fade-in", async () => {

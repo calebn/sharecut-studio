@@ -27,6 +27,7 @@ import type {
 import {
   dropProjectKeys,
   needsNewManifest,
+  omitRecordKey,
   syncedQuickFp,
 } from "../video/monitorHelpers";
 import { manifestTierSegments } from "../video/monitorSlotMedia";
@@ -44,6 +45,7 @@ import {
   resolvePhoneEditorVideoTier,
 } from "../video/phoneEditControls";
 import { announceVideoEdit, sendVideoEdit } from "../video/videoEdits";
+import { programShown } from "../video/videoProgramViewModel";
 import {
   isSameCrop,
   type LocalEdits,
@@ -51,7 +53,11 @@ import {
   savedCameraFraming,
   shownEdits,
 } from "../video/videoReframeMath";
-import { useCameraTimelines, useShownFiles } from "./useCameraTimelines";
+import {
+  useCameraTimelines,
+  useShownFiles,
+  useShownPicture,
+} from "./useCameraTimelines";
 import { useProjectMutation } from "./useProjectMutation";
 import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
@@ -82,6 +88,8 @@ export type PhoneVideoControlsModel = {
   readonly cameras: readonly VideoCameraResponse[];
   readonly activeCamera: VideoCameraResponse | null;
   readonly activeCameraId: string | null;
+  /** The active camera is the one the show has on screen, until one is picked. */
+  readonly followsShow: boolean;
   readonly activeQuickFp: string | null;
   readonly activeManifest: VideoManifestResponse | null;
   readonly activeTimeline: CameraTimeline | null | undefined;
@@ -99,6 +107,7 @@ export type PhoneVideoControlsModel = {
   readonly setMonitorSize: (size: PhoneMonitorSize) => void;
   readonly setSheetDetent: (detent: PhoneSheetDetent) => void;
   readonly selectCamera: (cameraId: string) => void;
+  readonly followShow: () => void;
   readonly stepReframe: (action: CompactReframeAction) => Promise<void>;
   readonly refresh: () => Promise<void>;
   readonly reloadEpoch: number;
@@ -351,22 +360,72 @@ export function usePhoneVideoControls(
     ? (ownGet(detentByPath, projectPath) ?? "half")
     : "half";
 
-  const activeCamera = useMemo(() => {
-    if (cameras.length === 0) return null;
-    const picked = ownGet(selectedCameraByPath, projectPath);
-    if (picked) {
-      const match = cameras.find((cam) => cam.camera_id === picked);
-      if (match && cameraHasSyncedMedia(match)) return match;
-    }
-    return cameras.find(cameraHasSyncedMedia) ?? cameras[0] ?? null;
-  }, [cameras, projectPath, selectedCameraByPath]);
+  const pickedId = ownGet(selectedCameraByPath, projectPath);
+  const pickedCamera =
+    cameras.find(
+      (cam) => cam.camera_id === pickedId && cameraHasSyncedMedia(cam),
+    ) ?? null;
+  const program = useDaw((s) => s.project?.video ?? null);
+  const followsShow = pickedCamera === null && programShown(program);
+  const fixedCamera =
+    pickedCamera ?? cameras.find(cameraHasSyncedMedia) ?? cameras[0] ?? null;
+  const fixedCameraId = followsShow ? null : (fixedCamera?.camera_id ?? null);
+
+  const angleSheet = useMemo(
+    () =>
+      planPhoneAngleSheet({
+        requestedMonitorSize: monitorSize,
+        hasVideo: visible,
+        viewportWidth: safeWidth,
+        viewportHeight: safeHeight,
+        sheetDetent,
+        caretInScript,
+        cameras: cameras.map((cam) => ({
+          cameraId: sanitizeDisplayText(cam.camera_id, "camera"),
+          label: sanitizeDisplayText(cam.label, cam.camera_id),
+          hasFaceThumbnail: false,
+          synced: cameraHasSyncedMedia(cam),
+          active: cam.camera_id === fixedCameraId,
+        })),
+      }),
+    [
+      cameras,
+      caretInScript,
+      fixedCameraId,
+      monitorSize,
+      safeHeight,
+      safeWidth,
+      sheetDetent,
+      visible,
+    ],
+  );
+
+  const effectiveMonitorSize = angleSheet.sheet.monitor.effectiveSize;
+  const {
+    timelines,
+    picture,
+    error: timelineError,
+  } = useCameraTimelines(
+    active &&
+      effectiveMonitorSize !== "off" &&
+      cameras.some((cam) => syncedQuickFp(cam) !== null),
+    projectPath,
+    reloadEpoch,
+  );
+  const leadId = useShownPicture(
+    followsShow ? program : null,
+    picture,
+    readPlayheadSec,
+  )?.cameras[0];
+  const activeCamera =
+    cameras.find((cam) => cam.camera_id === leadId) ?? fixedCamera;
   const activeCameraId = activeCamera?.camera_id ?? null;
+  const primaryFp = visible ? syncedQuickFp(activeCamera) : null;
 
   const scopedKey =
     active && activeCameraId !== null
       ? cameraScopedKey(projectPath, activeCameraId)
       : null;
-  const program = useDaw((s) => s.project?.video ?? null);
   const savedFraming = savedCameraFraming(program, activeCameraId);
   const autoReframe =
     scopedKey !== null
@@ -388,42 +447,6 @@ export function usePhoneVideoControls(
   }, [autoReframe, program, queuedByKey, savedFraming, scopedKey]);
   const lastAutoReframe = reframeState.autoFramed ? autoReframe : null;
 
-  const angleSheet = useMemo(
-    () =>
-      planPhoneAngleSheet({
-        requestedMonitorSize: monitorSize,
-        hasVideo: visible,
-        viewportWidth: safeWidth,
-        viewportHeight: safeHeight,
-        sheetDetent,
-        caretInScript,
-        cameras: cameras.map((cam) => ({
-          cameraId: sanitizeDisplayText(cam.camera_id, "camera"),
-          label: sanitizeDisplayText(cam.label, cam.camera_id),
-          hasFaceThumbnail: false,
-          synced: cameraHasSyncedMedia(cam),
-          active: cam.camera_id === activeCameraId,
-        })),
-      }),
-    [
-      activeCameraId,
-      cameras,
-      caretInScript,
-      monitorSize,
-      safeHeight,
-      safeWidth,
-      sheetDetent,
-      visible,
-    ],
-  );
-
-  const effectiveMonitorSize = angleSheet.sheet.monitor.effectiveSize;
-  const primaryFp = visible ? syncedQuickFp(activeCamera) : null;
-  const { timelines, error: timelineError } = useCameraTimelines(
-    active && effectiveMonitorSize !== "off" && primaryFp !== null,
-    projectPath,
-    reloadEpoch,
-  );
   const shownFiles = useShownFiles(timelines, readPlayheadSec);
   const activeTimeline =
     timelines && activeCameraId !== null ? timelines[activeCameraId] : null;
@@ -608,6 +631,11 @@ export function usePhoneVideoControls(
     [active, cameras, projectPath],
   );
 
+  const followShow = useCallback(
+    () => setSelectedCameraByPath((prev) => omitRecordKey(prev, projectPath)),
+    [projectPath],
+  );
+
   const stepReframe = useCallback(
     async (action: CompactReframeAction): Promise<void> => {
       if (
@@ -735,6 +763,7 @@ export function usePhoneVideoControls(
     cameras,
     activeCamera,
     activeCameraId,
+    followsShow,
     activeQuickFp,
     activeManifest,
     activeTimeline,
@@ -751,6 +780,7 @@ export function usePhoneVideoControls(
     setMonitorSize,
     setSheetDetent,
     selectCamera,
+    followShow,
     stepReframe,
     refresh,
     reloadEpoch,

@@ -29,9 +29,9 @@ import { BUSY_REASON } from "../ui/disabledReason";
 import type {
   AspectRatio,
   CompositorFramePlan,
-  CompositorLayoutKind,
   CompositorSlotPlan,
 } from "../video/compositorLayout";
+import type { MonitorLayout } from "../video/monitorHelpers";
 import {
   EMPTY_MONITOR_OVERLAY_BUNDLE,
   type MonitorOverlayPreviewBundle,
@@ -55,16 +55,27 @@ const SECTION_LABEL = "Video monitor";
 const REFRESH_BUSY_REASON = "Refreshing cameras.";
 const ASPECT_OPTIONS: readonly AspectRatio[] = ["16:9", "9:16", "1:1", "4:5"];
 
-const layoutOptions = (
-  cameraCount: number,
-): readonly { readonly id: CompositorLayoutKind; readonly label: string }[] => [
-  { id: "single", label: "Single" },
-  ...gridsFor(cameraCount).map((id) => ({
-    id,
-    label: id === "split_2up" ? "Split" : gridLabel(id),
-  })),
-  { id: "pip", label: "PiP" },
-];
+function layoutOptions({
+  cameras,
+  offersProgram,
+}: VideoMonitorModel): readonly {
+  readonly id: MonitorLayout;
+  readonly label: string;
+}[] {
+  return [
+    ...(offersProgram ? [{ id: "program", label: "Program" } as const] : []),
+    { id: "single", label: "Single" },
+    ...(cameras.length > 1
+      ? [
+          ...gridsFor(cameras.length).map((id) => ({
+            id,
+            label: id === "split_2up" ? "Split" : gridLabel(id),
+          })),
+          { id: "pip", label: "PiP" } as const,
+        ]
+      : []),
+  ];
+}
 
 const BADGE_META: Record<
   SlotBadge,
@@ -178,6 +189,92 @@ function CaptureFrameButton({
   );
 }
 
+function SlateSlot({
+  model,
+  slot,
+}: {
+  readonly model: VideoMonitorModel;
+  readonly slot: Extract<CompositorSlotPlan, { kind: "slate" }>;
+}) {
+  const label = SLATE_LABELS[slot.slate] ?? "No camera";
+  const camera = model.cameras.find(
+    (entry) => entry.camera.camera_id === slot.cameraId,
+  )?.camera;
+  return (
+    <div
+      className="video-monitor-slot"
+      data-slot-kind="slate"
+      data-slate={slot.slate}
+      style={slotStyle(slot, model.framePlan)}
+    >
+      <div className="video-monitor-slot-top">
+        <span>{camera ? camera.label.trim() || camera.camera_id : label}</span>
+        <Pill tone="warning">{label}</Pill>
+      </div>
+    </div>
+  );
+}
+
+/** One camera on screen, or loaded out of sight for the next cut. */
+function CameraSlot({
+  model,
+  entry,
+}: {
+  readonly model: VideoMonitorModel;
+  readonly entry: CameraMonitorState;
+}) {
+  const { camera_id: cameraId, label } = entry.camera;
+  const saved = useDaw((s) => savedCameraFraming(s.project?.video, cameraId));
+  const slot = model.framePlan.slots.find(
+    (item) => item.kind === "camera" && item.cameraId === cameraId,
+  );
+  if (!slot && !model.hiddenCameraIds.includes(cameraId)) return null;
+  const isSelected = cameraId === model.selectedCameraId;
+  const name = label.trim() || cameraId;
+  return (
+    <div
+      className="video-monitor-slot"
+      data-slot-kind={slot ? "camera" : "hidden"}
+      data-selected={(slot && isSelected) || undefined}
+      aria-hidden={!slot || undefined}
+      style={slot && slotStyle(slot, model.framePlan)}
+    >
+      <VideoMonitorSlotMedia
+        entry={entry}
+        fit={slot?.fit ?? "cover"}
+        lipOffsetMs={model.lipOffsetMs}
+        framing={(slot?.slotIndex === 0 ? model.leadCrop : null) ?? saved}
+        sourceUv={slot?.sourceUv}
+        reloadEpoch={model.reloadEpoch}
+      />
+      {slot ? (
+        <>
+          <div className="video-monitor-slot-top">
+            {model.layout === "program" ? (
+              // A button here would drop the keyboard focus at the next cut.
+              <span>{name}</span>
+            ) : (
+              <ToggleButton
+                className="video-monitor-cam-select"
+                quiet
+                pressed={isSelected}
+                onClick={() => model.setSelectedCameraId(cameraId)}
+              >
+                {name}
+              </ToggleButton>
+            )}
+            <SlotBadgePill entry={entry} readTargetSec={model.readTargetSec} />
+          </div>
+          <div className="video-monitor-slot-meta">
+            <span>{slot.fit}</span>
+            <SlotAsset entry={entry} readTargetSec={model.readTargetSec} />
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function VideoMonitorPanel({
   model,
   emptyFallback,
@@ -191,12 +288,11 @@ export function VideoMonitorPanel({
   readonly emptyFallback?: ReactNode;
   readonly onSeek?: (sec: number) => void;
   readonly getPlayheadSec?: () => number;
-  readonly onOpenReframe?: (cameraId: string) => void;
+  readonly onOpenReframe?: (cameraId: string, shotId?: string) => void;
   readonly overlayBundle?: MonitorOverlayPreviewBundle;
   readonly playheadSec?: number;
 }) {
   const [showOverlays, setShowOverlays] = useState(true);
-  const program = useDaw((s) => s.project?.video);
   const hasOverlays = overlayBundle.overlays.length > 0;
   const selectedEntry =
     (model.selectedCameraId
@@ -246,9 +342,8 @@ export function VideoMonitorPanel({
     return emptyFallback ? <>{emptyFallback}</> : null;
   }
 
-  const cameraMap = new Map<string, CameraMonitorState>(
-    model.cameras.map((entry) => [entry.camera.camera_id, entry]),
-  );
+  const layouts = layoutOptions(model);
+  const slates = model.framePlan.slots.filter((slot) => slot.kind === "slate");
   const atMinLip = model.lipOffsetMs <= MIN_MONITOR_LIP_OFFSET_MS;
   const atMaxLip = model.lipOffsetMs >= MAX_MONITOR_LIP_OFFSET_MS;
 
@@ -289,9 +384,9 @@ export function VideoMonitorPanel({
               ))}
             </SegmentedControl>
           ) : null}
-          {model.cameras.length > 1 ? (
+          {layouts.length > 1 ? (
             <SegmentedControl label="Monitor layout">
-              {layoutOptions(model.cameras.length).map((option) => (
+              {layouts.map((option) => (
                 <ToggleButton
                   key={option.id}
                   quiet
@@ -332,7 +427,10 @@ export function VideoMonitorPanel({
               }
               onClick={() => {
                 if (selectedEntry) {
-                  onOpenReframe(selectedEntry.camera.camera_id);
+                  onOpenReframe(
+                    selectedEntry.camera.camera_id,
+                    model.leadCropShotId ?? undefined,
+                  );
                 }
               }}
             >
@@ -346,86 +444,21 @@ export function VideoMonitorPanel({
         <div
           className="video-monitor-stage"
           data-aspect={model.aspectRatio}
-          data-layout={model.layout}
+          data-layout={model.framePlan.layout}
           role="region"
           aria-label="Compositor viewport"
         >
-          {model.framePlan.slots.map((slot) => {
-            const entry = slot.cameraId
-              ? cameraMap.get(slot.cameraId)
-              : undefined;
-            const isSelected =
-              slot.cameraId !== null &&
-              slot.cameraId === model.selectedCameraId;
-
-            if (slot.kind === "slate") {
-              const slateLabel = SLATE_LABELS[slot.slate] ?? "No camera";
-              return (
-                <div
-                  key={`slate-${slot.slotIndex}`}
-                  className="video-monitor-slot"
-                  data-slot-kind="slate"
-                  data-slate={slot.slate}
-                  style={slotStyle(slot, model.framePlan)}
-                >
-                  <div className="video-monitor-slot-top">
-                    <span>
-                      {entry
-                        ? entry.camera.label.trim() || entry.camera.camera_id
-                        : slateLabel}
-                    </span>
-                    <Pill tone="warning">{slateLabel}</Pill>
-                  </div>
-                </div>
-              );
-            }
-
-            return (
-              <div
-                key={`slot-${slot.slotIndex}`}
-                className="video-monitor-slot"
-                data-slot-kind="camera"
-                data-selected={isSelected ? "true" : undefined}
-                style={slotStyle(slot, model.framePlan)}
-              >
-                <VideoMonitorSlotMedia
-                  entry={entry}
-                  fit={slot.fit}
-                  lipOffsetMs={model.lipOffsetMs}
-                  framing={savedCameraFraming(program, slot.cameraId)}
-                  sourceUv={slot.sourceUv}
-                  reloadEpoch={model.reloadEpoch}
-                />
-                <div className="video-monitor-slot-top">
-                  <ToggleButton
-                    className="video-monitor-cam-select"
-                    quiet
-                    pressed={isSelected}
-                    onClick={() => model.setSelectedCameraId(slot.cameraId)}
-                  >
-                    {entry
-                      ? entry.camera.label.trim() || slot.cameraId
-                      : slot.cameraId}
-                  </ToggleButton>
-                  {entry ? (
-                    <SlotBadgePill
-                      entry={entry}
-                      readTargetSec={model.readTargetSec}
-                    />
-                  ) : null}
-                </div>
-                <div className="video-monitor-slot-meta">
-                  <span>{slot.fit}</span>
-                  {entry ? (
-                    <SlotAsset
-                      entry={entry}
-                      readTargetSec={model.readTargetSec}
-                    />
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
+          {slates.map((slot) => (
+            <SlateSlot key={slot.slotIndex} model={model} slot={slot} />
+          ))}
+          {/* In camera order, so that a cut keeps and never moves a playing video. */}
+          {model.cameras.map((entry) => (
+            <CameraSlot
+              key={entry.camera.camera_id}
+              model={model}
+              entry={entry}
+            />
+          ))}
           {hasOverlays && showOverlays ? (
             <ConnectedVideoMonitorOverlayLayers
               bundle={overlayBundle}
@@ -438,7 +471,6 @@ export function VideoMonitorPanel({
 
       {selectedEntry && selectedEntry.timeline !== null ? (
         <ConnectedVideoFilmstripBar
-          key={selectedEntry.camera.camera_id}
           cameraId={selectedEntry.camera.camera_id}
           cameraLabel={
             selectedEntry.camera.label.trim() || selectedEntry.camera.camera_id
@@ -524,19 +556,23 @@ export function VideoMonitorPanel({
   );
 }
 
+export type VideoMonitorProps = {
+  readonly emptyFallback?: ReactNode;
+  readonly initialCameraId?: string | null;
+  /** Open on that camera alone where the monitor would play the show. */
+  readonly startOnCamera?: boolean;
+  readonly onSelectCamera?: (cameraId: string) => void;
+  readonly onOpenReframe?: (cameraId: string, shotId?: string) => void;
+};
+
 function VideoMonitorHost({
   projectPath,
   emptyFallback,
   initialCameraId,
+  startOnCamera,
   onSelectCamera,
   onOpenReframe,
-}: {
-  readonly projectPath: string;
-  readonly emptyFallback?: ReactNode;
-  readonly initialCameraId?: string | null;
-  readonly onSelectCamera?: (cameraId: string) => void;
-  readonly onOpenReframe?: (cameraId: string) => void;
-}) {
+}: VideoMonitorProps & { readonly projectPath: string }) {
   const isPlaying = useDaw((s) => s.isPlaying);
   const project = useDaw((s) => s.project);
   const readPlayheadSec = useCallback(
@@ -549,6 +585,7 @@ function VideoMonitorHost({
     getPlayheadSec: readPlayheadSec,
     mode: isPlaying ? "playing" : "paused",
     initialCameraId,
+    startOnCamera,
     onSelectCamera,
   });
   const overlayBundle = useVideoMonitorOverlays({
@@ -576,25 +613,9 @@ function VideoMonitorHost({
  * Host-only desktop video monitor: renders nothing when video is disabled,
  * for guests, on Home, or on audio-only episodes.
  */
-export function VideoMonitor({
-  emptyFallback,
-  initialCameraId,
-  onSelectCamera,
-  onOpenReframe,
-}: {
-  readonly emptyFallback?: ReactNode;
-  readonly initialCameraId?: string | null;
-  readonly onSelectCamera?: (cameraId: string) => void;
-  readonly onOpenReframe?: (cameraId: string) => void;
-} = {}) {
+export function VideoMonitor(props: VideoMonitorProps) {
   const hostPath = useHostVideoProjectPath();
   return hostPath !== null ? (
-    <VideoMonitorHost
-      projectPath={hostPath}
-      emptyFallback={emptyFallback}
-      initialCameraId={initialCameraId}
-      onSelectCamera={onSelectCamera}
-      onOpenReframe={onOpenReframe}
-    />
+    <VideoMonitorHost projectPath={hostPath} {...props} />
   ) : null;
 }

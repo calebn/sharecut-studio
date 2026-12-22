@@ -17,6 +17,7 @@ import { programShot, programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   cutTimeline,
+  showTimelines,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -34,7 +35,7 @@ import { VideoReframePanel } from "./VideoReframePanel";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoCameras: vi.fn(),
-  fetchCameraTimelines: vi.fn(async () => ({})),
+  fetchCameraTimelines: vi.fn(async () => ({ cameras: {}, picture: [] })),
   fetchVideoManifest: vi.fn(),
   submitDocumentCommand: vi.fn(),
   autoReframeCamera: vi.fn(),
@@ -399,7 +400,7 @@ describe("VideoReframePanel", () => {
       }),
     );
     vi.mocked(fetchCameraTimelines)
-      .mockResolvedValueOnce({ "cam-a": cutTimeline() })
+      .mockResolvedValueOnce(showTimelines({ "cam-a": cutTimeline() }))
       .mockRejectedValueOnce(new Error("Host is busy."));
 
     renderPanel(true);

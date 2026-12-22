@@ -40,7 +40,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoPrepare: vi.fn(async () => []),
   startVideoPrepare: vi.fn(async () => []),
   fetchVideoCameras: vi.fn(),
-  fetchCameraTimelines: async () => ({}),
+  fetchCameraTimelines: async () => ({ cameras: {}, picture: [] }),
   fetchVideoManifest: vi.fn(),
   fetchVideoOverlays: vi.fn(),
   fetchVideoStill: vi.fn(),
@@ -412,7 +412,7 @@ describe("VideoMonitor", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Reframe" }));
-    expect(onOpenReframe).toHaveBeenCalledWith("cam-b");
+    expect(onOpenReframe).toHaveBeenCalledWith("cam-b", undefined);
 
     // Filmstrip inside VideoMonitor resolves authenticated sprite URLs and tracks live playheadSec.
     const strip = screen.getByRole("region", { name: "Guest Cam filmstrip" });

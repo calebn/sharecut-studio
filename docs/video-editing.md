@@ -650,7 +650,7 @@ project they stay unbound and the video rows stay out of Commands and shortcuts.
 | Key | What it does |
 | --- | --- |
 | 1 to 9 | Switch to that camera, by key position (the number pad and AZERTY too). While playing it starts or moves a live switch; paused it pins from the playhead to the next cut; with a range selected it pins over the range; while reviewing or with a shot selected it sets that shot's angle. The family cannot be remapped. |
-| Alt+1 to 9 | Show that camera in the Monitor while held, only while the Video studio is open (Edit has no picture to preview into until VID-08). Writes nothing, ends when the last digit pressed or Alt is released and ignores key repeat. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
+| Alt+1 to 9 | Show that camera alone in the Monitor while held, in any layout, only while the Video studio is open (Edit has no picture to preview into until VID-08). On release the Monitor goes back to what it showed. Writes nothing, ends when the last digit pressed or Alt is released and ignores key repeat. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
 | W, G | The wide, and a grid (G again cycles 2-up, 3-up and 4-up), with the same targets as the digits. They remap like any single-key row. 5-up to 9-up are in the selected shot's **Angle** buttons, once that many cameras are synced. |
 | Esc | Ends the live switch, then review, then the selection. Inside the Video studio sheet the same keys work, and Esc ends the live switch, then review, before it closes the sheet. |
 | Left, Right, Enter | While reviewing: previous switch, next switch (neither marks), and mark reviewed. Stepping goes by start time from the shot under review, so a re-angle does not lose the place; at either end it says First switch or Last switch. Marking the last switch wraps to the earliest unreviewed one, or ends review when none is left. |
@@ -847,9 +847,28 @@ filmstrip do too, and the monitor says "No picture here" where the show has none
 that camera. Clicking the filmstrip on a part that was cut out goes to the closest second
 the show still has. A camera that is not synced yet runs from the start of the show.
 
-The monitor's layout buttons show the cameras in a grid of 2 to 9, placed as export
-places them. 5-up and bigger appear once the project has that many cameras and play from
-the 360p files, since each tile is small.
+On a project that shows a Program, the monitor plays the edited show: at every cut it
+switches camera and grid, with the shot's own crop on the lead camera. It follows
+`SessionTimeline.picture_spans`, which export does not use yet in two places: time without
+a shot exports the first camera, not the wide or the next shot's, and where a shot's camera
+has no picture export draws a slate, not another camera (#6038). This is the **Program** layout, the first of the monitor's layout buttons and the
+one it opens in until you choose another. The same request gives its `picture` rows: from
+when to when, the lead camera, and the cameras beside it. A row without a camera shows the
+"No camera assigned" slate. The cameras of the next row load and play out of sight, so
+they are ready at the cut. One whose file starts at the cut itself loads there. A live switch shows at once. **Capture frame**, **Reframe** and the filmstrip
+act on the lead camera on screen, and a filmstrip drag that crosses a cut stays in the
+file it began in. A **Camera angle** button shows that camera alone
+until you press **Program** or open the monitor again, and so does **Open in Monitor** on a
+camera.
+
+The other layout buttons show cameras you choose, alone or in a grid of 2 to 9, placed as
+export places them. 5-up and bigger appear once the project has that many cameras. With 5
+or more cameras on screen, or a show that has that many at any point, they play from the
+360p files, since each tile is small.
+
+The phone preview shows the show's lead camera at the playhead, without the other cameras
+of a grid. The crop box and the reframe buttons are for that camera. Picking one in
+"Camera to reframe" shows that camera instead, and **Show** there goes back to the show.
 
 While paused, the monitor shows the playback file at the exact frame. A full-resolution
 still takes its place only when **Capture frame** made one of that frame. Without a
@@ -967,10 +986,10 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 ## Studio & Guest UI surfaces
 
 - **Desktop Studio (`VideoStudioHost.tsx`, `VideoWorkspacePanel.tsx`):** 9 workspace tabs (`VIDEO_WORKSPACE_TABS` in `useVideoWorkspace.ts`: `monitor`, `cameras`, `program`, `reframe`, `overlays`, `export`, `segments`, `multipart`, `capture`), live `<video>` / `<img>` monitor (`gui/web/src/panels/VideoMonitorSlotMedia.tsx` + `gui/web/src/panels/videoElementSync.ts`), and `VideoFilmstripBar.tsx`.
-- **Phone Edit (`PhoneVideoControls.tsx`):** `Off` / `Mini` / `Full` monitor modes, `Collapsed` / `Half` / `Expanded` detents, and compact reframe controls for the camera picked in "Camera to reframe". On a project that shows a Program, its camera, **Wide** and **Grid** buttons (`PhoneProgramTiles.tsx`) send the same commands as 1 to 9, W and G, and the pressed one is what the Program shows at the playhead, or the angle of the selected shot. A grid leaves the reframed camera as it was.
+- **Phone Edit (`PhoneVideoControls.tsx`):** `Off` / `Mini` / `Full` monitor modes, `Collapsed` / `Half` / `Expanded` detents, and compact reframe controls for the show's lead camera, or the one picked in "Camera to reframe". On a project that shows a Program, its camera, **Wide** and **Grid** buttons (`PhoneProgramTiles.tsx`) send the same commands as 1 to 9, W and G, and the pressed one is what the Program shows at the playhead, or the angle of the selected shot. A camera or **Wide** press also takes the preview back to the show. A grid leaves the reframed camera as it was.
 - **Record Room (`RecordRoomLiveVideo.tsx`, `gui/web/src/record/keeper/videoCapabilities.ts`):** deny-by-default camera toggle plus K2/K3/K4 browser keeper preflight.
 - **Guest Review with Picture (`GuestReviewPicture.tsx`, `ReviewPictureView.tsx`, `GET /api/review/{token}/project`, `GET`/`HEAD /api/review/{token}/picture/{quick_fp}/{asset_path:path}`):** populates `review_picture` on `ReviewProjectViewResponse` via `VideoProxyService.build_guest_review_picture`, lays the cached files along the edited timeline (cuts, moved clips, sync, shots and clip speed, through `SessionTimeline.picture_spans` and `camera_spans`, the mapping export uses), so each manifest entry says which stretch of the episode it covers, where in its file that stretch starts (`mediaStartSec`) and how fast it runs (`mediaRate`, 0 holds a frame), and a stretch with no camera or no cached file has no entry and shows "No picture here", keeps the published mapping on a pinned Viewer or Commenter link and the paused one on a paused link (stored as `picture` in `timeline.json`, and only files it names are served there; a version published before this shows the current edit), renders live `<video>` (`proxy_360p` / `proxy_540p`) and `<img data-media-kind="still">` (`full_res_still`) synced via `attachVideoElementClockSync`, omits Deliver Listen (`isDeliverListenShare`), surfaces pinned manifest state on frozen versions, and attaches/removes frame anchors (`onAttachFrame`) on timeline comments.
-- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `frameSourceTiers`, `lipSyncCalibration`, `mapReviewShareToPicture`, `monitorSlotMedia`, `phoneEditControls`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `frameSourceTiers`, `lipSyncCalibration`, `mapReviewShareToPicture`, `monitorSlotMedia`, `phoneEditControls`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
 

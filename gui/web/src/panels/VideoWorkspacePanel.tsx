@@ -46,8 +46,13 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
       return (
         <VideoMonitor
           initialCameraId={model.focusedCameraId}
+          startOnCamera={model.monitorsCamera}
           onSelectCamera={model.selectCamera}
-          onOpenReframe={model.openReframeForCamera}
+          onOpenReframe={(cameraId, shotId) =>
+            shotId === undefined
+              ? model.openReframeForCamera(cameraId)
+              : model.openReframeForShot(shotId, cameraId)
+          }
           emptyFallback={renderEmptyCamerasFallback(
             "Add or link a camera in Cameras to preview video here.",
             () => model.selectTab("cameras"),
@@ -65,7 +70,10 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
       return (
         <VideoProgramPanel
           onOpenReframe={model.openReframeForShot}
-          onOpenMonitor={model.openMonitorForCamera}
+          onOpenMonitor={(cameraId) => {
+            model.selectCamera(cameraId);
+            model.selectTab("monitor");
+          }}
         />
       );
     case "reframe":

@@ -26,7 +26,11 @@ const VALID_ASPECT_RATIOS: readonly AspectRatio[] = [
   "1:1",
   "4:5",
 ];
-const MONITOR_LAYOUTS: readonly CompositorLayoutKind[] = [
+/** "program" plays the edited show; the others show cameras the person picked. */
+export type MonitorLayout = CompositorLayoutKind | "program";
+
+const MONITOR_LAYOUTS: readonly MonitorLayout[] = [
+  "program",
   "single",
   ...PROGRAM_GRIDS,
   "pip",
@@ -39,11 +43,8 @@ export function parseStoredAspectRatio(raw: string | null): AspectRatio {
   return "16:9";
 }
 
-export function parseStoredLayout(raw: string | null): CompositorLayoutKind {
-  for (const candidate of MONITOR_LAYOUTS) {
-    if (raw === candidate) return candidate;
-  }
-  return "single";
+export function parseStoredLayout(raw: string | null): MonitorLayout | null {
+  return MONITOR_LAYOUTS.find((candidate) => candidate === raw) ?? null;
 }
 
 export function clampMonitorLipOffsetMs(value: number): number {

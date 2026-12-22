@@ -281,7 +281,7 @@ export function PhoneVideoControlsView({
       <div className="phone-video-section" aria-label="Camera angle sheet">
         <h4 className="phone-video-section-title">Camera angles</h4>
         {switchesProgram ? (
-          <PhoneProgramTiles onShow={model.selectCamera} />
+          <PhoneProgramTiles onSwitch={model.followShow} />
         ) : (
           <div className="phone-video-angles-grid">
             {model.angleSheet.tiles.map((tile) => (
