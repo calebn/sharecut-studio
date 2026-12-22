@@ -212,14 +212,12 @@ def test_ab_play_against_a_missing_step_is_refused_before_anything_moves(
         after = cursor + 5
     ws = ProjectWorkspace.open(minimal_project)
 
-    with pytest.raises((CodedValueError, ValueError)) as refused:
+    with pytest.raises(CodedValueError) as refused:
         PlayService(ws).play_history_ab(
             before, after, PlayRequest(source="mix", start_sec=0.0, end_sec=0.5), dry_run=True
         )
 
-    if missing == "out_of_range":
-        assert "History index out of range" in str(refused.value)
-    else:
-        assert getattr(refused.value, "code", None) == "history_step_missing"
+    expected = "history_entry_not_found" if missing == "out_of_range" else "history_step_missing"
+    assert refused.value.code == expected
     assert load_project(minimal_project).history.cursor == cursor
     assert _titles(minimal_project) == ["Intro", "Two", "Three"]
