@@ -1270,3 +1270,24 @@ describe("advisory recording checks", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 });
+
+describe("PrepareView loudness", () => {
+  it("is one radio group that says where the chosen level suits", async () => {
+    const onCleanup = vi.fn();
+    render(<PrepareView {...props({ onCleanup })} />);
+    const group = within(screen.getByRole("radiogroup", { name: "Loudness" }));
+    expect(
+      group.getByRole("radio", { name: "Podcast −16 LUFS" }),
+    ).toBeChecked();
+    expect(
+      screen.getByText("Apple Podcasts and most podcast hosts"),
+    ).toBeVisible();
+    await userEvent.click(
+      group.getByRole("radio", { name: "Broadcast −23 LUFS" }),
+    );
+    expect(onCleanup).toHaveBeenCalledWith({
+      tight: "medium",
+      loudness: "broadcast",
+    });
+  });
+});

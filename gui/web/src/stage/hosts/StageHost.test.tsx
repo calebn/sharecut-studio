@@ -523,7 +523,8 @@ describe("Deliver host", () => {
     const readiness = screen.getByRole("region", {
       name: /left\. You can still export/,
     });
-    expect(within(readiness).getAllByRole("listitem")).toHaveLength(7);
+    // The fixture has no chapters, so there is no "Chapters 0" row.
+    expect(within(readiness).getAllByRole("listitem")).toHaveLength(6);
     expect(within(readiness).getByText("0 of 2")).toBeInTheDocument();
     await userEvent.click(
       within(readiness).getByRole("button", { name: "Fix suggestions" }),

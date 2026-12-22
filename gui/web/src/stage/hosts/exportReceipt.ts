@@ -1,10 +1,11 @@
 import { type ExportEvidence, parseExportEvidence } from "../../api";
-import { LOUDNESS, plural } from "../../stages/deliver/deliverLogic";
+import { plural } from "../../stages/deliver/deliverLogic";
 import type {
   LoudnessId,
   PartExportRange,
   PipelineJobSnapshot,
 } from "../../types/pipeline";
+import { LOUDNESS } from "../../utils/loudness";
 import { exportResultCopy } from "./exportSettings";
 
 export type WholeExportReceipt = {

@@ -9,6 +9,7 @@ import type {
 } from "../../types/pipeline";
 import type { TrackView } from "../../types/project";
 import { getByPath, setByPath } from "../../utils/configPath";
+import { loudnessOf, nearestLoudness } from "../../utils/loudness";
 import { plainError } from "../../utils/plainError";
 import {
   ALIGN_PLAN_OPERATIONS,
@@ -1255,12 +1256,6 @@ const TIGHT_TO_INTENSITY = {
   tight: "aggressive",
 } as const satisfies Record<CleanupSettings["tight"], string>;
 
-const LUFS: Record<CleanupSettings["loudness"], number> = {
-  podcast: -16,
-  broadcast: -23,
-  streaming: -14,
-};
-
 const DEFAULT_CLEANUP: CleanupSettings = {
   tight: "medium",
   loudness: "podcast",
@@ -1278,17 +1273,8 @@ export function cleanupFromConfig(
         ? "light"
         : "medium";
   const lufs = getByPath(config, MASTER_LUFS_PATH);
-  let loudness: CleanupSettings["loudness"] = "podcast";
-  if (typeof lufs === "number") {
-    let best = Number.POSITIVE_INFINITY;
-    for (const [id, level] of Object.entries(LUFS)) {
-      const gap = Math.abs(level - lufs);
-      if (gap < best) {
-        best = gap;
-        loudness = id as CleanupSettings["loudness"];
-      }
-    }
-  }
+  const loudness =
+    typeof lufs === "number" ? nearestLoudness(lufs) : DEFAULT_CLEANUP.loudness;
   return { tight, loudness };
 }
 
@@ -1299,7 +1285,7 @@ export function applyCleanup(
   return setByPath(
     setByPath(config, TIGHTEN_INTENSITY_PATH, TIGHT_TO_INTENSITY[next.tight]),
     MASTER_LUFS_PATH,
-    LUFS[next.loudness],
+    loudnessOf(next.loudness)?.lufs,
   );
 }
 

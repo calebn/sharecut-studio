@@ -130,7 +130,11 @@ describe("exportOptionsOf", () => {
       settingsError: undefined,
       loudnessNote:
         "Project target preview is −16.0 LUFS, peaks under −1.5 dBTP.",
-      loudness: { choice: null, onChoice: expect.any(Function) },
+      loudness: {
+        choice: null,
+        defaultLufs: -16,
+        onChoice: expect.any(Function),
+      },
       onExportAgain: undefined,
     });
   });

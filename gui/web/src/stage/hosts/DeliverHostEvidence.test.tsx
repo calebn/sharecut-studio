@@ -24,6 +24,7 @@ import { at, first } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import { fakeExportServer } from "../../test/fakeExportServer";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
+import { loudnessGroup } from "../../test/loudness";
 import { stubViewportShell } from "../../test/viewportShell";
 import { DeliverStage } from "./DeliverStage";
 import { ExportFlowProvider } from "./exportFlow";
@@ -154,10 +155,9 @@ async function exportPodcast(result: Record<string, unknown> = RECEIPT) {
   const exportButton = await screen.findByRole("button", { name: "Export" });
   await waitFor(() => expect(exportButton).toBeEnabled());
   await userEvent.click(
-    within(screen.getByRole("group", { name: "Loudness" })).getByRole(
-      "button",
-      { name: /^Podcast\s*−16$/ },
-    ),
+    within(loudnessGroup()).getByRole("radio", {
+      name: /^Podcast\s*−16 LUFS$/,
+    }),
   );
   await userEvent.click(exportButton);
   await waitFor(() => expect(server.watchers()).toBe(1));

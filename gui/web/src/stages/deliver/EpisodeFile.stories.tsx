@@ -266,19 +266,20 @@ export const WithProjectFormats: Story = {
     const view = within(canvasElement);
     await expect(view.getByRole("button", { name: "WAV" })).toBeDisabled();
     await expect(view.getByRole("button", { name: /^M4A/ })).toBeVisible();
-    const loudness = within(view.getByRole("group", { name: "Loudness" }));
-    const projectDefault = loudness.getByRole("button", {
-      name: "Project default",
-    });
-    await expect(projectDefault).toHaveAttribute("aria-pressed", "true");
-    const broadcast = loudness.getByRole("button", { name: /^Broadcast/ });
-    await userEvent.click(broadcast);
-    await expect(broadcast).toHaveAttribute("aria-pressed", "true");
+    const change = view.getByRole("button", { name: "Change loudness" });
+    const pick = async (name: RegExp | string) => {
+      await userEvent.click(change);
+      const group = within(view.getByRole("radiogroup", { name: "Loudness" }));
+      await userEvent.click(group.getByRole("radio", { name }));
+    };
+    await pick(/^Broadcast/);
     await expect(
       view.getByText("This export includes audio only."),
     ).toBeVisible();
-    await userEvent.click(projectDefault);
-    await expect(projectDefault).toHaveAttribute("aria-pressed", "true");
+    await pick("Project default");
+    await expect(
+      view.queryByRole("radiogroup", { name: "Loudness" }),
+    ).toBeNull();
     await expect(view.queryByRole("group", { name: "Range" })).toBeNull();
   },
 };

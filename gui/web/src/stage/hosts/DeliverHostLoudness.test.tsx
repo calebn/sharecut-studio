@@ -31,6 +31,7 @@ import {
   fakeExportServer,
 } from "../../test/fakeExportServer";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
+import { loudnessGroup } from "../../test/loudness";
 import {
   modelStatus,
   registryRows,
@@ -178,10 +179,7 @@ async function exportReady() {
 
 function choice(name: string | RegExp) {
   showOutput("episode");
-  return within(screen.getByRole("group", { name: "Loudness" })).getByRole(
-    "button",
-    { name },
-  );
+  return within(loudnessGroup()).getByRole("radio", { name });
 }
 
 describe("Reveal in desktop Deliver", () => {
@@ -299,14 +297,14 @@ describe("host export loudness", () => {
 
     await userEvent.click(choice(/^Broadcast/));
 
-    expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
+    expect(choice(/^Broadcast/)).toHaveAttribute("aria-checked", "true");
     expect.soft(episode().queryByText("Export is out of date")).toBeVisible();
     expect
       .soft(episode().queryByText("Edited since export"))
       .not.toBeInTheDocument();
 
     await userEvent.click(choice("Project default"));
-    expect(choice("Project default")).toHaveAttribute("aria-pressed", "true");
+    expect(choice("Project default")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("Exported")).toBeVisible();
     expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]);
     expect(
@@ -353,9 +351,9 @@ describe("host export loudness", () => {
     render(<Host />);
     const exportButton = await screen.findByRole("button", { name: "Export" });
     await waitFor(() => expect(exportButton).toBeEnabled());
-    const loudness = screen.getByRole("group", { name: "Loudness" });
+    const loudness = loudnessGroup();
     await userEvent.click(
-      within(loudness).getByRole("button", { name: /^Broadcast\s*−23$/ }),
+      within(loudness).getByRole("radio", { name: /^Broadcast\s*−23 LUFS$/ }),
     );
     await userEvent.click(exportButton);
     await waitFor(() => expect(server.exportRequests).toHaveLength(1));
@@ -431,8 +429,8 @@ describe("host export loudness", () => {
   );
 
   it.each([
-    { name: /^Podcast\s*−16$/, target: "podcast" },
-    { name: /^Streaming\s*−14$/, target: "streaming" },
+    { name: /^Podcast\s*−16 LUFS$/, target: "podcast" },
+    { name: /^Streaming\s*−14 LUFS$/, target: "streaming" },
   ])(
     "posts explicit $target even when it matches the project master",
     async ({ name, target }) => {
@@ -456,7 +454,7 @@ describe("host export loudness", () => {
     const button = await exportReady();
     await userEvent.click(choice(/^Broadcast/));
     await userEvent.click(choice("Project default"));
-    expect(choice("Project default")).toHaveAttribute("aria-pressed", "true");
+    expect(choice("Project default")).toHaveAttribute("aria-checked", "true");
     expect(
       screen.getByText(/Project target preview is −16\.0 LUFS/),
     ).toBeVisible();
@@ -482,7 +480,7 @@ describe("host export loudness", () => {
     expect(server.settingsRequests.map(({ body }) => body)).toEqual([
       { path: PATH, formats: [MP3] },
     ]);
-    expect(choice("Project default")).toHaveAttribute("aria-pressed", "true");
+    expect(choice("Project default")).toHaveAttribute("aria-checked", "true");
   });
 
   it.each([
@@ -509,7 +507,7 @@ describe("host export loudness", () => {
       expect(await screen.findByText(detail, { exact: false })).toBeVisible();
       expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]);
       expect(server.watchers()).toBe(0);
-      expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
+      expect(choice(/^Broadcast/)).toHaveAttribute("aria-checked", "true");
     },
   );
 
@@ -531,14 +529,14 @@ describe("host export loudness", () => {
         );
         expect
           .soft(choice(/^Broadcast/))
-          .toHaveAttribute("aria-pressed", "true");
+          .toHaveAttribute("aria-checked", "true");
         await userEvent.click(choice(/^Streaming/));
         if (restoreBroadcast) await userEvent.click(choice(/^Broadcast/));
         await act(async () => held.resolve());
         await waitFor(() => expect(server.watchers()).toBe(1));
         expect(
           choice(restoreBroadcast ? /^Broadcast/ : /^Streaming/),
-        ).toHaveAttribute("aria-pressed", "true");
+        ).toHaveAttribute("aria-checked", "true");
       } finally {
         await act(async () => {
           held.resolve();
@@ -560,7 +558,7 @@ describe("host export loudness", () => {
       await waitFor(() =>
         expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]),
       );
-      expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
+      expect(choice(/^Broadcast/)).toHaveAttribute("aria-checked", "true");
 
       const readsBeforeRevisit = server.configRequests.length;
       revisitDeliver();
@@ -569,13 +567,13 @@ describe("host export loudness", () => {
           readsBeforeRevisit,
         ),
       );
-      expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
+      expect(choice(/^Broadcast/)).toHaveAttribute("aria-checked", "true");
       await act(async () => held.resolve());
       await waitFor(() => expect(server.watchers()).toBe(1));
       expect(await foot().findByText("Exporting")).toBeVisible();
       expect
         .soft(choice("Project default"))
-        .toHaveAttribute("aria-pressed", "true");
+        .toHaveAttribute("aria-checked", "true");
       expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]);
 
       await act(async () => server.settle(EXPORT_FINISHED));
@@ -619,13 +617,13 @@ describe("host export loudness", () => {
       expect(foot().getByText("Exporting")).toBeVisible();
 
       await userEvent.click(choice(/^Streaming/));
-      expect(choice(/^Streaming/)).toHaveAttribute("aria-pressed", "true");
+      expect(choice(/^Streaming/)).toHaveAttribute("aria-checked", "true");
       const repair = await feedExport();
       expect(repair).toBeEnabled();
       await userEvent.click(repair);
 
       expect(server.exportRequests).toEqual(original);
-      expect(choice(/^Streaming/)).toHaveAttribute("aria-pressed", "true");
+      expect(choice(/^Streaming/)).toHaveAttribute("aria-checked", "true");
     } finally {
       await act(async () => {
         held.resolve();
@@ -663,7 +661,7 @@ describe("host export loudness", () => {
       await userEvent.click(choice(/^Broadcast/));
       await exportFromFeed();
       expect(await episode().findByText("Needs noise reduction")).toBeVisible();
-      expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
+      expect(choice(/^Broadcast/)).toHaveAttribute("aria-checked", "true");
       if (input === "new choice" || input === "ABA")
         await userEvent.click(choice(/^Streaming/));
       if (input === "format ABA") {
@@ -691,7 +689,7 @@ describe("host export loudness", () => {
               ? /^Broadcast/
               : /^Streaming/,
         ),
-      ).toHaveAttribute("aria-pressed", "true");
+      ).toHaveAttribute("aria-checked", "true");
       if (input === "unchanged")
         expect(await screen.findByText("Exported")).toBeVisible();
       else
@@ -760,7 +758,7 @@ describe("host export loudness", () => {
     expect(
       await screen.findByRole("button", { name: /MP3 · 96 kbps/ }),
     ).toHaveAttribute("aria-pressed", "true");
-    expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
+    expect(choice(/^Broadcast/)).toHaveAttribute("aria-checked", "true");
 
     server.reopen();
     server.started = { ...EXPORT_STARTED, id: "resumed-broadcast" };
@@ -779,7 +777,7 @@ describe("host export loudness", () => {
     expect(
       await screen.findByText("Exported 1 Broadcast audio file."),
     ).toBeVisible();
-    expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
+    expect(choice(/^Broadcast/)).toHaveAttribute("aria-checked", "true");
     expect({
       stale: episode().queryByText("Export is out of date")?.textContent,
       current: screen.queryByText("Exported")?.textContent,
@@ -865,7 +863,7 @@ describe("host export loudness", () => {
     expect(
       await screen.findByText(/Project target preview is −23\.0 LUFS/),
     ).toBeVisible();
-    expect(choice("Project default")).toHaveAttribute("aria-pressed", "true");
+    expect(choice("Project default")).toHaveAttribute("aria-checked", "true");
     await outOfDate();
     await canonicalLink();
 
@@ -1096,7 +1094,7 @@ describe("host export loudness", () => {
       await act(async () => undefined);
       expect(server.configRequests).toHaveLength(previous + 1);
       expect(useDawStore.getState().project?.history.head_id).toBe("root");
-      expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
+      expect(choice(/^Broadcast/)).toHaveAttribute("aria-checked", "true");
       await namedLinks();
       expect(
         episode().queryByText("Edited since export"),
@@ -1507,7 +1505,7 @@ describe("host export loudness", () => {
     await finish({ ...BROADCAST_RESULT, edit_head_id: "earlier-edit" });
     expect(await episode().findByText("Export is out of date")).toBeVisible();
     await userEvent.click(choice(/^Streaming/));
-    expect(choice(/^Streaming/)).toHaveAttribute("aria-pressed", "true");
+    expect(choice(/^Streaming/)).toHaveAttribute("aria-checked", "true");
     const result = within(
       screen.getByRole("group", { name: "Broadcast files" }),
     );

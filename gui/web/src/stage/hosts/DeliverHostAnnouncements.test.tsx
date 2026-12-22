@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePipelineJob } from "../../hooks/usePipelineJob";
@@ -12,6 +12,7 @@ import {
   fakeExportServer,
 } from "../../test/fakeExportServer";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
+import { loudnessGroup } from "../../test/loudness";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
 import { StatusLive } from "../frame/StatusLive";
 import { DeliverStage } from "./DeliverStage";
@@ -102,8 +103,11 @@ describe("Deliver host result announcements with status discovery", () => {
         view = render(<AppWithStatusDiscovery />);
         await flushPromises();
         expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+        const loudness = loudnessGroup();
         await act(async () => {
-          fireEvent.click(screen.getByRole("button", { name: /^Broadcast/ }));
+          fireEvent.click(
+            within(loudness).getByRole("radio", { name: /^Broadcast/ }),
+          );
         });
         await act(async () => {
           fireEvent.click(screen.getByRole("button", { name: "Export" }));
@@ -228,8 +232,11 @@ describe("Deliver host result announcements with status discovery", () => {
       expect(live.textContent).toBe(
         "Activity is running. Writing deliverables…",
       );
+      const loudness = loudnessGroup();
       await act(async () =>
-        fireEvent.click(screen.getByRole("button", { name: /^Broadcast/ })),
+        fireEvent.click(
+          within(loudness).getByRole("radio", { name: /^Broadcast/ }),
+        ),
       );
       await act(async () =>
         fireEvent.click(screen.getByRole("button", { name: "Export" })),
@@ -452,8 +459,11 @@ describe("Deliver host result announcements with status discovery", () => {
     try {
       view = render(<AppWithStatusDiscovery />);
       await flushPromises();
+      const loudness = loudnessGroup();
       await act(async () =>
-        fireEvent.click(screen.getByRole("button", { name: /^Broadcast/ })),
+        fireEvent.click(
+          within(loudness).getByRole("radio", { name: /^Broadcast/ }),
+        ),
       );
       await act(async () =>
         fireEvent.click(screen.getByRole("button", { name: "Export" })),
