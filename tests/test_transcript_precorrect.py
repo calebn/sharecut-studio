@@ -1815,8 +1815,6 @@ def test_glossary_preserve_tokens_are_normalised() -> None:
 
 
 class _CountingList(list):
-    """A list that tallies every element read from it, by index, slice or iteration."""
-
     def __init__(self, items: list[Any], reads: list[int]) -> None:
         super().__init__(items)
         self.reads = reads
@@ -1832,16 +1830,21 @@ class _CountingList(list):
             yield item
 
 
+def _set_words_without_copy(transcript: Transcript, words: list[TranscriptWord]) -> None:
+    transcript.__dict__["words"] = words
+
+
 def test_glossary_many_rules_over_long_transcript_does_not_rescan_per_rule() -> None:
-    # Counts reads of the words and their tokens instead of timing the pass, so runner
-    # speed cannot fail it. Homophone rules are left out: they scan every start by design.
-    p = _glossary_project(*(f"w{i % 500}" for i in range(50_000)))
-    rules = [ReplacementRule(f"w{i}", f"W{i}", "word") for i in range(200)]
-    rules += [ReplacementRule(f"w{i} w{i + 1}", f"P{i}", "phrase") for i in range(300, 400, 2)]
+    word_count = 50_000
+    p = _glossary_project(*(f"w{i % 500}" for i in range(word_count)))
+    indexed_rules = [ReplacementRule(f"w{i}", f"W{i}", "word") for i in range(200)]
+    indexed_rules += [
+        ReplacementRule(f"w{i} w{i + 1}", f"P{i}", "phrase") for i in range(300, 400, 2)
+    ]
+    hit_count = 200 * 100 + 50 * 100
+    rescan_reads = len(indexed_rules) * word_count
     reads = [0]
-    words = _CountingList(p.transcripts[0].words, reads)
-    # Plain assignment would copy into a new TranscriptWords and drop the counter.
-    p.transcripts[0].__dict__["words"] = words
+    _set_words_without_copy(p.transcripts[0], _CountingList(p.transcripts[0].words, reads))
 
     def counting_index(words: list[TranscriptWord]) -> TokenIndex:
         index = build_token_index(words)
@@ -1850,12 +1853,10 @@ def test_glossary_many_rules_over_long_transcript_does_not_rescan_per_rule() -> 
     with patch(
         "podcast_mcp.edits.transcript_precorrect.build_token_index", side_effect=counting_index
     ):
-        report = run_glossary_pass(p, _glossary_ctx(*rules), dry_run=True)
+        report = run_glossary_pass(p, _glossary_ctx(*indexed_rules), dry_run=True)
 
-    assert report["count"] == 200 * 100 + 50 * 100
-    # One pass to index the words, then a few reads per hit. Rescanning per rule would
-    # cost len(rules) * 50_000 = 12.5 million.
-    assert 75_000 <= reads[0] < 500_000
+    assert report["count"] == hit_count
+    assert word_count + hit_count <= reads[0] < rescan_reads // 25
 
 
 _DIFFERENTIAL_CASES = [
