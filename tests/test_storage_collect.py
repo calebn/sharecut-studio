@@ -311,3 +311,17 @@ def test_a_disk_without_hard_links_is_refused_rather_than_risk_a_replace(
     (item,) = collect_media(str(project_path), apply=True).wire()["items"]
     assert item["error"] == "storage_collect_publish_unsupported"
     assert _camera_source(project_path).storage.mode == "reference"
+
+
+def test_an_apply_whose_plan_changed_copies_nothing(tmp_path: Path) -> None:
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    project_path, _ = _referenced(tmp_path)
+    with pytest.raises(CodedValueError) as refused:
+        collect_media(str(project_path), apply=True, expect_files=2)
+    assert refused.value.code == "collect_plan_changed"
+    assert not (project_path.parent / "raw" / "video").exists()
+    done = collect_media(
+        str(project_path), apply=True, expect_files=1, expect_bytes=len(PAYLOAD)
+    ).wire()
+    assert done["collected"] == 1

@@ -36,6 +36,7 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.atomic_file import NoClobberUnsupported, atomic_create_new
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.workspace_paths import workspace_relpath
 
@@ -64,6 +65,7 @@ VERIFY_FAILED = "storage_collect_verify_failed"
 PUBLISH_UNSUPPORTED = "storage_collect_publish_unsupported"
 RECORD_FAILED = "storage_collect_record_failed"
 PROJECT_CHANGED = "storage_collect_project_changed"
+PLAN_CHANGED = "collect_plan_changed"
 
 DiskFreeFn = Callable[[Path], int]
 _COPY_CHUNK = 16 * 1024 * 1024
@@ -488,18 +490,34 @@ def _submit(
 
 
 def collect_media(
-    project_path: str, *, apply: bool = False, disk_free: DiskFreeFn | None = None
+    project_path: str,
+    *,
+    apply: bool = False,
+    disk_free: DiskFreeFn | None = None,
+    expect_files: int | None = None,
+    expect_bytes: int | None = None,
 ) -> CollectResult:
     """Copy every referenced original into the project; a dry run unless ``apply``.
 
     Each source kept in place (storage mode ``reference``) is reported with a status; on
     ``apply`` the ones that pass every check are copied, verified and saved in one undo step.
+    ``expect_files`` and ``expect_bytes`` are the plan a person confirmed: an apply whose
+    plan now differs copies nothing and raises ``collect_plan_changed``.
     """
     ws = ProjectWorkspace.open(project_path, adopt=apply)
     run = _Run(ws, apply, disk_free or _disk_free)
     for path, sources in _referenced(ws.project).items():
         run.look(path, sources)
     free = run.plan() if run.pending else None
+    if apply and (expect_files is not None or expect_bytes is not None):
+        files, size = len(run.pending), sum(p.size for p in run.pending)
+        if (expect_files is not None and files != expect_files) or (
+            expect_bytes is not None and size != expect_bytes
+        ):
+            raise CodedValueError(
+                "The files to collect changed since the plan was shown. Check again.",
+                code=PLAN_CHANGED,
+            )
     if not apply:
         run.dry()
     else:
