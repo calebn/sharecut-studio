@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isChunkLoadError } from "./isChunkLoadError";
+import { isChunkLoadError } from "../utils/isChunkLoadError";
 import { RoomLoadBoundary } from "./RoomLoadBoundary";
 
 function Thrower({ error }: { error: Error }): never {

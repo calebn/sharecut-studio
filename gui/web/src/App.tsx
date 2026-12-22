@@ -35,6 +35,7 @@ import { useBackOnline } from "./hooks/useBackOnline";
 import { CONFIRM_TIMEOUT_MS, useDeadLinkWatch } from "./hooks/useDeadLinkWatch";
 import { ModelsProvider } from "./models";
 import { RoomLoadBoundary } from "./record/RoomLoadBoundary";
+import { StudioLoadBoundary } from "./StudioLoadBoundary";
 import {
   clearOfflineSnapshot,
   loadOfflineSnapshot,
@@ -769,13 +770,16 @@ export default function App({ bootName = null }: { bootName?: string | null }) {
       />
     );
   }
+  const guest = isGuestLocation();
   const inner = <AppInner bootName={bootName} />;
   return (
-    <FeatureProvider>
-      {isGuestLocation() ? inner : <ModelsProvider>{inner}</ModelsProvider>}
-      <AskDialog />
-      {isGuestLocation() ? null : <OpenProjectFileHost />}
-      {isGuestLocation() ? null : <OpenBundleHost />}
-    </FeatureProvider>
+    <StudioLoadBoundary guest={guest}>
+      <FeatureProvider>
+        {guest ? inner : <ModelsProvider>{inner}</ModelsProvider>}
+        <AskDialog />
+        {guest ? null : <OpenProjectFileHost />}
+        {guest ? null : <OpenBundleHost />}
+      </FeatureProvider>
+    </StudioLoadBoundary>
   );
 }
