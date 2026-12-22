@@ -2267,9 +2267,11 @@ for (const cell of MENU_CELLS) {
 }
 
 test.describe("a window resize that folds the focused verb hands its focus to More", () => {
-  test.use({ hasTouch: true, viewport: { width: 1180, height: 820 } });
-
+  // At 200% text the bar keeps out of the Script pane at 1180 wide, so it holds
+  // fewer verbs there than across a 768 window: widening is what folds one.
+  const WIDE = { width: 1180, height: 820 };
   const NARROW = { width: 768, height: 820 };
+  test.use({ hasTouch: true, viewport: WIDE });
 
   test("focus stays inside the bar on a button", async ({ page }) => {
     await page.addInitScript(() => {
@@ -2278,13 +2280,13 @@ test.describe("a window resize that folds the focused verb hands its focus to Mo
     await openScriptWithBar(page, projectPath);
     await setRootFontSize(page, 32);
     await selectWord(page, await wordKeyOnLine(page, 0), true);
-    await scriptScrollTo(page, 240);
+    await page.setViewportSize(NARROW);
     await settledProbe(page);
     const bar = page.locator(SCRIPT_BAR);
     const name = "Comment";
     const verb = bar.getByRole("button", { name, exact: true });
     await verb.focus();
-    await page.setViewportSize(NARROW);
+    await page.setViewportSize(WIDE);
     await expect(verb).toHaveCount(0);
     const now = await page.evaluate((selector) => {
       const active = document.activeElement;
