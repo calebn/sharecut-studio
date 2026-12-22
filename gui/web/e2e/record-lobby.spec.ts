@@ -2955,6 +2955,15 @@ test.describe("start without a guest who has not joined", () => {
         const room = await createRecordRoom(host, projectPath);
         const roomDlg = await openHostRecordRoom(host);
         await markSharecutE2e(guest);
+        const guestUploads: string[] = [];
+        guest.on("request", (request) => {
+          if (
+            request.method() !== "GET" &&
+            new URL(request.url()).pathname.endsWith("/upload")
+          ) {
+            guestUploads.push(`${request.method()} ${request.url()}`);
+          }
+        });
         await openRecordLink(guest, room.guest.token);
         await fillDisplayNameField(guest, "Ben");
         await expect
@@ -2964,6 +2973,13 @@ test.describe("start without a guest who has not joined", () => {
             ),
           )
           .toBe(true);
+
+        await guest.getByRole("button", { name: "Allow microphone" }).click();
+        const headphones = guest.getByRole("button", {
+          name: "I'm wearing headphones",
+        });
+        await headphones.click();
+        await expect(headphones).toHaveAttribute("aria-pressed", "true");
 
         const record = roomDlg.getByRole("button", {
           name: "Record",
@@ -2979,9 +2995,6 @@ test.describe("start without a guest who has not joined", () => {
         await expect(
           roomDlg.getByRole("button", { name: "Wait", exact: true }),
         ).toBeFocused();
-        await host.screenshot({
-          path: "/mnt/project-files/trails/6511c/playwright/start-prompt-desktop.png",
-        });
         expect((await hostRecordSnapshot(host, projectPath)).state).toBe(
           "lobby",
         );
@@ -2997,20 +3010,83 @@ test.describe("start without a guest who has not joined", () => {
           "recording",
         );
         await expect(roomDlg.getByText("Not in this take yet")).toBeVisible();
-        await host.screenshot({
-          path: "/mnt/project-files/trails/6511c/playwright/take-recording-without-ben.png",
-        });
         const snapshot = await hostRecordSnapshot(host, projectPath);
         const ben = snapshot.participants.find(
           (person) => person.display_name === "Ben",
         );
-        const take = snapshot as unknown as {
-          takes: { consented_participant_ids?: string[] }[];
+        const benId = ben?.participant_id ?? "";
+        expect(benId).not.toBe("");
+        type WindowedTake = {
+          session_start_wall_ms: number;
+          consented_participant_ids?: string[];
+          consent_windows?: Record<string, { start_wall_ms: number }[]>;
+        };
+        const takeOf = (snap: unknown) =>
+          (snap as { takes: WindowedTake[] }).takes.at(-1);
+        expect(takeOf(snapshot)?.consented_participant_ids ?? []).not.toContain(
+          benId,
+        );
+
+        await expect
+          .poll(async () => keeperWavBytes(host), { timeout: 15_000 })
+          .toBeGreaterThan(0);
+        await expect
+          .poll(
+            async () =>
+              (await hostRecordSnapshot(host, projectPath)).recording_ms,
+          )
+          .toBeGreaterThanOrEqual(2000);
+        expect(guestUploads).toEqual([]);
+        const guestWavs = await recordingWavs(guest);
+        expect(guestWavs ?? []).toEqual([]);
+        const uploadStatus = async () => {
+          const res = await host.request.get("/api/record/upload", {
+            params: { path: projectPath },
+          });
+          expect(res.ok(), await res.text()).toBeTruthy();
+          return (await res.json()) as {
+            segments?: {
+              participant_id?: string;
+              join_offset_ms?: number;
+            }[];
+          };
         };
         expect(
-          take.takes.at(-1)?.consented_participant_ids ?? [],
-        ).not.toContain(ben?.participant_id);
+          ((await uploadStatus()).segments ?? []).filter(
+            (seg) => seg.participant_id === benId,
+          ),
+        ).toEqual([]);
+
+        await guest.getByRole("button", { name: "Join and record" }).click();
+        await expect
+          .poll(
+            async () =>
+              takeOf(await hostRecordSnapshot(host, projectPath))
+                ?.consented_participant_ids ?? [],
+          )
+          .toContain(benId);
+        await expect
+          .poll(async () => keeperWavBytes(guest), { timeout: 15_000 })
+          .toBeGreaterThan(0);
+        await host.waitForTimeout(2000);
+        const joined = takeOf(await hostRecordSnapshot(host, projectPath));
         await stopHostTake(host, roomDlg, projectPath);
+        await waitForSegmentsAcked(host, projectPath, [
+          HOST_PARTICIPANT_ID,
+          benId,
+        ]);
+        const first = ((await uploadStatus()).segments ?? [])
+          .filter((seg) => seg.participant_id === benId)
+          .at(0);
+        const windowStart =
+          joined?.consent_windows?.[benId]?.[0]?.start_wall_ms;
+        expect(windowStart).toBeDefined();
+        const expectedOffset =
+          (windowStart ?? 0) - (joined?.session_start_wall_ms ?? 0);
+        expect(first?.join_offset_ms ?? 0).toBeGreaterThanOrEqual(2000);
+        expect(
+          Math.abs((first?.join_offset_ms ?? 0) - expectedOffset),
+        ).toBeLessThanOrEqual(1500);
       });
     }, switchE2eProject);
   });
