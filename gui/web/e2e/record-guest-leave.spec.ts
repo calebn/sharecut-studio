@@ -420,6 +420,7 @@ test.describe("a guest who left the take can Join again from the unsent cover", 
       await watchForJoinSheet(guest);
       await guest.getByRole("button", { name: "Join again" }).click();
       await expect(leaveOf(guest)).toBeVisible();
+      upload.blocked = false;
       await ensureHostRecordCommand(host, projectPath, "Resume", "recording");
       await expect(roomPill(guest)).toHaveText(LIVE_PILL, { timeout: 30_000 });
       await guest.getByRole("button", { name: "Reconnect mic" }).click();
@@ -430,7 +431,6 @@ test.describe("a guest who left the take can Join again from the unsent cover", 
         .toEqual([0, 1]);
       expect(await joinSheetSeen(guest)).toBe(false);
 
-      upload.blocked = false;
       await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
       await waitForSegmentsAcked(host, projectPath, [guestId], {
         timeout: 90_000,
