@@ -348,9 +348,20 @@ test.describe("record lobby", () => {
           await expect(
             roomDlg.getByText("Ava", { exact: true }).first(),
           ).toBeVisible();
-          await expect(
-            roomDlg.getByRole("button", { name: "Record", exact: true }),
-          ).toBeDisabled();
+          const record = roomDlg.getByRole("button", {
+            name: "Record",
+            exact: true,
+          });
+          await expect(record).toBeEnabled();
+          await record.click();
+          const prompt = roomDlg
+            .locator(".ui-inline-confirm-prompt")
+            .getByText("Ava hasn't joined and won't be recorded.");
+          await expect(prompt).toBeVisible();
+          await roomDlg
+            .getByRole("button", { name: "Wait", exact: true })
+            .click();
+          await expect(prompt).toBeHidden();
           await expect(join).toBeDisabled();
           expect(
             await guest.evaluate(
@@ -3067,8 +3078,7 @@ test.describe("start without a guest who has not joined", () => {
           .toContain(benId);
         await expect
           .poll(async () => keeperWavBytes(guest), { timeout: 15_000 })
-          .toBeGreaterThan(0);
-        await host.waitForTimeout(2000);
+          .toBeGreaterThan(150_000);
         const joined = takeOf(await hostRecordSnapshot(host, projectPath));
         await stopHostTake(host, roomDlg, projectPath);
         await waitForSegmentsAcked(host, projectPath, [
