@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import cProfile
+import sys
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import fields, is_dataclass
 from pathlib import Path
+from types import CodeType, FrameType
 from typing import Any
 
 import pytest
@@ -75,6 +79,26 @@ def _capture(ws: ProjectWorkspace, track_id: str | None = None) -> tuple[Manifes
         entry.callcount for entry in profile.getstats() if entry.code is snapshot_project.__code__
     )
     return inputs, snapshots
+
+
+def _run_counting_own_calls(func: Callable[[], Any]) -> tuple[Any, Counter[CodeType]]:
+    """Run ``func`` and count the Python calls made on this thread only.
+
+    ``cProfile`` also counts other threads on Python 3.12+; ``sys.setprofile`` does not.
+    """
+    calls: Counter[CodeType] = Counter()
+
+    def count(frame: FrameType, event: str, arg: object) -> None:
+        if event == "call":
+            calls[frame.f_code] += 1
+
+    previous = sys.getprofile()
+    sys.setprofile(count)
+    try:
+        result = func()
+    finally:
+        sys.setprofile(previous)
+    return result, calls
 
 
 def test_a_full_manifest_owns_one_project_snapshot(
@@ -215,11 +239,9 @@ def test_scalar_occurrence_uses_the_single_snapshot_batch_path(
 ) -> None:
     ws = mixed_workspace
     engine, defaults = FFmpegEngine(), ws.effective_config()
-    profile = cProfile.Profile()
-    scalar = profile.runcall(
-        SourceProxyInputs.capture_occurrence, ws.project, "g1", engine, defaults=defaults
+    scalar, calls = _run_counting_own_calls(
+        lambda: SourceProxyInputs.capture_occurrence(ws.project, "g1", engine, defaults=defaults)
     )
-    calls = {entry.code: entry.callcount for entry in profile.getstats()}
     assert calls[snapshot_project.__code__] == 1
     assert calls[capture_source_proxy_inputs.__code__] == 1
     batch = capture_source_proxy_inputs(
