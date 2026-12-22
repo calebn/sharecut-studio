@@ -155,7 +155,8 @@ describe("PhoneVideoControls playing the show", () => {
     expect(cropBoxOf(preview)).toBeNull();
 
     playTo(6);
-    expect(slotsOf(preview)).toHaveLength(2);
+    // The second camera's own list of files may still be loading.
+    await waitFor(() => expect(slotsOf(preview)).toHaveLength(2));
     const place = (cameraId: string) => {
       const slot = videoOf(preview, cameraId)?.closest<HTMLElement>(
         ".video-monitor-slot",
