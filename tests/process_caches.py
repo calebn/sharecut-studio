@@ -97,6 +97,10 @@ ISOLATED: dict[str, str] = {
         "same path inside one clock tick would read the earlier digest, so each test starts empty "
         "(#4578)."
     ),
+    "podcast_mcp.util.fingerprint:_sha256_at": (
+        "Keyed by resolved path and file_stamp; tests patch the hasher and rewrite fixtures at the "
+        "same path inside one clock tick, so each test starts empty."
+    ),
     "podcast_mcp.project.store:_SNAPSHOT_NORM_CACHE": (
         "Keyed by resolved snapshot path and file_stamp; tests rewrite snapshot files at the same "
         "path inside one clock tick, so each test starts empty."
