@@ -168,8 +168,8 @@ def prepare_project_debleed(
     force: bool = False,
     progress: ProgressReporter | None = None,
     cancel_check: Callable[[], bool] | None = None,
-) -> None:
-    """Fill the de-bleed cache for ``project``'s live state; never touches ``track.debleed``."""
+) -> list[DebleedTrackOutcome] | None:
+    """Fill the de-bleed cache; the skipped outcomes when there is nothing to run on."""
     dialogue = [t for t in project.tracks if t.role == TrackRole.DIALOGUE]
     with resolve_progress_task(
         "debleed", "Removing bleed", total=2 * len(dialogue) + 3, progress=progress
@@ -181,11 +181,11 @@ def prepare_project_debleed(
 
         inputs = debleed_inputs(project, defaults, step)
         if isinstance(inputs, list):
-            return
+            return inputs
         if not force and (
             _cached_outcomes(project, inputs) is not None or _ready_plan(project, inputs)
         ):
-            return
+            return None
         regime, written = run_debleed_dsp(
             project,
             inputs.live_tracks,
@@ -199,6 +199,7 @@ def prepare_project_debleed(
         )
         plan = DebleedPlan(cfg_hash=inputs.cfg_hash, regime=regime, tracks=written)
         write_bytes_atomic(plan_path(project, inputs.cfg_hash), plan.model_dump_json().encode())
+    return None
 
 
 def apply_prepared_debleed(

@@ -23,6 +23,7 @@ from podcast_mcp.engines.debleed_plan import (
     prepare_project_debleed,
 )
 from podcast_mcp.mcp.tools import bleed
+from podcast_mcp.models import TrackProxy, Transcript, TranscriptWord
 from podcast_mcp.models.actor import acting_as
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -31,12 +32,13 @@ from podcast_mcp.services.document.debleed_prepare import prepare_debleed
 from podcast_mcp.services.document_sync import DocumentSyncService, held_runs, proposals
 from podcast_mcp.services.document_sync.commands import PROGRAMMATIC_COMMAND, DocumentCommand
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.services.pipeline.config import config_store
 from podcast_mcp.util import hashing
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import stamped_sha256
 from podcast_mcp.util.progress import CancelledProgress
 from test_debleed_pipeline import _build_v2_pipeline_project, _make_lab_bleed_workspace
-from test_guest_document_gate import COMMENTER, pending_baseline
+from test_guest_document_gate import COMMENTER, EDITOR, pending_baseline
 from test_held_debleed import _set_review
 
 
@@ -477,8 +479,8 @@ def test_an_edit_during_the_prepare_keeps_the_item_pending_to_approve_again(
         finally:
             gate.set()
         (held,) = future.result(60)["held"]
-    assert (held["id"], held["code"]) == (item, "debleed_stale")
-    assert held["reason"].endswith("approve or run it again")
+    assert (held["id"], held["code"]) == (item, "pending_edit_changed")
+    assert held["reason"].startswith("The project changed")
     assert host(svc, "ApproveEdits", ids=[item])["approved_ids"] == [item]
 
 
@@ -733,3 +735,134 @@ def test_an_item_edited_during_the_prepare_stays_pending(
     host(svc, "ApproveEdits", ids=[target])
     svc.ws.reload()
     assert target not in {e.id for e in svc.ws.project.edit_decisions}
+
+
+def _other(command_type: str, **payload: Any) -> Callable[[Path], None]:
+    def edit(cell: Path) -> None:
+        host(DocumentSyncService.open(cell), command_type, **payload)
+
+    return edit
+
+
+def _editor_gap(cell: Path) -> None:
+    command = DocumentCommand(
+        type="InsertGap",
+        payload={"at_time": 1.0, "duration_sec": 5.0},
+        client_id="ed",
+        client_seq=None,
+        role="editor",
+    )
+    DocumentSyncService.open(cell).submit(
+        command, actor=guest_actor(EDITOR, "share:ed"), intent="apply"
+    )
+
+
+def _transcribed(cell: Path) -> None:
+    ws = ProjectWorkspace.open(cell)
+    word = TranscriptWord(text="new", start=1.0, end=1.5)
+    ws.project.transcript_data.per_track = [Transcript(track_id="guest", words=[word])]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+
+
+def _staged_setting(cell: Path) -> None:
+    config_store().apply_patches(cell, {"debleed": {"max_attenuation_db": 6.0}})
+
+
+def _proxy_write(cell: Path) -> None:
+    ws = ProjectWorkspace.open(cell)
+    ws.project.tracks[0].proxy = TrackProxy(hash="a" * 16, chunk_count=1, duration_sec=1.0)
+    ws.project.render.reconciliation_stale = True
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+
+
+def _approve_across(
+    lab: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    meanwhile: Callable[[Path], None],
+) -> tuple[DocumentSyncService, list[str], dict[str, Any]]:
+    cell = _cell(lab, tmp_path, drop_plan=True)
+    svc = DocumentSyncService.open(cell)
+    items = [
+        hold(svc, "SetTrackFader", track_id="host", fader_db=-2.0),
+        hold(svc, "DebleedTracks", force=False),
+        hold(svc, "InsertGap", at_time=30.0),
+    ]
+    entered, gate = _fake_dsp(monkeypatch)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(host, svc, "ApproveEdits", ids=items)
+        try:
+            assert entered.wait(30)
+            meanwhile(cell)
+        finally:
+            gate.set()
+        result = future.result(60)
+    svc.ws.reload()
+    return svc, items, result
+
+
+_CHANGES = {
+    "editor_timeline": _editor_gap,
+    "transcript": _transcribed,
+    "track": _other("SetTrackFader", track_id="guest", fader_db=-3.0),
+    "processing": _other("AddEffect", track_id="guest", effect="highpass"),
+    "staged_setting": _staged_setting,
+}
+
+
+@pytest.mark.parametrize("change", _CHANGES)
+def test_a_project_change_during_the_prepare_leaves_every_later_item_pending(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    svc, items, result = _approve_across(lab, tmp_path, monkeypatch, _CHANGES[change])
+    first, *later = items
+    assert [(h["id"], h["code"]) for h in result["held"]] == [
+        (item, "pending_edit_changed") for item in later
+    ]
+    assert all(h["reason"].startswith("The project changed") for h in result["held"])
+    assert (result["approved_ids"], result["count"]) == ([first], 1)
+    assert [e.id for e in held_items(svc)] == later
+    again = host(svc, "ApproveEdits", ids=later)
+    assert (again["approved_ids"], again["held"]) == (later, [])
+
+
+_HARMLESS = {
+    "comment": _other("AddComment", body="note", author="host", timeline_start=1.0),
+    "suggestion": lambda cell: _suggest_mute(DocumentSyncService.open(cell)) and None,
+    "derived_write": _proxy_write,
+}
+
+
+@pytest.mark.parametrize("change", _HARMLESS)
+def test_a_write_no_later_item_applies_to_does_not_hold_the_approval(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    _, items, result = _approve_across(lab, tmp_path, monkeypatch, _HARMLESS[change])
+    assert (result["approved_ids"], result["held"]) == (items, [])
+
+
+@pytest.mark.parametrize(
+    ("make_it_idle", "why"),
+    [
+        (_other("SetTrackDebleed", track_id="guest", enabled=False), "track bypass enabled"),
+        (
+            lambda cell: config_store().apply_patches(cell, {"debleed": {"enabled": False}}),
+            "disabled in config",
+        ),
+    ],
+)
+def test_a_held_debleed_with_nothing_to_run_on_stays_pending_and_says_why(
+    lab: Path, tmp_path: Path, make_it_idle: Callable[[Path], Any], why: str
+) -> None:
+    cell = _cell(lab, tmp_path)
+    svc = DocumentSyncService.open(cell)
+    item = hold(svc, "DebleedTracks", force=False)
+    make_it_idle(cell)
+    result = host(svc, "ApproveEdits", ids=[item])
+    assert [(h["id"], h["code"]) for h in result["held"]] == [(item, "replay_not_applied")]
+    assert why in result["held"][0]["reason"]
+    assert (result["approved_ids"], result["count"]) == ([], 0)
+    svc.ws.reload()
+    assert [e.id for e in held_items(svc)] == [item]

@@ -33,7 +33,11 @@ from podcast_mcp.services.document_sync.commands import (
 )
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
 from podcast_mcp.services.document_sync.expected_file import check_expected_file
-from podcast_mcp.services.document_sync.held_runs import is_prepared, prepare_held
+from podcast_mcp.services.document_sync.held_runs import (
+    applied_to_digest,
+    is_prepared,
+    prepare_held,
+)
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
 from podcast_mcp.services.document_sync.render_locks import held_render_lock
@@ -146,6 +150,7 @@ class _Report:
     decided: set[str] = field(default_factory=set)
     approved: set[str] = field(default_factory=set)
     seen: dict[str, dict[str, Any]] = field(default_factory=dict)
+    applied_to: str = ""
 
 
 def _result_of(reply: Any) -> Mapping[str, Any]:
@@ -204,7 +209,7 @@ def _approve_each(
 
     An earlier item can change what a de-bleed reads, so each is prepared only once the items
     before it have landed. ``ready`` is the one just prepared. An item someone else edited while
-    the locks were free stays pending.
+    the locks were free stays pending, and so do all the rest if what they apply to changed then.
     """
     outer = dict(validate_payload("ApproveEdits", command.payload))
     requested = list(dict.fromkeys(map(str, outer["ids"])))
@@ -212,18 +217,20 @@ def _approve_each(
     report.known = {e.id for e in project.edit_decisions} | {
         i for record in project.editorial.edit_log for i in record.decision_ids
     }
+    moved = ready is not None and applied_to_digest(svc) != report.applied_to
     todo: list[EditDecision] = []
     for item in project.edit_decisions:
         if item.id not in requested or item.id in report.decided:
             continue
-        if item.id in report.seen and report.seen[item.id] != item.model_dump(mode="json"):
+        edited = item.id in report.seen and report.seen[item.id] != item.model_dump(mode="json")
+        if moved or edited:
             report.decided.add(item.id)
             report.held.append(
                 {
                     "id": item.id,
                     "label": cut_label(project, item),
-                    "reason": "This edit changed while the approval was running. Review it and "
-                    "approve it again",
+                    "reason": f"{'This edit' if edited else 'The project'} changed while the "
+                    "approval was running. Review it and approve it again",
                     "code": PendingEditChangedError.code,
                 }
             )
@@ -280,6 +287,8 @@ def _approve_each(
         for e in svc.ws.project.edit_decisions
         if e.id in requested and e.id not in report.decided
     }
+    if waiting is not None:
+        report.applied_to = applied_to_digest(svc)
     return waiting
 
 
