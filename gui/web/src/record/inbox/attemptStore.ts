@@ -157,14 +157,14 @@ export function createAttemptStore(
   };
 
   /** Runs `body` in one transaction and resolves once it has committed. */
-  const run = async <T>(
+  async function run<T>(
     mode: IDBTransactionMode,
     names: readonly StoreName[],
     body: (
       store: (name: StoreName) => IDBObjectStore,
       done: (value: T) => void,
     ) => void,
-  ): Promise<T> => {
+  ): Promise<T> {
     try {
       const db = await open();
       return await new Promise<T>((resolve, reject) => {
@@ -190,16 +190,17 @@ export function createAttemptStore(
     } catch (error) {
       throw new StoreBlockedError({ cause: error });
     }
-  };
+  }
 
-  const read = <T>(
+  function read<T>(
     name: StoreName,
     query: (store: IDBObjectStore) => IDBRequest,
-  ): Promise<T> =>
-    run<T>("readonly", [name], (store, done) => {
+  ): Promise<T> {
+    return run<T>("readonly", [name], (store, done) => {
       const request = query(store(name));
       request.onsuccess = () => done(request.result as T);
     });
+  }
 
   const get = async (headerHash: string): Promise<Attempt | "lost"> => {
     const found = await read<unknown>("attempts", (s) => s.get(headerHash));
