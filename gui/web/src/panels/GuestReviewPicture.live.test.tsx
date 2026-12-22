@@ -417,8 +417,8 @@ describe("GuestReviewPicture live quantized playback and capability gate", () =>
         "review/tok-live/stills/still-0.jpg",
       ),
     );
-    expect(String(fetched.mock.calls[0]?.[0])).toContain(
-      "/api/review/tok-live/project",
+    expect(fetched.mock.calls[0]?.[0]).toEqual(
+      expect.stringContaining("/api/review/tok-live/project"),
     );
 
     act(() => useDawStore.setState({ playheadSec: 12 }));
