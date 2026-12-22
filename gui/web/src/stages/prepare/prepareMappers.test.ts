@@ -1426,9 +1426,10 @@ describe("preparePhase", () => {
       rows: rows({ model }),
     });
     expect(result.phase).toBe("needs-model");
-    expect(handoffProps(result.phase, { label: "Edit" }).disabledReason).toBe(
-      undefined,
-    );
+    expect(
+      handoffProps(result.phase, prepareHandoff({ pendingReviewCount: 0 }))
+        .disabledReason,
+    ).toBe(undefined);
     const row = at(readyRows({ ...base, model }), 1);
     expect(row).toMatchObject({
       state: "needs-you",
@@ -1521,8 +1522,9 @@ describe("prepareHandoff", () => {
 describe("handoffProps", () => {
   it("is offered but quiet, with its reason, while work runs", () => {
     for (const phase of ["adding", "checking", "transcribing"] as const) {
-      expect(handoffProps(phase, { label: "Edit" })).toEqual({
+      expect(handoffProps(phase, { label: "Edit", target: "edit" })).toEqual({
         label: "Edit",
+        stage: "edit",
         disabledReason: STILL_GETTING_READY,
       });
     }
@@ -1530,8 +1532,19 @@ describe("handoffProps", () => {
 
   it("has no reason once the work is over, failed or waiting for the person", () => {
     for (const phase of ["done", "failed", "needs-model", "empty"] as const) {
-      expect(handoffProps(phase, { label: "Edit" })).toEqual({ label: "Edit" });
+      expect(handoffProps(phase, { label: "Edit", target: "edit" })).toEqual({
+        label: "Edit",
+        stage: "edit",
+      });
     }
+  });
+
+  it.each([
+    [{ pendingReviewCount: 0 }, "edit"],
+    [{ pendingReviewCount: 3 }, "review"],
+    [{ pendingReviewCount: 3, newAudio: true }, "prepare"],
+  ] as const)("shows the icon of the stage %j goes to", (input, stage) => {
+    expect(handoffProps("done", prepareHandoff(input)).stage).toBe(stage);
   });
 });
 
@@ -1920,8 +1933,14 @@ describe("the plan for audio added after a run", () => {
     expect(readySummary(rows(plan()), true)).toBe(
       "Getting ready: new audio waiting",
     );
-    expect(handoffProps("new-audio", { label: PROCESS_NEW_AUDIO })).toEqual({
+    expect(
+      handoffProps("new-audio", {
+        label: PROCESS_NEW_AUDIO,
+        target: "process",
+      }),
+    ).toEqual({
       label: "Process new audio",
+      stage: "prepare",
     });
   });
 

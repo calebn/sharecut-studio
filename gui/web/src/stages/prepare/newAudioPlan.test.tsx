@@ -363,7 +363,10 @@ describe("audio added to a project that already ran", () => {
 
   it("makes the hand-off Process new audio, which runs the project", async () => {
     const { result } = render();
-    expect(result.current.view.handoff).toEqual({ label: "Process new audio" });
+    expect(result.current.view.handoff).toEqual({
+      label: "Process new audio",
+      stage: "prepare",
+    });
     await act(async () => result.current.view.onHandoff());
     expect(start).toHaveBeenCalledOnce();
     expect(first(start.mock.calls)[1]).toMatchObject({ fromStep: undefined });
@@ -542,7 +545,7 @@ describe("the sound-scan time gate", () => {
     useDawStore.setState({ project: project([MAYA, ANNEKE], []) });
     expect(render().result.current.view.phase).toBe("not-started");
     expect(suggestOf(render().result.current.view)).toMatch(
-      /^Sound actions about /,
+      /^Sound actions take about /,
     );
   });
 

@@ -8,6 +8,7 @@ import type {
   PipelineStepTiming,
 } from "../../types/pipeline";
 import type { TrackView } from "../../types/project";
+import type { StageId } from "../../types/stage";
 import { getByPath, setByPath } from "../../utils/configPath";
 import { loudnessOf, nearestLoudness } from "../../utils/loudness";
 import { plainError } from "../../utils/plainError";
@@ -1083,7 +1084,7 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
         state: "queued",
         title: ROW_TITLE[id],
         ...(id === "suggest" && input.soundScanTime
-          ? { detail: `Sound actions ${input.soundScanTime}` }
+          ? { detail: `Sound actions take ${input.soundScanTime}` }
           : {}),
       });
     }
@@ -1243,11 +1244,17 @@ export const STILL_GETTING_READY = "Still getting ready";
 /** The hand-off: always offered; quiet, with its reason, while work runs. */
 export function handoffProps(
   phase: PreparePhase,
-  target: { label: string },
-): { label: string; disabledReason?: string } {
+  { label, target }: PrepareHandoff,
+): { label: string; stage: StageId; disabledReason?: string } {
+  const offered = { label, stage: handoffStage(target) };
   return isWorking(phase)
-    ? { label: target.label, disabledReason: STILL_GETTING_READY }
-    : { label: target.label };
+    ? { ...offered, disabledReason: STILL_GETTING_READY }
+    : offered;
+}
+
+/** The stage whose icon leads the hand-off; processing new audio stays in Prepare. */
+export function handoffStage(target: PrepareHandoff["target"]): StageId {
+  return target === "process" ? "prepare" : target;
 }
 
 const TIGHT_TO_INTENSITY = {

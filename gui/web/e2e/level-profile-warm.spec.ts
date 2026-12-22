@@ -122,7 +122,7 @@ test("prepares exact profiles, reports progress and resumes only on idle", async
           .getByRole("button", { name: "Resume recording checks" })
           .click();
         await expect(
-          page.getByText(/1 of 2 checks complete.*Waiting until idle/),
+          page.getByText(/1 of 2 checks complete.*Waits while audio plays/),
         ).toBeVisible();
         await expectPlaybackProgress(clock, start + 3.25);
         expect(units).toEqual([16000]);

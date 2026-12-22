@@ -40,6 +40,7 @@ function props(over: Partial<PrepareViewProps> = {}): PrepareViewProps {
     cleanup: { tight: "medium", loudness: "podcast" },
     handoff: {
       label: "Review suggestions",
+      stage: "review",
       disabledReason: "Still getting ready.",
     },
     sourceActions: actions,
@@ -85,7 +86,7 @@ const DONE: Partial<PrepareViewProps> = {
   phase: "done",
   rows: ROWS.done,
   sessions: [session({ status: "done" })],
-  handoff: { label: "Review 14 suggestions" },
+  handoff: { label: "Review 14 suggestions", stage: "review" },
 };
 
 describe("PrepareView selected-run summary state", () => {
@@ -592,7 +593,10 @@ describe("PrepareView live region", () => {
     const { container, rerender } = render(<PrepareView {...props(DONE)} />);
     rerender(
       <PrepareView
-        {...props({ ...DONE, handoff: { label: "Review 15 suggestions" } })}
+        {...props({
+          ...DONE,
+          handoff: { label: "Review 15 suggestions", stage: "review" },
+        })}
       />,
     );
     expect(live(container)).toBe("Done. Review 14 suggestions.");
@@ -981,7 +985,7 @@ describe("PrepareView focus", () => {
         {...props({
           phase: "not-started",
           rows: ROWS.notStarted,
-          handoff: { label: "Edit" },
+          handoff: { label: "Edit", stage: "edit" },
           onHandoff,
         })}
       />,
@@ -1098,7 +1102,7 @@ describe("PrepareView: audio added after a run", () => {
     readySummary: "Getting ready: new audio waiting",
     readyNote:
       "Priya’s audio is new. The other 3 tracks keep their transcripts.",
-    handoff: { label: "Process new audio" },
+    handoff: { label: "Process new audio", stage: "prepare" },
   };
 
   it("shows the plan on the rows, with the line that explains it", () => {
@@ -1214,7 +1218,7 @@ describe("PrepareView: audio added after a run", () => {
           ...DONE,
           rows: ROWS.reused,
           readyNote: note,
-          handoff: { label: "Review 16 suggestions" },
+          handoff: { label: "Review 16 suggestions", stage: "review" },
         })}
       />,
     );
@@ -1307,5 +1311,31 @@ describe("PrepareView loudness", () => {
       group.getByRole("radio", { name: "Broadcast −23 LUFS" }),
     );
     expect(onCleanup).toHaveBeenCalledWith({ loudness: "broadcast" });
+  });
+});
+
+describe("advisory recording checks wording", () => {
+  it.each([
+    ["waiting", "Starts in a moment"],
+    ["activity", "Waits while audio plays or other work runs"],
+  ] as const)("says in plain words why a %s check waits", (phase, note) => {
+    render(
+      <PrepareView
+        {...props({
+          ...DONE,
+          profilePreparation: {
+            phase,
+            checked: 1,
+            total: 4,
+            unavailable: 0,
+            onPause: vi.fn(),
+            onResume: vi.fn(),
+            onRetry: vi.fn(),
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText(`1 of 4 checks complete · ${note}`)).toBeVisible();
+    expect(screen.queryByText(/idle/i)).toBeNull();
   });
 });
