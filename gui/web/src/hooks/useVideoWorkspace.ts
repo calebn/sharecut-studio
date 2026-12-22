@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isShotAtPlayhead, showShot } from "../commands/showShot";
 import { useDawStore } from "../state/dawStore";
 import { readLocal, writeLocal } from "../utils/storage";
 import { normalizeFocusId } from "../video/videoReframeMath";
@@ -134,10 +135,12 @@ export function useVideoWorkspace(
     }
     setTabByPath((prev) => ({ ...prev, [cleanPath]: intent.tab }));
     writeLocal(storageKey(cleanPath), intent.tab);
+    if (intent.tab === "reframe" && intent.shotId) showShot(intent.shotId);
   }, [active, cleanPath, intent]);
 
   const selectTab = (tab: VideoWorkspaceTabId) => {
     if (!active || !isVideoWorkspaceTabId(tab)) return;
+    if (tab === "reframe" && tab !== activeTab) dropShotLeftBehind();
     switchTab(tab);
   };
 
@@ -151,6 +154,13 @@ export function useVideoWorkspace(
     if (!active) return;
     const nextId = normalizeFocusId(shotId);
     setFocusedShotByPath((prev) => ({ ...prev, [cleanPath]: nextId }));
+  };
+
+  /** Back in Reframe, a shot the playhead has left would be framed by another shot's picture. */
+  const dropShotLeftBehind = () => {
+    if (focusedShotId !== null && !isShotAtPlayhead(focusedShotId)) {
+      selectShot(null);
+    }
   };
 
   const openMonitorForCamera = (cameraId: string) => {
@@ -175,6 +185,7 @@ export function useVideoWorkspace(
         [cleanPath]: nextCamera,
       }));
     }
+    dropShotLeftBehind();
     switchTab("reframe");
   };
 
@@ -183,6 +194,7 @@ export function useVideoWorkspace(
     const nextShot = normalizeFocusId(shotId);
     if (nextShot !== null) {
       setFocusedShotByPath((prev) => ({ ...prev, [cleanPath]: nextShot }));
+      showShot(nextShot);
     }
     if (cameraId !== undefined) {
       const nextCamera = normalizeFocusId(cameraId);

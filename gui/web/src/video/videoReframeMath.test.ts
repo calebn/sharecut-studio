@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CropReframeAspect } from "../api";
 import {
@@ -5,14 +7,18 @@ import {
   programShot,
   programView,
 } from "../test/programFixtures";
+import { SRC_ROOT } from "../test/sourceFiles";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
   cameraFramingScopeKey,
   clampNextCaptionLines,
   clampNormalizedFrameBox,
+  cropSharpness,
   DEFAULT_SOURCE_ASPECT,
   deriveSourceAspect,
+  dragFraming,
   dropSentEdits,
+  EXPORT_SIZES,
   editOver,
   extractCaptionPreviewLines,
   framingToNormalizedBox,
@@ -88,7 +94,94 @@ describe("videoReframeMath", () => {
     ).toEqual(square);
   });
 
+  describe("cropSharpness", () => {
+    const uhd = { width: 3840, height: 2160 };
+    const hd = { width: 1920, height: 1080 };
+    const centered = { cx: 0.5, cy: 0.5, zoom: 1 };
+
+    it("counts the source pixels in the crop and how much export enlarges them", () => {
+      expect(cropSharpness(uhd, centered, "9:16")).toEqual({
+        crop: { width: 1215, height: 2160 },
+        target: { width: 1080, height: 1920 },
+        enlarged: 1080 / 1215,
+        soft: false,
+      });
+      const zoomed = cropSharpness(hd, { ...centered, zoom: 1.5 }, "9:16");
+      expect(zoomed?.crop).toEqual({ width: 405, height: 720 });
+      expect(zoomed?.enlarged).toBeCloseTo(2.67, 2);
+      expect(zoomed?.soft).toBe(true);
+    });
+
+    it("turns soft at 1.25 times and says nothing without a size", () => {
+      const at = (zoom: number) =>
+        cropSharpness(hd, { ...centered, zoom }, "16:9")?.soft;
+      expect([at(1), at(1.24), at(1.25)]).toEqual([false, false, true]);
+      expect(cropSharpness(null, centered, "9:16")).toBeNull();
+    });
+
+    it("exports at the sizes of the Python presets", () => {
+      const presets = readFileSync(
+        join(
+          SRC_ROOT,
+          "../../../src/podcast_mcp/engines/video_export_presets.py",
+        ),
+        "utf8",
+      );
+      const found = Array.from(
+        presets.matchAll(/width=(\d+),\s+height=(\d+),\s+aspect="([\d:]+)"/g),
+        ([, width, height, aspect]) => ({
+          aspect,
+          width: Number(width),
+          height: Number(height),
+        }),
+      ).filter(({ width }) => width !== 3840);
+      expect(found).toEqual(
+        Object.entries(EXPORT_SIZES).map(([aspect, size]) => ({
+          aspect,
+          ...size,
+        })),
+      );
+    });
+  });
+
+  describe("dragFraming", () => {
+    const options = { targetAspect: "9:16", sourceAspect: 16 / 9 } as const;
+
+    it("moves with the pointer and stops at the edges", () => {
+      const from = { cx: 0.5, cy: 0.5, zoom: 2 };
+      expect(dragFraming(from, 0.1, -0.1, options)).toEqual({
+        cx: 0.6,
+        cy: 0.4,
+        zoom: 2,
+      });
+      expect(dragFraming(from, 5, -5, options)).toEqual({
+        cx: 0.921,
+        cy: 0.25,
+        zoom: 2,
+      });
+    });
+
+    it("starts from the crop on screen and leaves an axis with no room alone", () => {
+      expect(
+        dragFraming({ cx: 0, cy: 0.36, zoom: 1 }, 0.1, 0.3, options),
+      ).toEqual({ cx: 0.258, cy: 0.36, zoom: 1 });
+    });
+  });
+
   describe("deriveSourceAspect", () => {
+    it("prefers the file on screen when its size is known", () => {
+      const camera = videoCamera({
+        media: [
+          videoCameraMedia(),
+          videoCameraMedia({ quick_fp: "tall", width: 1080, height: 1920 }),
+          videoCameraMedia({ quick_fp: "unread", width: 0, height: 0 }),
+        ],
+      });
+      expect(deriveSourceAspect(camera, "tall")).toBeCloseTo(9 / 16, 6);
+      expect(deriveSourceAspect(camera, "unread")).toBeCloseTo(16 / 9, 6);
+      expect(deriveSourceAspect(camera)).toBeCloseTo(16 / 9, 6);
+    });
+
     it("returns width / height from the first media entry with finite positive dimensions", () => {
       const cam16x9 = videoCamera({
         media: [videoCameraMedia({ width: 1920, height: 1080 })],

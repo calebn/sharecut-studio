@@ -1,6 +1,20 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seekTransport } from "../commands/seek";
+import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
+import { programShot } from "../test/programFixtures";
+import { showEpisode } from "../test/videoReframeFixtures";
+import { openStudioFor } from "../video/programShotActions";
 import { useVideoWorkspace } from "./useVideoWorkspace";
+
+vi.mock("../commands/seek", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../commands/seek")>()),
+  seekTransport: vi.fn(async (sec: number) => {
+    useDawStore.setState({ playheadSec: sec });
+    return { status: "ok" };
+  }),
+}));
 
 beforeEach(() => {
   localStorage.clear();
@@ -157,5 +171,53 @@ describe("useVideoWorkspace", () => {
     });
     expect(result.current.activeTab).toBe("monitor");
     expect(result.current.focusedCameraId).toBe("cam-z");
+  });
+
+  it("goes to a shot opened in Reframe, and drops it when the playhead has left it since", () => {
+    const path = "/episodes/ep-shots.sharecut";
+    showEpisode(path, {
+      shots: [
+        programShot("shot-1", 0, 5, "cam-a"),
+        programShot("shot-2", 5, 10, "cam-a"),
+      ],
+    });
+    useDawStore.setState({
+      playheadSec: 2,
+      programSession: emptyProgramSession(path),
+    });
+    vi.mocked(seekTransport).mockClear();
+    const { result } = renderHook(() =>
+      useVideoWorkspace({ enabled: true, projectPath: path }),
+    );
+    act(() => result.current.openReframeForShot("shot-1", "cam-a"));
+    expect(seekTransport).not.toHaveBeenCalled();
+    const open = () =>
+      act(() =>
+        openStudioFor({ tab: "reframe", shotId: "shot-2", cameraId: "cam-a" }),
+      );
+    open();
+    expect(seekTransport).toHaveBeenLastCalledWith(5, null);
+
+    act(() => useDawStore.setState({ playheadSec: 1 }));
+    act(() => result.current.selectTab("reframe"));
+    expect(result.current.focusedShotId).toBe("shot-2");
+    open();
+    expect(seekTransport).toHaveBeenCalledTimes(2);
+
+    act(() => useDawStore.setState({ playheadSec: 7 }));
+    act(() => result.current.selectTab("monitor"));
+    act(() => result.current.selectTab("reframe"));
+    expect(result.current.focusedShotId).toBe("shot-2");
+    for (const back of [
+      () => result.current.selectTab("reframe"),
+      () => result.current.openReframeForCamera("cam-a"),
+    ]) {
+      open();
+      act(() => result.current.selectTab("monitor"));
+      act(() => useDawStore.setState({ playheadSec: 1 }));
+      act(back);
+      expect(result.current.focusedShotId).toBeNull();
+      expect(useDawStore.getState().playheadSec).toBe(1);
+    }
   });
 });

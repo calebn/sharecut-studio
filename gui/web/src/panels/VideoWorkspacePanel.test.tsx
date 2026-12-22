@@ -352,7 +352,9 @@ describe("VideoWorkspacePanel", () => {
     const shotButtons = shotsGroup.querySelectorAll("button");
     await user.click(shotButtons[1]!);
 
+    vi.mocked(seekTransport).mockClear();
     await user.click(screen.getByRole("button", { name: "Reframe…" }));
+    expect(seekTransport).toHaveBeenCalledExactlyOnceWith(8, null);
     expect(screen.getByRole("tab", { name: "Reframe" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -361,21 +363,18 @@ describe("VideoWorkspacePanel", () => {
     const reframePanel = await screen.findByRole("region", {
       name: "Video reframe and captions",
     });
-    expect(screen.getByLabelText("Shot ID")).toHaveValue("shot-auto-2");
+    expect(screen.getByLabelText("Shot")).toHaveValue("shot-auto-2");
     const pressedCam = reframePanel.querySelector(
       'button[aria-pressed="true"]',
     );
     expect(pressedCam).toHaveTextContent("Guest Camera");
 
-    // Clearing and typing a custom Shot ID in Reframe must persist cleanly even with non-empty project shots.
-    const shotInput = screen.getByLabelText("Shot ID");
-    await user.clear(shotInput);
-    expect(shotInput).toHaveValue("");
-    await user.type(shotInput, "custom-shot-7");
-    expect(shotInput).toHaveValue("custom-shot-7");
+    // Following the playhead again stays, though the workspace had this shot in focus.
+    await user.selectOptions(screen.getByLabelText("Shot"), "");
+    expect(screen.getByLabelText("Shot")).toHaveValue("");
   });
 
-  it("preserves cleared and typed Shot ID in Reframe when project.video.program.shots is populated", async () => {
+  it("starts Reframe at the playhead and keeps a picked shot", async () => {
     const camerasPayload = {
       visible: true,
       cameras: [
@@ -412,12 +411,10 @@ describe("VideoWorkspacePanel", () => {
     const user = userEvent.setup();
     renderWorkspace(true, { initialTab: "reframe" });
 
-    const shotInput = await screen.findByLabelText("Shot ID");
-    expect(shotInput).toHaveValue("shot-prog-1");
-    await user.clear(shotInput);
-    expect(shotInput).toHaveValue("");
-    await user.type(shotInput, "shot-custom");
-    expect(shotInput).toHaveValue("shot-custom");
+    const shotSelect = await screen.findByLabelText("Shot");
+    expect(shotSelect).toHaveValue("");
+    await user.selectOptions(shotSelect, "0:04 to 0:08");
+    expect(shotSelect).toHaveValue("shot-prog-2");
   });
 
   it("supports 4-way camera jumps across Cameras -> Monitor -> Reframe and Program -> Monitor", async () => {

@@ -10,7 +10,7 @@ import type {
 } from "../../types/project.generated";
 import { Button, Pill } from "../../ui";
 import { CommandButton } from "../../ui/CommandButton";
-import { formatTimeShort } from "../../utils/time";
+import { formatSpanShort } from "../../utils/time";
 import { openStudioFor } from "../../video/programShotActions";
 import { buildShotInspectorModel } from "../../video/videoProgramViewModel";
 import { ShotAngleChips } from "./ShotAngleChips";
@@ -63,9 +63,7 @@ function buildShotSections(input: {
       rows: [
         {
           id: "span",
-          control: note(
-            `${formatTimeShort(shot.start)} to ${formatTimeShort(shot.end)} · ${model.durationLabel}`,
-          ),
+          control: note(`${formatSpanShort(shot)} · ${model.durationLabel}`),
         },
       ],
     },

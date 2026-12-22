@@ -13,6 +13,7 @@ import {
   niceTimeStep,
   parseGoToTime,
   parseTimecode,
+  spanLabels,
   transportTimecode,
 } from "./time";
 
@@ -175,6 +176,21 @@ describe("formatRulerTime", () => {
       expect(formatRulerTime(sec, step)).toBe(label);
     },
   );
+});
+
+describe("spanLabels", () => {
+  it("goes to the millisecond only where two labels would be the same", () => {
+    const spans = [
+      { start: 0, end: 4 },
+      { start: 4.1, end: 4.25 },
+      { start: 4.25, end: 4.4 },
+    ];
+    expect([...spanLabels(spans).values()]).toEqual([
+      "0:00 to 0:04",
+      "00:04.100 to 00:04.250",
+      "00:04.250 to 00:04.400",
+    ]);
+  });
 });
 
 describe("formatTimeShort", () => {
