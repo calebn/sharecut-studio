@@ -19,8 +19,9 @@ claim a license for the source recordings. No full recording is included.
 | `caleb_um_pause` | 608.0 to 633.0 | 1 (Caleb) | 0 | 4 (Caleb) |
 
 Each case directory is an openable v2 episode project. It has
-`episode.sharecut`, `raw/<track>.flac`, and the transcript mirrors under
-`transcripts/`. The transcripts hold the lab's seeded ASR words that lie fully
+`episode.sharecut`, its words in `objects/`, and `raw/<track>.flac`. The JSON
+files under `transcripts/` are readable copies from the first capture that no
+code reads or updates. The transcripts hold the lab's seeded ASR words that lie fully
 inside the window, shifted to clip time.
 
 ## Labels are ASR

@@ -554,7 +554,7 @@ def test_cache_path_rejects_name_collision_with_canonical_mirror(minimal_project
     project.tracks.append(Track(id=cache.stem, label="Cache-shaped track"))
     cache.parent.mkdir(exist_ok=True)
     cache.write_text("preserve")
-    with pytest.raises(ValueError, match="collides with a canonical mirror"):
+    with pytest.raises(ValueError, match="collides with a retired transcript file name"):
         engine.cache_path(project, "host", audio)
     assert cache.read_text() == "preserve"
 

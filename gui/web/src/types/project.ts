@@ -497,7 +497,7 @@ export interface CombinedUtterance {
   edge_suppressed_word_indices?: number[];
   /** Sorted indices of locked words, including attached edge words. */
   locked_word_indices?: number[];
-  /** View-only row for a track whose words are all suppressed (#758): words[] are those suppressed chips, text their joined text. Not in combined.json. */
+  /** View-only row for a track whose words are all suppressed (#758): words[] are those suppressed chips, text their joined text. Not in the saved combined transcript. */
   suppressed_only?: boolean;
 }
 

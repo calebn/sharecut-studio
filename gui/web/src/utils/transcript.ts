@@ -361,7 +361,7 @@ export function turnSeekSec(turn: TranscriptTurn): number | null {
 
 /**
  * Group consecutive same-speaker / same-track rows into turns for denser
- * transcript display. Does not rewrite on-disk combined.json.
+ * transcript display. Does not change the saved combined transcript.
  */
 export function groupConsecutiveSpeakerTurns(
   utterances: CombinedUtterance[],

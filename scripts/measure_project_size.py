@@ -6,7 +6,7 @@ tracks), gives every track realistic words (a skewed vocabulary, sentence-sized
 segments with shared ASR metrics, sparse audibility flags), saves it, then runs
 20 edits through ``ProjectWorkspace.mutate`` (word corrections, cuts and comments).
 
-It prints the project file size, the ``transcripts/`` mirror size, the object store
+It prints the project file size, the ``transcripts/`` folder size, the object store
 size, per-snapshot size, history growth over the edits, and load and save time. It
 uses only the public workspace API, so the same script gives the before and after
 numbers across the format change. Output goes to a new directory below the system

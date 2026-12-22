@@ -9,8 +9,8 @@ Each command runs through its real entry point from three entry states.
 * ``stale``: combined deliberately differs from the merge.
 * ``none``: combined is absent; commands that edit words still have source transcripts.
 
-Assert memory, canonical project, cache mirror, history snapshot and undo/redo. An initialized
-empty transcript mirrors empty data, while absence leaves an existing cache untouched.
+Assert memory, canonical project, history snapshot and undo/redo. An initialized empty
+transcript stays distinct from an absent one.
 Historical ``h1`` marks placement-only normalization; ``h2`` marks commands that formerly
 did not rebuild. IDs record those origins even when S6 removes the old quirk.
 """
