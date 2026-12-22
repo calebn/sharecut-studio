@@ -26,6 +26,7 @@ from podcast_mcp.engines.debleed_pipeline import (
     _v2_state_digest,
     current_debleed_path,
     debleed_config_from_defaults,
+    debleed_wav_path,
     run_debleed_dsp,
 )
 from podcast_mcp.engines.media_probe import probe_media
@@ -35,7 +36,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import stamped_sha256
 from podcast_mcp.util.progress import ProgressReporter
 from podcast_mcp.util.progress.task import raise_if_cancel_requested, resolve_progress_task
-from podcast_mcp.util.workspace_paths import resolve_under_workspace
+from podcast_mcp.util.workspace_paths import workspace_relpath
 
 
 class DebleedPlan(BaseModel, frozen=True):
@@ -140,7 +141,7 @@ def _cached_outcomes(
 
 
 def _ready_plan(project: EpisodeProject, inputs: DebleedInputs) -> DebleedPlan | None:
-    """The plan for the live ``cfg_hash`` when it is readable and each planned WAV exists."""
+    """The live ``cfg_hash``'s plan when it is readable and each entry names its own WAV and inputs."""
     try:
         plan = DebleedPlan.model_validate_json(plan_path(project, inputs.cfg_hash).read_bytes())
     except (OSError, ValidationError):
@@ -149,11 +150,13 @@ def _ready_plan(project: EpisodeProject, inputs: DebleedInputs) -> DebleedPlan |
         t.id not in plan.tracks for t, _ in inputs.live_tracks
     ):
         return None
-    for meta in plan.tracks.values():
-        if meta is None:
-            continue
-        wav = resolve_under_workspace(project, meta.path)
-        if wav is None or not wav.is_file():
+    for tid, meta in plan.tracks.items():
+        wav = debleed_wav_path(project, tid, inputs.cfg_hash)
+        if meta is not None and not (
+            wav.is_file()
+            and meta.path == workspace_relpath(project, wav)
+            and (meta.config_hash, meta.source_sha256) == (inputs.cfg_hash, inputs.shas.get(tid))
+        ):
             return None
     return plan
 
@@ -213,7 +216,8 @@ def apply_prepared_debleed(
     plan = _ready_plan(project, inputs)
     if plan is None:
         raise CodedValueError(
-            "No de-bleed is prepared for the current audio and transcript; use debleed_tracks_tool.",
+            "The recordings, clips or transcript changed since bleed removal was prepared, or it "
+            "was never prepared; approve or run it again",
             code="debleed_stale",
         )
     outcomes = list(inputs.skipped)

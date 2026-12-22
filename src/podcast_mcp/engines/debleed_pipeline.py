@@ -57,6 +57,7 @@ from podcast_mcp.models import (
     TrackDebleed,
     Transcript,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import stamped_sha256
@@ -482,6 +483,10 @@ def _config_digest(
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
+def debleed_wav_path(project: EpisodeProject, tid: str, cfg_hash: str) -> Path:
+    return project.artifacts_dir() / "debleed" / f"{tid}_{cfg_hash[:16]}.wav"
+
+
 def _write_debleed_outputs(
     project: EpisodeProject,
     live_tracks: Sequence[tuple[Track, Path]],
@@ -507,7 +512,7 @@ def _write_debleed_outputs(
         if max_change <= 1e-6:
             written[tid] = None
             continue
-        out_path = out_dir / f"{tid}_{cfg_hash[:16]}.wav"
+        out_path = debleed_wav_path(project, tid, cfg_hash)
         write_pcm16_mono_wav(out_path, proc_arr, sample_rate)
         spans, reduction_db = extract_attenuated_spans(raw_arr, proc_arr, sample_rate)
         written[tid] = TrackDebleed(
@@ -572,6 +577,13 @@ def run_debleed_dsp(
         )
         final_aligned = v2_res.tracks
 
+    now = {t.id: stamped_sha256(p) for t, p in live_tracks}
+    v2_now = _v2_state_digest(project, live_tracks, reconciled_trs)
+    if _config_digest(cfg, now, offsets, sr, v2_digest=v2_now) != cfg_hash:
+        raise CodedValueError(
+            "A recording changed while bleed was being removed; approve or run it again",
+            code="debleed_stale",
+        )
     step("Writing audio")
     written = _write_debleed_outputs(
         project,

@@ -31,12 +31,11 @@ from podcast_mcp.services.document_sync.commands import (
 )
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
 from podcast_mcp.services.document_sync.expected_file import check_expected_file
-from podcast_mcp.services.document_sync.held_runs import prepare_held
+from podcast_mcp.services.document_sync.held_runs import is_prepared, prepare_held
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
 from podcast_mcp.services.document_sync.render_locks import held_render_lock
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
-from podcast_mcp.util.project_state import RenderLockOrderError
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.service import DocumentSyncService
@@ -141,6 +140,9 @@ class _Report:
     held: list[HeldEditSummary] = field(default_factory=list)
     dropped: list[str] = field(default_factory=list)
     asked: dict[str, Any] = field(default_factory=dict)
+    known: set[str] = field(default_factory=set)
+    decided: set[str] = field(default_factory=set)
+    approved: set[str] = field(default_factory=set)
 
 
 def _result_of(reply: Any) -> Mapping[str, Any]:
@@ -158,8 +160,9 @@ def approve_held(
 ) -> Mapping[str, Any] | None:
     from podcast_mcp.services.document_sync.service import _file_wire, existing_document_command
 
-    failed = prepare_held(svc, command, actor)
-    with held_render_lock(svc.ws.project, command), svc._project_ownership():
+    report = _Report()
+    ids = command.payload.get("ids") if command.type == "ApproveEdits" else None
+    with held_render_lock(svc.ws.project, ids), svc._project_ownership():
         store = svc._existing_store()
         if not approves_commands(command, actor, svc.ws.project) or (
             store is not None and existing_document_command(store, command) is not None
@@ -171,7 +174,17 @@ def approve_held(
             project_path=svc.ws.path,
         )
         command.expected_file = None
-        return _approve_each(svc, command, actor, intent, trusted_context, failed)
+        waiting = _approve_each(svc, command, actor, intent, trusted_context, report)
+    while waiting is not None:
+        failure = prepare_held(svc, waiting)
+        if failure is not None:
+            report.decided.add(waiting.id)
+            report.held.append(failure)
+        with held_render_lock(svc.ws.project, [waiting.id]), svc._project_ownership():
+            waiting = _approve_each(
+                svc, command, actor, intent, trusted_context, report, ready=waiting.id
+            )
+    return _approval_result(command, report)
 
 
 def _approve_each(
@@ -180,16 +193,26 @@ def _approve_each(
     actor: SubmitActor,
     intent: Intent | None,
     trusted_context: TrustedCommandContext,
-    failed: Mapping[str, HeldEditSummary],
-) -> Mapping[str, Any]:
+    report: _Report,
+    *,
+    ready: str | None = None,
+) -> EditDecision | None:
+    """Replay the requested items in order, up to the next one to prepare off the locks.
+
+    An earlier item can change what a de-bleed reads, so each is prepared only once the items
+    before it have landed. ``ready`` is the one just prepared.
+    """
     outer = dict(validate_payload("ApproveEdits", command.payload))
     requested = list(dict.fromkeys(map(str, outer["ids"])))
     project = svc.ws.project
-    known = {e.id for e in project.edit_decisions} | {
+    report.known = {e.id for e in project.edit_decisions} | {
         i for record in project.editorial.edit_log for i in record.decision_ids
     }
-    before = {e.id for e in project.edit_decisions}
-    report = _Report()
+    todo = [e for e in project.edit_decisions if e.id in requested and e.id not in report.decided]
+    waiting = next((e for e in todo if e.id != ready and is_prepared(e)), None)
+    if waiting is not None:
+        todo = todo[: todo.index(waiting)]
+    report.decided |= {e.id for e in todo}
 
     def submit(
         inner: DocumentCommand, context: TrustedCommandContext, credit: str | None = None
@@ -207,7 +230,7 @@ def _approve_each(
             )
         )
 
-    for run in _runs([e for e in project.edit_decisions if e.id in requested]):
+    for run in _runs(todo):
         if run[0].command_proposal is None:
             result = submit(
                 DocumentCommand(
@@ -227,25 +250,26 @@ def _approve_each(
             for key in ("needs_confirmation", "confirm_ids"):
                 if key in result:
                     report.asked.setdefault(key, result[key])
-        elif run[0].id in failed:
-            report.held.append(failed[run[0].id])
         else:
             _replay_held(run[0], command, submit, report)
     after = {e.id for e in svc.ws.project.edit_decisions}
     stayed = {h["id"] for h in report.held} | set(report.asked.get("confirm_ids") or [])
+    report.approved |= {e.id for e in todo} - after - stayed
+    return waiting
+
+
+def _approval_result(command: DocumentCommand, report: _Report) -> Mapping[str, Any]:
+    requested = list(dict.fromkeys(map(str, command.payload["ids"])))
     decided: dict[str, Any] = {
         "count": report.count,
         "held": report.held,
-        "unknown_ids": [i for i in requested if i not in known],
-        "approved_ids": [i for i in requested if i in before and i not in after | stayed],
+        "unknown_ids": [i for i in requested if i not in report.known | report.decided],
+        "approved_ids": [i for i in requested if i in report.approved],
         **report.asked,
     }
     if report.dropped:
         decided["dropped_chapter_titles"] = report.dropped
     return decided
-
-
-REAPPROVE_REASON = "It arrived while this approval was starting; approve it again"
 
 
 def _replay_held(
@@ -293,10 +317,6 @@ def _replay_held(
             mutation_epilogue(lambda p: settled.append(settle_command(p, item.id))),
         ):
             result = submit(inner, PROGRAMMATIC_COMMAND, item.author)
-    except RenderLockOrderError:
-        log.warning("held command %s arrived after the render-lock scan", item.id, exc_info=True)
-        stays(REAPPROVE_REASON, "replay_failed")
-        return
     except Exception as exc:
         log.warning("held command %s could not be replayed", item.id, exc_info=True)
         stays(str(exc), getattr(exc, "code", "replay_failed"))
