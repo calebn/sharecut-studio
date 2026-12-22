@@ -304,6 +304,7 @@ export const UPLOAD_DONE_COPY =
   "Saved to project and on the timeline. This device's copy clears automatically.";
 export const UPLOAD_STALLED_COPY =
   "Saving stalled. Resume saving, or download your full-quality recording.";
+export const UPLOAD_NO_ANSWER_COPY = "The server didn't answer.";
 export const KEEPER_ALL_RECLAIMED_COPY =
   "Every segment of your full-quality recording is saved to the project and cleared from this device, so there is nothing left to download.";
 export const KEEPER_RECLAIM_FAILED_COPY =

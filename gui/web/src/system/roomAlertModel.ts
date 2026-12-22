@@ -28,7 +28,6 @@ export type RoomAlertKind = (typeof ROOM_ALERT_PRIORITY)[number];
 
 type RoomAlertText = {
   state: StatusRowState;
-  /** `{name}` takes a person's name; generic, notice and the room-tone kinds take their own message. */
   title: string;
   nobody?: string;
   /** The one action's label. Absent when the alert has none. */
@@ -131,7 +130,6 @@ export type RoomAlertInput = {
   kind: RoomAlertKind;
   /** A person's name for host-offline and guest-cant-record. Missing or blank reads "The host" or "A guest". */
   name?: string;
-  /** The generic, notice or room-tone alert's own sentence. Missing or blank keeps the default. */
   message?: string;
   subject?: string;
   /** No audio only: the last mic check found nothing, so the title says what to try. */

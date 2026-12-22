@@ -6,11 +6,13 @@ import {
   uploadOutageEndsMs,
   uploadOutageGate,
 } from "../alertGates";
-import type { ByteSink } from "../keeper/store";
+import { type ByteSink, keeperSegmentPaths } from "../keeper/store";
+import { UPLOAD_NO_ANSWER_COPY } from "../types";
 import { isTransientUploadFailure } from "./http";
 import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
 import type {
   RecordUploadProgress,
+  UploadArgs,
   UploadObservation,
 } from "./useRecordUpload";
 
@@ -23,29 +25,36 @@ export function readStatus(
 ): Promise<RecordUploadStatus> {
   return withAbortTimeout(
     STATUS_TIMEOUT_MS,
-    "The server didn't answer.",
+    UPLOAD_NO_ANSWER_COPY,
     (signal) => transport.status(signal),
     cancel,
   );
 }
 
+export async function holdsKeeperSegment(
+  sink: ByteSink,
+  sessionId: string,
+  participantId: string,
+  takeIndex: number,
+): Promise<boolean> {
+  try {
+    const first = await keeperSegmentPaths(
+      sink,
+      sessionId,
+      participantId,
+      takeIndex,
+    ).next();
+    return !first.done;
+  } catch {
+    return true;
+  }
+}
+
 export function createHostProbe(deps: {
-  abort: AbortSignal;
-  readCommitted: () => {
-    sessionId: string | null;
-    participantId: string | null;
-    transport: RecordUploadTransport | null;
-    sink: ByteSink | null;
-    takeIndex: number;
-  };
+  signal: AbortSignal;
+  readCommitted: () => UploadArgs;
   quietSinceMs: () => number | null;
   currentPass: () => number | null;
-  holdsSegment: (
-    sink: ByteSink,
-    sessionId: string,
-    participantId: string,
-    takeIndex: number,
-  ) => Promise<boolean>;
   observe: (event: UploadObservation) => void;
 }): () => Promise<void> {
   let probing = false;
@@ -67,21 +76,21 @@ export function createHostProbe(deps: {
     probing = true;
     const probedPass = deps.currentPass();
     const startedAt = Date.now();
-    const current = () =>
+    const samePass = () =>
       probedPass !== null && deps.currentPass() === probedPass;
     try {
-      await readStatus(transport, deps.abort);
-      if (current()) {
+      await readStatus(transport, deps.signal);
+      if (samePass()) {
         deps.observe({ kind: "host-answered" });
       }
     } catch (cause) {
-      const holdsSegment = await deps.holdsSegment(
+      const holdsSegment = await holdsKeeperSegment(
         sink,
         sessionId,
         participantId,
         takeIndex,
       );
-      if (current()) {
+      if (samePass()) {
         deps.observe({
           kind: "pass-failed",
           cause,
@@ -109,7 +118,7 @@ export function afterFailure(
           transient:
             (was?.transient ?? true) && isTransientUploadFailure(event.cause),
           message: errorMessage(event.cause),
-          probed: (was?.probed ?? true) && event.probed,
+          probedOnly: (was?.probedOnly ?? true) && event.probed,
         },
       }
     : {};
@@ -123,11 +132,11 @@ export function useOutageGate(
 ): RecordUploadProgress {
   const audio = progress.outage?.audio;
   const calmUntilMs = audio?.transient ? uploadOutageEndsMs(audio) : null;
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const [passedDeadlineMs, setPassedDeadlineMs] = useState(0);
   useEffect(() => {
     if (calmUntilMs === null) return;
     const timer = window.setTimeout(
-      () => setElapsedMs(calmUntilMs),
+      () => setPassedDeadlineMs(calmUntilMs),
       Math.max(0, calmUntilMs - Date.now()),
     );
     return () => window.clearTimeout(timer);
@@ -135,13 +144,11 @@ export function useOutageGate(
   return useMemo(() => {
     const gate = uploadOutageGate(
       audio,
-      calmUntilMs !== null && elapsedMs >= calmUntilMs
-        ? calmUntilMs
-        : (audio?.sinceMs ?? 0),
+      Math.max(passedDeadlineMs, audio?.sinceMs ?? 0),
     );
     if (gate === null) return progress;
     return gate === "calm"
       ? { ...progress, error: null, retrying: true }
       : { ...progress, error: audio?.message ?? progress.error };
-  }, [progress, audio, calmUntilMs, elapsedMs]);
+  }, [progress, audio, passedDeadlineMs]);
 }
