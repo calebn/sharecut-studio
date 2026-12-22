@@ -263,7 +263,7 @@ class TestChunkRenderMuxAndDigest:
             options=opts,
         )
         fc = argv[argv.index("-filter_complex") + 1]
-        assert "trim=start=0.000000:duration=60.000000,setpts=PTS-STARTPTS" in fc
+        assert "setpts=PTS-(0.000000+0.002)/TB," in fc
         assert "crop=3840:2160:0:0,scale=3840:2160:flags=lanczos,setsar=1" in fc
         assert "overlay=x=0:y=0:enable='between(t,5.000000,15.000000)'" in fc
         assert r"ass=filename=export/ep\\:1\\\'captions\\\'.ass" in fc
@@ -287,7 +287,7 @@ class TestChunkRenderMuxAndDigest:
             ),
         )
         shifted_fc = shifted_argv[shifted_argv.index("-filter_complex") + 1]
-        assert "trim=start=0.500000:duration=60.000000,setpts=PTS-STARTPTS" in shifted_fc
+        assert "setpts=PTS-(0.500000+0.002)/TB," in shifted_fc
         assert "overlay=x=0:y=0:enable='between(t,5.000000,15.000000)'" in shifted_fc
         assert shifted_argv[shifted_argv.index("-ss") + 1] == "12.000000"
         assert shifted_argv[shifted_argv.index("-t") + 1] == "60.500000"

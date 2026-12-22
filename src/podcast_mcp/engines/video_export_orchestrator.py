@@ -291,11 +291,15 @@ class IncrementalRenderPlan(_DictMixin):
     chunks_to_render: tuple[IncrementalChunkEntry, ...]
 
 
+# Raise this when the same plan renders to different frames, so cached chunks are made again.
+_CHUNK_RENDER_REV = "v2"
+
+
 def compute_chunk_subplan_hash(chunk: ExportChunkSpec, encoder: EncoderCandidate) -> str:
     c, enc = _v.is_(chunk, ExportChunkSpec, "chunk"), _v.is_(encoder, EncoderCandidate, "encoder")
     keys = ("preset_id", "width", "height", "frame_count", "captions_digest")
     pl: dict[str, Any] = {k: getattr(c, k) for k in keys}
-    pl["version"], pl["fps"] = "v1", {"num": c.fps.num, "den": c.fps.den}
+    pl["version"], pl["fps"] = _CHUNK_RENDER_REV, {"num": c.fps.num, "den": c.fps.den}
     pl["codec"], pl["encoder_tier"], pl["encoder_name"] = enc.codec, enc.tier, enc.encoder_name
     pl["shot_spans"] = [s.to_dict() for s in c.shot_spans]
     pl["overlays"] = [o.to_dict() for o in c.overlays]

@@ -230,7 +230,8 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
     assert "[0:v]setsar=1[v0]" in fc
     # Tile 1 (hero left 960x1080 from 1920x1080 -> auto center cover crop to 960x1080)
     assert (
-        "[1:v]trim=start=0.000000:duration=1.000000,setpts=PTS-STARTPTS,"
+        "[1:v]settb=AVTB,setpts=PTS-(0.000000+0.002)/TB,"
+        "tpad=stop_mode=clone:stop_duration=3.000000,fps=fps=30:start_time=0:round=up,trim=end_frame=30,"
         "crop=960:1080:480:0,scale=960:1080" in fc
     )
     assert "[v0][tile1]overlay=x=0:y=0:shortest=0[comp1]" in fc

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -558,3 +559,82 @@ def test_track_local_gap_and_backward_jump_preserve_60s_cap_and_shots(tmp_path: 
     jump_pieces = partition_export_pieces(ws_jump.project, 80.0, fps)
     assert len(jump_pieces) == 2
     assert all(0.0 < end - start <= 60.0 + 1e-9 for _, start, end, _ in jump_pieces)
+
+
+@pytest.mark.parametrize("rate", [(30, 1), (30_000, 1001), (24, 1)])
+def test_a_cut_keeps_the_other_pieces_cached(tmp_path: Path, rate: tuple[int, int]) -> None:
+    ws = _setup_240s_ws(tmp_path / "ep_rate")
+    fps = _vp.FrameRate(*rate)
+    before = partition_export_pieces(ws.project, 240.0, fps)
+    after = partition_export_pieces(_apply_interior_cut(ws, 15.0, 16.5).project, 238.5, fps)
+    assert [frames for *_, frames in after[1:-1]] == [frames for *_, frames in before[1:-1]]
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        [(0.0, 60.01), (120.0, 240.0)],
+        [(0.0, 120.005), (30.0, 100.0)],
+        [(59.99, 120.0)],
+        [(0.0, 0.01)],
+    ],
+)
+def test_a_piece_too_short_to_show_joins_its_neighbour(
+    tmp_path: Path, kept: list[tuple[float, float]]
+) -> None:
+    ws = _setup_240s_ws(tmp_path / "ep_tiny")
+    lead = ws.project.timeline.clips[0]
+    clips: list[Clip] = []
+    at = 0.0
+    for n, (start, end) in enumerate(kept):
+        clips.append(
+            Clip(
+                id=f"c{n}",
+                track_id=lead.track_id,
+                source_id=lead.source_id,
+                source_start=start,
+                source_end=end,
+                timeline_start=at,
+            )
+        )
+        at = round(at + end - start, 6)
+    ws.project.timeline.clips = clips
+    pieces = partition_export_pieces(ws.project, at, _vp.FrameRate(30, 1))
+
+    assert pieces[0][1] == 0.0
+    assert pieces[-1][2] == pytest.approx(at)
+    assert all(a[2] == b[1] for a, b in itertools.pairwise(pieces))
+    assert all(frames >= 1 for *_, frames in pieces)
+    assert sum(frames for *_, frames in pieces) == max(1, round(at * 30))
+
+
+@pytest.mark.parametrize("rate", [(30, 1), (30_000, 1001), (24, 1)])
+def test_many_cuts_do_not_add_up_to_lost_frames(tmp_path: Path, rate: tuple[int, int]) -> None:
+    project = _setup_240s_ws(tmp_path / "ep_many").project
+    clips: list[Clip] = []
+    at = 0.0
+    for n in range(60):
+        # Each clip replays earlier audio, so every join is also a piece boundary.
+        start = 100.0 - n * 1.5
+        clips.append(
+            Clip(
+                id=f"c{n}",
+                track_id=project.timeline.clips[0].track_id,
+                source_id=project.timeline.clips[0].source_id,
+                source_start=start,
+                source_end=start + 1.217,
+                timeline_start=at,
+            )
+        )
+        at = round(at + 1.217, 6)
+    project.timeline.clips = clips
+    fps = _vp.FrameRate(*rate)
+
+    pieces = partition_export_pieces(project, at, fps)
+
+    assert len(pieces) >= 60
+    shown = 0
+    for _index, start, _end, frames in pieces:
+        assert abs(shown / fps.fps - start) <= 0.5 / fps.fps + 1e-6
+        shown += frames
+    assert shown == round(at * fps.fps)
