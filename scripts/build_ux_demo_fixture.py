@@ -12,10 +12,12 @@ Usage:
 
 from __future__ import annotations
 
-import json
+import shutil
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+
+from podcast_mcp.models import EpisodeProject, load_project, save_project
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "tests" / "fixtures" / "aligned_dialogue"
@@ -45,9 +47,9 @@ def main() -> int:
             link.unlink()
         link.symlink_to(target)
 
-    data = json.loads((SRC / "episode.sharecut").read_text(encoding="utf-8"))
+    data = load_project(SRC / "episode.sharecut").model_dump(mode="json", by_alias=True)
     data["meta"]["name"] = "ShareCut Studio UX demo"
-    data["meta"]["workspace_dir"] = "."
+    data["meta"]["workspace_dir"] = str(DEST)
     data["meta"]["created_at"] = _now()
 
     data["editorial"] = {
@@ -194,11 +196,9 @@ def main() -> int:
         "active_version_id": None,
     }
 
-    # Drop duplicated top-level edit_decisions if present on older dumps
-    data.pop("edit_decisions", None)
-
     out = DEST / "episode.sharecut"
-    out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    shutil.rmtree(DEST / "objects", ignore_errors=True)
+    save_project(EpisodeProject.model_validate(data), out)
 
     (DEST / "README.md").write_text(
         """# sharecut_ux_demo
@@ -227,10 +227,7 @@ Screenshots for the UX site: `make ux-demo-screens`.
         encoding="utf-8",
     )
 
-    sys.path.insert(0, str(ROOT / "src"))
-    from podcast_mcp.project.store import ProjectStore
-
-    proj = ProjectStore(out).load()
+    proj = load_project(out)
     assert proj.meta.name == "ShareCut Studio UX demo"
     assert any(not d.applied for d in proj.edit_decisions)
     assert proj.review and len(proj.review.comments) >= 2
