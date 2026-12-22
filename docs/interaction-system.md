@@ -397,11 +397,12 @@ evidence:
 - #4947 F1, owner approval cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj: hold-to-choose tip on the first ambiguous tap
 - #4947 F8 follow-up to #5176: tablet action-bar overlap and large-text narrow-clip end-handle occlusion reproduced in real Chromium
 enforced-by:
-- gui/web/src/utils/coachTip.test.ts::holds the five lines the spec names
+- gui/web/src/utils/coachTip.test.ts::holds the six lines the spec and the phone Script name
 - gui/web/src/timeline/hitRouting.test.ts::taps the winner on a release within the slop, while the pointer is live
 - gui/web/e2e/touch-chooser.spec.ts::the first ambiguous touch teaches the hold once without changing the tap
 - gui/web/src/system/useCoachTip.test.tsx::goes on the next press elsewhere and is remembered
 - gui/web/src/stage/frame/StageFrame.test.tsx::says nothing on a tablet, where two-finger tap does not undo
+- gui/web/src/stage/edit/script/ScriptHost.selectTip.test.tsx::teaches the first selection gesture on a phone Script, then goes on the next press and stays gone
 - gui/web/src/system/ScriptPane.select.test.tsx::draws the hint beside the grips, hung off the pane
 - gui/web/src/system/handleHintPlace.test.ts::flips above the start grip when the end sits near the foot of the view
 - gui/web/src/system/handleHintPlace.test.ts::returns null when the tip is taller than what is on screen
@@ -430,6 +431,7 @@ region's transient UI without adding a gesture listener.
 | Drag the edges to trim | the first touch that selects an editable clip | drawn on the screen and portaled to `main`, not inside the clip: at the selected clip's start, above it, else below it, else over it past the handle, held inside the lanes' visible window, clear of selected trim handles, reachable fade corners, the Edit corner and floating Selection actions (no clear spot: unshown for that tap, shown on the next) |
 | Hold to choose between overlapping items | the first settled touch tap where the same resolver would open the chooser on a hold | beside the tap inside the visible lanes, clear of the tap point, selected trim handles, reachable fade corners, Edit corner and floating Selection actions; the tap still selects or opens its ordinary target (no clear spot: unshown, not spent) |
 | Drag the handles to adjust | the first touch selection in the Script | beside the end grip, in the pane's text |
+| Touch and hold a word to select it | the first time a phone Script has words | hung above the foot of the Script, clear of the dock; goes on the next press |
 | Two-finger tap to undo | the first toast that offers history Undo, on the phone shell only | at the header's inline end, below the stage's control bar, so no header control or the surface switch is covered |
 | Drag across a lane to select | the first press that arms the Select range toggle, on the tablet and desktop shells | over the toggle |
 
