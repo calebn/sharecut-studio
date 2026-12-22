@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { concatBytes, fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import {
   type BrowserVideoFragment,
   DEFAULT_FRAGMENT_DURATION_MS,
@@ -51,6 +52,10 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
     };
     const seenMimes: string[] = [];
 
+    const init = fmp4Init();
+    const chunks = [0, 1, 2].map((i) =>
+      fmp4Fragment({ startSec: i * 2, durationSec: 2, fill: i + 1 }),
+    );
     const b0 = deferred<ArrayBuffer>();
     const b1 = deferred<ArrayBuffer>();
     const fragments: BrowserVideoFragment[] = [];
@@ -88,8 +93,7 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
               // Emit a final empty blob + final payload on stop.
               rec.ondataavailable?.({ data: makeBlob(new Uint8Array(0)) });
               rec.ondataavailable?.({
-                data: makeBlob(new Uint8Array([9, 9])),
-                timecode: 6_000,
+                data: makeBlob(chunks[2] as Uint8Array),
               });
               rec.onstop?.();
             },
@@ -106,32 +110,25 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
     expect(seenMimes.length).toBeGreaterThan(0);
 
     // Emit chunk 0 (slow arrayBuffer) then chunk 1 (fast arrayBuffer).
-    recorder.ondataavailable?.({
-      data: makeBlob(new Uint8Array([1, 2]), b0.promise),
-      timecode: 2_000,
-    });
-    recorder.ondataavailable?.({
-      data: makeBlob(new Uint8Array([3, 4, 5]), b1.promise),
-      timecode: 4_000,
-    });
+    const first = concatBytes(init, chunks[0] as Uint8Array);
+    const second = chunks[1] as Uint8Array;
+    recorder.ondataavailable?.({ data: makeBlob(first, b0.promise) });
+    recorder.ondataavailable?.({ data: makeBlob(second, b1.promise) });
 
     // Resolve chunk 1 first, before chunk 0!
-    b1.resolve(new Uint8Array([3, 4, 5]).buffer);
+    b1.resolve(second.slice().buffer);
     await Promise.resolve();
     await Promise.resolve();
     expect(fragments).toEqual([]);
 
-    b0.resolve(new Uint8Array([1, 2]).buffer);
+    b0.resolve(first.slice().buffer);
     const stopPromise = session.stop();
     await session.stop(); // Idempotent stop check.
     await stopPromise;
 
     expect(recorder.stoppedCount).toBe(1);
-    expect(fragments.map((f) => Array.from(f.data))).toEqual([
-      [1, 2],
-      [3, 4, 5],
-      [9, 9],
-    ]);
+    expect(fragments.map((f) => f.data)).toEqual(chunks);
+    expect(fragments.map((f) => f.initData)).toEqual([init, init, init]);
     expect(fragments.map((f) => f.ptsSec)).toEqual([2, 4, 6]);
   });
 
@@ -188,17 +185,17 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
     await session.stop();
   });
 
-  it("computes accurate durations across jittered epoch timecodes without losing fragmentSec on chunk 1", async () => {
+  function recordBlobs(blobs: readonly Uint8Array[]) {
     let recorder!: MediaRecorderLike;
     const fragments: BrowserVideoFragment[] = [];
-
+    const onError = vi.fn();
     const session = startBrowserVideoCapture({
       tier: "K3",
       stream: makeStream(),
-      initialRung: "1080p30",
       onFragment: (frag) => {
         fragments.push(frag);
       },
+      onError,
       factories: {
         isMediaRecorderTypeSupported: () => true,
         createMediaRecorder: (_stream, opts) => {
@@ -220,24 +217,57 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
         },
       },
     });
+    for (const blob of blobs) {
+      recorder.ondataavailable?.({
+        data: makeBlob(blob),
+        timecode: 2_000,
+      });
+    }
+    return session.stop().then(() => ({ fragments, onError }));
+  }
 
-    recorder.ondataavailable?.({
-      data: makeBlob(new Uint8Array([1])),
-      timecode: 1_700_000_002_000,
-    });
-    recorder.ondataavailable?.({
-      data: makeBlob(new Uint8Array([2])),
-      timecode: 1_700_000_004_005,
-    });
-    recorder.ondataavailable?.({
-      data: makeBlob(new Uint8Array([3])),
-      timecode: 1_700_000_005_995,
+  it("times each fragment from its boxes and never counts the header as media", async () => {
+    const init = fmp4Init();
+    const a = fmp4Fragment({ startSec: 0, durationSec: 5.05 });
+    const b = fmp4Fragment({ startSec: 5.05, durationSec: 5.05 });
+    const c = fmp4Fragment({
+      startSec: 10.1,
+      durationSec: 0.9,
+      defaultDuration: true,
     });
 
-    await session.stop();
+    const { fragments, onError } = await recordBlobs([init, a, b, c]);
 
-    expect(fragments.map((f) => f.durationSec)).toEqual([2, 2.005, 1.99]);
-    expect(fragments.map((f) => f.ptsSec)).toEqual([2, 4.005, 5.995]);
+    expect(onError).not.toHaveBeenCalled();
+    expect(fragments.map((f) => f.durationSec)).toEqual([5.05, 5.05, 0.9]);
+    expect(fragments.map((f) => f.ptsSec)).toEqual([5.05, 10.1, 11]);
+    expect(fragments.map((f) => f.initData)).toEqual([init, init, init]);
+  });
+
+  it("emits whole boxes when blobs split them", async () => {
+    const init = fmp4Init();
+    const a = fmp4Fragment({ startSec: 3, durationSec: 2 });
+    const b = fmp4Fragment({ startSec: 5, durationSec: 2, fill: 7 });
+    const all = concatBytes(init, a, b);
+
+    const { fragments } = await recordBlobs([
+      all.slice(0, 11),
+      all.slice(11, init.length + 30),
+      all.slice(init.length + 30, all.length - 3),
+      all.slice(all.length - 3),
+    ]);
+
+    expect(fragments.map((f) => f.data)).toEqual([a, b]);
+    expect(fragments.map((f) => f.ptsSec)).toEqual([2, 4]);
+  });
+
+  it("reports a recording that is not fragmented MP4", async () => {
+    const { fragments, onError } = await recordBlobs([
+      new Uint8Array([0, 0, 0, 9, 109, 100, 97, 116, 1]),
+    ]);
+
+    expect(fragments).toEqual([]);
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 });
 
