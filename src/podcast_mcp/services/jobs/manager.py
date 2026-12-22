@@ -914,8 +914,7 @@ class JobManager:
                 on_model_wait=capture_retry,
                 on_step_reuse=reporter.record_step_reuse,
             )
-        job.result_step = run_result.last_step
-        job.result_steps = list(run_result.steps)
+        job.result_step, job.result_steps = run_result.last_step, list(run_result.steps)
         job_result = run_result.job_result()
         return "Pipeline complete", None if job_result is None else dict(job_result)
 
