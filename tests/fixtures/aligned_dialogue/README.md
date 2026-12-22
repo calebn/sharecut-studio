@@ -23,7 +23,7 @@ also does not represent spontaneous podcast speech or natural conversational ove
 `provenance.json` records source and output hashes and placements. Raw WAVs are
 48 kHz mono PCM16 and exactly 60 seconds. `sources/` contains padded originals
 of 90 and 180 seconds, with raw audio at ingest offsets 0 and 98 seconds.
-Project transcripts, mirrors, and `../canned_transcript_aligned.json` all use the
+Project transcripts and `../canned_transcript_aligned.json` both use the
 published words shifted by the same placement offsets. Canned confidence is
 seeded test metadata, not measured ASR confidence.
 

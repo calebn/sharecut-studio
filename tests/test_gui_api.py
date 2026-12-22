@@ -1189,7 +1189,7 @@ def test_map_transcript_suppressed_only_row_unmappable_without_clip() -> None:
 
 
 def test_map_transcript_no_suppressed_only_row_for_stale_combined() -> None:
-    """A track with unsuppressed words but no input row is stale combined.json, not all-suppressed (#758)."""
+    """A track with unsuppressed words but no input row is a stale combined transcript, not all-suppressed (#758)."""
     p = _minimal()
     p.transcripts = [
         Transcript(

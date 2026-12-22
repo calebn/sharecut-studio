@@ -10,7 +10,7 @@ For regression fixtures and CI thresholds, see [fixture-catalog.md](fixture-cata
 
 For each word window, reconciliation compares RMS on the word's own track against every other dialogue track at the same timeline position, or, for a mic with a measured bleed path into this one, at that path's copy lag ([below](#words-are-judged-at-the-copy-lag-1052); `compute_word_audibility_map` in `audio_audit.py`).
 
-**Zero-duration / sub-5ms words** (ASR junk with `start == end`) cannot be RMS-measured. Isolated ones are tagged **`inaudible`** with `reason: zero_duration_word` so reconcile can suppress them out of `combined.json`. When the same track has **normal-duration neighbors** on both sides, the token is tagged **`deferred`** (`sandwiched_zero_duration_word`) and is **not** auto-suppressed — keeps glue words like `what` between `know` and `I'm`.
+**Zero-duration / sub-5ms words** (ASR junk with `start == end`) cannot be RMS-measured. Isolated ones are tagged **`inaudible`** with `reason: zero_duration_word` so reconcile can suppress them out of the combined transcript. When the same track has **normal-duration neighbors** on both sides, the token is tagged **`deferred`** (`sandwiched_zero_duration_word`) and is **not** auto-suppressed — keeps glue words like `what` between `know` and `I'm`.
 
 **Short words** (about **40-100 ms**) are judged by the loudest **10 ms** frame in the mapped window, not the span mean, so a brief function word between confident neighbours is not marked inaudible when only the mean sits under the voice floor (#1594).
 

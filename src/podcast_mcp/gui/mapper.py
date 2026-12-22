@@ -411,8 +411,8 @@ def _suppressed_only_rows(
     any unsuppressed word, or one that already has a row in the input
     combined transcript, gets no synthetic rows — that combined transcript
     is either accurate or (if a word is unsuppressed with no row) stale, and
-    this function does not try to repair it. ``combined.json`` /
-    ``merge_transcripts`` output is unchanged; these rows exist only in the
+    this function does not try to repair it. The saved combined
+    transcript and ``merge_transcripts`` output are unchanged; these rows exist only in the
     GUI view. Rows come back in track order (each track's runs ascending);
     the caller sorts them into the transcript by timeline position.
     """

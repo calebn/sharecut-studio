@@ -146,7 +146,7 @@ it cannot attest that a private installer was delivered. Follow the
 
 ## Upgrade after a real format break
 
-`podcast episode upgrade` upgrades workspaces from any version in the `STEPS` table (`models/project_format.py`, `2.0` through `2.25`) to the current one, `2.26`. [episode-format-v2.md](episode-format-v2.md#version-policy) says what each version added. The guard invokes this fixed command for every released fixture
+`podcast episode upgrade` upgrades workspaces from any version in the `STEPS` table (`models/project_format.py`, `2.0` through `2.27`) to the current one, `2.28`. [episode-format-v2.md](episode-format-v2.md#version-policy) says what each version added. The guard invokes this fixed command for every released fixture
 older than the current version:
 
 ```bash

@@ -219,7 +219,7 @@ def _canonical_transcript_names(project: EpisodeProject) -> set[str]:
 def _cache_file(project: EpisodeProject, cache_id: str, name: str) -> Path:
     if name in _canonical_transcript_names(project):
         raise CodedValueError(
-            f"transcript cache collides with a canonical mirror: {cache_id}",
+            f"transcript cache collides with a retired transcript file name: {cache_id}",
             code="transcript_cache_collision",
         )
     directory = project.transcripts_dir()
