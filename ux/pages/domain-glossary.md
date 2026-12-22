@@ -142,6 +142,7 @@ Clips are the bridge. The product should rarely ask users to convert clocks manu
 ```text
 my_episode/
 ├── episode.sharecut   ← source of truth (v2)
+├── objects/               ← transcript words (keep with episode.sharecut)
 ├── raw/                   ← source audio (never overwritten by edits)
 ├── transcripts/           ← cache only (not authoritative)
 ├── history/

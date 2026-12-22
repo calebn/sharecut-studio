@@ -40,7 +40,7 @@ Episode workspaces have two protection layers:
 - Adapters in `cli/` and `mcp/tools/` call **one** service method; they do not call `save()` or domain mutators directly.
 - Skills compose MCP/CLI primitives and must point the host to undo (Studio or `podcast undo`; an agent is refused `history_undo` by default; at agent review `off` it may undo only its own head step) when a workflow batches mutations.
 
-**Anti-patterns:** `ws.save()` after changing transcripts or edit decisions; one-off Python scripts that call `correct_word` / `cut_time_range` on a loaded project without `mutate`; hand-editing mirrored `transcripts/{track}.json` (canonical data is `episode.sharecut`).
+**Anti-patterns:** `ws.save()` after changing transcripts or edit decisions; one-off Python scripts that call `correct_word` / `cut_time_range` on a loaded project without `mutate`; hand-editing `episode.sharecut` or `objects/` (canonical words are in `objects/`, referenced by the project file).
 
 GUI move feedback uses the nullable history entry from its own command reply.
 Its captured document scope guards queued work, feedback, and rollback across

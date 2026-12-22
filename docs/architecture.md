@@ -137,7 +137,7 @@ snapshot returned by `TranscriptContext.transcription_vocabulary()`.
 `TranscriptService`. `TranscriptPrecorrectService` converts context writer lock
 timeouts to `TranscriptContextBusyError`; adapters handle the service error.
 
-ASR caches are derived files, separate from canonical transcript mirrors.
+ASR caches are derived files, separate from the canonical transcript words in `objects/`.
 `TranscriptionEngine` retains two input variants per exact job/audio family.
 ASR and alignment publication share that family's `artifacts/transcript-cache-*.lock`;
 inference runs outside it. The persistence contract is in [persistence.md](persistence.md).
