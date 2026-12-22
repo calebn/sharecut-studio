@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { postDocumentCommand, postHistoryMove } from "./documentCommand";
