@@ -12,8 +12,8 @@ const LANE = `[data-testid="${timelineTestIds.lane}"]`;
  * How a folded stacked workspace draws the Script. "full" keeps its floor, and
  * the lanes give way to it. Below that floor under the lanes' CSS floor, it is
  * "clipped" when every lane is whole under that floor, so the lanes keep their
- * room; "hidden" when nothing at all is left for it, or when the room it would
- * keep is what cuts a track (large text raises the lanes past the CSS floor).
+ * room; "hidden" when less than its toolbar would be left, or when the room it
+ * would keep is what cuts a track (large text raises the lanes past the floor).
  */
 export type ScriptRoom = "full" | "clipped" | "hidden";
 
@@ -37,7 +37,10 @@ export function scriptRoom(workspace: HTMLElement): ScriptRoom | null {
     first.top - column.getBoundingClientRect().top + scroller.scrollTop;
   const lane = Math.min(first.height, shortTouchFloorPx(rootFontPx()));
   const whole = lanesTop + lanes.length * lane;
-  if (whole <= floor) return "clipped";
+  if (whole <= floor) {
+    const toolbar = tokenHeightPx(workspace, "--touch-fixed");
+    return room - floor >= toolbar ? "clipped" : "hidden";
+  }
   return whole <= room ? "hidden" : "full";
 }
 

@@ -920,8 +920,8 @@ for (const cell of [...DOCK_CELLS, ...SHORT_CELLS]) {
           localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
         });
         await openProject(page, projectPath);
-        await openScript(page);
         await setRootFontSize(page, 32);
+        await openScript(page);
         const marginOf = () =>
           page
             .locator(".stage-frame-body")
@@ -1091,8 +1091,8 @@ test.describe("Short-frame band sweep at 800px and 200% text", () => {
         localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
       });
       await openProject(page, projectPath);
-      await openScript(page);
       await setRootFontSize(page, 32);
+      await openScript(page);
       for (const height of [300, 320, 330, 340, 360, 390, 420, 450, 460]) {
         await page.setViewportSize({ width: 800, height });
         await expect(page.locator("html")).toHaveAttribute(

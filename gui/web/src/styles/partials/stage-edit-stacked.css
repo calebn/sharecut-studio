@@ -39,7 +39,8 @@ html[data-frame-short] .edit-workspace--stacked .edit-script {
 /* Every lane is whole without the Script's floor under it (useScriptFits): the
    lanes keep their room and the Script is clipped to the rest. */
 html[data-frame-short] .edit-workspace--lanes-first .edit-timeline-col {
-  min-block-size: min(var(--stage-stacked-lanes-min), 100%);
+  flex-basis: min(var(--stage-stacked-lanes-min), 100%);
+  flex-shrink: 0;
 }
 
 html[data-frame-short] .edit-workspace--lanes-first .edit-script {

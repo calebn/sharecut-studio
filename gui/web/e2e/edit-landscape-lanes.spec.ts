@@ -156,3 +156,40 @@ for (const px of [16, 24]) {
     });
   });
 }
+
+test("914x331 gives the Script the room left under the whole lanes", async ({
+  page,
+}) => {
+  await openShort(page, { width: 914, height: 331 }, 16, async () => {
+    await expectEveryLaneWhole(page);
+    await expect(page.locator(".edit-script")).toBeVisible();
+    await expect
+      .poll(async () =>
+        Math.round(
+          (await page.locator(".edit-script").boundingBox())?.height ?? 0,
+        ),
+      )
+      .toBeGreaterThanOrEqual(44);
+    await expectNothingBehindPlayer(page);
+    await page.keyboard.press("Escape");
+    const tools = page.getByRole("button", { name: /^Tools/ });
+    const toggle = page.getByRole("button", { name: "Show or hide Script" });
+    await tools.click();
+    await toggle.click();
+    await expect(page.locator(".edit-script")).toBeHidden();
+    await toggle.click();
+    await expect(page.locator(".edit-script")).toBeVisible();
+  });
+});
+
+for (const height of [288, 300]) {
+  test(`914x${height} has no room for the Script toolbar, so it is hidden`, async ({
+    page,
+  }) => {
+    await openShort(page, { width: 914, height }, 16, async () => {
+      await expectEveryLaneWhole(page);
+      await expect(page.locator(".edit-script")).toBeHidden();
+      await expectNothingBehindPlayer(page);
+    });
+  });
+}
