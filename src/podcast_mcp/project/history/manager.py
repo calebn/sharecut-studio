@@ -364,11 +364,10 @@ class HistoryManager:
         history = self._load_index(project)
         if index < 0 or index >= len(history.entries):
             raise ValueError(f"History index out of range: {index}")
+        # Read first: a refused jump leaves the cursor where it was (#6580).
+        snapshot = self._read_step(project, history.entries[index])
         history.cursor = index
-        entry = history.entries[history.cursor]
-        apply_snapshot_to_project(
-            project, self._read_step(project, entry), keep_review_versions=True
-        )
+        apply_snapshot_to_project(project, snapshot, keep_review_versions=True)
         project.history = history
         self._save_index(project)
         return self.status(project)

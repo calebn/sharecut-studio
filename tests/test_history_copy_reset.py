@@ -134,3 +134,34 @@ def test_the_host_route_answers_a_missing_step_with_its_code(minimal_project: Pa
 
     assert response.status_code == 400, response.text
     assert response.headers["X-Sharecut-Error-Code"] == "history_step_missing"
+
+
+def test_a_refused_jump_to_a_missing_step_leaves_the_cursor_and_later_steps(
+    minimal_project: Path,
+) -> None:
+    _chapter(minimal_project, "Intro")
+    _chapter(minimal_project, "Two")
+    _drop_snapshot(minimal_project, 0)
+    ws = ProjectWorkspace.open(minimal_project)
+    cursor = ws.project.history.cursor
+    steps = len(ws.project.history.entries)
+
+    with pytest.raises(CodedValueError) as refused:
+        HistoryService(ws).goto(0)
+
+    assert refused.value.code == "history_step_missing"
+    assert ws.project.history.cursor == cursor
+    TimelineService(ws).add_chapter(9.0, "Three")
+    assert len(load_project(minimal_project).history.entries) > steps
+    assert _titles(minimal_project) == ["Intro", "Two", "Three"]
+
+
+def test_a_diff_against_a_missing_step_is_refused_in_words(minimal_project: Path) -> None:
+    _chapter(minimal_project, "Intro")
+    _chapter(minimal_project, "Two")
+    _drop_snapshot(minimal_project, 0)
+
+    with pytest.raises(CodedValueError) as refused:
+        HistoryService(ProjectWorkspace.open(minimal_project)).diff(from_index=0, to_index=1)
+
+    assert refused.value.code == "history_step_missing"
