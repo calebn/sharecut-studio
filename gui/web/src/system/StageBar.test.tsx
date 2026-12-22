@@ -329,6 +329,13 @@ describe("the phone tab bar paints a tap before it switches", () => {
     },
   );
 
+  it("highlights the new stage at once when it changes during the wait", () => {
+    storeBar();
+    tap("Review");
+    act(() => useDawStore.setState(elsewhere.stage));
+    expect(current()).toEqual(["Deliver"]);
+  });
+
   it.each(["stage", "project"] as const)(
     "drops the pick when the %s changes after the bar unmounts",
     (what) => {
