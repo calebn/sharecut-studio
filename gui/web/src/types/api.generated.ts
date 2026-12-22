@@ -1532,7 +1532,7 @@ export interface GuestReviewPictureEgressBudgetResponse {
   nextSegmentBytes?: number | null;
 }
 
-/** One sanitized video proxy or full-resolution still entry. */
+/** One sanitized video proxy or full-resolution still entry. ``startSec`` and ``endSec`` are on the edited timeline. The file plays from ``mediaStartSec`` (0 when absent) at ``mediaRate`` (1 when absent); 0 holds that frame. */
 export interface GuestReviewPictureManifestEntryResponse {
   tier: "proxy_360p" | "proxy_540p" | "full_res_still";
   uri: string;
@@ -1541,6 +1541,9 @@ export interface GuestReviewPictureManifestEntryResponse {
   bytes?: number | null;
   startSec?: number | null;
   endSec?: number | null;
+  mediaStartSec?: number | null;
+  mediaRate?: number | null;
+  cameraId?: string | null;
 }
 
 /** Sanitized guest-safe proxy/still manifest. */

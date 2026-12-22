@@ -5,6 +5,8 @@ import { REVIEW_SEGMENT_DURATION_SEC } from "../video/reviewPicture";
 export type VideoClockSyncOptions = {
   readonly segmentStartSec: number;
   readonly segmentEndSec?: number;
+  readonly mediaStartSec?: number;
+  readonly mediaRate?: number;
   readonly lipOffsetMs?: number;
   readonly fps?: number;
 };
@@ -55,6 +57,8 @@ export function syncVideoElementToAudioClock(
       segmentStartSec,
       options.segmentEndSec,
     ),
+    mediaStartSec: options.mediaStartSec,
+    mediaRate: options.mediaRate,
     actualLocalSec: Number.isFinite(video.currentTime) ? video.currentTime : 0,
     isPlaying: storeState.isPlaying,
     fps: options.fps,

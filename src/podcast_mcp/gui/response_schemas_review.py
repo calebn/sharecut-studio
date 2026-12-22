@@ -130,7 +130,11 @@ class _DropNoneReviewModel(BaseModel):
 
 
 class GuestReviewPictureManifestEntryResponse(_DropNoneReviewModel):
-    """One sanitized video proxy or full-resolution still entry."""
+    """One sanitized video proxy or full-resolution still entry.
+
+    ``startSec`` and ``endSec`` are on the edited timeline. The file plays from
+    ``mediaStartSec`` (0 when absent) at ``mediaRate`` (1 when absent); 0 holds that frame.
+    """
 
     tier: Literal["proxy_360p", "proxy_540p", "full_res_still"]
     uri: str
@@ -139,6 +143,9 @@ class GuestReviewPictureManifestEntryResponse(_DropNoneReviewModel):
     bytes: int | None = None
     startSec: float | None = None
     endSec: float | None = None
+    mediaStartSec: float | None = None
+    mediaRate: float | None = None
+    cameraId: str | None = None
 
 
 class GuestReviewPictureManifestResponse(_DropNoneReviewModel):

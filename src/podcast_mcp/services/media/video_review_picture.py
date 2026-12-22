@@ -8,14 +8,10 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 from urllib.parse import unquote
 
 from podcast_mcp.util.coded_error import CodedValueError
-
-if TYPE_CHECKING:
-    from podcast_mcp.engines.video_cache import VideoCacheLocation
-    from podcast_mcp.models.episode import EpisodeProject
 
 GUEST_SAFE_PICTURE_TIERS: frozenset[str] = frozenset({"proxy_360p", "proxy_540p", "full_res_still"})
 REVIEW_SEGMENT_DURATION_SEC: float = 10.0
@@ -124,7 +120,11 @@ def is_safe_guest_picture_uri(raw_uri: object) -> bool:
 
 @dataclass(frozen=True)
 class ReviewPictureManifestEntry:
-    """One picture tier manifest item before or after guest sanitization."""
+    """One picture tier manifest item before or after guest sanitization.
+
+    ``start_sec`` and ``end_sec`` are on the edited timeline. The file plays from
+    ``media_start_sec`` at ``media_rate`` there; rate 0 holds that frame.
+    """
 
     tier: str
     uri: str
@@ -133,6 +133,9 @@ class ReviewPictureManifestEntry:
     bytes: int | None = None
     start_sec: float | None = None
     end_sec: float | None = None
+    media_start_sec: float | None = None
+    media_rate: float | None = None
+    camera_id: str | None = None
     local_only: bool = False
 
     def to_wire(self) -> Mapping[str, Any]:
@@ -148,6 +151,12 @@ class ReviewPictureManifestEntry:
             payload["startSec"] = self.start_sec
         if self.end_sec is not None:
             payload["endSec"] = self.end_sec
+        if self.media_start_sec:
+            payload["mediaStartSec"] = self.media_start_sec
+        if self.media_rate is not None and self.media_rate != 1.0:
+            payload["mediaRate"] = self.media_rate
+        if self.camera_id is not None:
+            payload["cameraId"] = self.camera_id
         return payload
 
 
@@ -351,6 +360,19 @@ def _sanitize_entry(raw: ReviewPictureManifestEntry) -> ReviewPictureManifestEnt
     end_sec = _req_finite_number(raw.end_sec, "entry.end_sec") if raw.end_sec is not None else None
     if start_sec is not None and end_sec is not None and end_sec < start_sec:
         raise CodedValueError("entry.end_sec cannot be less than start_sec.", code="invalid_input")
+    media_start = (
+        _req_finite_number(raw.media_start_sec, "entry.media_start_sec")
+        if raw.media_start_sec is not None
+        else None
+    )
+    media_rate = (
+        _req_finite_number(raw.media_rate, "entry.media_rate")
+        if raw.media_rate is not None
+        else None
+    )
+    camera_id = (
+        _req_non_empty_id(raw.camera_id, "entry.camera_id") if raw.camera_id is not None else None
+    )
     return ReviewPictureManifestEntry(
         tier=raw.tier,
         uri=raw.uri.strip(),
@@ -359,6 +381,9 @@ def _sanitize_entry(raw: ReviewPictureManifestEntry) -> ReviewPictureManifestEnt
         bytes=seg_bytes,
         start_sec=start_sec,
         end_sec=end_sec,
+        media_start_sec=media_start,
+        media_rate=media_rate,
+        camera_id=camera_id,
         local_only=False,
     )
 
@@ -735,38 +760,6 @@ def build_guest_review_picture_payload(
     return result.to_wire() if result is not None else None
 
 
-def build_project_guest_review_picture(
-    project: EpisodeProject,
-    cache_loc: VideoCacheLocation,
-    token: str,
-    video_enabled: bool,
-    deliver_listen: bool,
-    capabilities: Sequence[str] | None,
-    guest_mode: str | None,
-    frozen_review: bool,
-    review_version_id: str | None = None,
-    review_version_label: str | None = None,
-) -> Mapping[str, Any] | None:
-    """Assemble sanitized guest Review Picture payload from cached 360p/540p/stills."""
-    from podcast_mcp.services.media._video_review_picture_project import (
-        build_project_guest_review_picture as _assemble,
-    )
-
-    args = (
-        project,
-        cache_loc,
-        token,
-        video_enabled,
-        deliver_listen,
-        capabilities,
-        guest_mode,
-        frozen_review,
-        review_version_id,
-        review_version_label,
-    )
-    return _assemble(*args)
-
-
 __all__ = [
     "GUEST_SAFE_PICTURE_TIERS",
     "REVIEW_PICTURE_ASPECT_RATIOS",
@@ -785,7 +778,6 @@ __all__ = [
     "build_guest_review_picture_payload",
     "build_guest_review_picture_result",
     "build_pinned_review_version",
-    "build_project_guest_review_picture",
     "diff_review_segment_manifests",
     "evaluate_review_egress_budget",
     "is_safe_guest_picture_uri",

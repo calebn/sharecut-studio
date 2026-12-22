@@ -709,10 +709,10 @@ class VideoProxyService:
         review_version_id: str | None = None,
         review_version_label: str | None = None,
     ) -> Mapping[str, Any] | None:
-        """Assemble sanitized guest Review Picture payload via ``video_review_picture``."""
-        from podcast_mcp.services.media import video_review_picture as _vrp
+        """Assemble sanitized guest Review Picture payload from the cached previews."""
+        from podcast_mcp.services.media import _video_review_picture_project as _picture
 
-        return _vrp.build_project_guest_review_picture(
+        return _picture.build_project_guest_review_picture(
             project,
             self.cache_location(),
             token,

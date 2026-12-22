@@ -52,12 +52,16 @@ function ReviewPictureVideo({
   uri,
   segmentStartSec,
   segmentEndSec,
+  mediaStartSec,
+  mediaRate,
   onLoadedData,
   onError,
 }: {
   readonly uri: string;
   readonly segmentStartSec: number;
   readonly segmentEndSec?: number;
+  readonly mediaStartSec?: number;
+  readonly mediaRate?: number;
   readonly onLoadedData: () => void;
   readonly onError: () => void;
 }) {
@@ -71,8 +75,10 @@ function ReviewPictureVideo({
     return attachVideoElementClockSync(video, {
       segmentStartSec,
       segmentEndSec,
+      mediaStartSec,
+      mediaRate,
     });
-  }, [segmentEndSec, segmentStartSec, uri]);
+  }, [mediaRate, mediaStartSec, segmentEndSec, segmentStartSec, uri]);
 
   return (
     <video
@@ -211,6 +217,8 @@ export function ReviewPictureBody({
             uri={activeEntry.uri}
             segmentStartSec={activeEntry.startSec ?? 0}
             segmentEndSec={activeEntry.endSec}
+            mediaStartSec={activeEntry.mediaStartSec}
+            mediaRate={activeEntry.mediaRate}
             onLoadedData={() => {
               if (failedUrl !== null) setFailedUrl(null);
             }}
@@ -242,7 +250,9 @@ export function ReviewPictureBody({
           </>
         ) : (
           <p className="review-picture-notice">
-            Video paused to save bandwidth; audio continues unaffected.
+            {model.pictureGap
+              ? "No picture here; audio continues."
+              : "Video paused to save bandwidth; audio continues unaffected."}
           </p>
         )}
       </div>

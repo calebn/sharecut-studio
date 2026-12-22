@@ -6,14 +6,39 @@ function noopSubscribe(): () => void {
   return () => undefined;
 }
 
+/** The playhead stops this close to the end of the episode, on either side of it. */
+const END_SLACK_SEC = 0.1;
+
 /**
- * Tracks the quantized 10 s playback bucket for Review-with-Picture without
- * subscribing to raw `playheadSec` ticks in React render state. Attaches zero
+ * The last of the ascending `edges` at or before `sec`, or 0 before the first one.
+ * At the final edge the stretch before it still counts, so the last picture stays up
+ * when playback stops at the end.
+ */
+function lastEdgeAtOrBefore(edges: readonly number[], sec: number): number {
+  const finalEdge = edges.at(-1) ?? 0;
+  if (sec >= finalEdge && sec <= finalEdge + END_SLACK_SEC) {
+    return edges.at(-2) ?? 0;
+  }
+  let lo = 0;
+  let hi = edges.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((edges[mid] ?? 0) <= sec) lo = mid + 1;
+    else hi = mid;
+  }
+  return edges[lo - 1] ?? 0;
+}
+
+/**
+ * Tracks which stretch of the Review picture is playing without subscribing to
+ * raw `playheadSec` ticks in React render state: the value changes only when the
+ * playhead crosses one of `edges`, or each 10 s when there are none. Attaches zero
  * store listeners when disabled or when an explicit time override is supplied.
  */
 export function useQuantizedPlayheadSec(
   enabled: boolean,
   explicitQuantizedSec?: number,
+  edges?: readonly number[],
 ): number | undefined {
   const shouldSubscribe = enabled && explicitQuantizedSec === undefined;
 
@@ -24,14 +49,18 @@ export function useQuantizedPlayheadSec(
   );
 
   const getSnapshot = useCallback((): number | undefined => {
+    const quantize = (sec: number) =>
+      edges?.length
+        ? lastEdgeAtOrBefore(edges, sec)
+        : quantizeReviewTimeSec(sec);
     if (explicitQuantizedSec !== undefined) {
-      return quantizeReviewTimeSec(explicitQuantizedSec);
+      return quantize(explicitQuantizedSec);
     }
     if (!enabled) {
       return undefined;
     }
-    return quantizeReviewTimeSec(useDawStore.getState().playheadSec);
-  }, [enabled, explicitQuantizedSec]);
+    return quantize(useDawStore.getState().playheadSec);
+  }, [edges, enabled, explicitQuantizedSec]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

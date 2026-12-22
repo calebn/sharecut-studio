@@ -64,6 +64,8 @@ export type ReviewPictureModel = {
   readonly tierSelection: ReviewVideoTierSelection;
   readonly activeEntry: GuestManifestEntry | null;
   readonly pinnedUnavailable: boolean;
+  /** The edit shows no camera at this moment, or its preview isn't ready. */
+  readonly pictureGap: boolean;
   readonly lastAttachment: CommentFrameAttachment | null;
   readonly setSaveDataChoice: (choice: SaveDataChoice) => void;
   readonly attachFrameAnchor: (tSec?: number) => CommentFrameAttachment | null;
@@ -109,26 +111,16 @@ function toUserOverride(choice: SaveDataChoice): boolean | undefined {
   return undefined;
 }
 
+/** The item playing at `tSec`, or null in a gap. An item without times always plays. */
 function pickSpanForTime<
   T extends { readonly startSec?: number; readonly endSec?: number },
 >(items: readonly T[], tSec: number): T | null {
   return (
     items.find(
       (item) =>
-        item.startSec !== undefined &&
-        item.endSec !== undefined &&
-        item.startSec <= tSec &&
-        tSec < item.endSec,
-    ) ??
-    items.find(
-      (item) =>
-        item.startSec !== undefined &&
-        item.endSec !== undefined &&
-        item.startSec <= tSec &&
-        tSec <= item.endSec,
-    ) ??
-    items[0] ??
-    null
+        (item.startSec === undefined || item.startSec <= tSec) &&
+        (item.endSec === undefined || tSec < item.endSec),
+    ) ?? null
   );
 }
 
@@ -139,16 +131,6 @@ function pickSegmentForTime(
   return pickSpanForTime(segments, tSec);
 }
 
-function pickManifestEntryForTime(
-  entries: readonly GuestManifestEntry[],
-  tier: string,
-  tSec: number,
-): GuestManifestEntry | null {
-  const sameTier = entries.filter((entry) => entry.tier === tier);
-  const pool = sameTier.length > 0 ? sameTier : entries;
-  return pickSpanForTime(pool, tSec);
-}
-
 function pickExactTierEntryForTime(
   entries: readonly GuestManifestEntry[],
   tier: string,
@@ -157,6 +139,25 @@ function pickExactTierEntryForTime(
   const sameTier = entries.filter((entry) => entry.tier === tier);
   if (sameTier.length === 0) return null;
   return pickSpanForTime(sameTier, tSec);
+}
+
+/** The picture at `tSec` from `tier`, else from a cheaper tier that has this moment. */
+function pickManifestEntryForTime(
+  entries: readonly GuestManifestEntry[],
+  tier: string,
+  tSec: number,
+): GuestManifestEntry | null {
+  const cheaper =
+    tier === "proxy_540p"
+      ? ["proxy_360p", "full_res_still"]
+      : tier === "proxy_360p"
+        ? ["full_res_still"]
+        : [];
+  for (const candidate of [tier, ...cheaper]) {
+    const entry = pickExactTierEntryForTime(entries, candidate, tSec);
+    if (entry) return entry;
+  }
+  return null;
 }
 
 /**
@@ -329,19 +330,21 @@ export function useReviewPicture(
       ? quantizedTimeSec
       : 0;
 
+  const pictureOn =
+    visible &&
+    !pinnedUnavailable &&
+    tierSelection.tier !== "none" &&
+    tierSelection.tier !== "no_camera_slate" &&
+    tierSelection.tier !== "offline_slate";
   const activeEntry: GuestManifestEntry | null =
-    !visible ||
-    !sanitizedManifest ||
-    pinnedUnavailable ||
-    tierSelection.tier === "none" ||
-    tierSelection.tier === "no_camera_slate" ||
-    tierSelection.tier === "offline_slate"
+    !pictureOn || !sanitizedManifest
       ? null
       : pickManifestEntryForTime(
           sanitizedManifest.entries,
           tierSelection.tier,
           safeQuantizedSec,
         );
+  const pictureGap = pictureOn && activeEntry === null;
 
   const attachFrameAnchor = (tSec?: number): CommentFrameAttachment | null => {
     if (!visible || !sanitizedManifest) {
@@ -400,7 +403,7 @@ export function useReviewPicture(
       const attachment = buildCommentFrameAttachment({
         timelineSec: safeSec,
         sourceSec: safeSourceSec,
-        cameraId,
+        cameraId: stillEntry.cameraId ?? cameraId,
         manifestVersion,
         thumbnailStillKey: stillEntry.uri,
         segmentHash,
@@ -434,6 +437,7 @@ export function useReviewPicture(
     tierSelection,
     activeEntry,
     pinnedUnavailable,
+    pictureGap,
     lastAttachment: visible
       ? (ownGet(attachmentByScope, scopeKey) ?? null)
       : null,

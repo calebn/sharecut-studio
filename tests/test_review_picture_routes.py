@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.video_fixtures import follow_whole_lane
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -78,6 +79,7 @@ def _seed_camera_episode(
             )
         ]
         proj.timeline.program.shots = [Shot(id="sh_1", start=0.0, end=10.0, cam="cam_a")]
+        follow_whole_lane(proj, offsets={"cm_a": 0.0})
 
     save_project(proj, minimal_project)
     return ProjectWorkspace.open(minimal_project)
@@ -383,8 +385,9 @@ def test_review_project_emits_canonical_aspect_ratio_over_http(
     ws = _seed_camera_episode(minimal_project, sample_wav, with_camera=True)
     _populate_cache(ws)
     proj = load_project(ws.path)
-    assert proj.sources[-1].video is not None
-    proj.sources[-1].video.rotation = 90
+    source = proj.source_by_id("src_cam_a")
+    assert source is not None and source.video is not None
+    source.video.rotation = 90
     save_project(proj, ws.path)
     ws = ProjectWorkspace.open(ws.path)
     ver = ReviewService(ws).publish(label="Portrait Cam")

@@ -69,6 +69,11 @@ export type GuestManifestEntry = {
   readonly bytes?: number;
   readonly startSec?: number;
   readonly endSec?: number;
+  /** Second inside the file shown at `startSec`; the file's start when absent. */
+  readonly mediaStartSec?: number;
+  /** File seconds per timeline second; 1 when absent, 0 holds the frame. */
+  readonly mediaRate?: number;
+  readonly cameraId?: string;
 };
 export type RawGuestManifestEntry = Omit<GuestManifestEntry, "tier"> & {
   readonly tier: string;
@@ -299,6 +304,11 @@ function sanitizeEntry(raw: RawGuestManifestEntry): GuestManifestEntry | null {
   if (raw.bytes !== undefined) out.bytes = reqNum(raw.bytes, "bytes");
   if (s !== undefined) out.startSec = reqNum(s, "startSec");
   if (e !== undefined) out.endSec = reqNum(e, "endSec");
+  if (raw.mediaStartSec !== undefined)
+    out.mediaStartSec = reqNum(raw.mediaStartSec, "mediaStartSec");
+  if (raw.mediaRate !== undefined)
+    out.mediaRate = reqNum(raw.mediaRate, "mediaRate");
+  if (raw.cameraId !== undefined) out.cameraId = reqId(raw.cameraId, "camera");
   return out;
 }
 
