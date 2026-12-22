@@ -166,12 +166,31 @@ describe("roomPeople", () => {
       }),
       { youId: "p_host" },
     );
-    expect(people.map((p) => [p.id, p.tookPart])).toEqual([
+    expect(people.map((p) => [p.id, p.leavesNoTile])).toEqual([
       ["p_host", false],
-      ["on_roster", true],
-      ["declined_mid_take", true],
-      ["never", false],
+      ["on_roster", false],
+      ["declined_mid_take", false],
+      ["never", true],
     ]);
+  });
+
+  it("leaves no tile for a guest who is gone and never took part, declined or not", () => {
+    const ben = (extra: Record<string, unknown>) =>
+      recordParticipant({
+        participant_id: "p_ben",
+        display_name: "Ben",
+        ...extra,
+      });
+    const leaves = (participant: ReturnType<typeof ben>, youId = "p_host") =>
+      roomPeople(
+        recordSnapshot({ state: "lobby", participants: [host, participant] }),
+        { youId },
+      ).find((p) => p.id === participant.participant_id)?.leavesNoTile;
+    expect(leaves(ben({ connected: false, consented: true }))).toBe(true);
+    expect(leaves(ben({ connected: false, consented: false }))).toBe(true);
+    expect(leaves(ben({ connected: true, consented: false }))).toBe(false);
+    expect(leaves(ben({ connected: false }), "p_ben")).toBe(false);
+    expect(leaves({ ...host, connected: false })).toBe(false);
   });
 
   it("does not wait on a producer's consent", () => {

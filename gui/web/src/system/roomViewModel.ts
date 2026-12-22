@@ -34,7 +34,7 @@ export type RoomPerson = {
   person: PersonData;
   /** The viewer's own entry. */
   you?: boolean;
-  tookPart?: boolean;
+  leavesNoTile?: boolean;
   presence:
     | "live"
     | "joining"
@@ -149,12 +149,6 @@ export function roomViewerWidth(
 const RECORDED_CAP = 4;
 
 export { isGone, isRecorded };
-
-const leftWithoutTakingPart = (person: RoomPerson): boolean =>
-  person.role === "guest" &&
-  !person.you &&
-  person.presence === "left" &&
-  person.tookPart === false;
 
 /** The id when the caller has one; otherwise role and name, which collide for two guests called "Guest". */
 const personKey = (entry: RoomPerson) =>
@@ -393,7 +387,7 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
     (person) =>
       isRecorded(person) &&
       !(hostInvites && isGone(person, phase)) &&
-      !leftWithoutTakingPart(person),
+      !person.leavesNoTile,
   );
   // The host leads with their own tile everywhere; a guest only on the phone.
   const ordered =

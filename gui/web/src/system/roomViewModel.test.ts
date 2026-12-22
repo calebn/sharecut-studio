@@ -644,19 +644,46 @@ describe("roomViewModel host", () => {
       { kind: "paused", clockSec: 5 } as RoomPhase,
       { kind: "saved" } as RoomPhase,
     ];
+    const hostRow = recordParticipant({
+      participant_id: "p_host",
+      role: "host",
+      display_name: "Maya Okafor",
+    });
+    const jonRow = (extra: Record<string, unknown>) =>
+      recordParticipant({
+        participant_id: "p_jon",
+        display_name: "Jon",
+        connected: false,
+        ...extra,
+      });
     const tilesFor = (
       role: (typeof viewers)[number],
       phase: RoomPhase,
+      jon: ReturnType<typeof jonRow>,
       tookPart: boolean,
     ) =>
       roomViewModel(
         base({
           role,
           phase,
-          people: [
-            host({ you: role === "host" }),
-            guest(JON, { presence: "left", tookPart }),
-          ],
+          people: roomPeople(
+            recordSnapshot({
+              state: "lobby",
+              participants: [hostRow, jon],
+              takes: tookPart
+                ? ([
+                    {
+                      take_index: 0,
+                      session_start_wall_ms: 0,
+                      session_start_iso: "",
+                      pauses: [],
+                      consented_participant_ids: ["p_jon"],
+                    },
+                  ] as never)
+                : [],
+            }),
+            { youId: role === "host" ? "p_host" : "p_viewer" },
+          ),
         }),
       ).tiles.filter(
         (tile) =>
@@ -666,17 +693,26 @@ describe("roomViewModel host", () => {
       );
 
     it.each(
-      viewers.flatMap((role) => phases.map((phase) => [role, phase] as const)),
-    )("leaves no tile for %s when they never took part (%j)", (role, phase) => {
-      expect(tilesFor(role, phase, false)).toHaveLength(0);
-    });
+      viewers.flatMap((role) =>
+        phases.flatMap((phase) =>
+          [true, false].map((consented) => [role, phase, consented] as const),
+        ),
+      ),
+    )(
+      "leaves no tile for %s when they never took part (%j, consented %s)",
+      (role, phase, consented) => {
+        expect(
+          tilesFor(role, phase, jonRow({ consented }), false),
+        ).toHaveLength(0);
+      },
+    );
 
     it.each(
       viewers.flatMap((role) => phases.map((phase) => [role, phase] as const)),
     )(
       "keeps a tile reading Left for %s once they took part (%j)",
       (role, phase) => {
-        const tiles = tilesFor(role, phase, true);
+        const tiles = tilesFor(role, phase, jonRow({ consented: true }), true);
         if (role === "host" && phase.kind === "waiting") {
           expect(tiles).toHaveLength(0);
           return;
@@ -691,7 +727,7 @@ describe("roomViewModel host", () => {
         base({
           role: "guest",
           phase: WAITING,
-          people: [host({ presence: "left", tookPart: false }), guest(JON)],
+          people: [host({ presence: "left" }), guest(JON)],
         }),
       );
       expect(names(model.tiles)).toContain("Maya Okafor");

@@ -44,7 +44,11 @@ export function roomPeople(
       role: participant.role,
       person: { name: participant.display_name, colorIndex: index },
       presence: presenceOf(participant, you, takeOpen),
-      tookPart: tookPartInAnyTake(snapshot, participant.participant_id),
+      leavesNoTile:
+        !you &&
+        participant.role === "guest" &&
+        !participant.connected &&
+        !tookPartInAnyTake(snapshot, participant.participant_id),
       muted: participant.muted,
       saving: options.saving?.[participant.participant_id] ?? null,
     };
