@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from types import TracebackType
 
@@ -218,7 +218,7 @@ def _reserve(
     aborted: str | None = None
     for _ in range(_ABORT_ROUNDS):
         try:
-            return store.reserve(
+            result = store.reserve(
                 key,
                 sha256=request.sha256,
                 declared_bytes=request.declared_bytes,
@@ -227,11 +227,21 @@ def _reserve(
                 duration_sec=request.duration_sec,
                 rung_id=request.rung_id,
                 aborted_upload_id=aborted,
-            ).row
+            )
         except VideoUploadNotAbortedError as exc:
             aborted = exc.row.upload_id
             assert aborted is not None
             _abort(client, exc.row, exc.row.object_key, aborted)
+            continue
+        old = result.replaced
+        if (
+            old is not None
+            and old.upload_id is not None
+            and old.object_key != result.row.object_key
+        ):
+            with suppress(VideoStoreUnavailableError), _bucket():
+                client.delete_object(old.object_key)
+        return result.row
     raise VideoStoreUnavailableError("the video segment keeps changing")
 
 
