@@ -294,7 +294,8 @@ There are three overlay primitives.
    announcement speak through it too. Floating placement uses the card's horizontal
    footprint. Visible comment and guest-name fields that intersect it take
    protection priority when a clear position fits (`feedback/toastDock.ts`,
-   #2199, #2221). When the resting spot reaches into such a field or the
+   #2199, #2221). So does the corner over the Edit timeline on tablet and
+   desktop: the card rests above it. When the resting spot reaches into such a field or the
    just-pressed control by less than the gap over the chrome, the card slides into
    that gap instead of moving away. On phones the floors include the host Record room's dock
    (#4660) and the visible Edit actions with the Inspect grip above them. When

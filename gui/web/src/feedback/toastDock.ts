@@ -26,6 +26,7 @@ const FLOOR_SELECTORS = [
 const PROTECT_SELECTORS = [
   ".sys-composer",
   ".sys-actions--pinned",
+  ".edit-timeline-col > .edit-corner",
   '.sys-inspector--card [data-row="refused"]',
   '.sys-inspector--card [data-row="error"]',
 ] as const;
