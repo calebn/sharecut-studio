@@ -152,7 +152,9 @@ describe("Shot sections", () => {
   it("holds the buttons with Saving… while this shot is in flight", () => {
     open();
     act(() =>
-      useDawStore.getState().patchProgramSession({ inFlightShotId: "shot-1" }),
+      useDawStore
+        .getState()
+        .patchProgramSession({ inFlightShotIds: ["shot-1"] }),
     );
     const pin = screen.getByRole("button", { name: "Pin shot" });
     expect(pin).toBeDisabled();

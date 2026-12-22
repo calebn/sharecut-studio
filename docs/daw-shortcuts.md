@@ -178,7 +178,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Change a shot's angle | `video.setShotAngle` | A shot selected in a project with cameras | Shows another camera, the wide or a grid in the selected shot and pins it. |
 | Review switches | `video.review` | The director made switches you have not reviewed | Steps through the director's switches that you have not reviewed, starting at the playhead. |
 | Mark all reviewed | `video.markAllReviewed` | The director made switches you have not reviewed | Keeps every director switch so edits do not re-cut them. |
-| Direct the show | `video.directTheShow` | Two synced cameras, manual mode and no shots yet | Lets ShareCut cut between your cameras as people talk. Undo takes it all back. |
+| Direct the show | `video.directTheShow` | Two synced cameras and the director off | Lets ShareCut cut between your cameras as people talk. Undo takes it all back. |
 | Play range | `range.play` | Project loaded |  |
 | Cut selected range | `range.cut` | Edit stage, or a link that suggests edits |  |
 | Mute selected range | `range.mute` | Edit stage, or a link that suggests edits |  |

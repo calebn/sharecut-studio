@@ -31,6 +31,7 @@ import type { AgentReviewMode } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { projectUrl } from "../utils/projectUrl";
 import { carryStagePrefs } from "../utils/stagePref";
+import { saveLivePinBeforeLeaving } from "../video/leavingProgram";
 import {
   AGENT_REVIEW_QUEUED,
   lastChangedLine,
@@ -249,6 +250,7 @@ export function SettingsHost() {
         if ("cancelled" in picked) return;
         chosen = picked.folder;
         fallback = MOVE_CHECK_FAILED;
+        await saveLivePinBeforeLeaving();
         const destination = await withHostMove(projectPath, async () => {
           await refuseWhileEditsQueued(projectPath);
           refuseWhileRecording();

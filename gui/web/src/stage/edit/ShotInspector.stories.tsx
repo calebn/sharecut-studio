@@ -169,7 +169,7 @@ export const ShotSaving: Story = {
       selection: SHOT,
       state: {
         stage: "edit",
-        programSession: sessionWith({ inFlightShotId: "shot-2" }),
+        programSession: sessionWith({ inFlightShotIds: ["shot-2"] }),
       },
     },
   },

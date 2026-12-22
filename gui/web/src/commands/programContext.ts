@@ -110,7 +110,8 @@ export function evaluateProgramWhen(
         ? { ok: true }
         : {
             ok: false,
-            reason: "Direct the show needs two synced cameras and no shots yet",
+            reason:
+              "Direct the show needs two synced cameras and the director off",
           };
     case "programLivePin":
       return ctx.programLivePin

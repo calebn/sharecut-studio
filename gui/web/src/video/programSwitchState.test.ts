@@ -13,6 +13,7 @@ import {
   markShotsReviewed,
   PROGRAM_GRID_CYCLE,
   type ProgramSwitchKeyIntent,
+  shotReason,
   stepDirectorReview,
 } from "./programSwitchState";
 
@@ -682,6 +683,27 @@ describe("programSwitchState", () => {
         detail: "Manual angle choice",
       });
       expect(explainShotAngle("toString").reasonCode).toBe("director_choice");
+      const reasons = [
+        ["auto", null],
+        ["auto", "manual_pin"],
+        ["auto", "layout_override"],
+        ["auto", "cut_lead"],
+        ["pinned", null],
+        ["pinned", "live_switch"],
+      ] as const;
+      expect(
+        reasons.map(([source, reason]) => shotReason({ source, reason })),
+      ).toEqual([
+        "kept_angle",
+        "kept_angle",
+        "kept_angle",
+        "cut_lead",
+        "manual_pin",
+        "live_switch",
+      ]);
+      expect(explainShotAngle("kept_angle").explanation).toBe(
+        "This angle stays until the director re-cuts this part.",
+      );
       expect(explainShotAngle("constructor").reasonCode).toBe(
         "director_choice",
       );

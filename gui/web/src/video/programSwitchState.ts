@@ -76,6 +76,7 @@ export type ShotAngleReasonCode =
   | "layout_override"
   | "default_wide"
   | "hold_primary"
+  | "kept_angle"
   | "director_choice";
 export type ShotAngleExplanation = {
   readonly reasonCode: ShotAngleReasonCode;
@@ -413,11 +414,35 @@ for (const row of [
   REASON_MAP.set(cols[0] ?? "", cols);
   if (cols[6]) REASON_MAP.set(cols[6], cols);
 }
+// Not a reason the server writes: what a shot shows when it has none.
+REASON_MAP.set("kept_angle", [
+  "kept_angle",
+  "Kept angle",
+  "",
+  "This angle stays until the director re-cuts this part.",
+  "n",
+  "a",
+]);
 const BADGE_MAP = new Map(
   "pin:Pinned,reviewed:Reviewed,comment:Has comment"
     .split(",")
     .map((p) => p.split(":") as [string, string]),
 );
+const PIN_REASONS: ReadonlySet<string> = new Set([
+  "manual_pin",
+  "live_switch",
+  "layout_override",
+]);
+
+/** Why *shot* shows its angle. A pin's reason does not outlive the pin. */
+export function shotReason(
+  shot: Pick<ProgramShotView, "reason" | "source">,
+): string {
+  const reason = shot.reason?.trim() ?? "";
+  if (shot.source === "pinned") return reason || "manual_pin";
+  return reason && !PIN_REASONS.has(reason) ? reason : "kept_angle";
+}
+
 export function explainShotAngle(
   reason: string,
   options?: {

@@ -127,7 +127,7 @@ export const ReviewingSaving: Story = {
         stage: "edit",
         programSession: sessionWith({
           reviewShotId: "shot-2",
-          inFlightShotId: "shot-2",
+          inFlightShotIds: ["shot-2"],
         }),
       },
     },

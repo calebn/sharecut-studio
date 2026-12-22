@@ -22,7 +22,7 @@ describe("programSession slice", () => {
       gridLayout: null,
       reviewShotId: null,
       reviewRoster: [],
-      inFlightShotId: null,
+      inFlightShotIds: [],
       studioOpen: false,
       studioIntent: null,
     });

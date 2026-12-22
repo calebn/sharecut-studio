@@ -7,6 +7,7 @@ import {
 } from "../desktop/useDesktopCloseGuard";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
 import {
   ApiError,
   FOLDER_NOT_FOUND,
@@ -14,6 +15,7 @@ import {
   PROJECT_FOLDER_MISSING_CODE,
   PROJECT_NOT_A_FOLDER_CODE,
 } from "../utils/apiError";
+import { sendProgramCommand } from "../video/programCommands";
 import { clearRegisteredCommands, execute } from "./execute";
 import { PROJECT_CLOSE_TIMEOUT_MS, PROJECT_NEW_RETRY_MS } from "./projectMedia";
 import { runAndAnnounceRefusal } from "./refusal";
@@ -31,6 +33,7 @@ vi.mock("../api", async (importOriginal) => {
     closeEpisodeProject: vi.fn(),
   };
 });
+vi.mock("../video/programCommands", () => ({ sendProgramCommand: vi.fn() }));
 
 const pickMock = vi.mocked(api.pickEpisodeProject);
 const openMock = vi.mocked(api.openEpisodeProject);
@@ -63,6 +66,81 @@ describe("project.open", () => {
     vi.unstubAllGlobals();
     _resetProjectOpenInFlightForTests();
     _resetPageCloseRiskForTests();
+  });
+
+  it.each([
+    ["project.open", { path: "/tmp/other/episode.sharecut" }, openMock],
+    ["project.open", {}, assign],
+    ["project.new", {}, closeMock],
+  ] as const)(
+    "saves a running live switch before %s leaves the episode",
+    async (id, args, leave) => {
+      const pinned = vi.mocked(sendProgramCommand);
+      let answer!: (
+        reply: Awaited<ReturnType<typeof sendProgramCommand>>,
+      ) => void;
+      pinned.mockReset();
+      pickMock.mockResolvedValue({ unavailable: true });
+      pinned.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      openMock.mockResolvedValue({
+        project_path: "/tmp/other/episode.sharecut",
+        name: "Other",
+      });
+      useDawStore.setState({
+        playheadSec: 11,
+        programSession: {
+          ...emptyProgramSession("/tmp/ep"),
+          livePin: {
+            kind: "camera",
+            pick: { cam: "cam-2", also: [] },
+            startedAtSec: 8,
+          },
+        },
+      });
+      void execute(id, args);
+      await waitFor(() =>
+        expect(pinned).toHaveBeenCalledWith("/tmp/ep", {
+          kind: "pin",
+          payload: { cam: "cam-2", start: 8, end: 11 },
+        }),
+      );
+      expect(leave).not.toHaveBeenCalled();
+      answer({
+        changed: true,
+        switchCount: 1,
+        summary: "",
+        stillLocked: [],
+        queued: false,
+        shotId: null,
+        historyHead: null,
+      });
+      await waitFor(() => expect(leave).toHaveBeenCalledOnce());
+      useDawStore.setState({ programSession: null });
+    },
+  );
+
+  it("keeps the live switch running when the picked episode is the open one", async () => {
+    const livePin = {
+      kind: "camera",
+      pick: { cam: "cam-2", also: [] },
+      startedAtSec: 8,
+    } as const;
+    const pinned = vi.mocked(sendProgramCommand);
+    pinned.mockReset();
+    pickMock.mockResolvedValue({ project_path: "/tmp/ep" });
+    openMock.mockResolvedValue({ project_path: "/tmp/ep", name: "Ep" });
+    useDawStore.setState({
+      programSession: { ...emptyProgramSession("/tmp/ep"), livePin },
+    });
+    void execute("project.open");
+    await waitFor(() => expect(openMock).toHaveBeenCalledOnce());
+    expect(pinned).not.toHaveBeenCalled();
+    expect(useDawStore.getState().programSession?.livePin).toEqual(livePin);
+    useDawStore.setState({ programSession: null });
   });
 
   it("picks then opens and navigates", async () => {

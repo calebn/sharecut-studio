@@ -217,7 +217,7 @@ def direct_project_program(
             d.enabled,
             d.ruleset,
             duration,
-            switch_count(prog.shots, duration),
+            switch_count(prog.shots),
             len(shots),
             sum(s.id in before for s in prog.shots),
             tuple(c.id for c in project.timeline.cameras if not c.is_synced),
@@ -256,7 +256,7 @@ def _outcome(
     program = project.timeline.program
     return ProgramEditOutcome(
         changed=program.model_dump_json() != before,
-        switch_count=switch_count(program.shots, duration_of(project)),
+        switch_count=switch_count(program.shots),
         still_locked=still_locked,
         shot_id=shot_id,
     )
@@ -497,6 +497,8 @@ def apply_unpin_shots(
         chosen = [s for s in program.shots if s.start < (end or 0.0) and s.end > (start or 0.0)]
     freed = [s for s in chosen if s.source == "pinned" or s.reviewed]
     for shot in freed:
+        if shot.source == "pinned":
+            shot.reason = None  # it named the pin
         shot.source = "auto"
         shot.reviewed = False
     held = locks(project)

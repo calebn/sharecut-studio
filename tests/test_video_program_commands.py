@@ -7,7 +7,7 @@ import pytest
 from tests.video_fixtures import lane_clip, make_camera, media_file, sync_to, talk_project
 
 from actors import HOST_AGENT, guest_actor
-from podcast_mcp.edits.program_direct import locks
+from podcast_mcp.edits.program_direct import locks, redirect_after_edit
 from podcast_mcp.models import (
     EpisodeProject,
     Program,
@@ -554,7 +554,9 @@ def test_unpin_by_range_takes_every_pin_the_range_touches(tmp_path: Path) -> Non
         path,
         lambda p: [setattr(p.timeline.program.shots[i], "source", "pinned") for i in (1, 2, 3)],
     )
-    _send(path, "UnpinShots", {"start": 7.0, "end": 13.0})
+    before = _send(path, "MarkShotsReviewed", {"shot_ids": ["shot-0001"]})
+    after = _send(path, "UnpinShots", {"start": 7.0, "end": 13.0})
+    assert after["switch_count"] == before["switch_count"] + 2  # a pinned shot is not a switch
     assert [s.id for s in _program(path).shots if s.source == "pinned"] == ["shot-0004"]
 
 
@@ -564,15 +566,32 @@ def test_unpin_reports_the_shots_a_review_or_comment_still_holds(tmp_path: Path)
     def setup(p: EpisodeProject) -> None:
         shots = p.timeline.program.shots
         for i in (1, 2, 3):
-            shots[i].source = "pinned"
+            shots[i].source, shots[i].reason = "pinned", "manual_pin"
         shots[2].reviewed = True
         p.review.comments.append(_comment(shots[3].start + 1.0))
 
     _edit(path, setup)
     reply = _send(path, "UnpinShots", {"shot_ids": ["shot-0002", "shot-0003", "shot-0004"]})
     assert reply["still_locked"] == ["shot-0004"]
+    assert reply["switch_count"] == len(_program(path).shots)
+    assert _shot(path, "shot-0004").reason is None  # nobody pinned this angle any more
     assert [s.id for s in _program(path).shots if s.source == "pinned"] == []
     assert not any(s.reviewed for s in _program(path).shots)
+
+
+def test_a_later_edit_can_re_cut_part_of_a_shot_a_comment_had_held(tmp_path: Path) -> None:
+    path = _saved(tmp_path, talk_project(enabled=True))
+    _send(path, "PinShot", {"cam": "camB", "start": 0.0, "end": 100.0})
+    pin = next(s for s in _program(path).shots if s.source == "pinned")
+    _edit(path, lambda p: p.review.comments.append(_comment(50.0)))
+    assert _send(path, "UnpinShots", {"shot_ids": [pin.id]})["still_locked"] == [pin.id]
+    _edit(path, lambda p: p.review.comments.clear())
+
+    _edit(path, lambda p: redirect_after_edit(p, [(50.0, 50.5)]))
+
+    shots = _program(path).shots
+    assert all(s.source == "auto" for s in shots)
+    assert "manual_pin" not in {s.reason for s in shots}
 
 
 def test_unpin_frees_a_pinned_and_reviewed_shot_and_re_cuts_in_auto(tmp_path: Path) -> None:

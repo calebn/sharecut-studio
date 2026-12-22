@@ -2,6 +2,7 @@ import type { StateCreator } from "zustand";
 import type { ProgramGridLayout, ProgramLivePin } from "../types/programSwitch";
 import type { DawStore } from "./types";
 
+/** Stands for a command that names no single shot. */
 export const NO_SHOT_IN_FLIGHT = "none";
 
 export type StudioIntent = Readonly<{
@@ -17,7 +18,8 @@ export type ProgramSession = Readonly<{
   gridLayout: ProgramGridLayout | null;
   reviewShotId: string | null;
   reviewRoster: readonly string[];
-  inFlightShotId: string | null;
+  /** One entry per command still being sent. */
+  inFlightShotIds: readonly string[];
   studioOpen: boolean;
   studioIntent: StudioIntent | null;
 }>;
@@ -38,7 +40,7 @@ export function emptyProgramSession(hostPath: string): ProgramSession {
     gridLayout: null,
     reviewShotId: null,
     reviewRoster: [],
-    inFlightShotId: null,
+    inFlightShotIds: [],
     studioOpen: false,
     studioIntent: null,
   };

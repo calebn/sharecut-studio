@@ -46,7 +46,7 @@ export function programView(overrides: Partial<ProgramView> = {}): ProgramView {
   return {
     mode: "manual",
     director: {},
-    switch_count: Math.max(shots.length - 1, 0),
+    switch_count: shots.filter((shot) => shot.source === "auto").length,
     summary: "",
     cameras: [programCamera("camA"), programCamera("camB")],
     shots,
