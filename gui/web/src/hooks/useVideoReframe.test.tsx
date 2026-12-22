@@ -32,8 +32,8 @@ import {
 import {
   clampNormalizedFrameBox,
   framingToNormalizedBox,
-  useVideoReframe,
-} from "./useVideoReframe";
+} from "../video/videoReframeMath";
+import { useVideoReframe } from "./useVideoReframe";
 
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
