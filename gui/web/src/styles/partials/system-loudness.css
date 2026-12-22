@@ -9,7 +9,7 @@
 
 .sys-loudness-box .ui-segmented.sys-loudness {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   inline-size: 100%;
   block-size: auto;
 }
@@ -28,10 +28,6 @@
 }
 
 /* Three presets alone (Prepare) stay on one row, or stack when the column is tiny. */
-.sys-loudness-box .ui-segmented.sys-loudness:has(> :nth-child(3):last-child) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 @container sys-loudness (min-width: 15rem) {
   .sys-loudness-box .ui-segmented.sys-loudness:has(> :nth-child(3):last-child) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -39,6 +35,12 @@
 }
 
 /* Deliver adds Project default: two by two, or all four on a wide bench. */
+@container sys-loudness (min-width: 10rem) {
+  .sys-loudness-box .ui-segmented.sys-loudness:has(> :nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @container sys-loudness (min-width: 30rem) {
   .sys-loudness-box .ui-segmented.sys-loudness:has(> :nth-child(4)) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -48,5 +50,11 @@
 @media (pointer: coarse) {
   .sys-loudness-box .ui-segmented.sys-loudness > .ui-control {
     min-block-size: var(--touch-min);
+  }
+}
+
+@media (forced-colors: active) {
+  .sys-loudness-box .ui-segmented.sys-loudness > .ui-control[aria-checked="true"] {
+    border-block-end: 0.1875rem solid SelectedItem;
   }
 }
