@@ -43,6 +43,7 @@ import { useInspectorOpen } from "./useInspectorOpen";
 import { useLargeTextLayout } from "./useLargeTextLayout";
 import { useRevealEditedLane } from "./useRevealEditedLane";
 import { useScriptBarForm } from "./useScriptBarForm";
+import { useScriptFocusHandoff } from "./useScriptFocusHandoff";
 import { useScriptSize } from "./useScriptSize";
 import {
   AVAILABLE_VIEW_ANCHOR,
@@ -118,6 +119,7 @@ function EditWorkspaceAdapter({
   const size = useScriptSize();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useLargeTextLayout(root);
+  useScriptFocusHandoff(root, scriptFocus);
   const findTarget = useMemo(() => {
     let button: HTMLButtonElement | null = null;
     let notify: (() => void) | null = null;

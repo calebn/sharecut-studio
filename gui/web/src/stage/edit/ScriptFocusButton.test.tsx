@@ -40,6 +40,19 @@ describe("Script focus button", () => {
     expect(useDawStore.getState().scriptFocus).toBe(false);
   });
 
+  it("hands keyboard focus to the replacement button both ways", async () => {
+    const user = userEvent.setup();
+    render(<EditWorkspace />);
+    const button = () => screen.getByRole("button", { name: "Script focus" });
+    button().focus();
+    await user.keyboard("{Enter}");
+    expect(button()).toHaveAttribute("aria-pressed", "true");
+    expect(button()).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(button()).toHaveAttribute("aria-pressed", "false");
+    expect(button()).toHaveFocus();
+  });
+
   it("is offered even while the Script is hidden", async () => {
     const user = userEvent.setup();
     act(() => useDawStore.setState({ scriptCollapsed: true }));

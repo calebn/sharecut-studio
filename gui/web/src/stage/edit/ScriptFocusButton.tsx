@@ -1,5 +1,6 @@
 import { commandLabel } from "../../commands/labels";
-import { ToggleButton } from "../../ui";
+import { Icon, ToggleButton } from "../../ui";
+import { noteScriptFocusPress } from "./useScriptFocusHandoff";
 
 /** Shared by the timeline corner and the focus bar, so one button covers both ways in and out of Script focus. */
 export function ScriptFocusButton({
@@ -16,9 +17,12 @@ export function ScriptFocusButton({
       className="edit-corner-btn edit-script-focus-btn"
       title={commandLabel("view.scriptFocus")}
       aria-label={commandLabel("view.scriptFocus")}
-      onClick={onToggle}
+      onClick={({ currentTarget }) => {
+        noteScriptFocusPress(currentTarget);
+        onToggle();
+      }}
     >
-      Focus
+      {on ? <Icon name="maximize" /> : "Focus"}
     </ToggleButton>
   );
 }
