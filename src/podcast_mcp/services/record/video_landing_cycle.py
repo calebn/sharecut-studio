@@ -54,18 +54,18 @@ from podcast_mcp.services.record.video_upload_multipart import (
     VideoUploadReadiness,
     abort_video_multipart,
     complete_video_multipart,
+    discard_rejected_upload,
     purge_video_segment_files,
     stage_video_segment,
     sweep_video_staging,
     video_upload_ready,
 )
-from podcast_mcp.services.session_sync import sync_db_path
+from podcast_mcp.services.session_sync import session_dir_for_workspace
 from podcast_mcp.util.object_store import (
     MultipartUploadGoneError,
     ObjectRange,
     ObjectStoreClient,
 )
-from podcast_mcp.util.workspace_admission import project_ref
 from podcast_mcp.util.write_failure import is_disk_full
 
 log = logging.getLogger(__name__)
@@ -81,6 +81,7 @@ STALE_AHEAD_NS = 30 * 60 * NS
 LIVE_CHECK_S = 5.0
 LAND_RETRY_LIMIT = 3
 OPEN_RECHECK_NS = 60 * NS
+PURGE_CAP_NS = 2 * 60 * NS
 
 _SHORT_REASONS = frozenset({_R.WAITING_AUDIO, _R.PROJECT_BUSY})
 
@@ -96,6 +97,7 @@ class WorkerMemory:
     started_ns: int
     attempts: dict[RowId, int] = field(default_factory=dict)
     rechecks: dict[RowId, int] = field(default_factory=dict)
+    purges: dict[RowId, tuple[int, int]] = field(default_factory=dict)
     primed: set[Path] = field(default_factory=set)
     waiting_logged: int = -1
 
@@ -161,9 +163,8 @@ class VideoLandingCycle:
 
     def store(self) -> VideoSegmentStore:
         if self._store is None:
-            ws = self.workspace()
             self._store = cached_video_segment_store(
-                sync_db_path(ws.project), workspace_ref=project_ref(ws.project)
+                session_dir_for_workspace(self._root) / "sync.db", workspace_ref=self._root
             )
         return self._store
 
@@ -183,6 +184,9 @@ class VideoLandingCycle:
     def run(self) -> bool:
         if self._prime():
             return True
+        store = self.store()
+        if not store.non_terminal_rows() and not store.rows_owing_purge():
+            return False
         if self._heal():
             return True
         if self._purge():
@@ -236,6 +240,12 @@ class VideoLandingCycle:
         used = {src.path for src in project.sources}
         progress = False
         for stale in owed:
+            if self._cancel():
+                break
+            ident = row_id(stale)
+            due_ns, fails = self._mem.purges.get(ident, (0, 0))
+            if due_ns > self.now():
+                continue
             row = store.get(stale.key)
             if (
                 row is None
@@ -245,7 +255,11 @@ class VideoLandingCycle:
             ):
                 continue
             if self._purge_row(row, used):
+                self._mem.purges.pop(ident, None)
                 progress = True
+            else:
+                delay = min(PURGE_CAP_NS, BASE_DELAY_NS * (2**fails))
+                self._mem.purges[ident] = (self.now() + delay, min(fails + 1, 30))
         return progress
 
     def _purge_row(self, row: VideoSegmentRow, used: set[str]) -> bool:
@@ -507,8 +521,24 @@ class VideoLandingCycle:
                 self.defer(row, _R.STORE_UNREACHABLE)
         return False
 
+    def _settle_unknown(self, row: VideoSegmentRow) -> bool:
+        if row.state is not _S.OPEN:
+            return False
+        client = self.client()
+        if (
+            client is not None
+            and self.now() - row.resumed_ns > VIDEO_OPEN_EXPIRY_S * NS
+            and self._readiness(row, client) is not VideoUploadReadiness.READY
+        ):
+            return bool(self.store().expire_open(now_ns=self.now(), key=row.key))
+        self._mem.rechecks[row_id(row)] = self.now() + OPEN_RECHECK_NS
+        return False
+
     def _settle_row(self, row: VideoSegmentRow) -> bool:
-        verdict = self.verdict(row)
+        decided = decide(self.workspace().project, row)
+        if decided.kind is VerdictKind.WAIT:
+            return self._settle_unknown(row)
+        verdict = self.apply_verdict(row, decided)
         if verdict is None:
             return False
         client = self.client()
@@ -524,8 +554,7 @@ class VideoLandingCycle:
             )
             if not moved.applied or moved.row is None:
                 return False
-            self._complete(moved.row, client)
-            return True
+            return self._complete(moved.row, client)
         if verdict.removed:
             done = self.store().transition(
                 row.key,
@@ -553,11 +582,18 @@ class VideoLandingCycle:
             upload_id=row.upload_id,
         )
 
+    def _reopen(self, row: VideoSegmentRow) -> bool:
+        back = self.store().transition(
+            row.key, row.sha256, _S.COMPLETING, _S.OPEN, now_ns=self.now()
+        )
+        if back.applied and back.row is not None:
+            self.defer(back.row, _R.STORE_UNREACHABLE)
+        return False
+
     def _complete(self, row: VideoSegmentRow, client: ObjectStoreClient) -> bool:
         store = self.store()
         if not row.upload_id:
-            back = store.transition(row.key, row.sha256, _S.COMPLETING, _S.OPEN, now_ns=self.now())
-            return back.applied
+            return self._reopen(row)
         try:
             complete_video_multipart(
                 client,
@@ -566,11 +602,15 @@ class VideoLandingCycle:
                 upload_id=row.upload_id,
             )
         except (VideoPartsMissingError, VideoUploadGoneError):
-            back = store.transition(row.key, row.sha256, _S.COMPLETING, _S.OPEN, now_ns=self.now())
-            return back.applied
+            return self._reopen(row)
         except VideoObjectRejectedError:
             try:
-                client.delete_object(row.object_key)
+                discard_rejected_upload(
+                    client,
+                    target=self._target(row),
+                    object_key=row.object_key,
+                    upload_id=row.upload_id,
+                )
             except Exception as exc:
                 log.warning("rejected video object not deleted (%s)", type(exc).__name__)
                 self.defer(row, _R.STORE_UNREACHABLE)

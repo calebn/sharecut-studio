@@ -22,7 +22,7 @@ from podcast_mcp.services.record.landing_video import video_take_id
 from podcast_mcp.services.record.state import owed_segments
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import video_segment_relpath
-from podcast_mcp.services.record.video_landing_authority import VerdictKind, decide
+from podcast_mcp.services.record.video_landing_authority import Verdict, VerdictKind, decide
 from podcast_mcp.services.record.video_landing_lead import (
     AudioSpan,
     Lead,
@@ -64,7 +64,24 @@ def _hash_ok(path: Path, expected: str) -> bool:
     return sha256_file(path).lower() == expected.lower()
 
 
-def _prelock(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> FileStamp | bool:
+def _waits_for_audio(project: EpisodeProject, row: VideoSegmentRow, verdict: Verdict) -> bool:
+    if not row.probe_json:
+        return False
+    try:
+        facts = VideoSegmentFacts.from_json(row.probe_json)
+    except (ValueError, KeyError, TypeError):
+        return False
+    length = _length(row.duration_sec, facts.duration_sec)
+    return _find_lead(project, row, verdict, length) is None
+
+
+def _prelock(
+    cycle: VideoLandingCycle,
+    project: EpisodeProject,
+    row: VideoSegmentRow,
+    verdict: Verdict,
+    rel: str,
+) -> FileStamp | bool:
     """Hash the file before the land lock. Returns the stamp it had before the read that
     matched, or, when the row cannot land now, whether the pass made progress."""
     store = cycle.store()
@@ -81,6 +98,9 @@ def _prelock(cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str) -> FileSt
             )
             return True
         cycle.defer(row, _R.PROJECT_BUSY)
+        return False
+    if _waits_for_audio(project, row, verdict):
+        cycle.defer(row, _R.WAITING_AUDIO)
         return False
     for _ in range(HASH_READS):
         stamp = file_stamp(path)
@@ -120,6 +140,19 @@ def _spans(
             )
         )
     return spans, have_max
+
+
+def _find_lead(
+    project: EpisodeProject, row: VideoSegmentRow, verdict: Verdict, length: float
+) -> tuple[Lead, str] | None:
+    spans, have_max = _spans(project, RecordUploadService(project), row)
+    assert verdict.take is not None and verdict.person is not None
+    owed = owed_segments(verdict.take, verdict.person, have_max)
+    lead = choose_lead(start_sec=row.start_session_sec, length_sec=length, spans=spans, owed=owed)
+    if lead is None:
+        return None
+    track_id = _lead_track(project, row, lead, length)
+    return None if track_id is None else (lead, track_id)
 
 
 def _track_for(project: EpisodeProject, source_id: str, start: float, length: float) -> str | None:
@@ -180,7 +213,8 @@ def _land_error(cycle: VideoLandingCycle, row: VideoSegmentRow, exc: Exception) 
 
 
 def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
-    if cycle.verdict(row) is None:
+    verdict = cycle.verdict(row)
+    if verdict is None:
         return False
     rel = video_segment_relpath(
         row.session_id, row.participant_id, row.take_index, row.segment_index, row.sha256
@@ -194,7 +228,7 @@ def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
     )
     verified = None
     if already is None:
-        checked = _prelock(cycle, row, rel)
+        checked = _prelock(cycle, outer.project, row, verdict, rel)
         if isinstance(checked, bool):
             return checked
         verified = checked
@@ -237,17 +271,11 @@ def _land_locked(
     try:
         facts = _facts(cycle, row, rel)
         length = _length(row.duration_sec, facts.duration_sec)
-        uploads = RecordUploadService(project)
-        spans, have_max = _spans(project, uploads, row)
-        assert verdict.take is not None and verdict.person is not None
-        owed = owed_segments(verdict.take, verdict.person, have_max)
-        lead = choose_lead(
-            start_sec=row.start_session_sec, length_sec=length, spans=spans, owed=owed
-        )
-        track_id = None if lead is None else _lead_track(project, row, lead, length)
-        if lead is None or track_id is None:
+        found_lead = _find_lead(project, row, verdict, length)
+        if found_lead is None:
             cycle.defer(row, _R.WAITING_AUDIO)
             return False
+        lead, track_id = found_lead
         camera_id, exists = pick_camera(project, track_id=track_id, take_id=take_id)
         new_camera = None
         if not exists:

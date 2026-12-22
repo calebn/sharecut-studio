@@ -499,6 +499,26 @@ def complete_video_multipart(
             raise VideoObjectRejectedError("the stored object has another size") from exc
 
 
+def discard_rejected_upload(
+    client: ObjectStoreClient,
+    *,
+    target: VideoMultipartSegmentTarget,
+    object_key: str,
+    upload_id: str,
+) -> None:
+    abort_video_multipart(
+        client,
+        session_id=target.session_id,
+        participant_id=target.participant_id,
+        take_index=target.take_index,
+        segment_index=target.segment_index,
+        sha256=target.sha256,
+        object_key=object_key,
+        upload_id=upload_id,
+    )
+    client.delete_object(object_key)
+
+
 def abort_video_multipart(
     client: ObjectStoreClient,
     *,
@@ -531,6 +551,7 @@ __all__ = [
     "VideoUploadReadiness",
     "abort_video_multipart",
     "complete_video_multipart",
+    "discard_rejected_upload",
     "presign_video_multipart_parts",
     "purge_video_segment_files",
     "stage_video_segment",

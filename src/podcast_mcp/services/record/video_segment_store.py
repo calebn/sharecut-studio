@@ -28,6 +28,7 @@ from podcast_mcp.services.record.video_upload_caps import (
     VideoAttemptsExceededError,
     VideoQuotaExceededError,
     VideoSegmentConflictError,
+    VideoStoreUnavailableError,
     check_video_declared,
     check_video_timing,
     parse_video_index,
@@ -463,6 +464,8 @@ class VideoSegmentStore:
                 and existing.attempts >= VIDEO_MAX_ATTEMPTS
             ):
                 raise VideoAttemptsExceededError("video segment failed too many times")
+            if existing is not None and existing.purge_owed:
+                raise VideoStoreUnavailableError("video segment purge is still waiting")
             self._check_quota(slot, declared)
             if existing is None:
                 self._conn.execute(
@@ -478,7 +481,7 @@ class VideoSegmentStore:
                     "object_key = ?, upload_id = NULL, start_session_sec = ?, duration_sec = ?, "
                     "rung_id = ?, state = 'open', reason = NULL, retry_after_ns = 0, "
                     "probe_json = NULL, relpath = NULL, media_id = NULL, acked_ns = NULL, "
-                    "landed_ns = NULL, purge_owed = 0, land_attempts = 0, resumed_ns = ?, "
+                    "landed_ns = NULL, land_attempts = 0, resumed_ns = ?, "
                     "updated_ns = ? WHERE session_id = ? AND take_index = ? "
                     "AND participant_id = ? AND segment_index = ?",
                     (digest, declared, object_key, start, duration, rung, now, now, *slot),
