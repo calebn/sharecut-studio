@@ -201,6 +201,15 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
         stable_a = out_dir / f"ab_hist_{digest}_a.wav"
         stable_b = out_dir / f"ab_hist_{digest}_b.wav"
 
+        # Check both steps exist and are readable before the first jump, so a missing
+        # step is refused without moving the project (#6580).
+        mgr = self.ws.history()
+        total = len(mgr.list_entries(self.project))
+        for index in (before_index, after_index):
+            if not 0 <= index < total:
+                raise ValueError(f"History index out of range: {index}")
+            mgr._read_step(self.project, mgr.entry(self.project, index))
+
         hist.goto(before_index)
         self.project = self.ws.project
         a_result = self.play(req, dry_run=True, publish_audition=False)
