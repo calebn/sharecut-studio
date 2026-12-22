@@ -117,6 +117,13 @@ with a warning.
 If another writer advances the cursor and prunes a long job's checkpoint entry, that
 job's next merged save reports a history lineage conflict before reading the deleted
 snapshot; it must rerun from the saved project.
+A project whose `history/` folder is missing, such as a duplicate (Home's **Duplicate**,
+`project.io.copy_relocated_workspace`, which also writes the copy with an empty history) or a
+project file copied to a new folder on its own, starts a new history: load and commit drop the
+index in memory (`project.store.drop_orphaned_history`), because every step and snapshot it
+lists lives in files that are not there (#6580). Nothing changes on disk until the next save.
+A `history` link to a drive that is not mounted still counts as present, so that history is
+kept. A `history/` folder that is present but missing some snapshot files is not repaired.
 The separate history index and transcript caches are rewritten only when their desired
 contents differ; a missing or damaged mirror is repaired on the next commit. A project
 whose saved history is empty (never recorded, or a legacy `"history": null`) adopts

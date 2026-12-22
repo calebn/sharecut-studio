@@ -194,4 +194,8 @@ def copy_relocated_workspace(
             symlinks=True,
             dirs_exist_ok=True,
         )
-        return rewrite_workspace_dir(dest_file, name=name)
+        # A copy without history/ starts with an empty history, as the index would
+        # point at snapshot files that were not copied (#6580).
+        return rewrite_workspace_dir(
+            dest_file, name=name, reset_excluded_history="history" in ignore
+        )
