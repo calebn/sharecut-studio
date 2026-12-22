@@ -15,7 +15,17 @@ import {
   resetLiveVideoBridge,
 } from "../record/monitor/liveVideoBridge";
 import { expectNoA11yViolations } from "../test/a11y";
+import { concatBytes, fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import { RecordRoomLiveVideo } from "./RecordRoomLiveVideo";
+
+const recordingBytes = concatBytes(
+  fmp4Init(),
+  fmp4Fragment({ startSec: 0, durationSec: 2 }),
+);
+
+function blobOf(bytes: Uint8Array) {
+  return { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer };
+}
 
 const GIB = 1024 * 1024 * 1024;
 
@@ -160,22 +170,23 @@ describe("RecordRoomLiveVideo", () => {
     ]);
 
     const preflightAdapter = makePreflightAdapter();
-    const k2Factories: BrowserVideoCaptureFactories = {
-      createTrackProcessor: () => ({
-        readable: {
-          getReader: () => ({
-            read: () => new Promise(() => undefined),
-            cancel: async () => undefined,
-          }),
-        },
-      }),
-      createVideoEncoder: () => ({
-        state: "configured",
-        configure: () => undefined,
-        encode: () => undefined,
-        flush: async () => undefined,
-        close: () => undefined,
-      }),
+    const idleFactories: BrowserVideoCaptureFactories = {
+      createMediaRecorder: () => {
+        const rec = {
+          state: "inactive",
+          ondataavailable: null,
+          onerror: null,
+          onstop: null as (() => void) | null,
+          start: () => {
+            rec.state = "recording";
+          },
+          stop: () => {
+            rec.state = "inactive";
+            rec.onstop?.();
+          },
+        };
+        return rec;
+      },
     };
 
     const { container, unmount } = render(
@@ -188,7 +199,7 @@ describe("RecordRoomLiveVideo", () => {
           mediaDevices: { getUserMedia, enumerateDevices },
         }}
         preflightAdapter={preflightAdapter}
-        captureFactories={k2Factories}
+        captureFactories={idleFactories}
       />,
     );
 
@@ -197,8 +208,8 @@ describe("RecordRoomLiveVideo", () => {
     });
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Local camera preview")).toBeNull();
-    // Preflight shows real K2 capacity, non-zero estimate, and Keep storage BEFORE Enable camera.
-    expect(await screen.findByText("K2 · Full recovery")).toBeTruthy();
+    // Preflight shows real capacity, non-zero estimate, and Keep storage BEFORE Enable camera.
+    expect(await screen.findByText("Reduced recovery")).toBeTruthy();
     expect(screen.queryByText(/0 B estimated/)).toBeNull();
     expect(screen.getByRole("button", { name: "Keep storage" })).toBeTruthy();
 
@@ -319,6 +330,18 @@ describe("RecordRoomLiveVideo", () => {
       stop(): void;
     }[] = [];
 
+    const header = fmp4Init();
+    const frontHead = fmp4Fragment({ startSec: 0, durationSec: 2, fill: 1 });
+    const frontTail = fmp4Fragment({ startSec: 2, durationSec: 2, fill: 2 });
+    const backHead = fmp4Fragment({ startSec: 0, durationSec: 2, fill: 3 });
+    const backTail = fmp4Fragment({ startSec: 2, durationSec: 2, fill: 4 });
+    const front0 = concatBytes(header, frontHead);
+    const segment0 = concatBytes(front0, frontTail);
+    const back1 = concatBytes(header, backHead);
+    const segment1 = concatBytes(back1, backTail);
+    const saved = (bytes: number, sealed: number, verb = "Capturing") =>
+      new RegExp(`${verb} 1080p30 · ${bytes} B saved · ${sealed} sealed`);
+
     const captureFactories: BrowserVideoCaptureFactories = {
       isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
       createMediaRecorder: (stream) => {
@@ -337,15 +360,9 @@ describe("RecordRoomLiveVideo", () => {
           stop: () => {
             if (rec.state === "inactive") return;
             rec.state = "inactive";
-            stoppedStreams.push(stream);
-            rec.ondataavailable?.({
-              data: {
-                size: 4,
-                arrayBuffer: async () =>
-                  new Uint8Array([10, 20, 30, 40]).buffer,
-              },
-              timecode: 2_000,
-            });
+            const tail =
+              stoppedStreams.push(stream) === 1 ? frontTail : backTail;
+            rec.ondataavailable?.({ data: blobOf(tail) });
             rec.onstop?.();
           },
         };
@@ -384,19 +401,9 @@ describe("RecordRoomLiveVideo", () => {
     ).toBeTruthy();
 
     // Emit a live 2s K3 fragment on front camera before switching mid-take.
-    recorders[0]?.ondataavailable?.({
-      data: {
-        size: 6,
-        arrayBuffer: async () => new Uint8Array([1, 2, 3, 4, 5, 6]).buffer,
-      },
-      timecode: 2_000,
-    });
-    expect(
-      await screen.findByText(/Capturing 1080p30 · 6 B saved · 0 sealed/),
-    ).toBeTruthy();
-    expect(storage.inspectRawFile(0)).toEqual(
-      new Uint8Array([1, 2, 3, 4, 5, 6]),
-    );
+    recorders[0]?.ondataavailable?.({ data: blobOf(front0) });
+    expect(await screen.findByText(saved(front0.length, 0))).toBeTruthy();
+    expect(storage.inspectRawFile(0)).toEqual(front0);
 
     // Switch camera mid-take: previous capture stops before new stream starts.
     await user.selectOptions(
@@ -410,15 +417,9 @@ describe("RecordRoomLiveVideo", () => {
 
     // Emit a live chunk on back camera too so both segments preserve distinct durable bytes.
     await waitFor(() => expect(recorders.length).toBeGreaterThanOrEqual(2));
-    recorders[1]?.ondataavailable?.({
-      data: {
-        size: 4,
-        arrayBuffer: async () => new Uint8Array([10, 20, 30, 40]).buffer,
-      },
-      timecode: 4_000,
-    });
+    recorders[1]?.ondataavailable?.({ data: blobOf(back1) });
     expect(
-      await screen.findByText(/Capturing 1080p30 · 14 B saved · 1 sealed/),
+      await screen.findByText(saved(segment0.length + back1.length, 1)),
     ).toBeTruthy();
 
     // Stopping take drains final recorder chunk on back camera cleanly.
@@ -445,14 +446,12 @@ describe("RecordRoomLiveVideo", () => {
       expect(stoppedStreams).toEqual([front.stream, back.stream]);
     });
     expect(
-      await screen.findByText(/Captured 1080p30 · 18 B saved · 2 sealed/),
+      await screen.findByText(
+        saved(segment0.length + segment1.length, 2, "Captured"),
+      ),
     ).toBeTruthy();
-    expect(storage.inspectRawFile(0)).toEqual(
-      new Uint8Array([1, 2, 3, 4, 5, 6, 10, 20, 30, 40]),
-    );
-    expect(storage.inspectRawFile(1)).toEqual(
-      new Uint8Array([10, 20, 30, 40, 10, 20, 30, 40]),
-    );
+    expect(storage.inspectRawFile(0)).toEqual(segment0);
+    expect(storage.inspectRawFile(1)).toEqual(segment1);
 
     await expectNoA11yViolations(container);
     await writer.closeAll();
@@ -560,11 +559,7 @@ describe("RecordRoomLiveVideo", () => {
             if (rec.state === "inactive") return;
             rec.state = "inactive";
             rec.ondataavailable?.({
-              data: {
-                size: 5,
-                arrayBuffer: async () => new Uint8Array([1, 2, 3, 4, 5]).buffer,
-              },
-              timecode: 2_000,
+              data: blobOf(recordingBytes),
             });
             rec.onstop?.();
           },
@@ -597,7 +592,7 @@ describe("RecordRoomLiveVideo", () => {
       readBytes: (start: number, end: number) => Promise<Uint8Array>,
     ) => {
       startsSec.push(seg.segmentStartedSec);
-      const bytes = await readBytes(0, 64);
+      const bytes = await readBytes(0, recordingBytes.length);
       if (failUpload) {
         throw new Error("Segment upload error");
       }
@@ -674,7 +669,7 @@ describe("RecordRoomLiveVideo", () => {
     );
 
     expect(await screen.findByText(/Video uploads: 1 uploaded/)).toBeTruthy();
-    expect(uploadedBytes).toEqual([new Uint8Array([1, 2, 3, 4, 5])]);
+    expect(uploadedBytes).toEqual([recordingBytes]);
     expect(Math.min(...startsSec)).toBeGreaterThanOrEqual(30);
     expect(Math.max(...startsSec)).toBeLessThan(60);
     await expectNoA11yViolations(container);
@@ -715,11 +710,7 @@ describe("RecordRoomLiveVideo", () => {
             rec.state = "inactive";
             rec.stopCount += 1;
             rec.ondataavailable?.({
-              data: {
-                size: 3,
-                arrayBuffer: async () => new Uint8Array([7, 8, 9]).buffer,
-              },
-              timecode: 1_000,
+              data: blobOf(recordingBytes),
             });
             rec.onstop?.();
           },
@@ -1021,11 +1012,7 @@ describe("RecordRoomLiveVideo", () => {
           stop() {
             rec.state = "inactive";
             rec.ondataavailable?.({
-              data: {
-                size: 1,
-                arrayBuffer: async () => new Uint8Array([1]).buffer,
-              },
-              timecode: 2_000,
+              data: blobOf(recordingBytes),
             });
             rec.onstop?.();
           },

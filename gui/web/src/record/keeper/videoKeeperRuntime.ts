@@ -13,6 +13,7 @@ import {
   type PeerConnectionLike,
   sendGuardedDirectBytes,
 } from "./directChannelGuard";
+import { concatBytes } from "./fmp4";
 import * as Ladder from "./pressureLadder";
 import * as Capabilities from "./videoCapabilities";
 import * as Journal from "./videoKeeperJournal";
@@ -27,7 +28,10 @@ const COMPUTE_LEVELS = ["nominal", "fair", "serious", "critical"];
 
 export type VideoWriterSink = {
   readonly durable?: boolean;
-  readonly open: (segmentIndex: number, codec: string) => Promise<void>;
+  readonly open: (
+    segmentIndex: number,
+    codec: string,
+  ) => Promise<number | void>;
   readonly append: (
     segmentIndex: number,
     data: Uint8Array,
@@ -300,12 +304,19 @@ class VideoKeeperRuntimeImpl {
       initialRung,
       segmentIndex: this.deps.initialSegmentIndex ?? 0,
     });
-    await this.deps.writer.open(journal.segmentIndex, journal.codec);
-    this.journal = journal;
+    this.journal = await this.openSegment(journal);
     if (caps.badge) {
       const message = "Reduced recovery: a crash could lose up to 4 seconds.";
       this.notify("reduced_recovery", "guest", message);
     }
+  }
+
+  private async openSegment(
+    journal: Journal.KeeperJournalState,
+  ): Promise<Journal.KeeperJournalState> {
+    const { writer } = this.deps;
+    const opened = await writer.open(journal.segmentIndex, journal.codec);
+    return { ...journal, segmentIndex: opened ?? journal.segmentIndex };
   }
 
   private async releaseWakeLock(): Promise<void> {
@@ -319,6 +330,7 @@ class VideoKeeperRuntimeImpl {
 
   pushFragment(input: {
     readonly data: Uint8Array;
+    readonly initData?: Uint8Array;
     readonly bytes?: number;
     readonly durationSec?: number;
     readonly ptsSec: number;
@@ -335,12 +347,14 @@ class VideoKeeperRuntimeImpl {
       if (this.phase !== "recording") throw new Error("Not recording");
       const journal = this.journal;
       if (this.videoStopped || !journal) return { accepted: false };
+      const empty = journal.durableLenBytes + journal.pendingBytes === 0;
+      const stored = empty && f.initData ? concatBytes(f.initData, data) : data;
       const next = Journal.appendPendingFragment(journal, {
-        bytes: data.length,
+        bytes: stored.length,
         ptsSec: f.ptsSec as number,
         durationSec: f.durationSec as number | undefined,
       });
-      await this.deps.writer.append(journal.segmentIndex, data);
+      await this.deps.writer.append(journal.segmentIndex, stored);
       this.journal = next;
       if (next.pendingDurationSec >= Journal.FRAGMENT_DURATION_SEC - 1e-9) {
         await this.flushNow();
@@ -410,9 +424,7 @@ class VideoKeeperRuntimeImpl {
     const digest =
       size > 0 ? await this.deps.digestSha256(segmentIndex, size) : "";
     const sha256 = size > 0 ? parseDigest(digest) : null;
-    if (openNext)
-      await this.deps.writer.open(rotated.segmentIndex, rotated.codec);
-    this.journal = rotated;
+    this.journal = openNext ? await this.openSegment(rotated) : rotated;
     if (sha256 === null) return;
     const sealed = {
       ...rec,

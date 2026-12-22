@@ -154,6 +154,7 @@ export type KeeperEnvironmentInput = {
   readonly workerHasMediaStreamTrackProcessor: boolean;
   readonly hasVideoEncoder: boolean;
   readonly supportsWebCodecsH264?: boolean;
+  readonly hasWebCodecsMp4Muxer?: boolean;
   readonly mediaRecorderMp4MimeType: string | null;
   /** True only when OPFS directory + SyncAccessHandle actually succeed (Spike S5 WebKit private mode). */
   readonly opfsWritable: boolean;
@@ -217,8 +218,8 @@ function buildK4Report(
 /**
  * Pick the highest safe video keeper tier per `D-video-keeper-tiers`.
  *
- * Strictly requires BOTH Worker `MediaStreamTrackProcessor` and `VideoEncoder`
- * for K2 (Chromium's window-only MSTP falls through to K3/K4), enforces the
+ * K2 requires an MP4 muxer, Worker `MediaStreamTrackProcessor` and
+ * `VideoEncoder` (Chromium's window-only MSTP falls through to K3/K4), enforces the
  * 700 MB audio storage reserve, and catches non-writable OPFS in private windows.
  */
 export function detectVideoKeeperCapabilities(
@@ -261,6 +262,7 @@ export function detectVideoKeeperCapabilities(
   }
 
   const webCodecsReady =
+    Boolean(input.hasWebCodecsMp4Muxer) &&
     input.workerHasMediaStreamTrackProcessor &&
     input.hasVideoEncoder &&
     (input.supportsWebCodecsH264 ?? true);

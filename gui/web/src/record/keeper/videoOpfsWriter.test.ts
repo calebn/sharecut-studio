@@ -171,7 +171,7 @@ describe("createVideoOpfsWriter", () => {
 
     expect(visitedDirs).toEqual([KEEPER_OPFS_ROOT, "sess-1", "3", "part-a"]);
     expect(syncFlush).toHaveBeenCalledTimes(1);
-    expect(syncTruncate).toHaveBeenCalledWith(0);
+    expect(syncTruncate).not.toHaveBeenCalled();
   });
 
   it("falls back cleanly to createWritable when SyncAccessHandle is unavailable", async () => {

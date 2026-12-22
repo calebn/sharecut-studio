@@ -785,6 +785,10 @@ K2 needs both `MediaStreamTrackProcessor` in a dedicated worker and
 no `MediaStreamTrackProcessor` in a worker. Safari 18 and later on macOS and iOS
 may have it, and the spikes confirm it for each engine.
 
+K2 is not selected yet, because it has no MP4 muxer and its files do not play.
+Those devices use K3 or K4
+([recording-session.md](recording-session.md)).
+
 There is no tier that copies frames through a canvas. The audio for sync is inside the video file.
 Audio capture and audio upload are never delayed by video: they use a strict
 priority queue and a 700 MB storage reserve. Video steps down a rung before it

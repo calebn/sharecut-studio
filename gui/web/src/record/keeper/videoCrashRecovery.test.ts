@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { concatBytes, fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import { startBrowserVideoCapture } from "./browserVideoCapture";
 import {
   K2_MAX_CRASH_LOSS_SEC,
@@ -60,6 +61,7 @@ function makeProbe(tier: "K2" | "K3"): VideoKeeperProbe {
     cameraGranted: true,
     workerHasMediaStreamTrackProcessor: tier === "K2",
     hasVideoEncoder: tier === "K2",
+    hasWebCodecsMp4Muxer: tier === "K2",
     supportsWebCodecsH264: tier === "K2",
     mediaRecorderMp4MimeType: tier === "K3" ? "video/mp4" : null,
     opfsWritable: true,
@@ -203,6 +205,7 @@ async function runRandomizedCrashTrial(
       onFragment: async (frag) => {
         const segIdx = runtime.snapshot().segmentIndex;
         const list = segmentGroundTruth.get(segIdx) ?? [];
+        if (list.length === 0 && frag.initData) list.push(frag.initData);
         list.push(frag.data);
         segmentGroundTruth.set(segIdx, list);
         await runtime.pushFragment(frag);
@@ -241,7 +244,12 @@ async function runRandomizedCrashTrial(
 
     for (let i = 1; i <= targetFrags; i += 1) {
       const done = waitNextFragmentCommitted();
-      const payload = deterministicBytes(trialIndex * 53 + i, 32);
+      const media = fmp4Fragment({
+        startSec: (i - 1) * stepSec,
+        durationSec: stepSec,
+        fill: (trialIndex * 53 + i) & 255,
+      });
+      const payload = i === 1 ? concatBytes(fmp4Init(), media) : media;
       recorder.ondataavailable?.({
         data: {
           size: payload.byteLength,

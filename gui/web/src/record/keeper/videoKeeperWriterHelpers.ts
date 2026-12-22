@@ -98,8 +98,10 @@ export function createMemoryWriterSink(): VideoWriterSink {
   return {
     durable: false,
     open: async (segmentIndex: number) => {
-      pending.set(segmentIndex, []);
-      flushed.delete(segmentIndex);
+      let index = segmentIndex;
+      while (pending.get(index)?.length) index += 1;
+      pending.set(index, []);
+      return index;
     },
     append: (segmentIndex: number, data: Uint8Array) => {
       const list = pending.get(segmentIndex) ?? [];

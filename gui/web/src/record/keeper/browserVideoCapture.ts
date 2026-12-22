@@ -8,6 +8,7 @@
  * deterministically unit-testable in Vitest.
  */
 
+import { createFmp4Splitter } from "./fmp4";
 import {
   pickSupportedMediaRecorderMp4Mime,
   VIDEO_CAPTURE_FRAGMENT_SEC,
@@ -19,6 +20,7 @@ export const DEFAULT_FRAGMENT_DURATION_MS = VIDEO_CAPTURE_FRAGMENT_SEC * 1000;
 
 export type BrowserVideoFragment = {
   readonly data: Uint8Array;
+  readonly initData?: Uint8Array;
   readonly durationSec: number;
   readonly ptsSec: number;
   readonly hasKeyframe?: boolean;
@@ -261,7 +263,6 @@ function startK3Capture(
 
   let currentRung: ActiveVideoRungId = options.initialRung ?? "1080p30";
   const fragmentMs = sanitizeFragmentMs(options.fragmentDurationMs);
-  const fragmentSec = roundSec(fragmentMs / 1000);
   const createRecorder =
     factories.createMediaRecorder ?? defaultCreateMediaRecorder;
 
@@ -271,8 +272,8 @@ function startK3Capture(
   });
 
   let fifo: Promise<void> = Promise.resolve();
-  let lastPtsSec = 0;
-  let prevTimecodeMs: number | null = null;
+  const split = createFmp4Splitter();
+  let firstStartSec: number | null = null;
   let stopPromise: Promise<void> | null = null;
   let settleRecorderStop: (() => void) | null = null;
   let rejectRecorderStop: ((err: Error) => void) | null = null;
@@ -281,30 +282,19 @@ function startK3Capture(
     const blob = event.data;
     if (!blob || blob.size <= 0) return;
     const bufferPromise = blob.arrayBuffer();
-    const rawTimecode = event.timecode;
     fifo = fifo.then(async () => {
       const buf = await bufferPromise;
-      if (buf.byteLength === 0) return;
-      const bytes = new Uint8Array(buf);
-      let durationSec = fragmentSec;
-      if (typeof rawTimecode === "number" && Number.isFinite(rawTimecode)) {
-        if (prevTimecodeMs === null) {
-          prevTimecodeMs = rawTimecode;
-        } else {
-          const deltaSec = roundSec((rawTimecode - prevTimecodeMs) / 1000);
-          if (deltaSec > 1e-6) {
-            durationSec = deltaSec;
-            prevTimecodeMs = rawTimecode;
-          }
-        }
+      for (const fragment of split(new Uint8Array(buf))) {
+        firstStartSec ??= fragment.startSec;
+        await options.onFragment({
+          data: fragment.data,
+          initData: fragment.init,
+          durationSec: roundSec(fragment.durationSec),
+          ptsSec: roundSec(
+            fragment.startSec - firstStartSec + fragment.durationSec,
+          ),
+        });
       }
-      const ptsSec = roundSec(lastPtsSec + durationSec);
-      lastPtsSec = ptsSec;
-      await options.onFragment({
-        data: bytes,
-        durationSec,
-        ptsSec,
-      });
     });
     fifo = fifo.catch((err) => {
       options.onError?.(toError(err));

@@ -32,7 +32,7 @@ function makeAdapter(
 }
 
 describe("videoPreflight", () => {
-  it("detects K2 with null badge when Worker MSTP, H.264 VideoEncoder, OPFS, and reserve pass", async () => {
+  it("falls back to K3 while K2 has no MP4 muxer, even where WebCodecs passes", async () => {
     const persistStorage = vi.fn(async () => true);
     const report = await probeVideoPreflight({
       cameraGranted: true,
@@ -45,9 +45,9 @@ describe("videoPreflight", () => {
       adapter: makeAdapter({ persistStorage }),
     });
 
-    expect(report.capabilities.tier).toBe("K2");
-    expect(report.capabilities.badge).toBeNull();
-    expect(report.rungSelection.rung.id).toBe("4k30");
+    expect(report.capabilities.tier).toBe("K3");
+    expect(report.capabilities.badge).toBe("Reduced recovery");
+    expect(report.rungSelection.rung.id).toBe("1080p30");
     expect(report.storage.persisted).toBeNull();
     expect(persistStorage).not.toHaveBeenCalled();
     expect(report.storage.availableVideoBytes).toBe(
