@@ -185,7 +185,6 @@ export {
 } from "./startPrompt";
 export { clippingFromRows } from "./takeClippingRows";
 export { type TakeInput, takeInputs } from "./takeInputs";
-export { tookPartInAnyTake } from "./takePart";
 export {
   type CaptureHealth,
   HEARING_COPY,

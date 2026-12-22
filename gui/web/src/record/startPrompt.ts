@@ -1,4 +1,3 @@
-import { someoneAccepted } from "./hostRecording";
 import { tookPartInAnyTake } from "./takePart";
 import type { RecordSnapshot } from "./types";
 
@@ -13,7 +12,7 @@ export type StartPrompt = {
 
 type Pending = { id: string; name: string };
 
-export function pendingGuests(snapshot: RecordSnapshot): Pending[] {
+function pendingGuests(snapshot: RecordSnapshot): Pending[] {
   return (snapshot.start_blockers ?? []).flatMap((blocker) =>
     blocker.code === "consent_pending"
       ? [{ id: blocker.participant_id, name: blocker.display_name }]
@@ -94,8 +93,4 @@ export function refusedAtCountdownCopy(snapshot: RecordSnapshot): string {
   }
   const { subject } = describe(again);
   return `${subject} ${again.length === 1 ? "needs" : "need"} to join again, so the take didn't start.`;
-}
-
-export function nobodyAccepted(snapshot: RecordSnapshot): boolean {
-  return !someoneAccepted(snapshot);
 }
