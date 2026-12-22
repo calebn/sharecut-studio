@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { createFakeChannels } from "../../test/inbox/fakeChannel";
 import { FakeLocks } from "../../test/inbox/fakeLocks";
 import { createFaults, type Faults, withFaults } from "../../test/inbox/faults";
 import {
@@ -95,7 +96,35 @@ describe("sending", () => {
     await inbox.tick();
     expect(r.broker.log).toEqual([]);
     expect(inbox.getSnapshot().needsAcceptance).toBe(toHex(LINK.capabilityId));
-    await inbox.acceptDisclosure(toHex(LINK.capabilityId), DISCLOSURE_SHA);
+    await inbox.acceptDisclosure(
+      toHex(LINK.capabilityId),
+      "Sam",
+      DISCLOSURE_SHA,
+    );
+    await inbox.tick();
+    expect(r.broker.envelopes.size).toBe(1);
+  });
+
+  it("refuses a hash that is not of the text shown", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const inbox = r.client();
+    await inbox.openLink(fragmentOf(LINK));
+    await inbox.start();
+    const id = toHex(LINK.capabilityId);
+    for (const [host, hash] of [
+      ["Sam", "00".repeat(32)],
+      ["Alex", DISCLOSURE_SHA],
+    ] as const) {
+      await expect(inbox.acceptDisclosure(id, host, hash)).rejects.toThrow(
+        /disclosure/,
+      );
+    }
+    await inbox.tick();
+    expect(inbox.getSnapshot().needsAcceptance).toBe(id);
+    expect(r.broker.log).toEqual([]);
+    const shown = inbox.disclosure("Alex");
+    await inbox.acceptDisclosure(id, "Alex", shown.textSha256);
     await inbox.tick();
     expect(r.broker.envelopes.size).toBe(1);
   });
@@ -330,7 +359,11 @@ describe("refusals", () => {
     };
     r.broker.register(renewed);
     await inbox.openLink(fragmentOf(renewed));
-    await inbox.acceptDisclosure(toHex(renewed.capabilityId), DISCLOSURE_SHA);
+    await inbox.acceptDisclosure(
+      toHex(renewed.capabilityId),
+      "Sam",
+      DISCLOSURE_SHA,
+    );
     await inbox.tick();
     expect(r.broker.envelopes.size).toBe(3);
   });
@@ -380,7 +413,7 @@ describe("tabs", () => {
     await seedKeeper(r.sink, { pcmLength: TWO_PARTS });
     const one = r.client();
     await one.openLink(fragmentOf(LINK));
-    await one.acceptDisclosure(toHex(LINK.capabilityId), DISCLOSURE_SHA);
+    await one.acceptDisclosure(toHex(LINK.capabilityId), "Sam", DISCLOSURE_SHA);
     const two = r.client();
     await Promise.all([one.start(), two.start()]);
     await Promise.all([one.tick(), two.tick()]);
@@ -392,6 +425,71 @@ describe("tabs", () => {
   });
 });
 
+describe("a waiting tab", () => {
+  const pair = async (r: Rig) => {
+    const locks = new FakeLocks();
+    const channel = createFakeChannels();
+    const one = await r.accepted({ locks, channel: channel() });
+    const two = r.client({ locks, channel: channel() });
+    await two.start();
+    await two.tick();
+    return { one, two };
+  };
+
+  it("shows the refusal the sending tab is waiting out", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.broker.presignRefusal = "no_entitlement";
+    const { one, two } = await pair(r);
+    expect(item(one).receipt.phase).toBe("paused");
+    expect(item(two).receipt).toEqual(item(one).receipt);
+    r.broker.presignRefusal = null;
+    await elapse(r, one, 60_000);
+    await two.tick();
+    expect(item(two).receipt.text).toBe(COPY_WAITING_PICKUP);
+  });
+
+  it("says unreachable when the sending tab does, and recovers", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.broker.offline = true;
+    const { one, two } = await pair(r);
+    expect(item(two).receipt.text).toBe(COPY_UPLOADING);
+    await elapse(r, one, 11_000);
+    await two.tick();
+    expect(item(two).receipt).toMatchObject({
+      text: COPY_PAUSED,
+      hint: HINT_UNREACHABLE,
+    });
+    expect(item(two).receipt).toEqual(item(one).receipt);
+    r.broker.offline = false;
+    await elapse(r, one, 60_000);
+    await two.tick();
+    expect(item(two).receipt.text).toBe(COPY_WAITING_PICKUP);
+  });
+
+  it("is told of a change without asking", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    r.broker.presignRefusal = "part_invalid";
+    const { one, two } = await pair(r);
+    expect(item(two).receipt.hint).toBe(HINT_STUCK);
+    r.broker.presignRefusal = null;
+    await one.tryNow();
+    await expect.poll(() => item(two).receipt.text).toBe(COPY_WAITING_PICKUP);
+  });
+
+  it("lists a file the sending tab cannot send", async () => {
+    const r = rig();
+    const { wavPath, wav } = await seedKeeper(r.sink);
+    const changed = wav.slice();
+    changed[50] = (changed[50] ?? 0) ^ 1;
+    await r.sink.write(wavPath, changed);
+    const { one, two } = await pair(r);
+    expect(item(two)).toEqual(item(one));
+  });
+});
+
 describe("what leaves the device", () => {
   it("carries no plaintext, content key, secret or identity", async () => {
     const r = rig();
@@ -400,7 +498,11 @@ describe("what leaves the device", () => {
     });
     const inbox = r.client();
     await inbox.openLink(fragmentOf(LINK));
-    await inbox.acceptDisclosure(toHex(LINK.capabilityId), DISCLOSURE_SHA);
+    await inbox.acceptDisclosure(
+      toHex(LINK.capabilityId),
+      "Sam",
+      DISCLOSURE_SHA,
+    );
     const keys: string[] = [];
     const freeze = inbox.store.freeze.bind(inbox.store);
     inbox.store.freeze = async (input, replaces) => {
@@ -462,7 +564,16 @@ describe("faults", () => {
       store: withFaults(
         createAttemptStore(r.factory),
         faults,
-        ["links", "current", "freeze", "get", "all", "mutate"],
+        [
+          "links",
+          "current",
+          "freeze",
+          "get",
+          "all",
+          "mutate",
+          "status",
+          "putStatus",
+        ],
         () => {
           throw new StoreBlockedError();
         },
@@ -470,7 +581,11 @@ describe("faults", () => {
     });
     const setup = r.client();
     await setup.openLink(fragmentOf(LINK));
-    await setup.acceptDisclosure(toHex(LINK.capabilityId), DISCLOSURE_SHA);
+    await setup.acceptDisclosure(
+      toHex(LINK.capabilityId),
+      "Sam",
+      DISCLOSURE_SHA,
+    );
     const first = r.client(wrap());
     await first.start();
     await first.tick();

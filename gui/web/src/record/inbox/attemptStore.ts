@@ -7,6 +7,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { Snapshot } from "./broker";
 import type { Refused } from "./policy";
+import type { Unusable } from "./scan";
 import { concatBytes, type ManifestKind, toHex } from "./wire";
 
 export const INBOX_DB_NAME = "sharecut-guest-inbox";
@@ -64,6 +65,14 @@ export type Attempt = Mutable & {
 
 export type Current = { headerHash: string; pruned: boolean };
 
+/** What the sending tab knows that no attempt record says, for waiting tabs. */
+export type SendingStatus = {
+  failingSince: number | null;
+  /** Refusals being waited out, by header hash. */
+  held: Record<string, Refused>;
+  unusable: Unusable[];
+};
+
 export type Freeze =
   | { won: true; attempt: Attempt }
   | { won: false; existing: string };
@@ -96,9 +105,11 @@ export interface AttemptStore {
     change: (attempt: Attempt) => Change | null,
   ): Promise<Attempt | "lost">;
   prune(nowMs: number): Promise<void>;
+  putStatus(key: string, status: SendingStatus): Promise<void>;
+  status(key: string): Promise<SendingStatus | null>;
 }
 
-const STORES = ["links", "attempts", "current"] as const;
+const STORES = ["links", "attempts", "current", "status"] as const;
 type StoreName = (typeof STORES)[number];
 
 function canonical(value: unknown): unknown {
@@ -138,6 +149,7 @@ export function createAttemptStore(
         db.createObjectStore("links", { keyPath: "capabilityId" });
         db.createObjectStore("attempts", { keyPath: "headerHash" });
         db.createObjectStore("current", { keyPath: "segmentKey" });
+        db.createObjectStore("status");
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -244,6 +256,13 @@ export function createAttemptStore(
     current,
     get,
     write,
+    putStatus: (key, status) =>
+      run<void>("readwrite", ["status"], (store) => {
+        store("status").put(status, key);
+      }),
+    status: async (key) =>
+      (await read<SendingStatus | undefined>("status", (s) => s.get(key))) ??
+      null,
     async freeze({ frozen, sealing }, replaces) {
       const headerHash = toHex(sha256(concatBytes(frozen.header)));
       const attempt: Attempt = {
