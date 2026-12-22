@@ -82,6 +82,7 @@ describe("selectFrameSourceTier", () => {
       availableTiers: ALL_AVAILABLE,
     });
     expect(paused.tier).toBe("full_res_still");
+    expect(paused.stillFallback).toBe("proxy_540p");
     expect(paused.decodesOriginal4K).toBe(true);
 
     const reframing = selectFrameSourceTier({

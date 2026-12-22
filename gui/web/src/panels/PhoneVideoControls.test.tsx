@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -629,5 +630,37 @@ describe("PhoneVideoControls", () => {
     expect(mediaAfter.getAttribute("src")).toBe(expectedSrc);
 
     await expectNoA11yViolations(container);
+  });
+
+  it("names what the preview has on screen, with a still from elsewhere saved", async () => {
+    setHostProject();
+    const fetchManifest = vi.mocked(fetchVideoManifest);
+    const plain = fetchManifest.getMockImplementation();
+    fetchManifest.mockImplementation(async (path, fp, signal) => ({
+      ...(await plain!(path, fp, signal)),
+      stills: [
+        {
+          pts_ms: 9000,
+          sha256: "s",
+          byte_size: 1,
+          asset_key: `stills/${fp}/9000.jpg`,
+        },
+      ],
+    }));
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <PhoneVideoControls />
+      </ModelsContext.Provider>,
+    );
+    await userEvent.click(await screen.findByRole("radio", { name: "Mini" }));
+    const preview = await screen.findByRole("region", {
+      name: "Phone video preview",
+    });
+    await waitFor(() => expect(preview.querySelector("video")).not.toBeNull());
+    expect(screen.getByText("360p mobile")).toBeInTheDocument();
+
+    act(() => useDawStore.setState({ playheadSec: 9 }));
+    expect(preview.querySelector("img")).not.toBeNull();
+    expect(screen.getByText("Full-res still")).toBeInTheDocument();
   });
 });

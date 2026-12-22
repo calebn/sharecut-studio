@@ -531,6 +531,9 @@ describe("VideoMonitorSlotMedia", () => {
     playTo(9.2);
     expect(stub.readTime()).toBe(12.9);
     Object.defineProperty(video, "seeking", { value: false });
+    fireEvent(video, new Event("seeked"));
+    expect(stub.readTime()).toBeCloseTo(12.2, 5);
+    video.currentTime = 12.9;
     playTo(9.95);
     expect(stub.readTime()).toBe(12.9);
     // The same element jumps from 13 to 43 at the cut.

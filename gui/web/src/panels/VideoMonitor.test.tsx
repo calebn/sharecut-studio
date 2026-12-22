@@ -147,7 +147,9 @@ describe("VideoMonitor", () => {
     vi.mocked(fetchVideoManifest).mockImplementation(
       async (_p, fp) => manifestMap[fp] ?? videoManifest({ quick_fp: fp }),
     );
-    vi.mocked(fetchVideoStill).mockResolvedValue(videoStill());
+    vi.mocked(fetchVideoStill).mockResolvedValue(
+      videoStill({ asset_key: "stills/fp-cam-a/4500.jpg", pts_ms: 4500 }),
+    );
 
     const user = userEvent.setup();
     const { container } = renderMonitor(true);
@@ -159,7 +161,7 @@ describe("VideoMonitor", () => {
       name: "Compositor viewport",
     });
     expect(within(viewport).getByText("Host")).toBeInTheDocument();
-    expect(within(viewport).getByText("Still frame")).toBeInTheDocument();
+    expect(await within(viewport).findByText("540p proxy")).toBeInTheDocument();
 
     const angleGroup = within(monitor).getByRole("group", {
       name: "Camera angle",
@@ -208,8 +210,9 @@ describe("VideoMonitor", () => {
       ),
     );
     expect(
-      within(viewport).getByText("stills/fp-cam-a/12500.jpg (12500 ms)"),
+      within(viewport).getByText("stills/fp-cam-a/4500.jpg (4500 ms)"),
     ).toBeInTheDocument();
+    expect(within(viewport).getByText("Still frame")).toBeInTheDocument();
 
     await expectNoA11yViolations(container);
   });

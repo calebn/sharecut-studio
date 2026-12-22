@@ -32,14 +32,15 @@ import type {
   CompositorLayoutKind,
   CompositorSlotPlan,
 } from "../video/compositorLayout";
-import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
 import {
   EMPTY_MONITOR_OVERLAY_BUNDLE,
   type MonitorOverlayPreviewBundle,
 } from "../video/monitorOverlays";
 import {
   buildMonitorAssetUrl,
-  manifestTierSegments,
+  resolveSlotSurfaceAt,
+  type SlotBadge,
+  slotBadgeAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
@@ -62,8 +63,8 @@ const LAYOUT_OPTIONS: readonly {
   { id: "pip", label: "PiP" },
 ];
 
-const TIER_META: Record<
-  VideoFrameSourceTier,
+const BADGE_META: Record<
+  SlotBadge,
   { readonly label: string; readonly tone: PillTone }
 > = {
   full_res_still: { label: "Still frame", tone: "ok" },
@@ -73,6 +74,8 @@ const TIER_META: Record<
   proxy_1080p_local: { label: "1080p local", tone: "ok" },
   no_camera_slate: { label: "No camera", tone: "warning" },
   offline_slate: { label: "Offline", tone: "warning" },
+  no_video: { label: "No video yet", tone: "neutral" },
+  no_picture: { label: "No picture here", tone: "neutral" },
 };
 
 const SLATE_LABELS: Record<string, string> = {
@@ -111,41 +114,27 @@ function formatLipOffsetMs(offsetMs: number): string {
   return offsetMs > 0 ? `+${offsetMs} ms` : `${offsetMs} ms`;
 }
 
-function activeAssetSummary(
-  entry: CameraMonitorState,
-  showSec: number,
-): string | null {
-  const file = slotFileTime(entry, showSec);
-  if (!file) return entry.timeline === null ? null : "No picture here";
-  const { still, manifest, tierDecision } = entry;
-  if (still) return `${still.asset_key} (${Math.round(still.pts_ms)} ms)`;
-  const { tier } = tierDecision;
-  if (!manifest) return null;
-  if (
-    tier === "proxy_540p" ||
-    tier === "proxy_360p" ||
-    tier === "proxy_1080p_local"
-  ) {
-    const segs = manifestTierSegments(manifest, tier);
-    const match =
-      segs.find((s) => s.start_sec <= file.sec && file.sec <= s.end_sec) ??
-      segs[0];
-    return match ? match.asset_key : null;
-  }
-  if (tier === "sprite_scrub") {
-    return manifest.sprites[0]?.asset_key ?? null;
-  }
-  return manifest.stills[0]?.asset_key ?? null;
+function slotAsset(entry: CameraMonitorState, showSec: number): string | null {
+  const surface = resolveSlotSurfaceAt(entry, showSec);
+  if (surface.kind === "none") return null;
+  return surface.kind === "still"
+    ? `${surface.assetKey} (${Math.round(surface.ptsMs)} ms)`
+    : surface.assetKey;
 }
 
-function SlotAsset({
-  entry,
-  readTargetSec,
-}: {
+type LiveSlotProps = {
   readonly entry: CameraMonitorState;
   readonly readTargetSec: () => number;
-}) {
-  const asset = useDaw(() => activeAssetSummary(entry, readTargetSec()));
+};
+
+function SlotBadgePill({ entry, readTargetSec }: LiveSlotProps) {
+  const { tone, label } =
+    BADGE_META[useDaw(() => slotBadgeAt(entry, readTargetSec()))];
+  return <Pill tone={tone}>{label}</Pill>;
+}
+
+function SlotAsset({ entry, readTargetSec }: LiveSlotProps) {
+  const asset = useDaw(() => slotAsset(entry, readTargetSec()));
   return asset ? (
     <span className="video-monitor-asset-key">{asset}</span>
   ) : null;
@@ -387,15 +376,11 @@ export function VideoMonitorPanel({
               );
             }
 
-            const tier = entry?.tierDecision.tier ?? "no_camera_slate";
-            const tierMeta = TIER_META[tier];
-
             return (
               <div
                 key={`slot-${slot.slotIndex}`}
                 className="video-monitor-slot"
                 data-slot-kind="camera"
-                data-tier={tier}
                 data-selected={isSelected ? "true" : undefined}
                 style={slotStyle(slot, model.framePlan)}
               >
@@ -418,7 +403,12 @@ export function VideoMonitorPanel({
                       ? entry.camera.label.trim() || slot.cameraId
                       : slot.cameraId}
                   </ToggleButton>
-                  <Pill tone={tierMeta.tone}>{tierMeta.label}</Pill>
+                  {entry ? (
+                    <SlotBadgePill
+                      entry={entry}
+                      readTargetSec={model.readTargetSec}
+                    />
+                  ) : null}
                 </div>
                 <div className="video-monitor-slot-meta">
                   <span>{slot.fit}</span>

@@ -24,21 +24,52 @@ type TransportClockSnapshot = {
   readonly isPlaying: boolean;
 };
 
-function resolveSegmentEndSec(
+/**
+ * The stretch of the clock this element covers and where its file starts in it.
+ * A file can be a frame shorter than planned. A target past its real end would
+ * never be reached, so each `seeked` would ask for it again.
+ */
+function resolveStretch(
   video: HTMLVideoElement,
   segmentStartSec: number,
+  options: VideoClockSyncOptions,
+): { readonly segmentEndSec: number; readonly mediaStartSec: number } {
+  const durationSec =
+    Number.isFinite(video.duration) && video.duration > 0
+      ? video.duration
+      : null;
+  const mediaStartSec = Math.min(
+    options.mediaStartSec ?? 0,
+    durationSec ?? Number.POSITIVE_INFINITY,
+  );
+  const mediaRate = options.mediaRate ?? 1;
+  const fileEndSec =
+    durationSec !== null && mediaRate > 0
+      ? segmentStartSec + (durationSec - mediaStartSec) / mediaRate
+      : null;
+  return {
+    mediaStartSec,
+    segmentEndSec: resolveSegmentEndSec(
+      segmentStartSec,
+      options.segmentEndSec,
+      fileEndSec,
+    ),
+  };
+}
+
+function resolveSegmentEndSec(
+  segmentStartSec: number,
   explicitEndSec: number | undefined,
+  fileEndSec: number | null,
 ): number {
   if (
     explicitEndSec !== undefined &&
     Number.isFinite(explicitEndSec) &&
     explicitEndSec >= segmentStartSec
   ) {
-    return explicitEndSec;
+    return Math.min(explicitEndSec, fileEndSec ?? explicitEndSec);
   }
-  if (Number.isFinite(video.duration) && video.duration > 0) {
-    return segmentStartSec + video.duration;
-  }
+  if (fileEndSec !== null) return fileEndSec;
   return segmentStartSec + REVIEW_SEGMENT_DURATION_SEC;
 }
 
@@ -76,21 +107,16 @@ export function syncVideoElementToAudioClock(
     audioSec: file.sec,
     lipOffsetMs: 0,
     segmentStartSec,
-    segmentEndSec: resolveSegmentEndSec(
-      video,
-      segmentStartSec,
-      options.segmentEndSec,
-    ),
-    mediaStartSec: options.mediaStartSec,
+    ...resolveStretch(video, segmentStartSec, options),
     mediaRate: options.mediaRate,
     actualLocalSec: Number.isFinite(video.currentTime) ? video.currentTime : 0,
     isPlaying: runs,
     fps: options.fps,
   });
 
-  // While playing, a jump that is still loading ends before the next one starts.
-  const jumping = storeState.isPlaying && video.seeking;
-  if (sync.seekToSec !== null && !jumping) {
+  // A jump that is still loading ends before the next one starts, so a drag
+  // shows the frames on its way. `seeked` then goes on to the latest moment.
+  if (sync.seekToSec !== null && !video.seeking) {
     video.currentTime = sync.seekToSec;
   }
   const playbackRate = sync.playbackRate * (runs ? file.rate : 1);
@@ -98,7 +124,10 @@ export function syncVideoElementToAudioClock(
     video.playbackRate = playbackRate;
   }
   if (sync.shouldPlay) {
-    if (video.paused) {
+    // Playing an ended file again starts it over, so it stays on its last frame
+    // until a seek moves it.
+    const ranOut = video.ended && sync.seekToSec === null;
+    if (video.paused && !ranOut) {
       void Promise.resolve(video.play?.()).catch(() => undefined);
     }
   } else if (!video.paused) {
@@ -108,7 +137,7 @@ export function syncVideoElementToAudioClock(
 
 /**
  * Binds imperative audio-clock synchronization to `video` across initial state,
- * `loadedmetadata`, and `useDawStore` transport transitions, resetting
+ * `loadedmetadata`, `seeked`, and `useDawStore` transport transitions, resetting
  * `playbackRate` and pausing on cleanup.
  */
 export function attachVideoElementClockSync(
@@ -123,12 +152,13 @@ export function attachVideoElementClockSync(
     syncVideoElementToAudioClock(video, options, storeState);
   };
 
-  const handleLoadedMetadata = () => {
+  const syncToStore = () => {
     syncNow(useDawStore.getState());
   };
 
   syncNow(initial);
-  video.addEventListener("loadedmetadata", handleLoadedMetadata);
+  video.addEventListener("loadedmetadata", syncToStore);
+  video.addEventListener("seeked", syncToStore);
   const unsubscribe = useDawStore.subscribe((storeState) => {
     if (
       storeState.playheadSec === lastPlayheadSec &&
@@ -143,7 +173,8 @@ export function attachVideoElementClockSync(
 
   return () => {
     unsubscribe();
-    video.removeEventListener("loadedmetadata", handleLoadedMetadata);
+    video.removeEventListener("loadedmetadata", syncToStore);
+    video.removeEventListener("seeked", syncToStore);
     if (video.playbackRate !== 1) {
       video.playbackRate = 1;
     }
