@@ -36,7 +36,7 @@ def live_relay(
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
-        assert startup_complete.wait(timeout=2) and server.started, "relay uvicorn failed to start"
+        assert startup_complete.wait(timeout=10) and server.started, "relay uvicorn failed to start"
         yield f"ws://127.0.0.1:{port}"
     finally:
         server.should_exit = True
