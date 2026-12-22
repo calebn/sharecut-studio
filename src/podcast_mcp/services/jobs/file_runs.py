@@ -1,4 +1,4 @@
-"""What the jobs that write one set of files do: a bounce, a DAW session or a video render."""
+"""What the jobs that write one set of files do: a bounce, an export, a DAW session or a video render."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from podcast_mcp.export.names import BOUNCES_DIRNAME
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.pipeline import ExportTarget, PipelineService
 
 FileRun = tuple[str, dict[str, Any]]
 
@@ -46,6 +47,30 @@ def run_bounce(ws: ProjectWorkspace, job: Job, cancel_check: Callable[[], bool])
         "paths": [str(p) for p in paths],
         "file_ids": [f"{BOUNCES_DIRNAME}/{p.name}" for p in paths],
     }
+
+
+def run_export(
+    svc: PipelineService,
+    job: Job,
+    variant_target: ExportTarget | None,
+    cancel_check: Callable[[], bool],
+) -> FileRun:
+    cfg = job.config or {}
+    if cfg.get("range"):
+        part = svc.export_part(
+            cfg["range"]["start_s"],
+            cfg["range"]["end_s"],
+            cfg.get("formats"),
+            name=cfg["range"].get("name"),
+            overwrite=bool(cfg["range"].get("overwrite")),
+            cancel_check=cancel_check,
+        )
+        return "Export complete", part.job_result()
+    if variant_target is not None:
+        v = svc.export_variant(variant_target, cfg.get("formats"), cancel_check=cancel_check)
+        return "Export complete", dict(v.job_result())
+    canonical_export = svc.export_audio(cfg.get("formats"), cancel_check=cancel_check)
+    return "Export complete", dict(canonical_export.job_result())
 
 
 def run_video_export(ws: ProjectWorkspace, job: Job, cancel_check: Callable[[], bool]) -> FileRun:
