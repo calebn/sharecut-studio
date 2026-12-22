@@ -4774,31 +4774,96 @@ def test_discard_drops_an_emptied_recording_camera_and_its_track(
 
 
 def test_discarding_take_one_leaves_take_ten_video(minimal_project, sample_wav, tmp_workspace):
+    from podcast_mcp.services.document_sync import submit_system_mutation
     from podcast_mcp.services.media import segment_media_take_id
 
+    ws, sid, guest = _video_world(minimal_project, sample_wav)
+    track = slug_of(guest)
+    camera = f"cam_rec_{track}"
+    _add_camera(ws, camera, track)
+    ten, _ = _land_video(ws, sid, guest, take=0, camera_id=camera)
+    _land_video(ws, sid, guest, take=1, camera_id=camera)
+
+    def relabel(project) -> None:
+        target = next(c for c in project.timeline.cameras if c.id == camera)
+        media = next(m for m in target.media if m.id == ten.media_id)
+        media.label = media.label.replace(f"{sid}/0/", f"{sid}/10/")
+
+    submit_system_mutation(
+        ProjectWorkspace.open(ws.path), "relabel", relabel, client_id="test:6040"
+    )
+    RecordLandingService(ProjectWorkspace.open(ws.path)).delete_take(1)
+    project = ProjectWorkspace.open(ws.path).project
+    cam = next(c for c in project.timeline.cameras if c.id == camera)
+    assert [segment_media_take_id(m) for m in cam.media] == [f"{sid}/10/{guest}"]
+    assert project.source_by_id(ten.source_id) is not None
+    assert _violations(ws.path) == []
+
+
+def test_discard_after_undoing_the_landing_drops_the_empty_camera_and_track(
+    minimal_project, sample_wav, tmp_workspace
+):
     ws, sid, guest = _video_world(minimal_project, sample_wav, takes=1)
     track = slug_of(guest)
     camera = f"cam_rec_{track}"
     _add_camera(ws, camera, track)
     _land_video(ws, sid, guest, take=0, camera_id=camera)
-    ws = ProjectWorkspace.open(ws.path)
-    cam = next(c for c in ws.project.timeline.cameras if c.id == camera)
-    from podcast_mcp.services.record.landing_video import drop_take_video
-
-    def relabel(project) -> None:
-        target = next(c for c in project.timeline.cameras if c.id == camera)
-        target.media[0].label = target.media[0].label.replace(f"{sid}/0/", f"{sid}/10/")
-
-    from podcast_mcp.services.document_sync import submit_system_mutation
-
-    submit_system_mutation(ws, "relabel", relabel, client_id="test:6040")
+    HistoryService(ProjectWorkspace.open(ws.path)).undo()
     project = ProjectWorkspace.open(ws.path).project
-    cam = next(c for c in project.timeline.cameras if c.id == camera)
-    assert segment_media_take_id(cam.media[0]) == f"{sid}/10/{guest}"
-    drop_take_video(project, session_id=sid, take=1, dropped_sources=set())
-    assert len(cam.media) == 1
-    drop_take_video(project, session_id=sid, take=10, dropped_sources=set())
-    assert not any(c.id == camera for c in project.timeline.cameras)
+    assert any(c.id == camera and c.media == [] for c in project.timeline.cameras)
+    RecordLandingService(ProjectWorkspace.open(ws.path)).delete_take(0)
+    project = ProjectWorkspace.open(ws.path).project
+    assert [c.id for c in project.timeline.cameras if c.id.startswith("cam_rec_")] == []
+    assert project.track_by_id(track) is None
+    assert _violations(ws.path) == []
+    HistoryService(ProjectWorkspace.open(ws.path)).undo()
+    restored = ProjectWorkspace.open(ws.path).project
+    assert any(c.id == camera for c in restored.timeline.cameras)
+    assert restored.track_by_id(track) is not None
+    assert _violations(ws.path) == []
+
+
+def test_discard_without_landed_video_never_opens_the_video_ledger(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    import sqlite3
+
+    from podcast_mcp.services.record import landing_video
+
+    ws, _sid, _guest = _video_world(minimal_project, sample_wav)
+
+    def locked(*_a, **_k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(landing_video, "cached_video_segment_store", locked)
+    result = RecordLandingService(ws).delete_take(1)
+    assert result["discarded_take"] == 1
+    assert _violations(ws.path) == []
+
+
+def test_discard_with_landed_video_fails_and_changes_nothing_when_the_ledger_is_locked(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    import sqlite3
+
+    from podcast_mcp.services.record import landing_video
+
+    ws, sid, guest = _video_world(minimal_project, sample_wav)
+    track = slug_of(guest)
+    camera = f"cam_rec_{track}"
+    _add_camera(ws, camera, track)
+    _land_video(ws, sid, guest, take=1, camera_id=camera)
+    before = _cam_media(ws.path, camera)
+    sources = [src.id for src in ProjectWorkspace.open(ws.path).project.sources]
+
+    def locked(*_a, **_k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(landing_video, "cached_video_segment_store", locked)
+    with pytest.raises(sqlite3.OperationalError):
+        RecordLandingService(ProjectWorkspace.open(ws.path)).delete_take(1)
+    assert _cam_media(ws.path, camera) == before
+    assert [src.id for src in ProjectWorkspace.open(ws.path).project.sources] == sources
 
 
 def test_a_landing_that_crashed_before_the_ledger_is_recorded_then_discard_and_undo_work(

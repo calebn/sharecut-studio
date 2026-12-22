@@ -22,6 +22,14 @@ def video_take_id(session_id: str, take: int, participant_id: str) -> str:
 
 
 def record_landed_video(workspace: ProjectWorkspace, session_id: str, take: int) -> None:
+    saved = ProjectStore(workspace.path).load()
+    prefix = f"{session_id}/{take}/"
+    if not any(
+        (owner := segment_media_take_id(media)) is not None and owner.startswith(prefix)
+        for cam in saved.timeline.cameras
+        for media in cam.media
+    ):
+        return
     project = workspace.project
     store = cached_video_segment_store(sync_db_path(project), workspace_ref=project_ref(project))
     rows = [
@@ -31,7 +39,6 @@ def record_landed_video(workspace: ProjectWorkspace, session_id: str, take: int)
     ]
     if not rows:
         return
-    saved = ProjectStore(workspace.path).load()
     for row in rows:
         media_id = find_landed_segment(
             saved,
@@ -61,7 +68,12 @@ def mark_video_discarded(project: EpisodeProject, session_id: str, take: int) ->
 
 
 def drop_take_video(
-    project: EpisodeProject, *, session_id: str, take: int, dropped_sources: set[str]
+    project: EpisodeProject,
+    *,
+    session_id: str,
+    take: int,
+    dropped_sources: set[str],
+    drop_tracks: set[str],
 ) -> set[str]:
     prefix = f"{session_id}/{take}/"
     gone = set(dropped_sources)
@@ -89,6 +101,11 @@ def drop_take_video(
     project.timeline.cameras = [
         cam
         for cam in project.timeline.cameras
-        if not (cam.id.startswith(CAMERA_PREFIX) and cam.id in emptied and cam.id not in named)
+        if not (
+            cam.id.startswith(CAMERA_PREFIX)
+            and not cam.media
+            and cam.id not in named
+            and (cam.id in emptied or cam.follows_track_id in drop_tracks)
+        )
     ]
     return {cam.follows_track_id for cam in project.timeline.cameras}

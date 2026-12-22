@@ -1581,7 +1581,11 @@ class RecordLandingService:
             project.sources = [src for src in project.sources if src.id not in drop_ids]
             project.clips = [clip for clip in project.clips if clip.source_id not in drop_ids]
             camera_tracks = drop_take_video(
-                project, session_id=self.session_id, take=take, dropped_sources=drop_ids
+                project,
+                session_id=self.session_id,
+                take=take,
+                dropped_sources=drop_ids,
+                drop_tracks=drop_tracks,
             )
             drop_staged_takes(project, self.session_id, take)
             restore_followed_tracks(
