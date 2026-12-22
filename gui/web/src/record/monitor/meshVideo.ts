@@ -165,6 +165,8 @@ export function noteVideoAnswered(slot: VideoSlot): boolean {
 type DirectedTransceiver = {
   sender: RTCRtpSender;
   direction: RTCRtpTransceiverDirection;
+  currentDirection?: RTCRtpTransceiverDirection | null;
+  stopped?: boolean;
 };
 
 function transceiverOf(
@@ -186,10 +188,17 @@ function transceiverOf(
 function setCameraSending(slot: VideoSlot, sending: boolean): boolean {
   const sender = slot.videoSender;
   const transceiver = sender ? transceiverOf(slot, sender) : undefined;
-  if (!transceiver) return false;
+  // A transceiver the peer rejected (no common codec) is stopped for good,
+  // and setting its direction throws; leave it so the answer still goes out.
+  if (!transceiver || transceiver.stopped) return false;
+  if (transceiver.currentDirection === "stopped") return false;
   const next: RTCRtpTransceiverDirection = sending ? "sendrecv" : "recvonly";
   if (transceiver.direction === next) return false;
-  transceiver.direction = next;
+  try {
+    transceiver.direction = next;
+  } catch {
+    return false;
+  }
   return true;
 }
 

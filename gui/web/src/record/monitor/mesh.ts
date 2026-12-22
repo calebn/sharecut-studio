@@ -213,10 +213,10 @@ export class RecordMesh {
         slot.makingOffer = true;
         try {
           slot.pc.restartIce?.();
-          video.noteVideoOffered(slot);
           const offer = await slot.pc.createOffer({ iceRestart: true });
           await slot.pc.setLocalDescription(offer);
           restarted = this.sendLocalDescription(peerId, slot);
+          if (restarted) video.noteVideoOffered(slot);
         } catch (err) {
           if (!this.closed && !slot.dead) this.onError?.(err);
           restarted = false;
@@ -668,10 +668,9 @@ export class RecordMesh {
           return;
         }
       }
-      video.noteVideoOffered(slot);
       const offer = await slot.pc.createOffer();
       await slot.pc.setLocalDescription(offer);
-      this.sendLocalDescription(peerId, slot);
+      if (this.sendLocalDescription(peerId, slot)) video.noteVideoOffered(slot);
     } catch (err) {
       if (!this.closed && !slot.dead) this.onError?.(err);
     } finally {
@@ -703,11 +702,7 @@ export class RecordMesh {
         this.sendLocalDescription(msg.from, slot);
       } else {
         video.noteVideoAnswered(slot);
-        await video.syncVideoSender(
-          slot,
-          this.localVideo,
-          this.localVideoStream,
-        );
+        await this.ensureSenders(slot);
       }
       if (video.videoOfferOwed(slot))
         void this.attachAndMaybeOffer(msg.from, slot);
