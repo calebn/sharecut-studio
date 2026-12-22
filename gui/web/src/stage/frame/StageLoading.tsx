@@ -68,7 +68,6 @@ export type StageLoadingProps = {
 
 function useElapsedPhase(elapsedMs: number | undefined): Phase {
   const controlled = elapsedMs !== undefined;
-  // The app remounts this screen while it loads; the count must carry on.
   const waited = useLoadingClock();
   const bar = useAfter(controlled ? null : LOADING_BLANK_MS - waited);
   const slow = useAfter(controlled ? null : LOADING_SLOW_MS - waited);
