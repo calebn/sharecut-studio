@@ -1691,6 +1691,12 @@ test.describe("Stage shell on a phone", () => {
     await expect(play).toHaveAttribute("aria-label", /Pause/);
     await expectPlaybackProgress(page.locator(".sys-player-now").first(), 0);
 
+    const color = (stage: "edit" | "deliver") =>
+      stageTab(page, stage).evaluate((tab) => getComputedStyle(tab).color);
+    const selected = await color("edit");
+    const idle = await color("deliver");
+    expect(selected).not.toBe(idle);
+
     // No frame or timer runs while the clock is paused, so the switch waits.
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
     await stageTab(page, "deliver").tap();
@@ -1699,6 +1705,8 @@ test.describe("Stage shell on a phone", () => {
       "aria-selected",
       "true",
     );
+    await expect(stageTab(page, "deliver")).toHaveCSS("color", selected);
+    await expect(stageTab(page, "edit")).toHaveCSS("color", idle);
     await stageTab(page, "deliver").tap();
     await page.clock.resume();
 
