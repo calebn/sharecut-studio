@@ -47,7 +47,6 @@ def apply_snapshot_to_project(
     *,
     keep_review_versions: bool = False,
 ) -> None:
-    # model_dump drops the private blob reader, so it is passed on explicitly.
     apply_editable_snapshot(
         project,
         snapshot.model_dump(),

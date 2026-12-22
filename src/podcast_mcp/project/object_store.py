@@ -35,7 +35,7 @@ from podcast_mcp.util.atomic_file import atomic_write
 OBJECTS_DIRNAME = "objects"
 MAX_OBJECT_BYTES = 64 * 1024 * 1024
 COMPRESS_LEVEL = 1
-_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+SHA256_NAME = re.compile(r"[0-9a-f]{64}\Z")
 
 
 class ObjectUnavailableError(ProjectUnreadableError):
@@ -111,7 +111,7 @@ class ObjectStore:
         self.directory = workspace / OBJECTS_DIRNAME
 
     def path(self, sha256: str) -> Path:
-        if not _SHA256.fullmatch(sha256):
+        if not SHA256_NAME.fullmatch(sha256):
             raise unavailable_error("an object name is not a sha256")
         return self.directory / sha256
 
