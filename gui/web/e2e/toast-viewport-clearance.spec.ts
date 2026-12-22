@@ -41,15 +41,16 @@ test("keeps desktop feedback above the Player with a long note in the side compo
     await runPaletteCommand(page, "Refresh mix");
     const toast = page.locator(".ui-toast-region--app .ui-toast");
     await expect(toast).toBeVisible();
+    // The card reaches over the timeline's corner buttons, which sit just above
+    // the Player, so it rests the same gap above them instead.
+    const corner = page.locator(".edit-timeline-col > .edit-corner");
     await expect
       .poll(
         async () => {
           const card = await toast.boundingBox();
-          const status = await page
-            .locator(".stage-frame-player")
-            .boundingBox();
-          return card && status
-            ? Math.abs(card.y + card.height - (status.y - 8))
+          const buttons = await corner.boundingBox();
+          return card && buttons
+            ? Math.abs(card.y + card.height - (buttons.y - 8))
             : Infinity;
         },
         { timeout: 3_000 },
@@ -57,10 +58,15 @@ test("keeps desktop feedback above the Player with a long note in the side compo
       .toBeLessThan(1);
     const card = await toast.boundingBox();
     const field = await composer.boundingBox();
+    const buttons = await corner.boundingBox();
+    const player = await page.locator(".stage-frame-player").boundingBox();
     expect(card).not.toBeNull();
     expect(field).not.toBeNull();
-    if (!card || !field)
+    if (!card || !field || !buttons || !player)
       throw new Error("Feedback and the side composer must remain visible");
+    expect(card.x < buttons.x + buttons.width).toBe(true);
+    expect(card.x + card.width > buttons.x).toBe(true);
+    expect(buttons.y + buttons.height).toBeLessThanOrEqual(player.y);
     // The Inspector card holds the composer at the left of the stage, so the
     // feedback may sit on either side of it; it must clear it horizontally.
     expect(
