@@ -98,13 +98,14 @@ def _approve(svc: DocumentSyncService, cfg: HeldRunConfig, attempt: str) -> Mapp
     from podcast_mcp.services.document_sync import (
         DocumentCommand,
         command_context_for_role,
+        host_command_result,
     )
 
     with svc.ws.transaction():
         if all(e.id != cfg.item_id for e in svc.ws.project.edit_decisions):
             raise CancelledProgress(_REJECTED)
     role = cast("ClientRole", cfg.role)
-    reply: Any = svc.submit(
+    reply = svc.submit(
         DocumentCommand(
             type="ApproveEdits",
             payload={"ids": [cfg.item_id]},
@@ -118,4 +119,4 @@ def _approve(svc: DocumentSyncService, cfg: HeldRunConfig, attempt: str) -> Mapp
         trusted_context=command_context_for_role(role),
         include_snapshot=False,
     )
-    return ((reply.get("command") or {}).get("payload") or {}).get("result") or {}
+    return host_command_result(reply)

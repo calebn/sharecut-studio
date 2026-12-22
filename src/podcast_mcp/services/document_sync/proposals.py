@@ -300,7 +300,9 @@ def _approve_each(
         for e in svc.ws.project.edit_decisions
         if e.id in requested and e.id not in report.decided
     }
-    return waiting if waiting is None else _ready_to_release(svc, requested, waiting, report)
+    if waiting is None:
+        return None
+    return _ready_to_release(svc, requested, waiting, report)
 
 
 def _ready_to_release(

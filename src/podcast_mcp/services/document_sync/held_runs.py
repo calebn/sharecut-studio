@@ -75,6 +75,11 @@ def runs_in_background(item: EditDecision) -> bool:
     return is_prepared(item) and hosted_job_manager() is not None
 
 
+def _stays(item: EditDecision, reason: str, code: str) -> HeldEditSummary:
+    assert item.command_proposal is not None
+    return {"id": item.id, "label": item.command_proposal.summary, "reason": reason, "code": code}
+
+
 def start_held_run(
     svc: DocumentSyncService, item: EditDecision, approve: DocumentCommand, actor: SubmitActor
 ) -> HeldEditSummary:
@@ -88,9 +93,6 @@ def start_held_run(
 
     proposal = item.command_proposal
     assert proposal is not None
-
-    def stays(reason: str, code: str) -> HeldEditSummary:
-        return {"id": item.id, "label": proposal.summary, "reason": reason, "code": code}
 
     try:
         payload = validate_payload(proposal.command_type, proposal.payload)
@@ -110,11 +112,13 @@ def start_held_run(
                 ),
             )
     except JobSlotBusyError:
-        return stays("Another job is running; approve it again when it finishes", "job_slot_busy")
+        return _stays(
+            item, "Another job is running; approve it again when it finishes", "job_slot_busy"
+        )
     except Exception as exc:
         log.warning("held command %s could not start its job", item.id, exc_info=True)
-        return stays(str(exc), getattr(exc, "code", None) or "debleed_failed")
-    return stays("Removing bleed in the background", "running")
+        return _stays(item, str(exc), getattr(exc, "code", None) or "debleed_failed")
+    return _stays(item, "Removing bleed in the background", "running")
 
 
 def nothing_to_run_reason(idle: str) -> str:
@@ -194,20 +198,10 @@ def prepare_held(svc: DocumentSyncService, item: EditDecision) -> HeldEditSummar
         idle = prepare_debleed(svc.ws, cast(DebleedCommand, proposal.command_type), payload)
     except Exception as exc:
         log.warning("held command %s could not be prepared", item.id, exc_info=True)
-        return {
-            "id": item.id,
-            "label": proposal.summary,
-            "reason": str(exc),
-            "code": getattr(exc, "code", None) or "debleed_failed",
-        }
+        return _stays(item, str(exc), getattr(exc, "code", None) or "debleed_failed")
     if idle is None:
         return None
-    return {
-        "id": item.id,
-        "label": proposal.summary,
-        "reason": nothing_to_run_reason(idle),
-        "code": "replay_not_applied",
-    }
+    return _stays(item, nothing_to_run_reason(idle), "replay_not_applied")
 
 
 def prepare_unless_held(
