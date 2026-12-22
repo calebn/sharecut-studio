@@ -1,0 +1,47 @@
+import { runPointerCommand } from "../commands/pointer";
+import type { VideoProgramModel } from "../hooks/useVideoProgram";
+import { gridLabel } from "../video/programGrids";
+import {
+  PICK_REFUSED,
+  type PickWant,
+  resolvePick,
+} from "../video/programPayloads";
+import type { AngleStripItem } from "../video/videoProgramViewModel";
+
+export type AngleTile = {
+  readonly item: AngleStripItem;
+  /** The button's words. A grid says how many cameras it would show. */
+  readonly label: string;
+  /** Why a press would do nothing now. */
+  readonly refused: string | undefined;
+};
+
+function wantOf(item: AngleStripItem): PickWant {
+  if (item.tileKind === "grid") return { kind: "grid", size: 2 };
+  if (item.tileKind === "wide") return { kind: "wide" };
+  return { kind: "camera", index: item.cameraIndex ?? -1 };
+}
+
+/** The camera, wide and grid buttons, with the refusals of 1 to 9, W and G. */
+export function angleTiles({
+  angleStrip,
+  cameras,
+}: Pick<VideoProgramModel, "angleStrip" | "cameras">): readonly AngleTile[] {
+  return angleStrip.items.map((item) => {
+    const pick = resolvePick(cameras, wantOf(item), null);
+    return {
+      item,
+      label: item.gridLayout
+        ? `${item.label} (${gridLabel(item.gridLayout)})`
+        : item.label,
+      refused: typeof pick === "string" ? PICK_REFUSED[pick] : undefined,
+    };
+  });
+}
+
+/** Switches the Program with the same targets as 1 to 9, W and G. */
+export function pressAngle(item: AngleStripItem): void {
+  if (item.tileKind === "wide") runPointerCommand("video.wide");
+  else if (item.tileKind === "grid") runPointerCommand("video.grid");
+  else runPointerCommand("video.switchAngle", { index: item.cameraIndex });
+}

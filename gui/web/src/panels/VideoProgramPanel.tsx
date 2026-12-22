@@ -15,7 +15,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { formatTimecodeCompact } from "../utils/time";
-import { gridLabel } from "../video/programGrids";
+import { ProgramAngleStrip } from "./ProgramAngleStrip";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Program director";
@@ -115,54 +115,7 @@ export function VideoProgramPanelView({
           </div>
         </div>
 
-        {model.angleStrip.visible ? (
-          <div
-            className="video-program-angle-strip"
-            role="group"
-            aria-label="Camera angle strip"
-          >
-            {model.angleStrip.items.map((item) => {
-              const clickHandler = () => {
-                if (item.tileKind === "wide") runVideo("video.wide");
-                else if (item.tileKind === "grid") runVideo("video.grid");
-                else if (item.cameraIndex !== null) {
-                  runVideo("video.switchAngle", { index: item.cameraIndex });
-                }
-              };
-              return (
-                <ToggleButton
-                  key={item.id}
-                  pressed={item.isActive}
-                  disabledReason={
-                    item.disabled ? "Waiting for camera sync." : undefined
-                  }
-                  aria-label={item.ariaLabel}
-                  onClick={clickHandler}
-                >
-                  <span className="video-program-tile-content">
-                    {item.hotkeyHint ? (
-                      <span className="video-program-hotkey">
-                        {item.hotkeyHint}
-                      </span>
-                    ) : null}
-                    <span>
-                      {item.gridLayout
-                        ? `${item.label} (${gridLabel(item.gridLayout)})`
-                        : item.label}
-                    </span>
-                    {item.isLivePinned ? (
-                      <Pill tone="warning">Live pin</Pill>
-                    ) : item.isPreviewing ? (
-                      <Pill tone="audition">Preview</Pill>
-                    ) : item.statusLabel ? (
-                      <Pill tone="neutral">{item.statusLabel}</Pill>
-                    ) : null}
-                  </span>
-                </ToggleButton>
-              );
-            })}
-          </div>
-        ) : null}
+        <ProgramAngleStrip model={model} />
       </div>
 
       {singleOrUnsyncedNotice ? (

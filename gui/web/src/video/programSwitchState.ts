@@ -227,7 +227,7 @@ function checkCamDigit(
   const idx = reqNonNeg(intent.cameraIndex, "intent.cameraIndex", true);
   if ("digit" in intent && intent.digit !== undefined) {
     const d = reqNonNeg(intent.digit, "intent.digit", true);
-    if (d < 1 || d > 9 || d !== idx + 1) fail("invalid intent.digit");
+    if (d !== idx + 1) fail("invalid intent.digit");
   }
   if (
     outOfRange &&

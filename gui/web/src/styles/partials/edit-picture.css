@@ -1,0 +1,48 @@
+/* The picture above the Script. It is at most 40% of the window high. */
+.edit-picture {
+  flex: none;
+  min-inline-size: 0;
+  border-block-end: 1px solid var(--color-border);
+}
+
+.edit-picture .video-monitor-stage-frame {
+  border: 0;
+  border-radius: 0;
+}
+
+.edit-picture .video-monitor-stage {
+  max-inline-size: min(100%, 40cqb * 16 / 9);
+  max-block-size: none;
+}
+
+.edit-picture .video-monitor-stage:not([data-aspect="16:9"]) {
+  block-size: min(20rem, 40cqb);
+  max-inline-size: 100%;
+}
+
+.edit-picture-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+}
+
+/* The cameras stay on one row and scroll, so the Script keeps its height. */
+.edit-picture-bar .video-program-angle-strip {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+  /* Room for the focus ring, which a scrolling row clips. */
+  padding: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+  overflow-x: auto;
+}
+
+.edit-picture-bar .video-program-angle-strip > * {
+  flex: none;
+}
+
+.edit-picture-bar > .sys-icon-btn {
+  flex: none;
+  margin-inline-start: auto;
+}
