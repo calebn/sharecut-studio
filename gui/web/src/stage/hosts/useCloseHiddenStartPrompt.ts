@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useRecordHostStore } from "../../record";
+import { useDawStore } from "../../state/dawStore";
 
 export function useCloseHiddenStartPrompt(shown: boolean): void {
   const wasShown = useRef(false);
@@ -9,4 +10,12 @@ export function useCloseHiddenStartPrompt(shown: boolean): void {
     }
     wasShown.current = shown;
   }, [shown]);
+  useEffect(
+    () => () => {
+      if (useDawStore.getState().stage !== "record") {
+        useRecordHostStore.getState().setStartPromptOpen(false);
+      }
+    },
+    [],
+  );
 }

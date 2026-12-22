@@ -30,7 +30,6 @@ import type { RecordSnapshot } from "./types";
  * countdown times it; a reloaded or second tab never starts a take on its own.
  */
 
-const SUPERSEDED = "start superseded";
 const UNKNOWN_COMMAND = "unknown record command type";
 const OFF_FOR_ROOM = "Quiet please is off";
 const FIRST_TAKE_ONLY = "Quiet please only runs before the first take";
@@ -116,10 +115,6 @@ function reopenStartPrompt(): boolean {
   return true;
 }
 
-function superseded(err: unknown): boolean {
-  return err instanceof Error && err.message.includes(SUPERSEDED);
-}
-
 /** Whether the first Record of this room should run the countdown. */
 export function shouldPreRoll(
   snapshot: RecordSnapshot,
@@ -158,10 +153,7 @@ async function fire(round: number): Promise<void> {
     await submitHostRecordTransport("Start", { expected_take_index: -1 });
   } catch (err) {
     // Another surface started first, or the take is already open: nothing to show.
-    if (
-      !superseded(err) &&
-      useRecordHostStore.getState().snapshot?.state !== "recording"
-    ) {
+    if (useRecordHostStore.getState().snapshot?.state !== "recording") {
       useRecordHostStore.getState().setTransportError(countdownFailure(err));
     }
   } finally {
@@ -245,7 +237,7 @@ export async function recordOrSkipPreRoll({
             .getState()
             .setTransportError(countdownFailure(err));
         }
-      } else if (!superseded(err)) {
+      } else {
         throw err;
       }
     }
