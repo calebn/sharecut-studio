@@ -6,8 +6,8 @@ import {
   reclaimKeeperWav,
 } from "../keeper/reclaim";
 import type { ByteSink } from "../keeper/store";
-import type { Attempt, LinkRecord } from "./attemptStore";
 import { savedProven } from "./receipt";
+import type { Attempt, LinkRecord } from "./records";
 import { toHex } from "./wire";
 
 export type ReleaseResult = KeeperReclaimResult | "not_proven" | "kept";

@@ -1,0 +1,370 @@
+/**
+ * One scheduler for one `start()`: it reads the world, asks `plan`, runs the
+ * effects in their lanes, arms one timer and publishes the snapshot.
+ */
+
+import { StoreBlockedError, withdrawalKey } from "./attemptStore";
+import { createEffects } from "./effects";
+import { createMemory } from "./memory";
+import { type Effect, type Lane, type Plan, plan } from "./plan";
+import type { InboxChannel, InboxDeps } from "./ports";
+import type { SendingStatus } from "./records";
+import {
+  createWakeGate,
+  type Deadline,
+  deadline,
+  isDue,
+  MAX_WAIT_MS,
+  type Signal,
+} from "./schedule";
+import type { FileFact } from "./source";
+import {
+  type InboxItem,
+  itemsOf,
+  needsAcceptance,
+  UNREACHABLE_AFTER_MS,
+  unsavedReceipt,
+} from "./view";
+import { probeAttempts, readFiles, readStored, type Stored } from "./world";
+
+export type InboxSnapshot = {
+  items: readonly InboxItem[];
+  /** A capability id whose disclosure the guest still has to accept. */
+  needsAcceptance: string | null;
+  leader: boolean;
+  blocked: boolean;
+};
+
+const SILENT: SendingStatus = {
+  silentSince: null,
+  answeredAtMs: null,
+  items: {},
+  unusable: {},
+};
+
+export function createLoop(
+  deps: InboxDeps,
+  publish: (snapshot: InboxSnapshot) => void,
+  latest: () => InboxSnapshot,
+) {
+  const { clock, store } = deps;
+  const lifetime = new AbortController();
+  const memory = createMemory(clock, deps.jitter);
+  const hashed = new Map<string, string>();
+  const running = new Map<
+    Lane,
+    { effect: Effect; abort: AbortController; done: Promise<void> }
+  >();
+  const wake = createWakeGate(clock, () => memory.hurry(false));
+  const tryNow = createWakeGate(clock, () => memory.hurry(true));
+  const channel: InboxChannel | null = deps.channel?.() ?? null;
+  const detach: (() => void)[] = [];
+  let timer: unknown = null;
+  let leader = false;
+  let pruned = false;
+  let dirty = false;
+  let passing: Promise<void> | null = null;
+  let files: FileFact[] = [];
+  let tried: number | null = null;
+  let offlineSince = deps.online.get() ? null : clock.now();
+  let blockedAt: Deadline | null = null;
+  let blockedStep = 0;
+  /** The status record as this tab last wrote it. */
+  let written: string | null = null;
+  /** Local copies as last seen, for when the database cannot be read. */
+  let copies = new Map<string, "present" | "absent" | "unknown">();
+
+  const stopped = (): boolean => lifetime.signal.aborted;
+
+  const effects = createEffects({
+    deps,
+    memory,
+    hashed,
+    leading: () => leader && !stopped(),
+    changed: () => void poke(),
+  });
+
+  const blocked = (): void => {
+    blockedAt = deadline(clock, "temporary", blockedStep++, deps.jitter);
+  };
+
+  const launch = (planned: Plan): void => {
+    for (const effect of planned.run) {
+      if (running.has(effect.lane)) continue;
+      if (effect.lane === "control" || effect.lane === "upload") {
+        if (memory.broker.silentSince !== null) {
+          memory.broker.after = effect.item;
+        }
+      }
+      const abort = new AbortController();
+      const done = effects(effect, abort.signal)
+        .catch((error) => {
+          if (error instanceof StoreBlockedError) blocked();
+        })
+        .finally(() => {
+          running.delete(effect.lane);
+          void poke();
+        });
+      running.set(effect.lane, { effect, abort, done });
+    }
+  };
+
+  /** A withdrawn take, a lost lease: the upload stops at once. */
+  const abortStale = (stored: Stored): void => {
+    const upload = running.get("upload");
+    if (upload?.effect.kind !== "upload") return;
+    const { frozen } = upload.effect.attempt;
+    const key = withdrawalKey(stored.guest, frozen.takeIndex);
+    if (!leader || stored.withdrawals.has(key)) upload.abort.abort();
+  };
+
+  const prune = async (stored: Stored, listed: FileFact[]): Promise<void> => {
+    const ended = stored.attempts.filter((a) => a.terminalAtMs !== null);
+    const probes = await probeAttempts(deps, ended);
+    const gone = [...probes]
+      .filter(([, probe]) => probe === "absent" || probe === "reclaimed")
+      .map(([hash]) => hash);
+    await store.prune(clock.now(), {
+      gone: new Set(gone),
+      takes: new Set(
+        listed.map((f) => withdrawalKey(stored.guest, f.source.takeIndex)),
+      ),
+    });
+  };
+
+  /** Only the sending tab writes, so waiting tabs read one consistent view. */
+  const share = async (guest: string): Promise<SendingStatus> => {
+    if (!leader) return (await store.status(guest)) ?? SILENT;
+    const status = memory.status();
+    const text = JSON.stringify(status);
+    if (text !== written) {
+      await store.putStatus(guest, status);
+      written = text;
+      channel?.post();
+    }
+    return status;
+  };
+
+  const emit = (next: InboxSnapshot): void => {
+    if (stopped() || JSON.stringify(next) === JSON.stringify(latest())) return;
+    publish(next);
+    if (leader) channel?.post();
+  };
+
+  const viewTimes = (status: SendingStatus): number[] =>
+    [
+      status.silentSince,
+      ...Object.values(status.items).flatMap((item) => [
+        item.silentSince,
+        item.putFailingSince,
+      ]),
+    ]
+      .filter((since) => typeof since === "number")
+      .map((since) => since + UNREACHABLE_AFTER_MS)
+      .filter((at) => at > clock.now());
+
+  const arm = (times: (number | null | undefined)[]): void => {
+    clock.clearTimeout(timer);
+    timer = null;
+    if (stopped()) return;
+    /* A heartbeat, so a change no signal announced is still picked up. */
+    if (leader) times.push(clock.now() + MAX_WAIT_MS);
+    const soonest = Math.min(...times.filter((at) => typeof at === "number"));
+    if (!Number.isFinite(soonest)) return;
+    const delay = Math.min(MAX_WAIT_MS, Math.max(0, soonest - clock.now()));
+    timer = clock.setTimeout(() => void poke(), delay);
+  };
+
+  const pass = async (): Promise<void> => {
+    if (stopped()) return;
+    const times: (number | null | undefined)[] = [];
+    try {
+      let stored = await readStored(deps);
+      const listed = await readFiles(deps, hashed);
+      if (listed) files = listed;
+      if (leader && !pruned && listed) {
+        await prune(stored, listed);
+        pruned = true;
+        stored = await readStored(deps);
+      }
+      const { tryNowSeq } = stored.requests;
+      if (tried !== null && tryNowSeq !== tried) tryNow.request();
+      tried = tryNowSeq;
+      wake.check();
+      tryNow.check();
+      const current = stored.attempts.filter(
+        (a) => stored.current.get(a.frozen.segmentKey) === a.headerHash,
+      );
+      const probes = await probeAttempts(deps, current);
+      copies = new Map(
+        [...probes].map(([hash, probe]) => [
+          hash,
+          probe === "reclaimed" ? "absent" : probe,
+        ]),
+      );
+      for (const file of files) {
+        const mine = memory.items.get(`file:${file.source.wavPath}`);
+        if (mine) mine.spent = memory.unusable.has(file.version);
+      }
+      if (stopped()) return;
+      const planned = plan({
+        ...stored,
+        files,
+        probes,
+        nowMs: clock.now(),
+        leader,
+        visible: deps.visible.get(),
+        capturing: deps.capturing.get(),
+        hostReachable: deps.hostReachable.get(),
+        schedule: memory.item,
+        silent:
+          memory.broker.silentSince === null
+            ? null
+            : {
+                probeAt: memory.broker.probeAt,
+                after: memory.broker.after,
+                probing: running.has("control") || running.has("upload"),
+              },
+      });
+      abortStale(stored);
+      if (blockedAt && !isDue(blockedAt, clock.now())) {
+        times.push(blockedAt.at);
+      } else if (leader) launch(planned);
+      const status = await share(stored.guest);
+      emit({
+        items: itemsOf({
+          ...stored,
+          files,
+          probes,
+          status,
+          nowMs: clock.now(),
+          online: deps.online.get(),
+          offlineSince,
+          hostReachable: deps.hostReachable.get(),
+        }),
+        needsAcceptance: needsAcceptance(stored.links),
+        leader,
+        blocked: false,
+      });
+      blockedStep = 0;
+      for (const wait of planned.waits) {
+        if ("at" in wait) times.push(wait.at);
+      }
+      times.push(...viewTimes(status));
+    } catch {
+      blocked();
+      times.push(blockedAt?.at);
+      const before = latest();
+      emit({
+        ...before,
+        blocked: true,
+        items: before.items.map((item) =>
+          item.receipt.phase === "uploading"
+            ? {
+                ...item,
+                receipt: unsavedReceipt(
+                  copies.get(item.attemptId ?? "") ?? "unknown",
+                ),
+              }
+            : item,
+        ),
+      });
+    }
+    times.push(wake.pendingAt(), tryNow.pendingAt());
+    arm(times);
+  };
+
+  /** Resolves once a pass that began after this call has finished. */
+  function poke(): Promise<void> {
+    dirty = true;
+    passing ??= (async () => {
+      while (dirty && !stopped()) {
+        dirty = false;
+        await pass();
+      }
+      passing = null;
+    })();
+    return passing;
+  }
+
+  const lead = (): void => {
+    if (!deps.locks) {
+      leader = true;
+      return;
+    }
+    const { signal } = lifetime;
+    const name = `sharecut-guest-inbox:${deps.sessionId}:${deps.participantId}`;
+    deps.locks
+      .request(name, { signal }, async () => {
+        leader = true;
+        written = null;
+        const released = new Promise((resolve) =>
+          signal.addEventListener("abort", resolve, { once: true }),
+        );
+        void poke();
+        await released;
+      })
+      .catch(() => undefined);
+  };
+
+  const watch = (signal: Signal, changed: () => void): void => {
+    detach.push(
+      signal.subscribe(() => {
+        changed();
+        void poke();
+      }),
+    );
+  };
+
+  return {
+    start(): Promise<void> {
+      watch(deps.online, () => {
+        if (deps.online.get()) {
+          offlineSince = null;
+          wake.request();
+        } else offlineSince ??= clock.now();
+      });
+      watch(deps.visible, () => {
+        if (deps.visible.get()) wake.request();
+      });
+      watch(deps.capturing, () => {});
+      watch(deps.hostReachable, () => {});
+      detach.push(
+        deps.filesChanged.subscribe(() => {
+          hashed.clear();
+          memory.filesChanged();
+          void poke();
+        }),
+      );
+      if (channel) detach.push(channel.listen(() => void poke()));
+      lead();
+      return poke();
+    },
+
+    stop(): void {
+      lifetime.abort();
+      leader = false;
+      for (const { abort } of running.values()) abort.abort();
+      clock.clearTimeout(timer);
+      for (const undo of detach.splice(0)) undo();
+      channel?.close();
+    },
+
+    poke,
+
+    /** Tells the other tabs that the stored records changed. */
+    announce: (): void => channel?.post(),
+
+    /** Waits for running work and starts none. */
+    async whenIdle(): Promise<void> {
+      while (passing || running.size) {
+        await Promise.all([
+          passing,
+          ...[...running.values()].map((lane) => lane.done),
+        ]);
+      }
+    },
+  };
+}
+
+export type Loop = ReturnType<typeof createLoop>;

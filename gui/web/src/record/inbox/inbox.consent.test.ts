@@ -12,18 +12,18 @@ import {
   items,
   openAndAccept,
   refusedWithdraw,
+  setupRigs,
   started,
   swapped,
   tabs,
   unprovenSaved,
-  useRigs,
   view,
 } from "../../test/inbox/scenarios";
 import { digestWav } from "./digest.worker";
 import { COPY_UPLOADING, COPY_WAITING_PICKUP, COPY_WITHDRAWN } from "./receipt";
 import { PCM_PART_BYTES } from "./wire";
 
-const rig = useRigs();
+const rig = setupRigs();
 const HOUR = 3_600_000;
 
 function gate(): { wait: Promise<void>; open: () => void } {
@@ -78,8 +78,8 @@ describe("2: a withdrawal made while a file is hashed", () => {
       actor = r.client(tabs(r));
       await actor.start();
     }
-    void actor.withdraw(0);
-    await r.settle();
+    await actor.withdraw(0);
+    await r.pause();
     hashing.open();
     await r.run(HOUR);
     expect(r.broker.envelopes.size).toBe(0);

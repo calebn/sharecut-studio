@@ -1,81 +1,39 @@
 /**
- * The guest inbox's own IndexedDB database. `add()` on `current` gives atomic
- * create-if-absent across tabs with no lock. A blocked store is not a lost one:
- * only a successful read that finds nothing, or a failed checksum, is "lost".
+ * The guest inbox's own IndexedDB database: records and transactions only. Every
+ * change to an attempt is `reduce` inside one `readwrite` transaction. A blocked
+ * store is not a lost one: only a successful read that finds nothing, or a
+ * failed checksum, is "lost".
  */
 
 import { sha256 } from "@noble/hashes/sha2.js";
-import type { Snapshot } from "./broker";
-import type { Refused } from "./policy";
-import type { Unusable } from "./scan";
-import { concatBytes, type ManifestKind, toHex } from "./wire";
+import type {
+  Attempt,
+  Frozen,
+  LinkRecord,
+  Requests,
+  Sealing,
+  SendingStatus,
+  Withdrawal,
+} from "./records";
+import { type AttemptEvent, reduce } from "./reduce";
+import { mayReplace } from "./renewal";
+import { concatBytes, toHex } from "./wire";
 
 export const INBOX_DB_NAME = "sharecut-guest-inbox";
 export const PRUNE_AFTER_MS = 30 * 86_400_000;
 
-export type LinkRecord = {
-  capabilityId: string;
-  linkSecret: Uint8Array;
-  inboxPk: Uint8Array;
-  recoveryPk: Uint8Array;
-  sessionId: string;
-  participantId: string;
-  accepted: { textSha256: string; atMs: number } | null;
-  withdrawnTakes: number[];
-  createdAtMs: number;
-};
-
-export type Frozen = {
-  v: 1;
-  capabilityId: string;
-  /** `session/participant/take/segment/file_sha256`: the content, not a link. */
-  segmentKey: string;
-  takeIndex: number;
-  segmentIndex: number;
-  kind: ManifestKind;
-  takeRef: Uint8Array;
-  envelopeId: Uint8Array;
-  wavPath: string;
-  fileSha256: Uint8Array;
-  wavByteLength: number;
-  header: Uint8Array;
-};
-
-/** Secret, and dropped once nothing can be uploaded any more. */
-export type Sealing = {
-  ck: Uint8Array;
-  manifest: Uint8Array;
-  partSha256: Uint8Array[];
-};
-
-export type Mutable = {
-  last: Snapshot | null;
-  ended: Refused | "source_changed" | null;
-  withdrawRequested: boolean;
-  terminalAtMs: number | null;
-};
-
-export type Attempt = Mutable & {
-  headerHash: string;
-  frozen: Frozen;
-  sealing: Sealing | null;
-  checksum: string;
-  rev: number;
-};
-
-export type Current = { headerHash: string; pruned: boolean };
-
-/** What the sending tab knows that no attempt record says, for waiting tabs. */
-export type SendingStatus = {
-  failingSince: number | null;
-  /** Refusals being waited out, by header hash. */
-  held: Record<string, Refused>;
-  unusable: Unusable[];
-};
-
 export type Freeze =
   | { won: true; attempt: Attempt }
-  | { won: false; existing: string };
+  /** `existing` is the attempt in force, or null when the take is withdrawn. */
+  | { won: false; existing: string | null };
+
+/** What only the file system knows, for pruning. */
+export type FileFacts = {
+  /** Attempts whose WAV is cleanly not found. */
+  gone: ReadonlySet<string>;
+  /** Withdrawal keys of takes that still have a local file. */
+  takes: ReadonlySet<string>;
+};
 
 export class StoreBlockedError extends Error {
   constructor(options?: ErrorOptions) {
@@ -84,32 +42,56 @@ export class StoreBlockedError extends Error {
   }
 }
 
-export type Change = Partial<Mutable & { sealing: Sealing | null }>;
-
 export interface AttemptStore {
-  putLink(link: LinkRecord): Promise<void>;
+  /** Adds the link, or only moves `openedAtMs` when its row is already there. */
+  openLink(link: Omit<LinkRecord, "accepted">): Promise<void>;
+  accept(
+    linkKey: string,
+    acceptance: NonNullable<LinkRecord["accepted"]>,
+  ): Promise<void>;
   links(): Promise<LinkRecord[]>;
-  current(segmentKey: string): Promise<Current | null>;
-  /** Writes the attempt and claims `current`, replacing it only if it still names `replaces`. */
+  currents(): Promise<ReadonlyMap<string, string>>;
+  /**
+   * Writes the attempt and claims `current`. It takes over only from
+   * `replaces`, and only while the stored record may still be replaced.
+   */
   freeze(
     input: { frozen: Frozen; sealing: Sealing },
     replaces: string | null,
+    nowMs: number,
   ): Promise<Freeze>;
   get(headerHash: string): Promise<Attempt | "lost">;
   all(): Promise<Attempt[]>;
-  /** False when the stored revision is no longer `expectedRev`. */
-  write(attempt: Attempt, expectedRev: number): Promise<boolean>;
-  /** Re-reads and retries on a revision conflict. */
-  mutate(
-    headerHash: string,
-    change: (attempt: Attempt) => Change | null,
-  ): Promise<Attempt | "lost">;
-  prune(nowMs: number): Promise<void>;
-  putStatus(key: string, status: SendingStatus): Promise<void>;
-  status(key: string): Promise<SendingStatus | null>;
+  commit(headerHash: string, event: AttemptEvent): Promise<Attempt | "lost">;
+  /** Records the withdrawal and drops the content key of every attempt of it. */
+  withdraw(guest: string, takeIndex: number, nowMs: number): Promise<void>;
+  withdrawals(): Promise<Withdrawal[]>;
+  confirmWithdrawal(key: string, linkKey: string): Promise<void>;
+  requests(guest: string): Promise<Requests>;
+  requestTryNow(guest: string): Promise<void>;
+  requestRestart(guest: string, headerHash: string): Promise<void>;
+  prune(nowMs: number, files: FileFacts): Promise<void>;
+  putStatus(guest: string, status: SendingStatus): Promise<void>;
+  status(guest: string): Promise<SendingStatus | null>;
 }
 
-const STORES = ["links", "attempts", "current", "status"] as const;
+export function withdrawalKey(guest: string, takeIndex: number): string {
+  return `${guest}/${takeIndex}`;
+}
+
+/** `session/participant`, the prefix of every segment key of one guest. */
+export function guestOf(segmentKey: string): string {
+  return segmentKey.split("/", 2).join("/");
+}
+
+const STORES = [
+  "links",
+  "attempts",
+  "current",
+  "withdrawals",
+  "requests",
+  "status",
+] as const;
 type StoreName = (typeof STORES)[number];
 
 function canonical(value: unknown): unknown {
@@ -136,54 +118,99 @@ function intact(value: unknown): value is Attempt {
   );
 }
 
+function sealed(attempt: Attempt): Attempt {
+  return { ...attempt, checksum: checksumOf(attempt.frozen, attempt.sealing) };
+}
+
+const NO_REQUESTS: Requests = { tryNowSeq: 0, restarts: [] };
+
+type Tx = (name: StoreName) => IDBObjectStore;
+
+function each<T>(request: IDBRequest, then: (value: T) => void): void {
+  request.onsuccess = () => then(request.result as T);
+}
+
+/** Applies `event` to one stored attempt inside the caller's transaction. */
+function apply(
+  attempts: IDBObjectStore,
+  stored: Attempt,
+  event: AttemptEvent,
+): Attempt {
+  const next = reduce(stored, event);
+  if (next === stored) return stored;
+  const written = sealed(next);
+  attempts.put(written);
+  return written;
+}
+
 export function createAttemptStore(
   factory: IDBFactory = indexedDB,
 ): AttemptStore {
   let opening: Promise<IDBDatabase> | null = null;
 
   const open = (): Promise<IDBDatabase> => {
-    opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+    if (opening) return opening;
+    const attempt = new Promise<IDBDatabase>((resolve, reject) => {
       const request = factory.open(INBOX_DB_NAME, 1);
       request.onupgradeneeded = () => {
         const db = request.result;
-        db.createObjectStore("links", { keyPath: "capabilityId" });
+        db.createObjectStore("links", { keyPath: "key" });
         db.createObjectStore("attempts", { keyPath: "headerHash" });
         db.createObjectStore("current", { keyPath: "segmentKey" });
+        db.createObjectStore("withdrawals", { keyPath: "key" });
+        db.createObjectStore("requests");
         db.createObjectStore("status");
       };
       request.onsuccess = () => {
         const db = request.result;
+        const forget = () => {
+          if (opening === attempt) opening = null;
+        };
         db.onversionchange = () => {
           db.close();
-          opening = null;
+          forget();
         };
+        db.onclose = forget;
         resolve(db);
       };
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error("open blocked"));
     });
-    opening.catch(() => {
-      opening = null;
+    opening = attempt;
+    attempt.catch(() => {
+      if (opening === attempt) opening = null;
     });
-    return opening;
+    return attempt;
   };
+
+  /** A connection the browser closed throws on the next transaction. */
+  async function begin(
+    mode: IDBTransactionMode,
+    names: readonly StoreName[],
+  ): Promise<IDBTransaction> {
+    const start = (db: IDBDatabase) =>
+      mode === "readwrite"
+        ? db.transaction([...names], mode, { durability: "strict" })
+        : db.transaction([...names], mode);
+    const db = await open();
+    try {
+      return start(db);
+    } catch (error) {
+      if ((error as DOMException).name !== "InvalidStateError") throw error;
+      opening = null;
+      return start(await open());
+    }
+  }
 
   /** Runs `body` in one transaction and resolves once it has committed. */
   async function run<T>(
     mode: IDBTransactionMode,
     names: readonly StoreName[],
-    body: (
-      store: (name: StoreName) => IDBObjectStore,
-      done: (value: T) => void,
-    ) => void,
+    body: (store: Tx, done: (value: T) => void) => void,
   ): Promise<T> {
     try {
-      const db = await open();
+      const tx = await begin(mode, names);
       return await new Promise<T>((resolve, reject) => {
-        const tx =
-          mode === "readwrite"
-            ? db.transaction([...names], mode, { durability: "strict" })
-            : db.transaction([...names], mode);
         let result: T;
         tx.oncomplete = () => resolve(result);
         tx.onabort = () => reject(tx.error ?? new Error("aborted"));
@@ -209,159 +236,251 @@ export function createAttemptStore(
     query: (store: IDBObjectStore) => IDBRequest,
   ): Promise<T> {
     return run<T>("readonly", [name], (store, done) => {
-      const request = query(store(name));
-      request.onsuccess = () => done(request.result as T);
+      each<T>(query(store(name)), done);
     });
   }
 
-  const get = async (headerHash: string): Promise<Attempt | "lost"> => {
-    const found = await read<unknown>("attempts", (s) => s.get(headerHash));
-    return intact(found) ? found : "lost";
-  };
-
-  const write = (attempt: Attempt, expectedRev: number): Promise<boolean> =>
-    run<boolean>("readwrite", ["attempts"], (store, done) => {
-      const attempts = store("attempts");
-      const request = attempts.get(attempt.headerHash);
-      request.onsuccess = () => {
-        const stored = request.result as Attempt | undefined;
-        if (stored?.rev !== expectedRev) {
-          done(false);
-          return;
-        }
-        attempts.put({
-          ...attempt,
-          rev: expectedRev + 1,
-          checksum: checksumOf(attempt.frozen, attempt.sealing),
-        });
-        done(true);
-      };
+  const change = <T>(
+    name: StoreName,
+    key: IDBValidKey,
+    next: (value: T | undefined) => T | null,
+    keyed = false,
+  ): Promise<void> =>
+    run<void>("readwrite", [name], (store) => {
+      const records = store(name);
+      each<T | undefined>(records.get(key), (value) => {
+        const written = next(value);
+        if (written !== null) records.put(written, keyed ? key : undefined);
+      });
     });
 
-  const current = async (segmentKey: string): Promise<Current | null> => {
-    const found = await read<Current | undefined>("current", (s) =>
-      s.get(segmentKey),
-    );
-    return found
-      ? { headerHash: found.headerHash, pruned: found.pruned }
-      : null;
-  };
-
   return {
-    putLink: (link) =>
-      run<void>("readwrite", ["links"], (store) => {
-        store("links").put(link);
-      }),
+    openLink: (link) =>
+      change<LinkRecord>("links", link.key, (held) =>
+        held
+          ? { ...held, openedAtMs: link.openedAtMs }
+          : { ...link, accepted: null },
+      ),
+    accept: (linkKey, acceptance) =>
+      change<LinkRecord>("links", linkKey, (held) =>
+        held && !held.accepted ? { ...held, accepted: acceptance } : null,
+      ),
     links: () => read<LinkRecord[]>("links", (s) => s.getAll()),
-    current,
-    get,
-    write,
-    putStatus: (key, status) =>
-      run<void>("readwrite", ["status"], (store) => {
-        store("status").put(status, key);
-      }),
-    status: async (key) =>
-      (await read<SendingStatus | undefined>("status", (s) => s.get(key))) ??
-      null,
-    async freeze({ frozen, sealing }, replaces) {
+    async currents() {
+      const found = await read<{ segmentKey: string; headerHash: string }[]>(
+        "current",
+        (s) => s.getAll(),
+      );
+      return new Map(
+        found.map((entry) => [entry.segmentKey, entry.headerHash]),
+      );
+    },
+    async freeze({ frozen, sealing }, replaces, nowMs) {
       const headerHash = toHex(sha256(concatBytes(frozen.header)));
-      const attempt: Attempt = {
+      const attempt = sealed({
         headerHash,
         frozen,
         sealing,
-        checksum: checksumOf(frozen, sealing),
-        rev: 0,
+        checksum: "",
         last: null,
         ended: null,
-        withdrawRequested: false,
+        proven: false,
         terminalAtMs: null,
-      };
-      let taken = false;
-      try {
-        await run<void>("readwrite", ["attempts", "current"], (store) => {
+      });
+      const guest = guestOf(frozen.segmentKey);
+      return run<Freeze>(
+        "readwrite",
+        ["attempts", "current", "withdrawals", "requests"],
+        (store, done) => {
+          const attempts = store("attempts");
           const pointers = store("current");
-          const request = pointers.get(frozen.segmentKey);
-          request.onsuccess = () => {
-            const held = request.result as Current | undefined;
-            const entry = {
-              segmentKey: frozen.segmentKey,
-              headerHash,
-              pruned: false,
-            };
-            const replacing =
-              replaces !== null && held?.headerHash === replaces;
-            const claim = replacing ? pointers.put(entry) : pointers.add(entry);
-            claim.onerror = () => {
-              taken = claim.error?.name === "ConstraintError";
-            };
-            claim.onsuccess = () => {
-              store("attempts").put(attempt);
-            };
-          };
-        });
-      } catch (error) {
-        if (!taken) throw error;
-        const winner = await current(frozen.segmentKey);
-        if (!winner) throw error;
-        return { won: false, existing: winner.headerHash };
-      }
-      return { won: true, attempt };
+          const key = withdrawalKey(guest, frozen.takeIndex);
+          each<Withdrawal | undefined>(
+            store("withdrawals").get(key),
+            (withdrawn) => {
+              if (withdrawn) {
+                done({ won: false, existing: null });
+                return;
+              }
+              each<{ headerHash: string } | undefined>(
+                pointers.get(frozen.segmentKey),
+                (held) => {
+                  const claim = () => {
+                    pointers.put({
+                      segmentKey: frozen.segmentKey,
+                      headerHash,
+                    });
+                    attempts.put(attempt);
+                    done({ won: true, attempt });
+                  };
+                  if (!held) {
+                    claim();
+                    return;
+                  }
+                  const lose = () =>
+                    done({ won: false, existing: held.headerHash });
+                  if (held.headerHash !== replaces) {
+                    lose();
+                    return;
+                  }
+                  const requests = store("requests");
+                  each<Requests | undefined>(requests.get(guest), (asked) => {
+                    each<unknown>(attempts.get(held.headerHash), (stored) => {
+                      if (!intact(stored)) {
+                        claim();
+                        return;
+                      }
+                      const restarts = asked?.restarts ?? [];
+                      const restart = restarts.includes(held.headerHash);
+                      if (!mayReplace(stored, frozen.linkKey, restart)) {
+                        lose();
+                        return;
+                      }
+                      if (restart && asked) {
+                        requests.put(
+                          {
+                            ...asked,
+                            restarts: restarts.filter(
+                              (hash) => hash !== held.headerHash,
+                            ),
+                          },
+                          guest,
+                        );
+                      }
+                      apply(attempts, stored, {
+                        type: "superseded",
+                        atMs: nowMs,
+                      });
+                      claim();
+                    });
+                  });
+                },
+              );
+            },
+          );
+        },
+      );
+    },
+    async get(headerHash) {
+      const found = await read<unknown>("attempts", (s) => s.get(headerHash));
+      return intact(found) ? found : "lost";
     },
     async all() {
       const found = await read<unknown[]>("attempts", (s) => s.getAll());
       return found.filter(intact);
     },
-    async mutate(headerHash, change) {
-      for (;;) {
-        const attempt = await get(headerHash);
-        if (attempt === "lost") return attempt;
-        const patch = change(attempt);
-        if (!patch) return attempt;
-        const next = { ...attempt, ...patch };
-        if (await write(next, attempt.rev)) {
-          return {
-            ...next,
-            rev: attempt.rev + 1,
-            checksum: checksumOf(next.frozen, next.sealing),
-          };
-        }
-      }
-    },
-    async prune(nowMs) {
-      await run<void>("readwrite", STORES, (store) => {
+    commit: (headerHash, event) =>
+      run<Attempt | "lost">("readwrite", ["attempts"], (store, done) => {
         const attempts = store("attempts");
-        const all = attempts.getAll();
-        all.onsuccess = () => {
-          const kept = new Set<string>();
-          for (const attempt of all.result as Attempt[]) {
+        each<unknown>(attempts.get(headerHash), (stored) => {
+          done(intact(stored) ? apply(attempts, stored, event) : "lost");
+        });
+      }),
+    withdraw: (guest, takeIndex, nowMs) =>
+      run<void>("readwrite", ["attempts", "withdrawals"], (store) => {
+        const withdrawals = store("withdrawals");
+        const key = withdrawalKey(guest, takeIndex);
+        each<Withdrawal | undefined>(withdrawals.get(key), (held) => {
+          if (!held) withdrawals.put({ key, atMs: nowMs, confirmed: [] });
+        });
+        const attempts = store("attempts");
+        each<unknown[]>(attempts.getAll(), (all) => {
+          for (const stored of all.filter(intact)) {
+            const { segmentKey, takeIndex: take } = stored.frozen;
+            if (take === takeIndex && guestOf(segmentKey) === guest) {
+              apply(attempts, stored, { type: "withdrawn" });
+            }
+          }
+        });
+      }),
+    withdrawals: () => read<Withdrawal[]>("withdrawals", (s) => s.getAll()),
+    confirmWithdrawal: (key, linkKey) =>
+      change<Withdrawal>("withdrawals", key, (held) =>
+        held && !held.confirmed.includes(linkKey)
+          ? { ...held, confirmed: [...held.confirmed, linkKey] }
+          : null,
+      ),
+    async requests(guest) {
+      const found = await read<Requests | undefined>("requests", (s) =>
+        s.get(guest),
+      );
+      return found ?? NO_REQUESTS;
+    },
+    requestTryNow: (guest) =>
+      change<Requests>(
+        "requests",
+        guest,
+        (held = NO_REQUESTS) => ({ ...held, tryNowSeq: held.tryNowSeq + 1 }),
+        true,
+      ),
+    requestRestart: (guest, headerHash) =>
+      change<Requests>(
+        "requests",
+        guest,
+        (held = NO_REQUESTS) =>
+          held.restarts.includes(headerHash)
+            ? null
+            : { ...held, restarts: [...held.restarts, headerHash] },
+        true,
+      ),
+    putStatus: (guest, status) =>
+      run<void>("readwrite", ["status"], (store) => {
+        store("status").put(status, guest);
+      }),
+    status: async (guest) =>
+      (await read<SendingStatus | undefined>("status", (s) => s.get(guest))) ??
+      null,
+    prune: (nowMs, files) =>
+      run<void>("readwrite", STORES, (store) => {
+        const attempts = store("attempts");
+        each<Attempt[]>(attempts.getAll(), (all) => {
+          const links = new Set<string>();
+          const takes = new Set(files.takes);
+          for (const attempt of all) {
             const ended = attempt.terminalAtMs;
-            if (ended === null || nowMs - ended < PRUNE_AFTER_MS) {
-              kept.add(attempt.frozen?.capabilityId);
+            const { segmentKey, takeIndex, linkKey } = attempt.frozen;
+            const drop =
+              ended !== null &&
+              nowMs - ended >= PRUNE_AFTER_MS &&
+              files.gone.has(attempt.headerHash);
+            if (!drop) {
+              links.add(linkKey);
+              takes.add(withdrawalKey(guestOf(segmentKey), takeIndex));
               continue;
             }
             attempts.delete(attempt.headerHash);
             const pointers = store("current");
-            const held = pointers.get(attempt.frozen.segmentKey);
-            held.onsuccess = () => {
-              const entry = held.result as Current | undefined;
-              if (entry?.headerHash === attempt.headerHash) {
-                pointers.put({ ...entry, pruned: true });
-              }
-            };
+            each<{ headerHash: string } | undefined>(
+              pointers.get(segmentKey),
+              (held) => {
+                if (held?.headerHash === attempt.headerHash) {
+                  pointers.delete(segmentKey);
+                }
+              },
+            );
           }
-          const links = store("links").getAll();
-          links.onsuccess = () => {
-            for (const link of links.result as LinkRecord[]) {
-              if (
-                !kept.has(link.capabilityId) &&
-                nowMs - link.createdAtMs >= PRUNE_AFTER_MS
-              ) {
-                store("links").delete(link.capabilityId);
+          const linkStore = store("links");
+          each<LinkRecord[]>(linkStore.getAll(), (rows) => {
+            for (const link of rows) {
+              const inForce = rows.every(
+                (other) =>
+                  other.sessionId !== link.sessionId ||
+                  other.participantId !== link.participantId ||
+                  (other.accepted?.atMs ?? -1) <= (link.accepted?.atMs ?? -1),
+              );
+              const old = nowMs - link.openedAtMs >= PRUNE_AFTER_MS;
+              if (old && !links.has(link.key) && !(link.accepted && inForce)) {
+                linkStore.delete(link.key);
               }
             }
-          };
-        };
-      });
-    },
+          });
+          const withdrawals = store("withdrawals");
+          each<Withdrawal[]>(withdrawals.getAll(), (rows) => {
+            for (const { key } of rows) {
+              if (!takes.has(key)) withdrawals.delete(key);
+            }
+          });
+        });
+      }),
   };
 }

@@ -1,4 +1,4 @@
-import type { InboxChannel } from "../../record/inbox/inbox";
+import type { InboxChannel } from "../../record/inbox/ports";
 
 /** One broadcast channel: a post reaches every other member. */
 export function createFakeChannels(): () => InboxChannel {
@@ -15,8 +15,11 @@ export function createFakeChannels(): () => InboxChannel {
       listen(run) {
         own.run = run;
         return () => {
-          members.delete(own);
+          own.run = null;
         };
+      },
+      close() {
+        members.delete(own);
       },
     };
   };

@@ -1,15 +1,15 @@
 /**
- * One pass at one attempt: status, intent, the missing parts, manifest,
- * complete. It keeps no schedule: it says how it ended and `inbox.ts` decides
- * when to come back.
+ * One upload run: status, intent, the missing parts, manifest, complete. It
+ * reports what happened and never decides when to come back.
  */
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { holdKeeperReclaim } from "../keeper/reclaim";
 import type { ByteSink } from "../keeper/store";
-import type { Attempt, AttemptStore } from "./attemptStore";
 import type { Auth, InboxBroker, Reply, Target } from "./broker";
-import { REASON_CLASS, type Refused } from "./policy";
+import type { Refused } from "./policy";
+import type { Attempt } from "./records";
+import { pastUploading } from "./reduce";
 import {
   type Sealed,
   SourceChangedError,
@@ -19,65 +19,33 @@ import {
 import { readWav } from "./source";
 import { parseHeader, partBounds, partCount, WAV_HEADER_LEN } from "./wire";
 
+export type Answered<T> = Exclude<Reply<T>, { kind: "unreachable" }>;
+
 export type SendDeps = {
   broker: InboxBroker;
-  store: AttemptStore;
   sink: ByteSink;
-  now: () => number;
   capturing: () => boolean;
   hostReachable: () => boolean;
   leading: () => boolean;
-  confirmed: (headerHash: string, seq: number) => void;
+  get: (headerHash: string) => Promise<Attempt | "lost">;
+  /** Stores a readable reply and returns the record as it is now. */
+  commit: <T>(
+    headerHash: string,
+    reply: Answered<T>,
+  ) => Promise<Attempt | "lost">;
+  sourceChanged: (headerHash: string) => Promise<unknown>;
+  /** A part is in the bucket. */
+  stored: (headerHash: string, seq: number) => void;
 };
 
 export type SendResult =
   | { kind: "idle" }
   | { kind: "staged" }
   | { kind: "held" }
-  | { kind: "source_changed" }
+  | { kind: "missing" }
   | { kind: "backoff" }
   | { kind: "refused"; refused: Refused }
   | { kind: "unreachable"; retryAfterMs: number | null };
-
-type Answered<T> = Exclude<Reply<T>, { kind: "unreachable" }>;
-
-export function absorb<T>(
-  store: AttemptStore,
-  headerHash: string,
-  reply: Answered<T>,
-  nowMs: number,
-): Promise<Attempt | "lost"> {
-  return store.mutate(headerHash, (attempt) => {
-    const { state } = reply.snapshot;
-    const past = state !== null && state.kind !== "uploading";
-    const ended =
-      reply.kind === "refused" &&
-      !past &&
-      REASON_CLASS[reply.refused.reason] === "ended"
-        ? reply.refused
-        : attempt.ended;
-    const terminal =
-      ended !== null || state?.kind === "closed" || state?.kind === "saved";
-    return {
-      last: reply.snapshot,
-      ended,
-      sealing: past || ended ? null : attempt.sealing,
-      terminalAtMs: attempt.terminalAtMs ?? (terminal ? nowMs : null),
-    };
-  });
-}
-
-function abandonSource(
-  store: AttemptStore,
-  headerHash: string,
-  nowMs: number,
-): Promise<Attempt | "lost"> {
-  return store.mutate(headerHash, () => ({
-    ended: "source_changed",
-    sealing: null,
-    terminalAtMs: nowMs,
-  }));
-}
 
 class Stop {
   readonly result: SendResult;
@@ -94,16 +62,24 @@ export async function driveAttempt(
   signal: AbortSignal,
   replayIntent: boolean,
 ): Promise<SendResult> {
-  const first = await deps.store.get(headerHash);
+  const first = await deps.get(headerHash);
   if (first === "lost" || first.ended) return { kind: "idle" };
   let attempt: Attempt = first;
   const { frozen, sealing } = attempt;
   if (!sealing) return { kind: "idle" };
 
   const check = (): void => {
-    if (signal.aborted || !deps.leading() || attempt.withdrawRequested) {
+    if (signal.aborted || !deps.leading()) throw new Stop({ kind: "held" });
+  };
+
+  /** A record with no content key stops the run: nothing more may go out. */
+  const open = (next: Attempt | "lost"): Attempt => {
+    if (next === "lost") throw new Stop({ kind: "idle" });
+    const state = next.last?.state ?? null;
+    if (!next.sealing && !next.ended && !pastUploading(state)) {
       throw new Stop({ kind: "held" });
     }
+    return next;
   };
 
   async function take<T>(reply: Reply<T>): Promise<Answered<T>> {
@@ -113,9 +89,7 @@ export async function driveAttempt(
         retryAfterMs: reply.retryAfterMs,
       });
     }
-    const next = await absorb(deps.store, headerHash, reply, deps.now());
-    if (next === "lost") throw new Stop({ kind: "idle" });
-    attempt = next;
+    attempt = open(await deps.commit(headerHash, reply));
     check();
     return reply;
   }
@@ -141,6 +115,7 @@ export async function driveAttempt(
           signal,
         ),
       );
+      check();
       const put = await deps.broker.put(url, body, signal);
       check();
       if (put === "stored" || put === "exists") return;
@@ -156,9 +131,8 @@ export async function driveAttempt(
     const release = await holdKeeperReclaim(deps.sink);
     try {
       const blob = await readWav(deps.sink, frozen.wavPath);
-      if (!blob || blob.size !== frozen.wavByteLength) {
-        throw new SourceChangedError();
-      }
+      if (!blob) throw new Stop({ kind: "missing" });
+      if (blob.size !== frozen.wavByteLength) throw new SourceChangedError();
       const slice = blob.slice(WAV_HEADER_LEN + start, WAV_HEADER_LEN + end);
       return new Uint8Array(await slice.arrayBuffer());
     } finally {
@@ -166,7 +140,17 @@ export async function driveAttempt(
     }
   };
 
+  /** Asked before each object: the host, a withdrawal or another attempt. */
+  const startObject = async (): Promise<void> => {
+    check();
+    if (deps.hostReachable()) throw new Stop({ kind: "held" });
+    attempt = open(await deps.get(headerHash));
+    if (!attempt.sealing) throw new Stop({ kind: "held" });
+    check();
+  };
+
   const sendPart = async (seq: number): Promise<void> => {
+    await startObject();
     const plaintext = await readPart(seq);
     const body = await sealPart(
       sealing.ck,
@@ -177,33 +161,31 @@ export async function driveAttempt(
     );
     check();
     await upload({ kind: "part", seq }, body);
-    deps.confirmed(headerHash, seq);
+    deps.stored(headerHash, seq);
   };
 
-  const startObject = (): void => {
-    check();
-    if (deps.hostReachable()) throw new Stop({ kind: "held" });
-  };
-
+  /** Three parts at once, one while capturing, counted before each part. */
   const sendMissing = async (landed: readonly number[]): Promise<void> => {
     const queue = [...Array(partCount(frozen.wavByteLength)).keys()].filter(
       (seq) => !landed.includes(seq),
     );
+    const flying = new Set<Promise<void>>();
     let halted: unknown = null;
-    const lane = async (): Promise<void> => {
-      while (halted === null) {
-        const seq = queue.shift();
-        if (seq === undefined) return;
-        try {
-          startObject();
-          await sendPart(seq);
-        } catch (error) {
-          halted ??= error;
-        }
+    while (flying.size || (queue.length && halted === null)) {
+      while (
+        halted === null &&
+        queue.length &&
+        flying.size < (deps.capturing() ? 1 : 3)
+      ) {
+        const part: Promise<void> = sendPart(queue.shift() as number)
+          .catch((error) => {
+            halted ??= error;
+          })
+          .finally(() => flying.delete(part));
+        flying.add(part);
       }
-    };
-    const lanes = deps.capturing() ? 1 : 3;
-    await Promise.all(Array.from({ length: lanes }, lane));
+      if (flying.size) await Promise.race(flying);
+    }
     if (halted !== null) throw halted;
   };
 
@@ -214,14 +196,16 @@ export async function driveAttempt(
       status ?? { kind: "unreachable", retryAfterMs: null },
     );
     if (answer.snapshot.state === null || replayIntent) {
-      startObject();
-      const intent = await deps.broker.intent(auth, frozen.header, signal);
-      answer = await take(intent);
+      check();
+      if (deps.hostReachable()) return { kind: "held" };
+      answer = await take(
+        await deps.broker.intent(auth, frozen.header, signal),
+      );
       if (answer.kind === "refused") {
         return { kind: "refused", refused: answer.refused };
       }
     }
-    const { state } = answer.snapshot;
+    const state = attempt.last?.state ?? null;
     if (state?.kind !== "uploading") {
       if (answer.kind === "refused") {
         return { kind: "refused", refused: answer.refused };
@@ -232,21 +216,21 @@ export async function driveAttempt(
     }
     await sendMissing(state.parts);
     if (!state.manifestStaged) {
-      startObject();
+      await startObject();
       const body = await sealManifest(sealing.ck, header, sealing.manifest);
       await upload({ kind: "manifest" }, body);
     }
-    const complete = await deps.broker.complete(auth, headerHash, signal);
-    await accept(complete);
+    check();
+    await accept(await deps.broker.complete(auth, headerHash, signal));
     return attempt.last?.state?.kind === "uploading"
       ? { kind: "backoff" }
       : { kind: "staged" };
   } catch (error) {
     if (error instanceof Stop) return error.result;
     if (error instanceof SourceChangedError) {
-      await abandonSource(deps.store, headerHash, deps.now());
-      return { kind: "source_changed" };
+      await deps.sourceChanged(headerHash);
+      return { kind: "idle" };
     }
-    return { kind: "backoff" };
+    throw error;
   }
 }

@@ -46,6 +46,7 @@ it("lets one of two connections create an attempt", async () => {
     frozen: {
       v: 1 as const,
       capabilityId: "00".repeat(16),
+      linkKey: "s/p/link",
       segmentKey: "s/p/0/0/abc",
       takeIndex: 0,
       segmentIndex: 0,
@@ -65,8 +66,8 @@ it("lets one of two connections create an attempt", async () => {
   });
   const [one, two] = [createAttemptStore(), createAttemptStore()];
   const results = await Promise.all([
-    one.freeze(input(1), null),
-    two.freeze(input(2), null),
+    one.freeze(input(1), null, 0),
+    two.freeze(input(2), null, 0),
   ]);
   expect(results.filter((result) => result.won)).toHaveLength(1);
   expect(await one.all()).toHaveLength(1);

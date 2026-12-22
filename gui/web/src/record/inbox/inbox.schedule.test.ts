@@ -12,11 +12,12 @@ import {
   item,
   items,
   openAndAccept,
+  setupRigs,
   started,
   tabs,
-  useRigs,
   view,
 } from "../../test/inbox/scenarios";
+import { keeperMetaPath } from "../keeper/store";
 import { createAttemptStore } from "./attemptStore";
 import {
   COPY_PAUSED,
@@ -26,7 +27,7 @@ import {
 } from "./receipt";
 import { PCM_PART_BYTES, toHex } from "./wire";
 
-const rig = useRigs();
+const rig = setupRigs();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const phases = (inbox: Parameters<typeof items>[0]) =>
@@ -348,6 +349,7 @@ describe("27 to 29: the client's own lifetime and screen", () => {
     r.broker.presignRefusal = "presign_unavailable";
     const inbox = await started(r);
     await r.sink.remove(wavPath);
+    await r.sink.remove(keeperMetaPath(wavPath));
     r.filesChanged();
     await r.run(2 * MINUTE);
     expect(item(inbox).receipt.offersLocalSave).toBe(false);
