@@ -201,7 +201,7 @@ export function ProgramBar({
   return (
     <section
       className="program-bar"
-      aria-label={label}
+      aria-label={withPlay ? `${label} in Video studio` : label}
       data-state={pin ? "live" : review ? "review" : "idle"}
     >
       {play}
