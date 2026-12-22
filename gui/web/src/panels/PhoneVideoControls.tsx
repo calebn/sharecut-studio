@@ -4,6 +4,7 @@ import {
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
 } from "../hooks/usePhoneVideoControls";
+import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
@@ -24,11 +25,13 @@ import type {
   CompactReframeButton,
   PanDirection,
 } from "../video/phoneEditControls";
+import { programShown } from "../video/videoProgramViewModel";
 import {
   deriveSourceAspect,
   framingToNormalizedBox,
   type NormalizedFrameBox,
 } from "../video/videoReframeMath";
+import { PhoneFramedCamera, PhoneProgramTiles } from "./PhoneProgramTiles";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 import { VideoPrepareStatus } from "./VideoPrepareStatus";
@@ -110,6 +113,9 @@ export function PhoneVideoControlsView({
 }: {
   readonly model: PhoneVideoControlsModel;
 }) {
+  const switchesProgram = useDawStore(
+    (s) => s.programSession !== null && programShown(s.project?.video),
+  );
   const activeCameraLabel = model.activeCamera
     ? model.activeCamera.label.trim() || model.activeCamera.camera_id
     : "None";
@@ -257,48 +263,31 @@ export function PhoneVideoControlsView({
       </div>
 
       <div className="phone-video-section" aria-label="Camera angle sheet">
-        <h4 className="phone-video-section-title">Angles and layout</h4>
-        <div className="phone-video-angles-grid">
-          {model.angleSheet.tiles.map((tile) => {
-            if (tile.kind === "camera" && tile.cameraId !== null) {
-              const targetCameraId = tile.cameraId;
-              return (
-                <ToggleButton
-                  key={tile.tileId}
-                  className="phone-video-angle-tile"
-                  aria-label={tile.ariaLabel}
-                  pressed={tile.active}
-                  disabledReason={
-                    model.busy
-                      ? BUSY_REASON
-                      : tile.disabled
-                        ? "Camera media is still syncing."
-                        : undefined
-                  }
-                  onClick={() => model.selectCamera(targetCameraId)}
-                >
-                  {tile.label}
-                </ToggleButton>
-              );
-            }
-            if (tile.kind === "layout" && tile.layout !== null) {
-              const targetLayout = tile.layout;
-              return (
-                <ToggleButton
-                  key={tile.tileId}
-                  className="phone-video-angle-tile"
-                  aria-label={tile.ariaLabel}
-                  pressed={model.activeLayout === targetLayout}
-                  disabledReason={model.busy ? BUSY_REASON : undefined}
-                  onClick={() => model.selectLayout(targetLayout)}
-                >
-                  {tile.label}
-                </ToggleButton>
-              );
-            }
-            return null;
-          })}
-        </div>
+        <h4 className="phone-video-section-title">Camera angles</h4>
+        {switchesProgram ? (
+          <PhoneProgramTiles onShow={model.selectCamera} />
+        ) : (
+          <div className="phone-video-angles-grid">
+            {model.angleSheet.tiles.map((tile) => (
+              <ToggleButton
+                key={tile.tileId}
+                className="phone-video-angle-tile"
+                aria-label={tile.ariaLabel}
+                pressed={tile.active}
+                disabledReason={
+                  model.busy
+                    ? BUSY_REASON
+                    : tile.disabled
+                      ? "Camera media is still syncing."
+                      : undefined
+                }
+                onClick={() => model.selectCamera(tile.cameraId)}
+              >
+                {tile.label}
+              </ToggleButton>
+            ))}
+          </div>
+        )}
       </div>
 
       <div
@@ -306,6 +295,7 @@ export function PhoneVideoControlsView({
         aria-label="Compact reframe controls"
       >
         <h4 className="phone-video-section-title">Compact reframe</h4>
+        {switchesProgram ? <PhoneFramedCamera model={model} /> : null}
         <div className="phone-video-row">
           {model.reframeButtons.map((btn) => {
             const disabledReason = buttonDisabledReason(
@@ -344,7 +334,7 @@ export function PhoneVideoControlsView({
         </div>
         <div className="phone-video-row">
           <p className="phone-video-meta" role="status">
-            {`Camera: ${activeCameraLabel} · Layout: ${model.activeLayout} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastAutoReframe ? ` · ${autoReframeSummary(model.lastAutoReframe)}` : model.lastReframe ? ` · Saved (${model.lastReframe.target_id})` : ""}`}
+            {`Camera: ${activeCameraLabel} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastAutoReframe ? ` · ${autoReframeSummary(model.lastAutoReframe)}` : model.lastReframe ? ` · Saved (${model.lastReframe.target_id})` : ""}`}
           </p>
           {model.lastAutoReframe?.split_recommended ? (
             <Pill tone="warning">Split recommended</Pill>

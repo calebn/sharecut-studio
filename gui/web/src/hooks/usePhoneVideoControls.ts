@@ -29,7 +29,6 @@ import {
 } from "../video/monitorHelpers";
 import { manifestTierSegments } from "../video/monitorSlotMedia";
 import {
-  type AngleSheetLayoutKind,
   applyCompactReframeAction,
   type CompactReframeAction,
   type CompactReframeButton,
@@ -80,7 +79,6 @@ export type PhoneVideoControlsModel = {
   readonly activeManifest: VideoManifestResponse | null;
   readonly manifestLoading: boolean;
   readonly prepare: VideoPrepareModel;
-  readonly activeLayout: AngleSheetLayoutKind;
   readonly monitorSize: PhoneMonitorSize;
   readonly sheetDetent: PhoneSheetDetent;
   readonly angleSheet: PhoneAngleSheetPlan;
@@ -93,7 +91,6 @@ export type PhoneVideoControlsModel = {
   readonly setMonitorSize: (size: PhoneMonitorSize) => void;
   readonly setSheetDetent: (detent: PhoneSheetDetent) => void;
   readonly selectCamera: (cameraId: string) => void;
-  readonly selectLayout: (layout: AngleSheetLayoutKind) => void;
   readonly stepReframe: (action: CompactReframeAction) => Promise<void>;
   readonly refresh: () => Promise<void>;
   readonly reloadEpoch: number;
@@ -178,9 +175,6 @@ export function usePhoneVideoControls(
   >({});
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
-  >({});
-  const [selectedLayoutByPath, setSelectedLayoutByPath] = useState<
-    Readonly<Record<string, AngleSheetLayoutKind>>
   >({});
   const [reframeByKey, setReframeByKey] = useState<
     Readonly<Record<string, CompactReframeState>>
@@ -351,9 +345,6 @@ export function usePhoneVideoControls(
   const sheetDetent: PhoneSheetDetent = active
     ? (ownGet(detentByPath, projectPath) ?? "half")
     : "half";
-  const activeLayout: AngleSheetLayoutKind = active
-    ? (ownGet(selectedLayoutByPath, projectPath) ?? "wide")
-    : "wide";
 
   const activeCamera = useMemo(() => {
     if (cameras.length === 0) return null;
@@ -403,7 +394,6 @@ export function usePhoneVideoControls(
           synced: cameraHasSyncedMedia(cam),
           active: cam.camera_id === activeCameraId,
         })),
-        includeLayoutTiles: true,
       }),
     [
       activeCameraId,
@@ -595,14 +585,6 @@ export function usePhoneVideoControls(
     [active, cameras, projectPath],
   );
 
-  const selectLayout = useCallback(
-    (layout: AngleSheetLayoutKind) => {
-      if (!active) return;
-      setSelectedLayoutByPath((prev) => ({ ...prev, [projectPath]: layout }));
-    },
-    [active, projectPath],
-  );
-
   const stepReframe = useCallback(
     async (action: CompactReframeAction): Promise<void> => {
       if (
@@ -766,7 +748,6 @@ export function usePhoneVideoControls(
     activeManifest,
     manifestLoading,
     prepare,
-    activeLayout,
     monitorSize,
     sheetDetent,
     angleSheet,
@@ -779,7 +760,6 @@ export function usePhoneVideoControls(
     setMonitorSize,
     setSheetDetent,
     selectCamera,
-    selectLayout,
     stepReframe,
     refresh,
     reloadEpoch,

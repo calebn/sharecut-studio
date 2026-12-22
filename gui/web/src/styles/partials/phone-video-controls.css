@@ -76,12 +76,16 @@
   flex: 1 1 auto;
   min-inline-size: var(--touch-min);
   white-space: normal;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 
 .phone-video-panel .phone-video-angle-tile {
   min-block-size: var(--touch-min);
   min-inline-size: 3.5rem;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .phone-video-panel .phone-video-twin-btn {

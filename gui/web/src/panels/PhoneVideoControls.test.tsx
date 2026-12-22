@@ -173,7 +173,7 @@ describe("PhoneVideoControls", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("switches monitor size, picks angle & layout, saves compact reframe, and passes axe", async () => {
+  it("switches monitor size, picks an angle, saves compact reframe, and passes axe", async () => {
     setHostProject();
     const user = userEvent.setup();
     const { container } = render(
@@ -200,7 +200,9 @@ describe("PhoneVideoControls", () => {
     await user.click(screen.getByRole("radio", { name: "Full" }));
     expect(screen.getByText(/Monitor: full/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Grid layout" }));
+    // One Program camera is nothing to switch, so a tile only picks the picture.
+    expect(screen.queryByRole("group", { name: "Switch camera" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Wide|Grid)/ })).toBeNull();
     await user.click(
       screen.getByRole("button", { name: "Guest angle camera" }),
     );
@@ -218,7 +220,7 @@ describe("PhoneVideoControls", () => {
       );
     });
     expect(
-      screen.getByText(/Camera: Guest angle · Layout: grid · Aspect: 9:16/),
+      screen.getByText(/Camera: Guest angle · Aspect: 9:16/),
     ).toBeInTheDocument();
 
     await expectNoA11yViolations(container);

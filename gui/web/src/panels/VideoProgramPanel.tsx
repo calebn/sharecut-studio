@@ -15,14 +15,10 @@ import {
   ToggleButton,
 } from "../ui";
 import { formatTimecodeCompact } from "../utils/time";
+import { GRID_LAYOUT_LABELS } from "../video/videoProgramViewModel";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Program director";
-const GRID_LAYOUT_LABELS: Readonly<Record<string, string>> = {
-  split_2up: "2-up",
-  grid_3up: "3-up",
-  grid_4up: "4-up",
-};
 
 function runVideo(id: string, args: Record<string, unknown> = {}): void {
   void executePointerCommand(id, args);

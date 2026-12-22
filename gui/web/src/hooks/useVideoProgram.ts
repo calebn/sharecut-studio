@@ -8,7 +8,7 @@ import type {
 } from "../types/project.generated";
 import type { ProgramCommand } from "../video/programCommands";
 import { replyNotice, switchStateOf } from "../video/programEpisodeState";
-import { activeShotAt } from "../video/programPayloads";
+import { activeShotAt, shownCameraAt } from "../video/programPayloads";
 import { sendProgram } from "../video/programSend";
 import type { ProgramSwitchState } from "../video/programSwitchState";
 import {
@@ -195,8 +195,8 @@ export function useVideoProgram(
     () => shots.find((s) => s.id === (selectedId ?? playheadShotId)) ?? null,
     [selectedId, playheadShotId, shots],
   );
-  const activeCameraId =
-    activeShot?.cam ?? cameras.find((c) => c.synced)?.id ?? null;
+  const shownCameraId = useDawStore((s) => shownCameraAt(view, s.playheadSec));
+  const activeCameraId = activeShot?.cam ?? shownCameraId;
 
   const angleStrip = useMemo(
     () =>

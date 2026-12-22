@@ -33,6 +33,13 @@ export type PickRefusal =
   | "no_wide_camera"
   | "too_few_cameras";
 
+/** Why a camera, wide or grid button cannot be pressed. */
+export const PICK_REFUSED: Readonly<Record<PickRefusal, string>> = {
+  camera_unsynced: "Still syncing",
+  no_wide_camera: "No wide camera is set",
+  too_few_cameras: "Needs more synced cameras",
+};
+
 export function nonEmpty<T>(items: readonly T[]): NonEmpty<T> | null {
   const [head, ...rest] = items;
   return head === undefined ? null : [head, ...rest];
@@ -43,6 +50,30 @@ export function activeShotAt(
   sec: number,
 ): ProgramShotView | null {
   return shots.find((s) => s.start <= sec && sec < s.end) ?? null;
+}
+
+/**
+ * The camera the host shows at `sec`: the shot there, else the next shot's
+ * camera, the wide, then the first camera (`_angle_order` in camera_frame.py).
+ */
+export function shownCameraAt(
+  program: {
+    readonly cameras: readonly ProgramCameraView[];
+    readonly shots: readonly ProgramShotView[];
+  },
+  sec: number,
+): string | null {
+  const here = activeShotAt(program.shots, sec);
+  if (here) return here.cam;
+  const synced = program.cameras.filter((c) => c.synced);
+  let next: ProgramShotView | null = null;
+  for (const shot of program.shots) {
+    const sooner = next === null || shot.start < next.start;
+    if (shot.start > sec && sooner && synced.some((c) => c.id === shot.cam)) {
+      next = shot;
+    }
+  }
+  return next?.cam ?? (synced.find((c) => c.wide) ?? synced[0])?.id ?? null;
 }
 
 export function resolvePick(

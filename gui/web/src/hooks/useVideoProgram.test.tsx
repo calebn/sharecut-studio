@@ -126,6 +126,20 @@ afterEach(() => {
 });
 
 describe("useVideoProgram", () => {
+  it("marks the camera the host shows where no shot covers the playhead", () => {
+    const { result } = renderProgram(fakeTransport({ playheadSec: 2 }), {
+      program: programView({
+        cameras: TWO_CAMERAS,
+        shots: [programShot("shot-2", 5, 10, "cam-2")],
+      }),
+    });
+    expect(
+      result.current.angleStrip.items
+        .filter((item) => item.isActive)
+        .map((item) => item.id),
+    ).toEqual(["cam-2"]);
+  });
+
   it("stays inactive with no sends or storage reads when disabled, guest-scoped, blank or audio-only", () => {
     const off = renderHook(() =>
       useVideoProgram({
