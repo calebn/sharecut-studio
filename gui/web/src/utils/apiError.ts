@@ -39,6 +39,7 @@ export const HISTORY_REFUSAL_CODES: ReadonlySet<string | null> = new Set([
   "nothing_of_yours_to_redo",
   "history_job_running",
   "history_already_here",
+  "history_step_missing",
   "snapshot_not_found",
   "snapshot_name_taken",
   "snapshot_name_invalid",
