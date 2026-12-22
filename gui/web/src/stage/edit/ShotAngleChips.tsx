@@ -4,6 +4,7 @@ import type {
   ProgramShotView,
 } from "../../types/project.generated";
 import { CommandButton } from "../../ui/CommandButton";
+import { gridLabel, gridSize, gridsFor } from "../../video/programGrids";
 import {
   PICK_REFUSED,
   type PickWant,
@@ -11,7 +12,6 @@ import {
 } from "../../video/programPayloads";
 
 const SAVING = "Saving…";
-const GRIDS = [2, 3, 4] as const;
 
 type Chip = {
   readonly id: string;
@@ -19,7 +19,11 @@ type Chip = {
   readonly want: PickWant;
 };
 
-function chipsOf(cameras: readonly ProgramCameraView[]): readonly Chip[] {
+function chipsOf(
+  cameras: readonly ProgramCameraView[],
+  shot: ProgramShotView,
+): readonly Chip[] {
+  const synced = cameras.filter((cam) => cam.synced).length;
   return [
     ...cameras.map((cam, index) => ({
       id: cam.id,
@@ -27,10 +31,10 @@ function chipsOf(cameras: readonly ProgramCameraView[]): readonly Chip[] {
       want: { kind: "camera", index } as const,
     })),
     { id: "wide", label: "Wide", want: { kind: "wide" } as const },
-    ...GRIDS.map((size) => ({
-      id: `grid-${String(size)}`,
-      label: `${String(size)}-up`,
-      want: { kind: "grid", size } as const,
+    ...gridsFor(Math.max(synced, shot.layout)).map((grid) => ({
+      id: grid,
+      label: gridLabel(grid),
+      want: { kind: "grid", size: gridSize(grid) } as const,
     })),
   ];
 }
@@ -54,7 +58,7 @@ export function ShotAngleChips({
   const cameraIndex = new Map(cameras.map((c, i) => [c.id, i + 1]));
   return (
     <div className="shot-angle-chips" role="group" aria-label="Angle">
-      {chipsOf(cameras).map((chip) => {
+      {chipsOf(cameras, shot).map((chip) => {
         const pick = resolvePick(cameras, chip.want, shot.cam);
         const refused =
           typeof pick === "string" ? PICK_REFUSED[pick] : undefined;

@@ -43,6 +43,7 @@ import {
   slotBadgeAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
+import { gridLabel, gridsFor } from "../video/programGrids";
 import { savedCameraFraming } from "../video/videoReframeMath";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { ConnectedVideoFilmstripBar } from "./VideoFilmstripBar";
@@ -53,14 +54,15 @@ import { VideoPrepareStatus } from "./VideoPrepareStatus";
 const SECTION_LABEL = "Video monitor";
 const REFRESH_BUSY_REASON = "Refreshing cameras.";
 const ASPECT_OPTIONS: readonly AspectRatio[] = ["16:9", "9:16", "1:1", "4:5"];
-const LAYOUT_OPTIONS: readonly {
-  readonly id: CompositorLayoutKind;
-  readonly label: string;
-}[] = [
+
+const layoutOptions = (
+  cameraCount: number,
+): readonly { readonly id: CompositorLayoutKind; readonly label: string }[] => [
   { id: "single", label: "Single" },
-  { id: "split_2up", label: "Split" },
-  { id: "grid_3up", label: "3-up" },
-  { id: "grid_4up", label: "4-up" },
+  ...gridsFor(cameraCount).map((id) => ({
+    id,
+    label: id === "split_2up" ? "Split" : gridLabel(id),
+  })),
   { id: "pip", label: "PiP" },
 ];
 
@@ -289,7 +291,7 @@ export function VideoMonitorPanel({
           ) : null}
           {model.cameras.length > 1 ? (
             <SegmentedControl label="Monitor layout">
-              {LAYOUT_OPTIONS.map((option) => (
+              {layoutOptions(model.cameras.length).map((option) => (
                 <ToggleButton
                   key={option.id}
                   quiet

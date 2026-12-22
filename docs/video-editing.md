@@ -651,7 +651,7 @@ project they stay unbound and the video rows stay out of Commands and shortcuts.
 | --- | --- |
 | 1 to 9 | Switch to that camera, by key position (the number pad and AZERTY too). While playing it starts or moves a live switch; paused it pins from the playhead to the next cut; with a range selected it pins over the range; while reviewing or with a shot selected it sets that shot's angle. The family cannot be remapped. |
 | Alt+1 to 9 | Show that camera in the Monitor while held, only while the Video studio is open (Edit has no picture to preview into until VID-08). Writes nothing, ends when the last digit pressed or Alt is released and ignores key repeat. Chrome on Linux may keep Alt+1 to 8 for tab switching. |
-| W, G | The wide, and a grid (G again cycles 2-up, 3-up and 4-up), with the same targets as the digits. They remap like any single-key row. |
+| W, G | The wide, and a grid (G again cycles 2-up, 3-up and 4-up), with the same targets as the digits. They remap like any single-key row. 5-up to 9-up are in the selected shot's **Angle** buttons, once that many cameras are synced. |
 | Esc | Ends the live switch, then review, then the selection. Inside the Video studio sheet the same keys work, and Esc ends the live switch, then review, before it closes the sheet. |
 | Left, Right, Enter | While reviewing: previous switch, next switch (neither marks), and mark reviewed. Stepping goes by start time from the shot under review, so a re-angle does not lose the place; at either end it says First switch or Last switch. Marking the last switch wraps to the earliest unreviewed one, or ends review when none is left. |
 | Space | Plays and pauses wherever a review button has focus and inside the Video studio sheet. |
@@ -846,6 +846,10 @@ file with the sound. When the show moves on to a camera's next file, the preview
 filmstrip do too, and the monitor says "No picture here" where the show has none from
 that camera. Clicking the filmstrip on a part that was cut out goes to the closest second
 the show still has. A camera that is not synced yet runs from the start of the show.
+
+The monitor's layout buttons show the cameras in a grid of 2 to 9, placed as export
+places them. 5-up and bigger appear once the project has that many cameras and play from
+the 360p files, since each tile is small.
 
 While paused, the monitor shows the playback file at the exact frame. A full-resolution
 still takes its place only when **Capture frame** made one of that frame. Without a

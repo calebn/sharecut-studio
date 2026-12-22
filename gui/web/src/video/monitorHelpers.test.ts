@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { videoManifest, videoPrepareRow } from "../test/videoMonitorFixtures";
-import { needsNewManifest } from "./monitorHelpers";
+import { layoutForCameras, needsNewManifest } from "./monitorHelpers";
 
 describe("needsNewManifest", () => {
   // The fixture lists three previews: one sheet, and 0 to 60 s of each tier of a 120 s camera.
@@ -49,5 +49,20 @@ describe("needsNewManifest", () => {
     const building = videoPrepareRow({ state: "building" });
     expect(needsNewManifest(null, building, 0)).toBe(true);
     expect(needsNewManifest(null, videoPrepareRow({ done: 0 }), 0)).toBe(false);
+  });
+});
+
+describe("layoutForCameras", () => {
+  it.each([
+    ["grid_9up", 6, "grid_6up"],
+    ["grid_9up", 2, "split_2up"],
+    ["grid_9up", 12, "grid_9up"],
+    ["grid_4up", 2, "grid_4up"],
+    ["grid_5up", 1, "single"],
+    ["pip", 1, "single"],
+    ["pip", 3, "pip"],
+    ["wide", 0, "wide"],
+  ] as const)("draws %s with %s cameras as %s", (layout, count, drawn) => {
+    expect(layoutForCameras(layout, count)).toBe(drawn);
   });
 });

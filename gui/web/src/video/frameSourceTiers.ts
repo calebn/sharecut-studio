@@ -44,6 +44,8 @@ export type FrameSourceTierInput = {
   readonly hasCameraMedia: boolean;
   readonly online?: boolean;
   readonly hostLocal1080pOptIn?: boolean;
+  /** Pictures on screen at once; many small ones play from the small files. */
+  readonly tiles?: number;
   readonly availableTiers: AvailableVideoTiers;
 };
 
@@ -53,6 +55,7 @@ export type FrameSourceTierReason =
   | "reframing_full_res_still"
   | "fast_scrub_sprites"
   | "phone_or_tunnel_360p"
+  | "many_tiles_360p"
   | "desktop_local_1080p_opt_in"
   | "desktop_540p"
   | "fallback_proxy"
@@ -68,6 +71,9 @@ export type FrameSourceTierDecision = {
   /** With `full_res_still`: the playback file that shows a moment without a still. */
   readonly stillFallback?: VideoFrameSourceTier;
 };
+
+/** From 5 tiles on, each is small enough for the 360p file. */
+const MAX_540P_TILES = 4;
 
 function decision(
   tier: VideoFrameSourceTier,
@@ -101,6 +107,9 @@ function selectBestProxy(
     return null;
   }
 
+  if ((input.tiles ?? 1) > MAX_540P_TILES && availableTiers.proxy360p) {
+    return { tier: "proxy_360p", reason: "many_tiles_360p" };
+  }
   if (allow1080pLocal && availableTiers.proxy1080pLocal) {
     return { tier: "proxy_1080p_local", reason: "desktop_local_1080p_opt_in" };
   }

@@ -103,6 +103,55 @@ describe("Shot sections", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("offers a grid for every synced camera, and shows a 6-up shot as one", async () => {
+    const ids = [1, 2, 3, 4, 5, 6].map((n) => `cam-${String(n)}`);
+    open(
+      programView({
+        cameras: ids.map((id) => programCamera(id)),
+        shots: [
+          programShot("shot-1", 4, 11, "cam-1", {
+            source: "pinned",
+            reason: "layout_override",
+            also: ids.slice(1),
+            layout: 6,
+          }),
+        ],
+      }),
+    );
+    const chips = screen.getByRole("group", { name: "Angle" });
+    expect(within(chips).getByRole("button", { name: "6-up" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(chips).queryByRole("button", { name: "7-up" })).toBeNull();
+    expect(
+      screen.getByText("Showing the 6-up grid layout for this shot."),
+    ).toBeInTheDocument();
+    await userEvent.click(within(chips).getByRole("button", { name: "5-up" }));
+    expect(sent).toHaveBeenCalledWith(PATH, {
+      kind: "angle",
+      payload: { shot_id: "shot-1", cam: "cam-1", also: ids.slice(1, 5) },
+    });
+  });
+
+  it("keeps the 6-up button of a 6-up shot when a camera loses its sync", () => {
+    const ids = [1, 2, 3, 4, 5, 6].map((n) => `cam-${String(n)}`);
+    open(
+      programView({
+        cameras: ids.map((id) => programCamera(id, { synced: id !== "cam-6" })),
+        shots: [
+          programShot("shot-1", 4, 11, "cam-1", {
+            also: ids.slice(1),
+            layout: 6,
+          }),
+        ],
+      }),
+    );
+    const sixUp = screen.getByRole("button", { name: "6-up" });
+    expect(sixUp).toHaveAttribute("aria-pressed", "true");
+    expect(sixUp).toHaveAttribute("title", "Needs more synced cameras");
+  });
+
   it("fills the Inspector body for a selected shot", () => {
     open();
     render(<SectionsBody withRange={false} />);

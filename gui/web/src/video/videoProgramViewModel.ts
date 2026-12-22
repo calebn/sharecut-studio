@@ -9,12 +9,12 @@ import type {
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
+import { gridLabel, gridOf, isGrid, PROGRAM_GRIDS } from "./programGrids";
 import type { ProgramMode, ProgramPick } from "./programPayloads";
 import {
   buildDirectorReviewQueue,
   explainShotAngle,
   nextGridLayout,
-  PROGRAM_GRID_CYCLE,
   type ProgramGridLayout,
   type ProgramSwitchState,
   shotReason,
@@ -26,11 +26,7 @@ export const PROGRAM_MODES = [
   "manual",
 ] as const satisfies readonly ProgramMode[];
 type ProgramInput = Pick<ProgramView, "mode" | "cameras" | "shots">;
-export const PROGRAM_LAYOUTS = [
-  "single",
-  "wide",
-  ...PROGRAM_GRID_CYCLE,
-] as const;
+export const PROGRAM_LAYOUTS = ["single", "wide", ...PROGRAM_GRIDS] as const;
 export type ProgramLayout = (typeof PROGRAM_LAYOUTS)[number];
 export type DirectShowHiddenReason =
   | "audio_only"
@@ -117,7 +113,7 @@ function validateSwitchState(state: unknown): ProgramSwitchState {
   const activeGridLayout =
     s.activeGridLayout === null
       ? null
-      : oneOf(s.activeGridLayout, PROGRAM_GRID_CYCLE, "gridLayout");
+      : oneOf(s.activeGridLayout, PROGRAM_GRIDS, "gridLayout");
   const pIdx =
     s.previewCameraIndex === null
       ? null
@@ -215,9 +211,6 @@ export const programShown = (
 const camName = (cam: ProgramCameraView, idx: number) =>
   cam.label.trim() || `Camera ${String(idx + 1)}`;
 
-const isGrid = (l: ProgramLayout | null): l is ProgramGridLayout =>
-  l === "split_2up" || l === "grid_3up" || l === "grid_4up";
-
 function toCameraTile(
   cam: ProgramCameraView,
   idx: number,
@@ -261,12 +254,6 @@ function toCameraTile(
       .join(", "),
   };
 }
-export const GRID_LAYOUT_LABELS: Readonly<Record<string, string>> = {
-  split_2up: "2-up",
-  grid_3up: "3-up",
-  grid_4up: "4-up",
-};
-
 export type AngleStripItem = ReturnType<typeof toCameraTile>;
 
 function toLayoutTile(
@@ -328,9 +315,7 @@ export function buildAngleStripItems(input: {
   }
   const live = state.activeLivePin;
   const liveGrid =
-    live?.kind === "grid"
-      ? (PROGRAM_GRID_CYCLE[live.pick.also.length - 1] ?? null)
-      : null;
+    live?.kind === "grid" ? gridOf(live.pick.also.length + 1) : null;
   const liveWide = live?.kind === "wide";
   const eff: ProgramLayout | null = live
     ? (liveGrid ?? (liveWide ? "wide" : "single"))
@@ -420,9 +405,6 @@ export function buildProgramToolbarState(input: {
 
 const pairMap = (s: string) =>
   new Map(s.split(",").map((p) => p.split(":") as [string, string]));
-const LAYOUT_LABELS = pairMap(
-  "single:Single camera,wide:Wide,split_2up:2-up split,grid_3up:3-up grid,grid_4up:4-up grid",
-);
 const LOCK_LABELS = pairMap(
   "pin:Locked by pin,comment:Locked by comment,reviewed:Locked by review",
 );
@@ -453,7 +435,7 @@ const BASE_INSPECTOR = {
 };
 
 export const layoutOf = (count: number): ProgramLayout | null =>
-  count === 1 ? "single" : (PROGRAM_GRID_CYCLE[count - 2] ?? null);
+  count === 1 ? "single" : gridOf(count);
 
 export function buildShotInspectorModel(input: {
   readonly hasVideo: boolean;
@@ -492,8 +474,11 @@ export function buildShotInspectorModel(input: {
   const camIdx = cameras.findIndex((c) => c.id === shot.cam);
   const camLabel = cameras[camIdx] ? camName(cameras[camIdx], camIdx) : null;
   const cameraLabel =
-    (layout && layout !== "single" ? LAYOUT_LABELS.get(layout) : camLabel) ??
-    camLabel;
+    layout === "split_2up"
+      ? "2-up split"
+      : isGrid(layout)
+        ? `${gridLabel(layout)} grid`
+        : camLabel;
   const speakerName = optStr(extras.speakerName, "speakerName");
   const exp = explainShotAngle(shotReason(shot), {
     ...(speakerName ? { speakerName } : {}),
