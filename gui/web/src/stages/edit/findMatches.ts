@@ -40,6 +40,43 @@ function canonicalWordKey(key: string | undefined): string | null {
   return `${key.slice(0, lastColon + 1)}${suffix}`;
 }
 
+type FindGroups = ReadonlyMap<
+  string,
+  readonly { index: number; key: string | null }[]
+>;
+const indexes = new WeakMap<readonly ScriptTurn[], Map<boolean, FindGroups>>();
+
+/** Every findable word's comparison key, by transcript. Built once per turns array and case mode. */
+function findIndexOf(
+  turns: readonly ScriptTurn[],
+  caseSensitive: boolean,
+): FindGroups {
+  let modes = indexes.get(turns);
+  if (!modes) indexes.set(turns, (modes = new Map()));
+  const known = modes.get(caseSensitive);
+  if (known) return known;
+  const byTranscript = new Map<
+    string,
+    { index: number; key: string | null }[]
+  >();
+  const seenKeys = new Set<string>();
+  for (const word of turns.flatMap((turn) => turn.words)) {
+    if (word.mark?.kind === "cut") continue;
+    const canonical = canonicalWordKey(word.key);
+    if (canonical !== null) {
+      if (seenKeys.has(canonical)) continue;
+      seenKeys.add(canonical);
+    }
+    const owner = transcriptOf(word);
+    const key = isMuted(word) ? null : matchKey(word.text, caseSensitive);
+    const group = byTranscript.get(owner) ?? [];
+    group.push({ index: word.index, key });
+    byTranscript.set(owner, group);
+  }
+  modes.set(caseSensitive, byTranscript);
+  return byTranscript;
+}
+
 /**
  * Where `query` occurs in the turns, as the word indices of each hit. It must
  * find what the backend replaces (`transcript_replace.py`), which matches over
@@ -60,24 +97,7 @@ export function findMatches(
     .filter((token) => token !== "")
     .map((token) => matchKey(token, caseSensitive));
   if (needle.length === 0 || needle.some((token) => token === "")) return [];
-  const byTranscript = new Map<
-    string,
-    { index: number; key: string | null }[]
-  >();
-  const seenKeys = new Set<string>();
-  for (const word of turns.flatMap((turn) => turn.words)) {
-    if (word.mark?.kind === "cut") continue;
-    const canonical = canonicalWordKey(word.key);
-    if (canonical !== null) {
-      if (seenKeys.has(canonical)) continue;
-      seenKeys.add(canonical);
-    }
-    const owner = transcriptOf(word);
-    const key = isMuted(word) ? null : matchKey(word.text, caseSensitive);
-    const group = byTranscript.get(owner) ?? [];
-    group.push({ index: word.index, key });
-    byTranscript.set(owner, group);
-  }
+  const byTranscript = findIndexOf(turns, caseSensitive);
   const hits: FindHit[] = [];
   for (const group of byTranscript.values()) {
     let at = 0;
