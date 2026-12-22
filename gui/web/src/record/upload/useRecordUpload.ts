@@ -26,6 +26,7 @@ import { UPLOAD_STALLED_COPY } from "../types";
 import {
   afterFailure,
   createHostProbe,
+  holdsKeeperSegment,
   readStatus,
   useOutageGate,
 } from "./outage";
@@ -126,7 +127,7 @@ const EMPTY: RecordUploadProgress = {
   segments: [],
 };
 
-type UploadArgs = {
+export type UploadArgs = {
   enabled: boolean;
   roomState?: string;
   captureSettled?: boolean;
@@ -170,25 +171,6 @@ export type UploadObservation =
     }
   | { kind: "host-answered" };
 
-async function holdsKeeperSegment(
-  sink: ByteSink,
-  sessionId: string,
-  participantId: string,
-  takeIndex: number,
-): Promise<boolean> {
-  try {
-    const first = await keeperSegmentPaths(
-      sink,
-      sessionId,
-      participantId,
-      takeIndex,
-    ).next();
-    return !first.done;
-  } catch {
-    return true;
-  }
-}
-
 class UploadPoller {
   private readonly observe: (event: UploadObservation) => void;
 
@@ -224,11 +206,10 @@ class UploadPoller {
     const abort = new AbortController();
     this.observe({ kind: "active" });
     const probe = createHostProbe({
-      abort: abort.signal,
+      signal: abort.signal,
       readCommitted,
       quietSinceMs: () => quietSinceMs,
       currentPass: () => (!cancelled && inFlight ? pass : null),
-      holdsSegment: holdsKeeperSegment,
       observe: this.observe,
     });
     const tick = async () => {
@@ -411,7 +392,8 @@ class UploadPoller {
             onProgress: (chunks) => {
               if (cancelled) return;
               reports += 1;
-              if (reports > 1) {
+              const partSent = reports > 1;
+              if (partSent) {
                 quietSinceMs = Date.now();
               }
               // Publish mid-pass: the pass runs as long as every segment's
@@ -439,7 +421,7 @@ class UploadPoller {
                 totalBefore,
                 chunks,
                 live,
-                partSent: reports > 1,
+                partSent,
                 passSegments: segments,
               });
             },
@@ -651,7 +633,7 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
             break;
           case "host-answered":
             setProgress((prev) =>
-              prev.outage?.audio?.probed ? { ...prev, outage: {} } : prev,
+              prev.outage?.audio?.probedOnly ? { ...prev, outage: {} } : prev,
             );
             break;
         }

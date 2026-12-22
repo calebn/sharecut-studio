@@ -1,5 +1,6 @@
 import { withAbortTimeout } from "../../utils/abortTimeout";
 import type { KeeperClipRegion } from "../keeper/clipRegions";
+import { UPLOAD_NO_ANSWER_COPY } from "../types";
 import { keeperPcmParts, sha256Hex } from "./chunker";
 import type { RecordUploadTransport } from "./transport";
 
@@ -96,7 +97,7 @@ export async function uploadKeeperWav(args: {
     args.signal?.throwIfAborted?.();
     const result = await withAbortTimeout(
       partTimeoutMs(data.byteLength),
-      "The server didn't answer.",
+      UPLOAD_NO_ANSWER_COPY,
       (signal) =>
         args.transport.put({
           takeIndex: args.takeIndex,

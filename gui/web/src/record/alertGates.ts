@@ -99,7 +99,7 @@ export type UploadOutage = {
   sinceMs: number;
   transient: boolean;
   message?: string;
-  probed?: boolean;
+  probedOnly?: boolean;
 };
 
 export type UploadOutages = Partial<Record<UploadPipe, UploadOutage>>;
