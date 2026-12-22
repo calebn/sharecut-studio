@@ -121,33 +121,17 @@ class TestSpriteSheetsAndBuildQueue:
 
 
 class TestFullResStillAndManifest:
-    def test_plan_full_res_still_aligns_to_frame_grid_and_checks_budget(self) -> None:
+    def test_plan_full_res_still_names_its_moment_and_checks_budget(self) -> None:
         plan = plan_full_res_still(
-            _FP,
-            10.017,
-            duration_sec=60.0,
-            fps=30.0,
-            source_width=3840,
-            source_height=2160,
-            max_budget_ms=250.0,
-            estimated_decode_ms=140.0,
+            _FP, 10.0174, duration_sec=60.0, max_budget_ms=250.0, estimated_decode_ms=140.0
         )
-        assert plan.width == 3840 and plan.height == 2160
-        assert plan.pts_ms == 10033  # round(10.017 * 30)=301 -> 301/30=10.0333s
-        assert plan.asset_key == "stills/still_0000010033.jpg"
-        assert plan.within_budget is True
-
+        assert (plan.source_sec, plan.pts_ms, plan.within_budget) == (10.0174, 10017, True)
         slow = plan_full_res_still(
-            _FP,
-            5.0,
-            duration_sec=60.0,
-            fps=24.0,
-            source_width=3840,
-            source_height=2160,
-            max_budget_ms=100.0,
-            estimated_decode_ms=180.0,
+            _FP, 5.0, duration_sec=60.0, max_budget_ms=100.0, estimated_decode_ms=180.0
         )
         assert slow.within_budget is False
+        ends = [plan_full_res_still(_FP, dur, duration_sec=dur).pts_ms for dur in (20.0, 33.3667)]
+        assert ends == [19999, 33366]
 
     def test_audience_scoped_manifest_strips_1080p_and_host_hints_on_share_and_bucket(
         self,
@@ -242,9 +226,7 @@ class TestFullResStillAndManifest:
             lambda: plan_sprite_sheets(_FP, math.nan),
             lambda: compute_proxy_dimensions(True, 1080, "proxy_540p"),
             lambda: ManifestSegment(0, 0.0, 10.0, _SHA_A + "\n", 100, "proxies/540p/seg.mp4"),
-            lambda: plan_full_res_still(
-                _FP, 70.0, duration_sec=60.0, fps=30.0, source_width=1920, source_height=1080
-            ),
+            lambda: plan_full_res_still(_FP, 70.0, duration_sec=60.0),
         ],
     )
     def test_invalid_inputs_and_trailing_newlines_raise_coded_error(self, factory: Any) -> None:

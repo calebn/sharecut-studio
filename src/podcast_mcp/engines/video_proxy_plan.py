@@ -389,14 +389,11 @@ def plan_proxy_build_queue(
 
 @dataclass(frozen=True, slots=True)
 class FullResStillPlan:
-    """Deterministic frame-aligned full-res still spec for pause/reframe inspection."""
+    """Full-res still of the frame on screen at ``source_sec``, for pause/reframe inspection."""
 
     quick_fp: str
     source_sec: float
     pts_ms: int
-    width: int
-    height: int
-    asset_key: str
     max_budget_ms: float
     within_budget: bool
 
@@ -406,38 +403,22 @@ def plan_full_res_still(
     source_sec: float,
     *,
     duration_sec: float,
-    fps: float,
-    source_width: int,
-    source_height: int,
     max_budget_ms: float = DEFAULT_STILL_BUDGET_MS,
     estimated_decode_ms: float | None = None,
 ) -> FullResStillPlan:
-    """Plan one frame-aligned full-resolution still and evaluate the S1 latency budget."""
+    """Plan one full-resolution still and evaluate the S1 latency budget."""
     fp = _quick_fp(quick_fp)
     dur = _flt(duration_sec, "duration_sec", positive=True)
     src = _flt(source_sec, "source_sec")
     if src > dur + _EPS:
         raise _invalid(f"source_sec ({src}) exceeds duration_sec ({dur})")
-    rate = _flt(fps, "fps", positive=True)
-    sw = _int(source_width, "source_width", minimum=2)
-    sh = _int(source_height, "source_height", minimum=2)
     budget = _flt(max_budget_ms, "max_budget_ms", positive=True)
     est = None if estimated_decode_ms is None else _flt(estimated_decode_ms, "estimated_decode_ms")
-
-    frame_idx = round(min(src, dur) * rate)
-    aligned_sec = min(dur, frame_idx / rate)
-    pts_ms = round(aligned_sec * 1000.0)
+    at_sec = min(src, dur)
+    # Inside the file, also at its very end: a review link shows a still from its own time on.
+    pts_ms = min(round(at_sec * 1000.0), max(0, math.ceil(dur * 1000.0) - 1))
     within = True if est is None else est <= budget
-    return FullResStillPlan(
-        fp,
-        aligned_sec,
-        pts_ms,
-        sw - (sw % 2),
-        sh - (sh % 2),
-        f"stills/still_{pts_ms:010d}.jpg",
-        budget,
-        within,
-    )
+    return FullResStillPlan(fp, at_sec, pts_ms, budget, within)
 
 
 def _init_manifest_asset(obj: object, sha256: str, byte_size: int, asset_key: str) -> None:

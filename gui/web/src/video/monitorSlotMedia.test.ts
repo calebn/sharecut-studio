@@ -14,7 +14,7 @@ import {
   buildMonitorAssetUrl,
   computeMonitorVideoSyncAction,
   monitorSlotMediaFramingVars,
-  resolveMonitorSlotMedia,
+  resolveSlotLayersAt,
   resolveSlotSurfaceAt,
   sanitizeMonitorAssetPath,
 } from "./monitorSlotMedia";
@@ -88,9 +88,9 @@ describe("sanitizeMonitorAssetPath & buildMonitorAssetUrl", () => {
   });
 });
 
-describe("resolveMonitorSlotMedia", () => {
+describe("resolveSlotSurfaceAt", () => {
   it("resolves paused stills from entry.still or nearest manifest.stills", () => {
-    const fromCaptured = resolveMonitorSlotMedia(
+    const fromCaptured = resolveSlotSurfaceAt(
       makeEntry({
         tierDecision: makeDecision("full_res_still", "paused_full_res_still"),
         still: videoStill({
@@ -108,7 +108,7 @@ describe("resolveMonitorSlotMedia", () => {
       ptsMs: 12500,
     });
 
-    const fromManifest = resolveMonitorSlotMedia(
+    const fromManifest = resolveSlotSurfaceAt(
       makeEntry({
         tierDecision: makeDecision("full_res_still", "paused_full_res_still"),
         manifest: videoManifest({
@@ -184,7 +184,7 @@ describe("resolveMonitorSlotMedia", () => {
     });
     const entry = makeEntry({ manifest });
 
-    expect(resolveMonitorSlotMedia(entry, 0)).toEqual({
+    expect(resolveSlotSurfaceAt(entry, 0)).toEqual({
       kind: "video",
       url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0000.mp4",
       assetKey: "proxies/fp-cam-a/540p/0000.mp4",
@@ -195,7 +195,7 @@ describe("resolveMonitorSlotMedia", () => {
     });
 
     // Exact boundary 60.0 enters segment 1 (half-open [0, 60) excluded).
-    expect(resolveMonitorSlotMedia(entry, 60)).toEqual({
+    expect(resolveSlotSurfaceAt(entry, 60)).toEqual({
       kind: "video",
       url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0001.mp4",
       assetKey: "proxies/fp-cam-a/540p/0001.mp4",
@@ -206,7 +206,7 @@ describe("resolveMonitorSlotMedia", () => {
     });
 
     // Exact end of duration resolves final segment cleanly.
-    expect(resolveMonitorSlotMedia(entry, 120)).toEqual({
+    expect(resolveSlotSurfaceAt(entry, 120)).toEqual({
       kind: "video",
       url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0001.mp4",
       assetKey: "proxies/fp-cam-a/540p/0001.mp4",
@@ -217,11 +217,11 @@ describe("resolveMonitorSlotMedia", () => {
     });
 
     // Out-of-range times do NOT fall back to segment 0.
-    expect(resolveMonitorSlotMedia(entry, 125)).toEqual({ kind: "none" });
-    expect(resolveMonitorSlotMedia(entry, -1)).toEqual({ kind: "none" });
+    expect(resolveSlotSurfaceAt(entry, 125)).toEqual({ kind: "none" });
+    expect(resolveSlotSurfaceAt(entry, -1)).toEqual({ kind: "none" });
 
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           manifest,
           tierDecision: makeDecision("proxy_360p", "phone_or_tunnel_360p"),
@@ -231,7 +231,7 @@ describe("resolveMonitorSlotMedia", () => {
     ).toMatchObject({ kind: "video", tier: "proxy_360p" });
 
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           manifest,
           tierDecision: makeDecision(
@@ -260,7 +260,7 @@ describe("resolveMonitorSlotMedia", () => {
       },
     });
     expect(
-      resolveMonitorSlotMedia(makeEntry({ manifest: canonicalManifest }), 15),
+      resolveSlotSurfaceAt(makeEntry({ manifest: canonicalManifest }), 15),
     ).toMatchObject({
       kind: "video",
       tier: "proxy_540p",
@@ -269,7 +269,7 @@ describe("resolveMonitorSlotMedia", () => {
 
     // Rejects negative captured still pts_ms and zero-length segment at end_sec
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           tierDecision: makeDecision("full_res_still", "paused_full_res_still"),
           still: videoStill({ pts_ms: -1 }),
@@ -278,7 +278,7 @@ describe("resolveMonitorSlotMedia", () => {
       ),
     ).toEqual({ kind: "none" });
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           manifest: videoManifest({
             duration_sec: 60,
@@ -302,9 +302,9 @@ describe("resolveMonitorSlotMedia", () => {
   });
 
   it("returns none for slate, sprite_scrub, missing quickFp, or unsafe asset paths", () => {
-    expect(resolveMonitorSlotMedia(undefined, 0)).toEqual({ kind: "none" });
+    expect(resolveSlotSurfaceAt(undefined, 0)).toEqual({ kind: "none" });
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           tierDecision: makeDecision("no_camera_slate", "no_camera_media"),
         }),
@@ -312,7 +312,7 @@ describe("resolveMonitorSlotMedia", () => {
       ),
     ).toEqual({ kind: "none" });
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           tierDecision: makeDecision(
             "offline_slate",
@@ -323,7 +323,7 @@ describe("resolveMonitorSlotMedia", () => {
       ),
     ).toEqual({ kind: "none" });
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           tierDecision: makeDecision("sprite_scrub", "fast_scrub_sprites"),
         }),
@@ -331,7 +331,7 @@ describe("resolveMonitorSlotMedia", () => {
       ),
     ).toEqual({ kind: "none" });
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           quickFp: null,
           manifest: videoManifest({ quick_fp: "" }),
@@ -340,7 +340,7 @@ describe("resolveMonitorSlotMedia", () => {
       ),
     ).toEqual({ kind: "none" });
     expect(
-      resolveMonitorSlotMedia(
+      resolveSlotSurfaceAt(
         makeEntry({
           manifest: videoManifest({
             tiers: {
@@ -429,7 +429,10 @@ describe("a paused slot", () => {
         },
       ],
     }),
-    still: videoStill({ asset_key: "stills/fp-cam-a/9000.jpg", pts_ms: 9000 }),
+    still: videoStill({
+      asset_key: "stills/fp-cam-a/9000.jpg",
+      pts_ms: 9000,
+    }),
     tierDecision: {
       ...makeDecision("full_res_still", "paused_full_res_still"),
       stillFallback,
@@ -437,21 +440,33 @@ describe("a paused slot", () => {
   });
 
   it.each([
-    [2.02, "stills/fp-cam-a/2000.jpg"],
-    // The next frame.
-    [2.03, "proxies/fp-cam-a/540p/0000.mp4"],
+    [2.0004, "stills/fp-cam-a/2000.jpg"],
+    // Perhaps another frame.
+    [2.01, "proxies/fp-cam-a/540p/0000.mp4"],
+    [1.99, "proxies/fp-cam-a/540p/0000.mp4"],
     [9, "stills/fp-cam-a/9000.jpg"],
     // No still of this frame: the playback file has it.
     [5, "proxies/fp-cam-a/540p/0000.mp4"],
   ])("shows the frame at %s", (sec, assetKey) => {
-    expect(resolveMonitorSlotMedia(paused("proxy_540p"), sec)).toMatchObject({
+    expect(resolveSlotSurfaceAt(paused("proxy_540p"), sec)).toMatchObject({
       assetKey,
+    });
+  });
+
+  it("keeps the playback file under a still, and alone once the still fails", () => {
+    const entry = paused("proxy_540p");
+    const { video, still } = resolveSlotLayersAt(entry, 9);
+    expect(video?.assetKey).toBe("proxies/fp-cam-a/540p/0000.mp4");
+    expect(still?.assetKey).toBe("stills/fp-cam-a/9000.jpg");
+    expect(resolveSlotLayersAt(entry, 9, [still?.url ?? ""])).toEqual({
+      video,
+      still: null,
     });
   });
 
   it("shows the closest still while there is no playback file here", () => {
     for (const entry of [paused("proxy_540p", {}), paused(undefined)]) {
-      expect(resolveMonitorSlotMedia(entry, 5)).toMatchObject({
+      expect(resolveSlotSurfaceAt(entry, 5)).toMatchObject({
         assetKey: "stills/fp-cam-a/2000.jpg",
       });
     }

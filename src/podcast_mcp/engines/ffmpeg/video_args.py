@@ -184,9 +184,23 @@ def build_full_res_still_args(
     if crop is not None and not isinstance(crop, PixelCrop):
         raise _invalid("crop must be a PixelCrop or None")
     q = _int(quality, "quality", minimum=1, maximum=31)
-    seek = MediaSeek.at(_flt(still.source_sec, "still.source_sec"), lead_sec=0.0)
-    vf = crop.ffmpeg_filter() if crop is not None else f"scale={still.width}:{still.height}"
-    head = [bin_cmd, *_COMMON_HEAD, *seek.input_args(), "-i", src, *seek.output_args()]
+    at_sec = _flt(still.source_sec, "still.source_sec")
+    seek = MediaSeek.at(at_sec, lead_sec=0.0)
+    at = f"{seek.offset(at_sec)}/TB"
+    # The frame on screen can have started long ago, so nothing back to the keyframe is dropped.
+    # Every frame up to the moment lands on 0, where `fps` keeps the last one, and `tpad` holds
+    # the file's last frame for it.
+    vf = (
+        # A seek can land past the start of a long hold. Then there is no still, not a wrong one.
+        (f"select=lte(pts\\,{at})+gte(prev_selected_n\\,0)," if seek.seek_us else "")
+        # Finer than the milliseconds that some files count in.
+        + f"settb=AVTB,setpts=max(PTS-{at}\\,0),"
+        "tpad=stop_mode=clone:stop_duration=1,fps=fps=10000:start_time=0,trim=end_frame=1,"
+        + (f"{crop.ffmpeg_filter()}," if crop is not None else "")
+        # As shown: turned upright, with square pixels, and in the colours a JPEG stands for.
+        + "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2:out_color_matrix=bt601:out_range=full,setsar=1"
+    )
+    head = [bin_cmd, *_COMMON_HEAD, "-noaccurate_seek", *seek.input_args(), "-i", src]
     return (*head, "-an", "-vf", vf, "-frames:v", "1", "-q:v", str(q), out)
 
 

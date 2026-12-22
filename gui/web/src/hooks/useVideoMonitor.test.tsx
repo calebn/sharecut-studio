@@ -330,7 +330,7 @@ describe("useVideoMonitor", () => {
       "/episodes/multi.sharecut",
       "fp-cam-a",
       5,
-      expect.any(AbortSignal),
+      { signal: expect.any(AbortSignal) },
     );
     expect(result.current.cameras[0]!.still).toEqual(captured);
   });
@@ -351,8 +351,8 @@ describe("useVideoMonitor", () => {
     );
     const pendingStill = deferred<ReturnType<typeof videoStill>>();
     let capturedSignal: AbortSignal | undefined;
-    vi.mocked(fetchVideoStill).mockImplementation((_p, _fp, _sec, signal) => {
-      capturedSignal = signal;
+    vi.mocked(fetchVideoStill).mockImplementation((_p, _fp, _sec, options) => {
+      capturedSignal = options?.signal;
       return pendingStill.promise;
     });
 
@@ -371,12 +371,9 @@ describe("useVideoMonitor", () => {
       void result.current.captureStill();
     });
     expect(result.current.busy).toBe(true);
-    expect(fetchVideoStill).toHaveBeenCalledWith(
-      "/ep-a",
-      "fp-cam-a",
-      8.25,
-      expect.any(AbortSignal),
-    );
+    expect(fetchVideoStill).toHaveBeenCalledWith("/ep-a", "fp-cam-a", 8.25, {
+      signal: expect.any(AbortSignal),
+    });
 
     rerender({ path: "/ep-b" });
     expect(capturedSignal?.aborted).toBe(true);
@@ -499,9 +496,13 @@ describe("useVideoMonitor", () => {
     await act(async () => {
       await result.current.captureStill();
     });
-    expect(
-      vi.mocked(fetchVideoStill).mock.calls.map(([, fp, sec]) => [fp, sec]),
-    ).toEqual([
+    // Only those pressed for: a paused monitor asks for its own.
+    const captured = () =>
+      vi
+        .mocked(fetchVideoStill)
+        .mock.calls.filter(([, , , options]) => options?.keep !== false)
+        .map(([, fp, sec]) => [fp, sec]);
+    expect(captured()).toEqual([
       ["fp-cam-a", 45],
       ["fp-cam-a-2", 5],
     ]);
@@ -514,7 +515,7 @@ describe("useVideoMonitor", () => {
     await act(async () => {
       await result.current.captureStill();
     });
-    expect(fetchVideoStill).toHaveBeenCalledTimes(2);
+    expect(captured()).toHaveLength(2);
   });
 
   it("prepares nothing for an audio-only episode or cameras without media", async () => {

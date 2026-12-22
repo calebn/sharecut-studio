@@ -217,6 +217,32 @@ describe("VideoMonitor on an edited show", () => {
     expect(within(viewport).getByText("No video yet")).toBeVisible();
   });
 
+  it("sharpens the paused picture by itself and plays on without a gap", async () => {
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({ "cam-a": cutTimeline() }),
+    );
+    const viewport = await openMonitor(25);
+    const still = await waitFor(() => {
+      const img = viewport.querySelector("img");
+      expect(img).not.toBeNull();
+      return img as HTMLImageElement;
+    });
+    expect(still.getAttribute("src")).toContain("stills/fp-cam-a-2/5000.jpg");
+    // The playback file stays in sight until the still has loaded.
+    const video = viewport.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(still).toHaveAttribute("data-pending");
+    fireEvent.load(still);
+    expect(still).not.toHaveAttribute("data-pending");
+    expect(viewport.querySelector("video")).toBe(video);
+
+    act(() => {
+      useDawStore.setState({ isPlaying: true });
+    });
+    expect(viewport.querySelector("img")).toBeNull();
+    expect(viewport.querySelector("video")).toBe(video);
+  });
+
   it("keeps the picture when the timing cannot be read again after an edit", async () => {
     vi.mocked(fetchCameraTimelines).mockResolvedValueOnce(
       showTimelines({

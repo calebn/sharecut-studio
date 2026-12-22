@@ -135,6 +135,11 @@ describe("videoMonitor API adapter", () => {
     );
     expect(init?.cache).toBe("no-store");
 
+    await fetchVideoStill(PROJECT_PATH, "fp-cam-a", 3, { keep: false });
+    expect(spy.mock.calls[1]![0] as string).toContain(
+      "source_sec=3&keep=false&",
+    );
+
     spy.mockClear();
     await expect(fetchVideoStill(PROJECT_PATH, "fp-cam-a", -1)).rejects.toThrow(
       /non-negative/,

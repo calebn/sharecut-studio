@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -671,6 +672,41 @@ def test_cropped_still_gets_its_own_unlisted_file(tmp_path: Path) -> None:
     assert len(service.build_camera_manifest(source, "host").stills) == 1
 
 
+def test_a_paused_still_is_only_for_the_host_monitor_and_makes_room(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(video_proxies, "_MAX_PAUSED_STILLS", 2)
+    service = _service(tmp_path)
+    source = _source(tmp_path)
+    kept = service.extract_full_res_still(source, 12.0)
+    made = []
+    for age, at_sec in enumerate((12.0, 3.0, 7.0)):
+        still = service.extract_full_res_still(source, at_sec, keep=False)
+        os.utime(still.path, ns=(age, age))
+        made.append(still)
+    assert made[0].asset_key == "stills/paused_0000012000000.jpg"
+    assert [still.path.exists() for still in (kept, *made)] == [True, False, True, True]
+    assert service.extract_full_res_still(source, 7.0, keep=False).cached
+    for audience in ("host", "share"):
+        manifest = service.build_camera_manifest(source, audience)
+        assert [still.asset_key for still in manifest.stills] == [kept.asset_key]
+    assert service.resolve_cached_video_asset(FP, made[2].asset_key).path == made[2].path
+    with pytest.raises(CodedValueError) as refused:
+        service.resolve_guest_review_picture_asset(FP, made[2].asset_key.replace("p", "P", 1))
+    assert refused.value.code == "forbidden"
+
+
+def test_a_paused_hdr_picture_keeps_its_playback_file(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    source = dataclasses.replace(_source(tmp_path), hdr=True)
+    with pytest.raises(CodedValueError) as refused:
+        service.extract_full_res_still(source, 3.0, keep=False)
+    assert refused.value.code == "video_still_failed"
+    assert runner.calls == []
+    assert service.extract_full_res_still(source, 3.0).byte_size == 1000
+
+
 def test_still_failure_is_coded_and_leaves_no_file(tmp_path: Path) -> None:
     service = _service(tmp_path, runner=RaisingRunner(subprocess.CalledProcessError(1, "x")))
     with pytest.raises(CodedValueError) as info:
@@ -879,6 +915,104 @@ def _noise_clip(binary: str, clip: Path) -> None:
     argv = [binary, "-hide_banner", "-nostdin", "-y", "-f", "lavfi", "-i", graph]
     argv += ["-c:v", "mjpeg", "-q:v", "14", str(clip)]
     process.run(argv, check=True, capture_output=True)
+
+
+def _real_ffmpeg() -> list[str]:
+    try:
+        engine = FFmpegEngine()
+    except FFmpegPairResolutionError as exc:
+        pytest.skip(f"no ffmpeg binary resolvable on this host: {exc}")
+    return [engine.ffmpeg, "-hide_banner", "-nostdin", "-y"]
+
+
+def _pixel(ffmpeg: list[str], picture: Path, pix_fmt: str) -> bytes:
+    """The middle pixel of a 64x64 *picture*."""
+    raw = picture.with_suffix(".raw")
+    argv = [*ffmpeg, "-i", str(picture), "-pix_fmt", pix_fmt, "-f", "rawvideo", str(raw)]
+    process.run(argv, check=True, capture_output=True)
+    data = raw.read_bytes()
+    size = len(data) // (64 * 64)
+    at = (64 * 32 + 32) * size
+    return data[at : at + size]
+
+
+@pytest.mark.parametrize(
+    ("rate", "kept"),
+    [
+        ("24", None),
+        ("30000/1001", None),
+        ("60", None),
+        # A phone that drops frames.
+        ("30", [0, 1, 4, 5, 6, 9, 15, 16, 17, 20, 29, 30, 31, 33, 40, 44, 45, 52, 58]),
+    ],
+)
+def test_real_ffmpeg_still_is_the_frame_on_screen(
+    tmp_path: Path, rate: str, kept: list[int] | None
+) -> None:
+    ffmpeg = _real_ffmpeg()
+    fps = float(Fraction(rate))
+    # Every frame is a flat gray, 13 levels up from the one before, over and over.
+    clip = tmp_path / "gray.mov"
+    graph = f"color=black:size=64x64:rate={rate}:duration=2,geq=lum='mod(N,16)*13+20':cb=128:cr=128"
+    if kept is None:
+        kept = list(range(round(fps * 2)))
+    else:  # only then: FFmpeg 9 refuses an expression as long as every frame of the clip
+        graph += f",select='{'+'.join(f'eq(n,{n})' for n in kept)}'"
+    argv = [*ffmpeg, "-f", "lavfi", "-i", graph, "-fps_mode", "vfr"]
+    process.run([*argv, "-c:v", "ffv1", str(clip)], check=True, capture_output=True)
+    source = CameraVideoSource(FP, clip, 2.0, 64, 64, len(kept) / 2.0)
+    service = _service(tmp_path, ffmpeg_bin=None, probe=None, runner=None)
+    for at_sec in (0.0, 0.04, 0.32, 0.5, 0.95, 0.99, 1.02, 1.3, 1.5, 1.9, 2.0):
+        still = service.extract_full_res_still(source, at_sec, keep=False)
+        # A JPEG stores full-range levels, the clip video-range ones.
+        level = _pixel(ffmpeg, still.path, "gray")[0] * 219 / 255 + 16
+        frame = max(n for n in kept if n / fps <= at_sec + 1e-6)
+        assert round((level - 20) / 13) == frame % 16, (at_sec, level)
+
+
+def test_real_ffmpeg_still_holds_a_frame_that_started_long_ago(tmp_path: Path) -> None:
+    ffmpeg = _real_ffmpeg()
+    # A screen recording: nothing new from 1 s to 7 s, and one keyframe at the start.
+    clip = tmp_path / "screen.mov"
+    graph = (
+        "color=black:size=64x64:rate=10:duration=9,geq=lum='N*2+20':cb=128:cr=128,"
+        "select='not(between(n,11,69))'"
+    )
+    argv = [*ffmpeg, "-f", "lavfi", "-i", graph, "-fps_mode", "vfr", "-g", "300"]
+    process.run([*argv, "-c:v", "mpeg4", "-q:v", "1", str(clip)], check=True, capture_output=True)
+    source = CameraVideoSource(FP, clip, 9.0, 64, 64, 3.5)
+    service = _service(tmp_path, ffmpeg_bin=None, probe=None, runner=None)
+    for at_sec, frame in ((0.95, 9), (1.5, 10), (4.0, 10), (6.95, 10), (7.05, 70), (9.0, 89)):
+        still = service.extract_full_res_still(source, at_sec, keep=False)
+        level = _pixel(ffmpeg, still.path, "gray")[0] * 219 / 255 + 16
+        assert level == pytest.approx(frame * 2 + 20, abs=1), at_sec
+
+
+def test_real_ffmpeg_still_keeps_the_shape_and_colour_of_the_video(tmp_path: Path) -> None:
+    ffmpeg = _real_ffmpeg()
+    graph = (
+        "color=c=0xC63926:size=128x64:rate=30:duration=1,format=gbrp,"
+        "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+        "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
+    )
+    argv = [*ffmpeg, "-f", "lavfi", "-i", graph]
+    flat = tmp_path / "flat.mov"
+    process.run([*argv, "-c:v", "ffv1", str(flat)], check=True, capture_output=True)
+    # A phone held upright stores the picture on its side.
+    upright = tmp_path / "upright.mov"
+    argv = [*ffmpeg, "-display_rotation", "90", "-i", str(flat), "-c", "copy", str(upright)]
+    process.run(argv, check=True, capture_output=True)
+    service = _service(tmp_path, ffmpeg_bin=None, probe=None, runner=None)
+    for fp, clip, size in ((FP, flat, (128, 64)), (FP_B, upright, (64, 128))):
+        source = CameraVideoSource(fp, clip, 1.0, 128, 64, 30.0)
+        still = service.extract_full_res_still(source, 0.5, keep=False)
+        raw = tmp_path / "still.rgb"
+        argv = [*ffmpeg, "-i", str(still.path), "-pix_fmt", "rgb24", "-f", "rawvideo", str(raw)]
+        done = process.run(argv, check=True, capture_output=True, text=True)
+        assert f"{size[0]}x{size[1]}" in done.stderr
+        assert "SAR" not in done.stderr or "SAR 1:1" in done.stderr
+        # The wrong colour matrix would be 12 or more off; rounding differs between builds.
+        assert list(raw.read_bytes()[:3]) == pytest.approx([0xC6, 0x39, 0x26], abs=6)
 
 
 def test_real_ffmpeg_holds_relay_caps_on_worst_case_noise(tmp_path: Path) -> None:
