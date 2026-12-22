@@ -1325,7 +1325,7 @@
       "literals": [
         "approve-windows.jsonl"
       ],
-      "note": "Optional per-approval window log for tuning."
+      "note": "Optional per-approval window log for tuning; nothing rebuilds it, and deleting it loses only past tuning records."
     },
     {
       "id": "report-lookup",
@@ -1347,15 +1347,16 @@
       "id": "relay-report-bundles",
       "scope": "host",
       "paths": [
-        "<relay>/bundles/*.zip"
+        "<relay>/bundles/*.zip",
+        "<relay>/reports.publish.lock"
       ],
       "owner": "src/podcast_relay/reports.py",
       "role": "authoritative",
-      "deletable": true,
+      "deletable": false,
       "copied_on_duplicate": "n/a",
       "copied_on_move": "n/a",
       "literals": [],
-      "note": "Submitted diagnostics report bundles, one per report id, until the report expires; deleting one loses that report's attachment, not any editorial data."
+      "note": "Submitted diagnostics report bundles, one per report id, kept until the report expires, and the lock that keeps one publisher per store. Publishing reads the bundle, so a queued report without it retries until it expires and never publishes; a published report's bundle link returns 404."
     },
     {
       "id": "relay-usage",
@@ -1369,7 +1370,7 @@
       "copied_on_duplicate": "n/a",
       "copied_on_move": "n/a",
       "literals": [],
-      "note": "Relay monthly proxied-byte counters; path comes from PODCAST_RELAY_USAGE_DB. Nothing rebuilds them, and deleting them restarts this month's count."
+      "note": "Relay monthly proxied-byte counters; path comes from PODCAST_RELAY_USAGE_DB. Nothing rebuilds them; deleting the file restarts this month's counts, and so lifts this month's caps, once the relay restarts (it also counts in memory)."
     },
     {
       "id": "desktop-cli-offer",
