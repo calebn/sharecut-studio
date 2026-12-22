@@ -25,6 +25,13 @@ from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Shot
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_shown_camera import (
+    WINDOW_EPS,
+    Window,
+    active_shot,
+    fill_shot_gaps,
+    picture_windows,
+)
 from podcast_mcp.services.media.video_export import (
     _resolve_contained_path,
     normalize_shot_cameras,
@@ -39,11 +46,9 @@ if TYPE_CHECKING:
 _CACHE_DIR_RE = re.compile(
     r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,63})*\Z"
 )
-_WINDOW_EPS = 1e-9
 _PTS_CONT_TOL_SEC = 1e-3
 
 _SpanOrHole = CameraSpan | HoleSpan | None
-_Window = tuple[str, str | None, float, float]  # camera, fallback source, start, end
 _ExpandedEntry = tuple[tuple[str, ...], str | None, tuple[_SpanOrHole, ...], float, float]
 
 
@@ -173,48 +178,6 @@ def _slice_pts_from_span(
     return fb_path, fb_id, None, "slate"
 
 
-def _fill_shot_gaps(
-    ordered_windows: Sequence[_Window],
-    w_start: float,
-    w_end: float,
-    fallback_cam: tuple[str, str | None],
-) -> list[_Window]:
-    fb_cam_id, fb_sid = fallback_cam
-    out: list[_Window] = []
-    cursor = w_start
-    for cam_id, sid, raw_s0, raw_s1 in ordered_windows:
-        if raw_s1 <= cursor + _WINDOW_EPS or raw_s0 >= w_end - _WINDOW_EPS:
-            continue
-        s0 = max(cursor, raw_s0)
-        s1 = min(w_end, raw_s1)
-        if s0 > cursor + _WINDOW_EPS:
-            out.append((fb_cam_id, fb_sid, cursor, s0))
-        if s1 > s0 + _WINDOW_EPS:
-            out.append((cam_id, sid, s0, s1))
-            cursor = s1
-    if cursor < w_end - _WINDOW_EPS or not out:
-        out.append((fb_cam_id, fb_sid, cursor, w_end))
-    return out
-
-
-def _picture_windows(
-    timeline: SessionTimeline, planned: Sequence[_Window], start: float, end: float
-) -> list[_Window]:
-    """The camera the edit shows over time, as the preview picks it.
-
-    A shot whose camera has no picture for a while shows another angle. Where no camera has one,
-    the *planned* windows stay, so the slice says why it is black.
-    """
-    out: list[_Window] = []
-    for shown in timeline.picture_spans(start, end):
-        for cam_id, sid, s0, s1 in planned:
-            a, b = max(s0, shown.start), min(s1, shown.end)
-            if b > a + _WINDOW_EPS:
-                cam = shown.camera_id
-                out.append((cam_id, sid, a, b) if cam is None else (cam, None, a, b))
-    return out or list(planned)
-
-
 def _camera_source_dims(project: EpisodeProject, source_id: str) -> tuple[int, int] | None:
     src_obj = project.source_by_id(source_id)
     if src_obj is None or src_obj.video is None:
@@ -224,23 +187,16 @@ def _camera_source_dims(project: EpisodeProject, source_id: str) -> tuple[int, i
     )
 
 
-def _active_shot(project: EpisodeProject, cam_id: str, w0: float, w1: float) -> Shot | None:
-    for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
-        if sh.cam == cam_id and sh.start < w1 - _WINDOW_EPS and sh.end > w0 + _WINDOW_EPS:
-            return sh
-    return None
-
-
 def _unique_shot_cameras(
     project: EpisodeProject, cam_id: str, w0: float, w1: float
 ) -> tuple[str, ...]:
-    sh = _active_shot(project, cam_id, w0, w1)
+    sh = active_shot(project, cam_id, w0, w1)
     return normalize_shot_cameras(cam_id, sh.also) if sh is not None else (cam_id,)
 
 
 def _split_windows_by_shot_also(
     project: EpisodeProject,
-    windows: Sequence[_Window],
+    windows: Sequence[Window],
 ) -> list[tuple[tuple[str, ...], str | None, float, float]]:
     shots = project.timeline.program.shots
     if not any(sh.also for sh in shots):
@@ -249,14 +205,14 @@ def _split_windows_by_shot_also(
     for cam_id, fb_sid, s0, s1 in windows:
         cuts = {s0, s1}
         for sh in shots:
-            if sh.cam == cam_id and sh.start < s1 - _WINDOW_EPS and sh.end > s0 + _WINDOW_EPS:
-                if s0 + _WINDOW_EPS < sh.start < s1 - _WINDOW_EPS:
+            if sh.cam == cam_id and sh.start < s1 - WINDOW_EPS and sh.end > s0 + WINDOW_EPS:
+                if s0 + WINDOW_EPS < sh.start < s1 - WINDOW_EPS:
                     cuts.add(sh.start)
-                if s0 + _WINDOW_EPS < sh.end < s1 - _WINDOW_EPS:
+                if s0 + WINDOW_EPS < sh.end < s1 - WINDOW_EPS:
                     cuts.add(sh.end)
         ordered_cuts = sorted(cuts)
         for a, b in itertools.pairwise(ordered_cuts):
-            if b > a + _WINDOW_EPS:
+            if b > a + WINDOW_EPS:
                 out.append((_unique_shot_cameras(project, cam_id, a, b), fb_sid, a, b))
     return out
 
@@ -264,7 +220,7 @@ def _split_windows_by_shot_also(
 def _expand_camera_spans(
     project: EpisodeProject,
     timeline: SessionTimeline,
-    windows: Sequence[_Window],
+    windows: Sequence[Window],
 ) -> list[_ExpandedEntry]:
     known_cams = {c.id for c in project.timeline.cameras}
     cam_windows = _split_windows_by_shot_also(project, windows)
@@ -278,7 +234,7 @@ def _expand_camera_spans(
             kept = [
                 sp
                 for sp in timeline.camera_spans(cid, s0, s1)
-                if sp.timeline_end > sp.timeline_start + _WINDOW_EPS
+                if sp.timeline_end > sp.timeline_start + WINDOW_EPS
             ]
             if not kept:
                 expanded.append((cam_ids, fb_sid, (None,), s0, s1))
@@ -296,17 +252,17 @@ def _expand_camera_spans(
             kept = [
                 sp
                 for sp in timeline.camera_spans(cid, s0, s1)
-                if sp.timeline_end > sp.timeline_start + _WINDOW_EPS
+                if sp.timeline_end > sp.timeline_start + WINDOW_EPS
             ]
             per_cam_spans[cid] = kept
             for sp in kept:
-                if s0 + _WINDOW_EPS < sp.timeline_start < s1 - _WINDOW_EPS:
+                if s0 + WINDOW_EPS < sp.timeline_start < s1 - WINDOW_EPS:
                     splits.add(sp.timeline_start)
-                if s0 + _WINDOW_EPS < sp.timeline_end < s1 - _WINDOW_EPS:
+                if s0 + WINDOW_EPS < sp.timeline_end < s1 - WINDOW_EPS:
                     splits.add(sp.timeline_end)
         ordered_splits = sorted(splits)
         for sub0, sub1 in itertools.pairwise(ordered_splits):
-            if sub1 <= sub0 + _WINDOW_EPS:
+            if sub1 <= sub0 + WINDOW_EPS:
                 continue
             mid = 0.5 * (sub0 + sub1)
             tile_spans: tuple[_SpanOrHole, ...] = tuple(
@@ -425,7 +381,7 @@ def _single_slice_crop(
     cw, ch, aspect = target
     rect = CompositeTileRect(0, 0, cw, ch)
     cam = next((c for c in project.timeline.cameras if c.id == cam_id), None)
-    shot = _active_shot(project, cam_id, window[0], window[1])
+    shot = active_shot(project, cam_id, window[0], window[1])
     box = resolve_frame_box(
         shot.framing if shot is not None else None,
         aspect,
@@ -458,7 +414,7 @@ def _build_resolved_slices(
     project: EpisodeProject,
     sources: Mapping[str, Path],
     timeline: SessionTimeline,
-    windows: Sequence[_Window],
+    windows: Sequence[Window],
     base_spec: tuple[float, int, _vp.FrameRate, str],
     *,
     canvas: tuple[int, int, str] | None = None,
@@ -514,7 +470,7 @@ def _build_resolved_slices(
             )
             continue
         rects = compute_composite_tile_rects(len(cam_ids), cw, ch)
-        lead_shot = _active_shot(project, cam_ids[0], sub_s0, s1)
+        lead_shot = active_shot(project, cam_ids[0], sub_s0, s1)
         tile_slices = tuple(
             _resolve_composite_tile(
                 project,
@@ -558,8 +514,8 @@ def resolve_chunk_shot_slices(
         (sh.cam, None if cams else spec.shot_spans[0].source_id, sh.start, sh.end)
         for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id))
     ]
-    planned = _fill_shot_gaps(ordered, entry.start_sec, entry.end_sec, fb_cam)
-    windows = _picture_windows(timeline, planned, entry.start_sec, entry.end_sec)
+    planned = fill_shot_gaps(ordered, entry.start_sec, entry.end_sec, fb_cam)
+    windows = picture_windows(timeline, planned, entry.start_sec, entry.end_sec)
     preset = _vp.VIDEO_EXPORT_PRESETS.get(spec.preset_id)
     eff_canvas = canvas or (
         spec.width,
@@ -592,8 +548,8 @@ def resolve_social_shot_slices(
         (sh.cam, None, sh.start, sh.end)
         for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id))
     ]
-    planned = _fill_shot_gaps(ordered, clip_plan.start_sec, clip_plan.end_sec, fb_cam)
-    windows = _picture_windows(timeline, planned, clip_plan.start_sec, clip_plan.end_sec)
+    planned = fill_shot_gaps(ordered, clip_plan.start_sec, clip_plan.end_sec, fb_cam)
+    windows = picture_windows(timeline, planned, clip_plan.start_sec, clip_plan.end_sec)
     total_nf = max(1, round(Fraction(str(clip_plan.duration_sec)) * fps.fraction))
     chunk_hash = str(clip_plan.plan.sidecar.get("subplan_hash", "0" * 64))
     preset = _vp.VIDEO_EXPORT_PRESETS.get(clip_plan.preset_id)

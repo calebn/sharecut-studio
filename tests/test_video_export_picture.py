@@ -27,6 +27,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
 from podcast_mcp.services.media._video_render_sources import (
     ResolvedSlice,
     resolve_camera_sources,
@@ -117,6 +118,22 @@ def _shown(slices: list[ResolvedSlice]) -> list[tuple[str, float]]:
         ("black" if sl.source_mode == "slate" else sl.source_id, round(sl.chunk.duration_sec, 2))
         for sl in slices
     ]
+
+
+def _random_episode(root: Path, seed: int) -> ProjectWorkspace:
+    """Three cameras that start and stop at different times, and shots with gaps."""
+    rng = random.Random(seed)
+    cameras = [
+        (_camera(name, starts=rng.uniform(0, 8), wide=rng.random() < 0.3), rng.uniform(3, 18))
+        for name in ("a", "b", "c")
+    ]
+    edges = sorted({0.0, _LENGTH, *(round(rng.uniform(0, _LENGTH), 2) for _ in range(6))})
+    shots = [
+        Shot(id=f"s{n}", start=lo, end=hi, cam=rng.choice("abc"))
+        for n, (lo, hi) in enumerate(itertools.pairwise(edges))
+        if rng.random() < 0.8
+    ]
+    return _episode(root, cameras, shots)
 
 
 def test_a_camera_that_stopped_gives_way_to_another(tmp_path: Path) -> None:
@@ -211,18 +228,7 @@ def test_two_shots_of_one_camera_keep_their_own_framing(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("seed", range(12))
 def test_every_frame_comes_from_the_camera_the_preview_shows(tmp_path: Path, seed: int) -> None:
-    rng = random.Random(seed)
-    cameras = [
-        (_camera(name, starts=rng.uniform(0, 8), wide=rng.random() < 0.3), rng.uniform(3, 18))
-        for name in ("a", "b", "c")
-    ]
-    edges = sorted({0.0, _LENGTH, *(round(rng.uniform(0, _LENGTH), 2) for _ in range(6))})
-    shots = [
-        Shot(id=f"s{n}", start=lo, end=hi, cam=rng.choice("abc"))
-        for n, (lo, hi) in enumerate(itertools.pairwise(edges))
-        if rng.random() < 0.8
-    ]
-    ws = _episode(tmp_path / "ep", cameras, shots)
+    ws = _random_episode(tmp_path / "ep", seed)
     timeline = SessionTimeline(ws.project, frozen=True)
     slices = _program(ws)
 
@@ -232,3 +238,53 @@ def test_every_frame_comes_from_the_camera_the_preview_shows(tmp_path: Path, see
         shown = timeline.picture_at((sl.chunk.start_sec + sl.chunk.end_sec) / 2)
         exported = None if sl.source_mode == "slate" else sl.source_id
         assert exported == shown.camera_id, sl.chunk
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_a_hand_off_lists_the_cameras_the_edit_shows(tmp_path: Path, seed: int) -> None:
+    ws = _random_episode(tmp_path / "ep", seed)
+    timeline = SessionTimeline(ws.project, frozen=True)
+    spec = build_handoff_spec(ws.project, ws.path.parent.resolve(), None)
+    clips = [
+        (c.timeline_start_sec, c.timeline_start_sec + c.duration_sec, c.camera_id)
+        for c in spec.video_clips
+    ]
+    assert clips
+    for n in range(200):
+        at = (n + 0.5) * _LENGTH / 200
+        listed = [cam for lo, hi, cam in clips if lo < at < hi]
+        near_edge = any(abs(at - edge) < 0.06 for lo, hi, _ in clips for edge in (lo, hi))
+        if not near_edge:
+            shown = timeline.picture_at(at).camera_id
+            assert listed == ([] if shown is None else [shown]), at
+
+
+def test_a_hand_off_keeps_an_unsynced_camera_at_its_own_time(tmp_path: Path) -> None:
+    """One offset lines the file up in the editor, also after another camera had the picture."""
+    ws = _episode(
+        tmp_path / "ep",
+        [(_camera("a", starts=0.0, synced=False), 12.0), (_camera("b", starts=0.0), 5.0)],
+        [Shot(id="s1", start=0.0, end=_LENGTH, cam="a")],
+    )
+    spec = build_handoff_spec(ws.project, ws.path.parent.resolve(), None)
+    listed = [
+        (c.camera_id, c.timeline_start_sec, c.duration_sec, c.source_start_sec)
+        for c in spec.video_clips
+    ]
+    assert listed[0] == ("b", 0.0, 5.0, 0.0)
+    assert {cam for cam, *_ in listed[1:]} <= {"a", "b"}
+    own = [row for row in listed if row[0] == "a"]
+    assert own
+    assert all(source == pytest.approx(at, abs=0.05) for _, at, _, source in own)
+    assert own[-1][1] + own[-1][2] == pytest.approx(12.0, abs=0.05)
+
+
+def test_a_hand_off_works_beside_a_camera_without_a_file(tmp_path: Path) -> None:
+    empty = Camera(id="a", label="a", follows_track_id="host", media=[])
+    ws = _episode(
+        tmp_path / "ep",
+        [(empty, 5.0), (_camera("b", starts=0.0), 5.0)],
+        [Shot(id="s1", start=0.0, end=4.0, cam="b")],
+    )
+    spec = build_handoff_spec(ws.project, ws.path.parent.resolve(), None)
+    assert {c.camera_id for c in spec.video_clips} == {"b"}

@@ -15,7 +15,7 @@ from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.engines.video_plan_layers import layout_for
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Track
-from podcast_mcp.models.video import Aspect, Camera, CameraMedia, FrameBox, Overlay, Shot
+from podcast_mcp.models.video import Aspect, Camera, CameraMedia, FrameBox, Overlay
 from podcast_mcp.services.media._video_export_paths import (
     _episode_duration_sec,
     _invalid,
@@ -23,6 +23,7 @@ from podcast_mcp.services.media._video_export_paths import (
     normalize_shot_cameras,
     resolve_frame_box,
 )
+from podcast_mcp.services.media._video_shown_camera import active_shot, shown_windows
 
 _HANDOFF_EPS = 1e-9
 
@@ -83,7 +84,7 @@ def _clamp_source_start(
     return raw_clamped, eff_dur_f
 
 
-def _handoff_timeline(project: EpisodeProject, ep_dur: float) -> tuple[SessionTimeline, float]:
+def _handoff_timeline(project: EpisodeProject, ep_dur: float) -> SessionTimeline:
     """Build a SessionTimeline with lead clips bound to each synced camera's ``follows_track_id``."""
     clips = list(project.timeline.clips)
     tracks = list(project.timeline.tracks)
@@ -142,14 +143,14 @@ def _handoff_timeline(project: EpisodeProject, ep_dur: float) -> tuple[SessionTi
         added = True
 
     if not added:
-        return SessionTimeline(project), probe_end
+        return SessionTimeline(project, frozen=True)
     shadow = project.model_copy(
         update={
             "sources": sources,
             "timeline": project.timeline.model_copy(update={"tracks": tracks, "clips": clips}),
         }
     )
-    return SessionTimeline(shadow), probe_end
+    return SessionTimeline(shadow, frozen=True)
 
 
 def _media_asset(
@@ -186,55 +187,6 @@ def _media_asset(
     return asset, base_pts
 
 
-def _resolve_synced_outside_media(
-    *,
-    project: EpisodeProject,
-    timeline: SessionTimeline,
-    cam: Camera,
-    resolved_media: list[tuple[CameraMedia, _vh.HandoffMediaAsset, float]],
-    shot_bounds: tuple[float, float],
-    rate: Fraction,
-    probe_end: float,
-) -> list[tuple[_vh.HandoffMediaAsset, float, float, float]]:
-    shot_start, shot_end = shot_bounds
-    s0_f, s1_f = _to_frames(shot_start, rate), _to_frames(shot_end, rate)
-    dur_f = s1_f - s0_f
-    if dur_f <= 0:
-        return []
-    tl_s0 = _frames_to_sec(s0_f, rate)
-    by_id = {m.id: (asset, base_pts) for m, asset, base_pts in resolved_media}
-    full_spans = [
-        sp for sp in timeline.camera_spans(cam.id, 0.0, probe_end) if isinstance(sp, CameraSpan)
-    ]
-    if full_spans:
-        if shot_end <= full_spans[0].timeline_start:
-            chosen = full_spans[0]
-            raw_src = 0.0
-        else:
-            chosen = full_spans[-1]
-            asset_tmp, base_tmp = by_id.get(
-                chosen.media_id, (resolved_media[-1][1], resolved_media[-1][2])
-            )
-            del asset_tmp
-            raw_src = max(0.0, float(chosen.pts_at(tl_s0)) - base_tmp)
-        asset, _base_pts = by_id.get(chosen.media_id, (resolved_media[0][1], resolved_media[0][2]))
-    else:
-        usable = next(
-            (
-                (asset, base_pts)
-                for m, asset, base_pts in resolved_media
-                if any(r.usable for r in m.sync)
-            ),
-            (resolved_media[0][1], resolved_media[0][2]),
-        )
-        asset, _base_pts = usable
-        raw_src = tl_s0
-    src_s, eff_dur_f = _clamp_source_start(raw_src, asset, dur_f, rate)
-    if eff_dur_f <= 0:
-        return []
-    return [(asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s)]
-
-
 def _resolve_camera_shot_segments(
     project: EpisodeProject,
     timeline: SessionTimeline,
@@ -243,11 +195,7 @@ def _resolve_camera_shot_segments(
     defaults: tuple[Fraction, int, int, float],
     assets: dict[str, _vh.HandoffMediaAsset],
     shot_bounds: tuple[float, float],
-    *,
-    probe_end: float,
 ) -> list[tuple[_vh.HandoffMediaAsset, float, float, float]]:
-    if not cam.media:
-        raise _invalid(f"Camera {cam.id!r} has no media for hand-off export.")
     media_by_id = {m.id: m for m in cam.media}
     resolved_media = [
         (m, *_media_asset(project, ws_root, cam, m, defaults, assets)) for m in cam.media
@@ -281,48 +229,23 @@ def _resolve_camera_shot_segments(
         for m in cam.media
     )
     if has_usable_sync:
-        return _resolve_synced_outside_media(
-            project=project,
-            timeline=timeline,
-            cam=cam,
-            resolved_media=resolved_media,
-            shot_bounds=shot_bounds,
-            rate=rate,
-            probe_end=probe_end,
+        return []
+
+    # Without any sync the file goes at its own time, for the person to line up in their editor.
+    cursor = 0.0
+    for _media, asset, _base_pts in resolved_media:
+        file_start, cursor = cursor, cursor + asset.duration_sec
+        lo, hi = max(shot_start, file_start), min(shot_end, cursor)
+        if hi <= lo + _HANDOFF_EPS:
+            continue
+        lo_f = _to_frames(lo, rate)
+        tl_s0 = _frames_to_sec(lo_f, rate)
+        src_s, eff_dur_f = _clamp_source_start(
+            max(0.0, tl_s0 - file_start), asset, _to_frames(hi, rate) - lo_f, rate
         )
-
-    if len(resolved_media) > 1:
-        cursor = 0.0
-        for _media, asset, _base_pts in resolved_media:
-            seg_end_bound = cursor + asset.duration_sec
-            ov0 = max(shot_start, cursor)
-            ov1 = min(shot_end, seg_end_bound)
-            cursor = seg_end_bound
-            if ov1 <= ov0 + _HANDOFF_EPS:
-                continue
-            ov0_f, ov1_f = _to_frames(ov0, rate), _to_frames(ov1, rate)
-            dur_f = ov1_f - ov0_f
-            if dur_f <= 0:
-                continue
-            tl_s0 = _frames_to_sec(ov0_f, rate)
-            src_s, eff_dur_f = _clamp_source_start(
-                max(0.0, tl_s0 - (seg_end_bound - asset.duration_sec)), asset, dur_f, rate
-            )
-            if eff_dur_f > 0:
-                segments.append((asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s))
-        if segments:
-            return segments
-
-    fb_asset = resolved_media[0][1]
-    s0_f, s1_f = _to_frames(shot_start, rate), _to_frames(shot_end, rate)
-    dur_f = s1_f - s0_f
-    if dur_f <= 0:
-        return []
-    tl_s0 = _frames_to_sec(s0_f, rate)
-    src_s, eff_dur_f = _clamp_source_start(tl_s0, fb_asset, dur_f, rate)
-    if eff_dur_f <= 0:
-        return []
-    return [(fb_asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s)]
+        if eff_dur_f > 0:
+            segments.append((asset, tl_s0, _frames_to_sec(eff_dur_f, rate), src_s))
+    return segments
 
 
 def _build_camera_shot_clips(
@@ -360,31 +283,38 @@ def _handoff_video_parts(
     project: EpisodeProject, ws_root: Path, defaults: tuple[Fraction, int, int, float]
 ) -> tuple[dict[str, _vh.HandoffMediaAsset], list[_vh.HandoffClip], list[_vh.HandoffVideoTrack]]:
     cams = {c.id: c for c in project.timeline.cameras}
-    shots = sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)) or [
-        Shot(id="fallback_shot_1", start=0.0, end=defaults[3], cam=project.timeline.cameras[0].id)
-    ]
-    timeline, probe_end = _handoff_timeline(project, defaults[3])
+    shots = project.timeline.program.shots
+    for cut in shots:
+        if cut.cam not in cams:
+            raise _invalid(f"Shot {cut.id!r} references unknown camera {cut.cam!r}.")
+    planned = {cid for cut in shots for cid in (cut.cam, *cut.also)} or {next(iter(cams))}
+    for cam_id in sorted(planned & cams.keys()):
+        if not cams[cam_id].media:
+            raise _invalid(f"Camera {cam_id!r} has no media for hand-off export.")
+    timeline = _handoff_timeline(project, defaults[3])
     aspect = _canvas_aspect(defaults[1], defaults[2])
     assets: dict[str, _vh.HandoffMediaAsset] = {}
     clips: list[_vh.HandoffClip] = []
     sec_buckets: dict[int, list[_vh.HandoffClip]] = {}
+    used_ids: set[str] = set()
 
-    for s in shots:
-        cam = cams.get(s.cam)
-        if cam is None:
-            raise _invalid(f"Shot {s.id!r} references unknown camera {s.cam!r}.")
-        known_cams = [
-            cid for cid in normalize_shot_cameras(s.cam, s.also) if cid == s.cam or cid in cams
-        ]
+    for n, (cam_id, _sid, start, end) in enumerate(shown_windows(project, timeline, defaults[3])):
+        cam, shot = cams[cam_id], active_shot(project, cam_id, start, end)
+        base_id = shot.id if shot is not None and shot.id not in used_ids else f"angle_{n}"
+        used_ids.add(base_id)
+        also = shot.also if shot is not None else ()
+        known_cams = [cid for cid in normalize_shot_cameras(cam_id, also) if cid in cams]
         layout = layout_for(len(known_cams))
         pri_segments = _resolve_camera_shot_segments(
-            project, timeline, cam, ws_root, defaults, assets, (s.start, s.end), probe_end=probe_end
+            project, timeline, cam, ws_root, defaults, assets, (start, end)
         )
         trk = project.track_by_id(cam.follows_track_id)
-        meta = _framing_meta(resolve_frame_box(s.framing, aspect, cam.framing_default))
+        meta = _framing_meta(
+            resolve_frame_box(shot.framing if shot else None, aspect, cam.framing_default)
+        )
         clips.extend(
             _build_camera_shot_clips(
-                base_clip_id=s.id,
+                base_clip_id=base_id,
                 cam=cam,
                 segments=pri_segments,
                 layout=layout,
@@ -402,14 +332,13 @@ def _handoff_video_parts(
                 ws_root,
                 defaults,
                 assets,
-                (s.start, s.end),
-                probe_end=probe_end,
+                (start, end),
             )
             sec_trk = project.track_by_id(sec_cam.follows_track_id)
             sec_meta = _framing_meta(resolve_frame_box(None, aspect, sec_cam.framing_default))
             sec_buckets.setdefault(lane_idx, []).extend(
                 _build_camera_shot_clips(
-                    base_clip_id=f"{s.id}__also_{sec_id}",
+                    base_clip_id=f"{base_id}__also_{sec_id}",
                     cam=sec_cam,
                     segments=sec_segments,
                     layout=layout,
