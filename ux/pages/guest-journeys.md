@@ -361,7 +361,10 @@ flowchart TD
    survive a reload. After Stop, if your mic clipped in a take, the room's Comments
    rail gains a **Takes** tab listing that take with "Ava clipped 2 times" and,
    expanded, the times; a clean take adds nothing, and you never see anyone
-   else's clipping. With video on, a browser that cannot use device storage shows
+   else's clipping. In a room with video, each person whose camera is on and
+   who agreed to video shows their live camera in their tile (up to 4 cameras),
+   with their voice still from the room; your own camera stays in the preview. A
+   person in Audio only, or past the 4-camera limit, keeps a name tile. With video on, a browser that cannot use device storage shows
   the video size as "not saved to device", never as saved. While your full-quality recording is being written, a refresh
    or navigation asks for the browser's native leave confirmation; dismissing
    it keeps the guest in the live take. Browsers require prior page activation
