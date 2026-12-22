@@ -191,7 +191,6 @@ def test_the_sweep_deletes_nothing_when_history_is_a_link(tmp_path: Path, name: 
     assert sweep_objects(ws.path, ws.project.history) == SweepResult(0, 0, 0, 0)
     assert (_bytes(outside), _blobs(workspace)) == (before, blobs)
 
-    # The drive that holds the history is unplugged: no snapshot can be read to keep its blobs.
     outside.rename(tmp_path / "unplugged")
     assert sweep_objects(ws.path, ws.project.history) == SweepResult(0, 0, 0, 0)
     assert _blobs(workspace) == blobs

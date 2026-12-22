@@ -269,7 +269,8 @@ def encode_rows(rows: Sequence[Mapping[str, Any]], table: ColumnTable = WORDS) -
     """Canonical bytes for ``rows`` (live words pass ``word.__dict__``, a step passes raw dicts).
 
     A field a row lacks takes its default; a row that lacks a required field raises. Floats go
-    through ``float()`` so ``1`` and ``1.0`` give the same bytes. A non-finite time raises; a non-finite optional score becomes null.
+    through ``float()`` so ``1`` and ``1.0`` give the same bytes. A non-finite time raises; a
+    non-finite optional score becomes null.
     """
     count = len(rows)
     document: dict[str, Any] = {"format": table.format, "count": count}
