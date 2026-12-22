@@ -1252,7 +1252,6 @@ export function handoffProps(
     : offered;
 }
 
-/** The stage whose icon leads the hand-off; processing new audio stays in Prepare. */
 export function handoffStage(target: PrepareHandoff["target"]): StageId {
   return target === "process" ? "prepare" : target;
 }
