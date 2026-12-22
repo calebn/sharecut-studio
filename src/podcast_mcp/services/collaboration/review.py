@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.project.history.rollback import RollbackOutcome
+from podcast_mcp.project.store import drop_orphaned_history
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review_versions import (
     DirectoryIdentity,
@@ -202,6 +203,7 @@ class ReviewService:
     ) -> None:
         try:
             persisted = load_project(self.ws.path)
+            drop_orphaned_history(persisted)
             self.ws.project = persisted
             if any(version.id == version_id for version in persisted.review.versions):
                 return

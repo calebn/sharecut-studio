@@ -19,6 +19,7 @@ from podcast_mcp.export.render_record import (
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.review_mix import ReviewMixVersion
 from podcast_mcp.project.history.rollback import RollbackOutcome
+from podcast_mcp.project.store import drop_orphaned_history
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import UNAVAILABLE_CODE, build_timeline_snapshot
 from podcast_mcp.services.collaboration.review_shares import (
@@ -152,6 +153,7 @@ def _clean_uncommitted(
 ) -> None:
     try:
         persisted = load_project(ws.path)
+        drop_orphaned_history(persisted)
         ws.project = persisted
         if any(v.id == version_id for v in persisted.review.versions):
             return
@@ -285,6 +287,7 @@ def get_or_publish_listen_version(
 
         with project_commit_lock(project):
             persisted = load_project(ws.path)
+            drop_orphaned_history(persisted)
             ws.project = persisted
             if (
                 live_ver := _live_listen_version(persisted, existing_listen_fn, on_existing_listen)
@@ -337,6 +340,7 @@ def get_or_publish_listen_version(
             try:
                 with project_commit_lock(project):
                     persisted = load_project(ws.path)
+                    drop_orphaned_history(persisted)
                     ws.project = persisted
                     if (
                         live_ver := _live_listen_version(

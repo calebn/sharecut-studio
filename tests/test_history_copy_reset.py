@@ -165,3 +165,30 @@ def test_a_diff_against_a_missing_step_is_refused_in_words(minimal_project: Path
         HistoryService(ProjectWorkspace.open(minimal_project)).diff(from_index=0, to_index=1)
 
     assert refused.value.code == "history_step_missing"
+
+
+@pytest.mark.parametrize("view", ["listen", "review"])
+def test_share_views_that_reload_from_disk_drop_a_missing_history(
+    minimal_project: Path, tmp_path: Path, view: str
+) -> None:
+    from podcast_mcp.services.collaboration import listen_link
+    from podcast_mcp.services.collaboration.review import ReviewService
+
+    _chapter(minimal_project, "Intro")
+    moved = tmp_path / "unzipped"
+    shutil.copytree(minimal_project.parent, moved, ignore=shutil.ignore_patterns("history"))
+    target = moved / minimal_project.name
+    assert not load_project(target).history.is_empty()  # the file alone still lists steps
+    ws = ProjectWorkspace.open(target)
+    gone = tmp_path / "never-created"
+
+    # Both reload the saved project into the workspace before deciding what to clean.
+    if view == "listen":
+        listen_link._clean_uncommitted(ws, "no-such-version", gone, None)  # type: ignore[arg-type]
+    else:
+        ReviewService(ws)._clean_uncommitted_media("no-such-version", gone, None)  # type: ignore[arg-type]
+
+    assert ws.project.history.is_empty()
+    _chapter(target, "Two")
+    _undo(target)
+    assert _titles(target) == ["Intro"]
