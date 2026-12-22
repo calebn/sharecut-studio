@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import patch
@@ -10,6 +9,8 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.glossary_learn import learned_id
 from podcast_mcp.edits.glossary_match import (
+    TokenIndex,
+    build_token_index,
     find_glossary_phrase_matches,
     find_glossary_word_matches,
 )
@@ -1813,16 +1814,48 @@ def test_glossary_preserve_tokens_are_normalised() -> None:
     assert run_glossary_pass(p, ctx, dry_run=True)["count"] == 0
 
 
-def test_glossary_many_rules_over_long_transcript_stays_fast() -> None:
-    words = [f"w{i % 500}" for i in range(50_000)]
-    p = _glossary_project(*words)
+class _CountingList(list):
+    """A list that tallies every element read from it, by index, slice or iteration."""
+
+    def __init__(self, items: list[Any], reads: list[int]) -> None:
+        super().__init__(items)
+        self.reads = reads
+
+    def __getitem__(self, key: Any) -> Any:
+        got = super().__getitem__(key)
+        self.reads[0] += len(got) if isinstance(key, slice) else 1
+        return got
+
+    def __iter__(self) -> Any:
+        for item in super().__iter__():
+            self.reads[0] += 1
+            yield item
+
+
+def test_glossary_many_rules_over_long_transcript_does_not_rescan_per_rule() -> None:
+    # Counts reads of the words and their tokens instead of timing the pass, so runner
+    # speed cannot fail it. Homophone rules are left out: they scan every start by design.
+    p = _glossary_project(*(f"w{i % 500}" for i in range(50_000)))
     rules = [ReplacementRule(f"w{i}", f"W{i}", "word") for i in range(200)]
-    ctx = _glossary_ctx(*rules)
-    started = time.perf_counter()
-    report = run_glossary_pass(p, ctx, dry_run=True)
-    elapsed = time.perf_counter() - started
-    assert report["count"] == 200 * 100
-    assert elapsed < 1.5
+    rules += [ReplacementRule(f"w{i} w{i + 1}", f"P{i}", "phrase") for i in range(300, 400, 2)]
+    reads = [0]
+    words = _CountingList(p.transcripts[0].words, reads)
+    # Plain assignment would copy into a new TranscriptWords and drop the counter.
+    p.transcripts[0].__dict__["words"] = words
+
+    def counting_index(words: list[TranscriptWord]) -> TokenIndex:
+        index = build_token_index(words)
+        return TokenIndex(_CountingList(index.tokens, reads), index.positions)
+
+    with patch(
+        "podcast_mcp.edits.transcript_precorrect.build_token_index", side_effect=counting_index
+    ):
+        report = run_glossary_pass(p, _glossary_ctx(*rules), dry_run=True)
+
+    assert report["count"] == 200 * 100 + 50 * 100
+    # One pass to index the words, then a few reads per hit. Rescanning per rule would
+    # cost len(rules) * 50_000 = 12.5 million.
+    assert 75_000 <= reads[0] < 500_000
 
 
 _DIFFERENTIAL_CASES = [
