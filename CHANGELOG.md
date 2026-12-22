@@ -25,7 +25,7 @@
 
 ### Fixes
 
-* Keyboard and screen reader fixes from the UI sweep (#6510). In Deliver, Tab from an output row now reaches that row's quick action (Add chapter, Copy notes, Find clips), on the landing too. The page title names the stage first ("Deliver | Episode 142"). Deliver no longer adds a second top-level heading.
+* Keyboard and screen reader fixes from the UI sweep (#6510). In Deliver, Tab from an output row now reaches that row's quick action (Add chapter, Copy notes, Find clips), on the landing too. The page title names the stage first ("Deliver | Episode 142").
 * The word list no longer leaves an extra gap above its words while the search box is empty (#4455).
 * Searching the word list finds Ł, Ø, Đ, ß, æ and similar letters from their plain forms, matching how A to Z orders them (#4455).
 * Keeping or suppressing a word from Review triage now counts the track as hand-edited, so Re-transcribe asks before replacing it (#4455).
