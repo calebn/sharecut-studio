@@ -4,7 +4,7 @@ import { expectPageAxeClean } from "./axe";
 import { hostList } from "./guestLink";
 import { createRecordRoom } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
-import { createReviewShare } from "./shareNavigation";
+import { createReviewShare, exportEpisode } from "./shareNavigation";
 import {
   deliverPage,
   goToStage,
@@ -490,13 +490,16 @@ test.describe("Invite sheet", () => {
 });
 
 test.describe("Listen link on Deliver", () => {
-  test("Copy makes the listen link once, then copies it again", async ({
+  test("Make link makes the listen link once, and Copy copies it", async ({
     page,
   }) => {
     await withShareableProject(async (projectPath) => {
+      await exportEpisode(page, projectPath);
       const region = await openListen(page, projectPath);
       expect(await hostList(page, projectPath)).toEqual([]);
-      await region.getByRole("button", { name: /^Copy .*link/ }).click();
+      await region
+        .getByRole("button", { name: "Make link to the episode" })
+        .click();
       await expect(
         region.getByRole("button", { name: /^Copied .*link/ }),
       ).toBeVisible();
