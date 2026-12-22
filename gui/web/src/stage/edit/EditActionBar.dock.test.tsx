@@ -228,7 +228,7 @@ describe("Select on the dock after a tapped word", () => {
     };
   };
 
-  it("leads the playhead verbs, selects, and keeps focus in the dock", async () => {
+  it("leads the playhead verbs, selects, and lands focus on Hear", async () => {
     host(null, { tappedWord: tappedThis() });
     render(<EditActionBar form="dock" root={null} />);
     expect(names()[0]).toBe("Select");
@@ -236,6 +236,8 @@ describe("Select on the dock after a tapped word", () => {
     expect(useDawStore.getState().selection?.kind).toBe("transcriptRange");
     expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
     expect(names()).toEqual(expect.arrayContaining(["Hear", "Cut"]));
-    expect(dock().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /^Hear/ }),
+    );
   });
 });

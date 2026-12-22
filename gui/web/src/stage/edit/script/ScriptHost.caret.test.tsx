@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { submitDocumentCommand } from "../../../api/documentEdits";
-import { clearRegisteredCommands } from "../../../commands/execute";
+import { clearRegisteredCommands, execute } from "../../../commands/execute";
 import { registerDawCommands } from "../../../commands/register";
 import { FeedbackToast } from "../../../feedback/FeedbackToast";
 import { useDawKeymapListener } from "../../../keymap/listener";
@@ -16,6 +16,7 @@ import {
 } from "../../../test/scriptHostKit";
 import { selectWord } from "../../../test/selectWord";
 import type { EditBoundaryView, HistoryEntryId } from "../../../types/project";
+import { _resetCoachTipsForTests } from "../../../utils/coachTip";
 import { toastCopy } from "../../../utils/toastCatalog";
 import { registerAfterCutNav } from "./afterCutNav";
 import { resetQueuedCutsForTests } from "./cutHits";
@@ -480,6 +481,32 @@ describe("the tapped word Select acts on", () => {
     act(() => useDawStore.setState({ showCutAwayUtterances: true }));
     await userEvent.click(wordButton("know"));
     expect(tapped()).toBeNull();
+  });
+
+  it("is dropped, and not rewritten, while the Fix text field is open", async () => {
+    render(<Harness />);
+    await userEvent.click(wordButton("so"));
+    await userEvent.keyboard("{F2}");
+    expect(screen.getByRole("textbox", { name: "Fix text" })).toBeVisible();
+    expect(tapped()).toBeNull();
+  });
+
+  it("is dropped when Find moves to a match", async () => {
+    render(<Harness />);
+    await userEvent.click(wordButton("so"));
+    act(() => state().setTranscriptFindReplaceOpen(true));
+    await userEvent.type(screen.getByRole("searchbox"), "and");
+    expect(tapped()).toBeNull();
+  });
+
+  it("teaches the drag handles when Select selects it", async () => {
+    _resetCoachTipsForTests();
+    localStorage.clear();
+    useDawStore.setState({ pointerKind: "coarse" });
+    render(<Harness />);
+    await userEvent.click(wordButton("so"));
+    await act(() => execute("edit.selectWord", {}, { skipWhen: true }));
+    expect(screen.getByText("Drag the handles to adjust")).toBeVisible();
   });
 
   it("is never written on desktop", async () => {

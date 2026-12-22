@@ -12,7 +12,10 @@ export function tappedWordOf({
   if (!tappedWord || selection !== null) return null;
   const { trackId, sourceId, wordIndex, start } = tappedWord;
   const word = findTranscriptWord(project, trackId, wordIndex, sourceId);
-  return word && Math.abs(word.start - start) < START_TOLERANCE_SEC
+  // An applied cut keeps the word, index and start, but takes it off the timeline.
+  return word &&
+    word.mappable !== false &&
+    Math.abs(word.start - start) < START_TOLERANCE_SEC
     ? { trackId, sourceId, wordIndex }
     : null;
 }

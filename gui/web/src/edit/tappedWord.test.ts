@@ -52,6 +52,16 @@ describe("tappedWordOf", () => {
     expect(of({ ...back, wordIndex: 99 })).toBeNull();
   });
 
+  it("is null once the word has been cut", () => {
+    const utterances = scriptUtterances();
+    const word = utterances
+      .flatMap((u) => u.words ?? [])
+      .find((w) => w.start === back.start)!;
+    word.mappable = false;
+    const cut = minimalProject({ transcript: { utterances } });
+    expect(of(back, { project: cut })).toBeNull();
+  });
+
   it("reads the lane it was tapped on when two share an index", () => {
     const two = minimalProject({
       transcript: {

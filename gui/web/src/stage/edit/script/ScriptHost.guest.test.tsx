@@ -178,7 +178,7 @@ describe("ScriptHost guest tap on a phone", () => {
   it.each([
     ["a viewer", "view", ["play", "view"], false],
     ["a comment-only link", "comment", ["play", "view", "comment"], false],
-    ["a suggest link", "comment", COMMENTER_CAPABILITIES, true],
+    ["an Editor link", "edit", EDITOR, true],
   ] as const)(
     "offers Select or not to %s",
     async (_who, guestMode, capabilities, offered) => {
