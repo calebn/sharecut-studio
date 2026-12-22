@@ -5,6 +5,7 @@ import type {
   ClipMuteRegion,
   ClippingRegion,
   ClipRow,
+  EditBoundaryView,
   PendingEditView,
   ProjectView,
 } from "../types/project";
@@ -133,7 +134,17 @@ function sameEnvelope(a: AutomationEnvelope, b: AutomationEnvelope): boolean {
 }
 
 function samePendingEdit(a: PendingEditView, b: PendingEditView): boolean {
-  return sameExcept(a, b, ["timeline_spans", "track_ids"]);
+  return sameExcept(a, b, [
+    "timeline_spans",
+    "track_ids",
+    "unsure_words",
+    "join_risk",
+    "exact_range",
+  ]);
+}
+
+function sameBoundary(a: EditBoundaryView, b: EditBoundaryView): boolean {
+  return sameExcept(a, b, ["cutaway_word_ids"]);
 }
 
 function sameAppliedRecord(
@@ -229,6 +240,16 @@ export function reuseUnchanged(
     samePendingEdit,
   );
 
+  const boundaries =
+    prev.edit_boundaries && next.edit_boundaries
+      ? reuseByKey(
+          prev.edit_boundaries,
+          next.edit_boundaries,
+          idKey,
+          sameBoundary,
+        )
+      : next.edit_boundaries;
+
   const prevApplied = prev.applied_edits;
   const nextApplied = next.applied_edits;
   let appliedEdits = nextApplied;
@@ -256,6 +277,7 @@ export function reuseUnchanged(
     clips === next.clips &&
     envelopes === next.envelopes &&
     pendingEdits === next.pending_edits &&
+    boundaries === next.edit_boundaries &&
     appliedEdits === next.applied_edits
   ) {
     return next;
@@ -266,6 +288,7 @@ export function reuseUnchanged(
     clips,
     envelopes,
     pending_edits: pendingEdits,
+    ...(boundaries ? { edit_boundaries: boundaries } : {}),
     applied_edits: appliedEdits,
   };
 }

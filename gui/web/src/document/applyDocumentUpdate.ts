@@ -3,7 +3,6 @@ import { isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { flushInbound } from "../sync/inboundQueue";
 import {
-  type CombinedUtterance,
   type CommentReply,
   type CommentTimeMention,
   historyEditChanged,
@@ -41,6 +40,7 @@ import {
 } from "./projectPatch";
 import { sameItems } from "./reuseUnchanged";
 import { settledTranscriptOf, transcriptGrantOf } from "./shownTranscript";
+import { sameRowHeader, transcriptRowHeader } from "./transcriptRowHeader";
 
 let recovery: {
   scope: DocumentScope;
@@ -177,39 +177,6 @@ function invalidate(minimum: number, scope: DocumentScope): ProjectView | null {
   return useDawStore.getState().project;
 }
 
-function transcriptRowHeader({ words: _words, ...header }: CombinedUtterance) {
-  return header;
-}
-
-function sameHeaderValue(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
-  if (
-    left === null ||
-    right === null ||
-    typeof left !== "object" ||
-    typeof right !== "object"
-  )
-    return false;
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      sameItems(left, right, sameHeaderValue)
-    );
-  }
-  const leftFields = left as Record<string, unknown>;
-  const rightFields = right as Record<string, unknown>;
-  const keys = Object.keys(leftFields);
-  return (
-    keys.length === Object.keys(rightFields).length &&
-    keys.every(
-      (key) =>
-        Object.hasOwn(rightFields, key) &&
-        sameHeaderValue(leftFields[key], rightFields[key]),
-    )
-  );
-}
-
 function incompleteTranscriptHeadersChanged(
   previous: ProjectView | null,
   next: ProjectView,
@@ -220,9 +187,7 @@ function incompleteTranscriptHeadersChanged(
     !sameItems(
       previous.transcript?.utterances ?? [],
       next.transcript?.utterances ?? [],
-      (a, b) =>
-        a === b ||
-        sameHeaderValue(transcriptRowHeader(a), transcriptRowHeader(b)),
+      (a, b) => a === b || sameRowHeader(a, b),
     )
   );
 }
