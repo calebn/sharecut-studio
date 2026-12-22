@@ -66,6 +66,7 @@ from podcast_mcp.gui.routes import (
     video_segment_landing,
     waveform,
 )
+from podcast_mcp.gui.routes.bundle_files import BUNDLE_FILE_TYPES
 from podcast_mcp.gui.routes.deps import (
     ERROR_CODE_HEADER,
     NO_STORE,
@@ -405,7 +406,11 @@ def create_app(
     app.add_middleware(
         GZipMiddleware,
         minimum_size=500,
-        exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/zip"),
+        exclude_content_types=(
+            *DEFAULT_EXCLUDED_CONTENT_TYPES,
+            "application/zip",
+            *BUNDLE_FILE_TYPES,
+        ),
     )
     app.add_middleware(MaxBodySizeMiddleware, limit=gui_max_body_bytes())
     app.add_middleware(HostOriginBindingMiddleware)

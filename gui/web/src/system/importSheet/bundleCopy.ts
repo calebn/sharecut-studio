@@ -1,8 +1,13 @@
-import { KIT_EXTENSION, SEGMENT_EXTENSION } from "./classifyBundle";
+import {
+  KIT_EXTENSION,
+  KIT_FILE_TYPE,
+  SEGMENT_EXTENSION,
+  SEGMENT_FILE_TYPE,
+} from "./classifyBundle";
 import { ZIP_TYPE } from "./importCopy";
 
 export const IMPORT_LABEL = "Import";
-export const IMPORT_ACCEPT = `${SEGMENT_EXTENSION},${KIT_EXTENSION},${ZIP_TYPE}`;
+export const IMPORT_ACCEPT = `${SEGMENT_EXTENSION},${KIT_EXTENSION},${SEGMENT_FILE_TYPE},${KIT_FILE_TYPE},${ZIP_TYPE}`;
 export const DROP_LABEL = "Drop a segment or kit file to import it";
 export const DROP_HINT =
   "Have a segment or kit file? Choose Import, or drop it here.";
@@ -22,6 +27,8 @@ export function looksLikeBundle(file: File): boolean {
     name.endsWith(SEGMENT_EXTENSION) ||
     name.endsWith(KIT_EXTENSION) ||
     name.endsWith(".zip") ||
-    file.type === ZIP_TYPE
+    file.type === ZIP_TYPE ||
+    file.type === SEGMENT_FILE_TYPE ||
+    file.type === KIT_FILE_TYPE
   );
 }

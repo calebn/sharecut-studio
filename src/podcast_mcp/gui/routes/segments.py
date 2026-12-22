@@ -17,7 +17,12 @@ from podcast_mcp.gui.response_schemas_media import (
     SegmentRemovedResponse,
     SegmentUpdatePreviewResponse,
 )
-from podcast_mcp.gui.routes.bundle_files import clip_audio_response, export_response, export_stem
+from podcast_mcp.gui.routes.bundle_files import (
+    SEGMENT_FILE_TYPE,
+    clip_audio_response,
+    export_response,
+    export_stem,
+)
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     host_gate,
@@ -131,6 +136,7 @@ def export_segment(segment_id: str) -> FileResponse:
         return export_response(
             f"{export_stem(segment_id, 'segment')}.sharecutseg",
             lambda out: export_segments(SegmentStore(), [segment_id], out),
+            media_type=SEGMENT_FILE_TYPE,
         )
     except CodedValueError as exc:
         refuse(exc)

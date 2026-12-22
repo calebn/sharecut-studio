@@ -258,8 +258,9 @@ into it; there is no sidecar process.
   `NSAllowsLocalNetworking`, `CFBundleDocumentTypes` and `UTExportedTypeDeclarations`; the last two
   declare the exported types `studio.sharecut.bundle.segment` and `studio.sharecut.bundle.kit`
   for `.sharecutseg` and `.sharecutkit`). Both are zip archives, and each carries its own
-  `application/vnd.sharecut.*+zip` MIME type (declared for Mail and AirDrop only, since the server
-  still sends `application/zip`). The declaration is what lets Files, Mail and AirDrop offer
+  `application/vnd.sharecut.*+zip` MIME type, which Studio also sends when it exports one
+  (`SEGMENT_FILE_TYPE` and `KIT_FILE_TYPE` in `gui/routes/bundle_files.py`; the test checks
+  that they match), so a shared file names its kind as well as its extension. The declaration is what lets Files, Mail and AirDrop offer
   ShareCut; `.zip` is not claimed. The document type's role is Viewer (the app only reads and
   copies) with rank Owner. `tests/test_ios_template.py` pins the entries the engine needs. Mail and
   AirDrop copies can land in `Documents/Inbox` and are not swept yet (a known follow-up).

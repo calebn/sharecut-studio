@@ -626,7 +626,7 @@ describe("choosing another file", () => {
     expect(click).toHaveBeenCalledTimes(1);
     expect(picker(view.container)).toBe(click.mock.contexts[0]);
     expect(picker(view.container).accept).toBe(
-      ".sharecutseg,.sharecutkit,application/zip",
+      ".sharecutseg,.sharecutkit,application/vnd.sharecut.segment+zip,application/vnd.sharecut.kit+zip,application/zip",
     );
     await userEvent.upload(picker(view.container), KIT_FILE());
     await waitFor(() => expect(previewKit).toHaveBeenCalledTimes(2));

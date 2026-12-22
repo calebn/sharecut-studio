@@ -2,6 +2,9 @@ export type BundleKind = "segment" | "kit" | "unknown";
 
 export const SEGMENT_EXTENSION = ".sharecutseg";
 export const KIT_EXTENSION = ".sharecutkit";
+/** The MIME types the iPhone app declares for the two kinds, and Studio serves them with. */
+export const SEGMENT_FILE_TYPE = "application/vnd.sharecut.segment+zip";
+export const KIT_FILE_TYPE = "application/vnd.sharecut.kit+zip";
 
 const END_OF_DIRECTORY = 0x06054b50;
 const DIRECTORY_ENTRY = 0x02014b50;

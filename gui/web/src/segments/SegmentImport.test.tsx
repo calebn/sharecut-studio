@@ -96,7 +96,7 @@ describe("Import", () => {
     const input = picker(view.container);
     expect(input).toHaveAttribute(
       "accept",
-      ".sharecutseg,.sharecutkit,application/zip",
+      ".sharecutseg,.sharecutkit,application/vnd.sharecut.segment+zip,application/vnd.sharecut.kit+zip,application/zip",
     );
     expect(input).not.toHaveAttribute("multiple");
     const open = vi.spyOn(input, "click");

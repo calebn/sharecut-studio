@@ -15,6 +15,8 @@ import pytest
 import yaml
 from tests.strict_yaml import DuplicateKeyError, load_strict, load_template
 
+from podcast_mcp.gui.routes.bundle_files import KIT_FILE_TYPE, SEGMENT_FILE_TYPE
+
 ROOT = Path(__file__).resolve().parents[1]
 TAURI = ROOT / "gui/desktop/src-tauri"
 TEMPLATE = (TAURI / "ios/project.yml").read_text(encoding="utf-8")
@@ -635,6 +637,11 @@ def test_each_exported_type_is_a_zip_with_its_own_extension_and_mime() -> None:
     assert {i: t["public.mime-type"] for i, t in tags.items()} == {
         SEG_ID: ["application/vnd.sharecut.segment+zip"],
         KIT_ID: ["application/vnd.sharecut.kit+zip"],
+    }
+    # Studio serves each exported file with the type declared here.
+    assert {i: t["public.mime-type"] for i, t in tags.items()} == {
+        SEG_ID: [SEGMENT_FILE_TYPE],
+        KIT_ID: [KIT_FILE_TYPE],
     }
     exts = {e for t in tags.values() for e in t["public.filename-extension"]}
     rust = (TAURI / "src/open_bundle.rs").read_text(encoding="utf-8")
