@@ -26,7 +26,8 @@ from podcast_mcp.models import (
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.timeline import ClipMuteRegion, MediaAsset
 from podcast_mcp.models.video import Overlay, SyncMethod, SyncStep
-from podcast_mcp.project.store import snapshot_from_project, snapshot_json_chunks
+from podcast_mcp.project.snapshot_objects import snapshot_json_chunks
+from podcast_mcp.project.store import snapshot_from_project
 
 CHAPTER_SEC = 300.0
 SHOTS_PER_HOUR = 400

@@ -25,8 +25,10 @@ All episode state changes must be **undoable** and must **never overwrite `raw/`
 |----|--------|
 | Add a `*Service` method that calls `ProjectWorkspace.mutate("before …", "after …", fn)` | Call domain `edits/*` functions on a loaded project from CLI/MCP/skills without `mutate` |
 | Expose that service method via thin MCP/CLI adapters | Call `save_project` / `ws.save()` for state mutations without a history snapshot |
-| Batch related fixes into **one** `mutate` per user-approved step | Edit `episode.sharecut` or the `transcripts/` caches by hand |
+| Batch related fixes into **one** `mutate` per user-approved step | Edit `episode.sharecut`, the `objects/` blobs or the `transcripts/` caches by hand |
 | Document undo labels and the host's undo (Studio or `podcast undo`; an agent is refused `history_undo` by default; at agent review `off` it may undo only its own head step) in skills that mutate transcripts or edits | Re-implement snapshot logic outside `project/history/session.py` |
+
+Words live in `objects/<sha256>` blobs that the project file and every snapshot name by reference; read and write them only through `project/transcript_objects.py` (`pack_section`, `hydrate_section`) and `project/snapshot_objects.py`, never a pydantic serializer.
 
 Canonical implementation: [`run_mutation`](../src/podcast_mcp/project/history/session.py) (snapshot before → change → snapshot after → `ProjectStore.commit`).
 

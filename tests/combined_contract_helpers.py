@@ -34,6 +34,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.project.store import WriteGrantKind, read_history_snapshot, write_grant
+from podcast_mcp.project.transcript_objects import hydrate_section
 from podcast_mcp.services.app import ProjectWorkspace
 
 HOST_WORDS = (
@@ -178,8 +179,8 @@ def head_snapshot_combined(ws: ProjectWorkspace) -> CombinedTranscript | None:
     """The combined transcript inside the history entry the saved project's cursor is on."""
     saved = load_project(ws.path)
     entry = saved.history.entries[saved.history.cursor]
-    raw = read_history_snapshot(saved, entry).transcripts.get("combined")
-    return None if raw is None else CombinedTranscript.model_validate(raw)
+    snapshot = read_history_snapshot(saved, entry)
+    return hydrate_section(snapshot.transcripts, snapshot.object_reader()).combined
 
 
 @dataclass

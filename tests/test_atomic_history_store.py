@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from podcast_mcp.project.history.manager import snapshot_from_project, write_snapshot
+from podcast_mcp.project.snapshot_objects import snapshot_json_chunks
 from podcast_mcp.project.store import ProjectStore, history_index_path, history_snapshot_path
 from podcast_mcp.util import atomic_file
 
@@ -26,10 +27,11 @@ def test_write_snapshot_bytes_and_mode_match_plain_write(minimal_project) -> Non
     snapshot = snapshot_from_project(project)
     rel = write_snapshot(project, snapshot, "entry-a")
     path = project.workspace_path() / rel
-    expected = snapshot.model_dump_json(indent=2, by_alias=True)
-    assert path.read_bytes() == expected.encode("utf-8")
+    expected = b"".join(snapshot_json_chunks(snapshot))
+    assert path.read_bytes() == expected
+    assert expected.startswith(b'{"version":"') and b"\n" not in expected
     plain = path.with_name("plain.json")
-    plain.write_text(expected, encoding="utf-8")
+    plain.write_bytes(expected)
     if os.name == "posix":
         assert path.stat().st_mode & 0o777 == plain.stat().st_mode & 0o777 == 0o666 & ~_umask()
 

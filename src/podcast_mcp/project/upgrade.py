@@ -17,10 +17,10 @@ from podcast_mcp.models.project_format import (
     ProjectVersionUnsupportedError,
     migrate_document,
 )
-from podcast_mcp.models.project_steps import migrate_snapshot_dict
 from podcast_mcp.project.object_store import ObjectStore
+from podcast_mcp.project.snapshot_objects import migrate_snapshot_file
 from podcast_mcp.project.transcript_objects import take_migrated_objects
-from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
 from podcast_mcp.util.workspace_admission import creation
@@ -117,24 +117,14 @@ def _upgrade_document(data: dict[str, Any], project_file: Path) -> str:
 
 
 def _migrate_staged_snapshots(staging: Path) -> None:
-    """Apply the format steps that change stored values to copied history snapshots."""
-    snapshots_dir = staging / "history" / "snapshots"
-    if not snapshots_dir.is_dir():
-        return
-    for snap_path in sorted(snapshots_dir.rglob("*.json")):
-        if not snap_path.is_file():
+    """Rewrite every copied history and saved snapshot at the current format, blobs first."""
+    for folder in ("snapshots", "saved"):
+        directory = staging / "history" / folder
+        if not directory.is_dir():
             continue
-        raw = json.loads(snap_path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            continue
-        before = json.dumps(raw, sort_keys=True)
-        migrate_snapshot_dict(raw)
-        if json.dumps(raw, sort_keys=True) != before:
-            write_text_atomic(
-                snap_path,
-                json.dumps(raw, indent=2, ensure_ascii=False),
-                creation_mode=0o666,
-            )
+        for snap_path in sorted(directory.rglob("*.json")):
+            if snap_path.is_file():
+                migrate_snapshot_file(snap_path, staging)
 
 
 def _skip_lock_files(directory: str, names: list[str]) -> list[str]:

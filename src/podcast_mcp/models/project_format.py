@@ -3,15 +3,14 @@ from __future__ import annotations
 import collections.abc
 import types
 import typing
-import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Literal
+from typing import IO, TYPE_CHECKING, Any
 
 from pydantic import BaseModel, SerializerFunctionWrapHandler, TypeAdapter
 
-from podcast_mcp.models.inline_json import dump_indented, timeline_video_fields
+from podcast_mcp.models.inline_json import timeline_video_fields
 from podcast_mcp.models.omitted_fields import omit_unset
 from podcast_mcp.models.project_steps import (
     add_word_text_source,
@@ -19,7 +18,6 @@ from podcast_mcp.models.project_steps import (
     strip_legacy_bleed_fields,
     transcripts_to_objects,
 )
-from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -209,6 +207,15 @@ def version_label(version: object) -> str:
     return text if len(text) <= _MAX_SHOWN else text[:_MAX_SHOWN] + "…"
 
 
+def _run_steps(data: dict[str, Any], version: object, original: object) -> None:
+    while version != SUPPORTED_PROJECT_VERSION:
+        if not isinstance(version, str) or version not in STEPS:
+            raise _unsupported_version(original)
+        version, step = STEPS[version]
+        step(data)
+        data["version"] = version
+
+
 def migrate_document(data: dict[str, Any]) -> str:
     """Move a known older *data* document to the supported version in place.
 
@@ -216,14 +223,27 @@ def migrate_document(data: dict[str, Any]) -> str:
     A newer or unknown version raises a coded refusal that says what to do.
     """
     original = data.get("version")
-    version = original
-    while version != SUPPORTED_PROJECT_VERSION:
-        if not isinstance(version, str) or version not in STEPS:
-            raise _unsupported_version(original)
-        version, step = STEPS[version]
-        step(data)
-        data["version"] = version
+    _run_steps(data, original, original)
     return str(original)
+
+
+FROZEN_UNSTAMPED_SNAPSHOT_VERSION = "2.27"
+"""A snapshot file with no ``version`` key was written at 2.27 or earlier."""
+
+
+def migrate_snapshot(data: dict[str, Any]) -> None:
+    """Move a history or saved snapshot dict to the supported version in place.
+
+    An unstamped snapshot gets the frozen value fixes of every older step first, then
+    is treated as 2.27. A stamped one runs the steps from its own version.
+    """
+    from podcast_mcp.models.project_steps import migrate_snapshot_dict
+
+    original = data.get("version")
+    if original is None:
+        migrate_snapshot_dict(data)
+        data["version"] = original = FROZEN_UNSTAMPED_SNAPSHOT_VERSION
+    _run_steps(data, original, original)
 
 
 def _unsupported_version(version: object) -> CodedValueError:
@@ -254,161 +274,6 @@ def require_v2_document(data: dict[str, Any]) -> None:
 
 
 _JSON_OBJECT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
-_TRANSCRIPT_MEMO_KEY = "project_format.transcript_json"
-_TRANSCRIPT_ADAPTER: TypeAdapter[Any] | None = None
-_TRANSCRIPT_SCALAR_FIELDS: tuple[str, ...] | None = None
-_INDENT_LEVEL_3 = b"      "
-
-
-@dataclass(frozen=True, slots=True)
-class _TranscriptJsonCache:
-    meta_sig: tuple[Any, ...]
-    json_dict: dict[str, Any] | None = None
-    indented_bytes: bytes | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class SnapshotTranscriptEntry:
-    transcript: Any
-    words_rev: int
-    meta_sig: tuple[Any, ...]
-    indented_bytes: bytes | None
-
-
-@dataclass(frozen=True, slots=True)
-class SnapshotTranscriptHint:
-    transcripts_dict: dict[str, Any]
-    per_track_list: list[Any]
-    entries: tuple[SnapshotTranscriptEntry, ...]
-
-
-def _transcript_adapter() -> TypeAdapter[Any]:
-    global _TRANSCRIPT_ADAPTER
-    if _TRANSCRIPT_ADAPTER is None:
-        from podcast_mcp.models.transcript import Transcript
-
-        _TRANSCRIPT_ADAPTER = TypeAdapter(Transcript)
-    return _TRANSCRIPT_ADAPTER
-
-
-def _transcript_scalar_fields() -> tuple[str, ...]:
-    global _TRANSCRIPT_SCALAR_FIELDS
-    if _TRANSCRIPT_SCALAR_FIELDS is None:
-        from podcast_mcp.models.transcript import Transcript
-
-        _TRANSCRIPT_SCALAR_FIELDS = tuple(
-            name for name in Transcript.model_fields if name not in ("words", "archived_words")
-        )
-    return _TRANSCRIPT_SCALAR_FIELDS
-
-
-def _transcript_meta_sig(transcript: Any) -> tuple[Any, ...]:
-    scalars = tuple(
-        (type(value := getattr(transcript, field)), value) for field in _transcript_scalar_fields()
-    )
-    archived = tuple((entry.ordinal, id(entry.word)) for entry in transcript.archived_words)
-    return (scalars, archived)
-
-
-def _dict_matches_transcript_meta_sig(data: Any, meta_sig: tuple[Any, ...]) -> bool:
-    if not isinstance(data, dict):
-        return False
-    expected_scalars, expected_archived = meta_sig
-    scalar_fields = _transcript_scalar_fields()
-    for field, expected in zip(scalar_fields, expected_scalars, strict=True):
-        if field not in data:
-            return False
-        value = data[field]
-        if (type(value), value) != expected:
-            return False
-    archived = data.get("archived_words")
-    if not isinstance(archived, list) or len(archived) != len(expected_archived):
-        return False
-    for item, (expected_ordinal, _) in zip(archived, expected_archived, strict=True):
-        if not isinstance(item, dict) or item.get("ordinal") != expected_ordinal:
-            return False
-    return True
-
-
-def _indent_json_bytes(raw: bytes, prefix: bytes) -> bytes:
-    return prefix + raw.replace(b"\n", b"\n" + prefix)
-
-
-def _cached_transcript_entry(
-    transcript: Any,
-) -> tuple[int, tuple[Any, ...], _TranscriptJsonCache | None]:
-    from podcast_mcp.models.transcript import TranscriptWords
-
-    words = transcript.words
-    if not isinstance(words, TranscriptWords):
-        return -1, (), None
-    rev = words_revision()
-    sig = _transcript_meta_sig(transcript)
-    hit = words._memo.get(_TRANSCRIPT_MEMO_KEY)
-    if (
-        hit is not None
-        and hit[0] == rev
-        and isinstance(hit[1], _TranscriptJsonCache)
-        and hit[1].meta_sig == sig
-    ):
-        return rev, sig, hit[1]
-    return rev, sig, None
-
-
-def _store_transcript_cache(
-    transcript: Any, rev: int, sig: tuple[Any, ...], entry: _TranscriptJsonCache
-) -> None:
-    from podcast_mcp.models.transcript import TranscriptWords
-
-    words = transcript.words
-    if (
-        isinstance(words, TranscriptWords)
-        and words_revision() == rev
-        and _transcript_meta_sig(transcript) == sig
-    ):
-        words._memo[_TRANSCRIPT_MEMO_KEY] = (rev, entry)
-
-
-def _transcript_json_dict_and_entry(
-    transcript: Any,
-) -> tuple[dict[str, Any], SnapshotTranscriptEntry | None]:
-    rev, sig, cached = _cached_transcript_entry(transcript)
-    if rev >= 0 and cached is not None and cached.json_dict is not None:
-        return (
-            dict(cached.json_dict),
-            SnapshotTranscriptEntry(transcript, rev, sig, cached.indented_bytes),
-        )
-    dumped = transcript.model_dump(mode="json", by_alias=True)
-    if rev < 0:
-        return dumped, None
-    indented = cached.indented_bytes if cached is not None else None
-    _store_transcript_cache(
-        transcript,
-        rev,
-        sig,
-        _TranscriptJsonCache(meta_sig=sig, json_dict=dumped, indented_bytes=indented),
-    )
-    return dict(dumped), SnapshotTranscriptEntry(transcript, rev, sig, indented)
-
-
-def transcript_indented_json_bytes(transcript: Any) -> bytes:
-    """UTF-8 JSON bytes of ``transcript`` indented at depth 3 (6 spaces), memoized on words."""
-    rev, sig, cached = _cached_transcript_entry(transcript)
-    if rev >= 0 and cached is not None and cached.indented_bytes is not None:
-        return cached.indented_bytes
-    indented = _indent_json_bytes(
-        _transcript_adapter().dump_json(transcript, indent=2, by_alias=True),
-        _INDENT_LEVEL_3,
-    )
-    if rev >= 0:
-        json_dict = cached.json_dict if cached is not None else None
-        _store_transcript_cache(
-            transcript,
-            rev,
-            sig,
-            _TranscriptJsonCache(meta_sig=sig, json_dict=json_dict, indented_bytes=indented),
-        )
-    return indented
 
 
 def clip_json_dict(clip: Any) -> dict[str, Any]:
@@ -509,35 +374,6 @@ def timeline_json_dict(timeline: Any) -> dict[str, Any]:
     return data
 
 
-def _splice_per_track_chunks(
-    payload: dict[str, Any],
-    transcripts_section: dict[str, Any],
-    per_track_bytes: Sequence[bytes],
-) -> tuple[bytes, ...]:
-    if not per_track_bytes:
-        return (dump_indented(payload, by_alias=True),)
-    spliced_payload = dict(payload)
-    while True:
-        token = f"__sc_pt_{uuid.uuid4().hex}__"
-        needle = f'"{token}"'.encode("ascii")
-        spliced_payload["transcripts"] = {
-            "per_track": token,
-            "combined": transcripts_section["combined"],
-        }
-        raw = dump_indented(spliced_payload, by_alias=True)
-        idx = raw.find(needle)
-        if idx != -1 and raw.find(needle, idx + len(needle)) == -1:
-            break
-    chunks: list[bytes] = [raw[:idx], b"[\n"]
-    for index, item_bytes in enumerate(per_track_bytes):
-        if index:
-            chunks.append(b",\n")
-        chunks.append(item_bytes)
-    chunks.append(b"\n    ]")
-    chunks.append(raw[idx + len(needle) :])
-    return tuple(chunks)
-
-
 @dataclass(frozen=True, slots=True)
 class PackedProject:
     """A project as written: compact JSON bytes plus the blobs they refer to (publish those first)."""
@@ -570,44 +406,6 @@ def pack_project(project: Any) -> PackedProject:
     return PackedProject(_JSON_OBJECT_ADAPTER.dump_json(payload, by_alias=True), packed.objects)
 
 
-def serialize_normalized_snapshot_chunks(
-    snapshot_dict: dict[str, Any],
-    hint: SnapshotTranscriptHint | None = None,
-) -> tuple[bytes, ...]:
-    """Serialize a JSON-normalized snapshot dict to indented UTF-8 byte chunks."""
-    if hint is not None:
-        transcripts_section = snapshot_dict.get("transcripts")
-        if (
-            transcripts_section is hint.transcripts_dict
-            and isinstance(transcripts_section, dict)
-            and list(transcripts_section.keys()) == ["per_track", "combined"]
-        ):
-            per_track = transcripts_section["per_track"]
-            if (
-                per_track is hint.per_track_list
-                and len(per_track) == len(hint.entries)
-                and hint.entries
-            ):
-                resolved: list[bytes] = []
-                for tr_dict, entry in zip(per_track, hint.entries, strict=True):
-                    if not _dict_matches_transcript_meta_sig(tr_dict, entry.meta_sig):
-                        resolved = []
-                        break
-                    if entry.indented_bytes is not None:
-                        resolved.append(entry.indented_bytes)
-                    elif (
-                        words_revision() == entry.words_rev
-                        and _transcript_meta_sig(entry.transcript) == entry.meta_sig
-                    ):
-                        resolved.append(transcript_indented_json_bytes(entry.transcript))
-                    else:
-                        resolved = []
-                        break
-                if resolved:
-                    return _splice_per_track_chunks(snapshot_dict, transcripts_section, resolved)
-    return (dump_indented(snapshot_dict, by_alias=False),)
-
-
 def write_json_chunks_atomic(
     path: Path, chunks: Sequence[bytes], *, creation_mode: int = 0o666
 ) -> Path:
@@ -620,36 +418,27 @@ def write_json_chunks_atomic(
     return atomic_write(path, _write, creation_mode=creation_mode)
 
 
-def snapshot_editable_state_with_hint(
-    project: Any,
-) -> tuple[dict[str, Any], SnapshotTranscriptHint | None]:
-    """Extract JSON-mode editable snapshot payload plus memoized transcript byte hints."""
+def snapshot_editable_state(project: Any) -> tuple[dict[str, Any], dict[str, bytes]]:
+    """The undo/redo snapshot payload of ``project`` in JSON form, and the blobs it refers to.
+
+    ``transcripts`` is the stored form (references, never inline words). Pure: nothing is
+    written, so the caller publishes the blobs before the snapshot file that names them.
+    """
+    from podcast_mcp.project.transcript_objects import pack_section
+
     meta: dict[str, Any] = {"name": project.meta.name}
     if project.meta.ingest_alignment is not None:
         meta["ingest_alignment"] = {
             k: v.model_dump(mode="json") if hasattr(v, "model_dump") else v
             for k, v in project.meta.ingest_alignment.items()
         }
-    per_track_dicts: list[dict[str, Any]] = []
-    entries: list[SnapshotTranscriptEntry] = []
-    all_tracked = True
-    for transcript in project.transcript_data.per_track:
-        tr_dict, entry = _transcript_json_dict_and_entry(transcript)
-        per_track_dicts.append(tr_dict)
-        if entry is None:
-            all_tracked = False
-        else:
-            entries.append(entry)
-    combined = project.transcript_data.combined
-    transcripts_dict: dict[str, Any] = {
-        "per_track": per_track_dicts,
-        "combined": None if combined is None else combined.model_dump(mode="json"),
-    }
+    packed = pack_section(project.transcript_data)
     state: dict[str, Any] = {
+        "version": SUPPORTED_PROJECT_VERSION,
         "sources": [s.model_dump(mode="json") for s in project.sources],
         "timeline": timeline_json_dict(project.timeline),
         "editorial": project.editorial.model_dump(mode="json"),
-        "transcripts": transcripts_dict,
+        "transcripts": packed.stored,
         "mix": project.mix.model_dump(mode="json"),
         "social": project.social.model_dump(mode="json"),
         "feed": project.feed.model_dump(mode="json"),
@@ -657,43 +446,15 @@ def snapshot_editable_state_with_hint(
         "render_last_completed_step": project.render.last_completed_step,
         "meta": meta,
     }
-    hint = (
-        SnapshotTranscriptHint(transcripts_dict, per_track_dicts, tuple(entries))
-        if all_tracked and entries
-        else None
-    )
-    return state, hint
-
-
-def snapshot_editable_state(
-    project: Any, *, mode: Literal["python", "json"] = "python"
-) -> dict[str, Any]:
-    """Extract undo/redo snapshot payload from EpisodeProject."""
-    if mode == "json":
-        state, _ = snapshot_editable_state_with_hint(project)
-        return state
-    meta: dict[str, Any] = {"name": project.meta.name}
-    if project.meta.ingest_alignment is not None:
-        meta["ingest_alignment"] = {
-            k: v.model_dump(mode=mode) if hasattr(v, "model_dump") else v
-            for k, v in project.meta.ingest_alignment.items()
-        }
-    return {
-        "sources": [s.model_dump(mode=mode) for s in project.sources],
-        "timeline": project.timeline.model_dump(mode=mode),
-        "editorial": project.editorial.model_dump(mode=mode),
-        "transcripts": project.transcript_data.model_dump(mode=mode),
-        "mix": project.mix.model_dump(mode=mode),
-        "social": project.social.model_dump(mode=mode),
-        "feed": project.feed.model_dump(mode="json"),
-        "review": project.review.model_dump(mode=mode),
-        "render_last_completed_step": project.render.last_completed_step,
-        "meta": meta,
-    }
+    return state, packed.objects
 
 
 def apply_editable_snapshot(
-    project: Any, snap: dict[str, Any], *, keep_review_versions: bool = False
+    project: Any,
+    snap: dict[str, Any],
+    objects: Any,
+    *,
+    keep_review_versions: bool = False,
 ) -> None:
     """Restore every editable section from ``snap``.
 
@@ -709,12 +470,14 @@ def apply_editable_snapshot(
     from podcast_mcp.models.feed import FeedSection
     from podcast_mcp.models.storage_carry import keep_remote_copies
     from podcast_mcp.models.timeline import TimelineSection
-    from podcast_mcp.models.transcript import TranscriptsSection
+    from podcast_mcp.project.transcript_objects import hydrate_section
 
+    # Decoded first: a blob that is gone must leave the project as it was.
+    transcripts = hydrate_section(snap["transcripts"] or {}, objects)
     project.sources = keep_remote_copies(project.sources, snap.get("sources", []))
     project.timeline = TimelineSection.model_validate(snap["timeline"])
     project.editorial = EditorialSection.model_validate(snap["editorial"])
-    project.transcript_data = TranscriptsSection.model_validate(snap["transcripts"])
+    project.transcript_data = transcripts
     project.mix = MixSection.model_validate(snap["mix"])
     project.social = SocialSection.model_validate(snap["social"])
     restored = FeedSection.model_validate(snap.get("feed") or {})

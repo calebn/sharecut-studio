@@ -55,6 +55,7 @@ from podcast_mcp.project.invariants import (
     validate_project_invariants,
 )
 from podcast_mcp.project.merge import ProjectMergeConflict, merged_project, project_merge_data
+from podcast_mcp.project.object_store import MemoryObjects
 from podcast_mcp.project.transcript_objects import take_migrated_objects
 from podcast_mcp.project.upgrade import upgrade_workspace
 
@@ -314,21 +315,20 @@ def test_the_json_fast_path_matches_model_dump_and_names_every_timeline_field(
     assert set(timeline_json_dict(populated)) == set(TimelineSection.model_fields)
 
 
-def test_the_python_and_json_snapshot_dumps_carry_cameras_and_program(tmp_path: Path) -> None:
+def test_the_snapshot_dump_carries_cameras_and_program(tmp_path: Path) -> None:
     project = _small(tmp_path)
-    for mode in ("python", "json"):
-        state = pf.snapshot_editable_state(project, mode=mode)
-        assert len(state["timeline"]["cameras"]) == 2
-        assert len(state["timeline"]["program"]["shots"]) == len(project.timeline.program.shots)
-    plain = pf.snapshot_editable_state(strip_video(project), mode="json")
+    state, _ = pf.snapshot_editable_state(project)
+    assert len(state["timeline"]["cameras"]) == 2
+    assert len(state["timeline"]["program"]["shots"]) == len(project.timeline.program.shots)
+    plain, _ = pf.snapshot_editable_state(strip_video(project))
     assert not _all_keys(plain) & VIDEO_KEYS
 
 
 def test_the_snapshot_restore_brings_cameras_and_program_back(tmp_path: Path) -> None:
     project = _small(tmp_path)
-    snap = pf.snapshot_editable_state(project, mode="json")
+    snap, blobs = pf.snapshot_editable_state(project)
     other = strip_video(project)
-    pf.apply_editable_snapshot(other, snap)
+    pf.apply_editable_snapshot(other, snap, MemoryObjects(blobs))
     assert other.timeline.cameras == project.timeline.cameras
     assert other.timeline.program == project.timeline.program
     assert [s.id for s in other.sources] == [s.id for s in project.sources]

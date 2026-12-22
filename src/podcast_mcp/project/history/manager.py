@@ -15,12 +15,13 @@ from podcast_mcp.models.history import (
     SavedSnapshot,
     StepOwners,
 )
-from podcast_mcp.models.project_format import apply_editable_snapshot, write_json_chunks_atomic
+from podcast_mcp.models.project_format import apply_editable_snapshot
 from podcast_mcp.project.history.author import current_history_author
+from podcast_mcp.project.object_store import MemoryObjects, ObjectUnavailableError
+from podcast_mcp.project.snapshot_objects import publish_snapshot
 from podcast_mcp.project.store import (
     HISTORY_ENTRY_LIMIT,
     ProjectStore,
-    cache_written_history_snapshot,
     history_index_path,
     history_snapshot_matches,
     history_snapshot_path,
@@ -29,7 +30,6 @@ from podcast_mcp.project.store import (
     remove_saved_snapshot,
     saved_snapshot_path,
     snapshot_from_project,
-    snapshot_json_chunks,
     snapshots_equal,
 )
 from podcast_mcp.util.atomic_json import write_json_atomic
@@ -47,8 +47,12 @@ def apply_snapshot_to_project(
     *,
     keep_review_versions: bool = False,
 ) -> None:
+    # model_dump drops the private blob reader, so it is passed on explicitly.
     apply_editable_snapshot(
-        project, snapshot.model_dump(), keep_review_versions=keep_review_versions
+        project,
+        snapshot.model_dump(),
+        snapshot.object_reader() or MemoryObjects(),
+        keep_review_versions=keep_review_versions,
     )
 
 
@@ -56,8 +60,7 @@ def write_snapshot(project: EpisodeProject, snapshot: ProjectStateSnapshot, entr
     """Write ``snapshot`` as history entry ``entry_id``; return its workspace-relative path."""
     path = history_snapshot_path(history_index_path(project), entry_id)
     rel = path.relative_to(project.workspace_path()).as_posix()
-    # creation_mode 0o666 keeps the umask-governed mode Path.write_text created.
-    write_json_chunks_atomic(path, snapshot_json_chunks(snapshot), creation_mode=0o666)
+    publish_snapshot(project.workspace_path(), path, snapshot)
     return rel
 
 
@@ -193,11 +196,7 @@ class HistoryManager:
         try:
             return self._read_snapshot(project, entry)
         except (OSError, ValueError) as exc:  # ValueError includes pydantic.ValidationError
-            log.warning("History snapshot %s is missing or unreadable", entry.snapshot_file)
-            raise CodedValueError(
-                "History can't use that step because its saved state is missing.",
-                code="history_step_missing",
-            ) from exc
+            raise _step_missing(entry) from exc
 
     def _head_matches(
         self, project: EpisodeProject, history: ProjectHistory, snap: ProjectStateSnapshot
@@ -209,6 +208,23 @@ class HistoryManager:
             return history_snapshot_matches(project, history.entries[history.cursor], snap)
         except (OSError, ValueError):
             return False
+
+    def _restore(self, project: EpisodeProject, entry: HistoryEntry) -> None:
+        """Apply ``entry``'s snapshot. A blob that vanished since the read gets one fresh read.
+
+        A step whose words are gone from ``objects/`` is refused like a missing snapshot file.
+        """
+        try:
+            apply_snapshot_to_project(
+                project, self._read_step(project, entry), keep_review_versions=True
+            )
+        except ObjectUnavailableError:
+            try:
+                apply_snapshot_to_project(
+                    project, self._read_step(project, entry), keep_review_versions=True
+                )
+            except ObjectUnavailableError as exc:
+                raise _step_missing(entry) from exc
 
     def _navigation(self, project: EpisodeProject, history: ProjectHistory) -> HistoryNavigation:
         snapshots: dict[int, ProjectStateSnapshot] = {}
@@ -299,9 +315,6 @@ class HistoryManager:
 
         entry_id = uuid.uuid4().hex[:12]
         rel = write_snapshot(project, snap, entry_id)
-        cache_written_history_snapshot(
-            history_snapshot_path(history_index_path(project), entry_id), snap
-        )
         entry = HistoryEntry(
             id=entry_id,
             label=label,
@@ -332,9 +345,7 @@ class HistoryManager:
         if guest is not None and taken_back.author != guest:
             raise CodedValueError("Nothing of yours to undo", code="nothing_of_yours_to_undo")
         entry = history.entries[origin - 1]
-        apply_snapshot_to_project(
-            project, self._read_step(project, entry), keep_review_versions=True
-        )
+        self._restore(project, entry)
         taken_back.undone_by = guest or current_history_author()
         history.cursor = origin - 1
         project.history = history
@@ -352,9 +363,7 @@ class HistoryManager:
         if guest is not None and history.step_owners(navigation).redo != guest:
             raise CodedValueError("Nothing of yours to redo", code="nothing_of_yours_to_redo")
         entry = history.entries[navigation.redo_index]
-        apply_snapshot_to_project(
-            project, self._read_step(project, entry), keep_review_versions=True
-        )
+        self._restore(project, entry)
         history.cursor = navigation.redo_index
         project.history = history
         self._save_index(project)
@@ -364,10 +373,9 @@ class HistoryManager:
         history = self._load_index(project)
         if index < 0 or index >= len(history.entries):
             raise ValueError(f"History index out of range: {index}")
-        # Read first: a refused jump leaves the cursor where it was (#6580).
-        snapshot = self._read_step(project, history.entries[index])
+        # Restore first: a refused jump leaves the cursor where it was (#6580).
+        self._restore(project, history.entries[index])
         history.cursor = index
-        apply_snapshot_to_project(project, snapshot, keep_review_versions=True)
         project.history = history
         self._save_index(project)
         return self.status(project)
@@ -501,7 +509,7 @@ class HistoryManager:
             _require_unique_name(history, clean)
             snapshot_id = uuid.uuid4().hex[:12]
             path = saved_snapshot_path(history_index_path(project), snapshot_id)
-            write_json_chunks_atomic(path, snapshot_json_chunks(snapshot), creation_mode=0o666)
+            publish_snapshot(project.workspace_path(), path, snapshot)
             saved = SavedSnapshot(
                 id=snapshot_id,
                 name=clean,
@@ -563,6 +571,14 @@ class HistoryManager:
         ]
         history.snapshots = [saved for saved in history.snapshots if saved.id not in expired]
         return expired
+
+
+def _step_missing(entry: HistoryEntry) -> CodedValueError:
+    log.warning("History snapshot %s is missing or unreadable", entry.snapshot_file)
+    return CodedValueError(
+        "History can't use that step because its saved state is missing.",
+        code="history_step_missing",
+    )
 
 
 def _expired(deleted_at: str) -> bool:

@@ -78,14 +78,15 @@ episode/
     └── snapshots/
         ├── abc123.json           # editable-state snapshot
         └── def456.json
+objects/                          # word and combined blobs the project and every snapshot name by sha256
 ```
 
-Each snapshot stores a **full copy** of editable v2 sections. A history move restores its destination directly:
+Each snapshot stores the editable v2 sections as compact JSON, **by reference for the words**: `transcripts` holds `words_ref`, `archived` ranges and a combined ref, and the blobs live once in `objects/`. A comment, a cut or a timeline edit therefore adds kilobytes, and only a changed word adds a new blob. A history move restores its destination directly:
 
 - `sources` (camera files keep their `video` and `storage`), `timeline` (tracks + clips, plus `cameras` and `program` once a project has video), `editorial`, `transcripts` (per_track + combined)
 - `mix`, `social`, `feed` (podcast listing pins, guid and first export time; see [podcast-feed.md](podcast-feed.md)), `review` (timeline comments; the review versions travel in each snapshot but a history move does not restore them), `render_last_completed_step`
 
-A snapshot carries no format version, so every read of a history or named snapshot runs `migrate_snapshot_dict` (`models/project_steps.py`: the legacy bleed strip, the `agent:suggest` reason rewrite and the word `text_source` step), and `podcast episode upgrade` runs it on the copied snapshots. A word whose `text_source` is `asr` is omitted from a snapshot only when its `confidence` is not exactly `1.0`, so reading a snapshot twice never changes it.
+A snapshot file starts with a `version` key (the project format that wrote it) and holds the same references as the project file. A file with no `version` was written at 2.27 or earlier. Reading it (`project.snapshot_objects.read_snapshot_file`, the one reader of history and named snapshots) runs `migrate_snapshot_dict` (`models/project_steps.py`: the legacy bleed strip, the `agent:suggest` reason rewrite and the word `text_source` step), then the format steps from 2.27 (`migrate_snapshot` in `models/project_format.py`), which pack its inline words into blobs held in memory. Reading never writes and never rewrites the file. The next time such a snapshot is saved as a named snapshot, its blobs are published first. `podcast episode upgrade` rewrites the copied `history/snapshots` and `history/saved` files the same way. Undo, Redo and go-to-step decode the words through the one hydrate function (`project.transcript_objects.hydrate_section`) and read the snapshot again once if a blob went missing in between; a blob that is still missing refuses the move with `project_unreadable` and leaves the project as it was.
 
 Undo/redo restores the snapshot and **`ProjectStore.commit()`** writes `episode.sharecut`.
 
@@ -103,7 +104,7 @@ For older saved histories, Undo and Redo skip a legacy `after publish review ver
 
 An Undo or Redo with nothing to move to raises `CodedValueError` with code `nothing_to_undo` or `nothing_to_redo` (host route 400, MCP `error_code`, guest 400 with "There is nothing to undo." / "There is nothing to redo."; a guest whose latest step is someone else's gets `nothing_of_yours_to_undo` / `nothing_of_yours_to_redo`, below), and a refused Undo leaves the in-memory cursor where it was.
 
-Snapshot files are written atomically (a temp file in the same directory, then a replace), so a crash leaves the old file or the new one and never a truncated one. Normalized snapshot comparison state is cached in memory per `(resolved_path, file_stamp)` (`read_history_snapshot_normalized`) so warm commits avoid re-reading and re-dumping unchanged snapshot files while out-of-band modifications, corruption, or deletion still miss the cache and trigger `STATE_DIFFERS` / `SNAPSHOT_UNREADABLE`.
+Snapshot files are written atomically (a temp file in the same directory, then a replace), so a crash leaves the old file or the new one and never a truncated one. Snapshots are compared by their stored form, so the words compare by reference and a comparison reads no blob (`read_history_snapshot_normalized`); a missing, corrupt or deleted snapshot file still gives `SNAPSHOT_UNREADABLE`.
 
 History normally retains up to 400 recent snapshots (`HISTORY_ENTRY_LIMIT = 400`; `baseline_entry_id` identifies the preserved initial snapshot while `entries[0].label == "initial"` or fewer than 400 entries exist). Pruning removes only the oldest
 undo entries, keeps adjacent `before …` / `after …` edit pairs together, and never
@@ -159,8 +160,8 @@ then one snapshot per changed editable state. Disabled focus and tighten steps,
 and a music-free mix step, still commit their progress but add no snapshot.
 The final run save also reuses the current snapshot when editable state is unchanged.
 
-History publication is ordered: a new snapshot is written completely before
-`history/index.json` is updated. The index is published with an atomic replace,
+History publication is ordered: the blobs a snapshot names are written first, then the snapshot is written completely, then
+`history/index.json` is updated, then `episode.sharecut`. The index is published with an atomic replace,
 so concurrent readers observe either the previous complete index or the new
 complete index, never a truncated JSON file. Code reads the index through `project.store.read_history_index` (absent: `None`; unreadable or invalid: `ValueError`), and each caller chooses its fallback.
 `HistoryCheckpoint` in `project/history/rollback.py` owns failure recovery for both mutation
