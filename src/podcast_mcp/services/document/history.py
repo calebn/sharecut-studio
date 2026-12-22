@@ -444,8 +444,8 @@ class HistoryService:
             raise CodedValueError(
                 "history diff index out of range", code="history_index_out_of_range"
             )
-        before = self._mgr._read_snapshot(self.ws.project, entries[from_idx])
-        after = self._mgr._read_snapshot(self.ws.project, entries[to_idx])
+        before = self._mgr._read_step(self.ws.project, entries[from_idx])
+        after = self._mgr._read_step(self.ws.project, entries[to_idx])
         raw = diff_snapshots(before, after)
         after_entry = entries[to_idx]
         return PopulatedHistoryDiffResult(
