@@ -217,10 +217,6 @@ function buildK4Report(
 
 /**
  * Pick the highest safe video keeper tier per `D-video-keeper-tiers`.
- *
- * K2 requires an MP4 muxer, Worker `MediaStreamTrackProcessor` and
- * `VideoEncoder` (Chromium's window-only MSTP falls through to K3/K4), enforces the
- * 700 MB audio storage reserve, and catches non-writable OPFS in private windows.
  */
 export function detectVideoKeeperCapabilities(
   input: KeeperEnvironmentInput,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { concatBytes, fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
+import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import { startBrowserVideoCapture } from "./browserVideoCapture";
+import { concatBytes } from "./fmp4";
 import {
   K2_MAX_CRASH_LOSS_SEC,
   K3_MAX_CRASH_LOSS_SEC,

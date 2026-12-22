@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { concatBytes, fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
+import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import {
   createCrashableVideoStorage,
   type MediaRecorderEventLike,
@@ -8,6 +8,7 @@ import {
   type VideoPreflightBrowserAdapter,
   type VideoSegmentStorageBackend,
 } from "./index";
+import { concatBytes } from "./keeper/fmp4";
 import type { VideoWriterSink } from "./keeper/videoKeeperRuntime";
 import type { PacerClock } from "./keeper/videoUploadPacer";
 
