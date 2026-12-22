@@ -275,6 +275,29 @@ describe("findMatches", () => {
   });
 });
 
+describe("findMatches over turns it has searched before", () => {
+  const queries = ["room", "Room", "the", "small room", "so um", "one. Thanks"];
+
+  it("gives the hits a fresh copy of the turns gives, in both case modes", () => {
+    const turns = [...SCRIPT_TURNS];
+    for (const caseSensitive of [false, true, false]) {
+      for (const query of queries) {
+        expect(findMatches(turns, query, caseSensitive)).toEqual(
+          findMatches([...SCRIPT_TURNS], query, caseSensitive),
+        );
+      }
+    }
+  });
+
+  it("searches the new text of a new turns array", () => {
+    const before = [side("host:a:0", 0, "one")];
+    expect(findMatches(before, "one", false)).toEqual([{ indices: [0] }]);
+    const after = [side("host:a:0", 0, "two")];
+    expect(findMatches(after, "one", false)).toEqual([]);
+    expect(findMatches(after, "two", false)).toEqual([{ indices: [0] }]);
+  });
+});
+
 describe("findCountText", () => {
   it("counts from one, says when nothing matches and stays silent for no query", () => {
     expect(findCountText("room", 12, 2)).toBe("3 of 12");
