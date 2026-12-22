@@ -398,6 +398,13 @@ Originals are never changed or deleted. Undo points the sources back at the
 originals and keeps the copies, which the next collect reuses instead of copying
 again when the file's sha256 is known.
 
+In the Studio's Video cameras panel, a camera whose files are kept in place shows
+**Collect media** with the count. The first press only plans the copy and shows
+the files and size; **Copy into project** does it (`POST /api/video/cameras/collect`).
+A camera file whose original is gone shows **Offline: relink to use**, and one
+freed to your bucket shows **In your bucket** (`file_state` in
+`GET /api/video/cameras`: `present`, `missing` or `released`).
+
 ## Encoding and 4K
 
 ### Decision: Hardware encoders first, OpenH264 only on Linux and Windows N
@@ -833,6 +840,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/discover-folder` | `host_gate` | `video_ingest:video_cameras_discover_folder` |
 | `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
+| `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
 | `PUT` | `/api/video/cameras/{camera_id}/reframe` | `host_gate` | `video_reframe:video_camera_reframe_set` |

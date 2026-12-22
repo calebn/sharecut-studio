@@ -39,6 +39,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `POST` | `/api/video/cameras/discover-folder` | `host_gate` | Discover Riverside/Zoom/SquadCast/Zencastr/generic camera folders and suggest dialogue tracks |
 | `POST` | `/api/video/cameras/import` | `host_gate` | Import camera source files into the project |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | Sync camera clocks against the audio timeline |
+| `POST` | `/api/video/cameras/collect` | `host_gate` | Collect media: copy camera files kept in place into the project (dry run unless `apply`) |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | Relink missing camera media to a new path |
 
 ### Proxies, assets & cache storage

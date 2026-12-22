@@ -9,14 +9,15 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
-from podcast_mcp.models import Camera, CameraMedia, EpisodeProject, load_project
+from podcast_mcp.models import Camera, CameraMedia, EpisodeProject, SourceRecording, load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     SyncEvidence,
     VideoImportOptions,
+    collect_media,
     import_video_camera,
     plan_vendor_video_folder,
     relink_camera_media,
@@ -93,6 +94,7 @@ class VideoCameraMediaResponse(BaseModel):
     display_width: int | None = None
     display_height: int | None = None
     codec: str | None = None
+    file_state: Literal["present", "missing", "released"] = "present"
     synced: bool
     sync: list[VideoCameraSyncSummaryResponse]
 
@@ -111,6 +113,43 @@ class VideoCameraResponse(BaseModel):
     wide: bool
     media: list[VideoCameraMediaResponse]
     framing_default: VideoCameraFramingResponse | None = None
+
+
+class VideoCollectRequest(_StrictInput):
+    apply: StrictBool = False
+
+
+CollectItemStatus = Literal[
+    "would_collect",
+    "collected",
+    "inside",
+    "offline",
+    "changed",
+    "not_file",
+    "no_space",
+    "failed",
+]
+
+
+class VideoCollectItemResponse(BaseModel):
+    path: str
+    status: CollectItemStatus
+    dest: str | None = None
+    bytes: int
+    error: str | None = None
+
+
+class VideoCollectResponse(BaseModel):
+    apply: bool
+    would_collect: int
+    collected: int
+    inside: int
+    offline: int
+    failures: int
+    bytes_to_copy: int
+    bytes_copied: int
+    free_bytes: int | None = None
+    items: list[VideoCollectItemResponse]
 
 
 class VideoCamerasResponse(BaseModel):
@@ -322,6 +361,20 @@ def _import_options(
     return replace(opts, sync_evidence=evidence)
 
 
+def _file_state(
+    source: SourceRecording | None, workspace: Path
+) -> Literal["present", "missing", "released"]:
+    """Whether a camera file is on this computer: the offline slate reads it."""
+    if source is None:
+        return "missing"
+    remote = source.storage.remote if source.storage is not None else None
+    stored = Path(source.path).expanduser()
+    found = (stored if stored.is_absolute() else workspace / stored).is_file()
+    if found:
+        return "present"
+    return "released" if remote is not None and remote.released else "missing"
+
+
 def _media_view(
     project: EpisodeProject, media: CameraMedia, workspace: Path
 ) -> VideoCameraMediaResponse:
@@ -369,6 +422,7 @@ def _media_view(
         display_width=disp_w,
         display_height=disp_h,
         codec=video.codec if video is not None else None,
+        file_state=_file_state(source, workspace),
         synced=any(row.usable for row in media.sync),
         sync=sync_rows,
     )
@@ -585,4 +639,38 @@ def video_cameras_discover_folder(
         unmatched_relpaths=[_scrub_display_path(p, workspace) for p in result.unmatched_relpaths],
         scanned_files=result.scanned_files,
         truncated=result.truncated,
+    )
+
+
+@router.post("/api/video/cameras/collect", response_model=VideoCollectResponse)
+def video_cameras_collect(
+    body: VideoCollectRequest,
+    request: Request,
+    path: str | None = Query(None),
+) -> VideoCollectResponse:
+    """Collect media: copy files kept in place into the project; a dry run unless ``apply``."""
+    _require_video_enabled()
+    project_path = _require_active_project_path(request, path)
+    workspace = project_path.parent
+    wire = _call(lambda: collect_media(str(project_path), apply=body.apply).wire())
+    return VideoCollectResponse(
+        apply=wire["apply"],
+        would_collect=wire["would_collect"],
+        collected=wire["collected"],
+        inside=wire["inside"],
+        offline=wire["offline"],
+        failures=wire["failures"],
+        bytes_to_copy=wire["bytes_to_copy"],
+        bytes_copied=wire["bytes_copied"],
+        free_bytes=wire["free_bytes"],
+        items=[
+            VideoCollectItemResponse(
+                path=_scrub_display_path(item["path"], workspace),
+                status=item["status"],
+                dest=_scrub_display_path(item["dest"], workspace) if item["dest"] else None,
+                bytes=item["bytes"],
+                error=item["error"],
+            )
+            for item in wire["items"]
+        ],
     )

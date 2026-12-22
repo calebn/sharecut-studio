@@ -22,6 +22,7 @@ import {
   type VideoIngestTrackOption,
 } from "../video/videoIngestTracks";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
+import { VideoCollectMedia } from "./VideoCollectMedia";
 
 const SECTION_LABEL = "Video cameras";
 const REFRESH_BUSY_REASON = "Refreshing cameras.";
@@ -146,8 +147,11 @@ export function VideoIngestPanelView({
   onOpenReframe,
   onOpenMonitor,
   trackOptions,
+  projectPath,
 }: {
   readonly model: VideoIngestModel;
+  /** The open project; Collect media is shown only when it is known. */
+  readonly projectPath?: string;
 } & VideoIngestPanelProps) {
   const folderPathId = useId();
   const searchRootsId = useId();
@@ -273,6 +277,11 @@ export function VideoIngestPanelView({
                         <span className="video-ingest-meta">
                           {mediaSummary(media)}
                         </span>
+                        {media.file_state === "missing" ? (
+                          <Pill tone="warning">Offline: relink to use</Pill>
+                        ) : media.file_state === "released" ? (
+                          <Pill tone="neutral">In your bucket</Pill>
+                        ) : null}
                         <Pill tone={media.synced ? "ok" : "warning"}>
                           {syncSummaryLabel(media)}
                         </Pill>
@@ -303,6 +312,15 @@ export function VideoIngestPanelView({
               );
             })}
           </ul>
+          {projectPath ? (
+            <VideoCollectMedia
+              key={projectPath}
+              projectPath={projectPath}
+              cameras={model.cameras}
+              busy={model.busy}
+              onCollected={model.refresh}
+            />
+          ) : null}
         </>
       ) : model.loading && !model.error ? (
         <p className="video-ingest-meta" role="status">
@@ -559,6 +577,7 @@ function VideoIngestPanelHost({
   return (
     <VideoIngestPanelView
       model={model}
+      projectPath={projectPath}
       trackOptions={trackOptions}
       onOpenReframe={onOpenReframe}
       onOpenMonitor={onOpenMonitor}
