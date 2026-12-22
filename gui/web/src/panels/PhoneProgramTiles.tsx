@@ -32,7 +32,7 @@ function wantOf(item: AngleStripItem): PickWant {
 export function PhoneProgramTiles({
   onSwitch,
 }: {
-  /** A press put one camera in the Program, so the preview shows the show again. */
+  /** A press switched the Program, so the preview shows the show again. */
   readonly onSwitch: () => void;
 }) {
   const program = useDawStore((s) => s.project?.video);
@@ -62,9 +62,7 @@ export function PhoneProgramTiles({
             disabledReason={refused}
             onClick={() => {
               switchTo(item);
-              if (typeof pick !== "string" && item.tileKind !== "grid") {
-                onSwitch();
-              }
+              if (typeof pick !== "string") onSwitch();
             }}
           >
             {item.gridLayout

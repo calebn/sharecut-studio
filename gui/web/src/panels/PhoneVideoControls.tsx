@@ -14,15 +14,12 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import type {
-  PhoneMonitorSize,
-  PhoneSheetDetent,
-} from "../video/compositorLayout";
 import {
-  type MonitorSlotMediaInput,
-  type SlotBadge,
-  slotBadgeAt,
-} from "../video/monitorSlotMedia";
+  ASPECT_RATIOS,
+  type PhoneMonitorSize,
+  type PhoneSheetDetent,
+} from "../video/compositorLayout";
+import { type SlotBadge, slotBadgeAt } from "../video/monitorSlotMedia";
 import type {
   CompactReframeAction,
   CompactReframeButton,
@@ -35,6 +32,7 @@ import {
   type NormalizedFrameBox,
 } from "../video/videoReframeMath";
 import { PhoneFramedCamera, PhoneProgramTiles } from "./PhoneProgramTiles";
+import { PhoneShowTiles } from "./PhoneShowTiles";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 import { VideoPrepareStatus } from "./VideoPrepareStatus";
@@ -92,8 +90,10 @@ function buttonDisabledReason(
   btn: CompactReframeButton,
   busy: boolean,
   hasSyncedCamera: boolean,
+  hasCamera: boolean,
 ): string | undefined {
   if (busy) return BUSY_REASON;
+  if (!hasCamera) return "The show has no camera here.";
   if (!hasSyncedCamera) return "Wait for camera sync to finish.";
   if (btn.disabled) return "Already at framing limit.";
   return undefined;
@@ -152,31 +152,13 @@ export function PhoneVideoControlsView({
       sourceAspect,
     ],
   );
-  const previewEntry = useMemo<MonitorSlotMediaInput | undefined>(() => {
-    if (effectiveMonitorSize === "off" || !model.activeCamera) {
-      return undefined;
-    }
-    return {
-      quickFp: model.activeQuickFp,
-      manifest: model.activeManifest,
-      still: null,
-      tierDecision: model.tierDecision,
-      timeline: model.activeTimeline,
-    };
-  }, [
-    effectiveMonitorSize,
-    model.activeCamera,
-    model.activeManifest,
-    model.activeQuickFp,
-    model.activeTimeline,
-    model.tierDecision,
-  ]);
-
+  const previewOn = effectiveMonitorSize !== "off";
+  const previewEntry = previewOn ? model.activeEntry : null;
+  const emptyBadge =
+    previewOn && model.followsShow ? "no_picture" : model.tierDecision.tier;
   // Renders again only when the badge changes, not on each tick.
   const badge = useDaw(() =>
-    previewEntry
-      ? slotBadgeAt(previewEntry, readPlayheadSec())
-      : model.tierDecision.tier,
+    previewEntry ? slotBadgeAt(previewEntry, readPlayheadSec()) : emptyBadge,
   );
 
   return (
@@ -234,7 +216,7 @@ export function PhoneVideoControlsView({
         <p className="phone-video-meta">
           {`Monitor: ${effectiveMonitorSize} · Script floor: ${model.angleSheet.sheet.visibleScriptLines} lines${model.angleSheet.sheet.clamped ? " (clamped)" : ""}`}
         </p>
-        {effectiveMonitorSize !== "off" && model.activeCamera ? (
+        {previewOn && (model.showFrame || model.activeCamera) ? (
           <div
             className="phone-video-preview"
             data-size={effectiveMonitorSize}
@@ -246,30 +228,46 @@ export function PhoneVideoControlsView({
               className="phone-video-preview-stage"
               style={
                 {
-                  "--phone-source-aspect": String(sourceAspect),
+                  "--phone-source-aspect": String(
+                    model.showFrame
+                      ? ASPECT_RATIOS[model.reframeState.aspectRatio].aspect
+                      : sourceAspect,
+                  ),
                 } as CSSProperties
               }
             >
-              <VideoMonitorSlotMedia
-                entry={previewEntry}
-                fit="contain"
-                lipOffsetMs={0}
-                reloadEpoch={model.reloadEpoch}
-              />
-              <div
-                className="phone-video-crop-box"
-                data-auto-framed={
-                  model.reframeState.autoFramed ? "true" : undefined
-                }
-                aria-hidden="true"
-                style={phoneCropBoxStyle(cropBox)}
-              />
+              {model.showFrame ? (
+                <PhoneShowTiles
+                  frame={model.showFrame}
+                  loadingCameraIds={model.loadingCameraIds}
+                  reloadEpoch={model.reloadEpoch}
+                />
+              ) : (
+                <>
+                  <VideoMonitorSlotMedia
+                    entry={previewEntry ?? undefined}
+                    fit="contain"
+                    lipOffsetMs={0}
+                    reloadEpoch={model.reloadEpoch}
+                  />
+                  <div
+                    className="phone-video-crop-box"
+                    data-auto-framed={
+                      model.reframeState.autoFramed ? "true" : undefined
+                    }
+                    aria-hidden="true"
+                    style={phoneCropBoxStyle(cropBox)}
+                  />
+                </>
+              )}
             </div>
             <div className="phone-video-preview-overlay">
-              <Pill tone="neutral">{activeCameraLabel}</Pill>
+              <Pill tone="neutral">
+                {model.activeCamera ? activeCameraLabel : "No camera"}
+              </Pill>
               {model.manifestLoading ? (
                 <span className="phone-video-meta">Loading preview…</span>
-              ) : model.activeManifest === null ? (
+              ) : model.activeCamera && model.activeManifest === null ? (
                 <span className="phone-video-meta">Preview unavailable</span>
               ) : null}
             </div>
@@ -318,6 +316,7 @@ export function PhoneVideoControlsView({
               btn,
               model.busy,
               hasSyncedActiveCamera,
+              model.activeCamera !== null,
             );
             const isToggle = btn.kind === "aspect" || btn.kind === "auto_frame";
             return isToggle ? (
@@ -356,6 +355,12 @@ export function PhoneVideoControlsView({
             <Pill tone="warning">Split recommended</Pill>
           ) : null}
         </div>
+        {model.shotHasOwnCrop ? (
+          <p className="phone-video-meta">
+            This shot has its own crop. These buttons change the camera's crop
+            for other shots.
+          </p>
+        ) : null}
       </div>
 
       <InlineError message={model.error} />

@@ -1,0 +1,414 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fetchCameraTimelines,
+  fetchVideoCameras,
+  fetchVideoManifest,
+  type ShowPictureRow,
+  submitDocumentCommand,
+} from "../api";
+import { ModelsContext } from "../models/useModels";
+import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
+import { expectNoA11yViolations } from "../test/a11y";
+import { programCamera, programShot } from "../test/programFixtures";
+import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import {
+  showTimelines,
+  videoCamera,
+  videoCameraMedia,
+  videoManifest,
+} from "../test/videoMonitorFixtures";
+import {
+  moveProgram,
+  pictureHost,
+  showEpisode,
+} from "../test/videoReframeFixtures";
+import type { ProgramView } from "../types/project.generated";
+import { PhoneVideoControls } from "./PhoneVideoControls";
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  cancelVideoPrepare: async () => [],
+  fetchVideoPrepare: async () => [],
+  startVideoPrepare: async () => [],
+  fetchVideoCameras: vi.fn(),
+  fetchCameraTimelines: vi.fn(),
+  fetchVideoManifest: vi.fn(),
+  submitDocumentCommand: vi.fn(),
+}));
+
+const PATH = "/ep-phone-show";
+const NAMES = { "cam-a": "Host", "cam-b": "Guest", "cam-c": "Third" };
+const CAMERAS = Object.entries(NAMES).map(([id, label]) =>
+  programCamera(id, { label }),
+);
+const SHOTS = [
+  programShot("one", 0, 5, "cam-a"),
+  programShot("two", 5, 10, "cam-b", { also: ["cam-a"], layout: 2 }),
+];
+const PICTURE: readonly ShowPictureRow[] = [
+  [0, 5, "cam-a", []],
+  [5, 10, "cam-b", ["cam-a"]],
+  [10, 15, null, []],
+];
+const models = {
+  ...modelsApi({ status: modelStatus(registryRows()) }),
+  video: true,
+};
+const onRender = vi.fn();
+const box = (cx: number, aspect: "16:9" | "9:16" = "16:9") =>
+  ({ aspect, cx, cy: 0.5, zoom: 2 }) as const;
+
+async function openPreview(
+  playheadSec: number,
+  program: Partial<ProgramView> = {},
+) {
+  showEpisode(PATH, { cameras: CAMERAS, shots: SHOTS, ...program });
+  useDawStore.setState({
+    guestMode: null,
+    playheadSec,
+    isPlaying: true,
+    programSession: emptyProgramSession(PATH),
+  });
+  const { container } = render(
+    <ModelsContext.Provider value={models}>
+      <Profiler id="phone" onRender={onRender}>
+        <PhoneVideoControls />
+      </Profiler>
+    </ModelsContext.Provider>,
+  );
+  const preview = await screen.findByRole("region", {
+    name: "Phone video preview",
+  });
+  await waitFor(() => expect(preview.querySelector("video")).not.toBeNull());
+  return { container, preview, user: userEvent.setup() };
+}
+
+const playTo = (playheadSec: number) =>
+  act(() => useDawStore.setState({ playheadSec }));
+const slotsOf = (preview: HTMLElement, kind = "camera") => [
+  ...preview.querySelectorAll<HTMLElement>(`[data-slot-kind="${kind}"]`),
+];
+const videoOf = (preview: HTMLElement, cameraId: string) =>
+  preview.querySelector<HTMLVideoElement>(`video[src*="fp-${cameraId}"]`);
+const cropOf = (preview: HTMLElement, cameraId: string) =>
+  ["left", "width"].map((side) =>
+    videoOf(preview, cameraId)?.style.getPropertyValue(`--slot-media-${side}`),
+  );
+const cropBoxOf = (preview: HTMLElement) =>
+  preview.querySelector(".phone-video-crop-box");
+const stageAspect = (preview: HTMLElement) =>
+  Number(
+    preview
+      .querySelector<HTMLElement>(".phone-video-preview-stage")
+      ?.style.getPropertyValue("--phone-source-aspect"),
+  );
+const press = (name: string) => screen.getByRole("button", { name });
+const pick = (name: string) =>
+  within(
+    screen.getByRole("radiogroup", { name: "Camera to reframe" }),
+  ).getByRole("radio", { name });
+
+describe("PhoneVideoControls playing the show", () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue();
+    vi.mocked(fetchCameraTimelines).mockResolvedValue(
+      showTimelines({}, PICTURE),
+    );
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: Object.entries(NAMES).map(([id, label]) =>
+        videoCamera({
+          camera_id: id,
+          label,
+          media: [
+            videoCameraMedia({ media_id: `m-${id}`, quick_fp: `fp-${id}` }),
+          ],
+        }),
+      ),
+    });
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_path, fp) =>
+      videoManifest({ quick_fp: fp }),
+    );
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.resetAllMocks();
+    useDawStore.setState({
+      project: null,
+      projectPath: "",
+      playheadSec: 0,
+      isPlaying: false,
+      programSession: null,
+    });
+  });
+
+  it("shows every camera of a grid and names the lead", async () => {
+    const { container, preview } = await openPreview(2);
+    expect(slotsOf(preview)).toHaveLength(1);
+    expect(cropBoxOf(preview)).toBeNull();
+
+    playTo(6);
+    expect(slotsOf(preview)).toHaveLength(2);
+    const place = (cameraId: string) => {
+      const slot = videoOf(preview, cameraId)?.closest<HTMLElement>(
+        ".video-monitor-slot",
+      );
+      return Number.parseFloat(
+        slot?.style.getPropertyValue("--slot-left") ?? "",
+      );
+    };
+    expect(place("cam-b")).toBe(0);
+    expect(place("cam-a")).toBeGreaterThan(50);
+    expect(within(preview).getByText("Guest")).toBeVisible();
+    expect(screen.getByText("360p mobile")).toBeVisible();
+    for (const video of preview.querySelectorAll("video")) {
+      expect(video.src).toContain("/360p/");
+    }
+    await expectNoA11yViolations(container);
+  });
+
+  it("says so where the show has no picture", async () => {
+    const { preview } = await openPreview(2);
+    playTo(11);
+    expect(screen.getByText("No picture here")).toBeVisible();
+    expect(within(preview).getByText("No camera")).toBeVisible();
+    expect(preview.querySelector("video")).toBeNull();
+    expect(press("Zoom in")).toHaveAccessibleDescription(
+      "The show has no camera here.",
+    );
+  });
+
+  it("loads the next cut's cameras out of sight and keeps their video", async () => {
+    const { preview } = await openPreview(2);
+    await waitFor(() => expect(videoOf(preview, "cam-b")).not.toBeNull());
+    const next = videoOf(preview, "cam-b");
+    const lead = videoOf(preview, "cam-a");
+    expect(slotsOf(preview, "hidden")).toEqual([
+      next?.closest(".video-monitor-slot"),
+    ]);
+    expect(videoOf(preview, "cam-c")).toBeNull();
+    expect(
+      vi
+        .mocked(fetchVideoManifest)
+        .mock.calls.map(([, fp]) => fp)
+        .sort(),
+    ).toEqual(["fp-cam-a", "fp-cam-b"]);
+
+    playTo(5);
+    expect(within(preview).queryByText("Loading preview…")).toBeNull();
+    expect(videoOf(preview, "cam-b")).toBe(next);
+    expect(videoOf(preview, "cam-a")).toBe(lead);
+    expect(slotsOf(preview, "hidden")).toEqual([]);
+  });
+
+  it("does not render again while a shot plays on", async () => {
+    const { preview } = await openPreview(2);
+    await waitFor(() => expect(videoOf(preview, "cam-b")).not.toBeNull());
+    onRender.mockClear();
+    playTo(2.5);
+    playTo(3);
+    expect(onRender).not.toHaveBeenCalled();
+    playTo(5);
+    expect(onRender).toHaveBeenCalled();
+  });
+
+  it("crops the lead as its shot says and the others by their camera", async () => {
+    const { preview } = await openPreview(6, {
+      cameras: CAMERAS.map((cam) => ({ ...cam, framing_default: box(0.5) })),
+      shots: [
+        programShot("one", 0, 5, "cam-a"),
+        programShot("two", 5, 10, "cam-b", {
+          also: ["cam-a"],
+          layout: 2,
+          framing: [box(0.25)],
+        }),
+      ],
+    });
+    await waitFor(() => expect(videoOf(preview, "cam-a")).not.toBeNull());
+    expect(cropOf(preview, "cam-b")).not.toEqual(cropOf(preview, "cam-a"));
+    expect(screen.getByText(/This shot has its own crop/)).toBeVisible();
+    playTo(2);
+    expect(cropOf(preview, "cam-a")).toEqual(["-50.0000%", "200.0000%"]);
+    expect(screen.queryByText(/This shot has its own crop/)).toBeNull();
+  });
+
+  it("shows a picked camera whole with its crop box, and Show goes back", async () => {
+    const { preview, user } = await openPreview(6);
+    await user.click(pick("Guest"));
+    expect(cropBoxOf(preview)).not.toBeNull();
+    expect(slotsOf(preview)).toEqual([]);
+    expect(preview.querySelectorAll("video")).toHaveLength(1);
+    playTo(2);
+    expect(within(preview).getByText("Guest")).toBeVisible();
+
+    await user.click(pick("Show"));
+    expect(cropBoxOf(preview)).toBeNull();
+    expect(within(preview).getByText("Host")).toBeVisible();
+    expect(slotsOf(preview)).toHaveLength(1);
+  });
+
+  it("shows a reframe before it is saved, and takes it back when that fails", async () => {
+    let fail!: (reason: Error) => void;
+    vi.mocked(submitDocumentCommand).mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const { preview, user } = await openPreview(2);
+    expect(cropOf(preview, "cam-a")[1]).toBe("");
+    await user.click(press("Zoom in"));
+    expect(cropOf(preview, "cam-a")).toEqual(["-12.5000%", "125.0000%"]);
+    await act(async () => fail(new Error("Save failed")));
+    expect(cropOf(preview, "cam-a")[1]).toBe("");
+    expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+  });
+
+  it("keeps a queued reframe on screen, also when the next one fails", async () => {
+    vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
+    const { preview, user } = await openPreview(2);
+    await user.click(press("Zoom in"));
+    expect(cropOf(preview, "cam-a")[1]).toBe("125.0000%");
+    vi.mocked(submitDocumentCommand).mockRejectedValue(new Error("No room"));
+    await user.click(press("Zoom in"));
+    expect(screen.getByRole("alert")).toHaveTextContent("No room");
+    expect(cropOf(preview, "cam-a")[1]).toBe("125.0000%");
+  });
+
+  it("keeps the chosen aspect from camera to camera", async () => {
+    const { preview, user } = await openPreview(2, {
+      cameras: CAMERAS.map((cam, index) =>
+        index === 2 ? { ...cam, framing_default: box(0.5) } : cam,
+      ),
+    });
+    expect(stageAspect(preview)).toBeCloseTo(16 / 9);
+    await user.click(press("Aspect 9:16"));
+    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
+    playTo(6);
+    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
+    expect(press("Aspect 9:16")).toHaveAttribute("aria-pressed", "true");
+    // Stacked, as export places two cameras on a tall frame.
+    const [, second] = slotsOf(preview).map((slot) =>
+      slot.style.getPropertyValue("--slot-width"),
+    );
+    expect(second).toBe("100.0000%");
+    playTo(11);
+    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
+  });
+
+  it("takes the frame back when an aspect press fails or is undone", async () => {
+    const cameras = CAMERAS.map((cam, index) => ({
+      ...cam,
+      framing_default:
+        index === 0 ? null : box(0.5, index === 1 ? "16:9" : "9:16"),
+    }));
+    const { preview, user } = await openPreview(2, { cameras });
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("Save failed"),
+    );
+    await user.click(press("Aspect 9:16"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+    expect(stageAspect(preview)).toBeCloseTo(16 / 9);
+
+    await user.click(press("Aspect 1:1"));
+    await user.click(press("Aspect 9:16"));
+    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
+    const [host, ...others] = cameras;
+    if (!host) throw new Error("A camera expected.");
+    const square = { ...box(0.5), aspect: "1:1" } as const;
+    act(() => {
+      moveProgram({
+        cameras: [{ ...host, framing_default: square }, ...others],
+      });
+    });
+    expect(stageAspect(preview)).toBe(1);
+    act(() => {
+      moveProgram({ cameras });
+    });
+    expect(stageAspect(preview)).toBeCloseTo(16 / 9);
+  });
+
+  it("takes the aspect of the shots' own crops when no camera has one", async () => {
+    const { preview } = await openPreview(2, {
+      shots: [
+        programShot("one", 0, 5, "cam-a"),
+        programShot("two", 5, 10, "cam-b", { framing: [box(0.25, "9:16")] }),
+      ],
+    });
+    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
+    playTo(6);
+    expect(stageAspect(preview)).toBeCloseTo(9 / 16);
+    expect(screen.getByText(/This shot has its own crop/)).toBeVisible();
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+  });
+
+  it("names a grid tile that has no video yet", async () => {
+    let answer!: (manifest: ReturnType<typeof videoManifest>) => void;
+    vi.mocked(fetchVideoManifest).mockImplementation((_path, fp) =>
+      fp === "fp-cam-a"
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve(videoManifest({ quick_fp: fp })),
+    );
+    const { container, preview } = await openPreview(6);
+    const [tile] = slotsOf(preview, "slate");
+    if (!tile) throw new Error("A tile without a picture expected.");
+    expect(tile).toHaveTextContent("Host");
+    expect(tile).toHaveTextContent("Loading…");
+    const place = tile.style.getPropertyValue("--slot-left");
+    expect(Number.parseFloat(place)).toBeGreaterThan(50);
+
+    const none = videoManifest({
+      quick_fp: "fp-cam-a",
+      tiers: {},
+      sprites: [],
+    });
+    await act(async () => answer(none));
+    expect(tile).toHaveTextContent("No video yet");
+    // The other camera has its picture, so its name is only under the preview.
+    expect(within(preview).getAllByText("Guest")).toHaveLength(1);
+    await expectNoA11yViolations(container);
+  });
+
+  it("names a tile whose file is not built at the playhead yet", async () => {
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_path, fp) =>
+      videoManifest({
+        quick_fp: fp,
+        ...(fp === "fp-cam-a" ? { tiers: {} } : {}),
+      }),
+    );
+    const { preview } = await openPreview(6);
+    const tile = (await within(preview).findByText("No video yet")).closest(
+      ".video-monitor-slot",
+    );
+    expect(tile).toHaveTextContent("Host");
+  });
+
+  it("loads no video while it is off", async () => {
+    const { user } = await openPreview(2);
+    await user.click(screen.getByRole("radio", { name: "Off" }));
+    vi.mocked(fetchVideoManifest).mockClear();
+    playTo(6);
+    expect(document.querySelector("video")).toBeNull();
+    expect(fetchVideoManifest).not.toHaveBeenCalled();
+  });
+
+  it("shows one camera with its crop box on a project without a Program", async () => {
+    const { preview } = await openPreview(2, {
+      cameras: CAMERAS.map((cam) => ({ ...cam, synced: false })),
+      shots: [],
+    });
+    expect(cropBoxOf(preview)).not.toBeNull();
+    expect(slotsOf(preview)).toEqual([]);
+    expect(preview.querySelectorAll("video")).toHaveLength(1);
+    playTo(6);
+    expect(within(preview).getByText("Host")).toBeVisible();
+  });
+});

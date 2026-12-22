@@ -135,6 +135,35 @@
   max-block-size: min(16rem, 45dvh);
 }
 
+/* The show's tiles are small here, so all of each one is picture. */
+.phone-video-preview-stage .video-monitor-slot {
+  padding: 0;
+  border: 0;
+}
+
+/* The smallest tile is about 25 px wide, so the text is cut and never wraps. */
+.phone-video-tile-slate {
+  position: relative;
+  z-index: 1;
+  margin: auto;
+  max-inline-size: 100%;
+  font-size: var(--font-size-micro);
+  line-height: 1.2;
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+.phone-video-tile-slate > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-video-tile-slate > span:first-child {
+  color: var(--color-text-primary);
+}
+
 .phone-video-crop-box {
   position: absolute;
   z-index: 1;

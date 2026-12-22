@@ -561,7 +561,7 @@ with axe before the collected results are asserted.
 | fills overlay playhead/speaker quick-picks, saves an inline edit, and jumps to Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | scans Riverside folder, shows Cameras badges, Monitor framing/filmstrip sprites, and hydrates Reframe framing and captions on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Export video and social clip with Burn captions, and prefills Segments reclaim then opens Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
-| renders Phone preview crop box and triggers Auto-frame on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| Auto-frame crops the show in the Phone preview, and a picked camera shows its crop box on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | keeps Guest Review strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Guest Review picture, toggles data saver, attaches/removes frame, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Guest Review picture with 9:16 portrait aspect geometry, passes axe, and avoids overflow on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |

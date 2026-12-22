@@ -893,9 +893,22 @@ export places them. 5-up and bigger appear once the project has that many camera
 or more cameras on screen, or a show that has that many at any point, they play from the
 360p files, since each tile is small.
 
-The phone preview shows the show's lead camera at the playhead, without the other cameras
-of a grid. The crop box and the reframe buttons are for that camera. Picking one in
-"Camera to reframe" shows that camera instead, and **Show** there goes back to the show.
+The phone preview plays the show the same way: every camera on screen with its crop, and the
+next row's cameras loaded out of sight. It plays the 360p files however few cameras are on
+screen, and shows a still while paused as the monitor does. A camera with no picture there
+yet shows its name and "No video yet".
+
+The reframe buttons act on the lead camera, and the picture shows the new crop before it is
+saved. A shot with its own crop keeps it, and a line under the buttons says so. The frame
+keeps one aspect from cut to cut: the one last pressed in the reframe row, for as long as the
+camera it was pressed for has it, so the frame goes back when the press is not saved or is
+undone. Before a press it is that of the first camera with a crop, then of the first shot with
+one, then 16:9. Only an aspect press changes the aspect a camera's crop is saved with. Zoom,
+pan and **Auto-frame** keep it, and give a camera without a crop the frame's aspect.
+
+Picking a camera in "Camera to reframe" shows all of its picture with a crop box over it, and
+**Show** there goes back to the show. A project without a Program always shows one camera
+this way.
 
 While paused, the monitor shows the playback file at the exact frame. A full-resolution
 still takes its place only when **Capture frame** made one of that frame. Without a
@@ -1013,10 +1026,10 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 ## Studio & Guest UI surfaces
 
 - **Desktop Studio (`VideoStudioHost.tsx`, `VideoWorkspacePanel.tsx`):** 9 workspace tabs (`VIDEO_WORKSPACE_TABS` in `useVideoWorkspace.ts`: `monitor`, `cameras`, `program`, `reframe`, `overlays`, `export`, `segments`, `multipart`, `capture`), live `<video>` / `<img>` monitor (`gui/web/src/panels/VideoMonitorSlotMedia.tsx` + `gui/web/src/panels/videoElementSync.ts`), and `VideoFilmstripBar.tsx`.
-- **Phone Edit (`PhoneVideoControls.tsx`):** `Off` / `Mini` / `Full` monitor modes, `Collapsed` / `Half` / `Expanded` detents, and compact reframe controls for the show's lead camera, or the one picked in "Camera to reframe". On a project that shows a Program, its camera, **Wide** and **Grid** buttons (`PhoneProgramTiles.tsx`) send the same commands as 1 to 9, W and G, and the pressed one is what the Program shows at the playhead, or the angle of the selected shot. A camera or **Wide** press also takes the preview back to the show. A grid leaves the reframed camera as it was.
+- **Phone Edit (`PhoneVideoControls.tsx`):** `Off` / `Mini` / `Full` monitor modes, `Collapsed` / `Half` / `Expanded` detents, a preview of the show as it is cut, and compact reframe controls for its lead camera, or the one picked in "Camera to reframe". On a project that shows a Program, its camera, **Wide** and **Grid** buttons (`PhoneProgramTiles.tsx`) send the same commands as 1 to 9, W and G, and the pressed one is what the Program shows at the playhead, or the angle of the selected shot. A press also takes the preview back to the show.
 - **Record Room (`RecordRoomLiveVideo.tsx`, `gui/web/src/record/keeper/videoCapabilities.ts`):** deny-by-default camera toggle plus K2/K3/K4 browser keeper preflight.
 - **Guest Review with Picture (`GuestReviewPicture.tsx`, `ReviewPictureView.tsx`, `GET /api/review/{token}/project`, `GET`/`HEAD /api/review/{token}/picture/{quick_fp}/{asset_path:path}`):** populates `review_picture` on `ReviewProjectViewResponse` via `VideoProxyService.build_guest_review_picture`, lays the cached files along the edited timeline (cuts, moved clips, sync, shots and clip speed, through `SessionTimeline.picture_spans` and `camera_spans`, the mapping export uses), so each manifest entry says which stretch of the episode it covers, where in its file that stretch starts (`mediaStartSec`) and how fast it runs (`mediaRate`, 0 holds a frame), and a stretch with no camera or no cached file has no entry and shows "No picture here", keeps the published mapping on a pinned Viewer or Commenter link and the paused one on a paused link (stored as `picture` in `timeline.json`, and only files it names are served there; a version published before this shows the current edit), renders live `<video>` (`proxy_360p` / `proxy_540p`) and `<img data-media-kind="still">` (`full_res_still`) synced via `attachVideoElementClockSync`, omits Deliver Listen (`isDeliverListenShare`), surfaces pinned manifest state on frozen versions, and attaches/removes frame anchors (`onAttachFrame`) on timeline comments.
-- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `frameSourceTiers`, `lipSyncCalibration`, `mapReviewShareToPicture`, `monitorSlotMedia`, `phoneEditControls`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `frameSourceTiers`, `lipSyncCalibration`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
 

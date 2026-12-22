@@ -28,9 +28,10 @@ import {
 import { BUSY_REASON } from "../ui/disabledReason";
 import type {
   AspectRatio,
-  CompositorFramePlan,
   CompositorSlotPlan,
+  FitMode,
 } from "../video/compositorLayout";
+import { slotPlaceVars } from "../video/monitorFrame";
 import type { MonitorLayout } from "../video/monitorHelpers";
 import {
   EMPTY_MONITOR_OVERLAY_BUNDLE,
@@ -44,11 +45,10 @@ import {
   slotFileTime,
 } from "../video/monitorSlotMedia";
 import { gridLabel, gridsFor } from "../video/programGrids";
-import { savedCameraFraming } from "../video/videoReframeMath";
+import { MonitorCameraSlots } from "./MonitorCameraSlots";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { ConnectedVideoFilmstripBar } from "./VideoFilmstripBar";
 import { ConnectedVideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
-import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 import { VideoPrepareStatus } from "./VideoPrepareStatus";
 
 const SECTION_LABEL = "Video monitor";
@@ -106,21 +106,6 @@ function createSpriteUrlResolver(
     const assetUrl = buildMonitorAssetUrl(quickFp, safeAssetKey);
     return assetUrl ? withSessionTokenQuery(assetUrl) : null;
   };
-}
-
-function slotStyle(
-  slot: CompositorSlotPlan,
-  plan: CompositorFramePlan,
-): CSSProperties {
-  const w = Math.max(1, plan.canvasWidth);
-  const h = Math.max(1, plan.canvasHeight);
-  return {
-    "--slot-left": `${((slot.slotRect.x / w) * 100).toFixed(4)}%`,
-    "--slot-top": `${((slot.slotRect.y / h) * 100).toFixed(4)}%`,
-    "--slot-width": `${((slot.slotRect.width / w) * 100).toFixed(4)}%`,
-    "--slot-height": `${((slot.slotRect.height / h) * 100).toFixed(4)}%`,
-    "--slot-z": String(slot.zIndex),
-  } as CSSProperties;
 }
 
 function formatLipOffsetMs(offsetMs: number): string {
@@ -205,7 +190,7 @@ function SlateSlot({
       className="video-monitor-slot"
       data-slot-kind="slate"
       data-slate={slot.slate}
-      style={slotStyle(slot, model.framePlan)}
+      style={slotPlaceVars(slot, model.framePlan) as CSSProperties}
     >
       <div className="video-monitor-slot-top">
         <span>{camera ? camera.label.trim() || camera.camera_id : label}</span>
@@ -215,63 +200,41 @@ function SlateSlot({
   );
 }
 
-/** One camera on screen, or loaded out of sight for the next cut. */
-function CameraSlot({
+/** The name and badges over one camera on screen. */
+function CameraSlotLabels({
   model,
   entry,
+  fit,
 }: {
   readonly model: VideoMonitorModel;
   readonly entry: CameraMonitorState;
+  readonly fit: FitMode;
 }) {
   const { camera_id: cameraId, label } = entry.camera;
-  const saved = useDaw((s) => savedCameraFraming(s.project?.video, cameraId));
-  const slot = model.framePlan.slots.find(
-    (item) => item.kind === "camera" && item.cameraId === cameraId,
-  );
-  if (!slot && !model.hiddenCameraIds.includes(cameraId)) return null;
-  const isSelected = cameraId === model.selectedCameraId;
   const name = label.trim() || cameraId;
   return (
-    <div
-      className="video-monitor-slot"
-      data-slot-kind={slot ? "camera" : "hidden"}
-      data-selected={(slot && isSelected) || undefined}
-      aria-hidden={!slot || undefined}
-      style={slot && slotStyle(slot, model.framePlan)}
-    >
-      <VideoMonitorSlotMedia
-        entry={entry}
-        fit={slot?.fit ?? "cover"}
-        lipOffsetMs={model.lipOffsetMs}
-        framing={(slot?.slotIndex === 0 ? model.leadCrop : null) ?? saved}
-        sourceUv={slot?.sourceUv}
-        reloadEpoch={model.reloadEpoch}
-      />
-      {slot ? (
-        <>
-          <div className="video-monitor-slot-top">
-            {model.layout === "program" ? (
-              // A button here would drop the keyboard focus at the next cut.
-              <span>{name}</span>
-            ) : (
-              <ToggleButton
-                className="video-monitor-cam-select"
-                quiet
-                pressed={isSelected}
-                onClick={() => model.setSelectedCameraId(cameraId)}
-              >
-                {name}
-              </ToggleButton>
-            )}
-            <SlotBadgePill entry={entry} readTargetSec={model.readTargetSec} />
-          </div>
-          <div className="video-monitor-slot-meta">
-            <span>{slot.fit}</span>
-            <SlotAsset entry={entry} readTargetSec={model.readTargetSec} />
-          </div>
-        </>
-      ) : null}
-    </div>
+    <>
+      <div className="video-monitor-slot-top">
+        {model.layout === "program" ? (
+          // A button here would drop the keyboard focus at the next cut.
+          <span>{name}</span>
+        ) : (
+          <ToggleButton
+            className="video-monitor-cam-select"
+            quiet
+            pressed={cameraId === model.selectedCameraId}
+            onClick={() => model.setSelectedCameraId(cameraId)}
+          >
+            {name}
+          </ToggleButton>
+        )}
+        <SlotBadgePill entry={entry} readTargetSec={model.readTargetSec} />
+      </div>
+      <div className="video-monitor-slot-meta">
+        <span>{fit}</span>
+        <SlotAsset entry={entry} readTargetSec={model.readTargetSec} />
+      </div>
+    </>
   );
 }
 
@@ -451,14 +414,16 @@ export function VideoMonitorPanel({
           {slates.map((slot) => (
             <SlateSlot key={slot.slotIndex} model={model} slot={slot} />
           ))}
-          {/* In camera order, so that a cut keeps and never moves a playing video. */}
-          {model.cameras.map((entry) => (
-            <CameraSlot
-              key={entry.camera.camera_id}
-              model={model}
-              entry={entry}
-            />
-          ))}
+          <MonitorCameraSlots
+            frame={model}
+            lipOffsetMs={model.lipOffsetMs}
+            reloadEpoch={model.reloadEpoch}
+            selectedCameraId={model.selectedCameraId}
+          >
+            {(entry, slot) => (
+              <CameraSlotLabels model={model} entry={entry} fit={slot.fit} />
+            )}
+          </MonitorCameraSlots>
           {hasOverlays && showOverlays ? (
             <ConnectedVideoMonitorOverlayLayers
               bundle={overlayBundle}

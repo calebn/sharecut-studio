@@ -342,6 +342,26 @@ export function framingToNormalizedBox(
 }
 
 /**
+ * The aspect to auto-frame a camera for when its crop is saved for one and shown
+ * in another. The smaller crop, as one as wide as the picture is always centered
+ * and would lose the face in the other.
+ */
+export function autoFrameAspect<A extends CropReframeAspect>(
+  savedAspect: A,
+  shownAspect: A,
+  sourceAspect: number,
+): A {
+  const areaOf = (targetAspect: A) => {
+    const { baseW, baseH } = resolveCropBaseDimensions({
+      targetAspect,
+      sourceAspect,
+    });
+    return baseW * baseH;
+  };
+  return areaOf(shownAspect) < areaOf(savedAspect) ? shownAspect : savedAspect;
+}
+
+/**
  * Convert a normalized `[0, 1]` crop box back into clamped `{ cx, cy, zoom }`,
  * inverting `framingToNormalizedBox` for `(targetAspect, sourceAspect)`.
  */
