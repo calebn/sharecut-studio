@@ -195,3 +195,15 @@ describe("noteItems author.id and created_ns seq", () => {
     expect(sortNotes(items).map((item) => item.id)).toEqual(["a", "b", "c"]);
   });
 });
+
+describe("noteItems authors who share a name", () => {
+  it("names the author by the room's label", () => {
+    const [note] = noteItems(
+      recordSnapshot({
+        participants: [{ ...guest, display_label: "Bo (2)" }],
+        comments: [comment("1", "p_g", "Okay")],
+      }),
+    );
+    expect(note?.author.name).toBe("Bo (2)");
+  });
+});

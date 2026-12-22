@@ -181,3 +181,16 @@ describe("takeInputs per-person status", () => {
     );
   });
 });
+
+describe("takeInputs people who share a name", () => {
+  it("names them by the room's label", () => {
+    const [take] = takeInputs(
+      recordSnapshot({
+        ...stopped(undefined),
+        participants: [host, { ...guest, display_label: "Bo (2)" }],
+      }),
+      [],
+    );
+    expect(take?.people.map((person) => person.name)).toContain("Bo (2)");
+  });
+});

@@ -22,6 +22,7 @@ import {
   hostGoneMidTake,
   joinHere,
   joinMic,
+  joinNameNote,
   storageSeenBy,
 } from "./guestRoomModel";
 import type { OwnTakeOutcome } from "./guestTakeOutcome";
@@ -269,8 +270,12 @@ describe("joinHere", () => {
       ],
     });
     expect(joinHere(snapshot, me)).toEqual([
-      { person: { name: "Hana", colorIndex: 0 }, role: "host" },
-      { person: { name: "Cy", colorIndex: 2 }, role: "guest" },
+      {
+        person: { name: "Hana", colorIndex: 0 },
+        given: "Hana",
+        role: "host",
+      },
+      { person: { name: "Cy", colorIndex: 2 }, given: "Cy", role: "guest" },
     ]);
     expect(joinHere(null, null)).toEqual([]);
   });
@@ -1633,5 +1638,68 @@ describe("storageSeenBy", () => {
     expect(seen(false, true)).toBeUndefined();
     expect(seen(true, false)).toBeUndefined();
     expect(storageSeenBy(null, me(true))).toBeUndefined();
+  });
+});
+
+describe("joinNameNote", () => {
+  const ava = recordParticipant({ participant_id: "a", display_name: "Ava" });
+  const mine = recordParticipant({
+    participant_id: "p_g",
+    display_name: "Guest",
+  });
+  const room = (...participants: (typeof ava)[]) =>
+    recordSnapshot({ participants: [host, ...participants] });
+
+  it("says how you will show when the typed name is already here", () => {
+    expect(joinNameNote(room(ava, mine), mine, " áva ")).toBe(
+      "Ava is already here. You'll show as áva (2).",
+    );
+  });
+
+  it("skips numbers that someone, here or gone, already holds", () => {
+    const gone = recordParticipant({
+      participant_id: "b",
+      display_name: "Ava",
+      display_label: "Ava (2)",
+      connected: false,
+    });
+    expect(joinNameNote(room(ava, gone, mine), mine, "Ava")).toBe(
+      "Ava is already here. You'll show as Ava (3).",
+    );
+  });
+
+  it("keeps the number the room already gave you", () => {
+    const me2 = { ...mine, display_name: "Ava", display_label: "Ava (2)" };
+    expect(joinNameNote(room(ava, me2), me2, "Ava")).toBe(
+      "Ava is already here. You'll show as Ava (2).",
+    );
+  });
+
+  it("is silent when the name is free, gone, empty or already yours", () => {
+    const left = { ...ava, connected: false };
+    const first = { ...mine, display_name: "Ava" };
+    const later = { ...ava, display_label: "Ava (2)" };
+    expect(joinNameNote(room(ava, mine), mine, "Ben")).toBeNull();
+    expect(joinNameNote(room(left, mine), mine, "Ava")).toBeNull();
+    expect(joinNameNote(room(ava, mine), mine, "  ")).toBeNull();
+    expect(joinNameNote(room(first, later), first, "Ava")).toBeNull();
+    expect(joinNameNote(null, null, "Ava")).toBeNull();
+  });
+});
+
+describe("joinHere with two people of one name", () => {
+  it("carries the label and the name as typed", () => {
+    const ava = recordParticipant({
+      participant_id: "a",
+      display_name: "Ava",
+      display_label: "Ava (2)",
+    });
+    expect(joinHere(recordSnapshot({ participants: [ava] }), null)).toEqual([
+      {
+        person: { name: "Ava (2)", colorIndex: 0 },
+        given: "Ava",
+        role: "guest",
+      },
+    ]);
   });
 });

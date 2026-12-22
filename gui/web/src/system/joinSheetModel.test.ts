@@ -574,3 +574,25 @@ describe("mediaServerLine (#6557)", () => {
     expect(mediaServerLine("")).toContain("the host's room uses");
   });
 });
+
+describe("joinHeadline with shared first names", () => {
+  const here = (given: string, name = given) => ({
+    person: { name, colorIndex: 0 },
+    given,
+  });
+
+  it("adds a last initial only where first names collide", () => {
+    expect(
+      joinHeadline([here("Ava Smith"), here("Ava Jones"), here("Ben Ode")]),
+    ).toBe("Ava S., Ava J. and Ben are here");
+  });
+
+  it("falls back to the room's labels when the names are the same", () => {
+    expect(joinHeadline([here("Ava"), here("Ava", "Ava (2)")])).toBe(
+      "Ava and Ava (2) are here",
+    );
+    expect(
+      joinHeadline([here("Ava Smith"), here("Ava Smith", "Ava Smith (2)")]),
+    ).toBe("Ava Smith and Ava Smith (2) are here");
+  });
+});

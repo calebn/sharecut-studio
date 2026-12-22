@@ -268,6 +268,7 @@ export async function joinAsGuest(
   page: Page,
   token: string,
   name: string,
+  tileName: string = name,
 ): Promise<void> {
   await openRecordLink(page, token);
   await fillDisplayNameField(page, name);
@@ -284,7 +285,7 @@ export async function joinAsGuest(
   await expect(roomPill(page)).toHaveText(/^Waiting for .+ to start$/);
   // Registration signal for the name: the tile renders the room snapshot, the
   // same state `recordParticipantId` reads on the host.
-  await expect(roomTile(page, name)).toBeVisible();
+  await expect(roomTile(page, tileName).first()).toBeVisible();
 }
 
 /**

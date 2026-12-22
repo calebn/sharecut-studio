@@ -3111,3 +3111,61 @@ test.describe("start without a guest who has not joined", () => {
     }, switchE2eProject);
   });
 });
+
+test.describe("two people with the same name", () => {
+  test("are told apart in the room and on their landed tracks", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(
+        browser,
+        [LAPTOP, PHONE, PHONE],
+        async ([host, first, second]) => {
+          await markSharecutE2e(host!);
+          await openProject(host!, projectPath, { query: "&e2e=1" });
+          await expect(host!.getByRole("heading", { level: 1 })).toBeVisible();
+          const room = await createRecordRoom(host!, projectPath);
+          const roomDlg = await openHostRecordRoom(host!);
+
+          await markSharecutE2e(first!);
+          await joinAsGuest(first!, room.guest.token, "Ava");
+          await markSharecutE2e(second!);
+          await openRecordLink(second!, room.guest.token);
+          await fillDisplayNameField(second!, "Ava");
+          await expect(
+            second!.getByText("Ava is already here. You'll show as Ava (2)."),
+          ).toBeVisible();
+          await joinAsGuest(second!, room.guest.token, "Ava", "Ava (2)");
+
+          for (const page of [host!, first!, second!]) {
+            await expect(roomTile(page, "Ava (2)")).toBeVisible();
+            await expect(
+              page.getByRole("group", { name: /^Ava(?! \()/ }),
+            ).toHaveCount(1);
+          }
+
+          await clickHostTransport(
+            host!,
+            roomDlg.getByRole("button", { name: "Record", exact: true }),
+            projectPath,
+            "Start",
+            "recording",
+          );
+          await expect(roomPill(second!)).toHaveText(LIVE_PILL);
+          await stopHostTake(host!, roomDlg, projectPath);
+          await waitForTakeLanded(host!, projectPath);
+          await expect
+            .poll(async () =>
+              (await readSavedProject(projectPath)).timeline.tracks
+                .map((track) => track.label)
+                .filter((label) => label.startsWith("Ava"))
+                .sort(),
+            )
+            .toEqual(["Ava", "Ava (2)"]);
+        },
+      );
+    });
+  });
+});
