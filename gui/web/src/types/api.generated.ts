@@ -4481,6 +4481,7 @@ export interface VideoCameraMediaResponse {
   display_height?: number | null;
   codec?: string | null;
   file_state?: "present" | "missing" | "released";
+  outside_project?: boolean;
   synced: boolean;
   sync: Array<VideoCameraSyncSummaryResponse>;
 }

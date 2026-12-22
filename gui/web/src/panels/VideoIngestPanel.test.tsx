@@ -221,6 +221,7 @@ describe("VideoIngestPanel", () => {
               media_id: "m-gone",
               file_state: "missing",
               storage_mode: "reference",
+              outside_project: true,
             }),
             videoCameraMedia({ media_id: "m-bucket", file_state: "released" }),
             videoCameraMedia({ media_id: "m-here", file_state: "present" }),
