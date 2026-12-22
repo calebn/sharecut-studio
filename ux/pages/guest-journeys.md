@@ -232,6 +232,8 @@ landing fails stays saved for a later landing attempt.
 
 ## 6. Join a recording session (full-quality recording + mix-minus + saving)
 
+Once joined, the host and the guests hear each other live, and a producer hears them; a guest's Mute silences them for everyone else.
+
 **Setup:** Host mints a record link (`/rec/{token}`, guest role). Guest opens it
 on a laptop with headphones, or a phone with or without them. Spec:
 [recording-session.md](../../docs/recording-session.md).
