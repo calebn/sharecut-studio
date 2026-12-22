@@ -35,6 +35,7 @@ from typing import Literal
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_samples import Samples
 from podcast_mcp.engines.models.speaker_ecapa import MIN_SAMPLES
 from podcast_mcp.engines.speaker_hand_overs import frame_levels, settle_hand_overs, voice_runs
 from podcast_mcp.engines.speaker_id import SpeakerBackend
@@ -96,7 +97,7 @@ def _unit(x: np.ndarray) -> np.ndarray:
     return x / (np.linalg.norm(x, axis=-1, keepdims=True) + 1e-9)
 
 
-def voiced_frames(samples: np.ndarray) -> np.ndarray | None:
+def voiced_frames(samples: Samples) -> np.ndarray | None:
     """Actual detector decisions per 20 ms frame, or ``None`` when unavailable."""
     from podcast_mcp.engines.vad_silero import get_shared_vad
 
@@ -106,7 +107,7 @@ def voiced_frames(samples: np.ndarray) -> np.ndarray | None:
         return None
     if count == 0:
         return np.zeros(0, dtype=bool)
-    probs = vad.speech_probs(samples.astype(np.float32, copy=False))
+    probs = vad.speech_probs(samples)
     step = vad.WINDOW_SAMPLES / RATE
     index = np.minimum((np.arange(count) * FRAME_SEC / step).astype(int), probs.size - 1)
     return probs[index] >= SPEECH_THRESHOLD
@@ -125,7 +126,7 @@ def _window_centers(voiced: np.ndarray, duration: float, window_sec: float) -> n
 
 
 def _embed(
-    samples: np.ndarray,
+    samples: Samples,
     centers: np.ndarray,
     window_sec: float,
     backend: SpeakerBackend,
@@ -153,7 +154,7 @@ def _embed(
     return _unit(np.stack(embeddings))
 
 
-def _window_samples(samples: np.ndarray, center: float, window_sec: float) -> int:
+def _window_samples(samples: Samples, center: float, window_sec: float) -> int:
     """Samples ``_embed`` would slice for the window at ``center``, short at the end of the audio."""
     start = max(round((center - window_sec / 2) * RATE), 0)
     return max(min(round(window_sec * RATE), samples.size - start), 0)
@@ -167,7 +168,7 @@ def _span_centers(start: float, end: float, duration: float, window_sec: float) 
 
 
 def _enrollment_centers(
-    samples: np.ndarray, enrollment: Mapping[int, Sequence[Span]], window_sec: float
+    samples: Samples, enrollment: Mapping[int, Sequence[Span]], window_sec: float
 ) -> dict[int, list[float]]:
     duration = samples.size / RATE
     by_speaker = {}
@@ -190,7 +191,7 @@ def _enrollment_centers(
 
 
 def _enrollment_centroids(
-    samples: np.ndarray,
+    samples: Samples,
     by_speaker: Mapping[int, Sequence[float]],
     window_sec: float,
     backend: SpeakerBackend,
@@ -357,7 +358,7 @@ def _first_appearance_order(labels: np.ndarray, count: int, enrolled: Sequence[i
 
 
 def attribute_speakers(
-    samples: np.ndarray,
+    samples: Samples,
     *,
     speaker_count: int,
     backend: SpeakerBackend,

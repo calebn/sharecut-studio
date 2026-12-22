@@ -56,14 +56,13 @@ def test_voiced_frames_pass_a_float32_array_without_copying_it() -> None:
     assert voiced is not None and voiced.all()
 
 
-def test_voiced_frames_convert_float64_input_once() -> None:
-    samples = _speechlike(16_000).astype(np.float64)
-    before = samples.copy()
-    spy = _Spy()
-    with patch.object(vad_silero, "get_shared_vad", return_value=spy):
-        speaker_split.voiced_frames(samples)
-    assert spy.seen is not None and spy.seen.dtype == np.float32
-    assert np.array_equal(samples, before)
+def test_float64_input_reads_like_float32_and_is_left_alone() -> None:
+    vad = vad_silero.SileroVAD()
+    single = _speechlike(16_000 * 3)
+    double = single.astype(np.float64)
+    before = double.copy()
+    assert np.array_equal(vad.speech_probs(double), vad.speech_probs(single))
+    assert np.array_equal(double, before)
 
 
 @pytest.mark.parametrize("extra", [0, 10])

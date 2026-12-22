@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import math
-from collections.abc import Callable, Mapping, Sequence
+import tempfile
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, replace
+from pathlib import Path
 from typing import Any
 
 from podcast_mcp.edits.speaker_split import (
@@ -13,6 +16,7 @@ from podcast_mcp.edits.speaker_split import (
     move_lane_span,
     split_track_by_speaker,
 )
+from podcast_mcp.engines.debleed_samples import Samples, SampleScratch
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.speaker_id import (
     SPEAKER_UNAVAILABLE_MESSAGE,
@@ -29,7 +33,6 @@ from podcast_mcp.engines.speaker_id import (
     speaker_doctor,
 )
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, attribute_speakers
-from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.engines.voice_preview import voice_preview
 from podcast_mcp.engines.waveform_media import schedule_track_waveforms
 from podcast_mcp.models import EpisodeProject, SpeakerSplitCrosstalk
@@ -59,6 +62,7 @@ from podcast_mcp.util.progress import (
 )
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.write_failure import DiskSpaceShortError, is_disk_full, is_not_writable
 
 
 def _doctor_report() -> SpeakerDoctor:
@@ -408,17 +412,17 @@ class SpeakerService:
             )
         media_identity = SplitMediaIdentity.capture(source_track.media)
         media_path = track_audio_path(project, track_id)
-        samples = load_mono_full(media_path, sample_rate=RATE)
-        attribution = attribute_speakers(
-            samples,
-            speaker_count=count,
-            backend=backend,
-            enrollment={
-                speakers.index(name): list(spans) for name, spans in (enrollment or {}).items()
-            },
-            progress=resolve_progress(progress),
-            cancel_check=cancel_check,
-        )
+        with SampleScratch(_scratch_dir(project)) as scratch:
+            attribution = attribute_speakers(
+                _decode_to_scratch(scratch, media_path),
+                speaker_count=count,
+                backend=backend,
+                enrollment={
+                    speakers.index(name): list(spans) for name, spans in (enrollment or {}).items()
+                },
+                progress=resolve_progress(progress),
+                cancel_check=cancel_check,
+            )
         if dry_run:
             timeline = SessionTimeline(project, frozen=True)
 
@@ -552,6 +556,42 @@ class SpeakerService:
             before_commit=before_commit if not dry_run else None,
         )
         return ("Split preview ready" if dry_run else "Split complete"), dict(split)
+
+
+@contextlib.contextmanager
+def _disk_full_said_plainly() -> Iterator[None]:
+    try:
+        yield
+    except OSError as exc:
+        if not is_disk_full(exc):
+            raise
+        raise DiskSpaceShortError(
+            "The disk filled up while the speaker split was reading the recording. "
+            "Free some space, then try again."
+        ) from exc
+
+
+@_disk_full_said_plainly()
+def _scratch_dir(project: EpisodeProject) -> Path:
+    """The project's artifacts folder, or the system's temporary one when that can't be written.
+
+    A preview changes nothing, so it also works on a project in a read-only folder.
+    """
+    directory = project.artifacts_dir()
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        tempfile.TemporaryFile(dir=directory).close()
+    except OSError as exc:
+        if not is_not_writable(exc):
+            raise
+        return Path(tempfile.gettempdir())
+    return directory
+
+
+@_disk_full_said_plainly()
+def _decode_to_scratch(scratch: SampleScratch, path: Path) -> Samples:
+    """``path`` as mono samples at ``RATE`` in a temporary file, so a long recording is not in RAM."""
+    return scratch.decode(path, RATE)
 
 
 def coerce_enrollment(

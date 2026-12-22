@@ -362,7 +362,7 @@ def test_speaker_service_routes_all_four_writers_through_submit_system(
         lambda name=None: MagicMock(name=lambda: "mock-non-dummy"),
     )
     monkeypatch.setattr(
-        "podcast_mcp.services.media.speaker.load_mono_full",
+        "podcast_mcp.services.media.speaker.SampleScratch.decode",
         lambda *_a, **_k: MagicMock(),
     )
     monkeypatch.setattr(
