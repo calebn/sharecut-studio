@@ -4419,6 +4419,7 @@ export interface VideoCacheEvictionResponse {
   bytes_before: number;
   bytes_after: number;
   budget_bytes: number;
+  export_pieces_bytes_freed?: number;
 }
 
 export interface VideoCameraImportResponse {
@@ -4674,6 +4675,8 @@ export interface VideoProxyStorageResponse {
   sprites_bytes?: number;
   stills_bytes?: number;
   other_bytes?: number;
+  export_pieces_bytes?: number;
+  export_pieces_in_use?: boolean;
 }
 
 export interface VideoStillResponse {

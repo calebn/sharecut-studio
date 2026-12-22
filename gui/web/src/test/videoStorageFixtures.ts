@@ -24,6 +24,8 @@ const DEFAULT_STORAGE: VideoProxyStorageResponse = {
   sprites_bytes: 120 * MB,
   stills_bytes: 128 * MB,
   other_bytes: 0,
+  export_pieces_bytes: 0,
+  export_pieces_in_use: false,
 };
 
 export function videoStorageStatus(
@@ -43,6 +45,7 @@ export function videoEvictionResult(
     bytes_before: 2 * GB,
     bytes_after: 548 * MB,
     budget_bytes: 20 * GB,
+    export_pieces_bytes_freed: 0,
     ...overrides,
   };
 }
