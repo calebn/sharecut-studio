@@ -552,7 +552,7 @@ def test_decode_leaves_document_database_writable_in_another_process(edit_projec
 
     db = document_db_path(ProjectWorkspace.open(edit_project).project)
     DocumentSyncService.open(edit_project).store.commands_after(0)
-    decode = FFmpegEngine.decode_full_f32
+    decode = FFmpegEngine.stream_mono_f32
     probes = []
 
     def checked_decode(self, *args, **kwargs):
@@ -577,9 +577,9 @@ print("writer acquired")
             assert probe.returncode == 0, probe.stderr
             assert probe.stdout.strip() == "writer acquired"
             probes.append(probe.stdout.strip())
-        return decode(self, *args, **kwargs)
+        yield from decode(self, *args, **kwargs)
 
-    monkeypatch.setattr(FFmpegEngine, "decode_full_f32", checked_decode)
+    monkeypatch.setattr(FFmpegEngine, "stream_mono_f32", checked_decode)
     result = _invoke(edit_project, ["debleed"])
     assert result.exit_code == 0, result.output
     assert probes == ["writer acquired"]
