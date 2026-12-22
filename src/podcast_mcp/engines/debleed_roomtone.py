@@ -445,7 +445,7 @@ def _plan_victim(victim_id: str, ctx: _RoomToneContext) -> _VictimPlan | None:
         )
     return _VictimPlan(
         ranges=tuple(ranges),
-        bed=bed if mode == "room_tone" else None,
+        bed=bed,
         fade_samples=max(1, round(cfg.fade_sec * ctx.sample_rate)),
         spans=tuple(applied),
     )
