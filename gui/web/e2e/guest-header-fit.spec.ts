@@ -6,8 +6,10 @@ import {
   holdFirstProject,
   NARROW_PHONE,
   ROLES,
+  SHORT_WINDOW,
   SIZES,
   type Size,
+  withGuestLink,
   withGuestLinks,
   withGuestPage,
 } from "./guestLink";
@@ -35,7 +37,8 @@ import {
 } from "./guestLoadingProbes";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
-import { openHostShare } from "./shareNavigation";
+import { openGuestShare, openHostShare } from "./shareNavigation";
+import { openHeaderMore } from "./stageNav";
 
 const [PHONE, DESKTOP] = SIZES;
 const TOUCH_MIN = 44;
@@ -793,6 +796,66 @@ test(`at ${at(DESKTOP)} a guest's controls keep their boxes on develop, except t
     );
   });
 });
+
+// A mouse's menu rows have no touch minimum, so a second line would show there.
+for (const size of [PHONE, SHORT_WINDOW]) {
+  test(`at ${at(size)} with ${size.touch ? "touch" : "a mouse"}, an Editor link's open More menu keeps every row in place when a person leaves, and a press lands on the row that was there`, async ({
+    browser,
+  }, testInfo) => {
+    await withGuestLink(
+      browser,
+      size,
+      async (guest, token, host) => {
+        await openGuestShare(guest, token);
+        const menu = await openHeaderMore(guest);
+        const person = menu.getByRole("group", { name: /^Host/ });
+        await expect(person).toBeVisible();
+        const search = menu.getByRole("menuitem", {
+          name: "Commands and shortcuts",
+        });
+        const rowBoxes = () =>
+          menu
+            .locator('[role^="menuitem"]')
+            .evaluateAll((items) =>
+              items.map((item) => item.getBoundingClientRect().toJSON()),
+            );
+        // The panel rises into place; measure it once it has landed.
+        await menu.evaluate((panel) =>
+          Promise.all(panel.getAnimations().map((a) => a.finished)),
+        );
+        const before = await rowBoxes();
+        const seen = (await search.boundingBox())!;
+        const theme = () =>
+          guest.evaluate(() => document.documentElement.dataset.theme ?? "");
+        const themeBefore = await theme();
+        await guest.screenshot({ path: testInfo.outputPath("open.png") });
+
+        await host.close();
+        // Gone, or marked Left: either way the roster change has reached the menu.
+        await expect(
+          menu.locator('[role="menuitem"]:not([aria-disabled="true"])', {
+            hasText: /^Follow$/,
+          }),
+        ).toHaveCount(0);
+        await guest.screenshot({ path: testInfo.outputPath("left.png") });
+
+        expect(await rowBoxes()).toEqual(before);
+        await expect(person).toContainText("Left");
+        const point = [
+          seen.x + seen.width / 2,
+          seen.y + seen.height / 2,
+        ] as const;
+        if (size.touch) await guest.touchscreen.tap(...point);
+        else await guest.mouse.click(...point);
+        await expect(
+          guest.getByRole("dialog", { name: "Commands and shortcuts" }),
+        ).toBeVisible();
+        expect(await theme()).toBe(themeBefore);
+      },
+      "editor",
+    );
+  });
+}
 
 test.describe("pictures of the header for a person to judge", () => {
   test.skip(!SHOTS_ON, "set GUEST_LOADING_SHOTS to a folder to save them");

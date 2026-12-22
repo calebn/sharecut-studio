@@ -27,6 +27,7 @@ export type PersonCard = {
   badge: StageId | null;
   goTo: boolean;
   following: boolean;
+  left: boolean;
 };
 
 export function personCard(
@@ -74,6 +75,17 @@ export function personCard(
     badge: viewer ? presenceStage(client, viewer.stage) : null,
     goTo: Boolean(plan?.moves),
     following: followingClientId === client.client_id,
+    left: false,
+  };
+}
+
+export function leftCard(card: PersonCard): PersonCard {
+  return {
+    ...card,
+    parts: ["Left"],
+    srParts: ["Left"],
+    badge: null,
+    left: true,
   };
 }
 

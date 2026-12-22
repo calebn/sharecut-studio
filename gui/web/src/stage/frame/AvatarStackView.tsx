@@ -16,6 +16,7 @@ import {
   cardLabel,
   cardTitle,
   cardWhere,
+  leftCard,
   type PersonCard,
   type PresenceViewer,
   personCard,
@@ -25,6 +26,8 @@ type Handlers = {
   onFollow: (id: string) => void;
   onGoTo?: (id: string) => void;
 };
+
+const LEFT_REASON = "They left.";
 
 function colorStyle(colorIndex: number): CSSProperties {
   return {
@@ -60,6 +63,7 @@ function PersonRows({
         <span className="avatar-card-meta">{cardWhere(card)}</span>
       </div>
       <MenuItem
+        disabledReason={card.left && !card.following ? LEFT_REASON : undefined}
         onSelect={() => {
           onFollow(card.id);
           onSelect();
@@ -70,6 +74,7 @@ function PersonRows({
       </MenuItem>
       {card.goTo && onGoTo ? (
         <MenuItem
+          disabledReason={card.left ? LEFT_REASON : undefined}
           onSelect={() => {
             onGoTo(card.id);
             onSelect();
@@ -239,6 +244,12 @@ type Props = {
   onUnfollow?: () => void;
   onGoTo?: (id: string) => void;
   viewer?: PresenceViewer;
+  held?: HeldRows;
+};
+
+export type HeldRows = {
+  left: ReadonlySet<string>;
+  goTo: ReadonlySet<string>;
 };
 
 export function AvatarStackView({
@@ -252,12 +263,16 @@ export function AvatarStackView({
   onUnfollow,
   onGoTo,
   viewer,
+  held,
 }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const closeMenu = useMenuClose();
-  const cards = others.map((c) =>
-    personCard(c, people, viewer, followingClientId, departed),
-  );
+  const cards = others.map((c) => {
+    const card = personCard(c, people, viewer, followingClientId, departed);
+    if (!held) return card;
+    const row = { ...card, goTo: held.goTo.has(card.id) };
+    return held.left.has(card.id) ? leftCard(row) : row;
+  });
 
   if (variant === "menu") {
     if (cards.length === 0) {
