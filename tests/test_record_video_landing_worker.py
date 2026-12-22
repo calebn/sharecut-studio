@@ -61,7 +61,6 @@ from podcast_mcp.util.workspace_admission import project_ref
 
 _S = VideoSegmentState
 _R = VideoSegmentReason
-GIB = 1024**3
 
 
 class Clock:
@@ -79,7 +78,7 @@ class Slot:
     def __init__(self, client: Any, sid: str, pid: str, take: int, seg: int, payload: bytes):
         self.payload = payload
         self.sha = hashlib.sha256(payload).hexdigest()
-        planned = plan_video_multipart(client, sid, pid, take, seg, len(payload), GIB, self.sha)
+        planned = plan_video_multipart(client, sid, pid, take, seg, len(payload), self.sha)
         self.object_key = planned.object_key
         self.upload_id = planned.upload_id
         self.checksum = planned.checksum
@@ -226,8 +225,10 @@ class World:
         slot._ident = (self.sid, self.guest, take, seg)
         key = VideoSegmentKey(self.sid, take, self.guest, seg)
         store = self.store()
+        held = store.get(key)
         store.reserve(
             key,
+            aborted_upload_id=None if held is None else held.upload_id,
             sha256=slot.sha,
             declared_bytes=len(payload),
             object_key=slot.object_key,
@@ -1136,6 +1137,7 @@ def test_a_missing_file_fails_the_row_and_the_slot_can_be_presigned_again(world:
     assert failed.relpath is None and failed.acked_ns is None and failed.file_ack is False
     again = world.store().reserve(
         key,
+        aborted_upload_id=row.upload_id,
         sha256=row.sha256,
         declared_bytes=row.declared_bytes,
         object_key=row.object_key,

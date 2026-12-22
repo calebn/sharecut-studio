@@ -67,6 +67,7 @@ GUEST_MODULES = frozenset(
         "podcast_mcp.gui.routes.review_share",
         "podcast_mcp.gui.routes.record_share",
         "podcast_mcp.gui.routes.record_upload_direct",
+        "podcast_mcp.gui.routes.record_video_upload",
         "podcast_mcp.gui.routes.remote_mcp",
     }
 )

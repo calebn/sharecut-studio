@@ -490,7 +490,13 @@ class VideoLandingCycle:
 
     def _fail(self, row: VideoSegmentRow, reason: VideoSegmentReason) -> bool:
         done = self.store().transition(
-            row.key, row.sha256, row.state, _S.FAILED, reason=reason, now_ns=self.now()
+            row.key,
+            row.sha256,
+            row.state,
+            _S.FAILED,
+            reason=reason,
+            now_ns=self.now(),
+            upload_id=row.upload_id,
         )
         return done.applied
 
@@ -584,7 +590,12 @@ class VideoLandingCycle:
 
     def _reopen(self, row: VideoSegmentRow) -> bool:
         back = self.store().transition(
-            row.key, row.sha256, _S.COMPLETING, _S.OPEN, now_ns=self.now()
+            row.key,
+            row.sha256,
+            _S.COMPLETING,
+            _S.OPEN,
+            now_ns=self.now(),
+            upload_id=row.upload_id,
         )
         if back.applied and back.row is not None:
             self.defer(back.row, _R.STORE_UNREACHABLE)
@@ -616,5 +627,12 @@ class VideoLandingCycle:
                 self.defer(row, _R.STORE_UNREACHABLE)
                 return False
             return self._fail(row, _R.OBJECT_REJECTED)
-        done = store.transition(row.key, row.sha256, _S.COMPLETING, _S.UPLOADED, now_ns=self.now())
+        done = store.transition(
+            row.key,
+            row.sha256,
+            _S.COMPLETING,
+            _S.UPLOADED,
+            now_ns=self.now(),
+            upload_id=row.upload_id,
+        )
         return done.applied

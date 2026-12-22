@@ -74,6 +74,13 @@ class HostLimiters(LimiterSet):
             "PODCAST_REVIEW_FRAME_CONCURRENT",
             4,
         ),
+        RateSpec(
+            "guest_video_upload",
+            "host_guest_video_upload",
+            "PODCAST_RATE_LIMIT_VIDEO_UPLOAD",
+            120.0,
+            40.0,
+        ),
         GateSpec(
             "audio_concurrent", "host_audio_concurrent", "PODCAST_RATE_LIMIT_AUDIO_CONCURRENT", 8
         ),
@@ -152,6 +159,7 @@ class HostLimiters(LimiterSet):
     mutate: KeyedLimiter
     review_frame: KeyedLimiter
     review_frame_concurrent: ConcurrencyGate
+    guest_video_upload: KeyedLimiter
     audio_concurrent: ConcurrencyGate
     guest_ws_concurrent: ConcurrencyGate
     guest_ws_presence: KeyedLimiter
@@ -227,6 +235,8 @@ def check_host_bucket(token: str, kind: str) -> RateLimitDecision:
     lim = get_host_limiters()
     if kind == "mutate":
         return lim.mutate.allow(token)
+    if kind == "guest_video_upload":
+        return lim.guest_video_upload.allow(token)
     if kind == "audio":
         return RateLimitDecision(allowed=True, bucket="host_audio")
     return lim.read.allow(token)

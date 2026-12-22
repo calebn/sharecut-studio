@@ -317,6 +317,18 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "join or recover",
         "Pull, verify, ACK, and land a recording part uploaded directly to object storage, then delete the transient object",
     ),
+    ("GET", "/api/rec/{token}/video/segments"): (
+        "join + video",
+        "Status of the caller's own video segments (PODCAST_VIDEO)",
+    ),
+    ("POST", "/api/rec/{token}/video/segments/presign"): (
+        "join + video",
+        "Create or resume a video segment upload and presign its multipart parts (PODCAST_VIDEO)",
+    ),
+    ("POST", "/api/rec/{token}/video/segments/complete"): (
+        "join + video",
+        "Complete a video segment upload so the host can download and land it (PODCAST_VIDEO)",
+    ),
     ("DELETE", "/api/rec/{token}/upload"): (
         "join",
         "Revoke an ACK'd room-tone bed (kind=room_tone)",
@@ -466,6 +478,15 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
         "/api/rec/{token}/upload/commit",
     ): "http-only: commit and verify direct-to-object-storage recording part",
     ("DELETE", "/api/rec/{token}/upload"): ("http-only: revoke ACK'd room-tone bed; no MCP yet"),
+    ("GET", "/api/rec/{token}/video/segments"): "http-only: guest video segment status; no MCP",
+    (
+        "POST",
+        "/api/rec/{token}/video/segments/presign",
+    ): "http-only: presigned video part upload; no MCP",
+    (
+        "POST",
+        "/api/rec/{token}/video/segments/complete",
+    ): "http-only: complete a video segment upload; no MCP",
     ("WEBSOCKET", "/api/rec/{token}/ws"): (
         "http-only: record room / live comments / WebRTC signal; no MCP by design "
         "(docs/host-online-relay.md § record caps)"

@@ -504,15 +504,6 @@ class ObjectStoreClient:
             if not key_marker and not id_marker:
                 return refs
 
-    def pending_multipart_bytes(self, prefix: str) -> int:
-        total = 0
-        for ref in self.list_multipart_uploads(prefix):
-            try:
-                total += sum(p.size for p in self.list_parts(ref.object_key, ref.upload_id))
-            except MultipartUploadGoneError:
-                continue
-        return total
-
     def probe_part_checksum_mode(self) -> PartChecksumMode:
         if self._checksum_mode is not None:
             return self._checksum_mode

@@ -1352,6 +1352,7 @@ Guest WS fanout (host→guest) is unlimited; only inbound guest→host text fram
 | `PODCAST_RATE_LIMIT` | `0` disables host limits (default on) |
 | `PODCAST_RATE_LIMIT_READ_RPM` / `_BURST` | Host JSON reads + MCP reads |
 | `PODCAST_RATE_LIMIT_MUTATE_RPM` / `_BURST` | Host POSTs + MCP mutations |
+| `PODCAST_RATE_LIMIT_VIDEO_UPLOAD_RPM` / `_BURST` | Guest video upload posts |
 | `PODCAST_RATE_LIMIT_AUDIO_CONCURRENT` | Host audio streams |
 | `PODCAST_AUTH_MAGIC_REQUEST_RPM` / `_BURST` | Magic-link requests per client address |
 | `PODCAST_AUTH_MAGIC_EMAIL_RPM` / `_BURST` | Magic-link requests per email address |

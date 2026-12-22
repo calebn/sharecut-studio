@@ -69,7 +69,6 @@ from podcast_mcp.util.object_store import (
     upload_part_headers,
 )
 
-_GIB = 1024**3
 _SESSION = "rec_sess_6446"
 _PID = "p_host"
 
@@ -220,7 +219,7 @@ def test_end_to_end_real_mp4_plan_presign_land_and_post_ack_delete(
 
     with FakeS3Server("s3") as server:
         client = server.client()
-        plan = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(mp4_bytes), _GIB, sha)
+        plan = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(mp4_bytes), sha)
         digest_b64 = part_checksum_b64(plan.checksum, mp4_bytes)
         presigned = presign_video_multipart_parts(
             client,
@@ -305,7 +304,7 @@ def test_multipart_resume_skips_uploaded_parts_and_supports_minio_md5(tmp_path: 
 
     with FakeS3Server("s3") as server:
         client = server.client()
-        plan = plan_video_multipart(client, _SESSION, _PID, 1, 0, len(full), _GIB, sha)
+        plan = plan_video_multipart(client, _SESSION, _PID, 1, 0, len(full), sha)
         assert plan.part_count == 2
         d1 = part_checksum_b64("sha256", part1)
         d2 = part_checksum_b64("sha256", part2)
@@ -363,7 +362,7 @@ def test_multipart_resume_skips_uploaded_parts_and_supports_minio_md5(tmp_path: 
         small = b"M" * (6 * MIB)
         msha = hashlib.sha256(small).hexdigest()
         mtarget = VideoMultipartSegmentTarget(_SESSION, _PID, 2, 0, msha, len(small))
-        mplan = plan_video_multipart(minio_client, _SESSION, _PID, 2, 0, len(small), _GIB, msha)
+        mplan = plan_video_multipart(minio_client, _SESSION, _PID, 2, 0, len(small), msha)
         assert mplan.checksum == "md5"
         md5_b64 = part_checksum_b64("md5", small)
         mpresigned = presign_video_multipart_parts(
@@ -395,7 +394,7 @@ def test_disk_full_preserves_staged_object_and_project_then_resume_lands(
 
     with FakeS3Server("s3") as server:
         client = server.client()
-        plan = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(payload), _GIB, sha)
+        plan = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(payload), sha)
         d1 = part_checksum_b64(plan.checksum, payload)
         presigned = presign_video_multipart_parts(
             client,
@@ -459,7 +458,7 @@ def test_checksum_mismatch_deletes_corrupt_staged_object_without_landing(tmp_pat
 
     with FakeS3Server("s3") as server:
         client = server.client()
-        plan = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(corrupt), _GIB, claimed_sha)
+        plan = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(corrupt), claimed_sha)
         d1 = part_checksum_b64(plan.checksum, corrupt)
         presigned = presign_video_multipart_parts(
             client,
@@ -507,7 +506,7 @@ def test_overlap_rejection_inside_ack_preserves_staged_object_and_unlinks_orphan
 
     with FakeS3Server("s3") as server:
         client = server.client()
-        p0 = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(seg0), _GIB, sha0)
+        p0 = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(seg0), sha0)
         d0 = part_checksum_b64(p0.checksum, seg0)
         u0 = presign_video_multipart_parts(
             client,
@@ -536,7 +535,7 @@ def test_overlap_rejection_inside_ack_preserves_staged_object_and_unlinks_orphan
             ),
         )
 
-        p1 = plan_video_multipart(client, _SESSION, _PID, 0, 1, len(seg1), _GIB, sha1)
+        p1 = plan_video_multipart(client, _SESSION, _PID, 0, 1, len(seg1), sha1)
         d1 = part_checksum_b64(p1.checksum, seg1)
         u1 = presign_video_multipart_parts(
             client,
@@ -589,7 +588,7 @@ def test_cross_participant_key_tampering_validation_and_abort(
     sha = "a" * 64
     with FakeS3Server("s3") as server:
         client = server.client()
-        plan = plan_video_multipart(client, _SESSION, _PID, 0, 0, 1024, _GIB, sha)
+        plan = plan_video_multipart(client, _SESSION, _PID, 0, 0, 1024, sha)
         presign_calls: list[Any] = []
         complete_calls: list[Any] = []
         abort_calls: list[Any] = []
@@ -694,9 +693,7 @@ class _Slot:
         self.target = VideoMultipartSegmentTarget(
             _SESSION, pid, take, segment, self.sha, len(payload)
         )
-        planned = plan_video_multipart(
-            client, _SESSION, pid, take, segment, len(payload), _GIB, self.sha
-        )
+        planned = plan_video_multipart(client, _SESSION, pid, take, segment, len(payload), self.sha)
         self.object_key = planned.object_key
         self.upload_id = planned.upload_id
         self.checksum = planned.checksum
@@ -871,7 +868,7 @@ def test_hash_mismatch_removes_partials_and_the_object_but_never_a_final_file(
     claimed = hashlib.sha256(b"something else entirely").hexdigest()
     with FakeS3Server("s3") as server:
         client = server.client()
-        planned = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(payload), _GIB, claimed)
+        planned = plan_video_multipart(client, _SESSION, _PID, 0, 0, len(payload), claimed)
         digest = part_checksum_b64(planned.checksum, payload)
         target = VideoMultipartSegmentTarget(_SESSION, _PID, 0, 0, claimed, len(payload))
         presigned = presign_video_multipart_parts(

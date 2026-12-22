@@ -18,6 +18,7 @@ from podcast_mcp.gui.routes import (
     export_files,
     record_share,
     record_upload_direct,
+    record_video_upload,
     remote_mcp,
     review_picture,
     review_share,
@@ -246,6 +247,12 @@ RANGE = {"intervals": [{"start": 0, "end": 1}], "track_ids": ["t"], "clips": [],
 UPLOAD = "/api/rec/{token}/upload"
 UPLOAD_PRESIGN = "/api/rec/{token}/upload/presign"
 UPLOAD_COMMIT = "/api/rec/{token}/upload/commit"
+VIDEO = "/api/rec/{token}/video/segments"
+VIDEO_PRESIGN = f"{VIDEO}/presign"
+VIDEO_COMPLETE = f"{VIDEO}/complete"
+RECORD_HEADER_ROUTES = frozenset(
+    {UPLOAD, UPLOAD_PRESIGN, UPLOAD_COMMIT, VIDEO, VIDEO_PRESIGN, VIDEO_COMPLETE}
+)
 WORD_NOT_FOUND = guest_message_for_code("word_not_found")
 PROBES: dict[tuple[str, str], Probe] = {
     ("GET", "/r/{token}"): Probe(SHARE_PAGE),
@@ -499,6 +506,25 @@ PROBES: dict[tuple[str, str], Probe] = {
     ),
     ("DELETE", UPLOAD): Probe(
         Site(RecordUploadService, "revoke_room_tone"), {"params": {"kind": "room_tone"}}
+    ),
+    ("GET", VIDEO): Probe(Site(record_video_upload, "authorize_guest_video_upload")),
+    ("POST", VIDEO_PRESIGN): Probe(
+        Site(record_video_upload, "authorize_guest_video_upload"),
+        {
+            "json": {
+                "take_index": 0,
+                "segment_index": 0,
+                "sha256": "0" * 64,
+                "declared_bytes": 64,
+                "start_session_sec": 0.0,
+                "duration_sec": 1.0,
+                "rung_id": "720p30",
+            }
+        },
+    ),
+    ("POST", VIDEO_COMPLETE): Probe(
+        Site(record_video_upload, "authorize_guest_video_upload"),
+        {"json": {"take_index": 0, "segment_index": 0, "sha256": "0" * 64}},
     ),
     ("GET", "/mcp/{token}"): Probe(MCP_PREFLIGHT),
     ("GET", "/mcp/{token}/mcp"): Probe(MCP_PREFLIGHT),
@@ -765,7 +791,7 @@ def _send(
     record = {"X-Record-Participant": world.participant, "X-Record-Lease": world.lease}
     headers = {
         **RELAYED,
-        **(record if template in {UPLOAD, UPLOAD_PRESIGN, UPLOAD_COMMIT} else {}),
+        **(record if template in RECORD_HEADER_ROUTES else {}),
     }
     return client.request(method, _expand(template, world), headers=headers, **spec)
 

@@ -19,11 +19,9 @@ from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PART_BYTES,
     VIDEO_PRESIGN_TTL_S,
     check_video_declared,
-    check_video_segment,
     video_part_count,
 )
 from podcast_mcp.util.object_store import (
-    MultipartUploadGoneError,
     ObjectStoreClient,
     PartChecksumMode,
 )
@@ -124,10 +122,6 @@ def _video_key_parts(
     return sid, pid, take_idx, seg_idx, digest
 
 
-def video_session_prefix(session_id: str) -> str:
-    return f"rec-uploads/{parse_session_id(session_id)}/video/"
-
-
 def video_segment_object_key(
     session_id: str, participant_id: str, take_index: int, segment_index: int, sha256: str
 ) -> str:
@@ -173,32 +167,17 @@ def plan_video_multipart(
     take_index: int,
     segment_index: int,
     declared_bytes: int,
-    projected_bytes: int,
     sha256: str,
 ) -> VideoMultipartPlan:
     key = video_segment_object_key(session_id, participant_id, take_index, segment_index, sha256)
     check_video_declared(declared_bytes)
     mode = client.probe_part_checksum_mode()
     count = video_part_count(declared_bytes)
-    prefix = video_session_prefix(session_id)
     for ref in client.list_multipart_uploads(key):
-        if ref.object_key != key:
-            continue
-        try:
-            own = sum(part.size for part in client.list_parts(key, ref.upload_id))
-        except MultipartUploadGoneError:
-            continue
-        check_video_segment(
-            declared_bytes,
-            pending_bytes=client.pending_multipart_bytes(prefix),
-            projected_bytes=projected_bytes,
-            own_bytes=own,
-        )
-        return VideoMultipartPlan(
-            key, ref.upload_id, VIDEO_PART_BYTES, count, mode, VIDEO_PRESIGN_TTL_S, True
-        )
-    pending = client.pending_multipart_bytes(prefix)
-    check_video_segment(declared_bytes, pending_bytes=pending, projected_bytes=projected_bytes)
+        if ref.object_key == key:
+            return VideoMultipartPlan(
+                key, ref.upload_id, VIDEO_PART_BYTES, count, mode, VIDEO_PRESIGN_TTL_S, True
+            )
     upload_id = client.create_multipart(key, content_type="video/mp4", checksum=mode)
     return VideoMultipartPlan(
         key, upload_id, VIDEO_PART_BYTES, count, mode, VIDEO_PRESIGN_TTL_S, False

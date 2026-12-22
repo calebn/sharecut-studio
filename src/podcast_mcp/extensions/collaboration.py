@@ -63,6 +63,7 @@ class CollaborationExtension:
             live_approvals,
             record_share,
             record_upload_direct,
+            record_video_upload,
             remote_mcp,
             review_editor,
             review_picture,
@@ -80,6 +81,7 @@ class CollaborationExtension:
             review_picture.router,
             record_share.router,
             record_upload_direct.router,
+            record_video_upload.router,
             remote_mcp.router,
         ):
             registry.add_router(router, source=self.name, feature_id=None)

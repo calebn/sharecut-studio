@@ -101,16 +101,16 @@ def _fetch_headers(url: str, origin: str) -> Mapping[str, str] | None:
 
 
 def _fetch_put_preflight_headers(
-    url: str, origin: str, *, timeout_s: float = _PROBE_TIMEOUT_SEC
+    url: str, origin: str, request_header: str, *, timeout_s: float = _PROBE_TIMEOUT_SEC
 ) -> Mapping[str, str] | None:
-    """Send an OPTIONS preflight for ``PUT`` with ``Content-Type`` from ``origin``."""
+    """Send an OPTIONS preflight for ``PUT`` with ``request_header`` from ``origin``."""
     return _open_cors_probe(
         url,
         method="OPTIONS",
         headers={
             "Origin": origin,
             "Access-Control-Request-Method": "PUT",
-            "Access-Control-Request-Headers": "content-type",
+            "Access-Control-Request-Headers": request_header,
         },
         timeout_s=timeout_s,
     )
@@ -138,14 +138,15 @@ def probe_guest_put_cors(
     url: str,
     origin: str,
     *,
+    request_header: str = "content-type",
     timeout_s: float = _PROBE_TIMEOUT_SEC,
     fetch: Fetcher | None = None,
 ) -> CorsProbe:
-    """Ask the store via OPTIONS preflight whether ``origin`` may ``PUT`` with ``Content-Type``."""
+    """Ask the store via OPTIONS preflight whether ``origin`` may ``PUT`` with ``request_header``."""
     headers = (
         fetch(url, origin)
         if fetch is not None
-        else _fetch_put_preflight_headers(url, origin, timeout_s=timeout_s)
+        else _fetch_put_preflight_headers(url, origin, request_header, timeout_s=timeout_s)
     )
     if headers is None:
         return CorsProbe("unknown", origin, "object store not reachable from the host")
@@ -158,8 +159,10 @@ def probe_guest_put_cors(
         return CorsProbe("blocked", origin, "PUT not in Access-Control-Allow-Methods")
     raw_headers = headers.get("access-control-allow-headers") or ""
     allowed_headers = {h.strip().lower() for h in raw_headers.split(",") if h.strip()}
-    if not (allowed_headers & {"content-type", "*"}):
-        return CorsProbe("blocked", origin, "Content-Type not in Access-Control-Allow-Headers")
+    if not (allowed_headers & {request_header.lower(), "*"}):
+        return CorsProbe(
+            "blocked", origin, f"{request_header.title()} not in Access-Control-Allow-Headers"
+        )
     return CorsProbe("ok", origin)
 
 
@@ -208,16 +211,19 @@ def cached_guest_put_cors(
     url: str,
     origin: str,
     *,
+    request_header: str = "content-type",
     timeout_s: float = _PROBE_TIMEOUT_SEC,
     fetch: Fetcher | None = None,
     now: Callable[[], float] = time.monotonic,
 ) -> CorsStatus:
     """``probe_guest_put_cors`` memoised per store host and origin, returning its status."""
     probe = _cached_probe(
-        "PUT",
+        f"PUT {request_header}",
         url,
         origin,
-        probe_fn=lambda: probe_guest_put_cors(url, origin, timeout_s=timeout_s, fetch=fetch),
+        probe_fn=lambda: probe_guest_put_cors(
+            url, origin, request_header=request_header, timeout_s=timeout_s, fetch=fetch
+        ),
         now=now,
     )
     return probe.status

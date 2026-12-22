@@ -59,6 +59,7 @@ def _reserve(
     duration: float = 30.0,
     rung: str = "1080p",
     now_ns: int | None = None,
+    aborted: str | None = None,
 ) -> object:
     sha = _sha(seed)
     return store.reserve(
@@ -72,6 +73,7 @@ def _reserve(
         duration_sec=duration,
         rung_id=rung,
         now_ns=now_ns,
+        aborted_upload_id=aborted,
     )
 
 
@@ -126,7 +128,6 @@ def test_limits_are_the_design_constants() -> None:
     assert caps.VIDEO_INDEX_MAX == 4095
     assert caps.VIDEO_OPEN_EXPIRY_S == 3 * 24 * 3600
     assert caps.VIDEO_MAX_ATTEMPTS == 3
-    assert caps.video_projected_bytes(3) == 48 * GIB
 
 
 def test_reserve_creates_an_open_row_with_the_server_built_key(store: VideoSegmentStore) -> None:
@@ -286,7 +287,11 @@ def test_a_key_that_does_not_match_the_slot_is_refused(store: VideoSegmentStore)
 def test_a_new_sha_replaces_the_row_while_it_is_open(store: VideoSegmentStore) -> None:
     first = _reserve(store, _key(), seed="a")
     store.set_upload_id(_key(), _sha("a"), "upload-1")
-    second = _reserve(store, _key(), seed="b", declared=4096)
+    before = store.get(_key())
+    with pytest.raises(caps.VideoUploadNotAbortedError) as refused:
+        _reserve(store, _key(), seed="b", declared=4096)
+    assert refused.value.row == before == store.get(_key())
+    second = _reserve(store, _key(), seed="b", declared=4096, aborted="upload-1")
     assert second.created is True
     assert second.replaced is not None
     assert second.replaced.upload_id == "upload-1"
@@ -982,26 +987,6 @@ def test_audio_status_and_pending_counts_ignore_video_rows(tmp_path: Path) -> No
     video.close()
 
 
-def test_no_guest_route_serves_video_segments_yet() -> None:
-    inventory = json.loads(
-        (Path(__file__).resolve().parents[1] / "contracts" / "route-inventory.json").read_text()
-    )
-    paths = [str(route["path"]) for route in inventory["routes"]]
-    assert not [path for path in paths if path.startswith("/api/rec/") and "/video" in path]
-
-
-def test_only_the_record_service_package_imports_the_store() -> None:
-    root = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp"
-    record_dir = root / "services" / "record"
-    offenders = [
-        path.relative_to(root).as_posix()
-        for path in root.rglob("*.py")
-        if record_dir not in path.parents
-        and "video_segment_store" in path.read_text(encoding="utf-8")
-    ]
-    assert offenders == []
-
-
 def test_the_package_dropped_the_landing_function() -> None:
     assert hasattr(record_pkg, "stage_video_segment")
     assert not hasattr(record_pkg, "complete_and_land_video_multipart")
@@ -1302,7 +1287,7 @@ def test_the_same_sha_with_a_new_size_is_a_replacement_charged_to_the_quota(
 ) -> None:
     _reserve(store, _key(), declared=1)
     store.set_upload_id(_key(), _sha("a"), "upload-1")
-    bigger = _reserve(store, _key(), declared=4 * GIB)
+    bigger = _reserve(store, _key(), declared=4 * GIB, aborted="upload-1")
     assert bigger.created is True
     assert bigger.row.declared_bytes == 4 * GIB
     assert bigger.row.upload_id is None
@@ -1533,3 +1518,26 @@ def test_an_expired_row_is_not_reopened_until_its_purge_is_done(
     assert store.mark_purged(_key(), _sha("a"), VideoSegmentState.EXPIRED).applied
     _reserve(store, _key(), now_ns=10**18 + 2)
     assert store.get(_key()).state is VideoSegmentState.OPEN
+
+
+def test_an_owed_purge_is_set_again_only_on_an_ended_row(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    assert store.owe_purge(_key(), _sha("a")) is False
+    store.mark_take_discarded(SESSION, 0)
+    assert store.mark_purged(_key(), _sha("a"), VideoSegmentState.DISCARDED).applied
+    assert store.owe_purge(_key(), _sha("b")) is False
+    assert store.owe_purge(_key(), _sha("a")) is True
+    assert store.get(_key()).purge_owed is True
+
+
+def test_a_move_that_names_another_upload_is_not_applied(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    store.set_upload_id(_key(), _sha("a"), "upload-1")
+    moved = store.transition(
+        _key(),
+        _sha("a"),
+        VideoSegmentState.OPEN,
+        VideoSegmentState.COMPLETING,
+        upload_id="upload-2",
+    )
+    assert moved.applied is False and moved.row.state == "open"
