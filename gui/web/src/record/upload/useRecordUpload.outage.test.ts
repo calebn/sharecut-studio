@@ -204,4 +204,74 @@ describe("useRecordUpload outage", () => {
     expect(result.current.retrying).toBe(false);
     unmount();
   });
+
+  it("keeps a raised error up while a restarted pass waits on its part", async () => {
+    const transport = memoryUploadTransport();
+    const good = transport.status;
+    transport.status = async () => {
+      throw offline();
+    };
+    const { result, rerender, unmount } = await start(transport);
+    await wait(40_000);
+    const raised = result.current.error;
+    expect(raised).not.toBeNull();
+    transport.status = good;
+    transport.put = ({ signal }) => never(signal);
+    rerender("paused");
+    await wait(10_000);
+    expect(result.current.error).toBe(raised);
+    unmount();
+  });
+
+  it("drops a failure that lands after uploading was turned off", async () => {
+    const transport = memoryUploadTransport();
+    transport.status = async () => {
+      throw offline();
+    };
+    const sink = await heldSink();
+    const next = sink.nextSegmentIndex.bind(sink);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sink.nextSegmentIndex = async (...args) => {
+      await held;
+      return next(...args);
+    };
+    const { result, rerender, unmount } = renderHook(
+      (enabled: boolean) =>
+        useRecordUpload({ enabled, ...ids, transport, sink }),
+      { initialProps: true },
+    );
+    await wait(0);
+    rerender(false);
+    release();
+    await wait(40_000);
+    expect(result.current.error).toBeNull();
+    expect(result.current.outage?.audio).toBeUndefined();
+    unmount();
+  });
+
+  it("counts a new session's outage from its own first failure", async () => {
+    const transport = memoryUploadTransport();
+    transport.status = async () => {
+      throw offline();
+    };
+    const sink = await heldSink();
+    const { result, rerender, unmount } = renderHook(
+      (sessionId: string) =>
+        useRecordUpload({ enabled: true, ...ids, sessionId, transport, sink }),
+      { initialProps: "room1" },
+    );
+    await wait(20_000);
+    await sink.write(
+      keeperWavPath({ ...ids, sessionId: "room2", segmentIndex: 0 }),
+      new Uint8Array(52),
+    );
+    rerender("room2");
+    await wait(15_000);
+    expect(result.current.error).toBeNull();
+    expect(result.current.retrying).toBe(true);
+    unmount();
+  });
 });

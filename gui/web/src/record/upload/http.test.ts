@@ -547,6 +547,44 @@ describe("guestRecordUploadTransport", () => {
     },
   );
 
+  it("sends the next attempt through the relay after a direct PUT timed out", async () => {
+    const presignUrl = "https://bucket.example.com/stuck.part";
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { url } = captureFetchCall(input, init);
+        urls.push(url);
+        if (url.endsWith("/upload/presign")) {
+          return jsonResponse({
+            mode: "direct",
+            url: presignUrl,
+            object_key: "rec-uploads/stuck.part",
+          });
+        }
+        if (url === presignUrl) {
+          return new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason),
+            );
+          });
+        }
+        return jsonResponse(sampleAck());
+      }),
+    );
+    const transport = guestRecordUploadTransport("live-tok", "p_guest");
+    const controller = new AbortController();
+    const first = transport.put(sampleArgs({ signal: controller.signal }));
+    await vi.waitFor(() => expect(urls).toContain(presignUrl));
+    controller.abort(new DOMException("late", "TimeoutError"));
+    await expect(first).rejects.toMatchObject({ name: "TimeoutError" });
+
+    urls.length = 0;
+    await transport.put(sampleArgs());
+
+    expect(urls).toEqual([expect.stringContaining("/upload?")]);
+  });
+
   it("rethrows non-fallback commit error (e.g. 400 hash mismatch) without falling back to relay", async () => {
     const calls: RecordedFetchCall[] = [];
     const presignUrl = "https://bucket.example.com/part.bin";
