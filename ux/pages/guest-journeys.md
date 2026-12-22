@@ -340,6 +340,10 @@ flowchart TD
    take: a full-quality recording chunk needs the guest in that take's
    consented roster, room tone needs current consent, and either miss returns
    `403 consent required` — never trust the client alone.
+   Video is held to the take's clock too: a piece of video recording that
+   overlaps time before the guest's first consent, or a span they declined, is
+   deleted from the host and never added to the project, even if they accepted
+   again before Stop.
 5. Host Start requires a passed device storage check for the host and
    is enabled when every **recorded guest** currently in the room has consented
    (producers skip this gate), unless the host chooses to start without them: with a
