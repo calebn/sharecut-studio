@@ -98,6 +98,18 @@ export function isDeliverListenShare(
   return false;
 }
 
+/** Every timeline second at which the picture can change, ascending. */
+export function reviewPictureEdges(
+  manifest: RawGuestVideoManifest | null | undefined,
+): readonly number[] {
+  const edges = new Set<number>();
+  for (const { startSec, endSec } of manifest?.entries ?? []) {
+    if (startSec !== undefined) edges.add(startSec);
+    if (endSec !== undefined) edges.add(endSec);
+  }
+  return [...edges].sort((a, b) => a - b);
+}
+
 /**
  * Quantizes timeline seconds onto content-addressed 10 s segment boundaries
  * so Review-with-Picture follows play positions cleanly without hot `playheadSec` ticks.
@@ -224,10 +236,7 @@ export function mapReviewShareToPicture(
     storageKeyScope: resolveStorageScope(input),
     cameraId: input.cameraId,
     previousVideoTier: input.previousVideoTier,
-    quantizedTimeSec:
-      input.quantizedTimeSec !== undefined
-        ? quantizeReviewTimeSec(input.quantizedTimeSec)
-        : undefined,
+    quantizedTimeSec: input.quantizedTimeSec,
     sourceSec: input.sourceSec,
     online: input.online ?? true,
   };

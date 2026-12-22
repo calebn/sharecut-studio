@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
+from tests.video_fixtures import follow_whole_lane
 
 from podcast_mcp.services.media.video_review_picture import (
     GUEST_SAFE_PICTURE_TIERS,
@@ -662,6 +663,7 @@ def test_video_proxy_service_build_guest_review_picture_gating_and_sanitization(
             ],
         },
     )
+    follow_whole_lane(cam_proj, offsets={"cm1": 0.0})
     svc = VideoProxyService(ws)
     cache_dir = svc.cache_location().cache_root / fp
     assert (
@@ -902,6 +904,7 @@ def test_video_proxy_service_multipart_camera_media_offsets_and_cross_part_gaps(
             ],
         },
     )
+    follow_whole_lane(proj, offsets={"cm0": 0.0, "cm1": -10.0})
     svc = VideoProxyService(ws)
     root = svc.cache_location().cache_root
     for fp, rel, data in (
@@ -929,9 +932,9 @@ def test_video_proxy_service_multipart_camera_media_offsets_and_cross_part_gaps(
     entries = live["manifest"]["entries"]
     assert [(e["tier"], e["segmentIndex"], e["startSec"], e["endSec"]) for e in entries] == [
         ("proxy_540p", 0, 0.0, 10.0),
-        ("full_res_still", 0, 0.0, 10.0),
         ("proxy_540p", 1, 10.0, 20.0),
         ("proxy_540p", 2, 20.0, 22.0),
+        ("full_res_still", 0, 0.0, 10.0),
         ("full_res_still", 1, 10.0, 20.0),
     ]
     assert [s["index"] for s in live["versionedManifests"]["liveManifest"]["segments"]] == [0, 1, 2]
@@ -959,6 +962,7 @@ def test_video_proxy_service_multipart_camera_media_offsets_and_cross_part_gaps(
     proj.sources[0].duration_sec = 20.0
     assert proj.sources[0].video is not None
     proj.sources[0].video.duration_sec = 20.0
+    follow_whole_lane(proj, offsets={"cm0": 0.0, "cm1": -20.0})
     (root / fp2 / "proxies/540p/seg_00001.mp4").unlink()
     assert (
         svc.build_guest_review_picture(

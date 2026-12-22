@@ -6,13 +6,15 @@ import { useQuantizedPlayheadSec } from "./useQuantizedPlayheadSec";
 function Probe({
   enabled,
   explicitQuantizedSec,
+  edges,
   onRender,
 }: {
   readonly enabled: boolean;
   readonly explicitQuantizedSec?: number;
+  readonly edges?: readonly number[];
   readonly onRender: (value: number | undefined) => void;
 }) {
-  const bucket = useQuantizedPlayheadSec(enabled, explicitQuantizedSec);
+  const bucket = useQuantizedPlayheadSec(enabled, explicitQuantizedSec, edges);
   onRender(bucket);
   return <output>{bucket ?? "off"}</output>;
 }
@@ -52,6 +54,36 @@ describe("useQuantizedPlayheadSec", () => {
     });
     expect(view.getByText("20")).toBeTruthy();
     expect(renders).toEqual([0, 10, 20]);
+  });
+
+  it("changes only when the playhead crosses an edge of the edit", () => {
+    const edges = [4, 4.3, 11];
+    useDawStore.setState({ playheadSec: 1.2 });
+    const renders: Array<number | undefined> = [];
+    render(
+      <Probe enabled edges={edges} onRender={(value) => renders.push(value)} />,
+    );
+    for (const playheadSec of [3.9, 4, 4.2, 4.3, 10.5, 40, 2]) {
+      act(() => {
+        useDawStore.setState({ playheadSec });
+      });
+    }
+    expect(renders).toEqual([0, 4, 4.3, 11, 0]);
+  });
+
+  it("stays on the last stretch when playback stops at the end", () => {
+    const edges = [0, 10, 22];
+    useDawStore.setState({ playheadSec: 21.9 });
+    const renders: Array<number | undefined> = [];
+    render(
+      <Probe enabled edges={edges} onRender={(value) => renders.push(value)} />,
+    );
+    for (const playheadSec of [22, 22.0000004, 22.05]) {
+      act(() => {
+        useDawStore.setState({ playheadSec });
+      });
+    }
+    expect(renders).toEqual([10]);
   });
 
   it("attaches zero store subscriptions when disabled or overridden", () => {

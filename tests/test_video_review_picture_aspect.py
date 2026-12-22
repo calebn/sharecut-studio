@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 import pytest
+from tests.video_fixtures import follow_whole_lane
 
 from podcast_mcp.models import (
     Camera,
@@ -78,6 +79,7 @@ def _camera_project(
             media=[CameraMedia(id="cm_a", source_id="src_cam_a")],
         )
     ]
+    follow_whole_lane(proj, offsets={"cm_a": 0.0})
     seg = (
         VideoProxyService(ws_dir).cache_location().cache_root / _FP_A / "proxies/540p/seg_00000.mp4"
     )

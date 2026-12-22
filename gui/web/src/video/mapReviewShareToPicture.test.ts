@@ -121,7 +121,7 @@ describe("mapReviewShareToPicture", () => {
     expect(unpinnedFrozen.rawManifest).toBeNull();
   });
 
-  it("maps active review shares with share-scoped storage, quantized time, and pinned version", () => {
+  it("maps active review shares with share-scoped storage, playback time, and pinned version", () => {
     const mapped = mapReviewShareToPicture({
       videoEnabled: true,
       guestMode: "comment",
@@ -144,7 +144,7 @@ describe("mapReviewShareToPicture", () => {
     expect(mapped.videoEnabled).toBe(true);
     expect(mapped.pictureEnabled).toBe(true);
     expect(mapped.storageKeyScope).toBe("share:tok-abc");
-    expect(mapped.quantizedTimeSec).toBe(10);
+    expect(mapped.quantizedTimeSec).toBe(18.7);
     expect(mapped.sourceSec).toBe(18.7);
     expect(mapped.pinnedVersion?.versionId).toBe("ver-1");
     expect(mapped.cameraId).toBe("cam-a");

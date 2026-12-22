@@ -380,6 +380,10 @@ export type MonitorVideoSyncInput = {
   readonly lipOffsetMs: number;
   readonly segmentStartSec: number;
   readonly segmentEndSec: number;
+  /** Second inside the file at `segmentStartSec`. */
+  readonly mediaStartSec?: number;
+  /** File seconds per clock second; 0 holds the frame. */
+  readonly mediaRate?: number;
   readonly actualLocalSec: number;
   readonly isPlaying: boolean;
   readonly fps?: number;
@@ -392,6 +396,12 @@ export type MonitorVideoSyncAction = {
   readonly seekToSec: number | null;
   readonly localTargetSec: number;
 };
+
+function nonNegativeOr(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) && value >= 0
+    ? value
+    : fallback;
+}
 
 /**
  * Computes segment-local `<video>` drift correction and play/pause intent from
@@ -419,10 +429,13 @@ export function computeMonitorVideoSyncAction(
     0,
     audioClockToVideoTargetSec(safeAudioSec, safeOffsetMs),
   );
-  const localTargetSec = Math.max(
-    0,
-    Math.min(segmentDurationSec, globalTargetSec - safeStartSec),
-  );
+  const mediaStartSec = nonNegativeOr(input.mediaStartSec, 0);
+  const mediaRate = nonNegativeOr(input.mediaRate, 1);
+  const mediaEndSec = mediaStartSec + segmentDurationSec * mediaRate;
+  const localTargetSec =
+    mediaStartSec +
+    Math.max(0, Math.min(segmentDurationSec, globalTargetSec - safeStartSec)) *
+      mediaRate;
   const safeActualLocalSec =
     Number.isFinite(input.actualLocalSec) && input.actualLocalSec >= 0
       ? input.actualLocalSec
@@ -438,7 +451,7 @@ export function computeMonitorVideoSyncAction(
     fps: safeFps,
   });
 
-  if (!input.isPlaying) {
+  if (!input.isPlaying || mediaRate === 0) {
     return {
       action: correction.action === "hold" ? "hold" : "hard_seek",
       shouldPlay: false,
@@ -451,10 +464,10 @@ export function computeMonitorVideoSyncAction(
   return {
     action: correction.action,
     shouldPlay: true,
-    playbackRate: correction.playbackRate,
+    playbackRate: correction.playbackRate * mediaRate,
     seekToSec:
       correction.seekToSec !== null
-        ? Math.max(0, Math.min(segmentDurationSec, correction.seekToSec))
+        ? Math.max(mediaStartSec, Math.min(mediaEndSec, correction.seekToSec))
         : null,
     localTargetSec,
   };

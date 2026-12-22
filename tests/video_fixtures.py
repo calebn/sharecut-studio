@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import random
 from bisect import bisect_right
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import accumulate, cycle, islice, pairwise, takewhile
 
@@ -244,6 +245,25 @@ def sync_to(
         confidence=confidence,
         confirmed=confirmed,
     )
+
+
+def follow_whole_lane(project: EpisodeProject, *, offsets: Mapping[str, float]) -> None:
+    """Give every camera's lane one uncut clip and sync each media id to it at its offset."""
+    lead = project.source_by_id(LEAD_SOURCE)
+    if lead is None:
+        lead = lead_source(0, 600.0)
+        project.sources.append(lead)
+    end = 0.0
+    for media in (m for cam in project.timeline.cameras for m in cam.media):
+        media.sync = [sync_to(media.id, lead.id, offsets[media.id])]
+        source = project.source_by_id(media.source_id)
+        assert source is not None and source.duration_sec is not None
+        end = max(end, source.duration_sec - offsets[media.id])
+    lanes = dict.fromkeys(cam.follows_track_id for cam in project.timeline.cameras)
+    project.timeline.clips = [
+        lane_clip(f"whole-{lane}", 0.0, 0.0, end, track_id=lane, source_id=lead.id)
+        for lane in lanes
+    ]
 
 
 def media_file(

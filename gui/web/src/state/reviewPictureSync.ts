@@ -50,6 +50,9 @@ function normalizeEntry(
     ...(raw.bytes != null ? { bytes: raw.bytes } : {}),
     ...(raw.startSec != null ? { startSec: raw.startSec } : {}),
     ...(raw.endSec != null ? { endSec: raw.endSec } : {}),
+    ...(raw.mediaStartSec != null ? { mediaStartSec: raw.mediaStartSec } : {}),
+    ...(raw.mediaRate != null ? { mediaRate: raw.mediaRate } : {}),
+    ...(raw.cameraId != null ? { cameraId: raw.cameraId } : {}),
     ...(localOnly !== undefined ? { localOnly } : {}),
   };
 }

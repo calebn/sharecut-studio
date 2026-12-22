@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useQuantizedPlayheadSec } from "../hooks/useQuantizedPlayheadSec";
 import { useModels } from "../models";
@@ -9,8 +10,8 @@ import type { MonitorDeviceClass } from "../video/frameSourceTiers";
 import {
   isDeliverListenShare,
   mapReviewShareToPicture,
-  quantizeReviewTimeSec,
   readNavigatorConnectionSignals,
+  reviewPictureEdges,
 } from "../video/mapReviewShareToPicture";
 import type { CommentFrameAttachment } from "../video/reviewPicture";
 import {
@@ -93,15 +94,12 @@ export function GuestReviewPicture({
     payload.enabled !== false &&
     !deliverListen &&
     !frozenMissingPin;
-  const explicitQuantizedSec =
-    quantizedTimeSec !== undefined
-      ? quantizedTimeSec
-      : currentTimeSec !== undefined
-        ? quantizeReviewTimeSec(currentTimeSec)
-        : undefined;
+  const manifest = payload?.manifest;
+  const edges = useMemo(() => reviewPictureEdges(manifest), [manifest]);
   const resolvedQuantizedTimeSec = useQuantizedPlayheadSec(
     isEligible,
-    explicitQuantizedSec,
+    quantizedTimeSec ?? currentTimeSec,
+    edges,
   );
 
   if (!isEligible || !payload?.manifest) {

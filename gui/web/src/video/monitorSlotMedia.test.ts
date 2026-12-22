@@ -359,6 +359,52 @@ describe("resolveMonitorSlotMedia", () => {
 });
 
 describe("computeMonitorVideoSyncAction", () => {
+  it("starts inside the file, follows its rate, and never seeks past the stretch", () => {
+    const stretch = {
+      lipOffsetMs: 0,
+      segmentStartSec: 4,
+      segmentEndSec: 11,
+      mediaStartSec: 3,
+      mediaRate: 0.5,
+      isPlaying: true,
+      fps: 30,
+    };
+    const onTime = computeMonitorVideoSyncAction({
+      ...stretch,
+      audioSec: 6,
+      actualLocalSec: 4,
+    });
+    expect(onTime).toMatchObject({
+      localTargetSec: 4,
+      playbackRate: 0.5,
+      seekToSec: null,
+    });
+    const after = computeMonitorVideoSyncAction({
+      ...stretch,
+      audioSec: 30,
+      actualLocalSec: 0,
+    });
+    expect(after.seekToSec).toBe(6.5);
+  });
+
+  it("holds one frame at rate 0 while the audio plays", () => {
+    const held = computeMonitorVideoSyncAction({
+      audioSec: 4.2,
+      lipOffsetMs: 0,
+      segmentStartSec: 4,
+      segmentEndSec: 4.3,
+      mediaStartSec: 9.5,
+      mediaRate: 0,
+      actualLocalSec: 2,
+      isPlaying: true,
+    });
+    expect(held).toMatchObject({
+      shouldPlay: false,
+      playbackRate: 1,
+      seekToSec: 9.5,
+    });
+  });
+
   it("applies lip offset, segment-local subtraction, hold deadband, rate nudge, and hard seek", () => {
     // Target: 72.5 + 0.1 = 72.6 => segmentStartSec 60 => localTargetSec 12.6
     const hold = computeMonitorVideoSyncAction({

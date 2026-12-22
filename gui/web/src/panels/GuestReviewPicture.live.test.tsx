@@ -161,6 +161,127 @@ describe("GuestReviewPicture live quantized playback and capability gate", () =>
     await expectNoA11yViolations(container);
   });
 
+  it("jumps inside the file at a cut, switches cameras, and says so when there is no picture", async () => {
+    const user = userEvent.setup();
+    const entry = { tier: "proxy_540p" as const, segmentHash: "h" };
+    seedGuestPictureSession({
+      playheadSec: 1,
+      reviewPicture: {
+        ...PAYLOAD,
+        manifest: {
+          manifestVersion: "rev-cut",
+          entries: [
+            {
+              ...entry,
+              uri: "review/tok-live/left/seg-0.mp4",
+              segmentIndex: 0,
+              startSec: 0,
+              endSec: 3,
+              cameraId: "left",
+            },
+            {
+              ...entry,
+              uri: "review/tok-live/left/seg-0.mp4",
+              segmentIndex: 1,
+              startSec: 3,
+              endSec: 5,
+              mediaStartSec: 7,
+              cameraId: "left",
+            },
+            {
+              ...entry,
+              uri: "review/tok-live/right/seg-4.mp4",
+              segmentIndex: 2,
+              startSec: 5,
+              endSec: 9,
+              mediaStartSec: 2,
+              cameraId: "right",
+            },
+          ],
+        },
+      },
+    });
+    const onAttachFrame = vi.fn();
+    const { container } = render(
+      <GuestReviewPicture
+        guestShare
+        videoEnabled
+        onAttachFrame={onAttachFrame}
+      />,
+    );
+    const video = () => {
+      const found = container.querySelector("video");
+      if (!found) throw new Error("no video");
+      return found;
+    };
+    const first = video();
+    expect(first.currentTime).toBeCloseTo(1, 5);
+
+    act(() => {
+      useDawStore.setState({ playheadSec: 3.5 });
+    });
+    expect(video()).toBe(first);
+    expect(first.currentTime).toBeCloseTo(7.5, 5);
+
+    act(() => {
+      useDawStore.setState({ playheadSec: 6 });
+    });
+    expect(video().getAttribute("src")).toBe("review/tok-live/right/seg-4.mp4");
+    expect(video().currentTime).toBeCloseTo(3, 5);
+    await user.click(
+      screen.getByRole("button", { name: "Attach frame to comment" }),
+    );
+    expect(onAttachFrame).toHaveBeenCalledWith(
+      expect.objectContaining({ cameraId: "right", timelineSec: 6 }),
+    );
+
+    act(() => {
+      useDawStore.setState({ playheadSec: 12 });
+    });
+    expect(container.querySelector("video")).toBeNull();
+    expect(
+      screen.getByText("No picture here; audio continues."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the last picture up when playback stops at the end", () => {
+    seedGuestPictureSession({ playheadSec: 30 });
+    const { container } = render(
+      <GuestReviewPicture guestShare videoEnabled />,
+    );
+    const video = container.querySelector("video");
+    expect(video?.getAttribute("src")).toBe("review/tok-live/540p/seg-20.mp4");
+    expect(video?.currentTime).toBeCloseTo(10, 5);
+  });
+
+  it("shows a cheaper preview where the chosen size isn't ready", () => {
+    seedGuestPictureSession({
+      playheadSec: 12,
+      reviewPicture: {
+        ...PAYLOAD,
+        manifest: {
+          manifestVersion: "rev-partial",
+          entries: [
+            ...LIVE_MANIFEST.entries.slice(0, 1),
+            {
+              tier: "proxy_360p" as const,
+              uri: "review/tok-live/360p/seg-10.mp4",
+              segmentIndex: 1,
+              startSec: 10,
+              endSec: 20,
+            },
+          ],
+        },
+      },
+    });
+    const { container } = render(
+      <GuestReviewPicture guestShare videoEnabled />,
+    );
+    expect(container.querySelector("video")?.getAttribute("src")).toBe(
+      "review/tok-live/360p/seg-10.mp4",
+    );
+  });
+
   it("attaches zero store subscriptions when gated off", () => {
     const subscribeSpy = vi.spyOn(useDawStore, "subscribe");
 
