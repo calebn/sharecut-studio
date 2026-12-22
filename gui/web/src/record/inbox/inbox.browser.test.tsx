@@ -3,10 +3,15 @@ import { shake256 } from "@noble/hashes/sha3.js";
 import { expect, it } from "vitest";
 import vector from "../../../../../tests/fixtures/guest_inbox/suite1_vector.json";
 import { openManifest, unwrapContentKey } from "../../test/inbox/hostOpen";
+import { seedKeeper } from "../../test/inbox/keeperRig";
+import { createRig } from "../../test/inbox/rig";
+import { item, openAndAccept } from "../../test/inbox/scenarios";
 import { createAttemptStore, INBOX_DB_NAME } from "./attemptStore";
+import type { InboxBroker } from "./broker";
 import { digestWav } from "./digest.worker";
 import { createDigestClient } from "./digestClient";
-import { browserLocks } from "./ports";
+import { browserChannel, browserLocks } from "./ports";
+import { COPY_WITHDRAWN } from "./receipt";
 import { sealManifest, sealPart } from "./seal";
 import {
   encodeManifest,
@@ -38,10 +43,14 @@ it("opens and reproduces the committed vector", async () => {
   expect(toHex(sealed)).toBe(vector.manifest_ciphertext_hex);
 });
 
-it("lets one of two connections create an attempt", async () => {
-  await new Promise((resolve) => {
+function emptyDatabase(): Promise<unknown> {
+  return new Promise((resolve) => {
     indexedDB.deleteDatabase(INBOX_DB_NAME).onsuccess = resolve;
   });
+}
+
+it("lets one of two connections create an attempt", async () => {
+  await emptyDatabase();
   const input = (mark: number) => ({
     frozen: {
       v: 1 as const,
@@ -100,4 +109,60 @@ it("hashes in a worker as it does on the page", async () => {
   const blob = new Blob([wav]);
   const digest = await createDigestClient()(blob);
   expect(digest).toEqual(await digestWav(blob));
+});
+
+/**
+ * Two tabs over the browser's own IndexedDB, Web Locks and BroadcastChannel.
+ * The first PUT never ends by itself, as on a stalled network.
+ */
+async function stalledUpload() {
+  await emptyDatabase();
+  const r = createRig();
+  await seedKeeper(r.sink);
+  const signals: AbortSignal[] = [];
+  const broker: InboxBroker = Object.assign(Object.create(r.broker), {
+    put: (...args: Parameters<InboxBroker["put"]>) => {
+      const [, , signal] = args;
+      signals.push(signal as AbortSignal);
+      if (signals.length > 1) return r.broker.put(args[0], args[1]);
+      return new Promise<"failed">((resolve) => {
+        signal?.addEventListener("abort", () => resolve("failed"));
+      });
+    },
+  });
+  const tab = () =>
+    r.client({
+      broker,
+      store: createAttemptStore(),
+      locks: browserLocks(),
+      channel: browserChannel("sharecut-guest-inbox-test"),
+    });
+  const first = tab();
+  await openAndAccept(first);
+  await first.start();
+  await expect.poll(() => signals.length).toBe(1);
+  return { r, tab, first, signals };
+}
+
+it("stops one tab's upload when another tab withdraws", async () => {
+  const { r, tab, first, signals } = await stalledUpload();
+  const second = tab();
+  await second.start();
+  expect(second.getSnapshot().leader).toBe(false);
+  await second.withdraw(0);
+  await expect.poll(() => signals[0]?.aborted).toBe(true);
+  await expect.poll(() => item(first).receipt.text).toBe(COPY_WITHDRAWN);
+  await expect.poll(() => item(second).receipt.text).toBe(COPY_WITHDRAWN);
+  expect(signals).toHaveLength(1);
+  r.stopAll();
+});
+
+it("stops an upload, gives up the lease and finishes after a start", async () => {
+  const { r, first, signals } = await stalledUpload();
+  first.stop();
+  await expect.poll(() => signals[0]?.aborted).toBe(true);
+  await first.start();
+  await expect.poll(() => item(first).receipt.phase).toBe("waiting_for_host");
+  expect(first.getSnapshot().leader).toBe(true);
+  r.stopAll();
 });

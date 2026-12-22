@@ -2,6 +2,7 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { IDBFactory } from "fake-indexeddb";
+import vectorFile from "../../../../../tests/fixtures/guest_inbox/suite1_vector.json";
 import {
   type AttemptStore,
   createAttemptStore,
@@ -12,14 +13,14 @@ import type { InboxDeps } from "../../record/inbox/ports";
 import { browserChannel } from "../../record/inbox/ports";
 import { disclosureText } from "../../record/inbox/receipt";
 import type { Signal } from "../../record/inbox/schedule";
-import { encodeFragment, toHex } from "../../record/inbox/wire";
+import { encodeFragment, fromHex, toHex } from "../../record/inbox/wire";
 import { MemorySink } from "../../record/keeper/store";
 import { FakeBroker, type LinkKeys } from "./fakeBroker";
 import { FakeClock } from "./fakeClock";
-import { bytes, vector } from "./fixtures";
 import { PARTICIPANT, SESSION } from "./keeperRig";
 
-const inputs = vector().inputs;
+const { inputs } = vectorFile;
+const bytes = fromHex;
 export const INBOX_SK = bytes(inputs.inbox_sk_hex);
 
 export const LINK: LinkKeys = {
