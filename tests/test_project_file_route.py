@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 import os
 import re
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -11,15 +13,15 @@ from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.middleware_security_headers import SecurityHeadersMiddleware
 from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import load_project
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.util.coded_error import guest_message_for_code
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
+from test_stored_project import _workspace
 
 LOOPBACK = ("127.0.0.1", 50000)
 ROUTE = "/api/project/file"
-DISPOSITION = re.compile(
-    r'^attachment; filename="([A-Za-z0-9._-]+-\d{4}-\d{2}-\d{2}-\d{4}\.sharecut)"$'
-)
+DISPOSITION = re.compile(r'^attachment; filename="([A-Za-z0-9._-]+-\d{4}-\d{2}-\d{2}-\d{4}\.zip)"$')
 
 
 def _host() -> TestClient:
@@ -40,7 +42,7 @@ def test_the_route_sets_nosniff_itself_not_only_through_the_global_middleware(
     assert res.headers["x-content-type-options"] == "nosniff"
 
 
-def test_the_host_gets_the_exact_saved_bytes_as_a_named_attachment(minimal_project: Path) -> None:
+def test_the_host_gets_a_named_zip_holding_the_exact_saved_bytes(minimal_project: Path) -> None:
     saved = minimal_project.read_bytes()
     stamp = time.mktime((2026, 3, 9, 14, 5, 0, 0, 0, -1))
     os.utime(minimal_project, (stamp, stamp))
@@ -48,8 +50,9 @@ def test_the_host_gets_the_exact_saved_bytes_as_a_named_attachment(minimal_proje
     res = _host().get(ROUTE, params={"path": str(minimal_project)})
 
     assert res.status_code == 200
-    assert res.content == saved
-    assert res.headers["content-type"].startswith("application/json")
+    with zipfile.ZipFile(io.BytesIO(res.content)) as archive:
+        assert archive.read(EPISODE_PROJECT_FILENAME) == saved
+    assert res.headers["content-type"] == "application/zip"
     assert res.headers["cache-control"] == "no-store"
     assert res.headers["x-content-type-options"] == "nosniff"
     named = DISPOSITION.match(res.headers["content-disposition"])
@@ -57,7 +60,7 @@ def test_the_host_gets_the_exact_saved_bytes_as_a_named_attachment(minimal_proje
     filename = named.group(1)
     assert filename != EPISODE_PROJECT_FILENAME
     assert filename.startswith(f"{minimal_project.parent.name}-")
-    assert filename.endswith("-2026-03-09-1405.sharecut")
+    assert filename.endswith("-2026-03-09-1405.zip")
 
 
 def test_a_folder_with_unsafe_characters_is_reduced_to_a_safe_ascii_name(
@@ -156,7 +159,7 @@ def test_the_name_carries_the_time_of_the_bytes_that_were_read(minimal_project: 
 
     res = _host().get(ROUTE, params={"path": str(minimal_project)})
 
-    assert res.headers["content-disposition"].endswith('-2026-03-09-1405.sharecut"')
+    assert res.headers["content-disposition"].endswith('-2026-03-09-1405.zip"')
 
 
 def test_a_missing_file_is_not_found(tmp_path: Path) -> None:
@@ -203,3 +206,34 @@ def test_a_good_read_changes_nothing_on_disk(minimal_project: Path) -> None:
     assert res.status_code == 200
     after = {p.name: p.stat().st_mtime_ns for p in folder.iterdir() if p.is_file()}
     assert after == before
+
+
+@pytest.mark.unscoped_ok
+def test_the_download_opens_from_an_empty_folder_with_every_word(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    words = ws.project.transcripts[0].words
+    words[0].text = "Sweeper"
+    ws.save()
+    saved = load_project(ws.path)
+
+    res = _host().get(ROUTE, params={"path": str(ws.path)})
+
+    assert res.status_code == 200
+    restored = tmp_path / "restored"
+    with zipfile.ZipFile(io.BytesIO(res.content)) as archive:
+        archive.extractall(restored)
+    opened = load_project(restored / EPISODE_PROJECT_FILENAME)
+    assert opened.transcripts[0].words[0].text == "Sweeper"
+    assert opened.transcript_data == saved.transcript_data
+    assert len(list((restored / "objects").iterdir())) == 3
+
+
+@pytest.mark.unscoped_ok
+def test_a_project_with_a_missing_blob_gives_no_download(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    next((ws.path.parent / "objects").iterdir()).unlink()
+
+    res = _host().get(ROUTE, params={"path": str(ws.path)})
+
+    assert res.status_code >= 400
+    assert res.headers["X-Sharecut-Error-Code"] == "project_unreadable"

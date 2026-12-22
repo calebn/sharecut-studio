@@ -23,7 +23,7 @@ export type SavePopoverProps = SaveIndicatorProps & {
 const JUST_NOW_MS = 60_000;
 
 const COPY_NOTE =
-  "A copy of the project file as last saved: your edits, not the audio.";
+  "A zip of the project file and its words as last saved: your edits, not the audio.";
 
 const REVEAL_NOTE =
   "Shows episode.sharecut in its folder: the project file as last saved, your edits, not the audio.";
@@ -125,8 +125,8 @@ function copyNotes(props: SaveIndicatorProps, desktop: boolean): string[] {
   }
   notes.push(
     desktop
-      ? "Copy it somewhere safe to keep this version."
-      : "To use it, put it in the episode folder as episode.sharecut.",
+      ? "Copy the whole episode folder somewhere safe to keep this version."
+      : "To use it, unzip it into the episode folder.",
   );
   return notes;
 }

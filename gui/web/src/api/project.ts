@@ -164,7 +164,7 @@ export async function downloadProjectFile(
   );
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? "episode.sharecut",
+    filename: named?.[1] ?? "episode.zip",
   };
 }
 

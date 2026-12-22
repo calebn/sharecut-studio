@@ -47,10 +47,10 @@ describe("downloadProjectFile", () => {
   it("fetches the file whole and names it from the server's file name", async () => {
     const fetched = vi.fn(
       async (_url: RequestInfo | URL, _init?: RequestInit) =>
-        new Response('{"version":"2.10"}', {
+        new Response("zip-bytes", {
           headers: {
             "content-disposition":
-              'attachment; filename="show-2026-03-09-1405.sharecut"',
+              'attachment; filename="show-2026-03-09-1405.zip"',
           },
         }),
     );
@@ -58,8 +58,8 @@ describe("downloadProjectFile", () => {
     const { blob, filename } = await downloadProjectFile(
       "/tmp/ep/episode.sharecut",
     );
-    expect(filename).toBe("show-2026-03-09-1405.sharecut");
-    expect(await blob.text()).toBe('{"version":"2.10"}');
+    expect(filename).toBe("show-2026-03-09-1405.zip");
+    expect(await blob.text()).toBe("zip-bytes");
     expect(fetched.mock.calls[0]?.[0]).toBe(
       `/api/project/file?path=${encodeURIComponent("/tmp/ep/episode.sharecut")}`,
     );
@@ -79,7 +79,7 @@ describe("downloadProjectFile", () => {
     expect(sent?.aborted).toBe(true);
   });
 
-  it("falls back to a .sharecut name when the server names no usable file", async () => {
+  it("falls back to a .zip name when the server names no usable file", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -91,7 +91,7 @@ describe("downloadProjectFile", () => {
     );
     expect(
       (await downloadProjectFile("/tmp/ep/episode.sharecut")).filename,
-    ).toMatch(/\.sharecut$/);
+    ).toMatch(/\.zip$/);
   });
 
   it("throws the server's coded refusal", async () => {

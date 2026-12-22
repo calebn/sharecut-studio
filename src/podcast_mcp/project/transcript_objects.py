@@ -108,6 +108,16 @@ def _ref_json(ref: ObjectRef) -> dict[str, Any]:
     return {"sha256": ref.sha256, "count": ref.count}
 
 
+def referenced_objects(document: Mapping[str, Any]) -> set[str]:
+    """The blobs a parsed project document names; a pre-2.28 document (inline words) names none."""
+    section = document.get("transcripts")
+    if not isinstance(section, dict):
+        return set()
+    refs = [row.get("words_ref") for row in section.get("per_track") or ()]
+    refs.append(section.get("combined"))
+    return {ref["sha256"] for ref in refs if isinstance(ref, dict) and "sha256" in ref}
+
+
 def pack_section(section: TranscriptsSection) -> PackedSection:
     """The stored dict of ``section`` and the blobs it refers to. Pure; reads and writes no file."""
     objects: dict[str, bytes] = {}
@@ -263,5 +273,6 @@ __all__ = [
     "hydrate_section",
     "pack_raw_document",
     "pack_section",
+    "referenced_objects",
     "take_migrated_objects",
 ]
