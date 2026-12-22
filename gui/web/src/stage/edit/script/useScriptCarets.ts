@@ -54,15 +54,17 @@ export function useScriptCarets(
     localClientId,
   );
   const showPointers = useShowOthersPointers();
+  const alone = others.length === 0;
   const byAnchor = useMemo(() => {
     const map = new Map<string, number>();
+    if (alone) return map;
     for (const turn of model.turns) {
       for (const word of turn.words) {
         if (word.anchor) map.set(word.anchor, word.index);
       }
     }
     return map;
-  }, [model]);
+  }, [model, alone]);
   return useMemo(() => {
     const remote: ScriptCaret[] = [];
     for (const client of others) {
