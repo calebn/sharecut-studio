@@ -22,16 +22,19 @@ def prepare_debleed(
     *,
     progress: ProgressReporter | None = None,
     cancel_check: Callable[[], bool] | None = None,
-) -> None:
-    """Fill the de-bleed cache for ``command_type``; the commit then only applies metadata."""
+) -> str | None:
+    """Fill the de-bleed cache; why ``DebleedTracks`` would change nothing, else ``None``."""
     with ws.transaction():
         snap = snapshot_project(ws.project)
     force = bool(payload.get("force", False))
     if command_type == "SetTrackDebleed":
         track = snap.track_by_id(str(payload["track_id"]))
         if track is None or not payload["enabled"] or existing_stem_path(snap, track.id) is None:
-            return
+            return None
         track.debleed_disabled = False
-    prepare_project_debleed(
+    idle = prepare_project_debleed(
         snap, ws.effective_config(), force=force, progress=progress, cancel_check=cancel_check
     )
+    if idle is None or command_type == "SetTrackDebleed":
+        return None
+    return ", ".join(sorted({o.reason for o in idle if o.reason})) or "no dialogue tracks"
