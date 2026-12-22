@@ -312,6 +312,23 @@ describe("camera renegotiation", () => {
     expect(slot.videoWant).toBe(2);
   });
 
+  it("leaves a transceiver the peer rejected alone instead of throwing", async () => {
+    const { slot, transceiver } = directed("sendrecv");
+    Object.assign(transceiver, { stopped: true });
+    expect(await syncVideoSender(slot, null, null)).toBe(false);
+    expect(transceiver.direction).toBe("sendrecv");
+
+    const thrown = directed("sendrecv");
+    Object.defineProperty(thrown.transceiver, "direction", {
+      get: () => "sendrecv",
+      set: () => {
+        throw new Error("InvalidStateError");
+      },
+    });
+    await expect(syncVideoSender(thrown.slot, null, null)).resolves.toBe(false);
+    expect(thrown.slot.videoWant).toBe(0);
+  });
+
   it("keeps an offer owed until the peer answers the offer that carried it", () => {
     const slot = slotWith({});
     slot.videoWant = 1;

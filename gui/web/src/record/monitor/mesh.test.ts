@@ -1627,6 +1627,21 @@ describe("RecordMesh ICE expiry, refresh, promote-back-to-direct, and network tr
       mesh.dispose();
     });
 
+    it("never adds a camera on a producer's mesh, even after an answer", async () => {
+      vi.stubGlobal("MediaStream", FakeStream);
+      const created: FakePC[] = [];
+      const producer = guestMesh("producer", [], created);
+      producer.setLocalVideo({ track: camera(), caps });
+      producer.syncPeers(["B"]);
+      await flush();
+      await flush();
+      await producer.handleSignal(signal("answer"));
+      await flush();
+      await flush();
+      expect(created[0]?.senders.every((s) => s.track === null)).toBe(true);
+      producer.dispose();
+    });
+
     it("never re-offers in an audio-only room", async () => {
       const sent: Array<{ description?: { type: string } }> = [];
       const mesh = guestMesh("guest", sent, []);
