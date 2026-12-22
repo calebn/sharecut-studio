@@ -43,6 +43,7 @@ from podcast_mcp.engines.guest_inbox import (
     PartArrived,
     PartTarget,
     PickedUp,
+    PresignConflicted,
     RefusalKind,
     Rejected,
     Revoked,
@@ -81,6 +82,7 @@ from podcast_mcp.engines.guest_inbox_receipt import (
     COPY_WAITING_PICKUP,
     COPY_WITHDRAWN,
     HINT_NO_COPY,
+    HINT_SEND_AGAIN,
     GuestReceipt,
     disclosure_text,
     guest_receipt,
@@ -474,7 +476,7 @@ def test_retry_follows_the_engine_intent_predicate_and_a_present_copy() -> None:
         assert not _receipt(state, "present", Refused("expired")).offers_retry
     for state in (Closed("key_retired"), Closed("withdrawn"), Closed("refused", "link_revoked")):
         assert not _receipt(state, "present").offers_retry
-    assert not _receipt(Closed("expired"), "present").hint
+    assert _receipt(Closed("expired"), "present").hint == HINT_SEND_AGAIN
     assert _receipt(Closed("expired"), "absent").hint == HINT_NO_COPY
     assert "new link" in _receipt(Closed("expired"), "present", Refused("expired")).hint
 
@@ -557,6 +559,22 @@ def test_an_unhashable_refusal_kind_keeps_the_remote_copy() -> None:
     held = run(_staged(), [HostRefused(kind)])
     assert isinstance(held, NeedsReview)
     assert not may_delete_remote(held)
+
+
+def test_a_presign_conflict_closes_a_live_upload_and_keeps_the_proof_commit() -> None:
+    closed = apply(start_envelope(HEADER, NOW), PresignConflicted(), NOW)
+    assert closed == Closed("part_conflict")
+    assert isinstance(closed, Closed)
+    assert closed.saved_commit == HEADER.saved_commit
+    assert apply(closed, HostLanded(MAC), NOW) == Saved(MAC)
+
+
+def test_a_presign_conflict_leaves_later_states_alone() -> None:
+    staged = _staged()
+    fetched = run(staged, [HostFetched()])
+    review = run(staged, [HostNeedsReview("no_key")])
+    for state in (staged, fetched, review, Closed("abandoned"), Saved(MAC)):
+        assert apply(state, PresignConflicted(), NOW) == state
 
 
 def test_the_latest_review_reason_wins() -> None:

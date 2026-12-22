@@ -141,6 +141,7 @@ States: `Uploading`, `Staged`, `PickedUp`, `NeedsReview`, `Saved` (terminal), `C
 | Uploading | same part, same digest | unchanged |
 | Uploading | same part, different digest | `Closed(part_conflict)` |
 | Uploading | wrong length, bad digest length, or sequence out of range | `Rejected(part_invalid)` |
+| Uploading | `PresignConflicted`: a presign was refused `part_conflict`, so a different part or manifest is already staged | `Closed(part_conflict)`; a later state is unchanged |
 | Uploading | manifest object staged | Uploading; a second, different digest is `Rejected(manifest_conflict)` |
 | Uploading | `Completed` with manifest and every part | `Staged` (expires 14 days after completion) |
 | Uploading | `Completed` with a gap | `Rejected(incomplete)` |
@@ -164,24 +165,25 @@ Rules that matter:
 
 ### What the guest sees
 
-Every receipt comes from one function, `receipt_for(cause, local_copy, next_attempt)` in `guest_inbox_receipt.py`. `next_attempt` is what `decide_intent` returns for a fresh header; for `retrying` and `paused`, `refusal_receipt` passes the refusal in that place. The guest client builds the receipt. The broker returns its state after applying `Tick`, and the `next_attempt` answer.
+Every receipt comes from one function, `receipt_for(cause, local_copy, next_attempt)` in `guest_inbox_receipt.py`. `next_attempt` is what `decide_intent` returns for a fresh header; for `retrying` and `paused`, `refusal_receipt` passes the refusal in that place. When the broker cannot be reached it is `Unreachable`. The guest client builds the receipt. The broker returns its state after applying `Tick`, and the `next_attempt` answer.
 
 | Cause | Guest sees | Save a local copy | Send again | Hint |
 |---|---|---|---|---|
 | `uploading` | Uploading or This upload is not finished | never | never | `no_copy` |
 | `retrying` | Uploading or This upload is not finished | when a copy is present | never | `will_retry`, `no_copy` |
 | `paused` | Upload paused or This upload is not finished | when a copy is present | never | `stuck`, `renew`, `plan`, `not_covered`, `ask_keep`, `link_full`, `no_copy`, `stuck_ask`, `renew_ask`, `host_full`, `not_covered_ask`, `host_unavailable`, `link_full_ask` |
+| `unreachable` | Upload paused or This upload is not finished | when a copy is present | never | `unreachable`, `no_copy` |
 | `waiting_pickup` | Waiting for host to pick up | when a copy is present | never | none |
 | `saved` | Saved to project | never | never | none |
 | `not_accepted` | Not accepted by the host | when a copy is present | never | `no_copy`, `ask_host` |
 | `not_agreed` | Not saved, because the recording was not agreed to | when a copy is present | never | `no_copy`, `ask_host` |
 | `withdrawn` | Withdrawn | when a copy is present | never | `no_copy`, `ask_host` |
 | `key_retired` | Waiting for host to come online or This upload did not reach the host | when a copy is present | never | `new_link`, `no_copy`, `ask_host` |
-| `damaged` | This upload did not arrive intact | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
-| `expired` | Expired, your recording is still on this device or Expired | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
-| `abandoned` | Waiting for host to come online or This upload did not reach the host | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
-| `part_conflict` | Waiting for host to come online or This upload did not reach the host | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
-| `waiting_host` | Waiting for host to come online or This upload did not reach the host | when a copy is present | when a copy is present and a new attempt would be granted | `new_link`, `plan`, `keep`, `ask_keep`, `try_later`, `no_copy`, `ask_host` |
+| `damaged` | This upload did not arrive intact | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
+| `expired` | Expired, your recording is still on this device or Expired | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
+| `abandoned` | This upload did not reach the host or Waiting for host to come online | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
+| `part_conflict` | This upload did not reach the host or Waiting for host to come online | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
+| `waiting_host` | This upload did not reach the host or Waiting for host to come online | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
 
 Hints:
 
@@ -203,8 +205,15 @@ Hints:
 - `not_covered_ask`: "This link does not cover this recording. Ask the host."
 - `stuck`: "This upload cannot continue right now. Keep this copy and ask the host."
 - `stuck_ask`: "This upload cannot continue right now. Ask the host."
+- `send_again`: "Send it again. The host does not need to be online."
+- `unreachable`: "The upload service cannot be reached. Keep this page open. The upload continues when the connection returns."
+- `unreachable_keep`: "The upload service cannot be reached. Keep this copy. You can send it again when the connection returns."
 
-If the next attempt would be refused for a revocation or a retired key, the receipt of `damaged`, `expired`, `abandoned`, `part_conflict` or `waiting_host` uses that cause instead.
+If the next attempt would be refused for a revocation or a retired key, the receipt of `damaged`, `expired`, `abandoned`, `part_conflict` or `waiting_host` uses that cause instead. When Send again is offered, `abandoned`, `part_conflict` and `waiting_host` read This upload did not reach the host, because the host need not be online, and every retriable cause carries the `send_again` hint.
+
+### When the broker cannot be reached
+
+An unreachable broker is its own fact (`Unreachable` in `guest_inbox_receipt.py`), never a `RefusalReason` and never `presign_unavailable`: a broker cannot send it, and an outage is not the host's absence. A state past `Uploading` still wins, so `Staged` keeps Waiting for host to pick up and `Saved` shows only after the stored mac verifies again. A live attempt, or one not yet admitted, reads the `unreachable` cause (Upload paused) and keeps its staged bytes. A closed retriable cause keeps its text, offers no Send again and carries `unreachable_keep`. A known revocation from the last answer still applies.
 
 A refused presign or intent on a live attempt (`Uploading`, reservation held) keeps the byte progress, and the guest client must retry the same header. `presign_unavailable` and `entitlement_unavailable` give `retrying`. A revocation, a retired key, `attempt_closed`, `not_uploading`, `not_reserved` and `part_conflict` end the live attempt. The other refusals give `paused`.
 
@@ -216,9 +225,9 @@ Causes:
 - `waiting_host`: a refused intent or presign with no more specific cause, when there is no envelope state past `Uploading` to show, except on a live attempt, which reads as `retrying` or `paused`.
 - `waiting_pickup`: `Staged`, `PickedUp`, `NeedsReview`, and a `Saved` whose proof does not verify.
 
-Once an envelope is past `Uploading`, its own receipt wins over any refused intent or presign: the client passes it to `refusal_receipt` as `own`. A valid proof reads Saved to project from any state.
+Once an envelope is past `Uploading`, its own receipt wins over any refused intent or presign: the client passes the envelope state to `refusal_receipt`, which builds that receipt itself through `guest_receipt`, so another envelope's receipt cannot be passed in. A valid proof reads Saved to project from any state.
 
-The broker must call `close_attempt` when an envelope turns terminal, must never start one header twice, and on a guest withdrawal must record a `guest_withdrew` revocation. The engine scopes a revocation to the take references it names and nothing removes one, so a withdrawal also refuses the other segments and attempts of that take.
+Whenever a presign refuses `part_conflict`, the broker applies `PresignConflicted` and then `close_attempt`. The broker must call `close_attempt` when an envelope turns terminal, must never start one header twice, and on a guest withdrawal must record a `guest_withdrew` revocation. The engine scopes a revocation to the take references it names and nothing removes one, so a withdrawal also refuses the other segments and attempts of that take.
 
 No state says "deleted from this device".
 

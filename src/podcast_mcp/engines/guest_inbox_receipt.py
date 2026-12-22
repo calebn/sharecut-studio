@@ -28,6 +28,7 @@ ReceiptCause = Literal[
     "uploading",
     "retrying",
     "paused",
+    "unreachable",
     "waiting_pickup",
     "saved",
     "not_accepted",
@@ -52,7 +53,14 @@ Phase = Literal[
     "damaged",
     "free_path",
 ]
-NextAttempt = IntentGrant | Refused
+
+
+@dataclass(frozen=True)
+class Unreachable:
+    pass
+
+
+NextAttempt = IntentGrant | Refused | Unreachable
 
 COPY_UPLOADING = "Uploading"
 COPY_WAITING_PICKUP = "Waiting for host to pick up"
@@ -85,11 +93,21 @@ HINT_NOT_COVERED = "This link does not cover this recording. Keep this copy and 
 HINT_NOT_COVERED_ASK = "This link does not cover this recording. Ask the host."
 HINT_STUCK = "This upload cannot continue right now. Keep this copy and ask the host."
 HINT_STUCK_ASK = "This upload cannot continue right now. Ask the host."
+HINT_SEND_AGAIN = "Send it again. The host does not need to be online."
+HINT_UNREACHABLE = (
+    "The upload service cannot be reached. Keep this page open. "
+    "The upload continues when the connection returns."
+)
+HINT_UNREACHABLE_KEEP = (
+    "The upload service cannot be reached. Keep this copy. "
+    "You can send it again when the connection returns."
+)
 
 _WORDS: dict[ReceiptCause, tuple[Phase, str]] = {
     "uploading": ("uploading", COPY_UPLOADING),
     "retrying": ("uploading", COPY_UPLOADING),
     "paused": ("paused", COPY_PAUSED),
+    "unreachable": ("paused", COPY_PAUSED),
     "waiting_pickup": ("waiting_for_host", COPY_WAITING_PICKUP),
     "saved": ("saved", COPY_SAVED),
     "not_accepted": ("not_accepted", COPY_NOT_ACCEPTED),
@@ -105,11 +123,15 @@ _WORDS: dict[ReceiptCause, tuple[Phase, str]] = {
 _RETRIABLE: frozenset[ReceiptCause] = frozenset(
     {"damaged", "expired", "abandoned", "part_conflict", "waiting_host"}
 )
+_NOT_DELIVERED_ON_RETRY: frozenset[ReceiptCause] = frozenset(
+    {"abandoned", "part_conflict", "waiting_host"}
+)
 _NO_LOCAL_SAVE: frozenset[ReceiptCause] = frozenset({"uploading", "saved"})
 _ABSENT_TEXT: dict[ReceiptCause, str] = {
     "uploading": COPY_NOT_FINISHED,
     "retrying": COPY_NOT_FINISHED,
     "paused": COPY_NOT_FINISHED,
+    "unreachable": COPY_NOT_FINISHED,
     "key_retired": COPY_NOT_DELIVERED,
     "abandoned": COPY_NOT_DELIVERED,
     "part_conflict": COPY_NOT_DELIVERED,
@@ -122,6 +144,10 @@ _BLOCKED_HINT: dict[RefusalReason, str] = {
     "presign_unavailable": HINT_TRY_LATER,
     "over_quota": HINT_HOST_CANNOT_TAKE,
     "capacity": HINT_HOST_CANNOT_TAKE,
+    "over_budget": HINT_LINK_FULL,
+    "out_of_scope": HINT_NOT_COVERED,
+    "part_invalid": HINT_STUCK,
+    "unknown_suite": HINT_STUCK,
 }
 _PAUSED_HINT: dict[RefusalReason, tuple[str, str]] = {
     "expired": (HINT_RENEW_LINK, HINT_RENEW_ASK),
@@ -196,7 +222,9 @@ def receipt_for(
         text = _ABSENT_TEXT.get(cause, text)
     retry = cause in _RETRIABLE and present and isinstance(next_attempt, IntentGrant)
     save = present and cause not in _NO_LOCAL_SAVE
-    hint = _hint(cause, local_copy, next_attempt)
+    if retry and cause in _NOT_DELIVERED_ON_RETRY:
+        text = COPY_NOT_DELIVERED
+    hint = HINT_SEND_AGAIN if retry else _hint(cause, local_copy, next_attempt)
     return GuestReceipt(phase, text, bytes_staged, save, retry, hint)
 
 
@@ -209,6 +237,8 @@ def _hint(cause: ReceiptCause, local_copy: LocalCopy, next_attempt: NextAttempt)
         return ""
     if cause == "retrying":
         return HINT_WILL_RETRY
+    if cause == "unreachable":
+        return HINT_UNREACHABLE
     if cause == "paused":
         pair = (HINT_STUCK, HINT_STUCK_ASK)
         if isinstance(next_attempt, Refused):
@@ -219,6 +249,8 @@ def _hint(cause: ReceiptCause, local_copy: LocalCopy, next_attempt: NextAttempt)
         return HINT_ASK_HOST
     if cause == "key_retired":
         return HINT_NEW_LINK
+    if cause in _RETRIABLE and isinstance(next_attempt, Unreachable):
+        return HINT_UNREACHABLE_KEEP
     if cause in _RETRIABLE and isinstance(next_attempt, Refused):
         return _BLOCKED_HINT.get(next_attempt.reason, HINT_KEEP)
     return ""
@@ -234,7 +266,8 @@ def guest_receipt(
     next_attempt: NextAttempt,
 ) -> GuestReceipt:
     if isinstance(state, Uploading):
-        return receipt_for("uploading", local_copy, next_attempt, staged_bytes(state))
+        live: ReceiptCause = "unreachable" if isinstance(next_attempt, Unreachable) else "uploading"
+        return receipt_for(live, local_copy, next_attempt, staged_bytes(state))
     if isinstance(state, Saved):
         proven = may_release_local_copy(state, envelope_id, file_sha256, link_secret)
         return receipt_for("saved" if proven else "waiting_pickup", local_copy, next_attempt)
@@ -244,19 +277,41 @@ def guest_receipt(
 
 
 def refusal_receipt(
-    refused: Refused,
+    answer: Refused | Unreachable,
+    state: InboxState | None,
+    *,
+    link_secret: bytes,
+    envelope_id: EnvelopeId,
+    file_sha256: Sha256,
     local_copy: LocalCopy,
     next_attempt: NextAttempt,
-    own: GuestReceipt | None = None,
 ) -> GuestReceipt:
+    if isinstance(answer, Unreachable) and isinstance(next_attempt, IntentGrant):
+        next_attempt = answer
+    own = None
+    if state is not None:
+        own = guest_receipt(
+            state,
+            link_secret=link_secret,
+            envelope_id=envelope_id,
+            file_sha256=file_sha256,
+            local_copy=local_copy,
+            next_attempt=next_attempt,
+        )
+    if isinstance(answer, Unreachable):
+        if own is None:
+            return receipt_for("unreachable", local_copy, answer)
+        if isinstance(state, Uploading):
+            return receipt_for("unreachable", local_copy, answer, own.bytes_staged)
+        return own
     if own is not None:
-        if own.phase != "uploading":
+        if not isinstance(state, Uploading):
             return own
         revoked = isinstance(next_attempt, Refused) and _revocation_cause(next_attempt)
-        if refused.reason not in _ENDS_LIVE_ATTEMPT and not revoked:
-            live: ReceiptCause = "retrying" if refused.reason in _TEMPORARY else "paused"
-            return receipt_for(live, local_copy, refused, own.bytes_staged)
-    cause = _revocation_cause(refused)
+        if answer.reason not in _ENDS_LIVE_ATTEMPT and not revoked:
+            live: ReceiptCause = "retrying" if answer.reason in _TEMPORARY else "paused"
+            return receipt_for(live, local_copy, answer, own.bytes_staged)
+    cause = _revocation_cause(answer)
     if cause is None:
-        cause = "part_conflict" if refused.reason == "part_conflict" else "waiting_host"
+        cause = "part_conflict" if answer.reason == "part_conflict" else "waiting_host"
     return receipt_for(cause, local_copy, next_attempt)

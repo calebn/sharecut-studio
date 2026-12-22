@@ -17,6 +17,7 @@ from tests.guest_inbox_fixtures import (
     part_arrival,
     plain_header,
     run,
+    saved_mac,
     staged_state,
     wav_sha,
 )
@@ -30,6 +31,7 @@ from podcast_mcp.engines.guest_inbox import (
     LocalCopy,
     RefusalKind,
     Revoked,
+    Saved,
     Staged,
     Tick,
     Uploading,
@@ -74,12 +76,17 @@ from podcast_mcp.engines.guest_inbox_receipt import (
     HINT_NOT_COVERED_ASK,
     HINT_RENEW_ASK,
     HINT_RENEW_LINK,
+    HINT_SEND_AGAIN,
     HINT_STUCK,
     HINT_STUCK_ASK,
     HINT_TRY_LATER,
+    HINT_UNREACHABLE,
+    HINT_UNREACHABLE_KEEP,
     HINT_WILL_RETRY,
     GuestReceipt,
+    NextAttempt,
     ReceiptCause,
+    Unreachable,
     guest_receipt,
     receipt_for,
     refusal_receipt,
@@ -126,6 +133,9 @@ _HINT_CODES = {
     HINT_NOT_COVERED_ASK: "not_covered_ask",
     HINT_STUCK: "stuck",
     HINT_STUCK_ASK: "stuck_ask",
+    HINT_SEND_AGAIN: "send_again",
+    HINT_UNREACHABLE: "unreachable",
+    HINT_UNREACHABLE_KEEP: "unreachable_keep",
 }
 _TEMPORARY: tuple[RefusalReason, ...] = ("presign_unavailable", "entitlement_unavailable")
 _PAUSED_HINTS: dict[RefusalReason, tuple[str, str]] = {
@@ -144,7 +154,10 @@ _FRESH_HINTS: dict[RefusalReason, str] = {
     "presign_unavailable": HINT_TRY_LATER,
     "over_quota": HINT_HOST_CANNOT_TAKE,
     "capacity": HINT_HOST_CANNOT_TAKE,
-    "over_budget": HINT_KEEP,
+    "over_budget": HINT_LINK_FULL,
+    "out_of_scope": HINT_NOT_COVERED,
+    "part_invalid": HINT_STUCK,
+    "unknown_suite": HINT_STUCK,
     "expired": HINT_NEW_LINK,
 }
 _CLOSED_REFUSALS = (Refused("not_uploading"), Refused("attempt_closed"))
@@ -174,10 +187,27 @@ def _refusal(*revocations: Revocation, expired: bool = False) -> Refused:
     return refused
 
 
+def _shown(
+    answer: Refused | Unreachable,
+    local: LocalCopy,
+    next_attempt: NextAttempt,
+    state: InboxState | None = None,
+) -> GuestReceipt:
+    return refusal_receipt(
+        answer,
+        state,
+        link_secret=LINK_SECRET,
+        envelope_id=HEADER.envelope_id,
+        file_sha256=FILE_SHA,
+        local_copy=local,
+        next_attempt=next_attempt,
+    )
+
+
 def _own(
     state: InboxState,
     local: LocalCopy,
-    next_attempt: IntentGrant | Refused,
+    next_attempt: NextAttempt,
 ) -> GuestReceipt:
     return guest_receipt(
         state,
@@ -201,7 +231,7 @@ def test_a_revocation_reads_the_same_on_the_event_pickup_and_refusal_paths(
     assert next_attempt == Refused("revoked", kind)
     event = _own(run(_staged(), [Revoked(revocation)]), local, next_attempt)
     pickup = _own(run(_staged(), [HostRefused(_PICKUP_KIND[kind])]), local, next_attempt)
-    refusal = refusal_receipt(next_attempt, local, next_attempt)
+    refusal = _shown(next_attempt, local, next_attempt)
     assert event == pickup == refusal
     assert not event.offers_retry
     assert event.offers_local_save is (local == "present")
@@ -215,12 +245,12 @@ def test_withdrawal_and_key_retirement_events_match_their_refusals(
     withdrew = Revocation("guest_withdrew", NOW, 1)
     next_attempt = _refusal(withdrew, expired=expired)
     event = _own(run(_staged(), [GuestWithdrew()]), local, next_attempt)
-    assert event == refusal_receipt(next_attempt, local, next_attempt)
+    assert event == _shown(next_attempt, local, next_attempt)
     assert event.text == COPY_WITHDRAWN
     retired = Revocation("key_retired", NOW, 2)
     next_attempt = _refusal(retired, expired=expired)
     keyed = _own(run(_staged(), [KeyRetired(HEADER.inbox_key_id)]), local, next_attempt)
-    assert keyed == refusal_receipt(next_attempt, local, next_attempt)
+    assert keyed == _shown(next_attempt, local, next_attempt)
     assert keyed.text == (COPY_NOT_DELIVERED if local == "absent" else COPY_WAITING_HOST)
     hints = {"present": HINT_NEW_LINK, "absent": HINT_NO_COPY, "unknown": HINT_ASK_HOST}
     assert keyed.hint == hints[local]
@@ -232,7 +262,7 @@ def test_a_key_mismatch_refusal_reads_as_a_retired_key(local: LocalCopy) -> None
     refused = decide_intent(decision(), other, make_cap_state(), FRESH, NOW)
     assert refused == Refused("key_mismatch")
     retired = _own(run(_staged(), [KeyRetired(HEADER.inbox_key_id)]), local, refused)
-    assert refusal_receipt(refused, local, refused) == retired
+    assert _shown(refused, local, refused) == retired
 
 
 @pytest.mark.parametrize("expired", [False, True])
@@ -258,7 +288,7 @@ def test_a_removed_or_withdrawn_guest_never_gets_send_again_on_a_damaged_upload(
     for state in (Closed("damaged", "bad_digest"), Closed("abandoned"), Closed("expired")):
         receipt = _own(state, local, next_attempt)
         assert not receipt.offers_retry
-        assert receipt == refusal_receipt(next_attempt, local, next_attempt)
+        assert receipt == _shown(next_attempt, local, next_attempt)
 
 
 @pytest.mark.parametrize("local", COPIES)
@@ -271,7 +301,7 @@ def test_an_expired_link_gets_the_new_link_hint_instead_of_a_send_again_loop(
         receipt = _own(state, local, gone)
         assert not receipt.offers_retry
         assert receipt.hint == _GONE_HINTS[local]
-    refused = refusal_receipt(gone, local, gone)
+    refused = _shown(gone, local, gone)
     assert refused.text == (COPY_NOT_DELIVERED if local == "absent" else COPY_WAITING_HOST)
     assert not refused.offers_retry
     assert refused.hint == _GONE_HINTS[local]
@@ -319,16 +349,16 @@ def test_a_refusal_never_replaces_a_more_accurate_envelope_state() -> None:
     own_staged = _own(staged, "present", granted)
     assert own_staged.text == COPY_WAITING_PICKUP
     for refused in _CLOSED_REFUSALS:
-        assert refusal_receipt(refused, "present", granted, own=own_staged) == own_staged
+        assert _shown(refused, "present", granted, staged) == own_staged
     idle_later = NOW + 4 * 24 * 3_600 * 1_000_000_000
     lapsed = apply(uploading, Tick(), idle_later)
     assert lapsed == Closed("abandoned")
     own_abandoned = _own(lapsed, "present", granted)
     assert own_abandoned.offers_retry
     for refused in _CLOSED_REFUSALS:
-        assert refusal_receipt(refused, "present", granted, own=own_abandoned) == own_abandoned
-    bare = refusal_receipt(Refused("attempt_closed"), "present", granted)
-    assert bare.text == COPY_WAITING_HOST
+        assert _shown(refused, "present", granted, lapsed) == own_abandoned
+    bare = _shown(Refused("attempt_closed"), "present", granted)
+    assert bare.text == COPY_NOT_DELIVERED
     assert bare.offers_retry
 
 
@@ -336,7 +366,7 @@ def test_a_refusal_never_replaces_a_more_accurate_envelope_state() -> None:
 def test_a_part_conflict_presign_refusal_offers_what_the_event_offers(local: LocalCopy) -> None:
     granted = _next()
     event = _own(Closed("part_conflict"), local, granted)
-    refusal = refusal_receipt(Refused("part_conflict"), local, granted)
+    refusal = _shown(Refused("part_conflict"), local, granted)
     assert refusal == event
     assert refusal.offers_retry is (local == "present")
 
@@ -378,8 +408,8 @@ def test_a_closed_attempt_refusal_still_offers_send_again_on_a_fresh_header() ->
     assert again == Refused("attempt_closed")
     fresh = decide_intent(decision(), make_capability(), closed, FRESH, now)
     assert isinstance(fresh, IntentGrant)
-    assert refusal_receipt(again, "present", fresh).offers_retry
-    assert not refusal_receipt(again, "absent", fresh).offers_retry
+    assert _shown(again, "present", fresh).offers_retry
+    assert not _shown(again, "absent", fresh).offers_retry
 
 
 def _doc_rows() -> dict[str, list[str]]:
@@ -404,7 +434,7 @@ def _expected_row(cause: ReceiptCause) -> list[str]:
         "over_budget",
         "unknown_suite",
     )
-    attempts = (_next(), *(Refused(reason) for reason in reasons))
+    attempts = (_next(), *(Refused(reason) for reason in reasons), Unreachable())
     texts: list[str] = []
     hints: list[str] = []
     local_save = retry = False
@@ -436,8 +466,8 @@ def _staged_parts() -> InboxState:
     return state
 
 
-def _live_own(local: LocalCopy) -> GuestReceipt:
-    return _own(start_envelope(HEADER, NOW), local, _next())
+def _live() -> InboxState:
+    return start_envelope(HEADER, NOW)
 
 
 @pytest.mark.parametrize("local", COPIES)
@@ -450,9 +480,9 @@ def test_a_temporary_refusal_on_a_live_attempt_keeps_uploading(
         "capacity": Refused("capacity"),
         "over_budget": Refused("over_budget"),
     }
-    own = _live_own(local)
+    own = _own(_live(), local, _next())
     next_attempt = refusals.get(attempt) or _next()
-    shown = refusal_receipt(Refused(reason), local, next_attempt, own=own)
+    shown = _shown(Refused(reason), local, next_attempt, _live())
     assert shown.phase == "uploading"
     assert shown.bytes_staged == own.bytes_staged
     assert not shown.offers_retry
@@ -471,7 +501,7 @@ def test_a_lasting_refusal_on_a_live_attempt_pauses_the_upload(
     reason: RefusalReason, local: LocalCopy
 ) -> None:
     own = _own(_staged_parts(), local, _next())
-    shown = refusal_receipt(Refused(reason), local, _next(), own=own)
+    shown = _shown(Refused(reason), local, _next(), _staged_parts())
     assert shown.phase == "paused"
     assert shown.text == (COPY_NOT_FINISHED if local == "absent" else COPY_PAUSED)
     assert shown.bytes_staged == own.bytes_staged > 0
@@ -487,8 +517,8 @@ def test_a_lasting_refusal_on_a_live_attempt_pauses_the_upload(
 def test_a_refusal_that_ends_the_attempt_does_not_read_as_uploading(
     reason: RefusalReason,
 ) -> None:
-    shown = refusal_receipt(Refused(reason), "present", _next(), own=_live_own("present"))
-    assert shown.text == COPY_WAITING_HOST
+    shown = _shown(Refused(reason), "present", _next(), _live())
+    assert shown.text == COPY_NOT_DELIVERED
     assert shown.offers_retry
 
 
@@ -496,10 +526,10 @@ def test_a_refusal_that_ends_the_attempt_does_not_read_as_uploading(
 def test_a_refusal_with_no_envelope_has_true_words_for_its_reason(reason: RefusalReason) -> None:
     refused = Refused(reason)
     next_attempt = _next() if reason == "presign_unavailable" else refused
-    shown = refusal_receipt(refused, "present", next_attempt)
+    shown = _shown(refused, "present", next_attempt)
     if reason == "presign_unavailable":
         assert shown.offers_retry
-        assert not shown.hint
+        assert shown.hint == HINT_SEND_AGAIN
     else:
         assert not shown.offers_retry
         assert shown.hint == _FRESH_HINTS[reason]
@@ -512,7 +542,7 @@ def test_the_doc_table_still_holds_when_the_next_attempt_is_revoked(
 ) -> None:
     rows = _doc_rows()
     revoked = Refused("revoked", kind)
-    replacement = refusal_receipt(revoked, local, revoked)
+    replacement = _shown(revoked, local, revoked)
     for cause in get_args(ReceiptCause):
         receipt = receipt_for(cause, local, revoked)
         if cause in ("damaged", "expired", "abandoned", "part_conflict", "waiting_host"):
@@ -528,3 +558,52 @@ def test_the_doc_receipt_table_is_the_engine_output() -> None:
     assert list(rows) == causes
     for cause in causes:
         assert rows[cause] == _expected_row(cause), cause
+
+
+@pytest.mark.parametrize("local", COPIES)
+def test_an_unreachable_broker_pauses_a_live_or_unadmitted_upload(local: LocalCopy) -> None:
+    for state in (None, _staged_parts()):
+        shown = _shown(Unreachable(), local, Unreachable(), state)
+        assert shown.phase == "paused"
+        assert shown.text == (COPY_NOT_FINISHED if local == "absent" else COPY_PAUSED)
+        assert shown.hint == (HINT_NO_COPY if local == "absent" else HINT_UNREACHABLE)
+        assert not shown.offers_retry
+        assert shown.offers_local_save is (local == "present")
+    assert _shown(Unreachable(), local, _next(), _staged_parts()).bytes_staged > 0
+    assert _shown(Unreachable(), local, _next(), None).bytes_staged == 0
+
+
+@pytest.mark.parametrize("local", COPIES)
+def test_an_unreachable_broker_never_hides_a_state_past_uploading(local: LocalCopy) -> None:
+    for state in (_staged(), Saved(saved_mac()), Saved(b"\x00" * 32)):
+        assert _shown(Unreachable(), local, _next(), state) == _own(state, local, _next())
+
+
+@pytest.mark.parametrize("state", [Closed("abandoned"), Closed("damaged", "bad_digest")])
+def test_an_unreachable_broker_offers_no_send_again(state: InboxState) -> None:
+    shown = _shown(Unreachable(), "present", _next(), state)
+    assert shown.text == _own(state, "present", Refused("capacity")).text
+    assert not shown.offers_retry
+    assert shown.hint == HINT_UNREACHABLE_KEEP
+
+
+def test_an_unreachable_broker_keeps_a_known_revocation() -> None:
+    revoked = Refused("revoked", "removed")
+    shown = _shown(Unreachable(), "present", revoked, Closed("abandoned"))
+    assert shown == _own(Closed("abandoned"), "present", revoked)
+
+
+@pytest.mark.parametrize("cause", ["abandoned", "part_conflict", "waiting_host"])
+def test_an_offered_retry_never_blames_the_host_being_offline(cause: ReceiptCause) -> None:
+    offered = receipt_for(cause, "present", _next())
+    assert offered.text == COPY_NOT_DELIVERED
+    assert offered.hint == HINT_SEND_AGAIN
+    held = receipt_for(cause, "present", Refused("capacity"))
+    assert held.text == COPY_WAITING_HOST
+
+
+@pytest.mark.parametrize("cause", ["damaged", "expired"])
+def test_every_retriable_cause_says_the_host_need_not_be_online(cause: ReceiptCause) -> None:
+    offered = receipt_for(cause, "present", _next())
+    assert offered.offers_retry
+    assert offered.hint == HINT_SEND_AGAIN
