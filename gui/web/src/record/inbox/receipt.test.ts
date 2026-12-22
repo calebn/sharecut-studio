@@ -8,10 +8,10 @@ import {
   REASON_CLASS,
   RECEIPT_CAUSES,
   RECEIPT_PHASES,
-  type ReceiptCause,
   REFUSAL_REASONS,
-  type RefusalReason,
   REVOCATION_KINDS,
+  type ReceiptCause,
+  type RefusalReason,
   type RevocationKind,
   type WireState,
 } from "./policy";
@@ -22,8 +22,8 @@ import {
   receiptFor,
   refusalReceipt,
 } from "./receipt";
-import { fromHex, LABELS } from "./wire";
 import * as wire from "./wire";
+import { fromHex, LABELS } from "./wire";
 
 type Expect = [string, string, number, boolean, boolean, string];
 type StateJson =

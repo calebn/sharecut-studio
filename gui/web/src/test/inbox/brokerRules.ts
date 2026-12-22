@@ -3,12 +3,14 @@
  * fake broker runs. `broker_traces.json` holds it to the engine.
  */
 
+import { sha256 } from "@noble/hashes/sha2.js";
 import type {
   CloseCause,
   RefusalReason,
   RevocationKind,
 } from "../../record/inbox/policy";
 import {
+  fromHex,
   HEADER_LEN,
   type InboxHeader,
   partCiphertextLen,
@@ -19,8 +21,6 @@ import {
   toHex,
   WAV_HEADER_LEN,
 } from "../../record/inbox/wire";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { fromHex } from "../../record/inbox/wire";
 
 export const DAY_MS = 86_400_000;
 export const INCOMPLETE_TTL_MS = 3 * DAY_MS;
@@ -272,9 +272,7 @@ function applyLive(
   if (state.kind === "uploading") return applyUploading(state, event, nowMs);
   if (event.type === "host_refused") {
     const close = REFUSAL_CLOSE[event.kind];
-    return close
-      ? closed(state, ...close)
-      : { ...state, kind: "needs_review" };
+    return close ? closed(state, ...close) : { ...state, kind: "needs_review" };
   }
   if (event.type === "host_fetched" && state.kind === "staged") {
     return { ...state, kind: "picked_up" };
