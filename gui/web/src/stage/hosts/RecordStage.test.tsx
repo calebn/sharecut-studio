@@ -1191,7 +1191,9 @@ describe("Record stage", () => {
       await userEvent.click(
         await screen.findByRole("button", { name: "Record" }),
       );
-      screen.getByRole("button", { name: "Start without Ben" }).focus();
+      (
+        await screen.findByRole("button", { name: "Start without Ben" })
+      ).focus();
       act(() =>
         setRoom(
           waiting({
@@ -1255,16 +1257,32 @@ describe("Record stage", () => {
       );
     });
 
-    it("does not pull focus to Record while the prompt is open after Create room", async () => {
+    it("closes a prompt that a local blocker hid, and does not reopen it when the blocker clears", async () => {
       setRoom(waiting());
       mount();
       await userEvent.click(
         await screen.findByRole("button", { name: "Record" }),
       );
-      const wait = await screen.findByRole("button", { name: "Wait" });
-      expect(wait).toHaveFocus();
-      act(() => setRoom(waiting({ server_time_ns: 7 })));
-      expect(wait).toHaveFocus();
+      await screen.findByRole("group", { name: /hasn't joined/ });
+      const micOff = (consented: boolean, tick: number) =>
+        waiting({
+          participants: [
+            recordParticipant({
+              participant_id: "p_host",
+              role: "host",
+              display_name: "Host",
+              consented,
+            }),
+            pendingGuest("p_ben", "Ben"),
+          ],
+          server_time_ns: tick,
+        });
+      act(() => setRoom(micOff(false, 5)));
+      await waitFor(() => expect(prompt()).toBeNull());
+      act(() => setRoom(micOff(true, 6)));
+      await waitFor(() => expect(record()).toBeEnabled());
+      expect(prompt()).toBeNull();
+      expect(useRecordHostStore.getState().startPromptOpen).toBe(false);
     });
   });
 
@@ -4825,8 +4843,28 @@ describe("Record stage session target", () => {
       start_blockers: [],
     };
 
+    const benLobby = {
+      ...readyLobby,
+      participants: [
+        hostPerson(),
+        recordParticipant({
+          participant_id: "p_ben",
+          role: "guest",
+          display_name: "Ben",
+          consented: null,
+        }),
+      ],
+      start_blockers: [
+        {
+          code: "consent_pending" as const,
+          participant_id: "p_ben",
+          display_name: "Ben",
+        },
+      ],
+    };
+
     async function startSolo(
-      snapshot: typeof blockedLobby | typeof readyLobby,
+      snapshot: typeof blockedLobby | typeof readyLobby | typeof benLobby,
     ) {
       withClip();
       const body = document.createElement("div");
@@ -4846,6 +4884,19 @@ describe("Record stage session target", () => {
       );
       return body;
     }
+
+    it("leaves the focus in an open Start without prompt", async () => {
+      await startSolo(benLobby);
+      await waitFor(() => expect(record()).toHaveFocus());
+      act(() => useRecordHostStore.getState().setStartPromptOpen(true));
+      const wait = await screen.findByRole("button", { name: "Wait" });
+      await waitFor(() => expect(wait).toHaveFocus());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(wait).toHaveFocus();
+      useRecordHostStore.getState().setStartPromptOpen(false);
+    });
 
     it("does not move focus when the room could not be created", async () => {
       withClip();
