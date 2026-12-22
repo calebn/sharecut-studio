@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useDawStore } from "../../state/dawStore";
 import type { OutputId, StageId } from "../../types/stage";
 import { readDeliverOutput, writeDeliverOutput } from "../../utils/stagePref";
@@ -52,7 +58,7 @@ export function useDeliverOutputs({
   });
   const storedHidden = stored !== null && !visibleIds.includes(stored);
   const viewHidden = view.open !== null && !visibleIds.includes(view.open);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled || open === null || open === view.open) return;
     if (viewHidden || (view.open === null && storedHidden)) return;
     setDeliverView({ open });

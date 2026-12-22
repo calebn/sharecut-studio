@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
@@ -75,6 +76,26 @@ describe("Deliver list-to-page layout", () => {
     expect(rowButton(/^Episode file,/)).toHaveAttribute("tabindex", "-1");
     expect(container.querySelector(".dv-dock .dv-export")).not.toBeNull();
     await expectNoA11yViolations(container);
+  });
+
+  it("keeps a row tapped as soon as the list commits", async () => {
+    function TapOnCommit() {
+      useLayoutEffect(() => rowButton(/^Chapters,/).click(), []);
+      return null;
+    }
+    render(
+      <>
+        <DeliverStage {...wideProps({ layout: "phone" })} />
+        <TapOnCommit />
+      </>,
+      { wrapper: defaultModelsWrapper },
+    );
+    expect(
+      within(screen.getByRole("region", { name: "Output" })).getByRole(
+        "heading",
+        { level: 2, name: "Chapters" },
+      ),
+    ).toBeVisible();
   });
 
   it("pushes an output page on click, focuses its heading, and returns focus to the row on Back", async () => {
