@@ -1,5 +1,3 @@
-/** When to try again: one clock, one backoff table, one gate for early wakes. */
-
 export type Clock = {
   now(): number;
   setTimeout(run: () => void, ms: number): unknown;

@@ -1,5 +1,3 @@
-/** Hashes off the main thread. */
-
 import type { Digest, DigestRequest, DigestResponse } from "./digest.worker";
 
 export type DigestWav = (blob: Blob) => Promise<Digest>;

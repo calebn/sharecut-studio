@@ -175,6 +175,30 @@ describe("sending", () => {
     }
   });
 
+  it("does not put a landed part again after an interruption", async () => {
+    const r = rig();
+    r.flags.capturing = true;
+    await seedKeeper(r.sink, { pcmLength: TWO_PARTS });
+    const put = r.broker.put.bind(r.broker);
+    r.broker.put = async (url, body) => {
+      const result = await put(url, body);
+      if (url.url.includes("p00000.bin")) r.broker.offline = true;
+      return result;
+    };
+    const inbox = await r.accepted();
+    expect(item(inbox).receipt.text).toBe(COPY_UPLOADING);
+    r.broker.offline = false;
+    r.broker.put = put;
+    await elapse(r, inbox, 60_000);
+    expect(item(inbox).receipt.text).toBe(COPY_WAITING_PICKUP);
+    const firstPartPuts = r.broker.log.filter(
+      (entry) =>
+        entry.method === "put" &&
+        String(entry.values[0]).includes("p00000.bin"),
+    );
+    expect(firstPartPuts).toHaveLength(1);
+  });
+
   it("starts no parts while the host can be reached", async () => {
     const r = rig();
     r.flags.hostReachable = true;

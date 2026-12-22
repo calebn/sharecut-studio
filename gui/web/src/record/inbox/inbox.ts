@@ -86,7 +86,6 @@ export type InboxSnapshot = {
 
 export type GuestInbox = ReturnType<typeof createGuestInbox>;
 
-/** Whether this browser has what the inbox needs to keep a recording safe. */
 export function inboxSupported(scope: typeof globalThis = globalThis): boolean {
   return (
     scope.isSecureContext === true &&
@@ -450,8 +449,7 @@ export function createGuestInbox(deps: InboxDeps) {
   };
 
   const emit = (next: InboxSnapshot): void => {
-    const changed = JSON.stringify(next) !== JSON.stringify(snapshot);
-    if (!changed) return;
+    if (JSON.stringify(next) === JSON.stringify(snapshot)) return;
     snapshot = next;
     for (const listener of listeners) listener();
     if (leader) deps.channel?.post();
@@ -502,7 +500,6 @@ export function createGuestInbox(deps: InboxDeps) {
     emit({ items, needsAcceptance: unaccepted(links), leader, blocked });
   };
 
-  /** Arms one timer for the soonest thing that is not yet due. */
   const arm = (attempts: Attempt[]): void => {
     clock.clearTimeout(timer);
     timer = null;
