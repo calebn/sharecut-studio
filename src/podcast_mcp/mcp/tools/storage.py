@@ -170,7 +170,8 @@ def storage_collect_tool(project_path: str, apply: bool = False) -> CallToolResu
     ``failures`` is above zero. Errors: ``project_not_found``. Item codes:
     ``storage_collect_offline`` (relink it first), ``storage_collect_changed``,
     ``storage_collect_not_file``, ``storage_collect_no_space``, ``storage_collect_copy_failed``,
-    ``storage_collect_verify_failed``, ``storage_collect_record_failed``,
+    ``storage_collect_verify_failed``, ``storage_collect_publish_unsupported`` (the disk has no
+    hard links, so a copy could replace a file), ``storage_collect_record_failed``,
     ``storage_collect_project_changed``.
     """
     if apply:

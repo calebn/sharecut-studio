@@ -147,15 +147,17 @@ def test_two_originals_with_one_name_get_two_copies(tmp_path: Path) -> None:
     assert sorted(copies.values()) == [len(PAYLOAD), len(PAYLOAD) + 1]
 
 
-def test_a_copy_that_fails_its_check_is_removed(
+def test_a_copy_that_fails_its_check_is_never_published(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project_path, _ = _referenced(tmp_path)
+    real = storage_collect._copy_hashing
 
-    class _Wrong:
-        sha256 = "0" * 64
+    def wrong(original: Path, out: object) -> tuple[str, int]:
+        _, size = real(original, out)  # type: ignore[arg-type]
+        return "0" * 64, size
 
-    monkeypatch.setattr(storage_collect, "stream_sha256", lambda _p: _Wrong())
+    monkeypatch.setattr(storage_collect, "_copy_hashing", wrong)
     (item,) = collect_media(str(project_path), apply=True).wire()["items"]
     assert item["status"] == "failed" and item["error"] == "storage_collect_verify_failed"
     assert list((project_path.parent / "raw" / "video").iterdir()) == []
@@ -280,15 +282,32 @@ def test_a_save_that_never_lands_removes_the_copies(
     assert _camera_source(project_path).storage.mode == "reference"
 
 
-def test_a_copy_that_cannot_be_read_back_is_removed(
+def test_a_copy_that_fails_mid_way_leaves_nothing_behind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project_path, _ = _referenced(tmp_path)
 
-    def unreadable(_p: Path) -> None:
+    def broken(_original: Path, out: object) -> tuple[str, int]:
+        out.write(b"partial")  # type: ignore[attr-defined]
         raise OSError("disk gone")
 
-    monkeypatch.setattr(storage_collect, "stream_sha256", unreadable)
+    monkeypatch.setattr(storage_collect, "_copy_hashing", broken)
     (item,) = collect_media(str(project_path), apply=True).wire()["items"]
-    assert item["status"] == "failed" and item["error"] == "storage_collect_verify_failed"
+    assert item["status"] == "failed" and item["error"] == "storage_collect_copy_failed"
     assert list((project_path.parent / "raw" / "video").iterdir()) == []
+
+
+def test_a_disk_without_hard_links_is_refused_rather_than_risk_a_replace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util.atomic_file import NoClobberUnsupported
+
+    project_path, _ = _referenced(tmp_path)
+
+    def no_links(*_a: object, **_k: object) -> None:
+        raise NoClobberUnsupported(1, "hard links unsupported")
+
+    monkeypatch.setattr(storage_collect, "atomic_create_new", no_links)
+    (item,) = collect_media(str(project_path), apply=True).wire()["items"]
+    assert item["error"] == "storage_collect_publish_unsupported"
+    assert _camera_source(project_path).storage.mode == "reference"
