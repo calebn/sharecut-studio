@@ -151,13 +151,13 @@ export function installFocusTooltips(doc: Document = document): () => void {
   const onFocusOut = (event: FocusEvent) => {
     if (event.target === anchor) hide();
   };
-  const onKeyDown = (event: KeyboardEvent) => {
+  const onEscape = (event: KeyboardEvent) => {
     if (event.key === "Escape") hide();
   };
 
   doc.addEventListener("focusin", onFocusIn);
   doc.addEventListener("focusout", onFocusOut);
-  doc.addEventListener("keydown", onKeyDown, true);
+  doc.addEventListener("keydown", onEscape, true);
   doc.addEventListener("pointerdown", hide, true);
   view.addEventListener("scroll", follow, true);
   view.addEventListener("resize", follow);
@@ -166,7 +166,7 @@ export function installFocusTooltips(doc: Document = document): () => void {
     installed.delete(doc);
     doc.removeEventListener("focusin", onFocusIn);
     doc.removeEventListener("focusout", onFocusOut);
-    doc.removeEventListener("keydown", onKeyDown, true);
+    doc.removeEventListener("keydown", onEscape, true);
     doc.removeEventListener("pointerdown", hide, true);
     view.removeEventListener("scroll", follow, true);
     view.removeEventListener("resize", follow);
