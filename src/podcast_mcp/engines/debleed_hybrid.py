@@ -34,6 +34,7 @@ from podcast_mcp.engines.debleed_samples import (
     MutableSamples,
     Samples,
     copy_float32,
+    head,
     in_memory,
 )
 from podcast_mcp.engines.debleed_similarity import (
@@ -217,7 +218,7 @@ def apply_hybrid_debleed(
             spectral_reports=(),
         )
     total_samples = min(tracks[tid].size for tid in track_ids)
-    full = {tid: np.asarray(tracks[tid][:total_samples], dtype=np.float32) for tid in track_ids}
+    full = {tid: head(tracks[tid], total_samples) for tid in track_ids}
     prof_map = resolve_profiles(full, sample_rate, profiles)
     global_dirs: dict[tuple[str, str], PairDirectionAssessment] | None = None
     if (
@@ -232,6 +233,7 @@ def apply_hybrid_debleed(
             total_samples,
             pair_lags_ms=pair_lags_ms,
             max_lag_sec=cfg.spectral.max_lag_sec,
+            allocate=allocate,
         )
         global_dirs = resolve_pair_directions(
             full,
@@ -242,7 +244,7 @@ def apply_hybrid_debleed(
     block_len = round(cfg.block_sec * sample_rate)
     if cfg.block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
         return _apply_hybrid_block(
-            full,
+            {tid: np.asarray(arr[:total_samples], dtype=np.float32) for tid, arr in full.items()},
             sample_rate,
             prof_map,
             cfg,
@@ -250,7 +252,6 @@ def apply_hybrid_debleed(
             pair_directions=global_dirs,
         )
 
-    del full
     best_couplings: dict[tuple[str, str], PairBleedCoupling] = {}
     all_reports: list[SpectralPairReport] = []
     chosen_regime: HybridRegime = "spectral_only"
