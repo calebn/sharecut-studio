@@ -7,8 +7,8 @@ import {
   clearTranscripts,
   countWords,
   replaceWords,
-  setWordConfidence,
   type StoredProject,
+  setWordConfidence,
 } from "./projectWords";
 
 function workspace(): { dir: string; project: StoredProject; file: string } {

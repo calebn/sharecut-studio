@@ -7,9 +7,9 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "./liveProject";
+import { setWordConfidence } from "./projectWords";
 import { switchE2eProject } from "./shareableProject";
 import { openPanel, openProject } from "./stageNav";
-import { setWordConfidence } from "./projectWords";
 import { setTheme, type Theme } from "./theme";
 
 function seedUnsureWords(projectPath: string): void {

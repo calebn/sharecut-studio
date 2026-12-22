@@ -29,13 +29,7 @@ function reviewProject(prefix: string) {
     reason: "filler:um",
   }));
   data.editorial.edit_log = [];
-  setWordConfidence(
-    data,
-    copy.workspaceDir,
-    "reference",
-    UNSURE_WORDS,
-    0.4,
-  );
+  setWordConfidence(data, copy.workspaceDir, "reference", UNSURE_WORDS, 0.4);
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }
