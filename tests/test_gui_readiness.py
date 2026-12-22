@@ -515,6 +515,8 @@ def test_history_diff_detects_clip_change() -> None:
 
 
 def test_meta_snapshot_round_trip() -> None:
+    from podcast_mcp.project.object_store import MemoryObjects
+
     from podcast_mcp.models.project_format import (
         apply_editable_snapshot,
         snapshot_editable_state,
@@ -528,10 +530,10 @@ def test_meta_snapshot_round_trip() -> None:
             align_method="vad",
         )
     }
-    snap = snapshot_editable_state(p)
+    snap, blobs = snapshot_editable_state(p)
     assert snap["meta"]["ingest_alignment"]["host"]["session_start_in_file_sec"] == 1.5
     p2 = EpisodeProject.create("other", "/tmp/other")
-    apply_editable_snapshot(p2, snap)
+    apply_editable_snapshot(p2, snap, MemoryObjects(blobs))
     assert p2.meta.ingest_alignment is not None
     assert p2.meta.ingest_alignment["host"].session_start_in_file_sec == 1.5
 

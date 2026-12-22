@@ -20,6 +20,7 @@ from podcast_mcp.project.history.manager import (
 )
 from podcast_mcp.project.history.summary import format_history_group_title, summarize_diff
 from podcast_mcp.project.merge import ConflictAdvice, ProjectMergeConflict
+from podcast_mcp.project.object_store import ObjectUnavailableError
 from podcast_mcp.project.store import snapshot_from_project, snapshots_equal
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.history_results import (
@@ -267,6 +268,20 @@ class HistoryService:
             self.ws.save()
             return result
 
+    def _apply_target(
+        self,
+        into: EpisodeProject,
+        target: HistoryTarget,
+        entry_id: str | None,
+        snapshot_id: str | None,
+    ) -> None:
+        """Apply ``target``; a blob a sweep removed since the read gets one fresh read."""
+        try:
+            apply_snapshot_to_project(into, target.snapshot, keep_review_versions=True)
+        except ObjectUnavailableError:
+            fresh = self._mgr.target(self.ws.project, entry_id=entry_id, snapshot_id=snapshot_id)
+            apply_snapshot_to_project(into, fresh.snapshot, keep_review_versions=True)
+
     def plan_restore(
         self,
         project: EpisodeProject,
@@ -290,7 +305,7 @@ class HistoryService:
 
         def apply(current: EpisodeProject) -> None:
             before = AudioStateBefore.capture(current, defaults=defaults)
-            apply_snapshot_to_project(current, target.snapshot, keep_review_versions=True)
+            self._apply_target(current, target, entry_id, snapshot_id)
             mark_history_move_stale(current, before, defaults=defaults)
 
         return RestorePlan(
@@ -351,7 +366,7 @@ class HistoryService:
         project = self.ws.project
         target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
         shown = project.model_copy(deep=True)
-        apply_snapshot_to_project(shown, target.snapshot, keep_review_versions=True)
+        self._apply_target(shown, target, entry_id, snapshot_id)
         return shown
 
     def save_snapshot(self, name: str, *, entry_id: str | None = None) -> SavedSnapshotResult:

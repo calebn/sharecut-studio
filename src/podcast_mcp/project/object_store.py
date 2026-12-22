@@ -44,7 +44,7 @@ class ObjectUnavailableError(ProjectUnreadableError):
     code = "project_unreadable"
 
 
-def _unavailable(reason: str) -> ObjectUnavailableError:
+def unavailable_error(reason: str) -> ObjectUnavailableError:
     return ObjectUnavailableError(
         f"The project's stored data is damaged or incomplete ({reason}). "
         "Restore the project folder from a backup, or open a copy of it."
@@ -61,11 +61,11 @@ def _inflate(blob: bytes) -> bytes:
         data = inflater.decompress(blob, MAX_OBJECT_BYTES + 1)
         data += inflater.flush()
     except zlib.error as exc:
-        raise _unavailable("an object is not valid compressed data") from exc
+        raise unavailable_error("an object is not valid compressed data") from exc
     if len(data) > MAX_OBJECT_BYTES or inflater.unconsumed_tail or not inflater.eof:
-        raise _unavailable("an object is too large or cut short")
+        raise unavailable_error("an object is too large or cut short")
     if inflater.unused_data:
-        raise _unavailable("an object has data after its end")
+        raise unavailable_error("an object has data after its end")
     return data
 
 
@@ -90,7 +90,7 @@ class MemoryObjects:
     def get(self, sha256: str) -> bytes:
         data = self.blobs.get(sha256)
         if data is None:
-            raise _unavailable("an object is missing")
+            raise unavailable_error("an object is missing")
         return data
 
 
@@ -112,27 +112,27 @@ class ObjectStore:
 
     def path(self, sha256: str) -> Path:
         if not _SHA256.fullmatch(sha256):
-            raise _unavailable("an object name is not a sha256")
+            raise unavailable_error("an object name is not a sha256")
         return self.directory / sha256
 
     def _check_directory(self) -> None:
         if self.directory.is_symlink():
-            raise _unavailable("the objects folder is a symbolic link")
+            raise unavailable_error("the objects folder is a symbolic link")
 
     def _read_clean(self, sha256: str) -> bytes | None:
         """The verified bytes of ``sha256``, ``None`` when absent; a damaged object raises."""
         path = self.path(sha256)
         if path.is_symlink():
-            raise _unavailable("an object is a symbolic link")
+            raise unavailable_error("an object is a symbolic link")
         try:
             blob = path.read_bytes()
         except FileNotFoundError:
             return None
         except OSError as exc:
-            raise _unavailable("an object could not be read") from exc
+            raise unavailable_error("an object could not be read") from exc
         data = _inflate(blob)
         if object_sha256(data) != sha256:
-            raise _unavailable("an object does not match its name")
+            raise unavailable_error("an object does not match its name")
         return data
 
     def exists(self, sha256: str) -> bool:
@@ -147,13 +147,13 @@ class ObjectStore:
         self._check_directory()
         data = self._read_clean(sha256)
         if data is None:
-            raise _unavailable("an object is missing")
+            raise unavailable_error("an object is missing")
         return data
 
     def put(self, data: bytes) -> str:
         """Store ``data`` and return its sha256; the same bytes are never written twice."""
         if len(data) > MAX_OBJECT_BYTES:
-            raise _unavailable("an object is too large to store")
+            raise unavailable_error("an object is too large to store")
         self._check_directory()
         sha256 = object_sha256(data)
         path = self.path(sha256)
@@ -172,4 +172,4 @@ class ObjectStore:
         """``put`` every blob; each key must be the sha256 of its bytes (a name is never trusted)."""
         for sha256, data in blobs.items():
             if self.put(data) != sha256:
-                raise _unavailable("an object does not match its name")
+                raise unavailable_error("an object does not match its name")

@@ -271,7 +271,7 @@ def _edits(rng: random.Random, count: int) -> list[tuple[str, Callable[[Any], No
                 transcript = project.transcript_data.per_track[track_slot]
                 word = transcript.words[slot % len(transcript.words)]
                 transcript.words[slot % len(transcript.words)] = word.rewritten(
-                    "corrected", source="user", keep_evidence=True
+                    "corrected", source="person", keep_evidence=True
                 )
                 transcript.user_edited = True
 
