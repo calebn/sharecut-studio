@@ -56,6 +56,8 @@ const idleUpload: RecordUploadProgress = {
   recoverable: false,
   segments: [],
   error: null,
+  outage: {},
+  retrying: false,
 };
 
 type Overrides = {
@@ -865,6 +867,31 @@ describe("GuestRoomApp in the room", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Hana dropped/)).toBeNull();
     expect(screen.getByText(/^\d+:\d{2} · Reconnecting…$/)).toBeInTheDocument();
+  });
+
+  it("stays calm while the upload is retrying on a socket that still looks open", () => {
+    fakeRoom({ upload: { retrying: true } });
+    render(<GuestRoomApp token="t" />);
+    expect(
+      screen.getByText(
+        "Lost connection to the room. You're still recording on this device.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^\d+:\d{2} · Reconnecting…$/)).toBeInTheDocument();
+    expect(screen.queryByText("Saving stopped.")).toBeNull();
+  });
+
+  it("stays calm on a paused take without saying it is still recording", () => {
+    fakeRoom({ snapshot: { state: "paused" }, upload: { retrying: true } });
+    render(<GuestRoomApp token="t" />);
+    expect(
+      screen.getByText(
+        "Lost connection to the room. Your recording is kept on this device.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Paused · Reconnecting…")).toBeInTheDocument();
+    expect(screen.queryByText(/still recording/)).toBeNull();
+    expect(screen.queryByText("Saving stopped.")).toBeNull();
   });
 
   it("does not say a consented guest outside the take is still recording when the socket drops", () => {

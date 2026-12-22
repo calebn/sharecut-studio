@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { roomAlertTitle } from "../system/roomAlertModel";
 import { roomPillRendering } from "../system/roomPhase";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
@@ -464,9 +465,9 @@ describe("guestRoomAlerts", () => {
   describe("while this page is offline", () => {
     const offline = {
       ...source,
-      uploadError: "Network error",
       phase: { kind: "reconnecting" as const, paused: false, clockSec: 43 },
     };
+    const failed = { ...offline, uploadError: "Network error" };
     const kinds = (input: Parameters<typeof guestRoomAlerts>[0]) =>
       guestRoomAlerts(input).map((alert) => alert.kind);
 
@@ -474,34 +475,37 @@ describe("guestRoomAlerts", () => {
       expect(kinds(offline)).toEqual(["connection-lost"]);
     });
 
-    it("brings the upload failure back once the page is connected again", () => {
-      expect(kinds({ ...offline, phase: source.phase })).toEqual([
-        "saving-failed",
-      ]);
+    it("shows only the upload failure once saving has given up", () => {
+      expect(kinds(failed)).toEqual(["saving-failed"]);
     });
 
-    it("keeps the upload failure on a paused take, where no connection alert is raised", () => {
-      expect(
-        kinds({
-          ...offline,
-          state: "paused",
-          phase: { kind: "reconnecting", paused: true },
-        }),
-      ).toEqual(["saving-failed"]);
+    it("says the recording is kept, not running, while paused and retrying", () => {
+      const alerts = guestRoomAlerts({
+        ...source,
+        state: "paused",
+        uploadRetrying: true,
+        phase: { kind: "reconnecting", paused: true },
+      });
+      expect(alerts.map((alert) => alert.kind)).toEqual(["connection-lost"]);
+      const [alert] = alerts;
+      expect(alert && roomAlertTitle(alert)).toBe(
+        "Lost connection to the room. Your recording is kept on this device.",
+      );
     });
 
     it("keeps the upload failure for a guest who is on air but not in the take", () => {
-      expect(kinds({ ...offline, inTake: false })).toEqual(["saving-failed"]);
+      expect(kinds({ ...failed, inTake: false })).toEqual(["saving-failed"]);
     });
 
-    it("keeps the upload failure after Stop", () => {
+    it("never claims a recording after Stop", () => {
       expect(
         kinds({
-          ...offline,
+          ...source,
           state: "stopped",
+          uploadRetrying: true,
           phase: { kind: "saving", savedPeople: 0, totalPeople: 1 },
         }),
-      ).toEqual(["saving-failed"]);
+      ).toEqual([]);
     });
 
     it("keeps the other alerts beside the connection alert", () => {

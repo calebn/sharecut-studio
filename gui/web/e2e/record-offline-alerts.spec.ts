@@ -17,6 +17,8 @@ import {
 
 const CONNECTION_LOST =
   "Lost connection to the room. You're still recording on this device.";
+const CONNECTION_KEPT =
+  "Lost connection to the room. Your recording is kept on this device.";
 const SAVING_STOPPED = "Saving stopped.";
 const TICKS = 5;
 const TICK_MS = 2_000;
@@ -64,26 +66,31 @@ for (const [name, options] of [
   ["laptop", LAPTOP],
   ["phone", PHONE],
 ] as const) {
-  test(`${name}: a dropped guest connection shows one alert, and a real failure comes back after it`, async ({
+  test(`${name}: a short upload outage stays calm, a long one reads Saving stopped, and recovery clears it`, async ({
     browser,
   }: {
     browser: Browser;
   }) => {
     test.setTimeout(240_000);
-    await withLiveTake(browser, options, async ({ guest, guestNet }) => {
+    await withLiveTake(browser, options, async ({ guest }) => {
       const uploads = await failUploads(guest);
       uploads.failing = true;
-      await expectRoomAlert(guest, SAVING_STOPPED);
-      await expectNoRoomAlert(guest, CONNECTION_LOST);
-
-      await guestNet.drop();
+      await expectRoomAlert(guest, CONNECTION_LOST);
       await expect(roomPill(guest)).toHaveText(/Reconnecting/);
-      await expectOnlyConnectionAlert(guest);
+      await expect(roomAlertSlot(guest).getByText(SAVING_STOPPED)).toHaveCount(
+        0,
+      );
+      await expect(roomAlertSlot(guest).getByText(SAVING_STOPPED)).toBeVisible({
+        timeout: 45_000,
+      });
 
-      guestNet.restore();
-      await expect(roomPill(guest)).toHaveText(LIVE_PILL, { timeout: 30_000 });
+      uploads.failing = false;
+      await expect(roomAlertSlot(guest).getByText(SAVING_STOPPED)).toHaveCount(
+        0,
+        { timeout: 20_000 },
+      );
+      await expect(roomPill(guest)).toHaveText(LIVE_PILL);
       await expectNoRoomAlert(guest, CONNECTION_LOST);
-      await expectRoomAlert(guest, SAVING_STOPPED);
     });
   });
 }
@@ -122,7 +129,7 @@ test("a saved guest sees no alert when the connection drops", async ({
   });
 });
 
-test("a paused take keeps its alerts: no connection alert, and saving stopped only because uploads did stop", async ({
+test("a paused take stays calm through a drop and never says it is still recording", async ({
   browser,
 }: {
   browser: Browser;
@@ -133,14 +140,15 @@ test("a paused take keeps its alerts: no connection alert, and saving stopped on
     await ensureHostRecordCommand(host, projectPath, "Pause", "paused");
     await expect(roomPill(guest)).toContainText(/Paused/);
     await guestNet.drop();
-    await expectRoomAlert(guest, SAVING_STOPPED);
-    await expectNoRoomAlert(guest, CONNECTION_LOST);
-    guestNet.restore();
-    await expect(roomAlertSlot(guest).getByText(SAVING_STOPPED)).toHaveCount(
-      0,
-      {
-        timeout: 30_000,
-      },
+    await expectRoomAlert(guest, CONNECTION_KEPT);
+    await expect(roomPill(guest)).toContainText(/Reconnecting/);
+    await sampleAbsent(
+      async () =>
+        (await roomAlertSlot(guest).getByText(SAVING_STOPPED).count()) +
+        (await roomAlertSlot(guest).getByText(CONNECTION_LOST).count()),
     );
+    guestNet.restore();
+    await expectNoRoomAlert(guest, CONNECTION_KEPT);
+    await expect(roomAlertSlot(guest).getByText(SAVING_STOPPED)).toHaveCount(0);
   });
 });
