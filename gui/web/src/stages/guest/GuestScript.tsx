@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef } from "react";
 import { clearSelectionAction } from "../../stage/hosts/clearSelectionAction";
 import type { GuestScriptModel } from "../../stage/hosts/guestScript";
 import { Cover } from "../../system/Cover";
-import type { ScriptPaneReadingPosition } from "../../system/ScriptPane";
 import {
   type ScriptGuest,
   ScriptPane,
@@ -12,6 +11,7 @@ import type {
   ScriptSelection,
   WordsSelection,
 } from "../../system/scriptPieces";
+import type { ScriptPaneReadingPosition } from "../../system/scriptReading";
 import { GUEST_EMPTY_COPY } from "./guestLogic";
 import { type GuestReading, useGuestReading } from "./useGuestReading";
 

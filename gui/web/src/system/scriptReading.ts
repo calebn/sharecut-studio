@@ -1,4 +1,5 @@
 import { revealOffset, scriptRevealMargin } from "../utils/linkedReveal";
+import type { ScriptTurn } from "./scriptPieces";
 
 type ReadingReference = Readonly<{
   element: HTMLElement;
@@ -146,3 +147,24 @@ export function elementClipped(
     rect.right + ring > right + 0.5
   );
 }
+
+export type ScriptPaneReadingPosition =
+  | {
+      kind: "word";
+      index: number;
+      offset: number;
+      fallbackTop: number;
+      /** Only explicit focus captures may reveal a still-focused word; omission preserves manual reading. */
+      intent?: "focus";
+      /** Visible words in other turns, usable while this word is drawn as bars. */
+      visibleAlternates?: readonly { index: number; offset: number }[];
+      /** Captured ordinals are valid only in this immutable transcript snapshot. */
+      turns?: readonly ScriptTurn[];
+    }
+  | { kind: "scroll"; top: number };
+
+export type ScriptPaneReadingPositionBinding = {
+  getPosition: () => ScriptPaneReadingPosition | { kind: "wait" } | null;
+  capture: (position: ScriptPaneReadingPosition) => void;
+  restore: boolean;
+};

@@ -404,3 +404,9 @@ function waitingNote(word: ScriptWord): string | null {
     ? "cut, waiting to send"
     : "muted, waiting to send";
 }
+
+export const within = (span: ScriptSpan | null, index: number) =>
+  span !== null && index >= span.start && index <= span.end;
+
+export const overlaps = (span: ScriptSpan | null, from: number, to: number) =>
+  span !== null && span.start <= to && span.end >= from;

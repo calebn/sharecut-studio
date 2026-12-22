@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { GuestScriptModel } from "../../stage/hosts/guestScript";
-import type { ScriptPaneReadingPosition } from "../../system/ScriptPane";
+import type { ScriptPaneReadingPosition } from "../../system/scriptReading";
 import {
   captureReading,
   type GuestBookmark,

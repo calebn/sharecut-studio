@@ -19,10 +19,12 @@ import {
   ScriptPane,
   type ScriptPaneHandle,
   type ScriptPaneProps,
-  type ScriptPaneReadingPosition,
-  type ScriptPaneReadingPositionBinding,
 } from "./ScriptPane";
 import { SCRIPT_TURNS } from "./scriptFixtures";
+import type {
+  ScriptPaneReadingPosition,
+  ScriptPaneReadingPositionBinding,
+} from "./scriptReading";
 
 const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
