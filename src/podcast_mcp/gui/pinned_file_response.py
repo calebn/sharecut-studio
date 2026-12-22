@@ -23,6 +23,7 @@ class PinnedFileResponse(FileResponse):
     ) -> None:
         self._source = open_pinned_media(path)
         self._read_lock = threading.Lock()
+        self.bytes_read = 0
         self._on_close = background
         try:
             super().__init__(path, stat_result=os.fstat(self._source.fileno()), **kwargs)
@@ -57,7 +58,9 @@ class PinnedFileResponse(FileResponse):
             return self._source.read(length)
 
     async def _chunk(self, offset: int, length: int) -> bytes:
-        return await asyncio.to_thread(self._read_at, offset, length)
+        chunk = await asyncio.to_thread(self._read_at, offset, length)
+        self.bytes_read += len(chunk)
+        return chunk
 
     async def _handle_simple(self, send: Any, send_header_only: bool, send_pathsend: bool) -> None:
         del send_pathsend  # Never hand a pathname to the ASGI server.

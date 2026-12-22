@@ -38,7 +38,7 @@ from podcast_mcp.gui.routes.guest_ws_common import (
     guest_ws_reject,
     guest_ws_share_row,
 )
-from podcast_mcp.gui.routes.review_picture import serve_review_picture
+from podcast_mcp.gui.routes.review_picture import mark_spent_picture, serve_review_picture
 from podcast_mcp.gui.routes.review_ws_pause import GuestDocPumpDeps, spawn_guest_doc_pump
 from podcast_mcp.gui.routes.session import apply_ws_client_message
 from podcast_mcp.gui.routes.share_common import audio_slot as _audio_slot
@@ -217,7 +217,7 @@ def get_review_project(token: str) -> Mapping[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review project"):
-        return share_project_view(token)
+        return mark_spent_picture(token, share_project_view(token))
 
 
 @router.get("/api/review/{token}/features", response_model=rr.FeaturesManifestResponse)

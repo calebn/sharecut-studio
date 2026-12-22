@@ -24,11 +24,14 @@ from podcast_mcp.services.media import (
     project_has_cameras,
     resolve_project_camera_source,
 )
+from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.util.coded_error import (
     CodedFileNotFoundError,
     CodedPermissionError,
     CodedValueError,
 )
+from podcast_mcp.util.rate_limit import RateLimitDecision
+from podcast_mcp.util.rate_limit_http import rate_limited_error
 
 _PICTURE_ASSET_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -81,6 +84,22 @@ def resolve_review_picture_target(
     return asset.path, asset.media_type
 
 
+def _video_allowance(token: str) -> RateLimitDecision | None:
+    """Whether the link may still send video, or None when host limits are off."""
+    if not host_rate_limit_enabled():
+        return None
+    return get_host_limiters().review_picture_bytes.allow(token, 0)
+
+
+def mark_spent_picture(token: str, view: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Tell a guest page that the link sent all the video it may for now: it shows stills."""
+    picture = view.get("review_picture")
+    left = _video_allowance(token) if picture is not None else None
+    if picture is None or left is None or left.allowed:
+        return view
+    return {**view, "review_picture": {**picture, "egressExhausted": True}}
+
+
 def serve_review_picture(
     token: str,
     row: Mapping[str, Any],
@@ -92,13 +111,26 @@ def serve_review_picture(
     """Pin an authorized guest Review Picture asset and return its ranged response."""
     with admitted_share_workspace(token) as workspace:
         asset_file, media_type = resolve_review_picture_target(row, quick_fp, asset_path)
-        slot = None if request.method == "HEAD" else audio_slot(token)
+        sends = request.method != "HEAD"
+        left = _video_allowance(token) if sends and media_type.startswith("video/") else None
+        if left is not None and not left.allowed:
+            raise rate_limited_error(left)
+        slot = audio_slot(token) if sends else None
+        sent: list[PinnedFileResponse] = []
+
+        def release() -> None:
+            if slot is not None:
+                slot()
+            if left is not None:
+                for done in sent:
+                    get_host_limiters().review_picture_bytes.charge(token, done.bytes_read)
+
         try:
             response = pinned_audio_response(
                 asset_file,
                 workspace=workspace,
                 cache=False,
-                on_release=slot,
+                on_release=release,
                 media_type=media_type,
                 content_disposition_type="inline",
                 headers=_PICTURE_ASSET_HEADERS,
@@ -106,4 +138,5 @@ def serve_review_picture(
         except FileNotFoundError as exc:
             raise CodedFileNotFoundError("Picture asset not found.", code="not_found") from exc
         assert isinstance(response, PinnedFileResponse)
+        sent.append(response)
         return response
