@@ -72,7 +72,23 @@ function activeSlots(transcript: Transcript): number[] {
   );
 }
 
-/** Set `confidence` on active words (by index in the active list) of one track. */
+/** Set one column of active words (by index in the active list) of one track. */
+function setWordColumn<T>(
+  project: StoredProject,
+  workspaceDir: string,
+  trackId: string,
+  column: "text" | "confidence",
+  indices: readonly number[],
+  value: T,
+): void {
+  const transcript = transcriptFor(project, trackId);
+  const blob = readBlob(workspaceDir, transcript.words_ref);
+  const slots = activeSlots(transcript);
+  const values = (blob[column] ?? Array(blob.count).fill(null)) as unknown[];
+  for (const index of indices) values[slots[index]] = value;
+  transcript.words_ref = writeBlob(workspaceDir, { ...blob, [column]: values });
+}
+
 export function setWordConfidence(
   project: StoredProject,
   workspaceDir: string,
@@ -80,13 +96,24 @@ export function setWordConfidence(
   indices: readonly number[],
   confidence: number,
 ): void {
-  const transcript = transcriptFor(project, trackId);
-  const blob = readBlob(workspaceDir, transcript.words_ref);
-  const slots = activeSlots(transcript);
-  const column = blob.confidence ?? Array(blob.count).fill(null);
-  for (const index of indices) column[slots[index]] = confidence;
-  blob.confidence = column;
-  transcript.words_ref = writeBlob(workspaceDir, blob);
+  setWordColumn(
+    project,
+    workspaceDir,
+    trackId,
+    "confidence",
+    indices,
+    confidence,
+  );
+}
+
+export function setWordText(
+  project: StoredProject,
+  workspaceDir: string,
+  trackId: string,
+  indices: readonly number[],
+  text: string,
+): void {
+  setWordColumn(project, workspaceDir, trackId, "text", indices, text);
 }
 
 /** Replace every word of one track by `rows` (nothing is cut afterwards). */

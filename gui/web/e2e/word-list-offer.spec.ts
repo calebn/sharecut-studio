@@ -14,6 +14,7 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "./liveProject";
+import { setWordConfidence, setWordText } from "./projectWords";
 import { setRootFontSize } from "./rootFontSize";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openGuestShare } from "./shareNavigation";
@@ -38,15 +39,12 @@ const COMMON = "reference::17";
 function wazooProject(prefix: string, unsure = false) {
   const copy = createRelocatedE2eProject(prefix);
   const data = JSON.parse(fs.readFileSync(copy.projectPath, "utf8"));
-  const track = data.transcripts.per_track.find(
-    (t: { track_id: string }) => t.track_id === "reference",
-  );
-  for (const index of [3, 24]) track.words[index].text = "wazoo";
+  setWordText(data, copy.workspaceDir, "reference", [3, 24], "wazoo");
   if (unsure) {
     data.editorial.edit_decisions = [];
     data.editorial.edit_log = [];
     if (data.review) data.review.comments = [];
-    track.words[3].confidence = 0.4;
+    setWordConfidence(data, copy.workspaceDir, "reference", [3], 0.4);
     fs.rmSync(
       path.join(
         copy.workspaceDir,

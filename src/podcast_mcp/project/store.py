@@ -289,7 +289,7 @@ def _normalize_snapshot_dict(raw: dict[str, Any]) -> dict[str, Any]:
 def drop_orphaned_history(project: EpisodeProject) -> bool:
     """Reset ``project.history`` in memory when its ``history/`` folder is gone (#6580).
 
-    A duplicate or a project file copied alone keeps an index pointing at missing files,
+    A workspace copied without ``history/`` keeps an index pointing at missing files,
     so undo and the next edit would fail; the next edit starts a new history instead. A
     dangling ``history`` link (an unmounted drive) still counts as present. Returns
     whether the history was dropped.

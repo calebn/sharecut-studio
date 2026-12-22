@@ -127,7 +127,8 @@ job's next merged save reports a history lineage conflict before reading the del
 snapshot; it must rerun from the saved project.
 A project whose `history/` folder is missing, such as a duplicate (Home's **Duplicate**,
 `project.io.copy_relocated_workspace`, which also writes the copy with an empty history) or a
-project file copied to a new folder on its own, starts a new history: load and commit drop the
+workspace copied by hand without `history/` (keeping `objects/`, which the project needs to
+open), starts a new history: load and commit drop the
 index in memory (`project.store.drop_orphaned_history`), because every step and snapshot it
 lists lives in files that are not there (#6580). The listen link and review services, which
 reload the saved project straight into the workspace, drop it the same way. Nothing changes
