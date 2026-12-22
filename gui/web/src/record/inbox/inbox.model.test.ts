@@ -1,0 +1,243 @@
+/**
+ * Random days in the life of the inbox. The test acts only as the person, the
+ * host, the clock and bad luck can; it never calls the loop. A failure prints
+ * the seed and the shortest sequence that shows it.
+ */
+
+import fc from "fast-check";
+import { describe, it } from "vitest";
+import {
+  BROKER_PORTS,
+  createModelWorld,
+  type ModelWorld,
+  SINK_PORTS,
+  SLOW_PORTS,
+  STORE_PORTS,
+} from "../../test/inbox/modelWorld";
+
+type Step = fc.AsyncCommand<object, ModelWorld>;
+
+function step(
+  name: string,
+  run: (world: ModelWorld) => Promise<unknown>,
+): Step {
+  return {
+    check: () => true,
+    async run(_, world) {
+      await run(world);
+      await world.check();
+    },
+    toString: () => name,
+  };
+}
+
+const guest = fc.constantFrom(0, 0, 0, 1, 2);
+const take = fc.constantFrom(0, 0, 1);
+const at = fc.nat(3);
+const which = fc.constantFrom(0, 1);
+const SECOND = 1000;
+const HOUR = 3600 * SECOND;
+
+const named = <T extends unknown[]>(
+  name: string,
+  arbitraries: { [K in keyof T]: fc.Arbitrary<T[K]> },
+  run: (world: ModelWorld, ...args: T) => Promise<unknown>,
+): fc.Arbitrary<Step> =>
+  fc
+    .tuple(...arbitraries)
+    .map((args) =>
+      step(`${name}(${(args as T).join()})`, (world) =>
+        run(world, ...(args as T)),
+      ),
+    );
+
+const clock = named(
+  "advance",
+  [
+    fc.constantFrom(
+      100,
+      SECOND,
+      6 * SECOND,
+      31 * SECOND,
+      300 * SECOND,
+      HOUR,
+      4 * HOUR,
+    ),
+  ],
+  (w, ms) => w.advance(ms),
+);
+const long = named(
+  "days",
+  [fc.constantFrom(4 * 24 * HOUR, 15 * 24 * HOUR, 31 * 24 * HOUR)],
+  async (w, ms) => {
+    w.rig.clock.advance(ms);
+    await w.advance(HOUR);
+  },
+);
+const flip = named(
+  "flip",
+  [
+    fc.constantFrom(
+      "online" as const,
+      "visible" as const,
+      "hostReachable" as const,
+      "capturing" as const,
+    ),
+  ],
+  (w, flag) => w.flip(flag),
+);
+const record = named(
+  "record",
+  [guest, take, fc.constantFrom(false, false, false, true)],
+  (w, g, t, two) => w.record(g, t, two),
+);
+const openLink = named(
+  "openLink",
+  [
+    guest,
+    at,
+    which,
+    fc.constantFrom(false, false, true),
+    fc.constantFrom(true, true, false),
+  ],
+  (w, g, a, l, change, agree) => w.openLink(g, a, l, change, agree),
+);
+const withdraw = named("withdraw", [guest, at, take], (w, g, a, t) =>
+  w.withdraw(g, a, t),
+);
+const sendAgain = named("sendAgain", [guest, at, at], (w, g, a, row) =>
+  w.sendAgain(g, a, row),
+);
+const tryNow = named("tryNow", [guest, at], (w, g, a) => w.tryNow(g, a));
+const tab = named(
+  "tab",
+  [
+    guest,
+    at,
+    fc.constantFrom("open" as const, "close" as const, "reload" as const),
+  ],
+  (w, g, a, change) => w.tab(g, a, change),
+);
+const host = named(
+  "host",
+  [
+    at,
+    fc.constantFrom(
+      "fetch" as const,
+      "land" as const,
+      "refuse" as const,
+      "retire" as const,
+      "review" as const,
+    ),
+  ],
+  (w, a, event) => w.host(a, event),
+);
+const capability = named(
+  "capability",
+  [guest, which, fc.constantFrom("revoke" as const, "renew" as const)],
+  (w, g, l, change) => w.capability(g, l, change),
+);
+const fault = named(
+  "fault",
+  [
+    fc.constantFrom(
+      "digest" as const,
+      ...BROKER_PORTS,
+      ...SINK_PORTS,
+      ...STORE_PORTS,
+    ),
+    fc.constantFrom(
+      "before" as const,
+      "after" as const,
+      "unreadable" as const,
+      "delay" as const,
+      "late" as const,
+    ),
+  ],
+  (w, port, mode) =>
+    w.fault(
+      port,
+      mode === "delay" || mode === "late"
+        ? SLOW_PORTS.includes(port)
+          ? mode
+          : "before"
+        : mode,
+    ),
+);
+/* Its own command: a withdrawal during a hash is too rare a draw otherwise. */
+const slowHash = named("slowHash", [], (w) => w.fault("digest", "delay"));
+const release = named("release", [], (w) => w.release());
+const lock = named("lockFile", [guest], (w, g) => w.lock(g));
+const closeDatabase = named("closeDatabase", [], (w) => w.closeDatabase());
+const direct = named("directRoute", [guest, take], (w, g, t) =>
+  w.directRoute(g, t),
+);
+const jump = named(
+  "jump",
+  [fc.constantFrom(-400 * 24 * HOUR, -HOUR, HOUR, 40 * 24 * HOUR)],
+  (w, ms) => w.jump(ms),
+);
+
+const COMMANDS = [
+  clock,
+  clock,
+  clock,
+  flip,
+  record,
+  record,
+  openLink,
+  openLink,
+  withdraw,
+  withdraw,
+  sendAgain,
+  tryNow,
+  tab,
+  tab,
+  host,
+  host,
+  capability,
+  fault,
+  fault,
+  slowHash,
+  slowHash,
+  release,
+  release,
+  lock,
+  closeDatabase,
+  direct,
+  jump,
+  long,
+];
+
+const RUNS = Number(process.env.INBOX_MODEL_RUNS ?? 300);
+
+describe("the guest inbox under random days", () => {
+  it("keeps its promises", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.boolean(),
+        fc.boolean(),
+        fc.commands(COMMANDS, { maxCommands: 30, size: "medium" }),
+        async (locks, channel, commands) => {
+          const world = await createModelWorld({ locks, channel });
+          try {
+            await world.begin();
+            await fc.asyncModelRun(
+              () => ({ model: {}, real: world }),
+              commands,
+            );
+            await world.finish();
+          } finally {
+            world.stop();
+          }
+        },
+      ),
+      {
+        numRuns: RUNS,
+        ...(process.env.INBOX_MODEL_SEED
+          ? { seed: Number(process.env.INBOX_MODEL_SEED) }
+          : {}),
+      },
+    );
+  }, 900_000);
+});

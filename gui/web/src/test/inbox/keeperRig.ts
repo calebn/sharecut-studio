@@ -19,6 +19,8 @@ export function wavOf(pcmLength: number, seed = 1): Uint8Array {
 }
 
 export type KeeperSpec = {
+  sessionId?: string;
+  participantId?: string;
   takeIndex?: number;
   segmentIndex?: number;
   pcmLength?: number;
@@ -35,8 +37,8 @@ export async function seedKeeper(
   spec: KeeperSpec = {},
 ): Promise<{ wavPath: string; wav: Uint8Array; fileSha256: string }> {
   const ids = {
-    sessionId: SESSION,
-    participantId: PARTICIPANT,
+    sessionId: spec.sessionId ?? SESSION,
+    participantId: spec.participantId ?? PARTICIPANT,
     takeIndex: spec.takeIndex ?? 0,
     segmentIndex: spec.segmentIndex ?? 0,
   };
