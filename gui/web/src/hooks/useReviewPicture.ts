@@ -149,6 +149,22 @@ function pickExactTierEntryForTime(
   return pickSpanForTime(sameTier, tSec);
 }
 
+/** The sizes the link has for the moment at `tSec`: a camera can have fewer than another. */
+function tiersAt(
+  manifest: SanitizedGuestVideoManifest | null,
+  tSec: number,
+): AvailableVideoTiers {
+  if (!manifest) return EMPTY_TIERS;
+  const has = (tier: string) =>
+    pickExactTierEntryForTime(manifest.entries, tier, tSec) !== null;
+  return {
+    ...manifest.availableTiers,
+    proxy360p: has("proxy_360p"),
+    proxy540p: has("proxy_540p"),
+    fullResStill: has("full_res_still"),
+  };
+}
+
 /** The picture at `tSec` from `tier`, else from a cheaper tier that has this moment. */
 function pickManifestEntryForTime(
   entries: readonly GuestManifestEntry[],
@@ -315,6 +331,14 @@ export function useReviewPicture(
     egressExhausted: budgetExhausted,
   });
 
+  const safeQuantizedSec =
+    quantizedTimeSec !== undefined &&
+    Number.isFinite(quantizedTimeSec) &&
+    quantizedTimeSec >= 0
+      ? quantizedTimeSec
+      : 0;
+  const tiersHere = tiersAt(sanitizedManifest, safeQuantizedSec);
+
   const tierSelection = selectReviewVideoTier({
     pictureEnabled: visible && !pinnedUnavailable,
     userSaveDataOverride,
@@ -326,37 +350,34 @@ export function useReviewPicture(
     deviceClass,
     hasCameraMedia: (sanitizedManifest?.entries.length ?? 0) > 0,
     online,
-    availableTiers: sanitizedManifest?.availableTiers ?? EMPTY_TIERS,
+    availableTiers: tiersHere,
     downlinkMbps: bandwidthMbps,
     previousVideoTier,
     egressBudget,
   });
 
-  const safeQuantizedSec =
-    quantizedTimeSec !== undefined &&
-    Number.isFinite(quantizedTimeSec) &&
-    quantizedTimeSec >= 0
-      ? quantizedTimeSec
-      : 0;
-
   const pictureOff = visible && saveDataChoice === "off";
-  const pictureOn =
-    visible &&
-    !pictureOff &&
-    !pinnedUnavailable &&
-    tierSelection.tier !== "none" &&
-    tierSelection.tier !== "no_camera_slate" &&
-    tierSelection.tier !== "offline_slate";
+  const pictureOn = visible && !pictureOff && !pinnedUnavailable;
+  // Without a video for this moment, or offline, a still can take its place.
+  const playedTier =
+    tierSelection.reason === "waiting_for_proxy" ||
+    tierSelection.tier === "offline_slate"
+      ? "full_res_still"
+      : tierSelection.tier;
   const pickEntry = (tier: string, tSec: number) =>
     pictureOn && sanitizedManifest
       ? pickManifestEntryForTime(sanitizedManifest.entries, tier, tSec)
       : null;
-  const playedEntry = pickEntry(tierSelection.tier, safeQuantizedSec);
+  const playedEntry = pickEntry(playedTier, safeQuantizedSec);
   const activeEntry = started
     ? playedEntry
     : pickEntry("full_res_still", safeQuantizedSec);
   const waitingForPlay = activeEntry === null && playedEntry !== null;
-  const pictureGap = pictureOn && !waitingForPlay && activeEntry === null;
+  const heldBack =
+    (tiersHere.proxy360p || tiersHere.proxy540p) &&
+    (tierSelection.saveData || budgetExhausted);
+  const pictureGap =
+    pictureOn && !waitingForPlay && !heldBack && activeEntry === null;
 
   const attachFrameAnchor = (tSec?: number): CommentFrameAttachment | null => {
     if (!visible || !sanitizedManifest) {

@@ -393,7 +393,9 @@ export function selectReviewVideoTier(
     Boolean(p.egressExhausted) || (egress !== null && !egress.allowed);
   const { saveData } = resolveSaveData(p);
   const avail = p.availableTiers;
-  const can540 = !exhausted && !saveData && p.deviceClass !== "phone";
+  // A phone gets 540p only where there is no 360p: a bigger picture beats none.
+  const can540 =
+    !exhausted && !saveData && (p.deviceClass !== "phone" || !avail.proxy360p);
   const use540 = prefer540p(p, can540);
   const useStill =
     exhausted &&

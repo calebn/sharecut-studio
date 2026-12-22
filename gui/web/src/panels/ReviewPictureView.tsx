@@ -143,7 +143,6 @@ export function ReviewPictureBody({
     manifestResolution,
     pinnedUnavailable,
     pictureOff,
-    sanitizedManifest,
   } = model;
   // With no picture on screen there is no size to name, unless the policy chose audio only.
   const shownTier =
@@ -166,9 +165,7 @@ export function ReviewPictureBody({
     ? "Pinned review version is unavailable."
     : pictureOff
       ? "Turn the picture on to attach a frame."
-      : !activeEntry &&
-          !model.waitingForPlay &&
-          !sanitizedManifest?.availableTiers.fullResStill
+      : !activeEntry && !model.waitingForPlay
         ? "No safe review frame is available."
         : undefined;
 
