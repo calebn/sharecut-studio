@@ -585,7 +585,7 @@ describe("VideoExportPanel", () => {
       kind: "video_export",
       project_path: PROJECT_PATH,
       status: "running",
-      message: "Rendering chunk 3 of 60",
+      message: "Rendering part 3 of 60",
       current: 2,
       total: 61,
     });
@@ -597,7 +597,7 @@ describe("VideoExportPanel", () => {
       </ModelsContext>,
     );
 
-    expect(await screen.findByText(/Rendering chunk 3 of 60/)).toBeVisible();
+    expect(await screen.findByText(/Rendering part 3 of 60/)).toBeVisible();
     const again = screen.getByRole("button", { name: "Render video" });
     expect(again).toBeDisabled();
     const cancel = screen.getByRole("button", { name: "Cancel" });

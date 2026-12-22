@@ -4060,7 +4060,7 @@ def test_render_project_video_progress_cold_and_warm_cache_and_bind_progress(
     updates = [ev for ev in rec_cold.events if ev.kind == "update"]
     assert [ev.current for ev in updates] == [1, 2, 3, 4]
     assert all(ev.total == 4 for ev in updates)
-    assert any("Rendering chunk 1 of 3" in (ev.message or "") for ev in rec_cold.events)
+    assert any("Rendering part 1 of 3" in (ev.message or "") for ev in rec_cold.events)
     assert any(ev.phase == "mux" for ev in rec_cold.events)
     assert rec_cold.events[-1].kind == "end"
     _assert_no_host_paths(rec_cold, ws_dir)
@@ -4079,7 +4079,7 @@ def test_render_project_video_progress_cold_and_warm_cache_and_bind_progress(
     assert len(warm_calls) == 1  # only mux ran
     warm_updates = [ev for ev in rec_warm.events if ev.kind == "update"]
     assert [ev.current for ev in warm_updates] == [1, 2, 3, 4]
-    assert any("Reused cached chunk 1 of 3" in (ev.message or "") for ev in rec_warm.events)
+    assert any("Part 1 of 3 was already rendered" in (ev.message or "") for ev in rec_warm.events)
     assert rec_warm.events[-1].kind == "end"
     _assert_no_host_paths(rec_warm, ws_dir)
 
