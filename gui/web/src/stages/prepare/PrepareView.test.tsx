@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SystemIcon } from "../../system/SystemIcon";
 import { first, at as indexAt } from "../../test/at";
 import { LearnedWords } from "./LearnedWords";
 import { PrepareView, type PrepareViewProps } from "./PrepareView";
@@ -1337,6 +1338,19 @@ describe("advisory recording checks wording", () => {
     );
     expect(screen.getByText(`1 of 4 checks complete · ${note}`)).toBeVisible();
     expect(screen.queryByText(/idle/i)).toBeNull();
+  });
+});
+
+describe("PrepareView hand-off icon", () => {
+  it("shows the icon of the stage it hands off to, not of the run phase", () => {
+    const edit = render(<SystemIcon name="stage-edit" />).container.innerHTML;
+    render(
+      <PrepareView
+        {...props({ ...DONE, handoff: { label: "Edit", stage: "edit" } })}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Edit" });
+    expect(button.querySelector("svg")!.outerHTML).toBe(edit);
   });
 });
 
