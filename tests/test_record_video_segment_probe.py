@@ -184,3 +184,83 @@ def test_a_cancelled_scan_raises_the_download_cancel(tmp_path: Path) -> None:
     path = make_mp4(tmp_path / "c.mp4", seconds=2)
     with pytest.raises(DownloadCancelled):
         probe_staged_video(path, cancel=lambda: True)
+
+
+def _real_payload(path: Path) -> dict[str, Any]:
+    return dict(FFmpegEngine().probe_video_json(path))
+
+
+def _video_stream(payload: dict[str, Any]) -> dict[str, Any]:
+    return next(s for s in payload["streams"] if s["codec_type"] == "video")
+
+
+def _rotation_45(stream: dict[str, Any]) -> None:
+    stream["side_data_list"] = [{"side_data_type": "Display Matrix", "rotation": 45}]
+
+
+def _no_frames(stream: dict[str, Any]) -> None:
+    stream["nb_frames"] = "0"
+
+
+def _no_stream_duration(stream: dict[str, Any]) -> None:
+    stream["duration"] = "0.000000"
+
+
+def _control_character(stream: dict[str, Any]) -> None:
+    stream["tags"] = {"encoder": "x\x01y"}
+
+
+def _bad_timecode(stream: dict[str, Any]) -> None:
+    stream["tags"] = {"timecode": "99:99:99:99"}
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [_rotation_45, _no_frames, _no_stream_duration, _control_character, _bad_timecode],
+)
+def test_a_good_file_with_an_odd_metadata_field_is_unreadable_not_video(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: Any
+) -> None:
+    path = make_mp4(tmp_path / "g.mp4")
+    payload = _real_payload(path)
+    damage(_video_stream(payload))
+    monkeypatch.setattr(FFmpegEngine, "probe_video_json", lambda *_a, **_k: payload)
+    with pytest.raises(ProbeUnavailableError):
+        probe_staged_video(path)
+
+
+def _drop_video(payload: dict[str, Any]) -> None:
+    payload["streams"] = [s for s in payload["streams"] if s["codec_type"] != "video"]
+
+
+def _refused_codec(payload: dict[str, Any]) -> None:
+    _video_stream(payload)["codec_name"] = "prores_raw"
+
+
+def _zero_width(payload: dict[str, Any]) -> None:
+    _video_stream(payload)["width"] = 0
+
+
+def _no_rates(payload: dict[str, Any]) -> None:
+    stream = _video_stream(payload)
+    stream["r_frame_rate"] = "0/0"
+    stream["avg_frame_rate"] = "0/0"
+    stream.pop("nb_frames", None)
+
+
+def _no_codec_name(payload: dict[str, Any]) -> None:
+    del _video_stream(payload)["codec_name"]
+
+
+@pytest.mark.parametrize(
+    "damage", [_drop_video, _refused_codec, _zero_width, _no_rates, _no_codec_name]
+)
+def test_a_payload_that_shows_no_video_is_not_video(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: Any
+) -> None:
+    path = make_mp4(tmp_path / "g.mp4")
+    payload = _real_payload(path)
+    damage(payload)
+    monkeypatch.setattr(FFmpegEngine, "probe_video_json", lambda *_a, **_k: payload)
+    with pytest.raises(NotVideoError):
+        probe_staged_video(path)
