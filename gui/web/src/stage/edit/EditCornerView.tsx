@@ -3,6 +3,7 @@ import { commandLabel } from "../../commands/labels";
 import { type CoachHint, CoachTip } from "../../system/CoachTip";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button, Icon, ToggleButton } from "../../ui";
+import { ScriptFocusButton } from "./ScriptFocusButton";
 import {
   AVAILABLE_VIEW_ANCHOR,
   useViewAnchor,
@@ -29,7 +30,12 @@ export interface EditCornerViewProps {
   /** The eye popover, mounted while `viewOpen`; it hangs off the eye and closes through `onCloseView`. */
   viewPopover?: ComponentType<ViewPopoverSlotProps>;
   /** Phone has no side-by-side Script pane, so no toggle. */
-  script?: { shown: boolean; onToggle: () => void };
+  script?: {
+    shown: boolean;
+    onToggle: () => void;
+    /** Script focus (Shift+T), offered beside the Script toggle. */
+    focus?: { on: boolean; onToggle: () => void };
+  };
   /**
    * The range bracket toggle, on touch devices only: a finger cannot drag on
    * empty lane, so arming it makes the next drag draw a range. Absent where a
@@ -139,6 +145,12 @@ export function EditCornerView({
             </ToggleButton>
           </CoachTip>
         </span>
+      ) : null}
+      {script?.focus ? (
+        <ScriptFocusButton
+          on={script.focus.on}
+          onToggle={script.focus.onToggle}
+        />
       ) : null}
       {script ? (
         <ToggleButton
