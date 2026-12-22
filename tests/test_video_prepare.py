@@ -309,6 +309,18 @@ def test_a_camera_added_during_a_build_is_kept_too(
     assert set(kept[2:]) == {(FP, FP_B)}
 
 
+def test_making_room_spares_previews_a_link_still_shows(
+    make: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make()
+    kept: list[tuple[str, ...]] = []
+    monkeypatch.setattr(video_prepare, "ROOM_CHECK_EVERY", 1)
+    monkeypatch.setattr(rig.service, "make_room", lambda fps, **_: kept.append(fps))
+    rig.request(also_keep={FP_B})
+    rig.settle()
+    assert set(kept) == {(FP, FP_B)}
+
+
 def test_a_pause_stops_the_running_asset_and_builds_it_again_after(make: Any) -> None:
     rig = make()
     started, stopped = threading.Event(), []

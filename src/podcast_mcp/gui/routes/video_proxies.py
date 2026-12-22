@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, Stri
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
 from podcast_mcp.models import EpisodeProject, load_project
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import ReviewService
 from podcast_mcp.services.media import (
     CameraVideoSource,
     PrepareState,
@@ -214,17 +216,24 @@ def _active_project_path(request: Request, path: str | None) -> Path | None:
 
 
 def _load_active_project(request: Request, path: str | None) -> tuple[EpisodeProject, Path]:
+    """The open project and its file."""
     project_path = _active_project_path(request, path)
     if project_path is None:
         raise coded_http_error(400, "No active project is open.", code="no_active_project")
-    return load_project(project_path), project_path.parent
+    return load_project(project_path), project_path
+
+
+def _shared_quick_fps(project: EpisodeProject, project_path: Path) -> frozenset[str]:
+    """Camera files that published and paused links still show, whatever the edit has now."""
+    return ReviewService(ProjectWorkspace(project_path, project)).shared_picture_files()
 
 
 def _camera_context(
     request: Request, path: str | None, quick_fp: str
 ) -> tuple[VideoProxyService, CameraVideoSource]:
     _require_video_enabled()
-    project, workspace = _load_active_project(request, path)
+    project, project_path = _load_active_project(request, path)
+    workspace = project_path.parent
     source = _call(lambda: resolve_project_camera_source(project, workspace, quick_fp))
     return _service(request, workspace), source
 
@@ -244,7 +253,11 @@ def video_storage_status(
         return VideoProxyStorageResponse(visible=False)
     status = _call(
         lambda: _service(request, project_path.parent).inspect_video_cache_storage(
-            active_quick_fps=project_camera_quick_fps(project), keep_1080p=keep_1080p
+            active_quick_fps={
+                *project_camera_quick_fps(project),
+                *_shared_quick_fps(project, project_path),
+            },
+            keep_1080p=keep_1080p,
         )
     )
     pieces = piece_storage(project_path.parent)
@@ -262,13 +275,15 @@ def video_storage_evict(
     body: VideoStorageEvictRequest, request: Request, path: str | None = Query(None)
 ) -> VideoCacheEvictionResponse:
     _require_video_enabled()
-    project, workspace = _load_active_project(request, path)
+    project, project_path = _load_active_project(request, path)
+    workspace = project_path.parent
     if not project_has_cameras(project):
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+    keep = {*body.active_quick_fps, *_shared_quick_fps(project, project_path)}
     result = _call(
         lambda: _service(request, workspace).evict_video_cache(
             target_bytes=body.target_bytes,
-            active_quick_fps=tuple(body.active_quick_fps),
+            active_quick_fps=keep,
             keep_1080p=body.keep_1080p,
         )
     )
@@ -342,16 +357,17 @@ def _prepare_response(
 
 def _prepare_context(
     request: Request, path: str | None
-) -> tuple[EpisodeProject, VideoProxyService, list[CameraVideoSource], WorkspaceRef | Path]:
+) -> tuple[EpisodeProject, Path, VideoProxyService, list[CameraVideoSource]]:
     _require_video_enabled()
-    project, workspace = _load_active_project(request, path)
+    project, project_path = _load_active_project(request, path)
+    workspace = project_path.parent
     if not project_has_cameras(project):
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
     return (
         project,
+        project_path,
         _service(request, workspace),
         project_camera_sources(project, workspace),
-        project_ref(project),
     )
 
 
@@ -382,7 +398,8 @@ def video_prepare_start(
     body: VideoPrepareRequest, request: Request, path: str | None = Query(None)
 ) -> VideoPrepareResponse:
     """Build the missing previews of every camera in the background, nearest the playhead first."""
-    project, svc, sources, workspace = _prepare_context(request, path)
+    project, project_path, svc, sources = _prepare_context(request, path)
+    workspace = project_ref(project)
     playhead_sec = float(body.playhead_sec)
     _call(
         lambda: video_prepare_queue().request(
@@ -393,6 +410,7 @@ def video_prepare_start(
             file_sec=dict(camera_file_seconds(project, playhead_sec)),
             include_1080p=body.include_1080p,
             retry=body.retry,
+            also_keep=_shared_quick_fps(project, project_path),
         )
     )
     return _prepare_response(svc, sources, workspace, body.include_1080p)
@@ -406,7 +424,8 @@ def video_prepare_cancel(
     path: str | None = Query(None),
 ) -> VideoPrepareResponse:
     """Stop building previews, or only 1080p ones (of every project), and keep finished files."""
-    _project, svc, sources, workspace = _prepare_context(request, path)
+    project, _path, svc, sources = _prepare_context(request, path)
+    workspace = project_ref(project)
     if only_1080p:
         video_prepare_queue().leave_out_1080p()
     else:

@@ -1077,6 +1077,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   still at most (`started` in `useReviewPicture.ts`), and a rewind keeps the video. **Off** in its picture control loads
   nothing at all, and the browser keeps that choice for the link. The panel never shows a
   file address.
+- **Previews links still show (#6044):** a published or paused link can show a camera file the
+  edit no longer has. `ReviewService.shared_picture_files` names those files (a link that was turned off counts while Undo is open), and the cache
+  neither clears them, nor counts them as reclaimable, nor drops them to make room.
 - **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `frameSourceTiers`, `lipSyncCalibration`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix

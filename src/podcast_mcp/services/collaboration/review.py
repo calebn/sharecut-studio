@@ -170,6 +170,27 @@ class ReviewService:
         raw = snapshot.get("picture") if snapshot is not None else None
         return PicturePlan.from_json(raw) if raw is not None else None
 
+    def shared_picture_files(self) -> frozenset[str]:
+        """The camera files, by ``quick_fp``, that links show from a frozen timeline.
+
+        The edit may not have these cameras any more, so the preview cache has to be told.
+        """
+        from podcast_mcp.services.collaboration.review_shares import effective_review_version_id
+
+        files: set[str] = set()
+        for row in _picture_links(self.ws.project):
+            served = {
+                **row,
+                "review_version_id": effective_review_version_id(self.ws.project, row),
+            }
+            try:
+                plan = self.stored_picture_plan(served)
+            except CodedValueError:
+                continue  # A link with a damaged plan shows no picture.
+            if plan is not None:
+                files |= plan.quick_fps()
+        return frozenset(files)
+
     def _timeline_snapshot(self) -> TimelineSnapshot:
         """The guest-sanitized timeline frozen with this version (#3605).
 
@@ -228,6 +249,33 @@ class ReviewService:
                 after="after set active review version",
             ),
         )
+
+
+def _picture_links(project: EpisodeProject) -> list[Mapping[str, Any]]:
+    """Links that show a picture, or can again: those guests can open, and those whose revoke
+    can still be undone.
+
+    The registry decides which links open. A copied project folder brings sidecar rows that
+    open nothing (they have no token here), and a damaged sidecar can miss a link that does.
+    """
+    from podcast_mcp.services.collaboration.review_shares import list_shares, registry_only_shares
+    from podcast_mcp.services.collaboration.share_registry import (
+        share_hard_expired,
+        utc_now,
+        window_ended,
+    )
+
+    now = utc_now()
+    listed = [
+        row
+        for row in list_shares(project)
+        if row.get("token") or (row.get("restorable_until") and not window_ended(row, now))
+    ]
+    return [
+        row
+        for row in (*listed, *registry_only_shares(project.workspace_path()))
+        if not row.get("deliver_listen") and not share_hard_expired(row, now=now)
+    ]
 
 
 def attach_guest_review_picture(

@@ -106,6 +106,7 @@ class VideoPrepareQueue:
         file_sec: Mapping[str, float] | None = None,
         include_1080p: bool = False,
         retry: bool = False,
+        also_keep: Iterable[str] = (),
     ) -> None:
         """Prepare what *sources* still miss. Safe to repeat.
 
@@ -116,11 +117,12 @@ class VideoPrepareQueue:
         A camera already building only follows the new playhead. One that failed or was
         cancelled stays stopped until *retry*, so reopening the monitor never restarts it. One
         that ran out of room is tried again, because room may have appeared since.
+        *also_keep* names camera files outside *sources* whose previews making room must spare.
         """
         ws = _workspace_path(workspace)
         if is_workspace_warmup_suspended(ws):
             return
-        keep = tuple(source.quick_fp for source in sources)
+        keep = (*(source.quick_fp for source in sources), *also_keep)
         missing = []
         for source in sources:
             done, total = service.preview_counts(source, include_1080p_local=include_1080p)
