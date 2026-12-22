@@ -512,6 +512,71 @@ describe("recordOrSkipPreRoll", () => {
       expect(useRecordHostStore.getState().startPending).toBe(false);
     });
 
+    it("ends the count when Start now is refused for a guest who must join again", async () => {
+      postHost.mockResolvedValueOnce(counting());
+      await recordOrSkipPreRoll({ without: ["p_ben"] });
+      await vi.advanceTimersByTimeAsync(PRE_ROLL_SKIP_GUARD_MS + 100);
+      postHost.mockRejectedValueOnce(
+        new ApiError(
+          "cannot start: Ava has not accepted recording",
+          "record_start_waiting",
+          400,
+        ),
+      );
+      loadState.mockResolvedValueOnce({
+        ...counting(),
+        server_time_ns: 9,
+        pre_roll: {
+          round: 1,
+          requested_wall_ms: 0,
+          duration_ms: 3000,
+          participant_ids: ["p_host", "p_ava"],
+        },
+        start_blockers: [
+          {
+            code: "consent_pending",
+            participant_id: "p_ava",
+            display_name: "Ava",
+          },
+        ],
+      });
+      await recordOrSkipPreRoll({ without: ["p_ben"] });
+      expect(useRecordHostStore.getState().transportError).toBe(
+        "Ava needs to join again, so the take didn't start.",
+      );
+      expect(useRecordHostStore.getState().preRoll).toBeNull();
+      const before = startCalls().length;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(startCalls()).toHaveLength(before);
+    });
+
+    it("sends one Start at zero when a guest becomes pending during the count", async () => {
+      postHost.mockResolvedValueOnce(counting());
+      await recordOrSkipPreRoll({ without: ["p_ben"] });
+      useRecordHostStore.getState().setSnapshot(
+        lobby({
+          server_time_ns: 7,
+          pre_roll: { round: 1, requested_wall_ms: 0, duration_ms: 3000 },
+          pre_roll_left_ms: 2000,
+          start_blockers: [
+            {
+              code: "consent_pending",
+              participant_id: "p_cy",
+              display_name: "Cy",
+            },
+          ],
+        }),
+      );
+      postHost.mockResolvedValueOnce(recording());
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(startCalls()).toHaveLength(1);
+      expect(startCalls()[0]).toEqual([
+        "/tmp/p.json",
+        "Start",
+        { expected_take_index: -1 },
+      ]);
+    });
+
     it("words a refusal at zero for the guest who needs to join again", async () => {
       useRecordHostStore.getState().setSnapshot(null);
       useRecordHostStore.getState().setSnapshot(ben());

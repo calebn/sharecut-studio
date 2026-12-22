@@ -235,10 +235,16 @@ export async function recordOrSkipPreRoll({
     try {
       await submitHostRecordTransport("Start", startPayload(snapshot, without));
     } catch (err) {
-      // Another surface started first: the take is open, nothing to show. Any other
-      // refusal leaves the countdown and its timer as they were, so the Start still comes.
+      // Another surface started first: nothing to show. A guest who must join again ends the
+      // count; any other refusal leaves the countdown and its timer, so the Start still comes.
       if (isWaitingStart(err)) {
-        useRecordHostStore.getState().setTransportError(countdownFailure(err));
+        clearTimer();
+        useRecordHostStore.getState().setPreRoll(null);
+        if (useRecordHostStore.getState().snapshot?.state !== "recording") {
+          useRecordHostStore
+            .getState()
+            .setTransportError(countdownFailure(err));
+        }
       } else if (!superseded(err)) {
         throw err;
       }

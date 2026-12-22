@@ -222,11 +222,17 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
         snapshot.session_id === state.snapshot?.session_id &&
         (snapshot.state === "lobby" || snapshot.state === "stopped") &&
         startPromptFor(snapshot) !== null;
+      const takeBegan =
+        snapshot?.state === "recording" &&
+        state.snapshot !== null &&
+        snapshot.session_id === state.snapshot.session_id &&
+        snapshot.take_index !== state.snapshot.take_index;
       return {
         ...cleared,
         ...(snapshot
           ? { recordAttachFailed: false, recordSettled: true }
           : null),
+        ...(takeBegan ? { transportError: null } : null),
         snapshot,
         receivedAtMs: snapshot ? performance.now() : null,
         preRoll: keepPreRoll ? state.preRoll : null,
