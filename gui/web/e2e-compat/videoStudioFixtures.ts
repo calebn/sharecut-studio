@@ -152,6 +152,7 @@ export type VideoStudioStubOptions = {
   readonly captionsConfig?: CaptionsConfigStub;
   readonly socialClips?: readonly SocialClipStub[];
   readonly programVideo?: ProgramView | null;
+  readonly patchHostSocket?: boolean;
 };
 
 export type ProxyBuildCall = {
@@ -338,6 +339,34 @@ export async function enableVideoCapabilityAndStubApi(
       }
     },
   );
+
+  if (options.patchHostSocket) {
+    await page.routeWebSocket(
+      (url) => url.pathname === "/api/host/ws",
+      (ws) => {
+        const server = ws.connectToServer();
+        server.onMessage((message) => {
+          if (typeof message !== "string") {
+            ws.send(message);
+            return;
+          }
+          const frame = parseJsonBody(JSON.parse(message));
+          if (
+            frame.plane !== "document" ||
+            (frame.type !== "Snapshot" && frame.type !== "Applied")
+          ) {
+            ws.send(message);
+            return;
+          }
+          const snapshot = patchDocumentEnvelope(
+            parseJsonBody(frame.snapshot),
+            docSections,
+          );
+          ws.send(JSON.stringify({ ...frame, snapshot }));
+        });
+      },
+    );
+  }
 
   await page.route(
     (url) => url.pathname === "/api/bootstrap/status",
