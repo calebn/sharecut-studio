@@ -327,6 +327,7 @@ def test_a_new_sha_replaces_a_failed_or_expired_row(store: VideoSegmentStore) ->
     _reserve(store, _key(1), seed="c", now_ns=1_000)
     expired = store.expire_open(now_ns=1_000 + caps.VIDEO_OPEN_EXPIRY_S * 10**9 + 1)
     assert [row.key for row in expired] == [_key(1)]
+    store.mark_purged(_key(1), _sha("c"), VideoSegmentState.EXPIRED)
     again = _reserve(store, _key(1), seed="d")
     assert again.created is True and again.row.state == "open"
 
@@ -1518,13 +1519,17 @@ def test_a_failed_row_owes_nothing_and_a_landed_row_is_never_flagged(
     assert store.rows_owing_purge() == []
 
 
-def test_reopening_an_expired_row_clears_the_flag_and_a_late_purge_mark_is_refused(
+def test_an_expired_row_is_not_reopened_until_its_purge_is_done(
     store: VideoSegmentStore,
 ) -> None:
     _reserve(store, _key(), now_ns=1_000)
     store.expire_open(now_ns=10**18)
-    assert len(store.rows_owing_purge()) == 1
-    _reserve(store, _key(), now_ns=10**18 + 1)
-    assert store.rows_owing_purge() == []
-    late = store.mark_purged(_key(), _sha("a"), VideoSegmentState.EXPIRED)
-    assert late.applied is False and late.row.state is VideoSegmentState.OPEN
+    before = store.get(_key())
+    for seed in ("a", "b"):
+        with pytest.raises(caps.VideoStoreUnavailableError) as refused:
+            _reserve(store, _key(), seed=seed, now_ns=10**18 + 1)
+        assert refused.value.code == "video_store_error"
+    assert store.get(_key()) == before
+    assert store.mark_purged(_key(), _sha("a"), VideoSegmentState.EXPIRED).applied
+    _reserve(store, _key(), now_ns=10**18 + 2)
+    assert store.get(_key()).state is VideoSegmentState.OPEN

@@ -48,9 +48,15 @@ from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentStore,
     cached_video_segment_store,
 )
+from podcast_mcp.services.record.video_upload_caps import VideoStoreUnavailableError
 from podcast_mcp.services.record.video_upload_multipart import video_staging_path
 from podcast_mcp.services.session_sync import sync_db_path
-from podcast_mcp.util.object_store import part_checksum_b64, upload_part_headers
+from podcast_mcp.util.object_store import (
+    MultipartIncompleteError,
+    MultipartPartSizeError,
+    part_checksum_b64,
+    upload_part_headers,
+)
 from podcast_mcp.util.workspace_admission import project_ref
 
 _S = VideoSegmentState
@@ -1256,12 +1262,13 @@ def test_purge_keeps_the_flag_until_the_object_is_gone_and_spares_a_used_file(
     worker = world.worker()
     world.drain(worker)
     assert world.get(key).purge_owed is True
+    world.clock.advance(15)
     world.drain(worker)
     assert world.get(key).purge_owed is False
     assert world.client.head_object(row.object_key) is None
 
 
-def test_purge_skips_a_row_reopened_by_reserve(
+def test_a_presign_cannot_reopen_a_row_while_its_purge_is_owed(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     landed_world(world)
@@ -1282,9 +1289,8 @@ def test_purge_skips_a_row_reopened_by_reserve(
     owed_rows = cycle.store().rows_owing_purge
     assert [item.key for item in owed_rows()] == [key]
 
-    def owed_then_reopened() -> Any:
-        owed = owed_rows()
-        reopened = store.reserve(
+    def reserve_again() -> Any:
+        return store.reserve(
             key,
             sha256=row.sha256,
             declared_bytes=row.declared_bytes,
@@ -1294,13 +1300,19 @@ def test_purge_skips_a_row_reopened_by_reserve(
             rung_id="720p",
             now_ns=world.clock(),
         )
-        assert reopened.row is not None and reopened.row.state is _S.OPEN
+
+    def owed_then_reserved() -> Any:
+        owed = owed_rows()
+        with pytest.raises(VideoStoreUnavailableError):
+            reserve_again()
         return owed
 
-    monkeypatch.setattr(cycle.store(), "rows_owing_purge", owed_then_reopened)
-    assert cycle._purge() is False
-    assert counting.calls == []
-    assert world.get(key).state is _S.OPEN
+    monkeypatch.setattr(cycle.store(), "rows_owing_purge", owed_then_reserved)
+    assert cycle._purge() is True
+    purged = world.get(key)
+    assert (purged.state, purged.purge_owed) == (_S.EXPIRED, False)
+    reopened = reserve_again()
+    assert reopened.row.state is _S.OPEN
 
 
 def test_a_final_file_that_a_project_source_uses_is_not_purged(
@@ -1921,3 +1933,194 @@ def test_leaving_while_a_download_is_blocked_ends_the_thread_without_a_partial(
     )
     assert not staging.with_name(staging.name + ".partial").exists()
     assert world.get(key).state is _S.UPLOADED
+
+
+def test_video_waiting_for_its_audio_is_not_hashed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.take(0)
+    key = world.row(0, 0, world.mp4(2.0))
+    reads = _count_hash_reads(monkeypatch)
+    worker = world.worker()
+    for _ in range(3):
+        world.drain(worker)
+        world.clock.advance(3600)
+    row = world.get(key)
+    assert (row.state, row.reason) == (_S.STAGED, "waiting_audio")
+    assert reads == []
+
+
+def _hide_the_take(monkeypatch: pytest.MonkeyPatch, *, unreadable: bool = False) -> None:
+    from podcast_mcp.services.record import video_landing_authority as authority
+
+    real = authority._roster
+
+    def lacking(project: Any, session_id: str) -> Any:
+        if unreadable:
+            return None
+        return real(project, session_id).model_copy(update={"takes": []})
+
+    monkeypatch.setattr(authority, "_roster", lacking)
+
+
+@pytest.mark.parametrize("unreadable", [False, True], ids=["take_absent", "unreadable"])
+def test_an_idle_partial_upload_of_an_unknown_take_expires(
+    world: World, monkeypatch: pytest.MonkeyPatch, unreadable: bool
+) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0), state=_S.OPEN, upload=False, age_s=4 * 86400)
+    object_key = world.get(key).object_key
+    _hide_the_take(monkeypatch, unreadable=unreadable)
+    world.drain(world.worker())
+    row = world.get(key)
+    assert (row.state, row.purge_owed) == (_S.EXPIRED, False)
+    assert world.client.list_multipart_uploads(object_key) == []
+
+
+@pytest.mark.parametrize("why", ["delivered", "no_client", "store_down", "young"])
+def test_an_open_row_of_an_unknown_take_keeps_its_bytes(
+    world: World, monkeypatch: pytest.MonkeyPatch, why: str
+) -> None:
+    landed_world(world)
+    key = world.row(
+        0,
+        0,
+        world.mp4(2.0),
+        state=_S.OPEN,
+        upload=why == "delivered",
+        age_s=0 if why == "young" else 4 * 86400,
+    )
+    before = world.get(key)
+    _hide_the_take(monkeypatch)
+    if why == "no_client":
+        world.client = None
+    if why == "store_down":
+
+        def down(*_a: Any, **_k: Any) -> Any:
+            raise OSError("down")
+
+        world.client.list_parts = down
+    worker = world.worker()
+    assert world.drain(worker) == 0
+    assert world.get(key) == before
+
+
+def test_parts_listed_but_missing_at_complete_back_off(world: World) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0), state=_S.OPEN)
+    completes: list[int] = []
+
+    def missing(*_a: Any, **_k: Any) -> Any:
+        completes.append(1)
+        raise MultipartIncompleteError("missing")
+
+    world.client.complete = missing
+    worker = world.worker()
+    for _ in range(10):
+        worker.process_once()
+    assert len(completes) == 1
+    assert world.get(key).state is _S.OPEN
+    world.clock.advance(20)
+    for _ in range(10):
+        worker.process_once()
+    assert len(completes) == 2
+
+
+def _owe_one_purge(world: World) -> VideoSegmentKey:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0))
+    row = world.get(key)
+    world.store().transition(key, row.sha256, _S.UPLOADED, _S.REFUSED, reason=_R.PROJECT_REFUSED)
+    return key
+
+
+def test_a_failing_purge_backs_off_up_to_two_minutes(world: World) -> None:
+    key = _owe_one_purge(world)
+    calls: list[int] = []
+    real_delete = world.client.delete_object
+
+    def down(_key: str) -> None:
+        calls.append(1)
+        raise OSError("down")
+
+    world.client.delete_object = down
+    worker = world.worker()
+    world.drain(worker)
+    world.drain(worker)
+    assert len(calls) == 1
+    for wait in (15, 30, 60, 120, 120):
+        world.clock.advance(wait - 1)
+        world.drain(worker)
+        tries = len(calls)
+        world.clock.advance(1)
+        world.drain(worker)
+        assert len(calls) == tries + 1
+    world.client.delete_object = real_delete
+    world.clock.advance(120)
+    world.drain(worker)
+    assert world.get(key).purge_owed is False
+    assert worker._memory.purges == {}
+
+
+def test_a_purge_with_no_client_counts_as_a_failure(world: World) -> None:
+    key = _owe_one_purge(world)
+    client, world.client = world.client, None
+    worker = world.worker()
+    world.drain(worker)
+    world.client = client
+    world.drain(worker)
+    assert world.get(key).purge_owed is True
+    world.clock.advance(15)
+    world.drain(worker)
+    assert world.get(key).purge_owed is False
+
+
+def test_a_cancelled_worker_starts_no_purge(world: World) -> None:
+    key = _owe_one_purge(world)
+    counting = Counting(world.client)
+    world.client = counting
+    world.worker().process_once(lambda: True)
+    assert "delete_object" not in counting.calls and "abort" not in counting.calls
+    assert world.get(key).purge_owed is True
+
+
+@pytest.mark.parametrize("broken", [None, "abort", "delete_object"])
+def test_a_rejected_object_leaves_no_multipart_upload(world: World, broken: str | None) -> None:
+    landed_world(world)
+    key = world.row(0, 0, world.mp4(2.0), state=_S.COMPLETING)
+    object_key = world.get(key).object_key
+
+    def reject(*_a: Any, **_k: Any) -> Any:
+        raise MultipartPartSizeError("sizes")
+
+    world.client.complete = reject
+    if broken:
+
+        def down(*_a: Any, **_k: Any) -> Any:
+            raise OSError("down")
+
+        setattr(world.client, broken, down)
+    world.drain(world.worker())
+    row = world.get(key)
+    if broken:
+        assert (row.state, row.reason) == (_S.COMPLETING, "store_unreachable")
+    else:
+        assert (row.state, row.reason) == (_S.FAILED, "object_rejected")
+        assert world.client.list_multipart_uploads(object_key) == []
+
+
+def test_an_idle_worker_opens_no_project(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    landed_world(world)
+    world.store()
+    worker = world.worker()
+    opened: list[Path] = []
+    real = ProjectWorkspace.open
+
+    def counted(path: Any, *args: Any, **kwargs: Any) -> Any:
+        opened.append(Path(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(ProjectWorkspace, "open", counted)
+    assert worker.process_once() is False
+    assert worker.process_once() is False
+    assert opened == []

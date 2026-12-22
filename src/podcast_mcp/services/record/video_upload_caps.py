@@ -49,6 +49,10 @@ class VideoObjectRejectedError(RecordUploadError):
     code = "video_object_rejected"
 
 
+class VideoStoreUnavailableError(RecordUploadError):
+    code = "video_store_error"
+
+
 def _byte_count(value: int, *, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise RecordUploadError(f"invalid {name}")
@@ -135,6 +139,7 @@ __all__ = [
     "VideoQuotaExceededError",
     "VideoSegmentConflictError",
     "VideoSegmentTooLargeError",
+    "VideoStoreUnavailableError",
     "VideoUploadGoneError",
     "check_video_declared",
     "check_video_segment",
