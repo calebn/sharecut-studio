@@ -40,8 +40,23 @@ describe("Join sheet focus styles", () => {
 
   it("rings the real controls in a neutral token, not the accent", () => {
     expect(ring?.[1]).toBe("--color-text-primary");
-    expect(css).not.toContain("--color-accent");
+    expect(css).not.toContain("--color-accent-solid");
   });
+
+  it.each<ThemeName>(["light", "dark"])(
+    "the ring on the solid primary button reaches 3:1 against its fill in %s",
+    (theme) => {
+      const onSolid = /outline-color:\s*var\((--[\w-]+)\)/.exec(
+        rule(".sys-join-footer .ui-control.primary:focus-visible"),
+      );
+      const tokens = themeTokens(theme);
+      const ratio = contrastRatio(
+        resolveToken(tokens, onSolid?.[1] ?? ""),
+        resolveToken(tokens, "--color-accent-solid"),
+      );
+      expect(ratio).toBeGreaterThanOrEqual(3);
+    },
+  );
 
   it.each<ThemeName>(["light", "dark"])(
     "the control ring reaches 3:1 against the sheet surface in %s",
