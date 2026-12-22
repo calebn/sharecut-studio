@@ -643,6 +643,59 @@ export function commentEntriesOf(
   });
 }
 
+function transcriptWordId(
+  row: CombinedUtterance,
+  index: number,
+  word: TranscriptWordView,
+): string {
+  return wordIdOf(
+    row.track_id,
+    word.timing_target?.source_id ?? row.source_id ?? null,
+    index,
+  );
+}
+
+function* openCutUnsureWords(pending: readonly PendingEditView[]) {
+  for (const edit of pending) {
+    if (edit.applied || !edit.review_required) continue;
+    for (const word of edit.unsure_words ?? [])
+      yield {
+        id: wordIdOf(word.track_id, word.source_id, word.word_index),
+        word,
+        edit,
+      };
+  }
+}
+
+/** How many entries `unsureEntriesOf` returns, without building them. */
+export function unsureCountOf(
+  pending: readonly PendingEditView[],
+  utterances: readonly CombinedUtterance[],
+): number {
+  const listed = new Set(
+    selectLowConfidenceStops(utterances).map((stop) =>
+      wordIdOf(stop.trackId, stop.sourceId ?? null, stop.wordIndex),
+    ),
+  );
+  const cutOnly = new Set<string>();
+  const indices = new Set<number>();
+  for (const { id, word } of openCutUnsureWords(pending)) {
+    if (listed.has(id)) continue;
+    cutOnly.add(id);
+    indices.add(word.word_index);
+  }
+  if (cutOnly.size === 0) return listed.size;
+  let count = listed.size + cutOnly.size;
+  for (const row of utterances) {
+    for (const word of wordsForUtterance(row)) {
+      if (word.word_index == null || !indices.has(word.word_index)) continue;
+      const id = transcriptWordId(row, word.word_index, word);
+      if (cutOnly.delete(id) && word.mappable === false) count -= 1;
+    }
+  }
+  return count;
+}
+
 /** One item per unsure word, whether it sits inside an open cut or only in the transcript. */
 export function unsureEntriesOf(
   pending: readonly PendingEditView[],
@@ -656,11 +709,7 @@ export function unsureEntriesOf(
   for (const row of utterances) {
     for (const word of wordsForUtterance(row)) {
       if (word.word_index == null) continue;
-      const id = wordIdOf(
-        row.track_id,
-        word.timing_target?.source_id ?? row.source_id ?? null,
-        word.word_index,
-      );
+      const id = transcriptWordId(row, word.word_index, word);
       if (!indexed.has(id)) indexed.set(id, { row, word });
     }
   }
@@ -675,28 +724,24 @@ export function unsureEntriesOf(
       endSec: stop.endSec ?? null,
     });
   }
-  for (const edit of pending) {
-    if (edit.applied || !edit.review_required) continue;
-    for (const w of edit.unsure_words ?? []) {
-      const id = wordIdOf(w.track_id, w.source_id, w.word_index);
-      const known = found.get(id);
-      const own = indexed.get(id)?.word;
-      if (own?.mappable === false) continue;
-      const start = edit.timeline_start;
-      found.set(id, {
-        trackId: w.track_id,
-        sourceId: w.source_id,
-        wordIndex: w.word_index,
-        text: w.text,
-        endSec: null,
-        ...known,
-        at:
-          known?.at ??
-          (own ? wordSeekSec(own) : null) ??
-          (Number.isFinite(start) ? (start as number) : null),
-        cut: known?.cut ?? edit.label ?? undefined,
-      });
-    }
+  for (const { id, word: w, edit } of openCutUnsureWords(pending)) {
+    const known = found.get(id);
+    const own = indexed.get(id)?.word;
+    if (own?.mappable === false) continue;
+    const start = edit.timeline_start;
+    found.set(id, {
+      trackId: w.track_id,
+      sourceId: w.source_id,
+      wordIndex: w.word_index,
+      text: w.text,
+      endSec: null,
+      ...known,
+      at:
+        known?.at ??
+        (own ? wordSeekSec(own) : null) ??
+        (Number.isFinite(start) ? (start as number) : null),
+      cut: known?.cut ?? edit.label ?? undefined,
+    });
   }
   const contexts = contextsForTargets(utterances, found);
   const targets = new Map<string, WordTarget>();

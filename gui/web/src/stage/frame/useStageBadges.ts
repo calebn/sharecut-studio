@@ -9,7 +9,7 @@ import {
 import {
   isTranscriptCheckOpen,
   reviewCountOf,
-  unsureEntriesOf,
+  unsureCountOf,
 } from "../../review/reviewItems";
 import { useHostTranscriptCheck } from "../../review/transcriptCheckCache";
 import { canReviewPendingEdit, isShareProjectKey } from "../../shareMode";
@@ -145,7 +145,7 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
   const unsureWordCount = useMemo(
     () =>
       isHost && transcriptWordsReady
-        ? unsureEntriesOf(pendingEdits ?? [], utterances ?? []).entries.length
+        ? unsureCountOf(pendingEdits ?? [], utterances ?? [])
         : 0,
     [isHost, transcriptWordsReady, pendingEdits, utterances],
   );

@@ -29,6 +29,7 @@ import {
   sessionStartSec,
   suggestionTimesOf,
   takeToPlace,
+  unsureCountOf,
   unsureEntriesOf,
   wordIdOf,
 } from "./reviewItems";
@@ -1828,5 +1829,92 @@ describe("suggestionTimesOf", () => {
   it("lists the starts of cuts waiting for review, and hides the unsure ones from a guest", () => {
     expect(suggestionTimesOf(edits, false)).toEqual([5, 9]);
     expect(suggestionTimesOf(edits, true)).toEqual([5]);
+  });
+});
+
+describe("unsureCountOf", () => {
+  const named = (index: number, source: string | null = null) => ({
+    track_id: "host",
+    source_id: source,
+    word_index: index,
+    text: `w${index}`,
+    confidence: 0.4,
+  });
+  const cut = (words: ReturnType<typeof named>[], over = {}) =>
+    pendingEditView({ review_required: true, unsure_words: words, ...over });
+  const spoken = (index: number, over = {}) => ({
+    text: `w${index}`,
+    word_index: index,
+    start: index,
+    end: index + 0.5,
+    timeline_start: index,
+    timeline_end: index + 0.5,
+    mappable: true,
+    ...over,
+  });
+  const row = (words?: object[], over = {}) =>
+    ({
+      track_id: "host",
+      source_id: null,
+      speaker: "Jon",
+      start: 0,
+      end: 9,
+      text: "",
+      mappable: true,
+      words,
+      ...over,
+    }) as never;
+  const low = { confidence: 0.1 };
+  const gone = { mappable: false, timeline_start: null, timeline_end: null };
+
+  it.each([
+    ["nothing", [], [], 0],
+    ["a stop a cut also names", [cut([named(1)])], [row([spoken(1, low)])], 1],
+    ["a word only a cut names", [cut([named(1)])], [row([spoken(1)])], 1],
+    ["one word two cuts name", [cut([named(1)]), cut([named(1)])], [], 1],
+    ["a word not in the transcript", [cut([named(7)])], [row([spoken(1)])], 1],
+    ["a word cut away", [cut([named(1)])], [row([spoken(1, gone)])], 0],
+    [
+      "a word whose first copy is cut away",
+      [cut([named(1)])],
+      [row([spoken(1, gone)]), row([spoken(1)])],
+      0,
+    ],
+    [
+      "a word whose second copy is cut away",
+      [cut([named(1)])],
+      [row([spoken(1)]), row([spoken(1, gone)])],
+      1,
+    ],
+    [
+      "a word timed on another source",
+      [cut([named(1, "take-2")])],
+      [
+        row([
+          spoken(1, {
+            ...gone,
+            timing_target: {
+              track_id: "host",
+              source_id: "take-2",
+              word_index: 1,
+            },
+          }),
+        ]),
+      ],
+      0,
+    ],
+    [
+      "applied and settled cuts",
+      [
+        cut([named(1)], { applied: true }),
+        cut([named(2)], { review_required: false }),
+      ],
+      [],
+      0,
+    ],
+    ["a row without words", [cut([named(1)])], [row()], 1],
+  ])("counts the entries for %s", (_name, pending, rows, count) => {
+    expect(unsureEntriesOf(pending, rows).entries).toHaveLength(count);
+    expect(unsureCountOf(pending, rows)).toBe(count);
   });
 });
