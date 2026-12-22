@@ -42,9 +42,9 @@ def uncorrected_drift_note(project: EpisodeProject, result: AlignResult) -> str 
         return None
     return (
         f"clock drift not corrected: {lane} ({Path(media.path).name}) drifts about "
-        f"{trend_sec * 1000:.0f} ms or more against the other tracks, so voices can slide out of "
-        "sync; listen at the start, middle and end, then split and nudge clips, or replace that "
-        "file and align again"
+        f"{trend_sec * 1000:.0f} ms against the other tracks, so voices can slide out of "
+        "sync; run align again first, and if this note stays, listen at the start, middle and "
+        "end, then split and nudge clips, or replace that file and align again"
     )
 
 

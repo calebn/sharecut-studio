@@ -344,6 +344,21 @@ def test_any_input_change_recomputes(tmp_path: Path, calls: _Calls, change: str)
     assert not summary.startswith(align_reuse.REUSE_SUMMARY)
 
 
+def test_a_run_stored_before_the_clock_drift_note_is_not_replayed(
+    tmp_path: Path, calls: _Calls
+) -> None:
+    """Algorithm 16 stored summaries without the note (#5589), so they must not come back."""
+    ws = _armed(tmp_path)
+    path = align_reuse.reuse_sidecar_path(ws.project)
+    path.write_text(json.dumps({**_sidecar(ws), "algo": 16}))
+    calls.plan = 0
+
+    summary = _align(ws)
+
+    assert calls.plan == 1
+    assert not summary.startswith(align_reuse.REUSE_SUMMARY)
+
+
 _ROOM_TONE = {"path": "raw/room-tone/audra.wav"}
 _MIX_VALUES: dict[str, Any] = {
     "gain_db": -3.0,

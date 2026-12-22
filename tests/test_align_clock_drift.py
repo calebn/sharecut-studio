@@ -461,7 +461,9 @@ def test_a_longest_file_that_drifts_with_small_steps_is_named_as_not_corrected(
     for result in runs:
         summary = result.summary()
         assert "clock drift not corrected: audra (audra.wav)" in summary
-        assert "nudge" in summary and "replace that file" in summary
+        assert "or more" not in summary
+        assert summary.index("run align again first") < summary.index("nudge clips")
+        assert "replace that file" in summary
         assert "caleb (caleb.wav)" not in summary and "lana (lana.wav)" not in summary
 
 
