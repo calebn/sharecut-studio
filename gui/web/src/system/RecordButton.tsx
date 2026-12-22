@@ -133,14 +133,27 @@ export function RecordButton({
     }
   };
   const hadPrompt = useRef(false);
+  const promptHadFocus = useRef(false);
   useEffect(() => {
     const closed = hadPrompt.current && !promptOpen;
     hadPrompt.current = promptOpen;
+    if (!closed) {
+      return;
+    }
+    const hadFocus = promptHadFocus.current;
+    promptHadFocus.current = false;
     const active = document.activeElement;
-    if (closed && (active === null || active === document.body)) {
+    if (hadFocus && (active === null || active === document.body)) {
       buttonRef.current?.focus();
     }
   }, [promptOpen]);
+  const keepWaiting = () => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      promptHadFocus.current = true;
+    }
+    startPrompt?.onWait();
+  };
 
   useEffect(() => {
     if (!confirming && returnFocus.current) {
@@ -326,13 +339,25 @@ export function RecordButton({
         </span>
       ) : null}
       {promptOpen && startPrompt ? (
-        <div className="sys-record-confirm" onKeyDown={onPromptKey}>
+        <div
+          role="presentation"
+          className="sys-record-confirm"
+          onKeyDown={onPromptKey}
+          onFocus={() => {
+            promptHadFocus.current = true;
+          }}
+          onBlur={(event) => {
+            promptHadFocus.current = event.currentTarget.contains(
+              event.relatedTarget,
+            );
+          }}
+        >
           <InlineConfirm
             prompt={startPrompt.text}
             keepLabel="Wait"
             actionLabel={startPrompt.actionLabel}
             tone="primary"
-            onKeep={startPrompt.onWait}
+            onKeep={keepWaiting}
             onConfirm={startPrompt.onStartWithout}
           />
         </div>

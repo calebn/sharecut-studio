@@ -825,6 +825,35 @@ describe("the start prompt", () => {
     expect(second.getByLabelText("comment")).toHaveFocus();
   });
 
+  it("does not move focus to Record when the prompt closed after focus had left it for the page", () => {
+    const props = view(true);
+    const { rerender } = render(<RecordButton {...props} />);
+    act(() => screen.getByRole("button", { name: "Wait" }).blur());
+    expect(document.body).toHaveFocus();
+    rerender(
+      <RecordButton
+        {...props}
+        startPrompt={{ ...props.startPrompt, open: false }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Record" })).not.toHaveFocus();
+  });
+
+  it("returns focus to Record when Wait is pressed without taking focus, as Safari does", () => {
+    const props = view(true);
+    const { rerender } = render(<RecordButton {...props} />);
+    const wait = screen.getByRole("button", { name: "Wait" });
+    act(() => wait.blur());
+    fireEvent.click(wait);
+    rerender(
+      <RecordButton
+        {...props}
+        startPrompt={{ ...props.startPrompt, open: false }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Record" })).toHaveFocus();
+  });
+
   it("shows neither prompt nor note once a take is live", () => {
     render(<RecordButton {...view(true, { face: "live" })} />);
     expect(screen.queryByRole("group")).toBeNull();
