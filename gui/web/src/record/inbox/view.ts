@@ -193,6 +193,11 @@ function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
     receipt = { ...receipt, offersRetry: false, hint: "" };
   }
   const state = attempt.last?.state;
+  const confirmed = withdrawn?.confirmed.includes(frozen.linkKey) ?? false;
+  /* Nothing was reserved, so no state will ever say Withdrawn for it. */
+  if (confirmed && !state) {
+    receipt = receiptFor("withdrawn", facts.localCopy, { kind: "grant" });
+  }
   const settled =
     attempt.proven || (state?.kind === "closed" && state.cause === "withdrawn");
   return {
@@ -203,10 +208,7 @@ function attemptRow(world: ViewWorld, attempt: Attempt): InboxItem | null {
     kind: frozen.kind,
     receipt: withBytes(receipt, attempt, item),
     wavByteLength: frozen.wavByteLength,
-    withdrawPending:
-      withdrawn !== undefined &&
-      !settled &&
-      !withdrawn.confirmed.includes(frozen.linkKey),
+    withdrawPending: withdrawn !== undefined && !settled && !confirmed,
   };
 }
 

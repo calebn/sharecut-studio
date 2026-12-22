@@ -341,3 +341,48 @@ describe("30: new keys on the same capability", () => {
     expect(view(r, 1)).toEqual({ kind: "staged" });
   });
 });
+
+describe("stop while something waits for the work", () => {
+  it("lets whenIdle resolve", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    let release = () => {};
+    let putting = false;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inbox = r.client({
+      broker: Object.assign(Object.create(r.broker), {
+        put: async () => {
+          putting = true;
+          await held;
+          return "failed" as const;
+        },
+      }),
+    });
+    await openAndAccept(inbox);
+    void inbox.start();
+    await expect.poll(() => putting).toBe(true);
+    const idle = inbox.whenIdle();
+    inbox.stop();
+    release();
+    await idle;
+  });
+});
+
+describe("a tab that waits and hears nothing", () => {
+  it("still catches up with what the sending tab did", async () => {
+    const r = rig();
+    await seedKeeper(r.sink);
+    const locks = new FakeLocks();
+    const sender = r.client({ locks });
+    await openAndAccept(sender);
+    await sender.start();
+    await r.run(MINUTE);
+    const waiting = r.client({ locks });
+    await waiting.start();
+    await sender.withdraw(0);
+    await r.run(HOUR);
+    expect(items(waiting)).toEqual(items(sender));
+  });
+});

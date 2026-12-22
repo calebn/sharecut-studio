@@ -263,6 +263,7 @@ describe("a store that is not available", () => {
 
 describe("pruning", () => {
   const files = (gone: string[], takes: string[] = []) => ({
+    guest: "s/p",
     gone: new Set(gone),
     takes: new Set(takes),
   });
