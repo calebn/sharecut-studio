@@ -2042,7 +2042,11 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
     const stale = useCallback(() => {
       layoutCache.current = null;
     }, []);
-    useResizeObserver(bodyRef, stale, bodyShown);
+    // In a short frame the header scrolls inside the body, and its height moves
+    // the words without resizing the body.
+    const chrome = () =>
+      bodyRef.current?.querySelector(":scope > .sys-script-chrome");
+    useResizeObserver([bodyRef, chrome], stale, bodyShown);
     useEffect(() => {
       document.fonts?.addEventListener("loadingdone", stale);
       return () => document.fonts?.removeEventListener("loadingdone", stale);
@@ -2112,7 +2116,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       );
       setPlaces((prev) => (samePlace(prev, next) ? prev : next));
     }, [startAt, endAt]);
-    useResizeObserver(bodyRef, replaceHandles, handlesShown);
+    useResizeObserver([bodyRef, chrome], replaceHandles, handlesShown);
     useEffect(() => {
       if (!handlesShown) return;
       document.fonts?.addEventListener("loadingdone", replaceHandles);
