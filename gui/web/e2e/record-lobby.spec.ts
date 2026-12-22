@@ -3085,6 +3085,7 @@ test.describe("start without a guest who has not joined", () => {
           "recording",
         );
         await expect(roomDlg.getByText("Not in this take yet")).toBeVisible();
+        await expect(roomDlg.locator(".sys-record-btn")).toBeFocused();
         const snapshot = await hostRecordSnapshot(host, projectPath);
         const ben = snapshot.participants.find(
           (person) => person.display_name === "Ben",
