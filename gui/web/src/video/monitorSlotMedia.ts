@@ -12,6 +12,11 @@ import type {
   VideoStillResponse,
 } from "../api";
 import {
+  type CameraTimeline,
+  type FileTime,
+  fileTimeAt,
+} from "./cameraTimeline";
+import {
   computeCameraFitGeometry,
   type NormalizedUvRect,
 } from "./compositorLayout";
@@ -28,7 +33,23 @@ export type MonitorSlotMediaInput = {
   readonly manifest: VideoManifestResponse | null;
   readonly still: VideoStillResponse | null;
   readonly tierDecision: { readonly tier: VideoFrameSourceTier };
+  /**
+   * Where the show reads this camera's files. Null while the host has not said
+   * yet. Left out for a file that runs with the show from its start.
+   */
+  readonly timeline?: CameraTimeline | null;
 };
+
+/** The file moment a slot shows at `showSec`; null when it has no picture there. */
+export function slotFileTime(
+  entry: Pick<MonitorSlotMediaInput, "quickFp" | "timeline"> | undefined,
+  showSec: number,
+): FileTime | null {
+  if (!entry || entry.timeline === undefined) {
+    return { quickFp: entry?.quickFp ?? null, sec: showSec, rate: 1 };
+  }
+  return entry.timeline === null ? null : fileTimeAt(entry.timeline, showSec);
+}
 
 export const DEFAULT_MONITOR_VIDEO_FPS = 30;
 
@@ -51,6 +72,7 @@ export type MonitorSlotMediaSurface =
       readonly segmentStartSec: number;
       readonly segmentEndSec: number;
       readonly tier: MonitorProxyTier;
+      readonly quickFp?: string | null;
     }
   | { readonly kind: "none" };
 
@@ -320,6 +342,20 @@ function resolveStillSurface(
 }
 
 /**
+ * The surface a slot shows at `showSec`, after cuts, moves and camera sync. The
+ * entry holds one file, so there is none while the show reads another.
+ */
+export function resolveSlotSurfaceAt(
+  entry: MonitorSlotMediaInput | undefined,
+  showSec: number,
+): MonitorSlotMediaSurface {
+  const file = slotFileTime(entry, showSec);
+  return file && file.quickFp === (entry?.quickFp ?? null)
+    ? resolveMonitorSlotMedia(entry, file.sec)
+    : { kind: "none" };
+}
+
+/**
  * Resolves the active renderable media surface (`still`, `video`, or `none`)
  * for a compositor slot from its tier decision, manifest, and target time.
  */
@@ -365,6 +401,7 @@ export function resolveMonitorSlotMedia(
             segmentStartSec: seg.start_sec,
             segmentEndSec: seg.end_sec,
             tier,
+            quickFp,
           };
         }
       }

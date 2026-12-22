@@ -13,6 +13,7 @@ import {
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
+import { type CameraTimeline, fileSecOf } from "../video/cameraTimeline";
 import type {
   PhoneMonitorSize,
   PhoneSheetDetent,
@@ -45,6 +46,7 @@ import {
   clampFramingDraft,
   patchCameraFramingDefault,
 } from "../video/videoReframeMath";
+import { useCameraTimelines, useShownFiles } from "./useCameraTimelines";
 import { useProjectMutation } from "./useProjectMutation";
 import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
@@ -77,6 +79,7 @@ export type PhoneVideoControlsModel = {
   readonly activeCameraId: string | null;
   readonly activeQuickFp: string | null;
   readonly activeManifest: VideoManifestResponse | null;
+  readonly activeTimeline: CameraTimeline | null | undefined;
   readonly manifestLoading: boolean;
   readonly prepare: VideoPrepareModel;
   readonly monitorSize: PhoneMonitorSize;
@@ -408,7 +411,19 @@ export function usePhoneVideoControls(
   );
 
   const effectiveMonitorSize = angleSheet.sheet.monitor.effectiveSize;
-  const activeQuickFp = visible ? syncedQuickFp(activeCamera) : null;
+  const primaryFp = visible ? syncedQuickFp(activeCamera) : null;
+  const { timelines, error: timelineError } = useCameraTimelines(
+    active && effectiveMonitorSize !== "off" && primaryFp !== null,
+    projectPath,
+    reloadEpoch,
+  );
+  const shownFiles = useShownFiles(timelines, readPlayheadSec);
+  const activeTimeline =
+    timelines && activeCameraId !== null ? timelines[activeCameraId] : null;
+  const activeQuickFp =
+    primaryFp !== null && activeCameraId !== null
+      ? (shownFiles[activeCameraId] ?? primaryFp)
+      : primaryFp;
   const manifestScopeKey =
     active &&
     visible &&
@@ -491,12 +506,13 @@ export function usePhoneVideoControls(
       const loaded = ownGet(manifestByKey, scopeKey) ?? null;
       // Another angle's list is loaded when that angle is first picked.
       if (loaded === null && fp !== activeQuickFp) return;
-      if (!needsNewManifest(loaded, row, readPlayheadSec())) return;
+      const targetSec = fileSecOf(timelines, fp, readPlayheadSec());
+      if (!needsNewManifest(loaded, row, targetSec)) return;
       const manifest = await fetchVideoManifest(projectPath, fp, signal);
       if (signal.aborted) return;
       setManifestByKey((prev) => ({ ...prev, [scopeKey]: manifest }));
     },
-    [activeQuickFp, manifestByKey, projectPath],
+    [activeQuickFp, manifestByKey, projectPath, timelines],
   );
   const prepare = useVideoPrepare({
     enabled: manifestScopeKey !== null,
@@ -734,7 +750,8 @@ export function usePhoneVideoControls(
   const busy = active && busyPath === projectPath;
   const loading =
     active && (loadingPath === projectPath || settledKey !== projectPath);
-  const visibleError = active && errorOwner === projectPath ? error : null;
+  const visibleError =
+    active && errorOwner === projectPath ? error : timelineError;
 
   return {
     visible,
@@ -746,6 +763,7 @@ export function usePhoneVideoControls(
     activeCameraId,
     activeQuickFp,
     activeManifest,
+    activeTimeline,
     manifestLoading,
     prepare,
     monitorSize,

@@ -154,12 +154,14 @@ export function PhoneVideoControlsView({
       manifest: model.activeManifest,
       still: null,
       tierDecision: model.tierDecision,
+      timeline: model.activeTimeline,
     };
   }, [
     effectiveMonitorSize,
     model.activeCamera,
     model.activeManifest,
     model.activeQuickFp,
+    model.activeTimeline,
     model.tierDecision,
   ]);
 

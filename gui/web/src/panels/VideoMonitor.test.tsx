@@ -38,6 +38,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoPrepare: vi.fn(async () => []),
   startVideoPrepare: vi.fn(async () => []),
   fetchVideoCameras: vi.fn(),
+  fetchCameraTimelines: async () => ({}),
   fetchVideoManifest: vi.fn(),
   fetchVideoOverlays: vi.fn(),
   fetchVideoStill: vi.fn(),
@@ -257,8 +258,8 @@ describe("VideoMonitor", () => {
     const viewport = await screen.findByRole("region", {
       name: "Compositor viewport",
     });
+    await waitFor(() => expect(viewport.querySelector("video")).not.toBeNull());
     const video = viewport.querySelector("video");
-    expect(video).not.toBeNull();
     expect(video).toHaveAttribute(
       "src",
       "/api/video/assets/fp-cam-a/proxies/fp-cam-a/proxy_540p/0000.mp4",

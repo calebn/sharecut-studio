@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
-import { videoManifest } from "../test/videoMonitorFixtures";
+import { cutTimeline, videoManifest } from "../test/videoMonitorFixtures";
+import { shownFileAt } from "../video/cameraTimeline";
 import {
   ConnectedVideoFilmstripBar,
   VideoFilmstripBar,
@@ -597,6 +599,107 @@ describe("VideoFilmstripBar", () => {
     guestRectSpy.mockRestore();
 
     rectSpy.mockRestore();
+  });
+
+  it("places the show's playhead in the file and seeks the show second of a file second", () => {
+    const onSeek = vi.fn();
+    render(
+      <VideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={videoManifest({ duration_sec: 120 })}
+        playheadSec={12}
+        timeline={cutTimeline()}
+        onSeek={onSeek}
+      />,
+    );
+    const slider = screen.getByRole("slider");
+    expect(slider).toHaveValue("45");
+    fireEvent.change(slider, { target: { value: "7" } });
+    expect(onSeek).toHaveBeenLastCalledWith(4);
+    // The edit took file seconds 13 to 43 out, so a step goes over them.
+    fireEvent.change(slider, { target: { value: "13.5" } });
+    expect(onSeek).toHaveBeenLastCalledWith(10);
+    expect(slider).toHaveValue("43");
+    fireEvent.change(slider, { target: { value: "42.5" } });
+    expect(onSeek).toHaveBeenLastCalledWith(9.99);
+  });
+
+  function renderFollowing(
+    startSec: number,
+    timeline: ReturnType<typeof cutTimeline>,
+  ) {
+    const onSeek = vi.fn();
+    function Follower() {
+      const [sec, setSec] = useState(startSec);
+      return (
+        <VideoFilmstripBar
+          cameraId="cam-a"
+          cameraLabel="Host camera"
+          manifest={videoManifest({
+            quick_fp: shownFileAt(timeline, sec) ?? "",
+            duration_sec: 120,
+          })}
+          playheadSec={sec}
+          timeline={timeline}
+          onSeek={(next) => {
+            onSeek(next);
+            setSec(next);
+          }}
+        />
+      );
+    }
+    render(<Follower />);
+    const slider = screen.getByRole("slider");
+    // 1 px is 1 second of the file.
+    vi.spyOn(slider, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: 120, height: 40 }),
+    );
+    return { onSeek, slider };
+  }
+
+  it("puts the handle where the show went after a click on a part that was cut out", () => {
+    const { onSeek, slider } = renderFollowing(2, cutTimeline());
+    for (let click = 0; click < 2; click += 1) {
+      fireEvent.pointerDown(slider, { clientX: 20, button: 0, pointerId: 1 });
+      fireEvent.pointerUp(slider, { clientX: 20, pointerId: 1 });
+      expect(onSeek).toHaveBeenLastCalledWith(9.99);
+      expect(Number((slider as HTMLInputElement).value)).toBeCloseTo(12.99, 5);
+    }
+  });
+
+  it("keeps the live handle before a cut that the playhead has not passed", () => {
+    useDawStore.setState({ playheadSec: 9.99 });
+    render(
+      <ConnectedVideoFilmstripBar
+        cameraId="cam-a"
+        cameraLabel="Host camera"
+        manifest={videoManifest()}
+        timeline={cutTimeline()}
+        onSeek={vi.fn()}
+      />,
+    );
+    const slider = screen.getByRole<HTMLInputElement>("slider");
+    expect(Number(slider.value)).toBeCloseTo(12.99, 5);
+    act(() => useDawStore.setState({ playheadSec: 10 }));
+    expect(slider).toHaveValue("43");
+  });
+
+  it("stays in the file when a drag reaches its end", () => {
+    const { onSeek, slider } = renderFollowing(
+      50,
+      cutTimeline({
+        spans: [
+          [0, 120, 0, 0, 1],
+          [120, 240, 1, 0, 1],
+        ],
+      }),
+    );
+    fireEvent.pointerDown(slider, { clientX: 110, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(slider, { clientX: 120, buttons: 1, pointerId: 1 });
+    expect(onSeek).toHaveBeenLastCalledWith(119.99);
+    fireEvent.pointerMove(slider, { clientX: 119, buttons: 1, pointerId: 1 });
+    expect(onSeek).toHaveBeenLastCalledWith(119);
   });
 });
 

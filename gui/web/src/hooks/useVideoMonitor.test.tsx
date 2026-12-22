@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  fetchCameraTimelines,
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoStill,
@@ -9,6 +10,7 @@ import {
   type VideoManifestResponse,
 } from "../api";
 import {
+  cutTimeline,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -23,6 +25,7 @@ vi.mock("../api", async (importOriginal) => {
     ...actual,
     startVideoPrepare: vi.fn(async () => []),
     fetchVideoCameras: vi.fn(),
+    fetchCameraTimelines: vi.fn(async () => ({})),
     fetchVideoManifest: vi.fn(),
     fetchVideoStill: vi.fn(),
   };
@@ -212,7 +215,7 @@ describe("useVideoMonitor", () => {
     expect(result.current.cameras[0]!.camera.camera_id).toBe("cam-b");
   });
 
-  it("clamps lip-sync offset to [-150, +150] ms, updates targetVideoSec, and resets cleanly", async () => {
+  it("clamps lip-sync offset to [-150, +150] ms, moves the target second, and resets cleanly", async () => {
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
       cameras: [videoCamera()],
@@ -229,15 +232,15 @@ describe("useVideoMonitor", () => {
 
     await waitFor(() => expect(result.current.visible).toBe(true));
     expect(result.current.lipOffsetMs).toBe(0);
-    expect(result.current.targetVideoSec).toBe(10);
+    expect(result.current.readTargetSec()).toBe(10);
 
     act(() => result.current.nudgeLipOffset(200));
     expect(result.current.lipOffsetMs).toBe(150);
-    expect(result.current.targetVideoSec).toBe(10.15);
+    expect(result.current.readTargetSec()).toBe(10.15);
 
     act(() => result.current.nudgeLipOffset(-500));
     expect(result.current.lipOffsetMs).toBe(-150);
-    expect(result.current.targetVideoSec).toBe(9.85);
+    expect(result.current.readTargetSec()).toBe(9.85);
 
     act(() => result.current.resetLipOffset());
     expect(result.current.lipOffsetMs).toBe(0);
@@ -420,6 +423,62 @@ describe("useVideoMonitor", () => {
     expect(
       vi.mocked(fetchVideoManifest).mock.calls.map(([, fp]) => fp),
     ).toEqual(["fp-cam-a", "fp-cam-b", "fp-cam-a"]);
+  });
+
+  it("moves on to a camera's next file and grabs a still at the second the show reads", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          media: [
+            videoCameraMedia(),
+            videoCameraMedia({ media_id: "m2", quick_fp: "fp-cam-a-2" }),
+          ],
+        }),
+      ],
+    });
+    vi.mocked(fetchVideoManifest).mockImplementation(async (_path, fp) =>
+      videoManifest({ quick_fp: fp }),
+    );
+    vi.mocked(fetchVideoStill).mockResolvedValue(videoStill());
+    const timeline = cutTimeline();
+    vi.mocked(fetchCameraTimelines).mockResolvedValueOnce({
+      "cam-a": timeline,
+    });
+
+    const { result, rerender } = renderHook(
+      ({ playheadSec }) =>
+        useVideoMonitor({ enabled: true, projectPath: "/ep-cut", playheadSec }),
+      { initialProps: { playheadSec: 12 } },
+    );
+    await waitFor(() =>
+      expect(result.current.cameras[0]?.timeline).toBe(timeline),
+    );
+    expect(result.current.cameras[0]?.manifest?.quick_fp).toBe("fp-cam-a");
+
+    await act(async () => {
+      await result.current.captureStill();
+    });
+    rerender({ playheadSec: 25 });
+    await act(async () => {
+      await result.current.captureStill();
+    });
+    expect(
+      vi.mocked(fetchVideoStill).mock.calls.map(([, fp, sec]) => [fp, sec]),
+    ).toEqual([
+      ["fp-cam-a", 45],
+      ["fp-cam-a-2", 5],
+    ]);
+    expect(result.current.cameras[0]).toMatchObject({
+      quickFp: "fp-cam-a-2",
+      manifest: { quick_fp: "fp-cam-a-2" },
+    });
+    // Nothing to grab where the show has no picture from the camera.
+    rerender({ playheadSec: 17 });
+    await act(async () => {
+      await result.current.captureStill();
+    });
+    expect(fetchVideoStill).toHaveBeenCalledTimes(2);
   });
 
   it("prepares nothing for an audio-only episode or cameras without media", async () => {

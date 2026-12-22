@@ -2,13 +2,16 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   autoReframeCamera,
+  fetchCameraTimelines,
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoPrepare,
   setCameraReframe,
   startVideoPrepare,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
 import {
+  cutTimeline,
   videoCamera,
   videoCameraMedia,
   videoManifest,
@@ -23,6 +26,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoPrepare: vi.fn(async () => []),
   startVideoPrepare: vi.fn(async () => []),
   fetchVideoCameras: vi.fn(),
+  fetchCameraTimelines: vi.fn(),
   fetchVideoManifest: vi.fn(),
   setCameraReframe: vi.fn(),
 }));
@@ -53,6 +57,7 @@ describe("usePhoneVideoControls", () => {
         }),
       ],
     });
+    vi.mocked(fetchCameraTimelines).mockResolvedValue({});
     vi.mocked(fetchVideoManifest).mockImplementation(async (_p, fp) =>
       videoManifest({ quick_fp: fp }),
     );
@@ -419,6 +424,27 @@ describe("usePhoneVideoControls", () => {
     });
     expect(fetched()).toEqual(["fp-cam-a", "fp-cam-b"]);
     vi.useRealTimers();
+  });
+
+  it("loads the file that the show reads at the playhead", async () => {
+    vi.mocked(fetchCameraTimelines).mockResolvedValue({
+      "cam-a": cutTimeline(),
+    });
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    act(() => {
+      result.current.setMonitorSize("mini");
+      result.current.selectCamera("cam-a");
+    });
+    await waitFor(() =>
+      expect(result.current.activeManifest?.quick_fp).toBe("fp-cam-a"),
+    );
+    act(() => useDawStore.setState({ playheadSec: 25 }));
+    await waitFor(() =>
+      expect(result.current.activeManifest?.quick_fp).toBe("fp-cam-a-2"),
+    );
+    act(() => useDawStore.setState({ playheadSec: 0 }));
   });
 
   it("fails closed when fetchVideoManifest rejects without breaking camera controls", async () => {

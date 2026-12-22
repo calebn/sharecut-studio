@@ -16,7 +16,7 @@ import logging
 import threading
 import time
 from collections import Counter, OrderedDict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -103,11 +103,14 @@ class VideoPrepareQueue:
         *,
         workspace: WorkspaceRef | Path,
         playhead_sec: float = 0.0,
+        file_sec: Mapping[str, float] | None = None,
         include_1080p: bool = False,
         retry: bool = False,
     ) -> None:
         """Prepare what *sources* still miss. Safe to repeat.
 
+        *file_sec* gives, by ``quick_fp``, the second of a camera file to build outward from; a
+        file it leaves out uses *playhead_sec*.
         A camera already building only follows the new playhead. One that failed or was
         cancelled stays stopped until *retry*, so reopening the monitor never restarts it. One
         that ran out of room is tried again, because room may have appeared since.
@@ -127,13 +130,14 @@ class VideoPrepareQueue:
                     item.keep_quick_fps = keep
             for source in missing:
                 key = (ws, source.quick_fp)
+                near = (file_sec or {}).get(source.quick_fp, playhead_sec)
                 current = self._items.get(key)
                 if current is not None and current.state == "building":
-                    current.playhead_sec = playhead_sec
+                    current.playhead_sec = near
                     current.include_1080p = current.include_1080p or include_1080p
                 elif current is None or retry or current.error_code in NO_ROOM_CODES:
                     self._items[key] = _Preparation(
-                        source, service, workspace, keep, playhead_sec, include_1080p
+                        source, service, workspace, keep, near, include_1080p
                     )
             if self._thread is None and self._building_locked():
                 self._thread = threading.Thread(target=self._run, name="video-prepare", daemon=True)

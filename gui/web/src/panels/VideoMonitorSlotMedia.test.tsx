@@ -2,7 +2,11 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CameraMonitorState } from "../hooks/useVideoMonitor";
 import { useDawStore } from "../state/dawStore";
-import { videoCamera, videoManifest } from "../test/videoMonitorFixtures";
+import {
+  cutTimeline,
+  videoCamera,
+  videoManifest,
+} from "../test/videoMonitorFixtures";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 function stubMediaElement(
@@ -476,5 +480,65 @@ describe("VideoMonitorSlotMedia", () => {
 
     pauseStub.mockRestore();
     playStub.mockRestore();
+  });
+
+  it("jumps in the file at a cut and shows nothing in a hole", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue();
+    const manifestOf = (fp: string) =>
+      videoManifest({
+        quick_fp: fp,
+        tiers: {
+          "540p": [
+            {
+              index: 0,
+              start_sec: 0,
+              end_sec: 60,
+              sha256: fp,
+              byte_size: 1000,
+              asset_key: `proxies/${fp}/540p/0000.mp4`,
+            },
+          ],
+        },
+      });
+    const entry: CameraMonitorState = {
+      camera: videoCamera(),
+      quickFp: "fp-cam-a",
+      manifest: manifestOf("fp-cam-a"),
+      still: null,
+      tierDecision: {
+        tier: "proxy_540p",
+        reason: "desktop_540p",
+        decodesOriginal4K: false,
+        localOnlyAllowed: false,
+      },
+      timeline: cutTimeline(),
+    };
+    useDawStore.setState({ playheadSec: 9.9, isPlaying: true });
+    const { container } = render(
+      <VideoMonitorSlotMedia entry={entry} fit="cover" lipOffsetMs={0} />,
+    );
+    const video = container.querySelector("video") as HTMLVideoElement;
+    const stub = stubMediaElement(video, { currentTime: 12.9, paused: false });
+    const playTo = (playheadSec: number) =>
+      act(() => useDawStore.setState({ playheadSec }));
+
+    // A jump that is still loading is left to finish.
+    Object.defineProperty(video, "seeking", {
+      configurable: true,
+      value: true,
+    });
+    playTo(9.2);
+    expect(stub.readTime()).toBe(12.9);
+    Object.defineProperty(video, "seeking", { value: false });
+    playTo(9.95);
+    expect(stub.readTime()).toBe(12.9);
+    // The same element jumps from 13 to 43 at the cut.
+    playTo(10.1);
+    expect(stub.readTime()).toBeCloseTo(43.1, 5);
+    expect(container.querySelector("video")).toBe(video);
+
+    playTo(16);
+    expect(container).toBeEmptyDOMElement();
   });
 });

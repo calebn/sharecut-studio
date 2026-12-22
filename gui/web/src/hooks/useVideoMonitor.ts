@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { readLocal, writeLocal } from "../utils/storage";
+import { type CameraTimeline, fileSecOf } from "../video/cameraTimeline";
 import {
   ASPECT_RATIOS,
   type AspectRatio,
@@ -24,7 +25,6 @@ import {
   type MonitorInteractionMode,
   selectFrameSourceTier,
 } from "../video/frameSourceTiers";
-import { audioClockToVideoTargetSec } from "../video/lipSyncCalibration";
 import {
   availableTiersFor,
   clampMonitorLipOffsetMs,
@@ -40,11 +40,13 @@ import {
   primaryMediaDimensions,
   primaryQuickFp,
 } from "../video/monitorHelpers";
+import { slotFileTime } from "../video/monitorSlotMedia";
 import {
   clampFramingDraft,
   normalizeFocusId,
   resolveSelectedCameraId,
 } from "../video/videoReframeMath";
+import { useCameraTimelines, useShownFiles } from "./useCameraTimelines";
 import { useProjectMutation } from "./useProjectMutation";
 import { useVideoPrepare, type VideoPrepareModel } from "./useVideoPrepare";
 
@@ -70,6 +72,7 @@ export type CameraMonitorState = {
   readonly manifest: VideoManifestResponse | null;
   readonly still: VideoStillResponse | null;
   readonly tierDecision: FrameSourceTierDecision;
+  readonly timeline?: CameraTimeline | null;
 };
 
 export type UseVideoMonitorOptions = {
@@ -99,13 +102,14 @@ export type VideoMonitorModel = {
   readonly layout: CompositorLayoutKind;
   readonly framePlan: CompositorFramePlan;
   readonly lipOffsetMs: number;
-  readonly targetVideoSec: number;
+  /** The show second the picture is at now: the playhead plus the lip offset. */
+  readonly readTargetSec: () => number;
   readonly setSelectedCameraId: (cameraId: string) => void;
   readonly setAspectRatio: (ratio: AspectRatio) => void;
   readonly setLayout: (layout: CompositorLayoutKind) => void;
   readonly nudgeLipOffset: (deltaMs: number) => void;
   readonly resetLipOffset: () => void;
-  readonly captureStill: (quickFp?: string) => Promise<void>;
+  readonly captureStill: () => Promise<void>;
   readonly refresh: () => Promise<void>;
 };
 
@@ -134,8 +138,10 @@ async function loadMonitorSnapshot(
 
   const fps = new Set<string>();
   for (const cam of camResp.cameras) {
-    const fp = primaryQuickFp(cam);
-    if (fp) fps.add(fp);
+    for (const media of cam.media) {
+      const fp = media.quick_fp?.trim();
+      if (fp) fps.add(fp);
+    }
   }
 
   const manifests: Record<string, VideoManifestResponse> = {};
@@ -366,10 +372,26 @@ export function useVideoMonitor(
     (loadingPath === projectPath ||
       (scoped === null && errorOwner !== projectPath));
 
+  const { timelines, error: timelineError } = useCameraTimelines(
+    Boolean(scoped?.visible),
+    projectPath,
+    reloadEpoch,
+  );
+  const lipOffsetMs = useMemo(() => {
+    if (!active) return 0;
+    const mem = lipOffsetByPath[projectPath];
+    if (mem !== undefined) return mem;
+    return readStoredLipOffset(projectPath);
+  }, [active, lipOffsetByPath, projectPath]);
+  const readTargetSec = useCallback(
+    () => liveTargetVideoSec(getPlayheadSec, playheadSec, lipOffsetMs),
+    [getPlayheadSec, lipOffsetMs, playheadSec],
+  );
+  const shownFiles = useShownFiles(timelines, readTargetSec);
   const cameraStates = useMemo<readonly CameraMonitorState[]>(() => {
     if (!scoped || !scoped.visible) return [];
     return scoped.cameras.map((camera) => {
-      const quickFp = primaryQuickFp(camera);
+      const quickFp = shownFiles[camera.camera_id] ?? primaryQuickFp(camera);
       const manifest = quickFp ? (scoped.manifests[quickFp] ?? null) : null;
       const still = quickFp ? (scoped.stills[quickFp] ?? null) : null;
       const tierDecision = selectFrameSourceTier({
@@ -381,9 +403,25 @@ export function useVideoMonitor(
         hostLocal1080pOptIn,
         availableTiers: availableTiersFor(manifest, quickFp !== null),
       });
-      return { camera, quickFp, manifest, still, tierDecision };
+      return {
+        camera,
+        quickFp,
+        manifest,
+        still,
+        tierDecision,
+        timeline: timelines && timelines[camera.camera_id],
+      };
     });
-  }, [scoped, mode, deviceClass, isTunnelOrShare, online, hostLocal1080pOptIn]);
+  }, [
+    scoped,
+    mode,
+    deviceClass,
+    isTunnelOrShare,
+    online,
+    hostLocal1080pOptIn,
+    shownFiles,
+    timelines,
+  ]);
 
   const selectedCameraId = useMemo(
     () =>
@@ -395,26 +433,16 @@ export function useVideoMonitor(
     [normalizedInitialCameraId, projectPath, scoped, selectedCameraByPath],
   );
 
-  const lipOffsetMs = useMemo(() => {
-    if (!active) return 0;
-    const mem = lipOffsetByPath[projectPath];
-    if (mem !== undefined) return mem;
-    return readStoredLipOffset(projectPath);
-  }, [active, lipOffsetByPath, projectPath]);
-
   const quickFpKey = scoped?.visible
     ? scoped.cameras.map(primaryQuickFp).filter(Boolean).join("\n")
     : "";
-  const readTargetSec = useCallback(
-    () => liveTargetVideoSec(getPlayheadSec, playheadSec, lipOffsetMs),
-    [getPlayheadSec, lipOffsetMs, playheadSec],
-  );
   const manifests = scoped?.manifests;
   const onPreviewsBuilt = useCallback(
     async (row: VideoCameraPrepareResponse, signal: AbortSignal) => {
       const fp = row.quick_fp;
       const loaded = manifests?.[fp] ?? null;
-      if (!needsNewManifest(loaded, row, readTargetSec())) return;
+      const targetSec = fileSecOf(timelines, fp, readTargetSec());
+      if (!needsNewManifest(loaded, row, targetSec)) return;
       const manifest = await fetchVideoManifest(projectPath, fp, signal);
       if (signal.aborted) return;
       setSnapshot((prev) =>
@@ -423,7 +451,7 @@ export function useVideoMonitor(
           : prev,
       );
     },
-    [manifests, projectPath, readTargetSec],
+    [manifests, projectPath, readTargetSec, timelines],
   );
   const prepare = useVideoPrepare({
     enabled: active && quickFpKey !== "",
@@ -496,14 +524,6 @@ export function useVideoMonitor(
     });
   }, [aspectRatio, effectiveLayout, orderedCameras]);
 
-  const safePlayhead = Number.isFinite(playheadSec)
-    ? Math.max(0, playheadSec)
-    : 0;
-  const targetVideoSec = Math.max(
-    0,
-    audioClockToVideoTargetSec(safePlayhead, lipOffsetMs),
-  );
-
   const setSelectedCameraId = useCallback(
     (cameraId: string) => {
       if (!active) return;
@@ -552,74 +572,69 @@ export function useVideoMonitor(
     updateLipOffset(0);
   }, [updateLipOffset]);
 
-  const captureStill = useCallback(
-    async (explicitQuickFp?: string): Promise<void> => {
-      if (!active || stillControllerRef.current !== null) return;
-      const targetCam =
-        cameraStates.find((c) => c.camera.camera_id === selectedCameraId) ??
-        cameraStates[0];
-      const fp = explicitQuickFp ?? targetCam?.quickFp ?? null;
-      if (!fp) return;
+  const captureStill = useCallback(async (): Promise<void> => {
+    if (!active || stillControllerRef.current !== null) return;
+    const targetCam =
+      cameraStates.find((c) => c.camera.camera_id === selectedCameraId) ??
+      cameraStates[0];
+    const file = slotFileTime(targetCam, readTargetSec());
+    const fp = file?.quickFp;
+    if (!fp) return;
 
-      const controller = new AbortController();
-      stillControllerRef.current = controller;
-      setBusyPath(projectPath);
-      const targetPath = projectPath;
-      const sec = liveTargetVideoSec(getPlayheadSec, playheadSec, lipOffsetMs);
-      try {
-        const outcome = await runMutation(async () => {
-          const still = await fetchVideoStill(
-            targetPath,
-            fp,
-            sec,
-            controller.signal,
-          );
-          if (
-            mountedRef.current &&
-            !controller.signal.aborted &&
-            projectPathRef.current === targetPath
-          ) {
-            setSnapshot((prev) =>
-              prev && prev.projectPath === targetPath
-                ? { ...prev, stills: { ...prev.stills, [fp]: still } }
-                : prev,
-            );
-          }
-          return still;
-        });
+    const controller = new AbortController();
+    stillControllerRef.current = controller;
+    setBusyPath(projectPath);
+    const targetPath = projectPath;
+    try {
+      const outcome = await runMutation(async () => {
+        const still = await fetchVideoStill(
+          targetPath,
+          fp,
+          file.sec,
+          controller.signal,
+        );
         if (
           mountedRef.current &&
           !controller.signal.aborted &&
           projectPathRef.current === targetPath
         ) {
-          setErrorOwner(outcome === undefined ? targetPath : null);
+          setSnapshot((prev) =>
+            prev && prev.projectPath === targetPath
+              ? { ...prev, stills: { ...prev.stills, [fp]: still } }
+              : prev,
+          );
         }
-      } finally {
-        if (stillControllerRef.current === controller) {
-          stillControllerRef.current = null;
-        }
-        if (mountedRef.current) {
-          setBusyPath((prev) => (prev === targetPath ? null : prev));
-        }
+        return still;
+      });
+      if (
+        mountedRef.current &&
+        !controller.signal.aborted &&
+        projectPathRef.current === targetPath
+      ) {
+        setErrorOwner(outcome === undefined ? targetPath : null);
       }
-    },
-    [
-      active,
-      cameraStates,
-      getPlayheadSec,
-      lipOffsetMs,
-      playheadSec,
-      projectPath,
-      runMutation,
-      selectedCameraId,
-    ],
-  );
+    } finally {
+      if (stillControllerRef.current === controller) {
+        stillControllerRef.current = null;
+      }
+      if (mountedRef.current) {
+        setBusyPath((prev) => (prev === targetPath ? null : prev));
+      }
+    }
+  }, [
+    active,
+    cameraStates,
+    projectPath,
+    readTargetSec,
+    runMutation,
+    selectedCameraId,
+  ]);
 
   return {
     visible: Boolean(scoped?.visible),
     loading,
     busy: active && busyPath === projectPath,
-    error: active && errorOwner === projectPath ? error : null,
+    error: active && errorOwner === projectPath ? error : timelineError,
     reloadEpoch,
     prepare,
     cameras: cameraStates,
@@ -628,7 +643,7 @@ export function useVideoMonitor(
     layout: effectiveLayout,
     framePlan,
     lipOffsetMs,
-    targetVideoSec,
+    readTargetSec,
     setSelectedCameraId,
     setAspectRatio,
     setLayout,

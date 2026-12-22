@@ -14,6 +14,11 @@ import { useDawStore } from "../state/dawStore";
 import { Pill } from "../ui";
 import { formatTimecodeCompact, formatTimeShort } from "../utils/time";
 import {
+  type CameraTimeline,
+  nearestFileSec,
+  nearestShowSec,
+} from "../video/cameraTimeline";
+import {
   buildCameraFilmstrip,
   filmstripTileAtSec,
   type ResolvedFilmstripTile,
@@ -25,6 +30,10 @@ export type VideoFilmstripBarProps = {
   readonly cameraLabel: string;
   readonly manifest: VideoManifestResponse | null;
   readonly playheadSec?: number;
+  /** Where the show reads this file; the strip then takes and gives show seconds. */
+  readonly timeline?: CameraTimeline;
+  /** How far the picture runs ahead of the playhead, for lip sync. */
+  readonly offsetSec?: number;
   readonly initialSec?: number;
   readonly getInitialSec?: () => number;
   readonly onSeek: (sec: number) => void;
@@ -103,16 +112,37 @@ function frameBadgeText(tile: ResolvedFilmstripTile | null): string | null {
   return `Sheet #${tile.sheetIndex} · Frame #${tile.spriteIndex + 1}`;
 }
 
+type HeldFile = Pick<
+  VideoFilmstripBarProps,
+  "manifest" | "timeline" | "resolveSpriteUrl"
+>;
+
 export function VideoFilmstripBar({
   cameraId,
   cameraLabel,
-  manifest,
-  playheadSec,
+  manifest: shownManifest,
+  playheadSec: showPlayheadSec,
+  timeline: shownTimeline,
+  offsetSec = 0,
   initialSec = 0,
   getInitialSec,
   onSeek,
-  resolveSpriteUrl,
+  resolveSpriteUrl: resolveShownUrl,
 }: VideoFilmstripBarProps) {
+  // A drag stays on the file it began on, also when the show moves on to the next.
+  const [held, setHeld] = useState<HeldFile | null>(null);
+  const { manifest, timeline, resolveSpriteUrl } = held ?? {
+    manifest: shownManifest,
+    timeline: shownTimeline,
+    resolveSpriteUrl: resolveShownUrl,
+  };
+  const quickFp = manifest?.quick_fp ?? "";
+  const toFileSec = (showSec: number) =>
+    timeline
+      ? nearestFileSec(timeline, quickFp, Math.max(0, showSec + offsetSec))
+      : showSec;
+  const playheadSec =
+    showPlayheadSec === undefined ? undefined : toFileSec(showPlayheadSec);
   const track = useMemo(
     () =>
       buildCameraFilmstrip({
@@ -122,7 +152,7 @@ export function VideoFilmstripBar({
     [manifest, resolveSpriteUrl],
   );
 
-  const readyKey = `${cameraId ?? "__none__"}:${track.durationSec > 0 ? "ready" : "empty"}`;
+  const readyKey = `${cameraId ?? "__none__"}:${quickFp}:${track.durationSec > 0 ? "ready" : "empty"}`;
   const [scrubState, setScrubState] = useState<ScrubState>(() => ({
     readyKey,
     sec: null,
@@ -172,7 +202,7 @@ export function VideoFilmstripBar({
       : liveExternalSec !== null
         ? liveExternalSec
         : clampSec(
-            getInitialSec ? getInitialSec() : initialSec,
+            toFileSec(getInitialSec ? getInitialSec() : initialSec),
             track.durationSec,
           );
 
@@ -199,15 +229,33 @@ export function VideoFilmstripBar({
   );
   const frameBadge = frameBadgeText(activeTile);
 
+  const toShowSec = (fileSec: number, direction = 0) => {
+    if (!timeline) return fileSec;
+    const showSec = showPlayheadSec ?? getInitialSec?.() ?? initialSec;
+    const pictureSec = nearestShowSec(
+      timeline,
+      quickFp,
+      fileSec,
+      showSec + offsetSec,
+      direction,
+    );
+    return Math.max(0, pictureSec - offsetSec);
+  };
+
   const commitSeek = (nextSec: number, dragging: boolean) => {
     const clamped = clampSec(nextSec, track.durationSec);
+    const showSec = toShowSec(
+      clamped,
+      dragging ? 0 : Math.sign(clamped - baselineSec),
+    );
     setScrubState({
       readyKey,
-      sec: clamped,
+      // A drag follows the pointer; anything else goes where the show went.
+      sec: dragging ? clamped : toFileSec(showSec),
       dragging,
       externalSec: liveExternalSec,
     });
-    onSeek(clamped);
+    onSeek(showSec);
   };
 
   const handleRangeChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -234,6 +282,7 @@ export function VideoFilmstripBar({
     if (sec === null) return;
     pointerScrubbingRef.current = true;
     activePointerIdRef.current = pointerId;
+    setHeld({ manifest, timeline, resolveSpriteUrl });
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch {
@@ -286,11 +335,17 @@ export function VideoFilmstripBar({
       }
     }
     setHoverSec(null);
+    setHeld(null);
     if (!pointerScrubbingRef.current) return;
     pointerScrubbingRef.current = false;
     setScrubState((prev) =>
       prev.readyKey === readyKey && prev.dragging
-        ? { ...prev, dragging: false, externalSec: liveExternalSec }
+        ? {
+            ...prev,
+            sec: prev.sec === null ? null : toFileSec(toShowSec(prev.sec)),
+            dragging: false,
+            externalSec: liveExternalSec,
+          }
         : prev,
     );
   };
@@ -374,8 +429,9 @@ function noopSubscribe(): () => void {
   return () => undefined;
 }
 
+/** Rounds down, so the strip renders again on the cut and not just before it. */
 function quantizedPlayheadTenth(sec: number): number {
-  return Number.isFinite(sec) && sec > 0 ? Math.round(sec * 10) : 0;
+  return Number.isFinite(sec) && sec > 0 ? Math.floor(sec * 10 + 1e-6) : 0;
 }
 
 function LivePlayheadFilmstripBar(

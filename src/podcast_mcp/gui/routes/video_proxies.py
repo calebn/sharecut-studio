@@ -17,6 +17,8 @@ from podcast_mcp.services.media import (
     CameraVideoSource,
     PrepareState,
     VideoProxyService,
+    camera_file_seconds,
+    camera_timelines,
     project_camera_quick_fps,
     project_camera_sources,
     project_has_cameras,
@@ -51,6 +53,21 @@ class _FromAttr(BaseModel):
 class VideoStorageEvictRequest(BaseModel):
     target_bytes: StrictInt | None = Field(default=None, ge=0)
     active_quick_fps: list[StrictStr] = Field(default_factory=list)
+
+
+class VideoCameraTimelineResponse(_FromAttr):
+    """Where the edited show reads one camera's files. ``spans`` rows are show start, show end,
+    index into ``files``, second in that file, and file seconds per show second."""
+
+    camera_id: str
+    synced: bool
+    files: list[str]
+    spans: list[tuple[float, float, int, float, float]]
+
+
+class VideoTimelineResponse(BaseModel):
+    visible: bool = False
+    cameras: list[VideoCameraTimelineResponse] = Field(default_factory=list)
 
 
 class VideoPrepareRequest(BaseModel):
@@ -264,6 +281,23 @@ def video_manifest(
     )
 
 
+@router.get("/api/video/timeline", response_model=VideoTimelineResponse)
+def video_timeline(request: Request, path: str | None = Query(None)) -> VideoTimelineResponse:
+    """Map show time to camera file time, so the monitor follows cuts and camera sync."""
+    if not video_enabled():
+        return VideoTimelineResponse()
+    project_path = _active_project_path(request, path)
+    if project_path is None:
+        return VideoTimelineResponse()
+    project = load_project(project_path)
+    if not project_has_cameras(project):
+        return VideoTimelineResponse()
+    rows = _call(lambda: camera_timelines(project))
+    return VideoTimelineResponse(
+        visible=True, cameras=[VideoCameraTimelineResponse.model_validate(row) for row in rows]
+    )
+
+
 def _prepare_response(
     svc: VideoProxyService,
     sources: Sequence[CameraVideoSource],
@@ -277,12 +311,13 @@ def _prepare_response(
 
 def _prepare_context(
     request: Request, path: str | None
-) -> tuple[VideoProxyService, list[CameraVideoSource], WorkspaceRef | Path]:
+) -> tuple[EpisodeProject, VideoProxyService, list[CameraVideoSource], WorkspaceRef | Path]:
     _require_video_enabled()
     project, workspace = _load_active_project(request, path)
     if not project_has_cameras(project):
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
     return (
+        project,
         _service(request, workspace),
         project_camera_sources(project, workspace),
         project_ref(project),
@@ -313,13 +348,15 @@ def video_prepare_start(
     body: VideoPrepareRequest, request: Request, path: str | None = Query(None)
 ) -> VideoPrepareResponse:
     """Build the missing previews of every camera in the background, nearest the playhead first."""
-    svc, sources, workspace = _prepare_context(request, path)
+    project, svc, sources, workspace = _prepare_context(request, path)
+    playhead_sec = float(body.playhead_sec)
     _call(
         lambda: video_prepare_queue().request(
             svc,
             sources,
             workspace=workspace,
-            playhead_sec=float(body.playhead_sec),
+            playhead_sec=playhead_sec,
+            file_sec=dict(camera_file_seconds(project, playhead_sec)),
             include_1080p=body.include_1080p,
             retry=body.retry,
         )
@@ -330,7 +367,7 @@ def video_prepare_start(
 @router.post("/api/video/prepare/cancel", response_model=VideoPrepareResponse)
 def video_prepare_cancel(request: Request, path: str | None = Query(None)) -> VideoPrepareResponse:
     """Stop building previews and keep the finished ones."""
-    svc, sources, workspace = _prepare_context(request, path)
+    _project, svc, sources, workspace = _prepare_context(request, path)
     video_prepare_queue().cancel(workspace)
     return _prepare_response(svc, sources, workspace)
 
