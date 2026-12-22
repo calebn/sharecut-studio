@@ -1,0 +1,102 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { shake256 } from "@noble/hashes/sha3.js";
+import { expect, it } from "vitest";
+import vector from "../../../../../tests/fixtures/guest_inbox/suite1_vector.json";
+import { openManifest, unwrapContentKey } from "../../test/inbox/hostOpen";
+import { createAttemptStore, INBOX_DB_NAME } from "./attemptStore";
+import { digestWav } from "./digest.worker";
+import { createDigestClient } from "./digestClient";
+import { browserLocks } from "./ports";
+import { sealManifest, sealPart } from "./seal";
+import {
+  encodeManifest,
+  fromHex,
+  PCM_PART_BYTES,
+  parseHeader,
+  toHex,
+} from "./wire";
+
+it("opens and reproduces the committed vector", async () => {
+  const header = parseHeader(fromHex(vector.header_hex));
+  const ck = fromHex(vector.inputs.ck_hex);
+  const inboxSk = fromHex(vector.inputs.inbox_sk_hex);
+  const opened = await unwrapContentKey(inboxSk, header, "inbox");
+  expect(toHex(opened)).toBe(vector.inputs.ck_hex);
+  const manifestCt = fromHex(vector.manifest_ciphertext_hex);
+  const manifest = await openManifest(ck, header, manifestCt);
+  const { seed, length } = vector.inputs.pcm;
+  const pcm = shake256(new TextEncoder().encode(seed), { dkLen: length });
+  for (const [seq, expected] of vector.part_ciphertext_sha256_hex.entries()) {
+    const plain = pcm.subarray(
+      seq * PCM_PART_BYTES,
+      (seq + 1) * PCM_PART_BYTES,
+    );
+    const part = await sealPart(ck, header, seq, plain, manifest.partSha256);
+    expect(toHex(sha256(part))).toBe(expected);
+  }
+  const sealed = await sealManifest(ck, header, encodeManifest(manifest));
+  expect(toHex(sealed)).toBe(vector.manifest_ciphertext_hex);
+});
+
+it("lets one of two connections create an attempt", async () => {
+  await new Promise((resolve) => {
+    indexedDB.deleteDatabase(INBOX_DB_NAME).onsuccess = resolve;
+  });
+  const input = (mark: number) => ({
+    frozen: {
+      v: 1 as const,
+      capabilityId: "00".repeat(16),
+      segmentKey: "s/p/0/0/abc",
+      takeIndex: 0,
+      segmentIndex: 0,
+      kind: "keeper" as const,
+      takeRef: new Uint8Array(32),
+      envelopeId: new Uint8Array(16),
+      wavPath: "a.wav",
+      fileSha256: new Uint8Array(32),
+      wavByteLength: 100,
+      header: new Uint8Array(8).fill(mark),
+    },
+    sealing: {
+      ck: new Uint8Array(32),
+      manifest: new Uint8Array(1),
+      partSha256: [new Uint8Array(32)],
+    },
+  });
+  const [one, two] = [createAttemptStore(), createAttemptStore()];
+  const results = await Promise.all([
+    one.freeze(input(1), null),
+    two.freeze(input(2), null),
+  ]);
+  expect(results.filter((result) => result.won)).toHaveLength(1);
+  expect(await one.all()).toHaveLength(1);
+});
+
+it("holds the tab lease exclusively and hands it over", async () => {
+  const locks = browserLocks();
+  if (!locks) throw new Error("no Web Locks in this browser");
+  const order: string[] = [];
+  const { signal } = new AbortController();
+  let release = () => {};
+  const first = locks.request("inbox-test", { signal }, async () => {
+    order.push("first");
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    order.push("released");
+  });
+  const second = locks.request("inbox-test", { signal }, async () => {
+    order.push("second");
+  });
+  await expect.poll(() => order).toEqual(["first"]);
+  release();
+  await Promise.all([first, second]);
+  expect(order).toEqual(["first", "released", "second"]);
+});
+
+it("hashes in a worker as it does on the page", async () => {
+  const wav = new Uint8Array(44 + PCM_PART_BYTES + 12).map((_, i) => i % 251);
+  const blob = new Blob([wav]);
+  const digest = await createDigestClient()(blob);
+  expect(digest).toEqual(await digestWav(blob));
+});

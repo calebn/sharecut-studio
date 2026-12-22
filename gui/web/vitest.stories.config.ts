@@ -34,6 +34,12 @@ export default defineConfig({
             contextOptions: { hasTouch: true },
           }),
         },
+        {
+          browser: "webkit",
+          name: "webkit-inbox",
+          include: ["src/record/inbox/**/*.browser.test.tsx"],
+          provider: playwright(),
+        },
       ],
     },
   },
