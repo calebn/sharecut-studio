@@ -36,10 +36,12 @@ export type ScriptModelSource = {
   tracks: readonly TrackView[];
 };
 
+type TrackPerson = Pick<TrackView, "id" | "speaker">;
+
 export function personOf(
-  tracks: readonly TrackView[],
+  tracks: readonly TrackPerson[],
 ): (trackId: string, speaker: string) => PersonData {
-  const byId = new Map<string, { track: TrackView; index: number }>();
+  const byId = new Map<string, { track: TrackPerson; index: number }>();
   for (let i = 0; i < tracks.length; i += 1) {
     const track = tracks[i]!;
     if (!byId.has(track.id)) {
@@ -111,8 +113,8 @@ export function scriptHostModelOf(
   };
 }
 
-type TracksModelMap = WeakMap<readonly TrackView[], ScriptHostModel>;
-type PendingModelMap = WeakMap<readonly PendingEditView[], TracksModelMap>;
+type PeopleModel = { key: string; model: ScriptHostModel };
+type PendingModelMap = WeakMap<readonly PendingEditView[], PeopleModel>;
 type BoundariesModelMap = WeakMap<readonly EditBoundaryView[], PendingModelMap>;
 
 const modelsByInputs = new WeakMap<
@@ -120,8 +122,8 @@ const modelsByInputs = new WeakMap<
   BoundariesModelMap
 >();
 
-function getOrCreate<K extends object, V>(
-  map: WeakMap<K, V>,
+function getOrCreate<K, V>(
+  map: { get(key: K): V | undefined; set(key: K, value: V): unknown },
   key: K,
   create: () => V,
 ): V {
@@ -142,10 +144,18 @@ export function scriptModelForInputs(
     () => new WeakMap(),
   );
   const byPending = getOrCreate(byBoundaries, boundaries, () => new WeakMap());
-  const byTracks = getOrCreate(byPending, pending, () => new WeakMap());
-  return getOrCreate(byTracks, tracks, () =>
-    scriptHostModelOf(source, personOf(tracks)),
+  const people = tracks.map(
+    ({ id, speaker }): TrackPerson => ({
+      id,
+      speaker,
+    }),
   );
+  const key = JSON.stringify(people);
+  const latest = byPending.get(pending);
+  if (latest?.key === key) return latest.model;
+  const model = scriptHostModelOf(source, personOf(people));
+  byPending.set(pending, { key, model });
+  return model;
 }
 
 export function scriptModelFor(project: ProjectView): ScriptHostModel {
