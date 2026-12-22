@@ -235,7 +235,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 
 ## Governance
 
-- New shortcuts: add a `KEYMAP_COMMANDS` row + `commands/` handler; call `execute` from buttons.
+- New shortcuts: add a `KEY_BINDINGS` row in `gui/web/src/keymap/registry.ts` (label, category and `when` come from `COMMANDS` in `gui/web/src/commands/catalog.ts`) + `commands/` handler; call `execute` from buttons.
 - Never add a second window `keydown` listener — see `gui/web/src/commands/governance.test.ts`.
 - Regenerate this page: `make cheatsheet`. CI/pre-commit: `make cheatsheet-check`.
 <!-- /keymap-cheatsheet:generated -->

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { KEYMAP_COMMANDS, matchKeymapCommands } from "../keymap/registry";
+import { matchKeymapCommands } from "../keymap/registry";
 import { isProgrammaticUi, withProgrammaticUi } from "../presence/followSync";
 import { useRecordHostStore } from "../record/hostStore";
 import { useDawStore } from "../state/dawStore";
@@ -451,25 +451,6 @@ describe("command governance", () => {
     ).toEqual([]);
   });
 
-  it("every keymap id exists in the command catalog", () => {
-    for (const k of KEYMAP_COMMANDS) {
-      const def = recordAt(COMMANDS, k.id);
-      expect(def, k.id).toBeDefined();
-      expect(k.when).toBe(def.when);
-    }
-  });
-
-  it("keeps labels consistent between the keymap and catalog", () => {
-    for (const keymapCommand of KEYMAP_COMMANDS) {
-      const catalogCommand = COMMANDS[keymapCommand.id];
-      if (catalogCommand) {
-        expect(catalogCommand.label, keymapCommand.id).toBe(
-          keymapCommand.label,
-        );
-      }
-    }
-  });
-
   it("keeps manifest labels in step with keyboard commands", () => {
     for (const cap of MANIFEST_CAPABILITIES) {
       const commandId = cap.surfaces?.command;
@@ -736,12 +717,6 @@ describe("command governance", () => {
     expect(evaluateWhen("canUndo", owned)).toEqual({ ok: true });
     expect(evaluateWhen("canRedo", owned)).toEqual({ ok: true });
     useDawStore.setState({ guestMode: null });
-  });
-
-  it("every keybinding declares a when predicate", () => {
-    for (const k of KEYMAP_COMMANDS) {
-      expect(k.when).toBeTruthy();
-    }
   });
 
   it("catalog lists commands including unbound actions", () => {
