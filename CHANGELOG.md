@@ -26,6 +26,7 @@
 ### Fixes
 
 * Shortcuts read the same everywhere (#6510). Tooltips, menus and the palette now all write a key as `Ctrl+Shift+Z` (or `⌘⇧Z` on a Mac), where tooltips used to say "Ctrl Z" or the screen-reader spelling. Stage tabs name their key in the tooltip ("Prepare (Ctrl+2)") and to assistive tech.
+* Record room screen-reader fixes (#6510). "Quiet please. Recording starts in 3 seconds." leaves the page once the take starts, for the host and for guests, so it is not read again mid-take. A dialog's content area is a keyboard stop only while it scrolls, so Tab no longer stops on an empty box between Close and the join sheet's name field.
 * Keyboard and screen reader fixes from the UI sweep (#6510). In Deliver, Tab from an output row now reaches that row's quick action (Add chapter, Copy notes, Find clips), on the landing too. The page title names the stage first ("Deliver | Episode 142").
 * The word list no longer leaves an extra gap above its words while the search box is empty (#4455).
 * Searching the word list finds Ł, Ø, Đ, ß, æ and similar letters from their plain forms, matching how A to Z orders them (#4455).

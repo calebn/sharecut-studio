@@ -100,7 +100,13 @@ it("fullScreen draws no Close, hides the title and scrim from the tab order, and
   );
 });
 
-it("keeps text-only dialog content reachable by keyboard between header and footer", async () => {
+it("keeps scrolling dialog content reachable by keyboard between header and footer", async () => {
+  // jsdom lays nothing out: the body reports that its text overflows.
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.classList.contains("command-palette-body") ? 400 : 0;
+    },
+  );
   render(
     <Dialog
       open
@@ -119,6 +125,27 @@ it("keeps text-only dialog content reachable by keyboard between header and foot
   ).toHaveFocus();
   await userEvent.tab();
   expect(screen.getByRole("button", { name: "Done reading" })).toHaveFocus();
+});
+
+it("leaves a body that does not scroll out of the tab order (#6510 REC-06)", async () => {
+  render(
+    <Dialog
+      open
+      onClose={() => undefined}
+      title="Join"
+      footer={<button type="button">Join now</button>}
+    >
+      <input aria-label="Your name" />
+    </Dialog>,
+  );
+  const close = screen.getByRole("button", { name: "Close" });
+  await waitFor(() => expect(close).toHaveFocus());
+  await userEvent.tab();
+  expect(screen.getByRole("textbox", { name: "Your name" })).toHaveFocus();
+  expect(screen.getByRole("region", { name: "Join content" })).toHaveAttribute(
+    "tabindex",
+    "-1",
+  );
 });
 
 afterEach(() => vi.restoreAllMocks());

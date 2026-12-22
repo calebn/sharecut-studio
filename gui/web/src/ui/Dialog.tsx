@@ -1,4 +1,13 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useStableCallback } from "../utils/useStableCallback";
 import { CloseButton } from "./CloseButton";
@@ -6,7 +15,33 @@ import { type DialogAnchor, useAnchoredPanel } from "./useAnchoredPanel";
 import { useDialogModal } from "./useDialogModal";
 import { useModalOpen } from "./useModalOpen";
 import { useOutsidePointerDown } from "./useOutsidePointerDown";
+import { useResizeObserver } from "./useResizeObserver";
 import { useTopLayerPanel } from "./useTopLayerPanel";
+
+/** True while `ref` overflows its box, kept current as it or its content resizes. */
+function useScrolls(
+  ref: RefObject<HTMLElement | null>,
+  active: boolean,
+): boolean {
+  const [scrolls, setScrolls] = useState(false);
+  const measure = () => {
+    const element = ref.current;
+    if (!element) return;
+    setScrolls(
+      element.scrollHeight > element.clientHeight + 1 ||
+        element.scrollWidth > element.clientWidth + 1,
+    );
+  };
+  useLayoutEffect(() => {
+    if (active) measure();
+  });
+  useResizeObserver(
+    [ref, () => [...(ref.current?.children ?? [])]],
+    measure,
+    active,
+  );
+  return scrolls;
+}
 
 type Props = {
   /** Anchored preserve-focus dismissal keeps outside focus; Close and Escape restore the opener. The default restores the anchor. */
@@ -88,6 +123,8 @@ export function Dialog({
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const bodyScrolls = useScrolls(bodyRef, open);
   const focusRef = useMemo(
     () => ({
       get current() {
@@ -211,8 +248,11 @@ export function Dialog({
           )}
         </div>
         <div
+          ref={bodyRef}
           className="command-palette-body"
-          tabIndex={0}
+          // A keyboard stop only while the body scrolls: one that does not is an
+          // empty stop between Close and the first field (#6510 REC-06).
+          tabIndex={bodyScrolls ? 0 : -1}
           role="region"
           aria-label={`${title} content`}
         >
