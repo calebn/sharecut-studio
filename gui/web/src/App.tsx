@@ -71,11 +71,15 @@ import { projectNameFromPath } from "./utils/projectUrl";
 import { entryOf, shouldPrefetchStudio } from "./utils/studioPrefetch";
 
 if (shouldPrefetchStudio(window.location, readNotServed() !== null)) {
-  void import("./dawApp");
+  void (isGuestLocation() ? import("./dawApp") : import("./hostDawApp"));
 }
 
 const DawApp = lazy(() =>
   import("./dawApp").then((m) => ({ default: m.DawApp })),
+);
+
+const HostDawApp = lazy(() =>
+  import("./hostDawApp").then((m) => ({ default: m.HostDawApp })),
 );
 
 const GuestRoomApp = lazy(() =>
@@ -146,7 +150,7 @@ function useHomeScreen(wanted: boolean): HomeScreenState {
       (m) => {
         setState({ status: "ready", element: <m.HomeScreen /> });
         // A failed prefetch is ignored here; the lazy load reports its own failure.
-        import("./dawApp").catch(() => {});
+        import("./hostDawApp").catch(() => {});
       },
       () => setState({ status: "failed" }),
     );
@@ -748,7 +752,7 @@ function AppInner({ bootName }: { bootName: string | null }) {
   return (
     <DawProvider projectPath={projectPath} initialProject={null}>
       <Suspense fallback={projectLoading()}>
-        <DawApp />
+        <HostDawApp />
       </Suspense>
     </DawProvider>
   );
