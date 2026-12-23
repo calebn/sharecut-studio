@@ -2393,7 +2393,7 @@ def test_locked_track_joins_peer_union_in_pass_one(tmp_path: Path) -> None:
     }
     with patch.object(ca, "_score_one_clip", wraps=ca._score_one_clip) as spy:
         ca.plan_conversation_alignment(p, defaults=load_defaults())
-    union = spy.call_args_list[0].kwargs["union"]
+    union = spy.call_args_list[0].args[0].union
     assert any(s <= 50.1 <= e for s, e in union)
 
 
@@ -2408,7 +2408,7 @@ def test_bleed_identity_capped_at_large_move(tmp_path: Path) -> None:
             },
         )
     assert spy.call_args_list
-    assert all(c.kwargs["bleed_identity_sec"] == 1.0 for c in spy.call_args_list)
+    assert all(c.args[1].bleed_identity_sec == 1.0 for c in spy.call_args_list)
 
 
 def _write_pcm16(path: Path, samples: np.ndarray, rate: int = 8000) -> None:
