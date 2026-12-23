@@ -222,3 +222,70 @@ test("Stop returns a running de-bleed to the queue with the reason", async ({
     heldDebleed,
   );
 });
+
+async function startAgentExport(page: Page, projectPath: string) {
+  const origin = new URL(page.url()).origin;
+  const headers: Record<string, string> = {
+    Origin: origin,
+    Accept: "application/json, text/event-stream",
+    "Content-Type": "application/json",
+    "mcp-protocol-version": "2025-06-18",
+  };
+  const post = (data: object) =>
+    page.request.post(`${origin}/mcp`, { headers, data, timeout: 90_000 });
+  const opened = await post({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "claude-code", version: "0" },
+    },
+  });
+  const session = opened.headers()["mcp-session-id"];
+  if (session) headers["mcp-session-id"] = session;
+  await post({ jsonrpc: "2.0", method: "notifications/initialized" });
+  const call = post({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: {
+      name: "export_transcript",
+      arguments: { project_path: projectPath },
+    },
+  });
+  return { done: call.then((reply) => reply.text()) };
+}
+
+test("an agent job started after Approve leaves the de-bleed stoppable and announced", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      const release = await holdRenderLock(projectPath);
+      const stage = await approveDebleed(page, projectPath);
+      const agent = await startAgentExport(page, projectPath);
+      await page.waitForResponse(
+        async (reply) =>
+          reply.url().includes("/api/pipeline/status") &&
+          (await reply.json()).job?.kind === "agent",
+        { timeout: 30_000 },
+      );
+      await expect(stage.getByRole("button", { name: "Stop" })).toBeVisible();
+      await expect(
+        stage.getByRole("button", { name: /Reject/ }),
+      ).toBeDisabled();
+      release();
+      await expect(page.getByText(/^Bleed removed/).first()).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(
+        page.getByRole("button", { name: "Undo", exact: true }).first(),
+      ).toBeVisible();
+      await agent.done;
+    },
+    undefined,
+    heldDebleed,
+  );
+});

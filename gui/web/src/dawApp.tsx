@@ -80,6 +80,7 @@ const selectDawAppFields = pickDaw(
   "setActivityJob",
   "setActivityRunningCount",
   "setVideoJob",
+  "setDebleedJob",
   "setHostMcpDialogOpen",
   "setModelsSheetOpen",
   "setSegmentLibraryOpen",
@@ -143,6 +144,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     setActivityJob,
     setActivityRunningCount,
     setVideoJob,
+    setDebleedJob,
     setHostMcpDialogOpen,
     setModelsSheetOpen,
     setSegmentLibraryOpen,
@@ -187,6 +189,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     setActivityJob,
     setActivityRunningCount,
     setVideoJob,
+    setDebleedJob,
   });
 
   useHostSync(

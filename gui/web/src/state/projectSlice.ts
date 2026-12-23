@@ -59,6 +59,8 @@ type ProjectSlice = Pick<
   | "setActivityJob"
   | "activityJob"
   | "setVideoJob"
+  | "debleedJob"
+  | "setDebleedJob"
   | "videoJob"
   | "setActivityRunningCount"
   | "activityRunningCount"
@@ -182,6 +184,9 @@ export const createProjectSlice: StateCreator<
     activityJob: null,
     setVideoJob: (videoJob: PipelineJobSnapshot | null) => set({ videoJob }),
     videoJob: null,
+    setDebleedJob: (debleedJob: PipelineJobSnapshot | null) =>
+      set({ debleedJob }),
+    debleedJob: null,
     setActivityRunningCount: (activityRunningCount: number) =>
       set({ activityRunningCount }),
     activityRunningCount: 0,
@@ -247,6 +252,7 @@ export const createProjectSlice: StateCreator<
               ...previewProjectPatch(prev, initialProject),
             }
           : {
+              debleedJob: null,
               ...presenceProjectInitial(),
               playbackRate: effectiveChosen({
                 chosenPlaybackRate: prev.chosenPlaybackRate,

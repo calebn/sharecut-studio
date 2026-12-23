@@ -186,6 +186,22 @@ describe("a held de-bleed that started a job", () => {
     ).toEqual({ message: started, undo: null });
   });
 
+  it("leads with the running sentence when nothing was applied", () => {
+    expect(
+      bulkReviewHeldMessage(0, [
+        running,
+        {
+          id: "e2",
+          label: "Turn off bleed removal",
+          reason: "Another job is running",
+          code: "job_slot_busy",
+        },
+      ]),
+    ).toBe(
+      `${started} Turn off bleed removal is held: This did not start because a job was still running. Approve again when that job ends.`,
+    );
+  });
+
   it("is named after the cuts that stayed held", () => {
     expect(
       bulkReviewHeldMessage(1, [

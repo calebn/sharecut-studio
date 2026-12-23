@@ -76,6 +76,7 @@ export function bulkReviewHeldMessage(
     .join(" ");
   const more =
     held.length > 2 ? ` ${held.length - 2} more are held in the list.` : "";
+  if (running && !count) return `${started} ${named}${more}`;
   return `Applied ${count}, held ${held.length}. ${named}${more}${started && ` ${started}`}`;
 }
 

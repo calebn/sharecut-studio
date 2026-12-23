@@ -10,7 +10,9 @@ export const DEBLEED_COMMANDS: ReadonlySet<string> = new Set([
 
 const HELD_COPY: Readonly<Record<string, string>> = {
   job_slot_busy:
-    "Another job is still running. Approve again when it finishes.",
+    "This did not start because a job was still running. Approve again when that job ends.",
+  track_not_found:
+    "The track this change is for is no longer in the project. Reject it.",
   project_busy: "The project was busy. Approve again.",
   pending_edit_changed:
     "This edit or a setting it depends on changed. Check it, then approve again.",

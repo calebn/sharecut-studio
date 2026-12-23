@@ -14,7 +14,7 @@ const job = { id: "j1", kind: "debleed", item_id: "cmd_1", status: "ok" };
 beforeEach(() => {
   resetDebleedRuns();
   useDawStore.getState().hydrate(PATH, minimalProject());
-  useDawStore.setState({ activityJob: null });
+  useDawStore.setState({ activityJob: null, debleedJob: null });
   vi.mocked(loadPipelineStatus).mockResolvedValue({
     running: false,
     job: job as PipelineJobSnapshot,
@@ -24,6 +24,7 @@ beforeEach(() => {
 it("shows the started job at once and announces its outcome once", async () => {
   await followHeldRun(PATH, ["cmd_1"]);
   expect(useDawStore.getState().activityJob?.id).toBe("j1");
+  expect(useDawStore.getState().debleedJob?.id).toBe("j1");
   expect(claimDebleedOutcome("j1")).toBe(true);
   expect(claimDebleedOutcome("j1")).toBe(false);
 });
@@ -40,4 +41,25 @@ it("leaves the poll to find the job when the status read fails", async () => {
   vi.mocked(loadPipelineStatus).mockRejectedValue(new Error("offline"));
   await followHeldRun(PATH, ["cmd_1"]);
   expect(useDawStore.getState().activityJob).toBeNull();
+});
+
+it("gives up on a status read that never answers", async () => {
+  const deadline = new AbortController();
+  const timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValue(deadline.signal);
+  vi.mocked(loadPipelineStatus).mockImplementation(
+    (init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new Error("late")),
+        );
+      }),
+  );
+  const followed = followHeldRun(PATH, ["cmd_1"]);
+  deadline.abort();
+  await followed;
+  expect(timeout).toHaveBeenCalledWith(5000);
+  expect(useDawStore.getState().activityJob).toBeNull();
+  timeout.mockRestore();
 });

@@ -161,6 +161,28 @@ describe("usePipelineJob", () => {
     expect(setActivityJob).not.toHaveBeenCalledWith(video);
   });
 
+  it.each([
+    ["a primary agent job", agent()],
+    ["a video export", job({ id: "v1", kind: "video_export" })],
+  ])("keeps a de-bleed in its own field beside %s", async (_name, other) => {
+    const debleed = job({ id: "d1", kind: "debleed", item_id: "cmd_1" });
+    loadPipelineStatus.mockResolvedValue({
+      running: true,
+      job: other,
+      jobs: [other, debleed],
+      running_count: 2,
+    });
+    const setDebleedJob = vi.fn();
+    renderHook(() =>
+      usePipelineJob(null, vi.fn(), {
+        setActivityJob: vi.fn(),
+        setDebleedJob,
+      }),
+    );
+    await waitFor(() => expect(setDebleedJob).toHaveBeenCalledWith(debleed));
+    expect(setDebleedJob).not.toHaveBeenCalledWith(other);
+  });
+
   it("splits jobs into pipeline vs activity store fields", () => {
     const setPipelineJob = vi.fn();
     const setActivityJob = vi.fn();

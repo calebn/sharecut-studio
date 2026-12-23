@@ -33,6 +33,12 @@ export function isVideoExportJob(
   return job?.kind === "video_export";
 }
 
+export function isDebleedJob(
+  job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,
+): boolean {
+  return job?.kind === "debleed";
+}
+
 /** Pipeline tab Analyze (kind=analyze): a slot job whose progress the Pipeline tab shows itself. */
 export function isAnalyzeJob(
   job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,
