@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -498,10 +499,20 @@ def test_someone_forgotten_mid_call_does_not_come_back():
     assert not any(c[0] == "push" for c in sfu.calls)
 
 
+def _closes(sfu: FakeSfu, call: tuple) -> bool:
+    """Wait for a background close to reach the media server."""
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if call in sfu.calls:
+            return True
+        time.sleep(0.01)
+    return False
+
+
 def test_tracks_set_up_for_someone_forgotten_mid_call_are_closed():
     sfu = FakeSfu()
     room = LiveRoom(HUB, sfu)
-    _publish(room, "p_ava", "mic")  # p_ava has a session already
+    _publish(room, "p_ava", "mic")  # p_ava has a session already, mic on mid 0
     push = sfu.push_tracks
 
     def push_then_removed(*a, **k):
@@ -510,11 +521,77 @@ def test_tracks_set_up_for_someone_forgotten_mid_call_are_closed():
         return result
 
     sfu.push_tracks = push_then_removed  # type: ignore[method-assign]
-    sfu.closed.clear()
+    cam = {"op": "publish", "offer": "v=0", "tracks": [{"mid": "7", "name": "cam"}]}
     with pytest.raises(RecordStateError):
-        _publish(room, "p_ava", "cam")
+        room.handle("p_ava", "guest", cam)
     assert room.published() == {}
-    assert sfu.closed.wait(5)
+    assert _closes(sfu, ("close", ("sess1", ["7"])))  # the new track, not only the old one
+
+
+def test_a_removal_while_a_command_waits_refuses_it():
+    sfu = FakeSfu()
+    room = LiveRoom(HUB, sfu)
+    epoch = room.epoch("p_ava")  # the room checked them here
+    room.drop("p_ava")  # then they were removed, before the command ran
+    with pytest.raises(RecordStateError):
+        room.handle(
+            "p_ava",
+            "guest",
+            {"op": "publish", "offer": "v=0", "tracks": [{"mid": "0", "name": "mic"}]},
+            epoch=epoch,
+        )
+    assert sfu.calls == []
+    assert room.published() == {}
+
+
+def test_the_newest_connection_takes_over_and_an_older_one_changes_nothing():
+    sfu = FakeSfu()
+    room = LiveRoom(HUB, sfu)
+    pub = {"op": "publish", "offer": "v=0", "tracks": [{"mid": "0", "name": "mic"}]}
+    room.handle("p_host", "host", pub, connection_id="tab1")
+    # Another tab only looking does not take over.
+    assert room.handle("p_host", "host", {"op": "list"}, connection_id="tab2")["published"] == {
+        "p_host": ["mic"]
+    }
+    with pytest.raises(RecordStateError, match="stale_connection"):
+        room.handle("p_host", "host", {"op": "answer", "answer": "v=0"}, connection_id="tab2")
+    room.handle("p_host", "host", pub, connection_id="tab2")
+    with pytest.raises(RecordStateError, match="stale_connection"):
+        room.handle("p_host", "host", {"op": "close", "mids": ["0"]}, connection_id="tab1")
+    assert [c[1][0] for c in sfu.calls if c[0] == "push"] == ["sess1", "sess2"]
+
+
+def test_publishing_is_capped_and_a_moved_track_closes_its_old_one():
+    sfu = FakeSfu()
+    room = LiveRoom(HUB, sfu)
+    _publish(room, "p_ava", *[f"t{i}" for i in range(live_media.MAX_PUBLISHED_TRACKS)])
+    with pytest.raises(CodedValueError) as capped:
+        room.handle(
+            "p_ava",
+            "guest",
+            {"op": "publish", "offer": "v=0", "tracks": [{"mid": "50", "name": "extra"}]},
+        )
+    assert capped.value.code == "live_media_refused"
+    room.handle(
+        "p_ava", "guest", {"op": "publish", "offer": "v=0", "tracks": [{"mid": "60", "name": "t0"}]}
+    )
+    assert _closes(sfu, ("close", ("sess1", ["0"])))
+    assert len(room.published()["p_ava"]) == live_media.MAX_PUBLISHED_TRACKS
+
+
+def test_a_close_that_finishes_after_a_drop_announces_nothing():
+    sfu = FakeSfu()
+    room = LiveRoom(HUB, sfu)
+    _publish(room, "p_ava", "mic", "cam")
+    close = sfu.close_tracks
+
+    def close_then_dropped(session_id, mids):
+        close(session_id, mids)
+        room.drop("p_ava")
+
+    sfu.close_tracks = close_then_dropped  # type: ignore[method-assign]
+    events = _events(lambda: room.handle("p_ava", "guest", {"op": "close", "mids": ["1"]}))
+    assert [e["tracks"] for e in events] == [[]]
 
 
 def test_a_removed_persons_tracks_cannot_be_pulled():

@@ -175,12 +175,19 @@ class LiveRoom:
 
     # --- state ------------------------------------------------------------------------------
 
-    def _session_for(self, participant_id: str, connection_id: str | None) -> _Person:
+    def epoch(self, participant_id: str) -> int:
+        """How many times this person was forgotten: a command checked against one count is
+        refused once it moves, so a removal while it waits can't be undone by it."""
         with self._lock:
+            return self._epochs.get(participant_id, 0)
+
+    def _session_for(self, participant_id: str, connection_id: str | None, epoch: int) -> _Person:
+        with self._lock:
+            if self._epochs.get(participant_id, 0) != epoch:
+                raise RecordStateError("participant left")
             person = self._people.get(participant_id)
             if person is not None:
                 return person
-            epoch = self._epochs.get(participant_id, 0)
         # The call runs outside the lock: it can take seconds and nobody else waits on it.
         session_id = self._provider.new_session()
         with self._lock:
@@ -195,12 +202,18 @@ class LiveRoom:
             raise CodedValueError("publish or pull first", code="invalid_record_request")
         return person
 
-    def _still(self, participant_id: str, person: _Person, mids: Sequence[str]) -> None:
-        """Refuse a call's result when its person was forgotten while it ran; the tracks it
-        set up close in the background. Call with the lock held."""
-        if self._people.get(participant_id) is not person:
-            _close_later(self._provider, person.session_id, list(mids))
-            raise RecordStateError("participant left")
+    def _current(self, participant_id: str, person: _Person, epoch: int) -> bool:
+        """Whether a call's person is still the one it ran for. Call with the lock held."""
+        return (
+            self._people.get(participant_id) is person
+            and self._epochs.get(participant_id, 0) == epoch
+        )
+
+    def _left(self, person: _Person, mids: Sequence[str]) -> RecordStateError:
+        """Their person was forgotten while the call ran: what it set up closes in the
+        background. Call without the lock."""
+        _close_later(self._provider, person.session_id, list(mids))
+        return RecordStateError("participant left")
 
     def published(self) -> Mapping[str, list[str]]:
         with self._lock:
@@ -229,13 +242,23 @@ class LiveRoom:
         *,
         connection_id: str | None = None,
         roster: Set[str] | None = None,
+        epoch: int | None = None,
     ) -> LiveEcho:
-        """Run one ``Live`` command. ``roster`` holds who is in the room and not removed."""
+        """Run one ``Live`` command. ``roster`` holds who is in the room and not removed;
+        ``epoch`` is this person's count when the room checked them."""
         request = _parse(payload)
         with self._lock:
+            if epoch is not None and self._epochs.get(participant_id, 0) != epoch:
+                raise RecordStateError("participant removed")
             held = self._people.get(participant_id)
         if held is not None and held.connection_id != connection_id:
-            self.drop(participant_id)  # a new browser connection starts afresh
+            # The newest browser connection to publish or pull takes over (a reload, a
+            # reconnect, another host tab); an older one can no longer change anything.
+            if isinstance(request, _Publish | _Pull):
+                self.drop(participant_id)
+            elif not isinstance(request, _List):
+                raise RecordStateError("stale_connection")
+        start = self.epoch(participant_id)
         echo: LiveEcho = {
             "plane": "record",
             "type": "Echo",
@@ -246,9 +269,9 @@ class LiveRoom:
         if isinstance(request, _Publish):
             if role == "producer":
                 raise RecordAuthzError("producers only watch and listen")
-            return self._publish(echo, participant_id, connection_id, request)
+            return self._publish(echo, participant_id, connection_id, request, start)
         if isinstance(request, _Pull):
-            return self._pull(echo, participant_id, connection_id, request, roster)
+            return self._pull(echo, participant_id, connection_id, request, roster, start)
         if isinstance(request, _Answer):
             person = self._person(participant_id)
             self._provider.renegotiate(person.session_id, request.answer)
@@ -260,19 +283,29 @@ class LiveRoom:
             self._provider.set_layer(person.session_id, request.mid, request.rid)
             return echo
         if isinstance(request, _Close):
-            self._close(participant_id, request.mids)
+            self._close(participant_id, request.mids, start)
             return echo
         echo["published"] = self.published()
         return echo
 
     def _publish(
-        self, echo: LiveEcho, participant_id: str, connection_id: str | None, request: _Publish
+        self,
+        echo: LiveEcho,
+        participant_id: str,
+        connection_id: str | None,
+        request: _Publish,
+        epoch: int,
     ) -> LiveEcho:
         names = [t.name for t in request.tracks]
         mids = [t.mid for t in request.tracks]
         if len(set(names)) != len(names) or len(set(mids)) != len(mids):
             raise CodedValueError("track names and mids repeat", code="invalid_record_request")
-        person = self._session_for(participant_id, connection_id)
+        with self._lock:
+            held = self._people.get(participant_id)
+            already = set(held.published) if held is not None else set()
+        if len(already | set(names)) > MAX_PUBLISHED_TRACKS:
+            raise CodedValueError("close tracks before publishing more", code=REFUSED_CODE)
+        person = self._session_for(participant_id, connection_id, epoch)
         result = self._provider.push_tracks(
             person.session_id,
             request.offer,
@@ -281,11 +314,19 @@ class LiveRoom:
                 for t in request.tracks
             ],
         )
+        replaced: list[str] = []
         with self._lock:
-            self._still(participant_id, person, mids)
-            for track in request.tracks:
-                person.published[track.name] = track.mid
-            names = list(person.published)
+            current = self._current(participant_id, person, epoch)
+            if current:
+                for track in request.tracks:
+                    old = person.published.get(track.name)
+                    if old is not None and old != track.mid:
+                        replaced.append(old)  # the same name on a new transceiver
+                    person.published[track.name] = track.mid
+                names = list(person.published)
+        if not current:
+            raise self._left(person, mids)
+        _close_later(self._provider, person.session_id, replaced)
         self._announce(participant_id, names)
         return self._with_result(
             echo, result, [{"mid": t.mid, "name": t.name} for t in request.tracks]
@@ -298,6 +339,7 @@ class LiveRoom:
         connection_id: str | None,
         request: _Pull,
         roster: Set[str] | None,
+        epoch: int,
     ) -> LiveEcho:
         wanted: list[RemoteTrack] = []
         with self._lock:
@@ -322,13 +364,13 @@ class LiveRoom:
             held = self._people.get(participant_id)
             if held is not None and len(held.pulled) + len(wanted) > MAX_PULLED_TRACKS:
                 raise CodedValueError("close tracks before receiving more", code=REFUSED_CODE)
-        person = self._session_for(participant_id, connection_id)
+        person = self._session_for(participant_id, connection_id, epoch)
         result = self._provider.pull_tracks(person.session_id, wanted, preferred_rid=request.rid)
         by_name = {_track_name(t.participant_id, t.name): t for t in request.tracks}
         tracks: list[LiveTrackWire] = []
         with self._lock:
-            self._still(participant_id, person, [t.mid for t in result.tracks if t.mid])
-            for got in result.tracks:
+            current = self._current(participant_id, person, epoch)
+            for got in result.tracks if current else ():
                 source = by_name.get(got.track_name)
                 if source is None or not got.mid:
                     continue
@@ -336,9 +378,11 @@ class LiveRoom:
                 tracks.append(
                     {"mid": got.mid, "name": source.name, "participant_id": source.participant_id}
                 )
+        if not current:
+            raise self._left(person, [t.mid for t in result.tracks if t.mid])
         return self._with_result(echo, result, tracks)
 
-    def _close(self, participant_id: str, mids: Sequence[str]) -> None:
+    def _close(self, participant_id: str, mids: Sequence[str], epoch: int) -> None:
         person = self._person(participant_id)
         with self._lock:
             own = {mid: name for name, mid in person.published.items()}
@@ -348,6 +392,8 @@ class LiveRoom:
         self._provider.close_tracks(person.session_id, list(dict.fromkeys(mids)))
         stopped = False
         with self._lock:
+            if not self._current(participant_id, person, epoch):
+                return  # forgotten while the call ran: the room already heard
             for mid in mids:
                 person.pulled.pop(mid, None)
                 if mid in own and person.published.pop(own[mid], None) is not None:
