@@ -192,6 +192,8 @@ class CameraChapterGroup:
     group_key: str
     camera_family: CameraFamily
     files: tuple[Path, ...]
+    #: Every chapter from the first to the last is there.
+    complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -588,8 +590,11 @@ def group_camera_chapters(paths: Sequence[Path]) -> list[CameraChapterGroup]:
                 if token in emitted:
                     continue
                 emitted.add(token)
-                ordered = tuple(p for _, p in sorted(bucket, key=lambda row: (row[0], str(row[1]))))
-                groups.append(CameraChapterGroup(entry.key_str, entry.kind, ordered))
+                rows = sorted(bucket, key=lambda row: (row[0], str(row[1])))
+                ordered = tuple(path for _, path in rows)
+                numbers = [chapter for chapter, _ in rows]
+                complete = numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+                groups.append(CameraChapterGroup(entry.key_str, entry.kind, ordered, complete))
                 continue
         groups.append(CameraChapterGroup(f"single:{entry.path.name}", "single", (entry.path,)))
     return groups

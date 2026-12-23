@@ -13,6 +13,7 @@ import {
   parseCameraSoundSync,
   planVideoImport,
   relinkVideoCamera,
+  removeVideoCamera,
   startVideoSync,
   syncVideoCameras,
 } from "./videoIngest";
@@ -86,6 +87,7 @@ describe("videoIngest API adapter", () => {
     expect(url as string).toBe(`/api/video/cameras/preflight?${PATH_QUERY}`);
     expect(JSON.parse(init?.body as string)).toEqual({
       source_paths: ["cameras/cam-a.mp4"],
+      camera_id: null,
       storage_mode: "auto",
     });
 
@@ -93,6 +95,28 @@ describe("videoIngest API adapter", () => {
     await expect(
       planVideoImport({ projectPath: PROJECT_PATH, sourcePaths: ["a.mp4"] }),
     ).rejects.toThrow("unreadable");
+  });
+
+  it("removes one file of a camera, and refuses an odd answer", async () => {
+    const removed = {
+      camera_id: "cam a",
+      label: "Wide",
+      media_ids: ["m1"],
+      camera_removed: false,
+    };
+    const spy = reply(removed);
+    const options = { projectPath: PROJECT_PATH, cameraId: "cam a" };
+    await expect(
+      removeVideoCamera({ ...options, mediaId: "m1" }),
+    ).resolves.toEqual(removed);
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe(
+      `/api/video/cameras/cam%20a/remove?${PATH_QUERY}`,
+    );
+    expect(JSON.parse(init?.body as string)).toEqual({ media_id: "m1" });
+
+    reply({ ...removed, media_ids: null });
+    await expect(removeVideoCamera(options)).rejects.toThrow("unreadable");
   });
 
   it("imports video cameras with validated paths, track ID, and storage mode", async () => {

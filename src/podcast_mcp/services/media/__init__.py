@@ -42,6 +42,7 @@ if TYPE_CHECKING:
         setup_bucket_cors,
         setup_bucket_lifecycle,
     )
+    from podcast_mcp.services.media.camera_remove import RemoveCameraResult, remove_camera
     from podcast_mcp.services.media.camera_sound_sync import (
         CameraSoundSyncResult,
         sync_cameras_from_sound,
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.camera_sync import (
         SyncCameraResult,
         SyncEvidence,
+        camera_file_name,
         sync_camera_to_track,
     )
     from podcast_mcp.services.media.camera_timeline import (
@@ -516,6 +518,7 @@ __all__ = [
     "ReframeConfig",
     "ReleaseResult",
     "RelinkVideoMediaResult",
+    "RemoveCameraResult",
     "RenderedCaptionsResult",
     "RestoreResult",
     "SampledFrameDetections",
@@ -598,6 +601,7 @@ __all__ = [
     "auto_reframe_camera",
     "cached_guest_cors",
     "cached_guest_put_cors",
+    "camera_file_name",
     "camera_file_seconds",
     "camera_timelines",
     "cancel_staged_batch",
@@ -687,6 +691,7 @@ __all__ = [
     "release_local",
     "released_paths",
     "relink_camera_media",
+    "remove_camera",
     "remove_profile",
     "render_project_captions",
     "render_project_social_clip",

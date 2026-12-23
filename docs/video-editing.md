@@ -420,11 +420,30 @@ milliseconds early. **Lip-sync offset** corrects that.
 `services/media/_video_import_plan.py`). It lists each file with its size, frame size, length and
 what happens to it (stays where it is, cloned, or copied into the project), then the space the
 copies and previews need and what is free. A file that can't be imported is listed with the
-reason. **Import files** on that card runs the import, and is missing while a file is refused, the
-disk is too full or the files make more than one camera. A file changed in the form drops the check. Only file headers are read, so a 100 GB
-file is checked as fast as a small one. The preview size is an estimate. A storage mode the host
+reason. **Import files** on that card runs the import, and is missing while a file is refused or
+the disk is too full. A file changed in the form drops the check. Only file headers are read, so a
+100 GB file is checked as fast as a small one. The preview size is an estimate. A storage mode the host
 picks is what the check counts, and a clone this disk can't make counts as a copy. Camera files are
 one per line, since a file name can hold a comma.
+
+One import is one camera, whatever its files are called: a recording that was stopped and started
+again, or the chapters a camera splits a long one into. **Add to** puts later files in a camera that
+is there, which keeps its track and label (`camera_id` in `POST /api/video/cameras/import`). Each
+file gets a sync of its own, so a typed offset is refused for files that started apart. At import
+it counts on from the first through the chapters of one recording, if none is missing. Later,
+`POST /api/video/cameras/sync` sets it for one file of a camera with several. When the clocks in the
+files of one import say that some were recorded at the same time, the check says that they may be two
+cameras; it does not stop the import, since a clock can be wrong. It does not compare them with
+files that the camera already has.
+
+A file that the sound can't place, such as a test recording, stops an export only where a shot of
+its camera has no picture. The message then names the file.
+
+**Remove** takes a camera, or one file of several, out of the project in one undoable step
+(`services/media/camera_remove.py`). Nothing is deleted from the disk. Where the show had the
+picture that goes, the director cuts again; with the director off, a shot of a camera that goes gets
+the camera that was beside it, or that of the shot before. A pin on that camera goes with it. The
+director goes off with the last camera, so its Auto makes the first cuts of the next one.
 
 ### Collect media
 
@@ -1220,6 +1239,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/sync/run` | `host_gate` | `video_ingest:video_cameras_sync_run` |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | `video_ingest:video_cameras_collect_run` |
+| `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | `video_ingest:video_camera_remove` |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
 | `POST` | `/api/video/captions/render` | `host_gate` | `video_reframe:video_captions_render` |

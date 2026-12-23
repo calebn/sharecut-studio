@@ -117,6 +117,8 @@ export const DEFAULT_STUDIO_PROGRAM: ProgramView = {
     follows_track_id: cam.follows_track_id,
     wide: cam.wide,
     synced: cam.media.some((m) => m.synced),
+    media_ids: cam.media.map((m) => m.media_id),
+    synced_media_ids: cam.media.filter((m) => m.synced).map((m) => m.media_id),
     framing_default: null,
   })),
   shots: [

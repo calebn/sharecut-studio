@@ -536,6 +536,7 @@ export {
   planVideoCollect,
   planVideoImport,
   relinkVideoCamera,
+  removeVideoCamera,
   startVideoCollect,
   startVideoSync,
   syncVideoCameras,

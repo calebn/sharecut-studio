@@ -414,7 +414,7 @@ class TestCheckVideoExportReadiness:
             == 0
         )
 
-        # No shots => all cameras active; missing/escaping files that the show needs are counted.
+        # No shots => the first camera is the show; missing/escaping files that the show needs are counted.
         ws_miss = _make_workspace(tmp_path / "m", with_shots=False)
         ws_miss.project.timeline.cameras.append(
             Camera(id="cam_empty", label="Empty", follows_track_id="t_host", media=[])
@@ -430,11 +430,10 @@ class TestCheckVideoExportReadiness:
             CameraMedia(id="m_absent", source_id="missing_src")
         )
         r_miss = check_video_export_readiness(ws_miss, probe=HW_PROBE, disk_usage=_disk(10**11))
-        assert r_miss.unsynced_cameras == 1  # cam1: m_dup and m_absent have no sync
+        # m_dup and m_absent of cam1 have no sync, but its first file has all of the picture.
+        assert r_miss.unsynced_cameras == 0
         # The show has its picture from cam1, so only that file has to be there.
         assert r_miss.missing_media_count == 1
-        cam1 = ws_miss.project.timeline.cameras[0].label
-        assert r_miss.episode_blockers[1] == f"First sync {cam1} in Cameras."
         ws_miss.project.timeline.program.shots = [
             Shot(id="s1", start=0.0, end=65.0, cam="cam1"),
             Shot(id="s2", start=65.0, end=135.0, cam="cam2", also=["cam_empty"]),

@@ -281,6 +281,8 @@ export interface ProgramCameraView {
   follows_track_id: string;
   wide: boolean;
   synced: boolean;
+  media_ids: Array<string>;
+  synced_media_ids: Array<string>;
   framing_default: ProgramFramingView | null;
 }
 

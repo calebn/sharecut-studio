@@ -2553,6 +2553,8 @@ export interface ProgramCameraView {
   follows_track_id: string;
   wide: boolean;
   synced: boolean;
+  media_ids: Array<string>;
+  synced_media_ids: Array<string>;
   framing_default: ProgramFramingView | null;
 }
 
@@ -4488,7 +4490,7 @@ export interface VideoCameraPreflightResponse {
   preview_bytes: number;
   free_bytes?: number | null;
   enough_space?: boolean | null;
-  problem?: string | null;
+  same_time?: boolean;
 }
 
 export interface VideoCameraPrepareResponse {
@@ -4507,6 +4509,13 @@ export interface VideoCameraRelinkResponse {
   previous_path: string;
   path: string;
   verified_by: string;
+}
+
+export interface VideoCameraRemoveResponse {
+  camera_id: string;
+  label: string;
+  media_ids: Array<string>;
+  camera_removed: boolean;
 }
 
 export interface VideoCameraResponse {
@@ -5108,6 +5117,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/sync/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
   readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
+  readonly "POST /api/video/cameras/{camera_id}/remove": VideoCameraRemoveResponse;
   readonly "POST /api/video/cameras/{camera_id}/segments/reclaim": SegmentReclaimEvaluationResponse;
   readonly "POST /api/video/captions/render": RenderedCaptionsResponse;
   readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;

@@ -65,6 +65,9 @@ class ProgramCameraView(BaseModel):
     follows_track_id: str
     wide: bool
     synced: bool
+    #: Its files, so a screen that lists them sees one come, go or get its sync.
+    media_ids: list[str]
+    synced_media_ids: list[str]
     framing_default: ProgramFramingView | None
 
 
@@ -153,6 +156,8 @@ def program_view(project: EpisodeProject) -> ProgramView:
                 follows_track_id=cam.follows_track_id,
                 wide=cam.wide,
                 synced=cam.is_synced,
+                media_ids=[media.id for media in cam.media],
+                synced_media_ids=[m.id for m in cam.media if any(row.usable for row in m.sync)],
                 framing_default=(
                     None if cam.framing_default is None else _framing_view(cam.framing_default)
                 ),

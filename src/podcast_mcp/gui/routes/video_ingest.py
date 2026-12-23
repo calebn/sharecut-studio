@@ -19,11 +19,13 @@ from podcast_mcp.services.jobs import Job, JobManager, JobSlotBusyError
 from podcast_mcp.services.media import (
     SyncEvidence,
     VideoImportOptions,
+    camera_file_name,
     collect_media,
     import_video_camera,
     plan_camera_import,
     plan_vendor_video_folder,
     relink_camera_media,
+    remove_camera,
     sync_camera_to_track,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -50,7 +52,10 @@ class _StrictInput(BaseModel):
 
 class VideoCameraImportRequest(BaseModel):
     source_paths: list[StrictStr] = Field(..., min_length=1)
-    follows_track_id: StrictStr = Field(..., min_length=1)
+    #: The track of a new camera. Leave it out with ``camera_id``.
+    follows_track_id: StrictStr | None = Field(default=None, min_length=1)
+    #: Adds the files to this camera instead, which keeps its track and label.
+    camera_id: StrictStr | None = Field(default=None, min_length=1)
     label: StrictStr | None = None
     storage_mode: Literal["auto", "reference", "clone", "copy"] = "auto"
     manual_offset_sec: StrictFloat | StrictInt | None = Field(default=None, allow_inf_nan=False)
@@ -59,12 +64,26 @@ class VideoCameraImportRequest(BaseModel):
 
 class VideoCameraPreflightRequest(_StrictInput):
     source_paths: list[StrictStr] = Field(..., min_length=1)
+    #: The camera that gets the files; leave it out for a new one.
+    camera_id: StrictStr | None = Field(default=None, min_length=1)
     storage_mode: Literal["auto", "reference", "clone", "copy"] = "auto"
 
 
 class VideoCameraRelinkRequest(BaseModel):
     media_id: StrictStr = Field(..., min_length=1)
     search_roots: list[StrictStr] = Field(..., min_length=1)
+
+
+class VideoCameraRemoveRequest(_StrictInput):
+    #: One file of the camera; leave it out for the camera with all its files.
+    media_id: StrictStr | None = Field(default=None, min_length=1)
+
+
+class VideoCameraRemoveResponse(_FromAttr):
+    camera_id: str
+    label: str
+    media_ids: list[str]
+    camera_removed: bool
 
 
 class VideoCameraSyncRequest(BaseModel):
@@ -198,7 +217,8 @@ class VideoCameraPreflightResponse(_FromAttr):
     preview_bytes: int
     free_bytes: int | None = None
     enough_space: bool | None = None
-    problem: str | None = None
+    #: Some files were recorded at the same time, so they may be of two cameras.
+    same_time: bool = False
 
 
 class VideoCameraRelinkResponse(BaseModel):
@@ -390,7 +410,7 @@ def _outside_project(source: SourceRecording | None, workspace: Path) -> bool:
 
 
 def _media_view(
-    project: EpisodeProject, media: CameraMedia, workspace: Path
+    project: EpisodeProject, camera: Camera, media: CameraMedia, workspace: Path
 ) -> VideoCameraMediaResponse:
     source = project.source_by_id(media.source_id)
     storage = source.storage if source is not None else None
@@ -420,7 +440,7 @@ def _media_view(
         media_id=media.id,
         source_id=media.source_id,
         kind=media.kind,
-        label=media.label,
+        label=camera_file_name(camera, media),
         display_path=_scrub_display_path(source.path, workspace) if source is not None else "",
         storage_mode=storage.mode if storage is not None else None,
         quick_fp=storage.quick_fp if storage is not None else None,
@@ -449,7 +469,7 @@ def _camera_view(project: EpisodeProject, camera: Camera, workspace: Path) -> Vi
         label=camera.label,
         follows_track_id=camera.follows_track_id,
         wide=camera.wide,
-        media=[_media_view(project, m, workspace) for m in camera.media],
+        media=[_media_view(project, camera, m, workspace) for m in camera.media],
     )
 
 
@@ -526,6 +546,7 @@ def video_cameras_import(
             ProjectWorkspace.open(project_path),
             source_paths=resolved_paths,
             follows_track_id=body.follows_track_id,
+            camera_id=body.camera_id,
             options=replace(_base_options(request), sync_evidence=typed),
             label=body.label,
             storage_mode=body.storage_mode,
@@ -577,6 +598,7 @@ def video_cameras_preflight(
         lambda: plan_camera_import(
             ProjectWorkspace.open(project_path),
             source_paths=found,
+            camera_id=body.camera_id,
             options=_base_options(request),
             storage_mode=body.storage_mode,
         )
@@ -589,6 +611,24 @@ def video_cameras_preflight(
         if row.refusal and mentions_host_path(row.refusal):
             row.refusal = "This file can't be imported."
     return wire
+
+
+@router.post("/api/video/cameras/{camera_id}/remove", response_model=VideoCameraRemoveResponse)
+def video_camera_remove(
+    camera_id: str,
+    body: VideoCameraRemoveRequest,
+    request: Request,
+    path: str | None = Query(None),
+) -> VideoCameraRemoveResponse:
+    """Takes a camera or one of its files out of the project. Its files stay on disk."""
+    _require_video_enabled()
+    project_path = _require_active_project_path(request, path)
+    result = _call(
+        lambda: remove_camera(
+            ProjectWorkspace.open(project_path), camera_id=camera_id, media_id=body.media_id
+        )
+    )
+    return VideoCameraRemoveResponse.model_validate(result)
 
 
 @router.post("/api/video/cameras/{camera_id}/relink", response_model=VideoCameraRelinkResponse)
@@ -634,6 +674,13 @@ def video_cameras_sync(
     project_path = _require_active_project_path(request, path)
     project = _video_project(project_path)
     targets = _call(lambda: _sync_targets(project, body.camera_id, body.media_id))
+    if len({camera for camera, _media in targets}) < len(targets):
+        # Its files started at different moments, so one offset is wrong for all but one.
+        raise _coded_error(
+            CodedValueError(
+                "An offset fits one file. Pick a file of the camera.", code="invalid_arguments"
+            )
+        )
     typed = SyncEvidence(
         manual_offset_sec=float(body.manual_offset_sec), lip_offset_ms=float(body.lip_offset_ms)
     )

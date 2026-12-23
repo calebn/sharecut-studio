@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,8 +10,9 @@ from pathlib import Path
 from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
-from podcast_mcp.models.video import Camera
-from podcast_mcp.services.media._video_export_paths import camera_source_path
+from podcast_mcp.models.video import Camera, CameraMedia
+from podcast_mcp.services.media._video_export_paths import _episode_duration_sec, camera_source_path
+from podcast_mcp.services.media.camera_sync import camera_file_name
 from podcast_mcp.util.coded_error import CodedValueError
 
 WINDOW_EPS = 1e-9
@@ -107,7 +109,40 @@ def _name(camera: Camera) -> str:
     return camera.label.strip() or camera.id
 
 
-def unsynced_cameras(project: EpisodeProject) -> list[Camera]:
+def _name_to_sync(camera: Camera) -> str:
+    """The camera's name, with its files that need a sync when the others don't."""
+    files = _unsynced_files(camera)
+    if len(files) == len(camera.media):
+        return _name(camera)
+    return f"{_name(camera)} ({', '.join(camera_file_name(camera, media) for media in files)})"
+
+
+def _unsynced_files(camera: Camera) -> list[CameraMedia]:
+    return [media for media in camera.media if not any(row.usable for row in media.sync)]
+
+
+def _lacks_picture(
+    project: EpisodeProject, timeline: SessionTimeline, camera: Camera, start: float, end: float
+) -> bool:
+    """Whether *camera* has no picture of its own for a shot somewhere from *start* to *end*."""
+    shots = [
+        (shot.start, shot.end)
+        for shot in project.timeline.program.shots
+        if camera.id in (shot.cam, *shot.also)
+    ]
+    if not project.timeline.program.shots and camera is project.timeline.cameras[0]:
+        shots = [
+            (0.0, _episode_duration_sec(project))
+        ]  # without a cut the first camera is the show
+    return any(
+        isinstance(span, HoleSpan) and span.hole.reason in ("unsynced", "outside_media")
+        for lo, hi in shots
+        if min(hi, end) - max(lo, start) > _SEEN_SEC
+        for span in timeline.camera_spans(camera, max(lo, start), min(hi, end))
+    )
+
+
+def _to_sync(project: EpisodeProject) -> list[Camera]:
     """The cameras chosen for the show that have no file, or one without a sync."""
     shots = project.timeline.program.shots
     chosen = {camera_id for shot in shots for camera_id in (shot.cam, *shot.also)}
@@ -115,27 +150,36 @@ def unsynced_cameras(project: EpisodeProject) -> list[Camera]:
         camera
         for camera in project.timeline.cameras
         if (camera.id in chosen or (camera.media and not shots))
-        and not (camera.media and all(any(row.usable for row in m.sync) for m in camera.media))
+        and (not camera.media or _unsynced_files(camera))
+    ]
+
+
+def unsynced_cameras(project: EpisodeProject) -> list[Camera]:
+    """The cameras of the show that need a sync or a file before it can be exported.
+
+    A camera with files in sync needs the others only where its shots have no picture, so a
+    test recording among its files is no obstacle.
+    """
+    timeline = SessionTimeline(project, frozen=True)
+    return [
+        camera
+        for camera in _to_sync(project)
+        if len(_unsynced_files(camera)) == len(camera.media)
+        or _lacks_picture(project, timeline, camera, 0.0, math.inf)
     ]
 
 
 def unsynced_cameras_in(project: EpisodeProject, start: float, end: float) -> list[Camera]:
-    """The ``unsynced_cameras`` whose own picture *start* to *end* lacks for it.
+    """The cameras without a sync or a file whose own picture *start* to *end* lacks for it.
 
     Another angle would stand in for such a camera, and a clip would show it without a word.
     """
     timeline = SessionTimeline(project, frozen=True)
-
-    def lacks_picture(camera: Camera) -> bool:
-        return any(
-            isinstance(span, HoleSpan) and span.hole.reason in ("unsynced", "outside_media")
-            for shot in project.timeline.program.shots
-            if camera.id in (shot.cam, *shot.also)
-            and min(shot.end, end) - max(shot.start, start) > _SEEN_SEC
-            for span in timeline.camera_spans(camera, max(shot.start, start), min(shot.end, end))
-        )
-
-    return [camera for camera in unsynced_cameras(project) if lacks_picture(camera)]
+    return [
+        camera
+        for camera in _to_sync(project)
+        if _lacks_picture(project, timeline, camera, start, end)
+    ]
 
 
 def sync_refusal(cameras: Sequence[Camera]) -> str | None:
@@ -143,7 +187,7 @@ def sync_refusal(cameras: Sequence[Camera]) -> str | None:
     empty = [_name(camera) for camera in cameras if not camera.media]
     if empty:
         return f"{_names(empty)} has no video. Choose another camera for those shots."
-    to_sync = [_name(camera) for camera in cameras]
+    to_sync = [_name_to_sync(camera) for camera in cameras]
     return f"First sync {_names(to_sync)} in Cameras." if to_sync else None
 
 

@@ -12965,9 +12965,23 @@
             "title": "Label",
             "type": "string"
           },
+          "media_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Media Ids",
+            "type": "array"
+          },
           "synced": {
             "title": "Synced",
             "type": "boolean"
+          },
+          "synced_media_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Synced Media Ids",
+            "type": "array"
           },
           "wide": {
             "title": "Wide",
@@ -12980,6 +12994,8 @@
           "follows_track_id",
           "wide",
           "synced",
+          "media_ids",
+          "synced_media_ids",
           "framing_default"
         ],
         "title": "ProgramCameraView",
