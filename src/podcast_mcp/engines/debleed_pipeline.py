@@ -52,7 +52,12 @@ from podcast_mcp.engines.debleed_roomtone import (
 from podcast_mcp.engines.debleed_samples import MutableSamples, Samples, SampleScratch, SampleView
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
 from podcast_mcp.engines.media_probe import probe_media
-from podcast_mcp.engines.room_tone import BedUnavailable, RecordedBedSample, room_tone_bed
+from podcast_mcp.engines.room_tone import (
+    BedUnavailable,
+    RecordedBedSample,
+    room_tone_bed,
+    room_tone_source_id,
+)
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import (
@@ -390,18 +395,29 @@ def _v2_state_digest(
             for w in tr.words
             if float(w.end) > float(w.start)
         ]
-    bed_sig: dict[str, tuple[str, str | None]] = {}
+    bed_sig: dict[str, tuple[Any, ...]] = {}
     for track, _ in live_tracks:
         if track.room_tone is None or not track.room_tone.path:
             continue
-        try:
-            bed_path = resolve_under_workspace(project, track.room_tone.path)
-            bed_sha = stamped_sha256(bed_path) if bed_path.is_file() else None
-        except (OSError, ValueError):
-            bed_sha = None
-        bed_sig[track.id] = (track.room_tone.path, bed_sha)
+        source = project.source_by_id(room_tone_source_id(track.id))
+        bed_sig[track.id] = (
+            track.room_tone.duration_sec,
+            *_bed_file_signature(project, track.room_tone.path),
+            *_bed_file_signature(project, source.path if source else None),
+        )
     words_sha = hashlib.sha256(json.dumps(word_sig, sort_keys=True).encode()).hexdigest()
     return {"words": words_sha, "beds": dict(sorted(bed_sig.items()))}
+
+
+def _bed_file_signature(project: EpisodeProject, rel: str | None) -> tuple[str | None, str | None]:
+    sha = None
+    if rel is not None:
+        try:
+            path = resolve_under_workspace(project, rel)
+            sha = stamped_sha256(path) if path is not None and path.is_file() else None
+        except (OSError, ValueError):
+            pass
+    return rel, sha
 
 
 def _load_track_room_tone_beds(
