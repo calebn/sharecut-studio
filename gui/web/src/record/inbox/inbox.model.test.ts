@@ -232,14 +232,16 @@ const COMMANDS = [
 ];
 
 /*
- * Pinned, so a change that does not touch the inbox cannot turn CI red. Each of
- * these has caught a fault within its first 120 runs.
+ * Pinned, so a change that does not touch the inbox cannot turn CI red.
+ * 353637753 and -715243180 have each caught a fault within their first 120 runs.
  */
 const PINNED = [20261222, 353637753, -715243180];
 const asked = process.env.INBOX_MODEL_SEED;
 /* Undefined lets fast-check pick a seed; a failure prints it. */
 const SEEDS = asked ? [asked === "random" ? undefined : Number(asked)] : PINNED;
 const RUNS = Number(process.env.INBOX_MODEL_RUNS ?? (asked ? 300 : 120));
+/* A pinned hang must name its seed before CI's 10 minute job limit ends it. */
+const TIMEOUT_MS = asked ? 900_000 : 300_000;
 
 describe("the guest inbox under random days", () => {
   beforeAll(() => queue.install());
@@ -270,6 +272,6 @@ describe("the guest inbox under random days", () => {
         { numRuns: RUNS, ...(seed === undefined ? {} : { seed }) },
       );
     },
-    900_000,
+    TIMEOUT_MS,
   );
 });
