@@ -137,7 +137,6 @@ it("shows progress and Stop on a running item and refuses Reject", async () => {
     "aria-valuenow",
     "40",
   );
-  expect(button("Approve")).toBeNull();
   expect(button(/^Approve/)).toBeNull();
   expect(button("Reject")).toBeDisabled();
   expect(button("Reject")).toHaveAttribute("title", "Stop it first");
