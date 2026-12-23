@@ -59,7 +59,11 @@ from podcast_mcp.edits.unsure_words import UnsureWord, unsure_predicate, unsure_
 from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.models.registry import require_model
 from podcast_mcp.engines.models.whisper import resolve_whisper_model
-from podcast_mcp.engines.transcribe import dialogue_transcribe_jobs, track_transcribe_job
+from podcast_mcp.engines.transcribe import (
+    TranscribeJob,
+    dialogue_transcribe_jobs,
+    track_transcribe_job,
+)
 from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.transcript import (
@@ -220,7 +224,12 @@ class TranscriptService(WorkspaceService):
     def is_track_transcribed(self, track_id: str) -> bool:
         return track_is_transcribed(self.ws.project, track_id)
 
-    def transcribe(self, track_id: str | None = None) -> list[str]:
+    def transcribe(
+        self,
+        track_id: str | None = None,
+        *,
+        admit: Callable[[EpisodeProject, list[TranscribeJob]], None] | None = None,
+    ) -> list[str]:
         from podcast_mcp.edits.word_spans import trim_project_word_spans
         from podcast_mcp.services.pipeline import asr_options_for, run_defaults_for
 
@@ -237,6 +246,8 @@ class TranscriptService(WorkspaceService):
 
         def mutate(p: EpisodeProject) -> list[str]:
             jobs = [track_transcribe_job(p, track_id)] if track_id else dialogue_transcribe_jobs(p)
+            if admit is not None:
+                admit(p, jobs)
             # An explicit transcribe is an attended overwrite: edited transcripts are
             # replaced with a warning, never silently, and nothing else is touched.
             plan = plan_transcription(p, jobs, overwrite=True, unattended=False)

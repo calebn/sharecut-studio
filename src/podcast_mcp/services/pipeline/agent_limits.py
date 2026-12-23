@@ -6,7 +6,7 @@ from typing import Any
 
 from podcast_mcp.edits.transcript_reuse import TranscriptOverwriteRefused, plan_transcription
 from podcast_mcp.engines.asr_options import AsrOptions
-from podcast_mcp.engines.transcribe import dialogue_transcribe_jobs, track_transcribe_job
+from podcast_mcp.engines.transcribe import TranscribeJob, dialogue_transcribe_jobs
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.pipeline.meta import set_by_path
@@ -152,12 +152,9 @@ def refuse_held_agent_transcript_overwrite(
         ) from exc
 
 
-def refuse_held_agent_retranscribe(project: EpisodeProject, track_id: str | None) -> None:
+def refuse_held_agent_retranscribe(project: EpisodeProject, jobs: list[TranscribeJob]) -> None:
     if not agent_is_held(project):
         return
-    jobs = (
-        [track_transcribe_job(project, track_id)] if track_id else dialogue_transcribe_jobs(project)
-    )
     edited = {t.key for t in project.transcripts if t.user_edited}
     if labels := [job.label for job in jobs if job.key in edited]:
         raise _refuse(
