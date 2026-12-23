@@ -18,10 +18,12 @@ import {
   type VideoIngestTrackOption,
 } from "../video/videoIngestTracks";
 import { savedCameraFraming } from "../video/videoReframeMath";
+import { PickPathsButton } from "./PickPathsButton";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoCollectMedia } from "./VideoCollectMedia";
 import { VideoImportPlan } from "./VideoImportPlan";
 import {
+  addPaths,
   buildCandidateGroups,
   cameraName,
   framingBadgeLabel,
@@ -46,10 +48,9 @@ const STORAGE_OPTIONS: readonly {
 export type VideoIngestPanelProps = {
   readonly onOpenReframe?: (cameraId: string) => void;
   readonly onOpenMonitor?: (cameraId: string) => void;
-  readonly trackOptions?: readonly VideoIngestTrackOption[];
 };
 
-export function VideoIngestPanelView({
+function VideoIngestPanelView({
   model: ingest,
   onOpenReframe,
   onOpenMonitor,
@@ -57,15 +58,14 @@ export function VideoIngestPanelView({
   projectPath,
 }: {
   readonly model: VideoIngestModel;
-  /** The open project; Collect media is shown only when it is known. */
-  readonly projectPath?: string;
+  readonly trackOptions: readonly VideoIngestTrackOption[];
+  readonly projectPath: string;
 } & VideoIngestPanelProps) {
   // While Collect media copies, every other camera action waits as for any action.
   // The flag names the project it was set for, so a switch mid-copy never leaves the
   // next project's panel busy.
   const [collectingPath, setCollectingPath] = useState<string | null>(null);
-  const collecting =
-    projectPath !== undefined && collectingPath === projectPath;
+  const collecting = collectingPath === projectPath;
   const syncJob = useRunningVideoJob(
     "video_sync",
     projectPath,
@@ -80,7 +80,6 @@ export function VideoIngestPanelView({
   const folderPathId = useId();
   const searchRootsId = useId();
   const sourcePathsId = useId();
-  const trackInputId = useId();
   const labelInputId = useId();
   const offsetInputId = useId();
   const lipInputId = useId();
@@ -99,14 +98,14 @@ export function VideoIngestPanelView({
   const scanDisabledReason = model.busy
     ? BUSY_REASON
     : !model.folderPathText.trim()
-      ? "Enter a workspace folder to scan."
+      ? "Enter or choose a folder to scan."
       : undefined;
   const importDisabledReason = model.busy
     ? BUSY_REASON
     : !model.importDraft.sourcePathsText.trim()
-      ? "Enter at least one camera file."
+      ? "Choose at least one camera file."
       : !model.importDraft.cameraId && !model.importDraft.followsTrackId.trim()
-        ? "Enter the track ID this camera follows."
+        ? "Add the show's sound first. A camera follows one person's track."
         : undefined;
 
   // The import card closed with the keyboard on it: hand it back to the form.
@@ -134,6 +133,19 @@ export function VideoIngestPanelView({
       panel.current?.focus({ preventScroll: true });
     }
   }, [model.busy]);
+  // Chosen while something else ran, which a scan has to wait for.
+  const scanLater = useRef<{ projectPath: string; folder: string } | null>(
+    null,
+  );
+  const { busy, discoverFolder } = model;
+  useEffect(() => {
+    if (busy) return;
+    const later = scanLater.current;
+    scanLater.current = null;
+    if (later?.projectPath === projectPath) {
+      void discoverFolder(later.folder);
+    }
+  }, [busy, discoverFolder, projectPath]);
   const remove = (
     button: HTMLButtonElement,
     cameraId: string,
@@ -197,17 +209,26 @@ export function VideoIngestPanelView({
         <>
           <div className="video-ingest-row">
             <label className="video-ingest-field" htmlFor={searchRootsId}>
-              <span>Relink search folders</span>
-              <input
+              <span>Relink search folders (one per line)</span>
+              <textarea
                 id={searchRootsId}
                 className="video-ingest-input"
-                type="text"
+                rows={1}
                 value={model.searchRootsText}
                 onChange={(event) =>
                   model.setSearchRootsText(event.target.value)
                 }
               />
             </label>
+            <PickPathsButton
+              key={projectPath}
+              what="folder"
+              label="Choose search folder"
+              busy={model.busy}
+              onPicked={(paths) =>
+                model.setSearchRootsText(addPaths(model.searchRootsText, paths))
+              }
+            />
           </div>
           <ul className="video-ingest-list">
             {model.cameras.map((cam) => {
@@ -295,7 +316,7 @@ export function VideoIngestPanelView({
                             model.busy
                               ? BUSY_REASON
                               : !hasSearchRoots
-                                ? "Enter search folders to relink."
+                                ? "Choose the folder that has the file."
                                 : undefined
                           }
                           onClick={() =>
@@ -331,24 +352,22 @@ export function VideoIngestPanelView({
               );
             })}
           </ul>
-          {projectPath ? (
-            <VideoCollectMedia
-              key={projectPath}
-              projectPath={projectPath}
-              cameras={model.cameras}
-              busy={ingest.busy || syncJob !== null}
-              onWorkingChange={(working) =>
-                setCollectingPath((current) =>
-                  working
-                    ? projectPath
-                    : current === projectPath
-                      ? null
-                      : current,
-                )
-              }
-              onCollected={ingest.reload}
-            />
-          ) : null}
+          <VideoCollectMedia
+            key={projectPath}
+            projectPath={projectPath}
+            cameras={model.cameras}
+            busy={ingest.busy || syncJob !== null}
+            onWorkingChange={(working) =>
+              setCollectingPath((current) =>
+                working
+                  ? projectPath
+                  : current === projectPath
+                    ? null
+                    : current,
+              )
+            }
+            onCollected={ingest.reload}
+          />
         </>
       ) : model.loading && !model.error ? (
         <p className="video-ingest-meta" role="status">
@@ -380,6 +399,17 @@ export function VideoIngestPanelView({
           >
             Scan folder
           </Button>
+          <PickPathsButton
+            key={projectPath}
+            what="folder"
+            label="Choose folder"
+            busy={model.busy}
+            onPicked={([folder = ""]) => {
+              model.setFolderPathText(folder);
+              if (model.busy) scanLater.current = { projectPath, folder };
+              else void model.discoverFolder(folder);
+            }}
+          />
         </div>
 
         {model.folderDiscovery ? (
@@ -394,9 +424,9 @@ export function VideoIngestPanelView({
               {model.folderDiscovery.truncated ? (
                 <Pill tone="warning">Truncated</Pill>
               ) : null}
-              {model.folderDiscovery.unmatched_relpaths.length > 0 ? (
+              {model.folderDiscovery.unmatched_paths.length > 0 ? (
                 <span className="video-ingest-meta">
-                  {`${model.folderDiscovery.unmatched_relpaths.length} unmatched`}
+                  {`${model.folderDiscovery.unmatched_paths.length} unmatched`}
                 </span>
               ) : null}
             </div>
@@ -473,31 +503,28 @@ export function VideoIngestPanelView({
               onChange={(event) => model.setSourcePathsText(event.target.value)}
             />
           </label>
+          <PickPathsButton
+            key={projectPath}
+            what="files"
+            label="Choose files"
+            busy={model.busy}
+            onPicked={(paths) =>
+              model.setSourcePathsText(
+                addPaths(model.importDraft.sourcePathsText, paths),
+              )
+            }
+          />
           {addTo ? null : (
-            <>
-              <label className="video-ingest-field" htmlFor={trackInputId}>
-                <span>Follows track ID</span>
-                <input
-                  id={trackInputId}
-                  className="video-ingest-input"
-                  type="text"
-                  value={model.importDraft.followsTrackId}
-                  onChange={(event) =>
-                    model.setFollowsTrackId(event.target.value)
-                  }
-                />
-              </label>
-              <label className="video-ingest-field" htmlFor={labelInputId}>
-                <span>Camera label (optional)</span>
-                <input
-                  id={labelInputId}
-                  className="video-ingest-input"
-                  type="text"
-                  value={model.importDraft.label}
-                  onChange={(event) => model.setCameraLabel(event.target.value)}
-                />
-              </label>
-            </>
+            <label className="video-ingest-field" htmlFor={labelInputId}>
+              <span>Camera label (optional)</span>
+              <input
+                id={labelInputId}
+                className="video-ingest-input"
+                type="text"
+                value={model.importDraft.label}
+                onChange={(event) => model.setCameraLabel(event.target.value)}
+              />
+            </label>
           )}
         </div>
 
@@ -527,12 +554,9 @@ export function VideoIngestPanelView({
           </div>
         ) : null}
 
-        {!addTo && trackOptions && trackOptions.length > 0 ? (
-          <div
-            className="video-ingest-row"
-            role="group"
-            aria-label="Dialogue tracks"
-          >
+        {!addTo && trackOptions.length > 0 ? (
+          <div className="video-ingest-row" role="group" aria-label="Follows">
+            <span className="video-ingest-meta">Follows</span>
             {trackOptions.map((opt) => (
               <ToggleButton
                 key={opt.id}

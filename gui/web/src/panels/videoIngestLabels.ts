@@ -102,9 +102,9 @@ export function vendorBadgeLabel(
 export function buildCandidateGroups(person: VideoFolderPersonResponse) {
   if (person.chapter_groups.length > 0) {
     const groups = person.chapter_groups.map((g, idx) => ({
-      key: `${g.group_key}:${g.file_relpaths.join("|")}:${idx}`,
-      label: `${g.camera_family}: ${g.file_relpaths.join(", ")}`,
-      paths: g.file_relpaths,
+      key: `${g.group_key}:${g.file_paths.join("|")}:${idx}`,
+      label: `${g.camera_family}: ${g.file_paths.join(", ")}`,
+      paths: g.file_paths,
       actionLabel: `Use ${person.speaker_label} group ${idx + 1} for import`,
     }));
     if (groups.length < 2) return groups;
@@ -117,15 +117,21 @@ export function buildCandidateGroups(person: VideoFolderPersonResponse) {
     };
     return [...groups, all];
   }
-  if (person.video_relpaths.length > 0) {
+  if (person.video_paths.length > 0) {
     return [
       {
         key: `video:${person.speaker_label}`,
-        label: `video: ${person.video_relpaths.join(", ")}`,
-        paths: person.video_relpaths,
+        label: `video: ${person.video_paths.join(", ")}`,
+        paths: person.video_paths,
         actionLabel: `Use ${person.speaker_label} for import`,
       },
     ];
   }
   return [];
+}
+
+/** *text*, one path a line, with the *paths* that it doesn't have yet. */
+export function addPaths(text: string, paths: readonly string[]): string {
+  const lines = text.split("\n").map((line) => line.trim());
+  return [...new Set([...lines, ...paths])].filter(Boolean).join("\n");
 }

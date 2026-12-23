@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.engines.video_ingest_plan import VolumeCapabilities
+from podcast_mcp.gui.host_file_dialog import HostPickResult
 from podcast_mcp.gui.routes import video_ingest as vi_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
@@ -939,14 +940,14 @@ def test_discover_folder_route_works_before_first_camera_import_and_refuses_esca
     assert resp.status_code == 200
     body = resp.json()
     assert body["vendor"] == "squadcast"
-    assert body["folder_relpath"] == "imports/squadcast_take"
+    assert body["folder"] == "imports/squadcast_take"
     assert body["scanned_files"] == 5
     assert body["truncated"] is False
-    assert body["unmatched_relpaths"] == ["imports/squadcast_take/Music_ignored.txt"]
+    assert body["unmatched_paths"] == ["imports/squadcast_take/Music_ignored.txt"]
     by_label = {p["speaker_label"]: p for p in body["people"]}
     assert set(by_label) == {"Guest Part", "Host"}
     assert by_label["Host"]["suggested_track_id"] == "host"
-    assert by_label["Host"]["audio_relpaths"] == [
+    assert by_label["Host"]["audio_paths"] == [
         "imports/squadcast_take/Host_SquadCast_2026-04-01_audio.wav"
     ]
     assert by_label["Guest Part"]["chapter_groups"][0]["camera_family"] == "chapter_suffix"
@@ -988,3 +989,52 @@ def test_discover_folder_route_works_before_first_camera_import_and_refuses_esca
         ).status_code
         == 200
     )
+
+
+def test_picking_camera_files_and_a_folder_answers_paths_an_import_takes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    _, app = _make_client(served_project=_save_audio_project(tmp_path / "ep"))
+    here = TestClient(app, client=("127.0.0.1", 50000))
+    url = "/api/video/cameras/pick"
+    export = tmp_path / "Downloads" / "zoom"
+    export.mkdir(parents=True)
+    (export / "Host.mp4").write_bytes(b"v")
+    asked: list[Any] = []
+
+    def _files(title: str, **kwargs: Any) -> HostPickResult:
+        asked.append(kwargs["extensions"])
+        return HostPickResult(paths=("/shoot/A.MOV", "/shoot/B.MOV"))
+
+    monkeypatch.setattr(vi_routes, "pick_files", _files)
+    monkeypatch.setattr(vi_routes, "pick_folder", lambda _title: HostPickResult(path=str(export)))
+    assert here.post(url, json={"what": "files"}).json() == {
+        "paths": ["/shoot/A.MOV", "/shoot/B.MOV"]
+    }
+    assert ".mov" in asked[0]
+    folder = here.post(url, json={"what": "folder"}).json()["paths"][0]
+    scan = here.post("/api/video/cameras/discover-folder", json={"folder_path": folder}).json()
+    assert scan["people"][0]["video_paths"] == [str((export / "Host.mp4").resolve())]
+
+    # A host at another computer opens no window here, and sees no folder outside the show.
+    lan = TestClient(app, client=("192.168.1.9", 50000))
+    refused = lan.post(url, json={"what": "files"})
+    assert refused.status_code == 403
+    assert "file window opens only on the computer" in refused.text
+    assert (
+        lan.post("/api/video/cameras/discover-folder", json={"folder_path": folder}).status_code
+        == 400
+    )
+    monkeypatch.setenv("PODCAST_SESSION_AUTHZ", "strict")
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", "host-secret")
+    away = TestClient(
+        app, client=("203.0.113.10", 50000), headers={"X-Podcast-Token": "host-secret"}
+    )
+    assert away.post(url, json={"what": "files"}).status_code == 403
+    refused = away.post("/api/video/cameras/discover-folder", json={"folder_path": folder})
+    assert refused.status_code == 400
+    assert len(asked) == 1
+
+    monkeypatch.setenv("PODCAST_VIDEO", "0")
+    assert here.post(url, json={"what": "files"}).status_code == 403

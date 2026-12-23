@@ -87,7 +87,8 @@ export type VideoIngestModel = {
   readonly setLipOffsetText: (value: string) => void;
   readonly setSearchRootsText: (value: string) => void;
   readonly setFolderPathText: (value: string) => void;
-  readonly discoverFolder: () => Promise<void>;
+  /** Scans *folder*, or the one that was typed. */
+  readonly discoverFolder: (folder?: string) => Promise<void>;
   readonly applyDiscoveredCandidate: (
     candidate: DiscoveredCameraCandidate,
   ) => void;
@@ -113,6 +114,7 @@ export type VideoIngestModel = {
   readonly reload: () => Promise<void>;
 };
 
+const NO_TRACKS: readonly string[] = [];
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
 const EMPTY_SNAPSHOT: Omit<IngestSnapshot, "projectPath"> = {
   visible: false,
@@ -154,14 +156,7 @@ function listed(
   };
 }
 
-function splitPaths(text: string): string[] {
-  return text
-    .split(/[\n,]/)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-}
-
-/** One camera file a line. A comma can be part of a file name. */
+/** One path a line. A comma can be part of a name. */
 function splitLines(text: string): string[] {
   return text
     .split("\n")
@@ -194,7 +189,7 @@ function parseLipOffset(text: string): number {
 export function useVideoIngest(
   options: UseVideoIngestOptions,
 ): VideoIngestModel {
-  const { enabled, projectPath, trackIds = [] } = options;
+  const { enabled, projectPath, trackIds = NO_TRACKS } = options;
 
   const [snapshot, setSnapshot] = useState<IngestSnapshot | null>(null);
   const patchSnapshot = useCallback(
@@ -277,11 +272,7 @@ export function useVideoIngest(
       .then(
         (camResp) => {
           if (!isCurrent()) return;
-          setSnapshot((prev) =>
-            mergeSnapshot(prev, projectPath, {
-              ...listed(camResp),
-            }),
-          );
+          patchSnapshot(projectPath, listed(camResp));
           loadFailedRef.current = false;
           setErrorOwner(null);
           setError(null);
@@ -309,7 +300,7 @@ export function useVideoIngest(
         loadControllerRef.current = null;
       }
     };
-  }, [active, projectPath, setError]);
+  }, [active, patchSnapshot, projectPath, setError]);
 
   const reload = useCallback(async (): Promise<void> => {
     if (!active) return;
@@ -364,11 +355,15 @@ export function useVideoIngest(
   const importDraft = useMemo<ImportDraft>(() => {
     const stored = draftByPath[projectPath];
     if (!stored) return defaultImportDraft(defaultTrackId);
-    // Its camera can be gone by now, as after an undo.
-    return cameras.some((camera) => camera.camera_id === stored.cameraId)
-      ? stored
-      : { ...stored, cameraId: "" };
-  }, [cameras, defaultTrackId, draftByPath, projectPath]);
+    // Its camera or track can be gone by now, as after an undo, or be new.
+    const { cameraId, followsTrackId } = stored;
+    const known = trackIds.length === 0 || trackIds.includes(followsTrackId);
+    return {
+      ...stored,
+      cameraId: cameras.some((c) => c.camera_id === cameraId) ? cameraId : "",
+      followsTrackId: known ? followsTrackId : defaultTrackId,
+    };
+  }, [cameras, defaultTrackId, draftByPath, projectPath, trackIds]);
 
   const searchRootsText = searchRootsByPath[projectPath] ?? "";
   const folderPathText = folderPathByPath[projectPath] ?? "";
@@ -430,6 +425,8 @@ export function useVideoIngest(
     (value: string) => {
       if (!active) return;
       setFolderPathByPath((prev) => ({ ...prev, [projectPath]: value }));
+      // What was found is of the folder named before.
+      setSnapshot((prev) => prev && { ...prev, folderDiscovery: null });
     },
     [active, projectPath],
   );
@@ -504,27 +501,30 @@ export function useVideoIngest(
     [active, projectPath, runMutation],
   );
 
-  const discoverFolder = useCallback(async () => {
-    if (!active) return;
-    const folderPath = folderPathText.trim();
-    if (!folderPath) {
-      setErrorOwner(projectPath);
-      setError("Enter a workspace folder to scan.");
-      return;
-    }
-    await runAction(
-      (targetPath, signal) =>
-        discoverVideoCameraFolder({
-          projectPath: targetPath,
-          folderPath,
-          signal,
-        }),
-      (targetPath, discovery) => {
-        patchSnapshot(targetPath, { folderDiscovery: discovery });
-      },
-      false,
-    );
-  }, [patchSnapshot, active, folderPathText, projectPath, runAction, setError]);
+  const discoverFolder = useCallback(
+    async (folder?: string) => {
+      if (!active) return;
+      const folderPath = (folder ?? folderPathText).trim();
+      if (!folderPath) {
+        setErrorOwner(projectPath);
+        setError("Enter or choose a folder to scan.");
+        return;
+      }
+      await runAction(
+        (targetPath, signal) =>
+          discoverVideoCameraFolder({
+            projectPath: targetPath,
+            folderPath,
+            signal,
+          }),
+        (targetPath, discovery) => {
+          patchSnapshot(targetPath, { folderDiscovery: discovery });
+        },
+        false,
+      );
+    },
+    [patchSnapshot, active, folderPathText, projectPath, runAction, setError],
+  );
 
   const applyDiscoveredCandidate = useCallback(
     (candidate: DiscoveredCameraCandidate) => {
@@ -608,14 +608,14 @@ export function useVideoIngest(
 
   const importCamera = useCallback(async () => {
     const unsynced: string[] = [];
+    const imports = splitLines(importDraft.sourcePathsText);
     await runAction(
       async (targetPath, signal) => {
-        const sourcePaths = splitLines(importDraft.sourcePathsText);
         const manualOffsetSec = parseManualOffset(importDraft.manualOffsetText);
         const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
         return importVideoCameras({
           projectPath: targetPath,
-          sourcePaths,
+          sourcePaths: imports,
           ...(importDraft.cameraId
             ? { cameraId: importDraft.cameraId }
             : {
@@ -637,7 +637,12 @@ export function useVideoIngest(
           ...prev,
           [targetPath]: {
             ...(prev[targetPath] ?? importDraft),
-            sourcePathsText: "",
+            // Files can be added while these are imported.
+            sourcePathsText: splitLines(
+              (prev[targetPath] ?? importDraft).sourcePathsText,
+            )
+              .filter((path) => !imports.includes(path))
+              .join("\n"),
             cameraId: "",
             label: "",
             // It was for this camera; the next one is found by its sound.
@@ -663,7 +668,7 @@ export function useVideoIngest(
             projectPath: targetPath,
             cameraId,
             mediaId,
-            searchRoots: splitPaths(searchRootsText),
+            searchRoots: splitLines(searchRootsText),
             signal,
           }),
         (targetPath, relinked, refreshed) => {

@@ -364,6 +364,7 @@ describe("stable callback source governance", () => {
       "hooks/usePollWhileVisible.ts:fetchStable",
       "hooks/usePollWhileVisible.ts:resultStable",
       "hooks/useTimelineFocusRegion.ts:set",
+      "panels/PickPathsButton.tsx:picked",
       "panels/VideoCollectMedia.tsx:reloadCameras",
       "panels/VideoCollectMedia.tsx:tellWorking",
       "presence/PresenceGhostLayer.tsx:updateGhosts",

@@ -11,12 +11,24 @@ from typing import Literal, TypeVar
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
+from podcast_mcp.gui.host_file_dialog import pick_files, pick_folder
+from podcast_mcp.gui.response_schemas_host import (
+    ProjectPickCancelledResponse,
+    ProjectPickUnavailableResponse,
+)
 from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
-from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, resolve_project
+from podcast_mcp.gui.routes.deps import (
+    coded_exception_error,
+    coded_http_error,
+    host_pick,
+    is_loopback_peer,
+    resolve_project,
+)
 from podcast_mcp.models import Camera, CameraMedia, EpisodeProject, SourceRecording, load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import Job, JobManager, JobSlotBusyError
 from podcast_mcp.services.media import (
+    CAMERA_FILE_TYPES,
     SyncEvidence,
     VideoImportOptions,
     camera_file_name,
@@ -249,25 +261,40 @@ class VideoFolderDiscoveryRequest(_StrictInput):
     folder_path: StrictStr = Field(..., min_length=1)
 
 
-class VideoChapterGroupResponse(BaseModel):
+class VideoPickRequest(_StrictInput):
+    what: Literal["files", "folder"]
+
+
+class VideoPickSelectedResponse(BaseModel):
+    """The files, or the one folder, as an import and a scan take them."""
+
+    paths: list[str]
+
+
+VideoPickResponse = (
+    VideoPickSelectedResponse | ProjectPickCancelledResponse | ProjectPickUnavailableResponse
+)
+
+
+class VideoChapterGroupResponse(_FromAttr):
     group_key: str
     camera_family: Literal["gopro", "chapter_suffix", "single"]
-    file_relpaths: list[str]
+    file_paths: list[str]
 
 
-class VideoFolderPersonResponse(BaseModel):
+class VideoFolderPersonResponse(_FromAttr):
     speaker_label: str
-    audio_relpaths: list[str]
-    video_relpaths: list[str]
+    audio_paths: list[str]
+    video_paths: list[str]
     chapter_groups: list[VideoChapterGroupResponse]
     suggested_track_id: str | None = None
 
 
-class VideoFolderDiscoveryResponse(BaseModel):
+class VideoFolderDiscoveryResponse(_FromAttr):
     vendor: Literal["riverside", "zoom", "squadcast", "zencastr", "unknown"]
-    folder_relpath: str
+    folder: str
     people: list[VideoFolderPersonResponse]
-    unmatched_relpaths: list[str]
+    unmatched_paths: list[str]
     scanned_files: int
     truncated: bool = False
 
@@ -722,37 +749,39 @@ def video_cameras_discover_folder(
 ) -> VideoFolderDiscoveryResponse:
     _require_video_enabled()
     project_path = _require_active_project_path(request, path)
-    workspace = project_path.parent
     result = _call(
         lambda: plan_vendor_video_folder(
             ProjectWorkspace.open(project_path),
             body.folder_path,
+            anywhere=is_loopback_peer(request),
         )
     )
-    people = [
-        VideoFolderPersonResponse(
-            speaker_label=person.speaker_label,
-            audio_relpaths=[_scrub_display_path(p, workspace) for p in person.audio_relpaths],
-            video_relpaths=[_scrub_display_path(p, workspace) for p in person.video_relpaths],
-            chapter_groups=[
-                VideoChapterGroupResponse(
-                    group_key=group.group_key,
-                    camera_family=group.camera_family,
-                    file_relpaths=[_scrub_display_path(f, workspace) for f in group.file_relpaths],
-                )
-                for group in person.chapter_groups
-            ],
-            suggested_track_id=person.suggested_track_id,
+    return VideoFolderDiscoveryResponse.model_validate(result)
+
+
+@router.post(
+    "/api/video/cameras/pick",
+    response_model=VideoPickResponse,
+    response_model_exclude_unset=True,
+)
+def video_cameras_pick(body: VideoPickRequest, request: Request) -> dict[str, object]:
+    """Ask for camera files, or a folder of them, in this computer's own dialog.
+
+    A browser never tells a page where a file is, and a camera file is too large to upload.
+    """
+    _require_video_enabled()
+    if body.what == "files":
+        return host_pick(
+            request,
+            lambda: pick_files(
+                "Choose camera files", kind="Video files", extensions=CAMERA_FILE_TYPES
+            ),
+            lambda result: {"paths": list(result.paths)},
         )
-        for person in result.people
-    ]
-    return VideoFolderDiscoveryResponse(
-        vendor=result.vendor,
-        folder_relpath=_scrub_display_path(result.folder_relpath, workspace),
-        people=people,
-        unmatched_relpaths=[_scrub_display_path(p, workspace) for p in result.unmatched_relpaths],
-        scanned_files=result.scanned_files,
-        truncated=result.truncated,
+    return host_pick(
+        request,
+        lambda: pick_folder("Choose a folder of camera files"),
+        lambda result: {"paths": [result.path]},
     )
 
 

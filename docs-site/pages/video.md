@@ -37,6 +37,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 |---|---|---|---|
 | `GET` | `/api/video/cameras` | `host_gate` | List project cameras and visibility state (`visible: false` when gated off) |
 | `POST` | `/api/video/cameras/discover-folder` | `host_gate` | Discover Riverside/Zoom/SquadCast/Zencastr/generic camera folders and suggest dialogue tracks |
+| `POST` | `/api/video/cameras/pick` | `host_gate` | Ask for camera files, or a folder of them, in the file window of the computer that runs the Studio |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | List the files of a camera import with sizes, storage and disk space (changes nothing) |
 | `POST` | `/api/video/cameras/import` | `host_gate` | Import the files of one camera as a new camera, or add them to the camera `camera_id` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | Put cameras at an offset that was typed |

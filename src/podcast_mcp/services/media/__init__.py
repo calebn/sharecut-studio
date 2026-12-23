@@ -275,6 +275,7 @@ if TYPE_CHECKING:
         render_video_export,
     )
     from podcast_mcp.services.media.video_ingest import (
+        CAMERA_FILE_TYPES,
         ImportedCameraMediaResult,
         ImportVideoCameraResult,
         RelinkVideoMediaResult,
@@ -414,6 +415,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ABORT_MPU_DAYS",
     "ADMIN_FILENAME",
+    "CAMERA_FILE_TYPES",
     "DEFAULT_PRESIGN_REFRESH_LEAD_SEC",
     "DEFAULT_PRESIGN_TTL_SEC",
     "EXPIRE_REC_UPLOADS_RULE_ID",

@@ -11,6 +11,7 @@ import {
   discoverVideoCameraFolder,
   importVideoCameras,
   parseCameraSoundSync,
+  pickVideoPaths,
   planVideoImport,
   relinkVideoCamera,
   removeVideoCamera,
@@ -292,12 +293,33 @@ describe("videoIngest API adapter", () => {
       folder_path: "imports/riverside",
     });
 
-    reply({ vendor: "unknown_vendor", folder_relpath: "imports" });
+    reply({ vendor: "unknown_vendor", folder: "imports" });
     await expect(
       discoverVideoCameraFolder({
         projectPath: PROJECT_PATH,
         folderPath: "imports/riverside",
       }),
     ).rejects.toThrow(/unreadable/);
+  });
+
+  it("asks for files or a folder in the computer's own window", async () => {
+    const spy = reply({ paths: ["/shoot/A.MOV", "/shoot/B.MOV"] });
+    await expect(pickVideoPaths("files")).resolves.toEqual({
+      paths: ["/shoot/A.MOV", "/shoot/B.MOV"],
+    });
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe("/api/video/cameras/pick");
+    expect(JSON.parse(init?.body as string)).toEqual({ what: "files" });
+
+    reply({ cancelled: true });
+    await expect(pickVideoPaths("folder")).resolves.toEqual({
+      cancelled: true,
+    });
+    reply({ unavailable: true, detail: "no dialog" });
+    await expect(pickVideoPaths("folder")).resolves.toEqual({
+      unavailable: true,
+    });
+    reply({ paths: [] });
+    await expect(pickVideoPaths("folder")).rejects.toThrow(/unreadable/);
   });
 });

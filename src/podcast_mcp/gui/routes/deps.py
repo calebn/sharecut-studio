@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse, Response
 
+from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, HostPickResult
 from podcast_mcp.gui.host_reveal import REVEAL_REFUSED
 from podcast_mcp.models.actor import HostPerson, acting_as
 from podcast_mcp.models.episode import ProjectUnreadableError
@@ -439,15 +440,45 @@ def dev_only(request: Request, *, enabled: bool) -> bool:
     )
 
 
-def require_loopback_peer(request: Request) -> None:
+def is_loopback_peer(request: Request) -> bool:
+    """Whether the request came straight from this computer. No peer address counts as no."""
+    host = peer_host(request)
+    return host is not None and is_loopback_host(host.removeprefix("::ffff:"))
+
+
+def require_loopback_peer(request: Request, refusal: str = REVEAL_REFUSED) -> None:
     """Refuse a reveal from any peer that is not this computer (403 ``reveal_not_allowed``).
 
     Stricter than the project-switch gate: a request with no peer address is refused too,
     because the file manager opens on the machine that runs the server.
     """
-    host = peer_host(request)
-    if not host or not is_loopback_host(host.removeprefix("::ffff:")):
-        raise coded_http_error(403, REVEAL_REFUSED, code="reveal_not_allowed")
+    if not is_loopback_peer(request):
+        raise coded_http_error(403, refusal, code="reveal_not_allowed")
+
+
+def host_pick(
+    request: Request,
+    ask: Callable[[], HostPickResult],
+    answer: Callable[[HostPickResult], dict[str, object]],
+) -> dict[str, object]:
+    """The wire answer of an OS dialog on this computer; one is open at a time.
+
+    *answer* words what was chosen. Only a loopback peer may ask, since it opens here.
+    """
+    require_loopback_peer(
+        request, "The file window opens only on the computer that runs ShareCut Studio."
+    )
+    if not HOST_PICK_LOCK.acquire(blocking=False):
+        raise coded_http_error(409, "A file dialog is already open", code="file_dialog_open")
+    try:
+        result = ask()
+    finally:
+        HOST_PICK_LOCK.release()
+    if result.unavailable:
+        return {"unavailable": True, "detail": result.detail}
+    if result.cancelled or not (result.path or result.paths):
+        return {"cancelled": True, **({"detail": result.detail} if result.detail else {})}
+    return answer(result)
 
 
 def refuse_relayed(request: Request) -> None:

@@ -56,26 +56,26 @@ def test_discover_vendor_folder_pairs_chapters_tracks_and_vendors(tmp_path: Path
 
     result = plan_vendor_video_folder(ws, "imports/riverside_export")
     assert result.vendor == "riverside"
-    assert result.folder_relpath == "imports/riverside_export"
+    assert result.folder == "imports/riverside_export"
     assert result.scanned_files == 7
     assert result.truncated is False
-    assert result.unmatched_relpaths == ("imports/riverside_export/notes.txt",)
+    assert result.unmatched_paths == ("imports/riverside_export/notes.txt",)
 
     by_name = {p.speaker_label: p for p in result.people}
     assert set(by_name) == {"Alice Smith", "Bob", "Panel Part"}
 
     alice = by_name["Alice Smith"]
     assert alice.suggested_track_id == "trk_alice"
-    assert alice.audio_relpaths == (
+    assert alice.audio_paths == (
         "imports/riverside_export/Alice_Smith_Riverside_2026-04-01_raw-audio.wav",
     )
-    assert len(alice.video_relpaths) == 2
+    assert len(alice.video_paths) == 2
 
     panel = by_name["Panel Part"]
     assert panel.suggested_track_id is None
     assert len(panel.chapter_groups) == 1
     assert panel.chapter_groups[0].camera_family == "chapter_suffix"
-    assert panel.chapter_groups[0].file_relpaths == (
+    assert panel.chapter_groups[0].file_paths == (
         "imports/riverside_export/Panel_part_1.mov",
         "imports/riverside_export/Panel_part_2.mov",
     )
@@ -94,7 +94,7 @@ def test_discover_vendor_folder_pairs_chapters_tracks_and_vendors(tmp_path: Path
     (zoom_dir / "Intro.wav").write_bytes(b"intro")
     zoom_res = plan_vendor_video_folder(ws, zoom_dir)
     assert zoom_res.vendor == "zoom"
-    assert zoom_res.folder_relpath == "imports/Zoom_Take"
+    assert zoom_res.folder == "imports/Zoom_Take"
     as_dict = zoom_res.to_dict()
     assert isinstance(as_dict["people"], list)
     assert str(ws_dir) not in repr(as_dict)
@@ -171,7 +171,7 @@ def test_discover_folder_refuses_escape_symlinks_depth_and_truncates(
     (deep / "DeepSpeaker.mp4").write_bytes(b"deep")
     (inside / "Alice.mp4").write_bytes(b"ok")
     depth_res = plan_vendor_video_folder(ws, ".")
-    assert depth_res.folder_relpath == "."
+    assert depth_res.folder == "."
     assert {p.speaker_label for p in depth_res.people} == {"Alice"}
 
     # File cap sets truncated=True cleanly
@@ -183,3 +183,53 @@ def test_discover_folder_refuses_escape_symlinks_depth_and_truncates(
     cap_res = plan_vendor_video_folder(ws, "capped")
     assert cap_res.scanned_files == 2
     assert cap_res.truncated is True
+
+
+def test_a_host_at_this_computer_scans_a_folder_anywhere(tmp_path: Path) -> None:
+    ws = _make_workspace(tmp_path / "ep")
+    export = tmp_path / "Downloads" / "zoom"
+    export.mkdir(parents=True)
+    (export / "Alice.mp4").write_bytes(b"v")
+
+    result = plan_vendor_video_folder(ws, export, anywhere=True)
+
+    assert result.folder == str(export.resolve())
+    assert result.people[0].video_paths == (str((export / "Alice.mp4").resolve()),)
+    # What is typed from the project folder still stays in it.
+    for bad in ("../Downloads/zoom", export / "gone", export / "Alice.mp4"):
+        with pytest.raises(CodedValueError):
+            plan_vendor_video_folder(ws, bad, anywhere=True)
+
+
+def test_a_folder_nobody_may_list_does_not_stop_the_scan_of_a_card(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _make_workspace(tmp_path / "ep")
+    card = tmp_path / "card"
+    (card / "DCIM").mkdir(parents=True)
+    (card / "DCIM" / "Alice.mp4").write_bytes(b"v")
+    (card / "System Volume Information").mkdir()
+    denied = {"System Volume Information"}
+    listed = Path.iterdir
+
+    def _iterdir(self: Path) -> Any:
+        if self.name in denied:
+            raise PermissionError(13, "Access is denied", str(self))
+        return listed(self)
+
+    monkeypatch.setattr(Path, "iterdir", _iterdir)
+    assert plan_vendor_video_folder(ws, card, anywhere=True).people[0].speaker_label == "Alice"
+    denied.add("card")
+    with pytest.raises(CodedValueError, match="can't read this folder"):
+        plan_vendor_video_folder(ws, card, anywhere=True)
+
+
+def test_a_typed_home_folder_is_scanned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = _make_workspace(tmp_path / "ep")
+    (tmp_path / "zoom").mkdir()
+    (tmp_path / "zoom" / "Alice.mp4").write_bytes(b"v")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    assert plan_vendor_video_folder(ws, "~/zoom", anywhere=True).scanned_files == 1
+    with pytest.raises(CodedValueError):
+        plan_vendor_video_folder(ws, "~/zoom")

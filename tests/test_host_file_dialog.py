@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import MagicMock
+from typing import Any
 
 import pytest
 
@@ -13,6 +13,7 @@ from podcast_mcp.gui.host_file_dialog import (
     _normalize_chosen,
     _normalize_save_path,
     pick_episode_project_path,
+    pick_files,
     pick_folder,
     pick_save_path,
 )
@@ -20,6 +21,10 @@ from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.util import process
 from podcast_mcp.util.host_platform import GENERIC_POSIX, IOS, LINUX, MACOS, WINDOWS
 from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
+
+
+def _said(returncode: int, stdout: str = "", stderr: str = "") -> process.CompletedProcess[bytes]:
+    return process.CompletedProcess([], returncode, stdout.encode(), stderr.encode())
 
 
 def test_normalize_chosen_empty_is_cancelled() -> None:
@@ -91,7 +96,7 @@ def test_pick_linux_zenity_cancel(monkeypatch: pytest.MonkeyPatch, host) -> None
     )
 
     def _run(*_args, **_kwargs):
-        return MagicMock(returncode=1, stdout="", stderr="")
+        return _said(1)
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     out = pick_episode_project_path()
@@ -108,7 +113,7 @@ def test_pick_linux_zenity_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, h
     )
 
     def _run(*_args, **_kwargs):
-        return MagicMock(returncode=0, stdout=f"{target}\n", stderr="")
+        return _said(0, f"{target}\n")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     out = pick_episode_project_path()
@@ -119,7 +124,7 @@ def test_pick_macos_cancel(monkeypatch: pytest.MonkeyPatch, host) -> None:
     host(MACOS)
 
     def _run(*_args, **_kwargs):
-        return MagicMock(returncode=0, stdout="\n", stderr="")
+        return _said(0, "\n")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     out = pick_episode_project_path()
@@ -130,7 +135,7 @@ def test_pick_macos_nonzero_empty_is_unavailable(monkeypatch: pytest.MonkeyPatch
     host(MACOS)
 
     def _run(*_args, **_kwargs):
-        return MagicMock(returncode=1, stdout="", stderr="osascript: failed")
+        return _said(1, "", "osascript: failed")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     out = pick_episode_project_path()
@@ -170,7 +175,7 @@ def test_pick_windows_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host) 
     )
 
     def _run(*_args, **_kwargs):
-        return MagicMock(returncode=0, stdout=str(target), stderr="")
+        return _said(0, str(target))
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     out = pick_episode_project_path()
@@ -195,7 +200,7 @@ def test_pick_folder_linux_zenity_asks_for_a_directory(
 
     def _run(argv, **_kwargs):
         seen.append(argv)
-        return MagicMock(returncode=0, stdout=f"{tmp_path}\n", stderr="")
+        return _said(0, f"{tmp_path}\n")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     out = pick_folder()
@@ -212,7 +217,7 @@ def test_pick_folder_linux_kdialog_asks_for_a_directory(
 
     def _run(argv, **_kwargs):
         seen.append(argv)
-        return MagicMock(returncode=0, stdout=f"{tmp_path}\n", stderr="")
+        return _said(0, f"{tmp_path}\n")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     assert pick_folder().path == str(tmp_path.resolve())
@@ -224,7 +229,7 @@ def test_pick_folder_linux_cancel_and_missing_tools(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", _which_only("zenity"))
     monkeypatch.setattr(
         "podcast_mcp.gui.host_file_dialog.process.run",
-        lambda *_a, **_k: MagicMock(returncode=1, stdout="", stderr=""),
+        lambda *_a, **_k: _said(1),
     )
     assert pick_folder().cancelled
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", lambda _n: None)
@@ -239,23 +244,24 @@ def test_pick_folder_macos_chooses_a_folder(
 
     def _run(argv, **_kwargs):
         seen.append(argv)
-        return MagicMock(returncode=0, stdout=f"{tmp_path}/\n", stderr="")
+        return _said(0, f"{tmp_path}/\n")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
-    assert pick_folder().path == str(tmp_path.resolve())
-    assert "choose folder" in seen[0][-1]
+    assert pick_folder("Where are the cameras?").path == str(tmp_path.resolve())
+    assert "choose folder" in seen[0][2]
+    assert seen[0][-1] == "Where are the cameras?"
 
 
 def test_pick_folder_macos_cancel_and_failure(monkeypatch: pytest.MonkeyPatch, host) -> None:
     host(MACOS)
     monkeypatch.setattr(
         "podcast_mcp.gui.host_file_dialog.process.run",
-        lambda *_a, **_k: MagicMock(returncode=0, stdout="\n", stderr=""),
+        lambda *_a, **_k: _said(0, "\n"),
     )
     assert pick_folder().cancelled
     monkeypatch.setattr(
         "podcast_mcp.gui.host_file_dialog.process.run",
-        lambda *_a, **_k: MagicMock(returncode=1, stdout="", stderr="osascript: failed"),
+        lambda *_a, **_k: _said(1, "", "osascript: failed"),
     )
     out = pick_folder()
     assert out.unavailable
@@ -271,7 +277,7 @@ def test_pick_folder_windows_uses_the_folder_browser(
 
     def _run(argv, **_kwargs):
         seen.append(argv)
-        return MagicMock(returncode=0, stdout=str(tmp_path), stderr="")
+        return _said(0, str(tmp_path))
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     assert pick_folder().path == str(tmp_path.resolve())
@@ -288,7 +294,7 @@ def test_project_file_extension_is_spelled_once_in_every_platform_dialog(
 
     def _run(argv, **_kwargs):
         seen.append(" ".join(argv))
-        return MagicMock(returncode=1, stdout="", stderr="")
+        return _said(1)
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     monkeypatch.setattr(
@@ -336,7 +342,7 @@ def test_pick_save_path_macos_uses_argv_and_handles_cancel_and_error(
 
     def _run(argv, **_kwargs):
         seen_argv.append(argv)
-        return MagicMock(returncode=0, stdout=f"{dest}\n", stderr="")
+        return _said(0, f"{dest}\n")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     dirty_name = '-"weird"\'name\n\0\x07.mp3'
@@ -355,13 +361,13 @@ def test_pick_save_path_macos_uses_argv_and_handles_cancel_and_error(
 
     monkeypatch.setattr(
         "podcast_mcp.gui.host_file_dialog.process.run",
-        lambda *_a, **_k: MagicMock(returncode=0, stdout="\n", stderr=""),
+        lambda *_a, **_k: _said(0, "\n"),
     )
     assert pick_save_path("ep.mp3").cancelled
 
     monkeypatch.setattr(
         "podcast_mcp.gui.host_file_dialog.process.run",
-        lambda *_a, **_k: MagicMock(returncode=1, stdout="", stderr="osascript: failed"),
+        lambda *_a, **_k: _said(1, "", "osascript: failed"),
     )
     failed = pick_save_path("ep.mp3")
     assert failed.unavailable
@@ -378,7 +384,7 @@ def test_pick_save_path_windows_uses_env_vars_and_overwrite_prompt(
 
     def _run(argv, **kwargs):
         seen.append((argv, kwargs.get("env")))
-        return MagicMock(returncode=0, stdout=f"{dest}\r\n", stderr="")
+        return _said(0, f"{dest}\r\n")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     dirty_name = 'ep\'s "$copy"\n\0.mp3'
@@ -399,7 +405,7 @@ def test_pick_save_path_windows_uses_env_vars_and_overwrite_prompt(
 
     monkeypatch.setattr(
         "podcast_mcp.gui.host_file_dialog.process.run",
-        lambda *_a, **_k: MagicMock(returncode=0, stdout="", stderr=""),
+        lambda *_a, **_k: _said(0, ""),
     )
     assert pick_save_path("ep.mp3").cancelled
 
@@ -416,7 +422,7 @@ def test_pick_save_path_linux_zenity_kdialog_cancel_and_missing(
 
     def _run(argv, **_kwargs):
         seen.append(argv)
-        return MagicMock(returncode=0, stdout=f"{dest}\n", stderr="")
+        return _said(0, f"{dest}\n")
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", _which_only("zenity"))
@@ -444,9 +450,129 @@ def test_pick_save_path_linux_zenity_kdialog_cancel_and_missing(
 
     monkeypatch.setattr(
         "podcast_mcp.gui.host_file_dialog.process.run",
-        lambda *_a, **_k: MagicMock(returncode=1, stdout="", stderr=""),
+        lambda *_a, **_k: _said(1),
     )
     assert pick_save_path("ep.mp3").cancelled
 
     monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", lambda _n: None)
     assert pick_save_path("ep.mp3").unavailable
+
+
+def _ask_for_cameras() -> HostPickResult:
+    return pick_files("Cameras", kind="Video files", extensions={".mov", ".mp4"})
+
+
+def _runs(monkeypatch: pytest.MonkeyPatch, tool: str, stdout: str) -> list[tuple[list[str], Any]]:
+    seen: list[tuple[list[str], Any]] = []
+
+    def _run(argv, **kwargs):
+        seen.append((argv, kwargs["env"]))
+        return _said(0, stdout)
+
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", _which_only(tool))
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
+    return seen
+
+
+_TWO = "/shoot/José 1.MOV\n/shoot/a, b.mp4"
+
+
+def test_pick_files_macos_asks_for_several(monkeypatch: pytest.MonkeyPatch, host) -> None:
+    host(MACOS)
+    seen = _runs(monkeypatch, "osascript", f"{_TWO}\n\n")
+    assert _ask_for_cameras().paths == tuple(_TWO.split("\n"))
+    argv = seen[0][0]
+    assert argv[:2] == ["osascript", "-e"]
+    assert "with multiple selections allowed" in argv[2]
+    assert argv[3:] == ["--", "Cameras", "mov", "mp4"]
+
+
+def test_pick_files_windows_answers_utf8_bytes(monkeypatch: pytest.MonkeyPatch, host) -> None:
+    host(WINDOWS)
+    seen = _runs(monkeypatch, "powershell", _TWO)
+    assert _ask_for_cameras().paths == tuple(_TWO.split("\n"))
+    argv, env = seen[0]
+    assert argv[:4] == ["/usr/bin/powershell", "-NoProfile", "-STA", "-Command"]
+    script = argv[4]
+    assert "$d.Multiselect = $true" in script
+    assert "Answer $d.FileNames" in script
+    assert "UTF8.GetBytes" in script
+    assert "Write-Output" not in script
+    assert env["SHARECUT_DIALOG_TITLE"] == "Cameras"
+    assert env["SHARECUT_DIALOG_FILTER"] == "Video files|*.mov;*.mp4"
+
+
+@pytest.mark.parametrize(
+    ("tool", "wants"),
+    [
+        (
+            "zenity",
+            [
+                "--file-selection",
+                "--title=Cameras",
+                "--multiple",
+                "--separator=\n",
+                "--file-filter=Video files | *.mov *.MOV *.mp4 *.MP4",
+            ],
+        ),
+        (
+            "kdialog",
+            [
+                "--multiple",
+                "--separate-output",
+                "--getopenfilename",
+                ".",
+                "Video files (*.mov *.MOV *.mp4 *.MP4)",
+                "--title",
+                "Cameras",
+            ],
+        ),
+    ],
+)
+def test_pick_files_linux_asks_for_several(
+    tool: str, wants: list[str], monkeypatch: pytest.MonkeyPatch, host
+) -> None:
+    host(LINUX)
+    seen = _runs(monkeypatch, tool, f"{_TWO}\n")
+    assert _ask_for_cameras().paths == tuple(_TWO.split("\n"))
+    assert seen[0][0] == [f"/usr/bin/{tool}", *wants]
+
+
+def test_a_dialog_that_could_not_open_is_not_a_cancel(
+    monkeypatch: pytest.MonkeyPatch, host
+) -> None:
+    monkeypatch.setattr(
+        "podcast_mcp.gui.host_file_dialog.process.run",
+        lambda *_a, **_k: _said(1, "", "cannot open display: "),
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.gui.host_file_dialog.shutil.which", lambda name: f"/usr/bin/{name}"
+    )
+    for row in (LINUX, WINDOWS, MACOS):
+        host(row)
+        assert _ask_for_cameras().unavailable
+        assert pick_folder().unavailable
+
+
+def test_pick_files_cancel_failure_and_no_window(monkeypatch: pytest.MonkeyPatch, host) -> None:
+    said = _said(0)
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", lambda *_a, **_k: said)
+    host(MACOS)
+    assert _ask_for_cameras() == HostPickResult(cancelled=True)
+    said = _said(1, "", "osascript: failed")
+    assert _ask_for_cameras() == HostPickResult(unavailable=True, detail="osascript: failed")
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", lambda _n: None)
+    for row in (WINDOWS, LINUX, IOS):
+        host(row)
+        assert _ask_for_cameras().unavailable
+
+
+def test_a_name_that_is_not_utf8_does_not_break_the_dialog(
+    monkeypatch: pytest.MonkeyPatch, host
+) -> None:
+    host(MACOS)
+    monkeypatch.setattr(
+        "podcast_mcp.gui.host_file_dialog.process.run",
+        lambda *_a, **_k: process.CompletedProcess([], 0, b"/shoot/Jos\xe9.mov\n", b""),
+    )
+    assert _ask_for_cameras().paths == ("/shoot/Jos\ufffd.mov",)
