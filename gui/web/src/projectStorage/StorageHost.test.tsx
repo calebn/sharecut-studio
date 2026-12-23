@@ -260,6 +260,33 @@ describe("StorageHost", () => {
     });
   });
 
+  it("forgets how a copy ended once the sheet closes", async () => {
+    let done: (job: PipelineJobSnapshot) => void = () => {};
+    jobs.wait.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          done = resolve;
+        }),
+    );
+    panel = storagePanel({
+      job: { id: "job-1", kind: "storage_sync" },
+    } as never);
+    open();
+    render(<StorageHost />);
+    await screen.findByRole("button", { name: "Stop" });
+    panel = storagePanel();
+    await act(async () => {
+      done(snapshot({ status: "ok", result: { total: 6, stored: 6 } }));
+    });
+    const ending = "Copied 6 originals to studio.";
+    expect(await screen.findByText(ending)).toBeVisible();
+
+    act(() => useDawStore.getState().setStorageSheetOpen(false));
+    act(() => open());
+    await screen.findByText(/4 of 6 originals copied/);
+    expect(screen.queryByText(ending)).toBeNull();
+  });
+
   it("names the end of each kind of job", () => {
     const run = { kind: "storage_sync" as const, bucket: "studio" };
     const text = (change: Partial<PipelineJobSnapshot>) =>
