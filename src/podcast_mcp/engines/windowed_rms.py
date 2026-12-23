@@ -249,8 +249,11 @@ def windowed_recording_rms_cache(
             def read_piece(a: int, b: int) -> np.ndarray:
                 if b <= a:
                     return np.empty(0, dtype=np.float32)
-                wf.setpos(a)
-                raw = wf.readframes(b - a)
+                try:
+                    wf.setpos(a)
+                    raw = wf.readframes(b - a)
+                except RuntimeError as exc:  # The data chunk claims to outlast its RIFF chunk.
+                    raise _TruncatedWavError from exc
                 decoded = decode_integer_pcm_mono(raw, width=width, channels=channels).astype(
                     np.float32
                 )

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from podcast_mcp.edits.join_detectors import DetectorHit
+from podcast_mcp.edits.recording_slices import Samples
 from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.clips_ops import clips_abut, clips_for_track, splice_joins
 from podcast_mcp.engines.room_tone import room_tone_source_id
@@ -175,8 +176,8 @@ class ResolvedJoin:
     left_source_id: str | None = None
     right_source_id: str | None = None
     blend: JoinBlendSpec = field(default_factory=JoinBlendSpec)
-    left_samples: np.ndarray | None = None
-    right_samples: np.ndarray | None = None
+    left_samples: Samples | None = None
+    right_samples: Samples | None = None
     paths: tuple[Path, Path] | None = None
 
 
@@ -189,12 +190,12 @@ class SourceSampleCache:
         track_id: str,
         sample_rate: int,
         *,
-        primary_samples: np.ndarray | None = None,
+        primary_samples: Samples | None = None,
     ) -> None:
         self._project = project
         self._track_id = track_id
         self._sample_rate = sample_rate
-        self._samples: dict[str | None, np.ndarray] = {}
+        self._samples: dict[str | None, Samples] = {}
         self._by_path: dict[tuple[Path, Path | None], np.ndarray] = {}
         self._paths: dict[str | None, Path | None] = {}
         if primary_samples is not None:
@@ -210,7 +211,7 @@ class SourceSampleCache:
                 self._paths[source_id] = None
         return self._paths[source_id]
 
-    def samples_for(self, source_id: str | None) -> np.ndarray:
+    def samples_for(self, source_id: str | None) -> Samples:
         if source_id in self._samples:
             return self._samples[source_id]
         from podcast_mcp.edits.audio_cache import (
@@ -289,9 +290,9 @@ def resolve_join_buffers(
     project: EpisodeProject,
     track_id: str,
     info: ResolvedJoin,
-    primary_samples: np.ndarray,
+    primary_samples: Samples,
     sample_rate: int,
-) -> tuple[np.ndarray, np.ndarray, tuple[Path, Path] | None]:
+) -> tuple[Samples, Samples, tuple[Path, Path] | None]:
     """Return ``(left_samples, right_samples, paths)`` for ``info``, decoding extra sources once."""
     if info.left_samples is not None and info.right_samples is not None:
         return info.left_samples, info.right_samples, info.paths
@@ -311,7 +312,7 @@ def build_track_resolved_joins(
     project: EpisodeProject,
     track_id: str,
     joins: Sequence[tuple[Clip, Clip]],
-    primary_samples: np.ndarray,
+    primary_samples: Samples,
     sample_rate: int,
 ) -> list[ResolvedJoin]:
     """Resolve all abutting joins on one track with a shared per-source decode and path cache."""
@@ -748,10 +749,10 @@ def resolve_cached_baseline(
 
 
 def compute_natural_baseline_p95(
-    samples: np.ndarray,
+    samples: Samples,
     sr: int,
     config: JoinContinuityConfig,
-    score_mid: Callable[[np.ndarray, int, int, JoinContinuityConfig], float],
+    score_mid: Callable[[Samples, int, int, JoinContinuityConfig], float],
 ) -> float | None:
     """Compute the 95th-percentile self-join risk across ``config.calibrate_n`` random points."""
     side = max(8, int(config.side_sec * sr))
@@ -775,11 +776,11 @@ def compute_natural_baseline_p95(
 def apply_baseline_calibration(
     risk: float,
     reasons: list[str],
-    samples: np.ndarray,
+    samples: Samples,
     cfg: JoinContinuityConfig,
     natural_p95: float | None,
     baseline_ready: bool,
-    compute_baseline: Callable[[np.ndarray, int, JoinContinuityConfig], float | None],
+    compute_baseline: Callable[[Samples, int, JoinContinuityConfig], float | None],
 ) -> tuple[float, bool, float | None]:
     """Escalate a passable splice risk to review when it exceeds ``natural_p95 * margin``."""
     if not cfg.calibrate:

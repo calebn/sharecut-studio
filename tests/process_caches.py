@@ -67,6 +67,9 @@ ISOLATED: dict[str, str] = {
     "podcast_mcp.engines.cleanup_detection:_EVIDENCE": (
         "File revision keyed; tests replace source media and patch measurements."
     ),
+    "podcast_mcp.edits.recording_slices:_BASELINES": (
+        "Keyed by path and a stat revision, as _FILE_PROFILES is"
+    ),
     "podcast_mcp.engines.level_profile:_FILE_PROFILES": (
         "Keyed by path and a stat revision (inode, size, mtime); a different file written at the "
         "same path inside one clock tick would read the earlier profile, so each test starts "

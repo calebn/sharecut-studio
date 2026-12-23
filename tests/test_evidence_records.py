@@ -667,7 +667,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # so recorded evidence is unchanged.
 # #6034: additive video_keyframe_gap_sec in ffmpeg/probe reads a camera file's packet times for its
 # filmstrip; track_evidence never calls it, so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "69b654c5adeecc03"
+# #6503: windowed_recording_rms_cache (unused by track_evidence, #4461 above) falls back to a full
+# decode for a WAV whose data outlasts its RIFF chunk, so recorded samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "74a10d5c0dc339b5"
 EVIDENCE_RECORD_REV_PIN = 3
 
 

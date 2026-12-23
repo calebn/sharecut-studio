@@ -237,6 +237,17 @@ class DecodeMemo:
                 if flight.users == 0:
                     self._building.pop(key, None)
 
+    def holds(self, path: Path, sample_rate: int) -> bool:
+        """Whether :meth:`get_or_decode` would answer for ``path`` as it stands without a decode."""
+        try:
+            resolved = path.resolve()
+            key: _Key = (str(resolved), file_stamp(resolved), sample_rate, ffmpeg_build_id())
+        except Exception:
+            _LOG.debug("Decode memo key lookup failed for %s", path, exc_info=True)
+            return False
+        with self._lock:
+            return self._find(key) is not None
+
     def _hit(
         self, held: Any, resolved: Path, build: Callable[[Path, Callable[[], bool] | None], T]
     ) -> T:
@@ -528,3 +539,8 @@ def decode_once(
 ) -> T:
     """``build(path, cancel_check)`` through the process memo; the one entry point for ``from_recording``."""
     return _MEMO.get_or_decode(path, sample_rate, build, cancel_check=cancel_check)
+
+
+def decode_held(path: Path, sample_rate: int) -> bool:
+    """Whether :func:`decode_once` would answer from memory or its spill instead of decoding."""
+    return _MEMO.holds(path, sample_rate)
