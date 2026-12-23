@@ -13,6 +13,7 @@ from podcast_mcp.services.jobs.file_runs import (
     run_video_sync,
 )
 from podcast_mcp.services.jobs.held_run_job import run_held_job
+from podcast_mcp.services.jobs.storage_jobs import run_storage_sync
 
 if TYPE_CHECKING:
     from podcast_mcp.services.jobs.job import Job
@@ -29,6 +30,7 @@ KIND_RUNNERS: Mapping[str, KindRunner] = MappingProxyType(
     {
         "daw_export": _writes_files(run_daw_export),
         "debleed": run_held_job,
+        "storage_sync": run_storage_sync,
         "video_collect": _writes_files(run_video_collect),
         "video_export": _writes_files(run_video_export),
         "video_import": _writes_files(run_video_import),

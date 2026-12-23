@@ -38,6 +38,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "SourceRestoringError": "restore_on_demand",
     "StorageSyncError": "storage_sync",
     "SyncResult": "storage_sync",
+    "SyncStep": "storage_sync",
     "sync_project": "storage_sync",
     "export_reaper_session": "daw_session",
     "daw_format_blocker": "daw_session",

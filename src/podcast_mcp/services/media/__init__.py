@@ -228,6 +228,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.storage_sync import (
         StorageSyncError,
         SyncResult,
+        SyncStep,
         sync_project,
     )
     from podcast_mcp.services.media.streamed_download import (
@@ -560,6 +561,7 @@ __all__ = [
     "SyncCameraResult",
     "SyncEvidence",
     "SyncResult",
+    "SyncStep",
     "ThermalPolicyDecisionResult",
     "TranscriptChangedSinceReviewError",
     "TranscriptContextBusyError",

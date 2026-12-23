@@ -23,6 +23,7 @@ from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STA
 from podcast_mcp.services.jobs.file_runs import run_bounce, run_export
 from podcast_mcp.services.jobs.held_run_job import HeldRunConfig
 from podcast_mcp.services.jobs.job import (
+    KIND_META,
     BootstrapSlotBusyError,
     Job,
     JobKind,
@@ -37,6 +38,7 @@ from podcast_mcp.services.jobs.pipeline_retry import check_retry_still_valid
 from podcast_mcp.services.jobs.reporter import JobProgressReporter, SsePublishReporter
 from podcast_mcp.services.jobs.restore_job import refuse_while_restoring, run_restore, start_restore
 from podcast_mcp.services.jobs.status_results import JobsStatus
+from podcast_mcp.services.jobs.storage_jobs import start_copy
 from podcast_mcp.services.media import (
     BounceRequest,
     BounceService,
@@ -197,6 +199,10 @@ class JobManager:
 
     def start_restore(self, project_path: Path) -> str | None:
         return start_restore(self._catalog, self._spawn, project_path)
+
+    def start_copy(self, project_path: Path, *, verify_only: bool = False) -> Job:
+        """Copy (or only re-check) the originals in the storage slot, beside any other job."""
+        return start_copy(self._spawn, project_path, verify_only=verify_only)
 
     def start_analyze(self, project_path: Path, *, apply: bool) -> Job:
         """Heuristic Analyze via ``analyze_working_set`` (same single-flight slot as pipeline)."""
@@ -415,8 +421,7 @@ class JobManager:
 
     def cancel(self, job_id: str | None = None) -> Job | None:
         with self._catalog._lock:
-            video = self._catalog.slot_job_locked("video_export")
-            job = video if video is not None and video.id == job_id else self._catalog._job
+            job = self._catalog.slot_job_by_id_locked(job_id) or self._catalog._job
             return self._cancel_slot(job, job_id)
 
     @contextmanager
@@ -749,7 +754,9 @@ class JobManager:
                             )
                     else:
                         job.status = "ok"
-                        job.message = job.message or done_message
+                        # A kind with a final line says how it ended, not its last progress line.
+                        final = KIND_META[job.kind].final_line
+                        job.message = done_message if final else job.message or done_message
                         if result is not None:
                             job.result = result
                     job.finished_at = time.monotonic()

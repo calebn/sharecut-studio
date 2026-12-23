@@ -228,6 +228,7 @@ class KindMeta:
     event_label: str
     unit_tasks: frozenset[str]
     lands: bool = False
+    final_line: bool = False
 
 
 # Per-kind chrome + determinate-bar ownership (unit_tasks match progress_task ids).
@@ -239,7 +240,16 @@ KIND_META: dict[str, KindMeta] = {
     "export": KindMeta("Export cancelled", "Export", frozenset({"export"})),
     "render_preview": KindMeta("Render preview cancelled", "Render preview", frozenset({"render"})),
     "storage_restore": KindMeta(
-        "Stopped fetching your originals", "Fetch originals", frozenset({"storage-fetch"})
+        "Stopped fetching your originals",
+        "Fetch originals",
+        frozenset({"storage-fetch"}),
+        final_line=True,
+    ),
+    "storage_sync": KindMeta(
+        "Stopped copying. Finished copies are kept.",
+        "Copy originals",
+        frozenset({"storage-copy"}),
+        final_line=True,
     ),
     "analyze": KindMeta(
         "Analyze cancelled", "Analyze", frozenset({"analyze_health", "analyze_silence"})

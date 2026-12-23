@@ -118,10 +118,19 @@ def s3_client_config() -> Any:
         return Config(signature_version="s3v4")
 
 
+def _quick_config() -> Any:
+    from botocore.client import Config
+
+    return s3_client_config().merge(
+        Config(connect_timeout=5, read_timeout=15, retries={"max_attempts": 2})
+    )
+
+
 class ObjectStoreClient:
     """Thin S3-compatible boto3 wrapper for upload, presign, and delete."""
 
-    def __init__(self, cfg: ObjectStoreConfig) -> None:
+    def __init__(self, cfg: ObjectStoreConfig, *, quick: bool = False) -> None:
+        """``quick`` gives up on a dead endpoint in seconds, for a check a person waits on."""
         self._cfg = cfg
         self._checksum_mode: PartChecksumMode | None = None
         try:
@@ -137,7 +146,7 @@ class ObjectStoreClient:
             region_name=cfg.region,
             aws_access_key_id=cfg.access_key_id,
             aws_secret_access_key=cfg.secret_access_key,
-            config=s3_client_config(),
+            config=_quick_config() if quick else s3_client_config(),
         )
 
     @property
@@ -162,7 +171,9 @@ class ObjectStoreClient:
         content_type: str = "audio/mpeg",
         acl: str = "private",
         metadata: Mapping[str, str] | None = None,
+        on_bytes: Callable[[int], None] | None = None,
     ) -> None:
+        """``on_bytes`` hears each sent chunk; raising from it stops the upload (boto3 aborts)."""
         extra: dict[str, Any] = {"ContentType": content_type, "ACL": acl}
         if metadata:
             extra["Metadata"] = dict(metadata)
@@ -171,6 +182,7 @@ class ObjectStoreClient:
             self._cfg.bucket,
             object_key,
             ExtraArgs=extra,
+            Callback=on_bytes,
         )
 
     def upload_fileobj(
