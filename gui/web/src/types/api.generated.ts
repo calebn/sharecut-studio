@@ -2241,6 +2241,7 @@ export interface OverlayEntryResponse {
   name?: string | null;
   subtitle?: string | null;
   align?: "left" | "center" | "right";
+  source_start?: number;
 }
 
 export interface OverlayFrameBoxResponse {

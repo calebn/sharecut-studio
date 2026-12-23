@@ -231,6 +231,8 @@ class Overlay(SparseModel):
     ref: EntityId
     z: int = 0
     framing: dict[Aspect, FrameBox] | None = None
+    #: For b-roll: the second of its clip it starts at.
+    source_start: NonNegativeSeconds = 0.0
     #: For a lower third: the name to show for *ref*'s own, the line under it, and its side.
     name: str | None = None
     subtitle: str | None = None

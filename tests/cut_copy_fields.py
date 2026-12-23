@@ -19,7 +19,7 @@ SHARED_FIELDS: dict[str, str] = {
     ),
     "FrameBox": ("aspect cx cy zoom"),
     "MediaStorage": ("bookmark mode quick_fp remote sha256 size_bytes"),
-    "Overlay": ("end framing id kind ref start z"),
+    "Overlay": ("align end framing id kind name ref source_start start subtitle z"),
     "Program": ("captions director outputs overlays shots"),
     "ProgramOutput": ("aspect fps_den fps_num framing_default id preset social_candidate_id"),
     "RemoteCopy": ("key profile released sha256 size_bytes verified_at"),

@@ -12,6 +12,9 @@ import numpy as np
 import pytest
 from tests.test_video_reframe_routes import _make_client, _save_project_fixture
 
+from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput, _append_overlays_and_ass
+from podcast_mcp.engines.video_export_presets import ExportChunk, FrameRate
+from podcast_mcp.engines.video_overlays import MediaOverlayContent, OverlayRect, VideoOverlay
 from podcast_mcp.models import EpisodeProject, Overlay, SourceRecording, load_project, save_project
 from podcast_mcp.models.video import FrameBox
 from podcast_mcp.services.media import draw_overlay_picture
@@ -157,6 +160,28 @@ def test_b_roll_shows_the_moment_and_holds_its_last_frame(
 
 
 @needs_ffmpeg
+def test_b_roll_that_starts_later_in_its_clip_shows_that_moment(
+    media: EpisodeProject, episode: Path
+) -> None:
+    clip = next(o for o in media.timeline.program.overlays if o.id == "cutaway")
+    clip.source_start = 1.2
+    pixels = _pixels(draw_overlay_picture(media, episode.parent, "cutaway", "16:9"))
+    assert pixels[H // 2, W // 2, 2] > 200 and pixels[H // 2, W // 2, 0] < 60
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("fps", "on"), [(30, (1.0, 2.0)), (30, (3.7, 3.9)), (60, (2 / 3, 1.5))])
+def test_an_overlay_covers_exactly_its_own_frames(
+    tmp_path: Path, fps: int, on: tuple[float, float]
+) -> None:
+    clip = tmp_path / "red.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "color=red:s=64x36:d=2", "-c:v", "mpeg4", str(clip))
+    frames = _over_white(clip, 0.0, on, fps, chunk_sec=4.0)
+    covered = np.flatnonzero(frames[:, 18, 32, 2] < 100)
+    assert covered.tolist() == list(range(round(on[0] * fps), round(on[1] * fps)))
+
+
+@needs_ffmpeg
 def test_a_see_through_clip_lets_the_show_through(media: EpisodeProject, episode: Path) -> None:
     clip = episode.parent / "raw" / "cutaway.mov"
     half = "color=c=lime:s=160x180:d=1,format=rgba,pad=320:180:0:0:black@0"
@@ -164,6 +189,96 @@ def test_a_see_through_clip_lets_the_show_through(media: EpisodeProject, episode
     media.sources[-1].path = "raw/cutaway.mov"
     drawn = _pixels(draw_overlay_picture(media, episode.parent, "cutaway", "16:9"))
     assert (drawn[540, 400, 3], drawn[540, 1500, 3]) == (255, 0)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("start", "length", "shown"),
+    [
+        # Red, green and blue start at 0, 2 and 4 s and nothing comes in between.
+        (0.5, 6.0, ["red", "red"]),
+        (3.0, 6.0, ["green", "blue"]),
+        # The clip runs out, or starts after its end.
+        (5.5, 6.0, ["blue", "blue"]),
+        (30.0, 6.0, ["blue", "blue"]),
+        (4.5, None, ["blue", "blue"]),
+    ],
+)
+def test_an_export_holds_the_frame_on_screen(
+    tmp_path: Path, start: float, length: float | None, shown: list[str]
+) -> None:
+    colours = {"red": 0, "green": 1, "blue": 2}
+    scenes = "".join(f"color={c.replace('green', 'lime')}:s=64x36:r=1/2:d=2[{c}];" for c in colours)
+    clip = tmp_path / "held.mp4"
+    graph = scenes + "[red][green][blue]concat=n=3"
+    _ffmpeg("-f", "lavfi", "-i", graph, "-c:v", "mpeg4", "-q:v", "2", "-r", "1/2", str(clip))
+    frames = _over_white(clip, start, (0.0, 1.5), 10, length=length)
+    assert len(frames) == 15
+    for frame, colour in zip((frames[0], frames[-1]), shown, strict=True):
+        middle = frame[18, 32]
+        assert middle[colours[colour]] > 200 and middle.sum() < 330
+
+
+def _over_white(
+    clip: Path,
+    start: float,
+    span: tuple[float, float],
+    fps: int,
+    *,
+    length: float | None = None,
+    chunk_sec: float = 1.5,
+) -> np.ndarray:
+    """The frames of a white slice with *clip* over it for *span*, as an export makes them."""
+    item = ChunkOverlayInput(
+        VideoOverlay("o", "broll", 0, *span, MediaOverlayContent("cutaway", start)),
+        clip,
+        OverlayRect(0, 0, 64, 36),
+        media_length_sec=length,
+    )
+    count = round(chunk_sec * fps)
+    chains: list[str] = [f"color=c=white:s=64x36:r={fps}:d={chunk_sec}[vbase]"]
+    inputs, out = _append_overlays_and_ass(
+        chains=chains,
+        cur_label="vbase",
+        chunk=ExportChunk(0, 0, count, count, 0.0, chunk_sec, chunk_sec, ""),
+        rate=FrameRate(fps, 1),
+        subtitles_ass_path=None,
+        active_overlays=[item],
+        input_offset=0,
+    )
+    raw = subprocess.run(
+        [
+            *("ffmpeg", "-loglevel", "error", *inputs, "-filter_complex", ";".join(chains)),
+            *("-map", out, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
+        ],
+        capture_output=True,
+        check=True,
+    ).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, 36, 64, 3)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("start", "on", "length"),
+    [(12.0, 0.0, 16.0), (5.0, 0.0, None), (2.0, 0.35, 16.0), (15.0, 0.0, 16.0)],
+)
+def test_an_export_plays_each_frame_of_a_clip_with_few_keyframes(
+    tmp_path: Path, start: float, on: float, length: float | None
+) -> None:
+    # Frame n shows grey step n of 24, over and over, and only frame 0 is a keyframe.
+    clip = tmp_path / "ramp.mp4"
+    ramp = "color=black:s=64x36:r=10:d=16,format=gray,geq=lum='16+9*mod(N\\,24)'"
+    _ffmpeg("-f", "lavfi", "-i", ramp, "-c:v", "mpeg4", "-q:v", "1", "-g", "600", str(clip))
+    frames = _over_white(clip, start, (on, 4.0), 10, length=length, chunk_sec=4.0)
+    assert len(frames) == 40
+    levels = frames[:, 18, 32].mean(axis=1)
+    first = int(np.ceil(on * 10))
+    assert (levels[:first] > 250).all()
+    steps = np.round((levels[first:] - 16) / 9)
+    # The moment at each output frame, from the start of the overlay.
+    moments = start + np.arange(first, 40) / 10 - on
+    wanted = np.minimum(np.floor(moments * 10 + 0.02), 159)
+    assert steps.tolist() == (wanted % 24).tolist()
 
 
 def test_a_missing_overlay_or_file_is_refused(episode: Path) -> None:

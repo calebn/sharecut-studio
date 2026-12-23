@@ -13,6 +13,7 @@ writes, and composes our merged pure video engines:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -213,9 +214,15 @@ def _overlay_fit(crop: PixelCrop | None, width: int, height: int) -> str:
     return f"{crop_step}scale={width}:{height}:flags=lanczos"
 
 
-def _shown_frame(at_sec: float) -> tuple[MediaSeek, str]:
+def _seek_into(at_sec: float, length_sec: float | None) -> MediaSeek:
+    """A seek for *at_sec*. Past the file's end a seek finds nothing, not the last frame."""
+    near_end = max(0.0, length_sec - 0.1) if length_sec else at_sec
+    return MediaSeek.at(min(at_sec, near_end), lead_sec=0.0)
+
+
+def _shown_frame(at_sec: float, length_sec: float | None = None) -> tuple[MediaSeek, str]:
     """How to reach the one frame on screen at *at_sec*: the seek and the filters after it."""
-    seek = MediaSeek.at(at_sec, lead_sec=0.0)
+    seek = _seek_into(at_sec, length_sec)
     at = f"{seek.offset(at_sec)}/TB"
     # The frame on screen can have started long ago, so nothing back to the keyframe is dropped.
     # Every frame up to the moment lands on 0, where `fps` keeps the last one, and `tpad` holds
@@ -240,12 +247,16 @@ def build_clip_picture_args(
     crop: PixelCrop | None,
     width: int,
     height: int,
+    length_sec: float | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
-    """:func:`build_image_picture_args` for the frame of a clip on screen at *at_sec*."""
+    """:func:`build_image_picture_args` for the frame of a clip on screen at *at_sec*.
+
+    A clip of *length_sec* that has run out holds its last frame.
+    """
     w = _int(width, "width", minimum=2)
     h = _int(height, "height", minimum=2)
-    seek, frame = _shown_frame(_flt(at_sec, "at_sec"))
+    seek, frame = _shown_frame(_flt(at_sec, "at_sec"), length_sec)
     source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
     return _png_args(source, frame + _overlay_fit(crop, w, h), output_path, ffmpeg_bin)
 
@@ -287,6 +298,8 @@ class ChunkOverlayInput:
     media_path: str | Path
     rect: OverlayRect
     crop: PixelCrop | None = None
+    #: How long b-roll's clip is, where the project knows it.
+    media_length_sec: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.overlay, VideoOverlay):
@@ -304,6 +317,8 @@ class ChunkOverlayInput:
 
 # Slack for a camera frame that lands on an output frame but reads a rounding error late.
 _FRAME_SNAP_SEC = 0.002
+#: Part of a frame. Seconds that name a frame's own time are never exact.
+_FRAME_EPS = 1e-4
 ChunkSourceMode = Literal["play", "hold", "slate"]
 _SOURCE_MODES: frozenset[str] = frozenset({"play", "hold", "slate"})
 
@@ -368,11 +383,31 @@ def _base_video_input_and_steps(
     return [*base_seek.input_args(end_sec=seek_end), "-i", src], steps
 
 
+def _broll_input_and_steps(
+    item: ChunkOverlayInput, start_sec: float, span_sec: float, rate: FrameRate
+) -> tuple[list[str], str]:
+    """Read *span_sec* of a clip from *start_sec*, as the frames on screen at each moment.
+
+    A frame that started before is held, and so is the clip's last one once it runs out.
+    """
+    seek = _seek_into(start_sec, item.media_length_sec)
+    inputs = ["-noaccurate_seek", *seek.input_args(), "-i", str(item.media_path)]
+    return inputs, (
+        # The input's own `-t` would count from the keyframe, which can be many seconds back.
+        f"trim=end={seek.offset(start_sec + span_sec)},"
+        f"settb=AVTB,setpts=max(PTS-({seek.offset(start_sec)}+{_FRAME_SNAP_SEC})/TB\\,0),"
+        f"tpad=stop_mode=clone:stop_duration={span_sec + 2.0:.6f},"
+        f"fps=fps={rate.ffmpeg_r()}:start_time=0:round=up,"
+        f"trim=end_frame={max(1, math.ceil(span_sec * rate.fps - _FRAME_EPS))},"
+    )
+
+
 def _append_overlays_and_ass(
     *,
     chains: list[str],
     cur_label: str,
     chunk: ExportChunk,
+    rate: FrameRate,
     subtitles_ass_path: str | Path | None,
     active_overlays: Sequence[ChunkOverlayInput],
     input_offset: int = 1,
@@ -385,17 +420,16 @@ def _append_overlays_and_ass(
             raise _invalid("chunk overlay input requires MediaOverlayContent")
         rel_s = max(0.0, ov.start_sec - chunk.start_sec)
         rel_e = min(chunk.duration_sec, ov.end_sec - chunk.start_sec)
+        # The output frames it covers, from the first one at or after its start.
+        first = math.ceil(rel_s * rate.fps - _FRAME_EPS)
+        last = math.ceil(rel_e * rate.fps - _FRAME_EPS) - 1
         if ov.kind == "broll":
             ov_start = content.source_start_sec + max(0.0, chunk.start_sec - ov.start_sec)
-            ov_seek = MediaSeek.at(ov_start, lead_sec=0.0)
-            input_args.extend(
-                [
-                    *ov_seek.input_args(end_sec=ov_start + (rel_e - rel_s)),
-                    "-i",
-                    str(item.media_path),
-                ]
-            )
-            ov_trim = f"trim=start={ov_seek.offset(ov_start)},setpts=PTS-STARTPTS+{rel_s:.6f}/TB,"
+            lead = max(0.0, first / rate.fps - rel_s)
+            span = max(1e-3, rel_e - rel_s - lead)
+            clip_args, steps = _broll_input_and_steps(item, ov_start + lead, span, rate)
+            input_args.extend(clip_args)
+            ov_trim = f"{steps}setpts=PTS+{first},"
         else:
             input_args.extend(
                 ["-loop", "1", "-t", f"{chunk.duration_sec:.6f}", "-i", str(item.media_path)]
@@ -406,7 +440,9 @@ def _append_overlays_and_ass(
         chains.append(f"[{idx}:v]{ov_trim}{fit}[{ov_lbl}]")
         chains.append(
             f"[{cur_label}][{ov_lbl}]overlay=x={item.rect.x}:y={item.rect.y}:"
-            f"enable='between(t,{rel_s:.6f},{rel_e:.6f})'[{next_lbl}]"
+            # Half a frame off, so that no rounding decides whether a frame is in.
+            f"enable='between(t,{(first - 0.5) / rate.fps:.6f},{(last + 0.5) / rate.fps:.6f})'"
+            f"[{next_lbl}]"
         )
         cur_label = next_lbl
 
@@ -420,6 +456,7 @@ def _build_chunk_filtergraph(
     *,
     base_steps: Sequence[str],
     chunk: ExportChunk,
+    rate: FrameRate,
     subtitles_ass_path: str | Path | None,
     active_overlays: Sequence[ChunkOverlayInput],
 ) -> tuple[list[str], str, str]:
@@ -428,6 +465,7 @@ def _build_chunk_filtergraph(
         chains=chains,
         cur_label="vbase",
         chunk=chunk,
+        rate=rate,
         subtitles_ass_path=subtitles_ass_path,
         active_overlays=active_overlays,
         input_offset=1,
@@ -561,6 +599,7 @@ def build_chunk_render_args(
     ov_inputs, filter_complex, out_pad = _build_chunk_filtergraph(
         base_steps=base_steps,
         chunk=chunk,
+        rate=rate,
         subtitles_ass_path=opts.subtitles_ass_path,
         active_overlays=active_ov,
     )

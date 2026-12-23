@@ -27,6 +27,8 @@ from podcast_mcp.util.hashing import sha256_head_tail
 from podcast_mcp.util.project_state import file_revision_key
 
 _OVERLAY_EPS = 1e-9
+#: Changes with how a clip's frames are picked, so older pieces are drawn again.
+_BROLL_REV = "broll-2"
 _ASPECT_TOL = 1e-3
 _MEDIA_OVERLAY_KINDS = frozenset({"broll", "still"})
 
@@ -113,7 +115,7 @@ def resolve_overlay_media(
         source_height=sh,
     )
     crop, framing_sig = _resolve_overlay_crop(ov, aspect, rect, source_dims)
-    source_start_sec = max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
+    source_start_sec = ov.source_start + max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
     eng_ov = _vo.VideoOverlay(
         overlay_id=ov.id,
         kind=ov.kind,
@@ -129,7 +131,11 @@ def resolve_overlay_media(
     fingerprint = f"{file_revision_key(media_path)}:{sha256_head_tail(media_path)}"
     return ResolvedRenderOverlay(
         overlay_input=ChunkOverlayInput(
-            overlay=eng_ov, media_path=media_path, rect=rect, crop=crop
+            overlay=eng_ov,
+            media_path=media_path,
+            rect=rect,
+            crop=crop,
+            media_length_sec=src.duration_sec if ov.kind == "broll" else None,
         ),
         media_fingerprint=fingerprint,
         framing_sig=framing_sig,
@@ -231,7 +237,7 @@ def chunk_overlay_cache_key(
         tokens.extend(
             (
                 ov.overlay_id,
-                ov.kind,
+                _BROLL_REV if ov.kind == "broll" else ov.kind,
                 str(ov.row),
                 f"{rel_s:.6f}",
                 f"{rel_e:.6f}",

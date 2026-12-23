@@ -94,7 +94,7 @@ def test_trim_rejects_too_short_and_leading_extension_of_fresh_broll() -> None:
         lambda: trim_overlay([clip], "b", new_end_sec=5.01),
     )
     _invalid(
-        "cannot extend b-roll leading edge before source_start_sec 0.0",
+        "The clip has no earlier picture",
         lambda: trim_overlay([clip], "b", new_start_sec=3.0),
     )
 

@@ -30,6 +30,7 @@ import {
   overlayPreviewSeekSec,
   resolveOverlayRefLabel,
 } from "../video/videoOverlaysDraft";
+import { ClipStartField } from "./ClipStartField";
 import { LowerThirdTextFields } from "./LowerThirdTextFields";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
@@ -94,6 +95,7 @@ function OverlayInlineEditForm({
   onSetStartText,
   onSetEndText,
   onSetZText,
+  onSetSourceStartText,
   onSetText,
   onSave,
   onCancel,
@@ -109,6 +111,7 @@ function OverlayInlineEditForm({
   readonly onSetStartText: (value: string) => void;
   readonly onSetEndText: (value: string) => void;
   readonly onSetZText: (value: string) => void;
+  readonly onSetSourceStartText: (value: string) => void;
   readonly onSetText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly onSave: () => void;
   readonly onCancel: () => void;
@@ -167,6 +170,12 @@ function OverlayInlineEditForm({
             onChange={(event) => onSetEndText(event.target.value)}
           />
         </label>
+        {overlay.kind === "broll" ? (
+          <ClipStartField
+            value={editDraft.sourceStartText}
+            onChange={onSetSourceStartText}
+          />
+        ) : null}
         {isPhone ? null : (
           <label className="video-overlays-field" htmlFor={zId}>
             <span>Layer z</span>
@@ -354,6 +363,7 @@ export function VideoOverlaysPanelView({
                     onSetStartText={model.setEditStartText}
                     onSetEndText={model.setEditEndText}
                     onSetZText={model.setEditZText}
+                    onSetSourceStartText={model.setEditSourceStartText}
                     onSetText={model.setEditText}
                     onSave={() => void model.saveOverlayEdit()}
                     onCancel={() => model.cancelEditingOverlay()}
@@ -497,6 +507,12 @@ export function VideoOverlaysPanelView({
                 onChange={(event) => model.setMediaPath(event.target.value)}
               />
             </label>
+            {draft.kind === "broll" ? (
+              <ClipStartField
+                value={draft.sourceStartText}
+                onChange={model.setSourceStartText}
+              />
+            ) : null}
           </div>
         )}
 

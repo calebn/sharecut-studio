@@ -53,6 +53,7 @@ export type VideoOverlayDraft = LowerThirdTextDraft & {
   readonly startText: string;
   readonly endText: string;
   readonly mediaPath: string;
+  readonly sourceStartText: string;
   readonly zText: string;
   readonly layoutTSecText: string;
   readonly layoutAspect: OverlayCanvasAspect;
@@ -88,6 +89,7 @@ export type VideoOverlaysModel = {
   readonly setEndText: (value: string) => void;
   readonly setMediaPath: (value: string) => void;
   readonly setText: (text: Partial<LowerThirdTextDraft>) => void;
+  readonly setSourceStartText: (value: string) => void;
   readonly setZText: (value: string) => void;
   readonly setLayoutTSecText: (value: string) => void;
   readonly setLayoutAspect: (aspect: OverlayCanvasAspect) => void;
@@ -97,6 +99,7 @@ export type VideoOverlaysModel = {
   readonly setEditEndText: (value: string) => void;
   readonly setEditZText: (value: string) => void;
   readonly setEditRef: (value: string) => void;
+  readonly setEditSourceStartText: (value: string) => void;
   readonly setEditText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly saveOverlayEdit: () => Promise<void>;
   readonly refresh: () => Promise<void>;
@@ -120,6 +123,7 @@ function seedEditDraft(overlay: OverlayEntryResponse): VideoOverlayEditDraft {
     endText: String(overlay.end_sec),
     zText: String(overlay.z),
     ref: overlay.ref,
+    sourceStartText: String(overlay.source_start ?? 0),
     name: overlay.name ?? "",
     subtitle: overlay.subtitle ?? "",
     alignment: overlay.align ?? "left",
@@ -133,6 +137,7 @@ function defaultDraft(defaultSpeakerId: string): VideoOverlayDraft {
     startText: "0",
     endText: "4",
     mediaPath: "",
+    sourceStartText: "0",
     name: "",
     subtitle: "",
     alignment: "left",
@@ -401,6 +406,10 @@ export function useVideoOverlays(
     (mediaPath: string) => updateDraft({ mediaPath }),
     [updateDraft],
   );
+  const setSourceStartText = useCallback(
+    (sourceStartText: string) => updateDraft({ sourceStartText }),
+    [updateDraft],
+  );
   const setZText = useCallback(
     (zText: string) => updateDraft({ zText }),
     [updateDraft],
@@ -537,6 +546,10 @@ export function useVideoOverlays(
     [active, activeEditingOverlay, projectPath],
   );
 
+  const setEditSourceStartText = useCallback(
+    (sourceStartText: string) => updateEditDraft({ sourceStartText }),
+    [updateEditDraft],
+  );
   const setEditStartText = useCallback(
     (startText: string) => updateEditDraft({ startText }),
     [updateEditDraft],
@@ -581,9 +594,11 @@ export function useVideoOverlays(
             queued: toastCopy("overlay.queued"),
           });
           if (command.kind === "add") {
-            // The next one is for someone else.
+            // The next one is for someone else, or another clip.
             if (command.payload.kind === "lower_third") {
               updateDraft({ name: "", subtitle: "" });
+            } else {
+              updateDraft({ sourceStartText: "0" });
             }
           } else if (
             ownValue(editingIdByPathRef.current, targetPath) ===
@@ -605,7 +620,7 @@ export function useVideoOverlays(
       setError(addValidation.reason);
       return;
     }
-    const { ref, startSec, endSec, z } = addValidation;
+    const { ref, startSec, endSec, z, sourceStartSec } = addValidation;
     const mediaPath =
       draft.kind === "lower_third" ? "" : draft.mediaPath.trim();
     await sendCommand({
@@ -617,6 +632,7 @@ export function useVideoOverlays(
         end: endSec,
         z,
         ...(mediaPath ? { media_path: mediaPath } : {}),
+        ...(sourceStartSec > 0 ? { source_start: sourceStartSec } : {}),
         ...(draft.kind === "lower_third" ? lowerThirdTextPayload(draft) : {}),
       },
     });
@@ -633,6 +649,8 @@ export function useVideoOverlays(
     }
     const command = overlayEditCommand(activeEditingOverlay, {
       ...editValidation,
+      sourceStartTyped:
+        ownValue(typedByPath, projectPath)?.sourceStartText !== undefined,
       text: editDraft,
     });
     if (command) await sendCommand(command);
@@ -646,6 +664,7 @@ export function useVideoOverlays(
     projectPath,
     sendCommand,
     setError,
+    typedByPath,
   ]);
 
   const removeOverlay = useCallback(
@@ -721,6 +740,7 @@ export function useVideoOverlays(
     setEndText,
     setMediaPath,
     setText: updateDraft,
+    setSourceStartText,
     setZText,
     setLayoutTSecText,
     setLayoutAspect,
@@ -731,6 +751,7 @@ export function useVideoOverlays(
     setEditZText,
     setEditRef,
     setEditText: updateEditDraft,
+    setEditSourceStartText,
     saveOverlayEdit,
     refresh,
     addOverlay,

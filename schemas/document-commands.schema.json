@@ -1070,6 +1070,20 @@
           "title": "Ref",
           "type": "string"
         },
+        "source_start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "B-roll only: the second of its clip it starts at.",
+          "title": "Source Start"
+        },
         "start": {
           "description": "Timeline second the overlay starts.",
           "minimum": 0,
@@ -20045,6 +20059,20 @@
           "default": null,
           "description": "Another media source, speaker or track.",
           "title": "Ref"
+        },
+        "source_start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The second of its clip b-roll starts at. Without it, a new start time that changes the length moves this along, and another ref starts at 0.",
+          "title": "Source Start"
         },
         "start": {
           "anyOf": [

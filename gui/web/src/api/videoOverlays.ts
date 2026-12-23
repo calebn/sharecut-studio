@@ -149,6 +149,7 @@ function isValidOverlayEntry(value: unknown): value is OverlayEntryResponse {
     !isTextOrNone(value.media_path) ||
     !isTextOrNone(value.name) ||
     !isTextOrNone(value.subtitle) ||
+    (value.source_start !== undefined && !isFiniteNum(value.source_start)) ||
     (value.align !== undefined &&
       (typeof value.align !== "string" || !ALIGNMENTS.has(value.align)))
   ) {

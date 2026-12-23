@@ -325,7 +325,7 @@ export function buildMonitorOverlaysFromList(
             ? rawOpacity
             : 1;
         const rawSourceStart = finiteNonNeg(
-          content?.sourceStartSec ?? raw.sourceStartSec,
+          content?.sourceStartSec ?? raw.source_start,
         );
         const sourceStartSec = kind === "still" ? 0 : (rawSourceStart ?? 0);
         const fadeInSec =
@@ -352,7 +352,11 @@ export function buildMonitorOverlaysFromList(
             fadeOutSec,
           }),
         );
-        looks[overlayId] = JSON.stringify([assetId, raw.framing ?? null]);
+        looks[overlayId] = JSON.stringify([
+          assetId,
+          sourceStartSec,
+          raw.framing ?? null,
+        ]);
         if (!ownStr(mediaLabels, assetId)) {
           const safeLabel =
             sanitizeOverlayText(raw.label) ||
