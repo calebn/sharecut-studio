@@ -202,6 +202,12 @@ def recording_key(project: EpisodeProject, track_id: str) -> str | None:
 def check_split_current(project: EpisodeProject, plan: SplitPlan) -> None:
     """Refuse a split whose track was split, or whose recording changed, since it was heard."""
     track, _ = ensure_splittable(project, plan.track_id)
+    if plan.recording is None:
+        raise CodedValueError(
+            "The track's recording is not a file inside the project folder, so a change to it "
+            "cannot be checked; import it into the project first",
+            code=STALE,
+        )
     if (
         track.media is None
         or not plan.media.matches(track.media)

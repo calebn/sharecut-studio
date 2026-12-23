@@ -486,7 +486,7 @@ The tool does not guess speaker names. List **one speaker per person** in `inges
 ## Split one recording by speaker
 
 A room mic or a phone recorder puts several people on one file. `podcast speaker split`
-(MCP `speaker_split_tool`, `SpeakerService.split_speakers`) turns that lane into one
+(`SpeakerService.split_speakers`; MCP `speaker_split_tool`, see **Agents** below) turns that lane into one
 lane per speaker, so each can be levelled, EQ'd and processed like a multitrack
 episode (#1095). ShareCut Studio runs the same service from Prepare's **Getting ready**
 section (on a phone, the entry after Sources), every unsplit Source card (**Split speakers**), the track inspector, or
