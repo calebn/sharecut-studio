@@ -33,11 +33,7 @@ export function onPhoneHeader(button: Locator): Promise<boolean> {
 
 /** How a header's select button is pressed: a mouse click, a touch tap, Enter with focus, a bare click event, or the caller's own press (a pointer with receipts, say). */
 export type HeaderPress =
-  | "click"
-  | "tap"
-  | "enter"
-  | "dispatch"
-  | ((button: Locator) => Promise<void>);
+  "click" | "tap" | "enter" | "dispatch" | ((button: Locator) => Promise<void>);
 
 async function pressHeader(button: Locator, how: HeaderPress) {
   if (typeof how === "function") await how(button);

@@ -25,11 +25,7 @@ export type FeedEdit =
   | { op: "unset"; key: FieldKey };
 
 export type FeedCommand =
-  | "export_episode"
-  | "create_show"
-  | "link_show"
-  | "choose_art"
-  | "write_feed";
+  "export_episode" | "create_show" | "link_show" | "choose_art" | "write_feed";
 
 export type Fix =
   | {

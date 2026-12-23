@@ -8,8 +8,7 @@
  */
 
 export type LocalReadResult =
-  | { ok: true; value: string | null }
-  | { ok: false };
+  { ok: true; value: string | null } | { ok: false };
 
 export function readLocalStatus(key: string): LocalReadResult {
   try {

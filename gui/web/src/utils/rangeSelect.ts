@@ -13,8 +13,7 @@ export type RangeStep = { edge: RangeEdge; by: 1 | -1 };
 export type WordSpan = { startWordIndex: number; endWordIndex: number };
 
 export type RangeStepResult =
-  | { ok: true; span: WordSpan }
-  | { ok: false; reason: string };
+  { ok: true; span: WordSpan } | { ok: false; reason: string };
 
 export const ONE_WORD_REASON = "The range is one word. Clear it to start over.";
 export const NO_EARLIER_WORD_REASON = "There is no earlier word to add.";

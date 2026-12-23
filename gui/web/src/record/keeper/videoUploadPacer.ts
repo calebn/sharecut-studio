@@ -19,10 +19,7 @@ export const OFFLINE_UPLOAD_NOTICE = "Uploads when the host is online";
 export type UploadPriorityLane = "heartbeat" | "audio" | "video";
 
 export type VideoPausedReason =
-  | "high_priority_active"
-  | "offline"
-  | "paused"
-  | "concurrency_full";
+  "high_priority_active" | "offline" | "paused" | "concurrency_full";
 
 export type PacerClock = {
   readonly nowMs: () => number;

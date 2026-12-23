@@ -11,13 +11,7 @@ export const MIX_FRESH_LABEL = "Mix up to date";
 export const MIX_MISSING_LABEL = "No mix yet";
 
 export type RenderInvalidationReason =
-  | "cut"
-  | "clip"
-  | "envelope"
-  | "fx"
-  | "gain"
-  | "mute"
-  | "other";
+  "cut" | "clip" | "envelope" | "fx" | "gain" | "mute" | "other";
 
 export type RenderInvalidationView = {
   id: string;

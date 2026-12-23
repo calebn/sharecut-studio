@@ -74,11 +74,7 @@ export interface SegmentFileDownload {
 }
 
 export type SegmentDriftState =
-  | "current"
-  | "newer"
-  | "changed"
-  | "missing"
-  | "damaged";
+  "current" | "newer" | "changed" | "missing" | "damaged";
 
 export interface SegmentDriftRow {
   ref: { segment_id: string; version: number; content_sha256: string };

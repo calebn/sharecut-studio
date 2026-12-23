@@ -42,10 +42,7 @@ export type RasterParityResultMsg = {
 };
 /** What the page handles once a CPU tile has its bitmap. */
 export type RasterReply =
-  | RasterReadyMsg
-  | RasterDoneMsg
-  | RasterErrorMsg
-  | RasterParityResultMsg;
+  RasterReadyMsg | RasterDoneMsg | RasterErrorMsg | RasterParityResultMsg;
 /** What the worker posts. */
 export type RasterOutMsg = RasterReply | RasterPixelsMsg;
 

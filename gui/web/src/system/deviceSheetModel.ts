@@ -57,11 +57,7 @@ export type DeviceOutput = {
 };
 
 export type DeviceSheetState =
-  | "ready"
-  | "denied"
-  | "input-lost"
-  | "no-input"
-  | "room-tone-too-loud";
+  "ready" | "denied" | "input-lost" | "no-input" | "room-tone-too-loud";
 
 export const DEVICE_TEXT = {
   title: "Devices",

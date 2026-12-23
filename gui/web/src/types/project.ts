@@ -38,10 +38,7 @@ export type JoinMode = ClipJoinMode;
 
 /** Why a crossfade-mode join renders without an overlap. */
 export type CrossfadeBlocked =
-  | "not_abutting"
-  | "no_fade_out"
-  | "no_fade_in"
-  | "no_headroom";
+  "not_abutting" | "no_fade_out" | "no_fade_in" | "no_headroom";
 
 export interface ClipRow {
   id: string;

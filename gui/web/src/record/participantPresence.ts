@@ -3,12 +3,7 @@ import type { RecordParticipant } from "./types";
 export const HOST_PARTICIPANT_ID = "p_host";
 
 export type ParticipantPresence =
-  | "cantRecord"
-  | "declined"
-  | "left"
-  | "joining"
-  | "notInTake"
-  | "live";
+  "cantRecord" | "declined" | "left" | "joining" | "notInTake" | "live";
 
 export function presenceOf(
   person: RecordParticipant,

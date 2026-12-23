@@ -158,8 +158,7 @@ export function scriptOf(
 }
 
 export type ResolvedTarget =
-  | { kind: "ok"; wire: PendingRecordWire }
-  | { kind: "gone" };
+  { kind: "ok"; wire: PendingRecordWire } | { kind: "gone" };
 
 function sameSourceMap(a: readonly SourceSpan[], b: readonly SourceSpan[]) {
   return (

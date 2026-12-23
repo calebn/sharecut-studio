@@ -13,11 +13,7 @@ export const PRIME_TIMEOUT_SEC = 2;
 export const MAX_ABS_RATE = 4;
 
 export type CoreState =
-  | "stopped"
-  | "priming"
-  | "playing"
-  | "stopping"
-  | "parked";
+  "stopped" | "priming" | "playing" | "stopping" | "parked";
 
 export interface Segment {
   id: number;
@@ -128,12 +124,7 @@ export type EvictedMsg = {
 };
 export type FaultMsg = { type: "fault"; message: string };
 export type FromProcessor =
-  | TickMsg
-  | NeedMsg
-  | StarvedMsg
-  | EdgeMsg
-  | EvictedMsg
-  | FaultMsg;
+  TickMsg | NeedMsg | StarvedMsg | EdgeMsg | EvictedMsg | FaultMsg;
 
 const STATES: readonly string[] = [
   "stopped",

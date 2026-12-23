@@ -26,9 +26,7 @@ export const PRIORITY_VISIBLE = 0;
 export const PRIORITY_OVERSCAN = 1;
 export const PRIORITY_PREFETCH = 2;
 export type TilePriority =
-  | typeof PRIORITY_VISIBLE
-  | typeof PRIORITY_OVERSCAN
-  | typeof PRIORITY_PREFETCH;
+  typeof PRIORITY_VISIBLE | typeof PRIORITY_OVERSCAN | typeof PRIORITY_PREFETCH;
 
 /** Levels finer than the coarsest are prefetched only up to this many tiles. */
 const PREFETCH_MAX_TILES = 8;

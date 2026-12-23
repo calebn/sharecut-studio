@@ -12,12 +12,7 @@ import {
 } from "./scriptPieces";
 
 type NavKey =
-  | "ArrowLeft"
-  | "ArrowRight"
-  | "ArrowUp"
-  | "ArrowDown"
-  | "Home"
-  | "End";
+  "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End";
 
 export const isNavKey = (key: string): key is NavKey =>
   key === "ArrowLeft" ||
@@ -388,9 +383,7 @@ export function stepEdge(
 export type MarginControl = "speaker" | "time";
 
 type MarginMove =
-  | { kind: "control"; at: number }
-  | { kind: "text" }
-  | { kind: "before" };
+  { kind: "control"; at: number } | { kind: "text" } | { kind: "before" };
 
 /**
  * A key pressed on a turn's margin controls. Up and Down walk the controls,

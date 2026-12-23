@@ -10,11 +10,7 @@ import { apiFetch, HOST_KEY } from "./http";
 import type { SegmentKind } from "./segments";
 
 export type KitOfferReason =
-  | "offer"
-  | "no_clips"
-  | "already_has_segments"
-  | "no_kits"
-  | "no_usable_kits";
+  "offer" | "no_clips" | "already_has_segments" | "no_kits" | "no_usable_kits";
 
 export interface KitOfferEntry {
   segment_id: string;

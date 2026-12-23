@@ -65,11 +65,7 @@ export function keeperReclaimStuck(tracker: KeeperReclaimTracker): boolean {
 }
 
 export type KeeperReclaimResult =
-  | "reclaimed"
-  | "skipped"
-  | "held"
-  | "failed"
-  | "mismatch";
+  "reclaimed" | "skipped" | "held" | "failed" | "mismatch";
 
 /**
  * Delete a landed keeper WAV, keeping its completion `.json` as the segment

@@ -127,10 +127,7 @@ export function searchPaletteCommands(
 }
 
 export type PaletteEntryGroup =
-  | "projects"
-  | "people"
-  | "chapters"
-  | "snapshots";
+  "projects" | "people" | "chapters" | "snapshots";
 
 export const PALETTE_ENTRY_GROUP_ORDER: readonly PaletteEntryGroup[] = [
   "projects",

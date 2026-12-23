@@ -56,8 +56,7 @@ export function chapterName(chapter: { title: string }): string {
 }
 
 export type ChapterRefusalCode =
-  | "chapter_title_required"
-  | "chapter_time_taken";
+  "chapter_title_required" | "chapter_time_taken";
 
 export type ChapterRefusal<T> = {
   code: ChapterRefusalCode;

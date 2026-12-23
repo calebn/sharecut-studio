@@ -33,10 +33,7 @@ export type IceServerRefreshResult = {
 };
 
 export type IceRestartReason =
-  | "relay-promote"
-  | "ice-state"
-  | "network-change"
-  | "manual";
+  "relay-promote" | "ice-state" | "network-change" | "manual";
 
 export type RecordMeshOpts = {
   localId: string;

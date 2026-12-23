@@ -301,10 +301,7 @@ export function useWaveformStatus(
 
 /** A lane's waveform hint over the refs its clips draw. */
 export type LaneWaveformStatus =
-  | "idle"
-  | "generating"
-  | "unavailable"
-  | "ready";
+  "idle" | "generating" | "unavailable" | "ready";
 
 /**
  * Generating if any ref is generating; ready if any is ready; idle while a

@@ -310,8 +310,7 @@ export function nudgeAxis(
 }
 
 export type NudgeStop =
-  | { kind: "limit" }
-  | { kind: "boundary"; boundary: SoftBoundary };
+  { kind: "limit" } | { kind: "boundary"; boundary: SoftBoundary };
 
 /**
  * One nudge of `delta` from `value`. Hard limits always stop it. A held step

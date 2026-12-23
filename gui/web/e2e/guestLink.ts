@@ -82,8 +82,7 @@ export async function press(button: Locator, touch: boolean) {
 
 /** What a stubbed request answers: nothing at all, or this status, headers and body. */
 export type FailedAnswer =
-  | "abort"
-  | { status: number; headers?: Record<string, string>; body: string };
+  "abort" | { status: number; headers?: Record<string, string>; body: string };
 
 /** Every review request for the episode itself fails the way `fail` says. */
 export async function failBootstrap(

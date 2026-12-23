@@ -72,11 +72,7 @@ export type BootstrapDownload = {
 };
 
 export type BootstrapFailureKind =
-  | "http"
-  | "pin_mismatch"
-  | "network"
-  | "disk"
-  | "configuration";
+  "http" | "pin_mismatch" | "network" | "disk" | "configuration";
 
 /** Why a network failure happened; for support reports, never rendered. */
 export type BootstrapNetworkCause =

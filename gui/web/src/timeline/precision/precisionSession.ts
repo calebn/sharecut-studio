@@ -45,8 +45,7 @@ export interface PrecisionTarget {
 }
 
 export type PrecisionStop =
-  | { kind: "limit" }
-  | { kind: "boundary"; boundary: SoftBoundary };
+  { kind: "limit" } | { kind: "boundary"; boundary: SoftBoundary };
 
 interface Held {
   boundary: SoftBoundary;

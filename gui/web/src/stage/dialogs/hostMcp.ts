@@ -38,12 +38,7 @@ export type ActivityState =
   | { kind: "used"; ageAtReceipt: number; receivedAt: number };
 
 export type ActivityClass =
-  | "unknown"
-  | "unavailable"
-  | "never"
-  | "failed"
-  | "recent"
-  | "stale";
+  "unknown" | "unavailable" | "never" | "failed" | "recent" | "stale";
 
 export function activityFromResponse(
   r: { mounted: boolean; age_seconds: number | null },

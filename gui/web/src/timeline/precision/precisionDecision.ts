@@ -26,10 +26,7 @@ export interface PrecisionMeasures {
 }
 
 export type PrecisionReason =
-  | "zoom-fine"
-  | "target-narrow"
-  | "neighbour-close"
-  | "roomy";
+  "zoom-fine" | "target-narrow" | "neighbour-close" | "roomy";
 
 export interface PrecisionDecision {
   mode: "direct" | "precision";

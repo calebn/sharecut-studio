@@ -67,8 +67,7 @@ type Context = {
 };
 
 type ActionIntent =
-  | { kind: "restore" }
-  | { kind: "undo"; receipt: ClipBleedUndoReceipt };
+  { kind: "restore" } | { kind: "undo"; receipt: ClipBleedUndoReceipt };
 type PendingAction = ActionIntent & {
   ticket: ClipBleedActionTicket;
   context: Context;

@@ -38,8 +38,7 @@ export function unsavedOf(snapshot: RecordSnapshot): EndUnsaved | null {
 
 /** The result of a state read made for the end: its counts, or no way to know them. */
 export type EndUnsavedRead =
-  | { kind: "counts"; unsaved: EndUnsaved }
-  | { kind: "gone" };
+  { kind: "counts"; unsaved: EndUnsaved } | { kind: "gone" };
 
 export type EndRoomReadinessOptions = {
   /** A status poll that started after the stop was seen has answered. */

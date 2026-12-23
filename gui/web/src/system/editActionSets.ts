@@ -32,11 +32,7 @@ export type BarId = VerbId | MoreCommandId | SegmentedBarId;
 export type MoreRowId = MoreCommandId | "mute";
 
 export type Guard =
-  | "holdsCut"
-  | "hasGap"
-  | "host"
-  | "clipboardHasAudio"
-  | "tappedWord";
+  "holdsCut" | "hasGap" | "host" | "clipboardHasAudio" | "tappedWord";
 
 type Rule<Id> = { readonly id: Id; readonly when?: Guard };
 

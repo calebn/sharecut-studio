@@ -1436,13 +1436,7 @@ const PHONE_GUEST = {
 };
 
 type JoinState =
-  | "idle"
-  | "prompting"
-  | "denied"
-  | "lost"
-  | "ready"
-  | "switching"
-  | "storage";
+  "idle" | "prompting" | "denied" | "lost" | "ready" | "switching" | "storage";
 
 const JOIN_STATES: JoinState[] = [
   "idle",

@@ -2,19 +2,9 @@ import { reviewApiBase, shareTokenFromKey } from "../shareMode";
 import { apiFetch, HOST_KEY } from "./http";
 
 export type ExportedFileKind =
-  | "audio"
-  | "transcript"
-  | "chapters"
-  | "feed"
-  | "bounce"
-  | "part"
-  | "daw";
+  "audio" | "transcript" | "chapters" | "feed" | "bounce" | "part" | "daw";
 export type ExportedTranscriptFormat =
-  | "txt"
-  | "md"
-  | "readable.txt"
-  | "srt"
-  | "vtt";
+  "txt" | "md" | "readable.txt" | "srt" | "vtt";
 
 /** One file an export left in the export folder, as the server lists it. No host path. */
 export type ExportedFileEntry = {

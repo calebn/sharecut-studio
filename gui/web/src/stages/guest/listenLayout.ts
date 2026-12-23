@@ -18,9 +18,7 @@ export type ListenInput = {
 
 /** What fills the middle: the transcript (or its loading and failure stand-ins), else the chapters, else a Cover. */
 type ListenMiddle =
-  | { kind: "script" }
-  | { kind: "chapters" }
-  | { kind: "empty" };
+  { kind: "script" } | { kind: "chapters" } | { kind: "empty" };
 
 /** The one surface above the dock. The type allows one, so two never show at once. */
 export type ListenBottom =

@@ -10,9 +10,7 @@ export type WaveformKind = "raw" | "stem";
 
 /** One media file the viewer draws: `track:<id>`, `source:<id>` or `stem:<id>`. */
 export type MediaRef =
-  | `track:${string}`
-  | `source:${string}`
-  | `stem:${string}`;
+  `track:${string}` | `source:${string}` | `stem:${string}`;
 
 export type PyramidLevel = { spp: number; bins: number };
 

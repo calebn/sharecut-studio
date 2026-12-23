@@ -1,10 +1,7 @@
 import { isShareProjectKey, type rangeEditMode } from "../../../shareMode";
 
 export type ScriptGuest =
-  | "viewer"
-  | "commenter"
-  | "suggester"
-  | "publishedCommenter";
+  "viewer" | "commenter" | "suggester" | "publishedCommenter";
 
 export const GUEST_SCRIPT_LABEL: Record<ScriptGuest, string> = {
   viewer: "Read only",

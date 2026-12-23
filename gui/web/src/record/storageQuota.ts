@@ -7,10 +7,7 @@ import { STORAGE_UNKNOWN_COPY, storageLowCopy } from "./types";
 export const STORAGE_HEADROOM_SECONDS = 60 * 60;
 
 export type StorageHeadroomStatus =
-  | "checking"
-  | "sufficient"
-  | "low"
-  | "unknown";
+  "checking" | "sufficient" | "low" | "unknown";
 
 export type StorageHeadroom = {
   status: StorageHeadroomStatus;

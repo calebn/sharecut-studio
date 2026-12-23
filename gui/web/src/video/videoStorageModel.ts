@@ -49,10 +49,7 @@ export type ProtectedStorageKind = (typeof PROTECTED_STORAGE_KINDS)[number];
 export type EvictableCacheKind = (typeof EVICTABLE_CACHE_KINDS)[number];
 export type VideoStorageKind = ProtectedStorageKind | EvictableCacheKind;
 export type VideoStorageStatus =
-  | "ok"
-  | "approaching_cap"
-  | "over_cap"
-  | "disk_critical";
+  "ok" | "approaching_cap" | "over_cap" | "disk_critical";
 export type FreeSpacePreset = (typeof FREE_SPACE_PRESETS)[number];
 export type CloudSyncProvider = (typeof CLOUD_SYNC_PROVIDERS)[number];
 

@@ -194,9 +194,7 @@ async function restoreServerPin(displayedProjectPath: string): Promise<void> {
 }
 
 type OpenTargetOutcome =
-  | { kind: "path"; path: string }
-  | { kind: "navigated" }
-  | { kind: "done" };
+  { kind: "path"; path: string } | { kind: "navigated" } | { kind: "done" };
 
 async function resolveOpenTarget(given: string): Promise<OpenTargetOutcome> {
   if (given) {
