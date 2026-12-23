@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from podcast_mcp.engines.media_seek import MediaSeek
@@ -267,7 +267,11 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
     result: list[PlacedSource] = []
     lengths = _durations(audio)
 
-    def visit(node: Audio, at: float, ramps: tuple[GainRamp, ...], rate: float = 1.0) -> None:
+    # A lane joins its clips one inside the next, so a cut-up episode nests them thousands deep.
+    pending: list[tuple[Audio, float, tuple[GainRamp, ...], float]] = [(audio, 0.0, (), 1.0)]
+    while pending:
+        node, at, ramps, rate = pending.pop()
+        inside: list[tuple[Audio, float, tuple[GainRamp, ...], float]] = []
         match node:
             case SourceAudio():
                 body_length = lengths[id(node)]
@@ -303,30 +307,25 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
                 )
             case SequenceAudio():
                 for child in (node.head, *node.tail):
-                    visit(child, at, ramps, rate)
+                    inside.append((child, at, ramps, rate))
                     at += lengths[id(child)] * rate
             case CrossfadeAudio():
                 seam, overlap = at + lengths[id(node.left)] * rate, node.overlap_sec * rate
-                visit(
-                    node.left,
-                    at,
-                    (*ramps, GainRamp(seam - overlap, seam, False, crossfade_curve)),
-                    rate,
-                )
-                right_ramps = (*ramps, GainRamp(seam - overlap, seam, True, crossfade_curve))
-                visit(node.right, seam - overlap, right_ramps, rate)
+                fades_out = GainRamp(seam - overlap, seam, False, crossfade_curve)
+                fades_in = GainRamp(seam - overlap, seam, True, crossfade_curve)
+                inside.append((node.left, at, (*ramps, fades_out), rate))
+                inside.append((node.right, seam - overlap, (*ramps, fades_in), rate))
             case MixAudio():
                 for placed in (node.head, *node.tail):
-                    visit(placed.audio, at + placed.start_sec * rate, ramps, rate)
+                    inside.append((placed.audio, at + placed.start_sec * rate, ramps, rate))
             case SilenceAudio():
                 pass
             case MaskAudio() | OffSpeakerAudio():
-                visit(node.body, at, ramps, rate)
+                inside.append((node.body, at, ramps, rate))
             case VarispeedAudio():
                 base, target = node.rates()  # the rate the render plays, not the asked one
-                visit(node.body, at, ramps, rate * target / base)
-
-    visit(audio, 0.0, ())
+                inside.append((node.body, at, ramps, rate * target / base))
+        pending.extend(reversed(inside))
     return result
 
 
@@ -353,6 +352,29 @@ def postorder(audio: Audio) -> Iterator[Audio]:
             continue
         pending.append((node, True))
         pending.extend((child, False) for child in reversed(_audio_children(node)))
+
+
+def tree_nodes(audio: Audio) -> tuple[object, ...]:
+    """``audio`` as a flat tuple: two trees are equal exactly when their tuples are.
+
+    A lane of a thousand joined clips nests as deep, and Python refuses to hash, compare or
+    print a tree of that depth.
+    """
+    nodes: list[object] = []
+    for node in postorder(audio):
+        match node:
+            case SourceAudio() | SilenceAudio():
+                nodes.append(node)
+            case SequenceAudio():
+                nodes.append(("sequence", len(node.tail)))
+            case CrossfadeAudio():
+                nodes.append(("crossfade", node.overlap_sec))
+            case MixAudio():
+                nodes.append(("mix", node.head.start_sec, *(at.start_sec for at in node.tail)))
+            case MaskAudio() | OffSpeakerAudio() | VarispeedAudio():
+                own = (getattr(node, f.name) for f in fields(node) if f.name != "body")
+                nodes.append((type(node).__name__, *own))
+    return tuple(nodes)
 
 
 def duration(audio: Audio) -> float:
