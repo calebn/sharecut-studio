@@ -163,18 +163,29 @@ EPOCH = 1_700_000_000
 
 
 def go(repo: Repo, gh: FakeGh, *, no_push: bool = False, target: str = "main", timeout=600) -> int:
+    return run_steps(promote.Git(repo.clone), gh, no_push=no_push, target=target, timeout=timeout)
+
+
+def validate(git, gh: FakeGh, *, target: str = "main", timeout=600, run_id="77", attempt="2"):
     clock = FakeClock()
-    return promote.promote(
-        promote.Git(repo.clone),
+    return promote.validate(
+        git,
         gh,
         target=target,
-        no_push=no_push,
-        run_id="77",
-        attempt="2",
+        run_id=run_id,
+        attempt=attempt,
         timeout=timeout,
         interval=60,
         clock=promote.Clock(sleep=clock.sleep, now=clock.now, epoch=lambda: EPOCH),
     )
+
+
+def run_steps(git, gh: FakeGh, *, no_push: bool = False, target: str = "main", **kwargs) -> int:
+    """The workflow's two steps: validate, then push when validate asked for it."""
+    code, validated = validate(git, gh, target=target, **kwargs)
+    if validated is None:
+        return code
+    return promote.push(git, gh, validated, target=target, no_push=no_push)
 
 
 def test_green_run_fast_forwards_main_and_dispatches_storybook(repo: Repo) -> None:
@@ -283,7 +294,12 @@ def test_run_refuses_to_start_from_a_ref_other_than_the_release_branch(
     gh = FakeGh()
     monkeypatch.setenv("GITHUB_REF", "refs/heads/feature/x")
 
-    assert promote.main(["run"], git=promote.Git(repo.clone), gh=gh) == 1
+    git = promote.Git(repo.clone)
+    push = ["push", "--sha", repo.remote_sha("develop"), "--target-sha", repo.remote_sha("main")]
+
+    assert promote.main(["validate"], git=git, gh=gh) == 1
+    assert promote.main(push, git=git, gh=gh) == 1
+    assert repo.remote_sha("main") != repo.remote_sha("develop")
 
     assert gh.dispatched == []
 
@@ -292,7 +308,7 @@ def test_run_starts_from_the_release_branch_ref(repo: Repo, monkeypatch) -> None
     monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
     monkeypatch.setattr(promote.time, "sleep", lambda _: None)
 
-    assert promote.main(["run", "--no-push"], git=promote.Git(repo.clone), gh=FakeGh()) == 0
+    assert promote.main(["validate"], git=promote.Git(repo.clone), gh=FakeGh()) == 0
 
 
 def write_fake_gh(directory: Path, responses: Mapping[str, str]) -> Path:
@@ -697,21 +713,105 @@ def test_cli_cleanup_builds_gh_from_the_repository_env(repo: Repo, monkeypatch) 
     assert gh.cancelled == [gh.run_id("test.yml")]
 
 
-def test_cli_run_passes_flags_through(repo: Repo, monkeypatch) -> None:
+def test_cli_validate_hands_the_validated_commits_to_cli_push(
+    repo: Repo, monkeypatch, tmp_path: Path
+) -> None:
     gh = FakeGh()
     monkeypatch.setattr(promote.time, "sleep", lambda _: None)
+    develop, main_before = repo.remote_sha("develop"), repo.remote_sha("main")
+    output = tmp_path / "github_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
     assert (
         promote.main(
-            ["run", "--no-push", "--target", "main", "--run-id", "5", "--attempt", "1"],
+            ["validate", "--target", "main", "--run-id", "5", "--attempt", "1"],
             git=promote.Git(repo.clone),
             gh=gh,
         )
         == 0
     )
 
-    assert repo.remote_sha("main") != repo.remote_sha("develop")
+    assert repo.remote_sha("main") == main_before
+    assert gh.deploys() == []
     assert any(ref.endswith("-5-1") for _, ref, _ in gh.dispatched)
+    assert output.read_text() == f"sha={develop}\ntarget-sha={main_before}\n"
+
+    push = ["push", "--target", "main", "--sha", develop, "--target-sha", main_before]
+    assert promote.main([*push, "--no-push"], git=promote.Git(repo.clone), gh=gh) == 0
+    assert repo.remote_sha("main") == main_before
+    assert promote.main(push, git=promote.Git(repo.clone), gh=gh) == 0
+    assert repo.remote_sha("main") == develop
+    assert gh.deploys() == [("storybook.yml", "main", {})]
+
+
+class ExpiringTokenGit(promote.Git):
+    """Rejects a token the way GitHub rejects an installation token past its hour."""
+
+    def __init__(self, cwd: Path, expired: set[str]) -> None:
+        super().__init__(cwd)
+        self.expired = expired
+        self.tokens: list[tuple[str, str | None]] = []
+
+    def push(self, sha: str, branch: str, token: str | None = None) -> None:
+        if token in self.expired:
+            raise subprocess.CalledProcessError(128, "git", stderr="could not read Username")
+        self.tokens.append((branch, token))
+        super().push(sha, branch, token)
+
+
+def test_the_target_push_uses_the_token_minted_after_ci(repo: Repo, monkeypatch) -> None:
+    add_workflow_change(repo)
+    first, second = fake_secret("first", "-installation"), fake_secret("second", "-installation")
+    git = ExpiringTokenGit(repo.clone, expired=set())
+    monkeypatch.setenv("PROMOTE_TOKEN", first)
+
+    code, validated = validate(git, FakeGh(on_poll=lambda: git.expired.add(first)))
+    assert code == 0
+    monkeypatch.setenv("PROMOTE_TOKEN", second)
+
+    assert promote.push(git, FakeGh(), validated, target="main", no_push=False) == 0
+    assert [token for _, token in git.tokens] == [first, second]
+    assert repo.remote_sha("main") == repo.remote_sha("develop")
+
+
+def test_push_refuses_a_target_that_moved_after_validation(repo: Repo, capsys) -> None:
+    gh = FakeGh()
+    _, validated = validate(promote.Git(repo.clone), gh)
+    moved = repo.advance("main")
+
+    assert promote.push(promote.Git(repo.clone), gh, validated, target="main", no_push=False) == 1
+    assert repo.remote_sha("main") == moved
+    assert gh.deploys() == []
+    assert "main moved during the run" in capsys.readouterr().out
+
+
+def test_push_sends_the_validated_commit_even_when_develop_moved_on(repo: Repo) -> None:
+    gh = FakeGh()
+    _, validated = validate(promote.Git(repo.clone), gh)
+    develop = repo.remote_sha("develop")
+    repo.advance("develop")
+
+    assert promote.push(promote.Git(repo.clone), gh, validated, target="main", no_push=False) == 0
+    assert repo.remote_sha("main") == develop
+
+
+def test_push_refuses_a_commit_that_does_not_descend_from_the_target(repo: Repo) -> None:
+    gh = FakeGh()
+    moved = repo.advance("main")
+    diverged = promote.Validated(sha=repo.remote_sha("develop"), target_sha=moved)
+
+    assert promote.push(promote.Git(repo.clone), gh, diverged, target="main", no_push=False) == 1
+    assert repo.remote_sha("main") == moved
+    assert gh.deploys() == []
+
+
+def test_push_refuses_an_unlisted_target(repo: Repo) -> None:
+    develop = repo.remote_sha("develop")
+    validated = promote.Validated(sha=develop, target_sha=develop)
+
+    assert (
+        promote.push(promote.Git(repo.clone), FakeGh(), validated, target="x", no_push=False) == 1
+    )
 
 
 def test_base_env_override_selects_the_frozen_source(repo: Repo, monkeypatch) -> None:
@@ -738,19 +838,7 @@ class SpyGit(promote.Git):
 
 def run_with_spy(repo: Repo) -> SpyGit:
     spy = SpyGit(repo.clone)
-    clock = FakeClock()
-    code = promote.promote(
-        spy,
-        FakeGh(),
-        target="main",
-        no_push=False,
-        run_id="77",
-        attempt="2",
-        timeout=600,
-        interval=60,
-        clock=promote.Clock(sleep=clock.sleep, now=clock.now, epoch=lambda: EPOCH),
-    )
-    assert code == 0
+    assert run_steps(spy, FakeGh()) == 0
     return spy
 
 
@@ -816,18 +904,7 @@ def add_workflow_change(repo: Repo) -> None:
 
 
 def run_rejecting(repo: Repo, reject: str, gh: FakeGh) -> int:
-    clock = FakeClock()
-    return promote.promote(
-        RejectingGit(repo.clone, reject),
-        gh,
-        target="main",
-        no_push=False,
-        run_id="77",
-        attempt="2",
-        timeout=600,
-        interval=60,
-        clock=promote.Clock(sleep=clock.sleep, now=clock.now, epoch=lambda: EPOCH),
-    )
+    return run_steps(RejectingGit(repo.clone, reject), gh)
 
 
 def test_a_rejected_temp_branch_push_names_the_branch_and_stops(

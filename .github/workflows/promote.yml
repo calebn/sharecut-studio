@@ -62,16 +62,39 @@ jobs:
           permission-contents: write
           permission-workflows: write
 
+      - name: Run the full CI on the develop commit
+        id: validate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ inputs.target || 'main' }}
+          PROMOTE_TOKEN: ${{ steps.promote-app-token.outputs.token || secrets.PROMOTE_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}
+        run: python scripts/promote.py validate --target "$TARGET"
+
+      # An installation token lasts one hour and the CI above can take longer.
+      - name: Mint promote GitHub App token for the push
+        id: promote-push-token
+        if: steps.validate.outputs.sha != '' && steps.promote-app-creds.outputs.configured == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.PROMOTE_APP_ID }}
+          private-key: ${{ secrets.PROMOTE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Fast-forward the release branch to the validated develop commit
+        if: steps.validate.outputs.sha != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry-run }}
           TARGET: ${{ inputs.target || 'main' }}
-          PROMOTE_TOKEN: ${{ steps.promote-app-token.outputs.token || secrets.PROMOTE_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}
+          SHA: ${{ steps.validate.outputs.sha }}
+          TARGET_SHA: ${{ steps.validate.outputs.target-sha }}
+          PROMOTE_TOKEN: ${{ steps.promote-push-token.outputs.token || secrets.PROMOTE_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}
         run: |
-          args=(--target "$TARGET")
+          args=(--target "$TARGET" --sha "$SHA" --target-sha "$TARGET_SHA")
           if [ "$DRY_RUN" = "true" ]; then args+=(--no-push); fi
-          python scripts/promote.py run "${args[@]}"
+          python scripts/promote.py push "${args[@]}"
 
       - name: Delete this run's promote branch and sweep stale ones
         if: always()

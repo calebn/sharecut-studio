@@ -178,30 +178,52 @@ def test_promote_is_scheduled_nightly_serialised_and_privileged_for_the_push() -
     assert data["on"]["workflow_dispatch"]["inputs"]["target"]["default"] == RELEASE
 
 
-def test_promote_runs_the_script_cleans_up_always_and_never_forces() -> None:
+def promote_step(command: str) -> dict:
     steps = workflow("promote")["jobs"]["promote"]["steps"]
-    run = next(step for step in steps if "promote.py run" in step.get("run", ""))
-    assert "--no-push" in run["run"]
-    assert run["env"]["DRY_RUN"] == "${{ inputs.dry-run }}"
-    cleanup = next(step for step in steps if "promote.py cleanup" in step.get("run", ""))
+    return next(step for step in steps if f"promote.py {command}" in step.get("run", ""))
+
+
+def test_promote_validates_then_pushes_cleans_up_always_and_never_forces() -> None:
+    steps = workflow("promote")["jobs"]["promote"]["steps"]
+    validate, push = promote_step("validate"), promote_step("push")
+    cleanup = promote_step("cleanup")
+    assert steps.index(validate) < steps.index(push) < steps.index(cleanup)
+    assert validate["id"] == "validate"
+    assert "--no-push" not in validate["run"]
+    assert push["if"] == "steps.validate.outputs.sha != ''"
+    assert push["env"]["SHA"] == "${{ steps.validate.outputs.sha }}"
+    assert push["env"]["TARGET_SHA"] == "${{ steps.validate.outputs.target-sha }}"
+    assert '--sha "$SHA"' in push["run"] and '--target-sha "$TARGET_SHA"' in push["run"]
+    assert "--no-push" in push["run"]
+    assert push["env"]["DRY_RUN"] == "${{ inputs.dry-run }}"
     assert cleanup["if"] == "always()"
     assert "--force" not in (WORKFLOWS / "promote.yml").read_text(encoding="utf-8")
 
 
-def test_promote_mints_github_app_token_when_configured_with_pat_fallback() -> None:
+@pytest.mark.parametrize(
+    ("token_id", "command", "condition"),
+    [
+        ("promote-app-token", "validate", ""),
+        ("promote-push-token", "push", "steps.validate.outputs.sha != '' && "),
+    ],
+)
+def test_promote_mints_a_github_app_token_right_before_each_push_with_pat_fallback(
+    token_id: str, command: str, condition: str
+) -> None:
     steps = workflow("promote")["jobs"]["promote"]["steps"]
     creds = next(step for step in steps if step.get("id") == "promote-app-creds")
-    mint = next(step for step in steps if step.get("id") == "promote-app-token")
-    run = next(step for step in steps if "promote.py run" in step.get("run", ""))
+    mint = next(step for step in steps if step.get("id") == token_id)
+    consumer = promote_step(command)
 
-    assert steps.index(creds) < steps.index(mint) < steps.index(run)
+    assert steps.index(creds) < steps.index(mint)
+    assert steps.index(consumer) == steps.index(mint) + 1
     assert creds["env"] == {
         "APP_ID": "${{ secrets.PROMOTE_APP_ID }}",
         "PRIVATE_KEY": "${{ secrets.PROMOTE_APP_PRIVATE_KEY }}",
     }
     assert '"$GITHUB_OUTPUT"' in creds["run"]
     assert "configured=true" in creds["run"] and "configured=false" in creds["run"]
-    assert mint["if"] == "steps.promote-app-creds.outputs.configured == 'true'"
+    assert mint["if"] == f"{condition}steps.promote-app-creds.outputs.configured == 'true'"
     assert is_pinned_action(mint["uses"], "actions/create-github-app-token")
     assert mint["with"] == {
         "app-id": "${{ secrets.PROMOTE_APP_ID }}",
@@ -210,9 +232,9 @@ def test_promote_mints_github_app_token_when_configured_with_pat_fallback() -> N
         "permission-contents": "write",
         "permission-workflows": "write",
     }
-    assert (
-        run["env"]["PROMOTE_TOKEN"]
-        == "${{ steps.promote-app-token.outputs.token || secrets.PROMOTE_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}"
+    assert consumer["env"]["PROMOTE_TOKEN"] == (
+        f"${{{{ steps.{token_id}.outputs.token || secrets.PROMOTE_TOKEN"
+        " || secrets.RELEASE_PLEASE_TOKEN }}"
     )
 
 
