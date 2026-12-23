@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchVideoOverlays, type OverlayEntryResponse } from "../api";
+import { useDawStore } from "../state/dawStore";
 import {
   buildMonitorOverlaysFromResponse,
   EMPTY_MONITOR_OVERLAY_BUNDLE,
@@ -25,7 +26,7 @@ const EMPTY_FETCHED: readonly OverlayEntryResponse[] = [];
 /**
  * Hydrates live Monitor overlays: uses inline `project` overlays with zero
  * network calls when present, otherwise fetches `GET /api/video/overlays` once
- * per `(projectPath, reloadEpoch)` and fails closed silently to an empty bundle.
+ * per `(projectPath, reloadEpoch)` and after every edit, and fails closed silently to an empty bundle.
  */
 export function useVideoMonitorOverlays({
   enabled,
@@ -47,6 +48,10 @@ export function useVideoMonitorOverlays({
   );
   const hasInlineOverlays = inlineBundle.overlays.length > 0;
 
+  // Overlays only show in the history: the project in the store has none.
+  const editHead = useDawStore(
+    (s) => s.project?.history?.edit_head_id ?? s.project?.history?.head_id,
+  );
   const [fetched, setFetched] = useState<FetchedOverlayEntries | null>(null);
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
@@ -98,11 +103,12 @@ export function useVideoMonitorOverlays({
         },
         () => {
           if (!isCurrent()) return;
-          setFetched({
-            projectPath: cleanPath,
-            reloadEpoch,
-            entries: EMPTY_FETCHED,
-          });
+          // After an edit the ones on screen stay: most edits change no overlay.
+          setFetched((last) =>
+            last?.projectPath === cleanPath && last.reloadEpoch === reloadEpoch
+              ? last
+              : { projectPath: cleanPath, reloadEpoch, entries: EMPTY_FETCHED },
+          );
         },
       )
       .finally(() => {
@@ -118,7 +124,7 @@ export function useVideoMonitorOverlays({
         controllerRef.current = null;
       }
     };
-  }, [active, cleanPath, hasInlineOverlays, reloadEpoch]);
+  }, [active, cleanPath, hasInlineOverlays, editHead, reloadEpoch]);
 
   return useMemo(() => {
     if (!active) return EMPTY_MONITOR_OVERLAY_BUNDLE;

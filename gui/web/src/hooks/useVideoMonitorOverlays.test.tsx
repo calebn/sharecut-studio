@@ -1,6 +1,9 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchVideoOverlays, type OverlayListResponse } from "../api";
+import { useDawStore } from "../state/dawStore";
+import { minimalProject } from "../test/fixtures";
+import type { HistoryEntryId } from "../types/project";
 import { EMPTY_MONITOR_OVERLAY_BUNDLE } from "../video/monitorOverlays";
 import { useVideoMonitorOverlays } from "./useVideoMonitorOverlays";
 
@@ -154,6 +157,56 @@ describe("useVideoMonitorOverlays", () => {
     await waitFor(() =>
       expect(result.current).toEqual(EMPTY_MONITOR_OVERLAY_BUNDLE),
     );
+  });
+
+  it("reads them again after an edit and shows the old ones until then", async () => {
+    const title = (id: string) => ({
+      visible: true,
+      overlays: [
+        {
+          id,
+          kind: "lower_third" as const,
+          start_sec: 2,
+          end_sec: 6,
+          duration_sec: 4,
+          ref: "trk-1",
+          z: 0,
+        },
+      ],
+    });
+    vi.mocked(fetchVideoOverlays).mockResolvedValueOnce(title("before"));
+    useDawStore.setState({ project: minimalProject() });
+    const { result } = renderHook(() =>
+      useVideoMonitorOverlays({
+        enabled: true,
+        projectPath: "/ep-live.sharecut",
+        project: null,
+      }),
+    );
+    const shown = () => result.current.overlays.map((row) => row.overlayId);
+    await waitFor(() => expect(shown()).toEqual(["before"]));
+
+    vi.mocked(fetchVideoOverlays).mockResolvedValueOnce(title("after"));
+    const project = minimalProject();
+    const edit = (head: string) =>
+      act(() =>
+        useDawStore.setState({
+          project: {
+            ...project,
+            history: { ...project.history, head_id: head as HistoryEntryId },
+          },
+        }),
+      );
+    edit("h2");
+    expect(shown()).toEqual(["before"]);
+    await waitFor(() => expect(shown()).toEqual(["after"]));
+
+    vi.mocked(fetchVideoOverlays).mockRejectedValueOnce(new Error("offline"));
+    edit("h3");
+    await waitFor(() => expect(fetchVideoOverlays).toHaveBeenCalledTimes(3));
+    await act(async () => {});
+    expect(shown()).toEqual(["after"]);
+    act(() => useDawStore.setState({ project: null }));
   });
 
   it("aborts in-flight overlay requests and ignores stale responses on project switch", async () => {
