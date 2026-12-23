@@ -210,7 +210,7 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
                 raise CodedValueError(
                     "That step is no longer in History.", code="history_entry_not_found"
                 )
-            mgr._read_step(self.project, mgr.entry(self.project, index))
+            mgr.require_step(self.project, mgr.entry(self.project, index))
 
         hist.goto(before_index)
         self.project = self.ws.project

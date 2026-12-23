@@ -53,7 +53,7 @@ def revise_suggested_actions(
             )
         tip = mgr.status(project).cursor
         # Both ends must be readable, so a refusal comes before anything moves (#6580).
-        mgr._read_step(project, mgr.entry(project, tip))
+        mgr.require_step(project, mgr.entry(project, tip))
         history.goto(index - 1)
         try:
             result = apply(

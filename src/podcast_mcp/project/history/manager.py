@@ -32,6 +32,7 @@ from podcast_mcp.project.store import (
     snapshot_from_project,
     snapshots_equal,
 )
+from podcast_mcp.project.transcript_objects import referenced_objects
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
@@ -195,6 +196,16 @@ class HistoryManager:
         try:
             return self._read_snapshot(project, entry)
         except (OSError, ValueError) as exc:  # ValueError includes pydantic.ValidationError
+            raise _step_missing(entry) from exc
+
+    def require_step(self, project: EpisodeProject, entry: HistoryEntry) -> None:
+        """Refuse, before anything moves, a step whose snapshot file or words are gone."""
+        snapshot = self._read_step(project, entry)
+        reader = snapshot.object_reader() or MemoryObjects()
+        try:
+            for sha256 in referenced_objects({"transcripts": snapshot.transcripts}):
+                reader.get(sha256)
+        except ObjectUnavailableError as exc:
             raise _step_missing(entry) from exc
 
     def _head_matches(
