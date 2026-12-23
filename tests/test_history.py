@@ -1054,7 +1054,7 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
         snap = snapshot_from_project(project)
         rel = write_snapshot(project, snap, entry_id)
         assert (tmp_path / rel).read_bytes() == b"".join(snapshot_json_chunks(snap))
-        assert (tmp_path / rel).read_bytes().startswith(b'{"version":"2.29",')
+        assert (tmp_path / rel).read_bytes().startswith(b'{"version":"2.30",')
 
     # Snapshot taken BEFORE mutating transcript still writes the pre-mutation state.
     snap_before = snapshot_from_project(project)
