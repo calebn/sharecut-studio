@@ -121,14 +121,29 @@ def _recorded_size(sources: Sequence[SourceRecording], entry: LedgerEntry | None
 def _absent(
     sources: Sequence[SourceRecording], entry: LedgerEntry | None, freed: bool, bucket: _Bucket
 ) -> _Original:
-    stored = (
+    """``cloud_only`` needs a bucket this project can name and no record that its copy is bad."""
+    ours = (
         entry is not None
-        and entry.state is SyncState.STORED
-        and (bucket.profile is None or entry.profile == bucket.profile)
-        and (bucket.bucket_id is None or entry.bucket_id in (None, bucket.bucket_id))
+        and entry.profile == bucket.profile
+        and entry.bucket_id in (None, bucket.bucket_id)
     )
-    state = FileState.CLOUD_ONLY if freed or stored else FileState.MISSING
-    return _Original(state, _recorded_size(sources, entry))
+    state = entry.state if ours and entry is not None else None
+    there = bucket.bucket_id is not None and (
+        state is SyncState.STORED
+        or (
+            state is not SyncState.FAILED
+            and freed
+            and any(
+                s.storage is not None
+                and s.storage.remote is not None
+                and s.storage.remote.profile == bucket.profile
+                for s in sources
+            )
+        )
+    )
+    return _Original(
+        FileState.CLOUD_ONLY if there else FileState.MISSING, _recorded_size(sources, entry)
+    )
 
 
 def _present(
