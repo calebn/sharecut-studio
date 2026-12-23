@@ -49,7 +49,6 @@ import { pendingEditTrackIds } from "../utils/edits";
 import { EMPTY_ARR, EMPTY_CLIPS, EMPTY_OBJ } from "../utils/empty";
 import {
   COMPACT_LANE_HEIGHT,
-  FIT_GUTTER,
   LANE_HEIGHT,
   markerRowHeight,
   RULER_HEIGHT,
@@ -94,6 +93,11 @@ import {
   selectOnTimeline,
   selectSocialOnTimeline,
 } from "./selectOnTimeline";
+import {
+  clearShortLanes,
+  fitDrawnLaneHeight,
+  useShortLaneRefit,
+} from "./shortLaneFit";
 import { snapActive } from "./snapOverlay";
 import {
   FollowPlayheadChip,
@@ -108,8 +112,7 @@ import {
   type LaneFit,
   markerLaneHeight,
   markerRows,
-  resolveLaneHeight,
-  shortTouchFloorPx,
+  shortTouchFit,
   TimelineGestureProvider,
   TimelineMetricsProvider,
   useGestureStable,
@@ -483,13 +486,13 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const remPx = useRem(scrollRef);
   const shortTouchScreen = useShortTouchScreen();
   const touchLanes = fixedPlayhead || pointerKind === "coarse";
-  const shortFloorPx = shortTouchScreen ? shortTouchFloorPx(remPx) : null;
+  const shortRemPx = shortTouchScreen ? remPx : null;
   const laneFit = useMemo<LaneFit>(
     () =>
-      shortFloorPx != null
-        ? { kind: "touchShort", floorPx: shortFloorPx }
+      shortRemPx != null
+        ? shortTouchFit(shortRemPx)
         : { kind: touchLanes ? "touch" : "pointer" },
-    [shortFloorPx, touchLanes],
+    [shortRemPx, touchLanes],
   );
   const markerRowHeightPx = markerRowHeight(remPx);
   const liveMarkerLaneHeightPx = markerLaneHeight(liveRows, remPx);
@@ -506,17 +509,11 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   });
   const refitLanes = useCallback(() => {
     const inputs = fitInputsRef.current;
-    const next = resolveLaneHeight({
-      mode: inputs.mode,
-      fixedPx: inputs.fixedPx,
-      availablePx:
-        stageHeightRef.current -
-        RULER_HEIGHT -
-        inputs.markerLaneHeightPx -
-        FIT_GUTTER,
-      trackCount: inputs.trackCount,
-      fit: inputs.fit,
-    });
+    const next = fitDrawnLaneHeight(
+      scrollRef.current,
+      inputs,
+      stageHeightRef.current,
+    );
     useDawStore.getState().setDrawnLaneHeightPx(next);
     if (next !== fittedLaneHeightRef.current) {
       fittedLaneHeightRef.current = next;
@@ -597,7 +594,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     stageHeightRef.current = el.clientHeight;
     // Fixed mode ignores the stage height; the layout effect above
     // re-resolves when the mode or fixed px changes.
-    if (fitInputsRef.current.mode === "fit") {
+    const { mode, fit } = fitInputsRef.current;
+    if (mode === "fit" || fit.kind === "touchShort") {
       refitLanes();
     }
     if (useDawStore.getState().followingClientId) {
@@ -626,6 +624,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     refitLanes,
     setTimelineViewportWidth,
   ]);
+  useShortLaneRefit(scrollRef, refitLanes);
   useResizeObserver(
     [scrollRef, () => timelineHeaderEl(scrollRef.current)],
     measure,
@@ -637,6 +636,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   // estimate and a height step falls back to the saved fixed px.
   useLayoutEffect(
     () => () => {
+      clearShortLanes(scrollRef.current);
       const s = useDawStore.getState();
       s.resetTimelineViewportWidth();
       s.setDrawnLaneHeightPx(null);

@@ -88,6 +88,7 @@ function EditWorkspaceAdapter({
     project,
     scriptCollapsed,
     scriptFocus,
+    scriptYields,
     editSurface,
     setOpenSheet,
     setTimelineFocused,
@@ -101,6 +102,7 @@ function EditWorkspaceAdapter({
       project: s.project,
       scriptCollapsed: s.scriptCollapsed,
       scriptFocus: s.scriptFocus,
+      scriptYields: s.scriptYields,
       editSurface: s.editSurface,
       setOpenSheet: s.setOpenSheet,
       setTimelineFocused: s.setTimelineFocused,
@@ -196,6 +198,7 @@ function EditWorkspaceAdapter({
   const scriptShown = phone
     ? editSurface === "text"
     : scriptColumnShown({ scriptCollapsed, scriptFocus });
+  const scriptDrawn = scriptShown && (phone || scriptFocus || !scriptYields);
   // Memoized: a new element would re-render the timeline it is slotted into.
   const headers = useMemo(
     () => (
@@ -301,14 +304,14 @@ function EditWorkspaceAdapter({
   const rangeFields = inspector.rangeActionsInSheet ? null : (
     <RangeFields numeric={!phone} />
   );
-  const beside = useScriptBarForm(root, !phone && scriptShown, wordSelected);
+  const beside = useScriptBarForm(root, !phone && scriptDrawn, wordSelected);
   const besideDock = !phone && wordSelected && beside.form === "dock";
   const docked = phone || besideDock;
   const actionBar = (
     <EditActionBar
       form={docked ? "dock" : "floating"}
       root={root}
-      clear={!(scriptShown && scriptClear) || besideDock}
+      clear={!(scriptDrawn && scriptClear) || besideDock}
       revealWhenPinned={besideDock}
     />
   );
@@ -349,6 +352,7 @@ function EditWorkspaceAdapter({
       guest={guestShare}
       scriptHidden={scriptCollapsed}
       scriptFocus={scriptFocus}
+      scriptYields={scriptYields}
       scriptWidthRem={size.widthRem}
       rangeFields={rangeFields}
       actionBar={actionBar}

@@ -980,11 +980,13 @@ export function useReviewQueue(guestShare = false) {
         sourceId: word.sourceId,
         wordIndex: word.wordIndex,
       });
+      state.setPendingScriptShow(true);
       return executePointerCommand("stage.edit", { surface: "text" }).then(
         (result) => {
-          if (result.status !== "ok")
+          if (result.status !== "ok") {
             useDawStore.getState().consumeEditWordReveal(request);
-          else
+            useDawStore.getState().setPendingScriptShow(false);
+          } else
             useDawStore
               .getState()
               .requestSelectionReveal({ shownOn: ["script"] });
@@ -992,6 +994,7 @@ export function useReviewQueue(guestShare = false) {
         },
         (error: unknown) => {
           useDawStore.getState().consumeEditWordReveal(request);
+          useDawStore.getState().setPendingScriptShow(false);
           throw error;
         },
       );

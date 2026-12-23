@@ -160,6 +160,10 @@ html[data-surface="home"][data-shell] {
   grid-row: 1;
 }
 
+html[data-frame-short] .stage-frame[data-lanes-trim] .sys-app-header {
+  block-size: var(--touch-fixed);
+}
+
 .stage-frame-banners {
   grid-row: 2;
 }

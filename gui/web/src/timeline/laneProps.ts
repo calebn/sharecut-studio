@@ -1,6 +1,7 @@
 import type { LaneProps } from "../system/Lane";
 import type { TrackView } from "../types/project";
 import type { MuteState } from "../utils/audio";
+import { SHRUNK_LANE_MIN_PX } from "../utils/layout";
 import { laneColorIndex } from "./laneColors";
 
 type LaneSource = {
@@ -31,6 +32,7 @@ export function laneProps({
     name: track.label || track.id,
     colorIndex: laneColorIndex(track.role, trackIndex),
     height,
+    floorPx: SHRUNK_LANE_MIN_PX,
     start: 0,
     pxPerSecond: zoomPxPerSec,
     width,

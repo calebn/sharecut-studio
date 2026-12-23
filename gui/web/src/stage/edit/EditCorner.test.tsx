@@ -43,6 +43,16 @@ beforeEach(() => {
 });
 
 describe("EditCorner", () => {
+  it("presses the Script toggle while Script focus shows a yielded Script", () => {
+    useDawStore.setState({ scriptYields: true, scriptFocus: false });
+    render(<EditCorner />);
+    const toggle = screen.getByRole("button", { name: "Show or hide Script" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    act(() => useDawStore.setState({ scriptFocus: true }));
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    useDawStore.setState({ scriptYields: false, scriptFocus: false });
+  });
+
   it("opens and closes the eye popover without a sheet", async () => {
     const user = userEvent.setup();
     render(<EditCorner />);

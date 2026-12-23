@@ -111,6 +111,10 @@ export interface StageSliceState {
   inviteAt: InviteGroup | null;
   scriptCollapsed: boolean;
   scriptFocus: boolean;
+  /** A short touch screen's lanes took the Script's room: only Script focus draws it. Not stored. */
+  scriptYields: boolean;
+  /** A command asked for the Script from another stage; the mounted Script opens Script focus if it yields. */
+  pendingScriptShow: boolean;
   /** The Script header shows its own Clear selection, so the Action bar leaves Clear to it. */
   scriptHeaderClear: boolean;
   /** The landing stage has been chosen for this project, by rule or by the person. */
@@ -150,6 +154,13 @@ export interface StageSliceState {
   openInvite: (at?: InviteGroup) => void;
   setScriptCollapsed: (on: boolean) => void;
   setScriptFocus: (on: boolean) => void;
+  /**
+   * For whatever needs the Script on screen: one with no room
+   * ({@link scriptYields}) opens in Script focus. True when this opened it.
+   */
+  showScript: () => boolean;
+  setScriptYields: (on: boolean) => void;
+  setPendingScriptShow: (on: boolean) => void;
   setScriptHeaderClear: (shown: boolean) => void;
   setPanelScroll: (stage: StageId, key: string, top: number) => void;
   markLandingSettled: () => void;
@@ -188,6 +199,7 @@ export function stageProjectInitial(guestMode: string | null = null) {
     pendingReviewItem: null as string | null,
     recordScript: null as RecordScript | null,
     pendingEditWordReveal: null as EditWordReveal | null,
+    pendingScriptShow: false,
     pendingDeliverItem: null as PendingDeliverItem | null,
     deliverView: DELIVER_VIEW_INITIAL,
   };
@@ -301,7 +313,9 @@ export const createStageSlice: StateCreator<
           stageViews,
           ...deliverPatch,
           ...revealPatch,
-          ...(next === "edit" ? {} : { pendingEditWordReveal: null }),
+          ...(next === "edit"
+            ? {}
+            : { pendingEditWordReveal: null, pendingScriptShow: false }),
         };
       }
       const saved = s.stageViews[next];
@@ -382,6 +396,7 @@ export const createStageSlice: StateCreator<
         landingSettled: true,
         ...revealPatch,
         pendingEditWordReveal: revealWord,
+        ...(next === "edit" ? {} : { pendingScriptShow: false }),
       };
     });
     if (next !== prev && get().guestMode == null) {
@@ -395,6 +410,7 @@ export const createStageSlice: StateCreator<
     editSurface: "lanes",
     scriptCollapsed: readScriptCollapsed(),
     scriptFocus: readScriptFocus(),
+    scriptYields: false,
     scriptHeaderClear: false,
     openStage,
     setPendingRecordTarget: (pendingRecordTarget) =>
@@ -424,6 +440,16 @@ export const createStageSlice: StateCreator<
       writeScriptCollapsed(scriptCollapsed);
     },
     setScriptHeaderClear: (scriptHeaderClear) => set({ scriptHeaderClear }),
+    setScriptYields: (scriptYields) => {
+      if (get().scriptYields !== scriptYields) set({ scriptYields });
+    },
+    setPendingScriptShow: (pendingScriptShow) => set({ pendingScriptShow }),
+    showScript: () => {
+      const { scriptYields, scriptFocus, setScriptFocus } = get();
+      if (!scriptYields || scriptFocus) return false;
+      setScriptFocus(true);
+      return true;
+    },
     setScriptFocus: (scriptFocus) => {
       set({ scriptFocus });
       writeScriptFocus(scriptFocus);

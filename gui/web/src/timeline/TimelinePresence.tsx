@@ -46,7 +46,7 @@ import {
 import { rulerStep, rulerTicks } from "../system/rulerMath";
 import { useRem } from "../system/useRem";
 import type { SessionClient } from "../types/session";
-import { RULER_HEIGHT } from "../utils/layout";
+import { RULER_HEIGHT, SHRUNK_LANE_MIN_PX } from "../utils/layout";
 import { roleBubbleUp } from "../utils/roleBubble";
 import { useStableCallback } from "../utils/useStableCallback";
 import {
@@ -335,6 +335,7 @@ export const TimelinePresence = memo(function TimelinePresence({
       laneRows(
         tracks.map((t) => ({ id: t.id, height: laneHeight })),
         RULER_HEIGHT + markerLaneHeightPx,
+        SHRUNK_LANE_MIN_PX,
       ),
     [tracks, laneHeight, markerLaneHeightPx],
   );

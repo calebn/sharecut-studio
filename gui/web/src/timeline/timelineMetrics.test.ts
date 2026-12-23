@@ -11,7 +11,9 @@ import {
   markerLaneHeight,
   markerRows,
   resolveLaneHeight,
+  shortTouchFit,
   shortTouchFloorPx,
+  shrunkShortLane,
   useGestureStable,
 } from "./timelineMetrics";
 
@@ -140,7 +142,7 @@ describe("resolveLaneHeight", () => {
         fixedPx: input.fixedPx ?? 104,
         availablePx: input.availablePx ?? 205,
         trackCount: 2,
-        fit: { kind: "touchShort", floorPx: input.floorPx ?? 72 },
+        fit: { kind: "touchShort", floorPx: input.floorPx ?? 72, minPx: 64 },
       });
 
     it("drops a fixed height to the compact lane, whatever the stage", () => {
@@ -158,6 +160,58 @@ describe("resolveLaneHeight", () => {
       expect(shortTouchFloorPx(32)).toBe(104);
       expect(short({ floorPx: shortTouchFloorPx(32) })).toBe(104);
     });
+  });
+});
+
+describe("shrunkShortLane", () => {
+  const fit = (spacePx: number, trackCount = 2, floorPx = 72, minPx = 64) =>
+    shrunkShortLane({
+      spacePx,
+      headerSparePx: 4,
+      trackCount,
+      floorPx,
+      minPx,
+    });
+
+  it("keeps the floor while every track is whole at it", () => {
+    expect(fit(144)).toBeNull();
+  });
+
+  it("shrinks without the header when the space allows", () => {
+    expect(fit(130)).toEqual({ lanePx: 65, headerTrimPx: 0 });
+  });
+
+  it("trims the header when only that makes every track whole", () => {
+    expect(fit(127)).toEqual({ lanePx: 65, headerTrimPx: 4 });
+    expect(fit(124)).toEqual({ lanePx: 64, headerTrimPx: 4 });
+  });
+
+  it("keeps the floor when a track would still be cut", () => {
+    expect(fit(123)).toBeNull();
+    expect(fit(127, 3)).toBeNull();
+  });
+
+  it("leaves one track at the floor", () => {
+    expect(fit(66, 1)).toBeNull();
+  });
+
+  it("never undercuts a floor that large text raised", () => {
+    expect(fit(150, 2, 78, 78)).toBeNull();
+  });
+
+  it("never undercuts the identity chip and its meter at large text", () => {
+    const { floorPx, minPx } = shortTouchFit(20);
+    expect([floorPx, minPx]).toEqual([72, 65]);
+    expect(fit(130, 2, floorPx, minPx)).toEqual({
+      lanePx: 65,
+      headerTrimPx: 0,
+    });
+    expect(fit(126, 2, floorPx, minPx)).toEqual({
+      lanePx: 65,
+      headerTrimPx: 4,
+    });
+    expect(fit(125, 2, floorPx, minPx)).toBeNull();
+    expect(shortTouchFit(16).minPx).toBe(64);
   });
 });
 

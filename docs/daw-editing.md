@@ -750,8 +750,8 @@ cannot replace the status after another episode opens or this one reopens.
 The Script pane sits on the inline end of the Edit stage. Its divider
 (`ScriptDivider`, `role="separator"`, "Resize Script") is dragged, or moved with
 the arrow keys (1 rem, Shift 4 rem), Home and End (smallest and largest), and
-Enter or double-click resets it. **T** shows or hides Script and **Shift+T**
-focuses it. These controls do not change the episode or History. The old
+Enter or double-click resets it. **T** shows or hides Script (in Script focus it closes
+focus) and **Shift+T** focuses it. These controls do not change the episode or History. The old
 Shorter, Taller and Reset panel size buttons and the bottom editor tabs were
 removed (#2292). Phone uses the sheet's grip (tap or drag between dock, half and full)
 and has no divider.

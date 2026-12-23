@@ -14,6 +14,7 @@ type Props = {
   /** In px: the window, not the canvas. */
   width: number;
   height: number;
+  floorPx?: number;
 };
 
 /** Largest drop in dB a straight piece of a dip may span before it is cut into more pieces. */
@@ -71,8 +72,9 @@ export const ClipGainDips = memo(function ClipGainDips({
   pxPerSecond,
   width,
   height,
+  floorPx,
 }: Props) {
-  const lane = clampLaneHeight(height);
+  const lane = clampLaneHeight(height, floorPx);
   const dips = useMemo(() => clipGainDips(clips, points), [clips, points]);
   const end = start + width / pxPerSecond;
   const shown = useMemo(() => {
