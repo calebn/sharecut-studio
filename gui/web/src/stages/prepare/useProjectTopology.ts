@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { loadProjectTopology, type TrackTopologyReport } from "../../api";
 import { isShareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import type { TrackView } from "../../types/project";
-import { isAbortError } from "../../utils/apiError";
+import { listenerSet } from "../../waveform/listenerSet";
 import { buildTopologyCards, type TopologyCardModel } from "./topologyModel";
 
 function dialogueMediaKey(tracks: readonly TrackView[]): string {
@@ -17,14 +17,43 @@ function dialogueMediaKey(tracks: readonly TrackView[]): string {
     .join("|");
 }
 
-function terminalJobKey(): string {
-  return "";
+// The last report, kept while Prepare is closed. The server cannot stop a report it has
+// started, so this page has one request out at a time and never aborts it: a change that
+// arrives meanwhile is asked for once, after the answer (#6632).
+type Ask = { projectPath: string; key: string };
+type Entry = Ask & { report: TrackTopologyReport | null };
+let entry: Entry = { projectPath: "", key: "", report: null };
+let wanted: Ask | null = null;
+let asking = false;
+const changes = listenerSet();
+
+function commit(next: Entry): void {
+  entry = next;
+  changes.emit();
 }
+
+function answers(held: Entry, ask: Ask): boolean {
+  return held.projectPath === ask.projectPath && held.key === ask.key;
+}
+
+async function askUntilCurrent(): Promise<void> {
+  if (asking) return;
+  asking = true;
+  while (wanted && !answers(entry, wanted)) {
+    const ask = wanted;
+    const report = await loadProjectTopology(ask.projectPath).catch(() => null);
+    if (!report && wanted === ask) wanted = null;
+    commit({ ...ask, key: report ? ask.key : "", report });
+  }
+  asking = false;
+}
+
+const getSnapshot = () => entry;
 
 /**
  * Host-only: load dialogue track topology for Prepare when at least two
- * dialogue tracks exist (#5839). Refreshes when track media, history head, or
- * pipeline job completion changes.
+ * dialogue tracks exist (#5839). Asks again when track media, history head, or
+ * pipeline job completion changed since the last report, or after a failed one.
  */
 export function useProjectTopology(): readonly TopologyCardModel[] {
   const projectPath = useDawStore((s) => s.projectPath);
@@ -39,26 +68,23 @@ export function useProjectTopology(): readonly TopologyCardModel[] {
   const jobDoneKey =
     job && (job.status === "ok" || job.status === "error")
       ? `${job.id}:${job.status}`
-      : terminalJobKey();
+      : "";
 
-  const [report, setReport] = useState<TrackTopologyReport | null>(null);
+  const active =
+    Boolean(projectPath) &&
+    !isShareProjectKey(projectPath) &&
+    dialogueCount >= 2;
+  const key = `${mediaKey}#${historyHead}#${jobDoneKey}`;
 
   useEffect(() => {
-    if (!projectPath || isShareProjectKey(projectPath) || dialogueCount < 2) {
-      setReport(null);
-      return;
-    }
-    const controller = new AbortController();
-    void loadProjectTopology(projectPath, { signal: controller.signal })
-      .then((next) => {
-        if (!controller.signal.aborted) setReport(next);
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || isAbortError(error)) return;
-        setReport(null);
-      });
-    return () => controller.abort();
-  }, [projectPath, dialogueCount, mediaKey, historyHead, jobDoneKey]);
+    if (!active) return;
+    wanted = { projectPath, key };
+    void askUntilCurrent();
+  }, [active, projectPath, key]);
+
+  const held = useSyncExternalStore(changes.subscribe, getSnapshot);
+  const report =
+    active && held.projectPath === projectPath ? held.report : null;
 
   return useMemo(
     () => buildTopologyCards(report, project?.tracks ?? []),
