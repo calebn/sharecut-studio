@@ -61,6 +61,6 @@ export function cueNameBox(
   return Math.min(
     Math.max(cueNatural, NAME_FLOOR_REM * input.rem),
     NAME_MAX_REM * input.rem,
-    spare,
+    spare + input.slack,
   );
 }
