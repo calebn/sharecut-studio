@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { inTurn } from "../../test/inbox/stamps";
 import { savedMacFor } from "./keys";
 import {
   REASON_CLASS,
@@ -393,6 +394,7 @@ function store(
         snapshot: { attempt: "h", state, next },
       },
       call: refusal ? "upload" : "status",
+      ...inTurn(),
       linkSecret: LINK.linkSecret,
       atMs: NOW,
     } as ReplyEvent);
@@ -603,6 +605,7 @@ function twoEndings(
       type: "reply",
       reply: { kind: "refused", refused: answer, snapshot: snapshot(answer) },
       call: "upload",
+      ...inTurn(),
       linkSecret: LINK.linkSecret,
       atMs: NOW,
     });
@@ -611,6 +614,7 @@ function twoEndings(
     type: "reply",
     reply: { kind: "ok", snapshot: snapshot(answerOf(later)) },
     call: "status",
+    ...inTurn(),
     linkSecret: LINK.linkSecret,
     atMs: NOW,
   });

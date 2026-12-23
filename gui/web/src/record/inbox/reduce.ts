@@ -4,6 +4,7 @@
  */
 
 import type { Snapshot } from "./broker";
+import { hear, holding, type Stamp, strength, type Told } from "./order";
 import {
   REASON_CLASS,
   type RefusalReason,
@@ -16,11 +17,9 @@ import { finalRefusal } from "./renewal";
 
 /**
  * What was asked. `status` hears only what a new upload would be told, `upload`
- * hears of this very upload. `overtaken`: it went out before the same run was
- * refused, so it is older than that refusal. It may add progress, and what
- * nothing takes back: an ending or a revocation. It replaces nothing else.
+ * hears of this very upload.
  */
-export type Call = "status" | "upload" | "overtaken";
+export type Call = "status" | "upload";
 
 export type ReplyEvent = {
   type: "reply";
@@ -35,7 +34,7 @@ export type ReplyEvent = {
   call: Call;
   linkSecret: Uint8Array;
   atMs: number;
-};
+} & Stamp;
 
 export type AttemptEvent =
   | ReplyEvent
@@ -119,57 +118,49 @@ export function heldUp(
   }
 }
 
-function refusedNow(
-  { refused: held }: Attempt,
-  { reply, call }: ReplyEvent,
-  state: WireState | null,
-): Refused | null {
-  if (call === "overtaken") return held;
+/** The refusals of this very upload that stand after one more reply. */
+function holdsUp(standing: readonly Told[], event: ReplyEvent): Told[] {
+  const { reply, call } = event;
   if (reply.kind === "refused") {
-    return REASON_CLASS[reply.refused.reason] === "ended"
-      ? null
-      : reply.refused;
+    const over = REASON_CLASS[reply.refused.reason] === "ended";
+    return hear(standing, over ? null : reply.refused, event);
   }
-  const { next } = reply.snapshot;
-  return heldUp(call === "upload" ? null : held, next, state !== null);
+  const { next, state } = reply.snapshot;
+  const reserved = state !== null;
+  return hear(
+    standing,
+    heldUp(null, next, reserved),
+    event,
+    (held) => call === "upload" || heldUp(held, next, reserved) !== held,
+  );
 }
 
-/** How firmly an answer holds: a late one replaces only a weaker one. */
-function standing(answer: Snapshot["next"] | null | undefined): number {
-  if (answer?.kind !== "refused" || !answer.revocation) return 0;
-  return finalRefusal(answer) ? 2 : 1;
+/** No answer takes an ending back, so only its strength and order count. */
+function endedNow(attempt: Attempt, { reply, sent }: ReplyEvent) {
+  const held = {
+    ended: attempt.ended,
+    endedSent: attempt.order?.endedSent ?? 0,
+  };
+  if (reply.kind !== "refused") return held;
+  const { refused } = reply;
+  if (REASON_CLASS[refused.reason] !== "ended") return held;
+  const against =
+    held.ended === null || held.ended === "source_changed"
+      ? 0
+      : strength(held.ended);
+  const ahead = strength(refused) - against || sent - held.endedSent;
+  return ahead < 0 ? held : { ended: refused, endedSent: sent };
 }
 
-function nextNow(
-  { last }: Attempt,
-  { reply, call }: ReplyEvent,
-): Snapshot["next"] {
-  const { next } = reply.snapshot;
-  if (call !== "overtaken" || !last) return next;
-  return standing(next) > standing(last.next) ? next : last.next;
-}
-
-function endedNow(
-  { ended: held }: Attempt,
-  { reply, call }: ReplyEvent,
-): Attempt["ended"] {
-  if (
-    reply.kind !== "refused" ||
-    REASON_CLASS[reply.refused.reason] !== "ended"
-  ) {
-    return held;
-  }
-  const kept =
-    call === "overtaken" &&
-    held !== null &&
-    (held === "source_changed" || standing(reply.refused) <= standing(held));
-  return kept ? held : reply.refused;
+/** Of a state past `uploading`, only what bars a new upload is worth keeping. */
+function outlasts(ended: Attempt["ended"]): boolean {
+  return ended === "source_changed" || (ended !== null && finalRefusal(ended));
 }
 
 function answered(attempt: Attempt, event: ReplyEvent): Attempt {
-  const { reply, atMs } = event;
+  const { reply, atMs, sent } = event;
   if (reply.snapshot.attempt !== attempt.headerHash) return attempt;
-  const { frozen } = attempt;
+  const { frozen, order } = attempt;
   const incoming = reply.snapshot.state;
   const incomingProven =
     incoming?.kind === "saved" &&
@@ -179,30 +170,41 @@ function answered(attempt: Attempt, event: ReplyEvent): Attempt {
       fileSha256: frozen.fileSha256,
     });
   const held = attempt.last?.state ?? null;
-  const rank = stateRank(incoming, incomingProven);
-  const heldRank = stateRank(held, attempt.proven);
-  /* Late and of one rank, only the parts of an upload still add up. */
-  const replaces =
-    rank > heldRank ||
-    (rank === heldRank &&
-      (event.call !== "overtaken" || incoming?.kind === "uploading"));
-  const state = replaces ? union(held, incoming) : held;
+  const stateSent = order?.stateSent ?? 0;
+  const ahead =
+    stateRank(incoming, incomingProven) - stateRank(held, attempt.proven) ||
+    sent - stateSent;
+  const replaces = ahead >= 0;
+  const state = replaces ? union(held, incoming) : union(incoming, held);
   const proven = replaces ? incomingProven : attempt.proven;
   const past = pastUploading(state);
-  const ended = past ? attempt.ended : endedNow(attempt, event);
+  const { ended: ending, endedSent } = endedNow(attempt, event);
+  const ended = past && !outlasts(ending) ? null : ending;
   const terminal = ended !== null || state?.kind === "closed" || proven;
+  const next = hear(
+    order?.next ?? [],
+    reply.snapshot.next.kind === "refused" ? reply.snapshot.next : null,
+    event,
+  );
+  const refused = past || ended ? [] : holdsUp(order?.refused ?? [], event);
   return {
     ...attempt,
     last: {
       attempt: attempt.headerHash,
       state,
-      next: nextNow(attempt, event),
+      next: holding(next) ?? { kind: "grant" },
     },
     ended,
-    refused: past || ended ? null : refusedNow(attempt, event, state),
+    refused: holding(refused),
     proven,
     sealing: past || ended ? null : attempt.sealing,
     terminalAtMs: attempt.terminalAtMs ?? (terminal ? atMs : null),
+    order: {
+      stateSent: replaces ? sent : stateSent,
+      endedSent,
+      next,
+      refused,
+    },
   };
 }
 
@@ -269,32 +271,17 @@ export function aboutLink(next: Snapshot["next"]): Refused | null {
 }
 
 /**
- * The link after one file's answer. In the order they were stored, so a clock
- * that jumps cannot make an old one the newest. A take's own revocation is
- * named before anything else, so it says nothing of the link.
+ * The link after one reply. A refusal counts as much as what it names next. A
+ * take's own revocation is named before anything else, so it says nothing of
+ * the link.
  */
-export function linkAnswered(
-  link: LinkRecord,
-  { next }: Pick<Snapshot, "next">,
-): LinkRecord {
-  const said = aboutLink(next);
-  if (!said && next.kind === "refused" && next.revocation) return link;
-  const { said: held } = link;
-  const same =
-    held?.reason === said?.reason && held?.revocation === said?.revocation;
-  return same && held !== undefined ? link : { ...link, said };
-}
-
-/** The link after one reply. A refusal counts as much as what it names next. */
-export function linkReplied(
-  link: LinkRecord,
-  { reply, call }: ReplyEvent,
-): LinkRecord {
-  const about = reply.kind === "refused" ? aboutLink(reply.refused) : null;
-  if (call !== "overtaken") {
-    return linkAnswered(link, about ? { next: about } : reply.snapshot);
-  }
-  return about && standing(about) > standing(link.said)
-    ? linkAnswered(link, { next: about })
-    : link;
+export function linkReplied(link: LinkRecord, event: ReplyEvent): LinkRecord {
+  const { reply } = event;
+  const { next } = reply.snapshot;
+  const about =
+    (reply.kind === "refused" ? aboutLink(reply.refused) : null) ??
+    aboutLink(next);
+  if (!about && next.kind === "refused" && next.revocation) return link;
+  const told = hear(link.told ?? [], about, event);
+  return { ...link, told, said: holding(told) };
 }

@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { inTurn } from "../../test/inbox/stamps";
 import { savedMacFor } from "./keys";
 import type { Refused, WireState } from "./policy";
 import type { Attempt, LinkRecord } from "./records";
-import {
-  aboutLink,
-  linkReplied,
-  type ReplyEvent,
-  reduce,
-  stateRank,
-} from "./reduce";
-import { finalRefusal } from "./renewal";
+import { linkReplied, type ReplyEvent, reduce, stateRank } from "./reduce";
 
 const linkSecret = new Uint8Array(32).fill(1);
 const envelopeId = new Uint8Array(16).fill(2);
@@ -73,6 +67,7 @@ function reply(state: WireState | null, attempt = "h"): ReplyEvent {
     call: "status",
     linkSecret,
     atMs: 7,
+    ...inTurn(),
   };
 }
 
@@ -138,78 +133,115 @@ describe("reduce", () => {
     });
   });
 
-  it("keeps a refusal against calls that went out before it", () => {
-    const state = {
-      kind: "uploading",
-      parts: [],
-      manifestStaged: false,
-    } as const;
-    const next = { kind: "grant" } as const;
-    const refused = {
-      kind: "refused",
-      reason: "part_invalid",
-      revocation: null,
-    } as const;
-    const snapshot = { attempt: "h", state, next };
+  it("keeps a refusal until a call sent after it is granted", () => {
+    const refused = no("part_invalid");
     const told = reduce(fresh, {
-      ...reply(state),
-      reply: { kind: "refused", refused, snapshot },
+      ...reply(uploading()),
+      reply: presigned(refused),
       call: "upload",
+      sent: 101,
+      heard: 104,
     });
-    const heard = (call: ReplyEvent["call"]) =>
-      reduce(told, { ...reply(state), call }).refused;
-    expect(heard("overtaken")).toEqual(refused);
-    expect(heard("status")).toEqual(refused);
-    expect(heard("upload")).toBeNull();
+    const heard = (call: ReplyEvent["call"], sent: number) =>
+      reduce(told, { ...reply(uploading()), call, sent, heard: 106 }).refused;
+    /* Sent before it, or after it but before its answer was in. */
+    expect(heard("upload", 100)).toEqual(refused);
+    expect(heard("upload", 102)).toEqual(refused);
+    /* A status does not say what a presign is refused for. */
+    expect(heard("status", 105)).toEqual(refused);
+    expect(heard("upload", 105)).toBeNull();
+  });
+
+  it("keeps the ending the broker gave over a file that changed here", () => {
+    const changed = reduce(fresh, { type: "source_changed", atMs: 1 });
+    const ending = no("revoked", "consent");
+    const told = { ...reply(uploading()), reply: presigned(ending) };
+    expect(reduce(changed, told).ended).toEqual(ending);
   });
 });
 
-const no = (
+function no(
   reason: Refused["reason"],
   revocation: Refused["revocation"] = null,
-): Refused => ({ kind: "refused", reason, revocation });
-
-/** Null is a grant. The rest are each a way the broker refuses a presign. */
-const DECISIONS: readonly (Refused | null)[] = [
-  null,
-  no("presign_unavailable"),
-  no("part_invalid"),
-  no("entitlement_unavailable"),
-  no("expired"),
-  no("over_quota"),
-  no("over_budget"),
-  no("out_of_scope"),
-  no("attempt_closed"),
-  no("key_mismatch"),
-  no("revoked", "link"),
-  no("revoked", "key_retired"),
-  no("revoked", "consent"),
-  no("revoked", "guest_withdrew"),
-];
+): Refused {
+  return { kind: "refused", reason, revocation };
+}
 
 /** Of a presign alone, so a new header would still be granted. */
 const OF_THE_PART = new Set([
   "presign_unavailable",
   "part_invalid",
+  "part_conflict",
   "attempt_closed",
+  "not_uploading",
 ]);
+const GRANT = { kind: "grant" } as const;
 
-const uploading = (...parts: number[]): WireState => ({
-  kind: "uploading",
-  parts,
-  manifestStaged: false,
-});
+function uploading(...parts: number[]): WireState {
+  return { kind: "uploading", parts, manifestStaged: false };
+}
 
-function presigned(decision: Refused | null): ReplyEvent["reply"] {
-  const next =
-    decision && !OF_THE_PART.has(decision.reason)
-      ? decision
-      : ({ kind: "grant" } as const);
-  const snapshot = { attempt: "h", state: uploading(), next };
+type Said = Pick<ReplyEvent, "reply" | "call">;
+
+/** What a call for this upload is answered. Null is a grant. */
+function presigned(
+  decision: Refused | null,
+  state = uploading(),
+): ReplyEvent["reply"] {
+  const next = decision && !OF_THE_PART.has(decision.reason) ? decision : GRANT;
+  const snapshot = { attempt: "h", state, next };
   return decision
     ? { kind: "refused", refused: decision, snapshot }
     : { kind: "ok", snapshot };
 }
+
+const upload = (decision: Refused | null, state?: WireState): Said => ({
+  reply: presigned(decision, state),
+  call: "upload",
+});
+const status = (next: Refused | null, state = uploading()): Said => ({
+  reply: {
+    kind: "ok",
+    snapshot: { attempt: "h", state, next: next ?? GRANT },
+  },
+  call: "status",
+});
+
+const closed = (cause: "abandoned" | "expired"): WireState => ({
+  kind: "closed",
+  cause,
+  detail: null,
+});
+
+/** Each kind of answer the rules tell apart, to either kind of call. */
+const KINDS: readonly Said[] = [
+  upload(null, uploading(0)),
+  upload(null, uploading(1)),
+  upload(null, { kind: "staged" }),
+  upload(no("presign_unavailable")),
+  upload(no("entitlement_unavailable")),
+  upload(no("part_invalid")),
+  upload(no("expired")),
+  upload(no("no_entitlement")),
+  upload(no("over_quota")),
+  upload(no("out_of_scope")),
+  upload(no("not_uploading"), { kind: "staged" }),
+  upload(no("attempt_closed"), closed("abandoned")),
+  upload(no("part_conflict")),
+  upload(no("key_mismatch")),
+  upload(no("revoked", "link")),
+  upload(no("revoked", "key_retired")),
+  upload(no("revoked", "consent")),
+  upload(no("revoked", "guest_withdrew")),
+  status(null),
+  status(null, { kind: "needs_review" }),
+  status(null, closed("expired")),
+  status(no("expired")),
+  status(no("over_quota")),
+  status(no("entitlement_unavailable")),
+  status(no("revoked", "link")),
+  status(no("revoked", "consent")),
+];
 
 const link: LinkRecord = {
   key: "k",
@@ -223,126 +255,195 @@ const link: LinkRecord = {
   openedAtMs: 1,
 };
 
-/** The status a run opens with, then its parts' replies as they arrive. */
-function run(arrivals: readonly (Refused | null)[]) {
+type Step = { at: number; does: "send" | "hear" };
+
+/**
+ * Every way in which calls sent one after another can be answered: each reply
+ * comes after its own call, before or after any later call goes out.
+ */
+function schedules(calls: number): Step[][] {
+  const out: Step[][] = [];
+  const go = (steps: Step[], sent: number, open: readonly number[]) => {
+    if (sent === calls && !open.length) out.push(steps);
+    if (sent < calls) {
+      const step: Step = { at: sent, does: "send" };
+      go([...steps, step], sent + 1, [...open, sent]);
+    }
+    for (const at of open) {
+      const rest = open.filter((other) => other !== at);
+      go([...steps, { at, does: "hear" }], sent, rest);
+    }
+  };
+  go([], 0, []);
+  return out;
+}
+
+/** By call, the calls whose replies were in when it went out. */
+function knownTo(steps: readonly Step[], calls: number): number[][] {
+  const known: number[][] = Array.from({ length: calls }, () => []);
+  const heard: number[] = [];
+  for (const { at, does } of steps) {
+    if (does === "hear") heard.push(at);
+    else known[at] = [...heard].sort();
+  }
+  return known;
+}
+
+/** The records once a run's opening status and then `calls` were answered. */
+function run(calls: readonly Said[], steps: readonly Step[]) {
+  let now = 0;
+  const hear = (said: Said, sent: number) => {
+    now += 1;
+    const event: ReplyEvent = {
+      type: "reply",
+      ...said,
+      sent,
+      heard: now,
+      linkSecret,
+      atMs: 7,
+    };
+    attempt = reduce(attempt, event);
+    heard = linkReplied(heard, event);
+  };
   let attempt = fresh;
   let heard = link;
-  let refusedOnce = false;
-  const events: ReplyEvent[] = [
-    reply(uploading()),
-    ...arrivals.map(
-      (decision): ReplyEvent => ({
-        ...reply(null),
-        reply: presigned(decision),
-        call: "upload",
-      }),
-    ),
-  ];
-  for (const event of events) {
-    /* As `send` marks them: after the run's first refusal. */
-    const call = refusedOnce ? "overtaken" : event.call;
-    if (event.call === "upload" && event.reply.kind === "refused") {
-      refusedOnce = true;
-    }
-    attempt = reduce(attempt, { ...event, call });
-    heard = linkReplied(heard, { ...event, call });
+  hear(status(null), 0);
+  const sent: number[] = [];
+  for (const { at, does } of steps) {
+    if (does === "send") {
+      now += 1;
+      sent[at] = now;
+    } else hear(calls[at] as Said, sent[at] as number);
   }
-  const { last, ended, refused } = attempt;
-  return { next: last?.next, ended, refused, said: heard.said };
+  const { last, ended, refused, proven, sealing } = attempt;
+  return {
+    state: last?.state,
+    next: last?.next,
+    ended,
+    refused,
+    proven,
+    sends: sealing !== null,
+    said: heard.said,
+  };
 }
 
-function orders<T>(items: readonly T[]): T[][] {
-  if (items.length < 2) return [[...items]];
-  return items.flatMap((item, at) =>
-    orders(items.filter((_, i) => i !== at)).map((rest) => [item, ...rest]),
+/** Every ordered pair and triple, so every kind in every place of the order. */
+function* sequences(): Generator<Said[]> {
+  for (const a of KINDS) {
+    for (const b of KINDS) {
+      yield [a, b];
+      for (const c of KINDS) yield [a, b, c];
+    }
+  }
+}
+
+const FINAL = ["removed", "consent", "tombstone", "guest_withdrew"];
+const ENDS = ["key_mismatch", "attempt_closed", "not_uploading"];
+const HICCUPS = ["presign_unavailable", "entitlement_unavailable"];
+/** The order of strength, written out here and not taken from the code. */
+function firm({ reason, revocation }: Refused): number {
+  if (revocation) return FINAL.includes(revocation) ? 5 : 4;
+  if ([...ENDS, "part_conflict"].includes(reason)) return 3;
+  return HICCUPS.includes(reason) ? 1 : 2;
+}
+
+/** The strongest, and of equals the one sent last. */
+function strongest(said: readonly (Refused | null)[]): Refused | null {
+  return said.reduce(
+    (best, one) => (one && (!best || firm(one) >= firm(best)) ? one : best),
+    null,
   );
 }
 
-/** Every pair and triple, a grant only before the refusals, as sent. */
-function sentRuns(): (Refused | null)[][] {
-  const pairs = DECISIONS.flatMap((a) => DECISIONS.map((b) => [a, b]));
-  const triples = pairs.flatMap((pair) => DECISIONS.map((c) => [...pair, c]));
-  return [...pairs, ...triples].filter((sent) =>
-    sent.every((decision, at) => !(at && sent[at - 1] && !decision)),
+const refusalOf = (answer: ReplyEvent["reply"]["snapshot"]["next"]) =>
+  answer.kind === "refused" ? answer : null;
+
+describe("replies to calls that were out together", () => {
+  const plans = [2, 3].map((calls) =>
+    schedules(calls).map((steps) => {
+      const known = knownTo(steps, calls);
+      return { steps, known, group: JSON.stringify(known) };
+    }),
   );
-}
 
-const rank = (answer: Refused | null | undefined): number =>
-  answer?.revocation ? (finalRefusal(answer) ? 2 : 1) : 0;
-const top = (answers: readonly (Refused | null)[]) =>
-  Math.max(0, ...answers.map(rank));
-
-describe("replies to parts sent together, in every order", () => {
-  it("let the later decision win over every grant sent before it", () => {
+  /*
+   * What a call can know is only what was in when it went out. With that the
+   * same, the order in which the replies arrive must change nothing.
+   */
+  it("leave the same records in whatever order they arrive", () => {
+    /* Three calls out at once arrive in six orders. */
+    const together = plans[1]?.filter(({ known }) => !known.flat().length);
+    expect(together).toHaveLength(6);
     const wrong: string[] = [];
-    for (const sent of sentRuns()) {
-      const refusals = sent.filter((decision) => decision !== null);
-      if (refusals.length !== 1) continue;
-      const wanted = JSON.stringify(run(sent));
-      for (const arrivals of orders(sent)) {
-        if (JSON.stringify(run(arrivals)) !== wanted) {
-          wrong.push(JSON.stringify(arrivals));
+    for (const calls of sequences()) {
+      const first = new Map<string, string>();
+      for (const { steps, group } of plans[calls.length - 2] ?? []) {
+        const left = JSON.stringify(run(calls, steps));
+        const wanted = first.get(group) ?? left;
+        first.set(group, wanted);
+        if (left !== wanted && wrong.length < 5) {
+          wrong.push(`${JSON.stringify([calls, steps])}\n${wanted}\n${left}`);
         }
       }
     }
     expect(wrong).toEqual([]);
-  });
+  }, 60_000);
 
-  it("never lose a refusal to a grant, nor what nothing takes back", () => {
+  it("hold to the strongest that no later call has replaced", () => {
     const wrong: string[] = [];
-    for (const sent of sentRuns()) {
-      const refusals = sent.filter((decision) => decision !== null);
-      if (!refusals.length) continue;
-      const ends = refusals.filter((r) =>
-        ["revoked", "attempt_closed", "key_mismatch"].includes(r.reason),
-      );
-      const onLink = refusals.filter((r) => aboutLink(r));
-      const inNext = refusals.filter((r) => !OF_THE_PART.has(r.reason));
-      for (const arrivals of orders(sent)) {
-        const { next, ended, refused, said } = run(arrivals);
-        const first = arrivals.find((decision) => decision !== null);
-        const fail = (what: string) =>
-          wrong.push(`${what} ${JSON.stringify(arrivals)}`);
-        if (ends.length) {
-          if (!ended || ended === "source_changed") fail("no ending");
-          else if (rank(ended) !== top(ends)) fail("weaker ending");
-          if (refused !== null) fail("held up and ended");
-        } else if (refused?.reason !== first?.reason) {
-          fail("refused replaced");
+    for (const calls of sequences()) {
+      for (const { steps, known } of plans[calls.length - 2] ?? []) {
+        const { next, said, ended } = run(calls, steps);
+        const stands = (at: number, by = (_: number) => true) =>
+          !known.some((heard, later) => heard.includes(at) && by(later));
+        const nexts = calls.map(({ reply }) => refusalOf(reply.snapshot.next));
+        const told = strongest(nexts.filter((_, at) => stands(at)));
+        /* A take's own revocation says nothing of its link, either way. */
+        const ofTake = (at: number) =>
+          ["consent", "guest_withdrew"].includes(nexts[at]?.revocation ?? "");
+        const onLink = nexts.filter(
+          (one, at) =>
+            one?.reason !== "out_of_scope" &&
+            !ofTake(at) &&
+            stands(at, (later) => !ofTake(later)),
+        );
+        const endings = calls.map(({ reply }) =>
+          reply.kind === "refused" && firm(reply.refused) >= 3
+            ? reply.refused
+            : null,
+        );
+        const past = calls.some(
+          ({ reply }) => reply.snapshot.state?.kind !== "uploading",
+        );
+        const ending = strongest(endings);
+        const kept = past && ending && firm(ending) < 5 ? null : ending;
+        const right =
+          JSON.stringify([refusalOf(next ?? GRANT), said, ended]) ===
+          JSON.stringify([told, strongest(onLink), kept]);
+        if (!right && wrong.length < 5) {
+          wrong.push(JSON.stringify([calls, steps, next, said, ended]));
         }
-        const named = next?.kind === "refused" ? next : null;
-        if (rank(named) !== top(inNext)) fail("next lost a revocation");
-        if (first && !OF_THE_PART.has(first.reason) && !named) {
-          fail("next back to a grant");
-        }
-        if (rank(said) !== top(onLink)) fail("link lost a revocation");
-        const early = first && aboutLink(first);
-        if (early && !top(onLink) && said?.reason !== early.reason) {
-          fail("link replaced");
-        }
-        if (early === null && !top(onLink) && said) fail("link replaced");
       }
     }
     expect(wrong).toEqual([]);
-  });
+  }, 60_000);
 
-  it("still take the progress a late reply brings, and nothing staler", () => {
-    const late = (held: WireState, incoming: WireState) =>
-      reduce(reduce(fresh, reply(held)), {
-        ...reply(incoming),
-        call: "overtaken",
-      }).last?.state;
-    expect(late(uploading(0), uploading(1))).toEqual(uploading(0, 1));
-    expect(late(uploading(0), { kind: "staged" })).toEqual({ kind: "staged" });
-    for (const held of STATES) {
-      for (const incoming of STATES) {
-        if (!held.state || !incoming.state) continue;
-        if (held.state.kind === "uploading") continue;
-        const higher =
-          stateRank(incoming.state, incoming.proven) >
-          stateRank(held.state, held.proven);
-        const wanted = higher ? incoming.state : held.state;
-        expect(late(held.state, incoming.state)).toEqual(wanted);
+  it("pause an upload for the lasting reason, not for the hiccup", () => {
+    const hiccup = upload(no("presign_unavailable"));
+    for (const reason of [
+      "expired",
+      "no_entitlement",
+      "part_invalid",
+    ] as const) {
+      for (const calls of [
+        [hiccup, upload(no(reason))],
+        [upload(no(reason)), hiccup],
+        [upload(null), hiccup, upload(no(reason))],
+      ]) {
+        for (const { steps, known } of plans[calls.length - 2] ?? []) {
+          if (known.flat().length) continue;
+          expect(run(calls, steps).refused?.reason).toBe(reason);
+        }
       }
     }
   });

@@ -32,6 +32,7 @@ const STORE = [
   "get",
   "all",
   "commit",
+  "stamp",
   "withdraw",
   "withdrawals",
   "confirmWithdrawal",

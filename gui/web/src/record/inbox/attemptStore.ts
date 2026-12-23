@@ -15,7 +15,12 @@ import type {
   SendingStatus,
   Withdrawal,
 } from "./records";
-import { type AttemptEvent, linkReplied, reduce } from "./reduce";
+import {
+  type AttemptEvent,
+  linkReplied,
+  type ReplyEvent,
+  reduce,
+} from "./reduce";
 import { mayReplace } from "./renewal";
 import { concatBytes, toHex } from "./wire";
 
@@ -26,6 +31,10 @@ export type Freeze =
   | { won: true; attempt: Attempt }
   /** `existing` is the attempt in force, or null when the take is withdrawn. */
   | { won: false; existing: string | null };
+
+export type StoreEvent =
+  | Exclude<AttemptEvent, ReplyEvent>
+  | Omit<ReplyEvent, "heard">;
 
 /** What only the file system knows, for pruning. */
 export type FileFacts = {
@@ -47,6 +56,8 @@ export class StoreBlockedError extends Error {
 export interface AttemptStore {
   /** Adds the link, or only moves `openedAtMs` when its row is already there. */
   openLink(link: Omit<LinkRecord, "accepted">): Promise<void>;
+  /** Counts a call about to go out under the link. Its reply carries this. */
+  stamp(linkKey: string): Promise<number>;
   accept(
     linkKey: string,
     acceptance: NonNullable<LinkRecord["accepted"]>,
@@ -64,7 +75,8 @@ export interface AttemptStore {
   ): Promise<Freeze>;
   get(headerHash: string): Promise<Attempt | "lost">;
   all(): Promise<Attempt[]>;
-  commit(headerHash: string, event: AttemptEvent): Promise<Attempt | "lost">;
+  /** A reply is stamped as heard here, in the order the replies are stored. */
+  commit(headerHash: string, event: StoreEvent): Promise<Attempt | "lost">;
   /** Records the withdrawal and drops the content key of every attempt of it. */
   withdraw(guest: string, takeIndex: number, nowMs: number): Promise<void>;
   withdrawals(): Promise<Withdrawal[]>;
@@ -268,6 +280,15 @@ export function createAttemptStore(
       change<LinkRecord>("links", linkKey, (held) =>
         held && !held.accepted ? { ...held, accepted: acceptance } : null,
       ),
+    stamp: (linkKey) =>
+      run<number>("readwrite", ["links"], (store, done) => {
+        const links = store("links");
+        each<LinkRecord | undefined>(links.get(linkKey), (link) => {
+          const calls = (link?.calls ?? 0) + 1;
+          if (link) links.put({ ...link, calls });
+          done(calls);
+        });
+      }),
     links: () => read<LinkRecord[]>("links", (s) => s.getAll()),
     async currents() {
       const found = await read<{ segmentKey: string; headerHash: string }[]>(
@@ -392,13 +413,18 @@ export function createAttemptStore(
               done("lost");
               return;
             }
-            done(apply(attempts, stored, event));
-            if (event.type !== "reply") return;
+            if (event.type !== "reply") {
+              done(apply(attempts, stored, event));
+              return;
+            }
             const links = store("links");
             const { linkKey } = stored.frozen;
             each<LinkRecord | undefined>(links.get(linkKey), (link) => {
-              const next = link && linkReplied(link, event);
-              if (next !== link) links.put(next);
+              const heard = Math.max(link?.calls ?? 0, event.sent) + 1;
+              const reply = { ...event, heard };
+              done(apply(attempts, stored, reply));
+              if (link)
+                links.put({ ...linkReplied(link, reply), calls: heard });
             });
           });
         },

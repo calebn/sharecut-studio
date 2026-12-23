@@ -23,10 +23,10 @@ import {
   TAKE_KINDS,
   type Trouble,
 } from "../../test/inbox/reach";
+import { linkAfter } from "../../test/inbox/stamps";
 import { REASON_CLASS, type Refused, type WireState } from "./policy";
 import { COPY_UPLOADING, COPY_WITHDRAWN } from "./receipt";
 import type { Attempt } from "./records";
-import { linkAnswered } from "./reduce";
 import type { FileFact } from "./source";
 import { itemsOf, type ViewWorld } from "./view";
 
@@ -159,7 +159,7 @@ function worldOf(c: Case, net: "heard" | "silent"): ViewWorld {
   const after = links.map((link) =>
     inOrder.reduce(
       (held, { frozen, last }) =>
-        frozen.linkKey === link.key && last ? linkAnswered(held, last) : held,
+        frozen.linkKey === link.key && last ? linkAfter(held, last) : held,
       link,
     ),
   );
@@ -312,7 +312,7 @@ function wrongUnsent(c: Unsent): string[] {
     state: null,
     next: said ?? ({ kind: "grant" } as const),
   };
-  const link = linkAnswered(LINK, answered);
+  const link = linkAfter(LINK, answered);
   const withdrawal = { key: takeKey, atMs: 1, confirmed: [] };
   const [row] = itemsOf({
     nowMs: NOW,

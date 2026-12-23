@@ -91,11 +91,13 @@ export function createEffects(context: EffectContext) {
     headerHash: string,
     reply: Answered<T>,
     call: Call,
+    sent: number,
   ): Promise<Attempt | "lost"> => {
     const next = await store.commit(headerHash, {
       type: "reply",
       reply,
       call,
+      sent,
       linkSecret: link.linkSecret,
       atMs: clock.now(),
     });
@@ -159,8 +161,9 @@ export function createEffects(context: EffectContext) {
         hostReachable: () => context.page("hostReachable"),
         leading: context.leading,
         get: (headerHash) => store.get(headerHash),
-        commit: (headerHash, reply, call) =>
-          commit(effect.link, headerHash, reply, call),
+        stamp: () => store.stamp(effect.link.key),
+        commit: (headerHash, reply, call, sent) =>
+          commit(effect.link, headerHash, reply, call, sent),
         sourceChanged: async (headerHash) => {
           await store.commit(headerHash, {
             type: "source_changed",
@@ -187,6 +190,7 @@ export function createEffects(context: EffectContext) {
     attempts: readonly Attempt[],
     signal: AbortSignal,
   ): Promise<boolean[]> => {
+    const sent = await store.stamp(link.key);
     const replies = await deps.broker.status(
       authFor(link),
       attempts.map((a) => a.frozen.header),
@@ -213,7 +217,13 @@ export function createEffects(context: EffectContext) {
       mine.silentSince = null;
       mine.step = 0;
       const before = attempt.last?.state?.kind;
-      const next = await commit(link, attempt.headerHash, reply, "status");
+      const next = await commit(
+        link,
+        attempt.headerHash,
+        reply,
+        "status",
+        sent,
+      );
       /* Whatever only Try now could help with is over. */
       if (next !== "lost" && !next.refused) mine.stuck = false;
       if (next !== "lost" && next.last?.state?.kind !== before) {

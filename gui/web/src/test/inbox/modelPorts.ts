@@ -30,6 +30,7 @@ export const STORE_PORTS = [
   "get",
   "all",
   "commit",
+  "stamp",
   "withdraw",
   "withdrawals",
   "confirmWithdrawal",

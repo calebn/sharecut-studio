@@ -81,6 +81,7 @@ function neverReserved(store: AttemptStore, hash: string) {
       snapshot: { attempt: hash, state: null, next: { kind: "grant" } },
     },
     call: "status",
+    sent: 1,
     linkSecret: bytes(1),
     atMs: 100,
   });
@@ -104,7 +105,7 @@ describe("what was last said of a link", () => {
     const [store, other] = two();
     const { headerHash } = await made(store);
     const said = async () => (await other.links())[0]?.said;
-    const answer = (next: Snapshot["next"], atMs: number) =>
+    const answer = async (next: Snapshot["next"], atMs: number) =>
       store.commit(headerHash, {
         type: "reply",
         reply: {
@@ -112,6 +113,7 @@ describe("what was last said of a link", () => {
           snapshot: { attempt: headerHash, state: null, next },
         },
         call: "status",
+        sent: await store.stamp("s/p/c1/k1"),
         linkSecret: bytes(1),
         atMs,
       });
@@ -142,6 +144,56 @@ describe("what was last said of a link", () => {
       openedAtMs: 9,
     });
     expect(await said()).toEqual(refused("revoked", "link"));
+  });
+});
+
+describe("the order of the replies", () => {
+  it("is that of the calls, across tabs and a reload", async () => {
+    const factory = new IDBFactory();
+    const one = createAttemptStore(factory);
+    const other = createAttemptStore(factory);
+    const { headerHash } = await made(one);
+    const key = "s/p/c1/k1";
+    const answer = (
+      store: AttemptStore,
+      next: Snapshot["next"],
+      sent: number,
+    ) =>
+      store.commit(headerHash, {
+        type: "reply",
+        reply: {
+          kind: "ok",
+          snapshot: { attempt: headerHash, state: null, next },
+        },
+        call: "status",
+        sent,
+        linkSecret: bytes(1),
+        atMs: 100,
+      });
+    const next = async () => {
+      const attempt = await one.get(headerHash);
+      return attempt === "lost" ? attempt : attempt.last?.next;
+    };
+    const grant = { kind: "grant" } as const;
+    const removed = {
+      kind: "refused",
+      reason: "revoked",
+      revocation: "removed",
+    } as const;
+    const [early, late] = await Promise.all([one.stamp(key), other.stamp(key)]);
+    expect(early).not.toBe(late);
+    await answer(one, removed, early);
+    /* Out at the same time in the other tab: it may well be the older one. */
+    await answer(other, grant, late);
+    expect(await next()).toEqual(removed);
+    expect((await one.links())[0]?.said).toEqual(removed);
+    /* A page opened later counts on, whatever its clock says. */
+    const later = createAttemptStore(factory);
+    const after = await later.stamp(key);
+    expect(after).toBeGreaterThan(Math.max(early, late));
+    await answer(later, grant, after);
+    expect(await next()).toEqual(grant);
+    expect((await one.links())[0]?.said).toBeNull();
   });
 });
 
@@ -207,6 +259,7 @@ describe("freeze", () => {
         },
       },
       call: "status",
+      sent: 1,
       linkSecret: bytes(1),
       atMs: 100,
     });

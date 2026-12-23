@@ -33,7 +33,10 @@ export type SendDeps = {
     headerHash: string,
     reply: Answered<T>,
     call: Call,
+    sent: number,
   ) => Promise<Attempt | "lost">;
+  /** Counts a call that is about to go out, for the order of the replies. */
+  stamp: () => Promise<number>;
   sourceChanged: (headerHash: string) => Promise<unknown>;
   /** A part is in the bucket. */
   stored: (headerHash: string, seq: number) => void;
@@ -70,8 +73,6 @@ export async function driveAttempt(
   /* The intent asks again about a pause. */
   const paused =
     first.refused && REASON_CLASS[first.refused.reason] === "paused";
-  /** The run was refused, so calls still out are older news. */
-  let refusedOnce = false;
 
   const check = (): void => {
     if (signal.aborted || !deps.leading()) throw new Stop({ kind: "held" });
@@ -87,25 +88,28 @@ export async function driveAttempt(
     return next;
   };
 
-  async function take<T>(
-    reply: Reply<T>,
+  /** Makes one call and stores its answer. */
+  async function ask<T>(
+    make: () => Promise<Reply<T>>,
     call: Call = "upload",
   ): Promise<Answered<T>> {
+    check();
+    const sent = await deps.stamp();
+    check();
+    const reply = await make();
     if (reply.kind === "unreachable") {
       throw new Stop({
         kind: "unreachable",
         retryAfterMs: reply.retryAfterMs,
       });
     }
-    const known = refusedOnce ? "overtaken" : call;
-    if (call === "upload" && reply.kind === "refused") refusedOnce = true;
-    attempt = open(await deps.commit(headerHash, reply, known));
+    attempt = open(await deps.commit(headerHash, reply, call, sent));
     check();
     return reply;
   }
 
-  async function accept<T>(reply: Reply<T>): Promise<T> {
-    const answer = await take(reply);
+  async function accept<T>(make: () => Promise<Reply<T>>): Promise<T> {
+    const answer = await ask(make);
     if (answer.kind === "refused") {
       throw new Stop({ kind: "refused", refused: answer.refused });
     }
@@ -115,8 +119,8 @@ export async function driveAttempt(
   const upload = async (target: Target, body: Sealed): Promise<void> => {
     const digest = sha256(body);
     for (let tries = 0; tries < 2; tries += 1) {
-      const url = await accept(
-        await deps.broker.presign(
+      const url = await accept(() =>
+        deps.broker.presign(
           auth,
           headerHash,
           target,
@@ -205,18 +209,14 @@ export async function driveAttempt(
   };
 
   try {
-    check();
-    const [status] = await deps.broker.status(auth, [frozen.header], signal);
-    let answer = await take(
-      status ?? { kind: "unreachable", retryAfterMs: null },
-      "status",
-    );
+    let answer = await ask(async () => {
+      const [status] = await deps.broker.status(auth, [frozen.header], signal);
+      return status ?? { kind: "unreachable", retryAfterMs: null };
+    }, "status");
     if (answer.snapshot.state === null || paused) {
       check();
       if (deps.hostReachable()) return { kind: "held" };
-      answer = await take(
-        await deps.broker.intent(auth, frozen.header, signal),
-      );
+      answer = await ask(() => deps.broker.intent(auth, frozen.header, signal));
       if (answer.kind === "refused") {
         return { kind: "refused", refused: answer.refused };
       }
@@ -237,7 +237,7 @@ export async function driveAttempt(
       await upload({ kind: "manifest" }, body);
     }
     await stillSending();
-    await accept(await deps.broker.complete(auth, headerHash, signal));
+    await accept(() => deps.broker.complete(auth, headerHash, signal));
     return attempt.last?.state?.kind === "uploading"
       ? { kind: "backoff" }
       : { kind: "staged" };
