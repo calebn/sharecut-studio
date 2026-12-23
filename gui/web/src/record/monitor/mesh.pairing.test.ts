@@ -4,6 +4,17 @@ import { STALL_RETRY_BASE_MS } from "./pairRecovery";
 import type { RecordSignal, SignalPayload } from "./signalBus";
 
 type Description = { type: RTCSdpType; sdp: string };
+type Direction = "sendrecv" | "sendonly" | "recvonly" | "inactive";
+
+const sends = (d: Direction) => d === "sendrecv" || d === "sendonly";
+const receives = (d: Direction) => d === "sendrecv" || d === "recvonly";
+const directionOf = (send: boolean, recv: boolean): Direction => {
+  if (send) return recv ? "sendrecv" : "sendonly";
+  return recv ? "recvonly" : "inactive";
+};
+const sdpDirection = (description: Description | null) =>
+  (description?.sdp.match(/a=(sendrecv|sendonly|recvonly|inactive)/)?.[1] ??
+    "inactive") as Direction;
 
 let certificates = 0;
 
@@ -15,9 +26,15 @@ class ChromiumLikePC {
   remoteDescription: Description | null = null;
   gatheringDead = false;
   readonly fingerprint = `sha-256 ${++certificates}`;
-  private readonly senders: Array<{
-    track: MediaStreamTrack | null;
-    replaceTrack: (track: MediaStreamTrack | null) => Promise<void>;
+  onApplyingAnswer: (() => void) | null = null;
+  private readonly transceivers: Array<{
+    sender: {
+      track: MediaStreamTrack | null;
+      replaceTrack: (track: MediaStreamTrack | null) => Promise<void>;
+    };
+    receiver: { track: { kind: "audio" } };
+    direction: Direction;
+    currentDirection: Direction | null;
   }> = [];
   onicecandidate = null;
   ontrack = null;
@@ -31,41 +48,70 @@ class ChromiumLikePC {
     this.changed = changed;
   }
 
-  private sender(track: MediaStreamTrack | null) {
+  private transceiver(track: MediaStreamTrack | null, direction: Direction) {
     const sender = {
       track,
       replaceTrack: async (next: MediaStreamTrack | null) => {
         sender.track = next;
       },
     };
-    this.senders.push(sender);
-    return sender;
+    const transceiver = {
+      sender,
+      receiver: { track: { kind: "audio" as const } },
+      direction,
+      currentDirection: null as Direction | null,
+    };
+    this.transceivers.push(transceiver);
+    return transceiver;
   }
 
   addTrack(track: MediaStreamTrack) {
-    return this.sender(track);
+    return this.transceiver(track, "sendrecv").sender;
   }
 
-  addTransceiver() {
-    const sender = this.sender(null);
+  addTransceiver(_kind: string, init: { direction: Direction }) {
+    const added = this.transceiver(null, init.direction);
     queueMicrotask(() => this.onnegotiationneeded?.());
-    return { sender };
+    return added;
   }
 
   getSenders() {
-    return this.senders;
+    return this.transceivers.map((t) => t.sender);
   }
 
-  private describe(type: RTCSdpType): Description {
-    return { type, sdp: `v=0\r\na=fingerprint:${this.fingerprint}\r\n` };
+  getTransceivers() {
+    return this.transceivers;
+  }
+
+  sending() {
+    const current = this.transceivers[0]?.currentDirection;
+    return current ? sends(current) : false;
+  }
+
+  private describe(type: RTCSdpType, direction: Direction): Description {
+    return {
+      type,
+      sdp: `v=0\r\na=fingerprint:${this.fingerprint}\r\na=${direction}\r\n`,
+    };
   }
 
   async createOffer() {
-    return this.describe("offer");
+    return this.describe(
+      "offer",
+      this.transceivers[0]?.direction ?? "inactive",
+    );
   }
 
   async createAnswer() {
-    return this.describe("answer");
+    const offered = sdpDirection(this.remoteDescription);
+    const own = this.transceivers[0]?.direction ?? "inactive";
+    return this.describe(
+      "answer",
+      directionOf(
+        sends(own) && receives(offered),
+        receives(own) && sends(offered),
+      ),
+    );
   }
 
   private enter(state: RTCSignalingState) {
@@ -76,6 +122,10 @@ class ChromiumLikePC {
 
   async setLocalDescription(description: Description) {
     this.localDescription = description;
+    const [audio] = this.transceivers;
+    if (audio && description.type === "answer") {
+      audio.currentDirection = sdpDirection(description);
+    }
     this.enter(description.type === "offer" ? "have-local-offer" : "stable");
   }
 
@@ -92,6 +142,15 @@ class ChromiumLikePC {
       this.gatheringDead = true;
     }
     this.remoteDescription = description;
+    if (offer && this.transceivers.length === 0) {
+      this.transceiver(null, "recvonly");
+    }
+    const [audio] = this.transceivers;
+    if (audio && !offer) {
+      this.onApplyingAnswer?.();
+      const answered = sdpDirection(description);
+      audio.currentDirection = directionOf(receives(answered), sends(answered));
+    }
     this.enter(offer ? "have-remote-offer" : "stable");
   }
 
@@ -125,6 +184,12 @@ function room() {
   const errors: unknown[] = [];
   const delivered: RecordSignal[] = [];
   let lose: (msg: RecordSignal) => boolean = () => false;
+  let holding: (msg: RecordSignal) => boolean = () => false;
+  const held: RecordSignal[] = [];
+  const deliver = (msg: RecordSignal) => {
+    delivered.push(msg);
+    void members.get(msg.to)?.mesh.handleSignal(msg);
+  };
 
   const settle = () => {
     for (const [a, one] of members) {
@@ -155,8 +220,8 @@ function room() {
       const msg: RecordSignal = { type: "Signal", from: id, ...payload };
       queueMicrotask(() => {
         if (lose(msg)) return;
-        delivered.push(msg);
-        void members.get(msg.to)?.mesh.handleSignal(msg);
+        if (holding(msg)) held.push(msg);
+        else deliver(msg);
       });
     };
     const mesh = new RecordMesh({
@@ -184,6 +249,13 @@ function room() {
     delivered,
     loseWhen: (rule: (msg: RecordSignal) => boolean) => {
       lose = rule;
+    },
+    holdWhen: (rule: (msg: RecordSignal) => boolean) => {
+      holding = rule;
+    },
+    release: () => {
+      holding = () => false;
+      held.splice(0).forEach(deliver);
     },
     dispose: () => {
       for (const { mesh } of members.values()) mesh.dispose();
@@ -248,6 +320,42 @@ describe("record mesh pairing", () => {
     expect(r.errors).toEqual([]);
     r.dispose();
   });
+
+  it.each([
+    "its own offer is unanswered",
+    "the answer is being applied",
+  ] as const)(
+    "sends a mic that reaches the answering side while %s",
+    async (when) => {
+      const r = room();
+      const a = r.join("a", "guest");
+      const b = r.join("b", "guest", null);
+      a.mesh.syncPeers(["b"]);
+      b.mesh.syncPeers(["a"]);
+      await tick();
+      r.holdWhen((m) => m.description?.type === "answer");
+      await b.mesh.restartPeerIce("a", "network-change");
+      await tick();
+      expect(live(b)?.signalingState).toBe("have-local-offer");
+      const arrive = () => b.mesh.setLocalStream(microphone());
+      if (when === "its own offer is unanswered") arrive();
+      else {
+        live(b)!.onApplyingAnswer = () => {
+          live(b)!.onApplyingAnswer = null;
+          arrive();
+        };
+      }
+      await tick();
+      r.release();
+      await tick();
+      expect(live(b)?.sending()).toBe(true);
+      expect(live(b)?.signalingState).toBe("stable");
+      expect(offersFrom(r.delivered, "b")).toBe(2);
+      expect([a.pcs.length, b.pcs.length]).toEqual([1, 1]);
+      expect(r.errors).toEqual([]);
+      r.dispose();
+    },
+  );
 
   it("does not let a network change make the answering side offer first", async () => {
     const r = room();
