@@ -5,12 +5,9 @@ import { noteGuestManifestUpdating } from "../state/liveReviewSync";
 import type { FeedbackToast } from "../state/types";
 import type { ProjectView } from "../types/project";
 
-export const WAITING_FOR_SNAPSHOT =
-  "Audio is waiting for a matching project snapshot.";
-
 export const MISMATCH_GRACE_MS = 10_000;
 
-function hasActionableToast(toast: FeedbackToast | null): boolean {
+export function hasActionableToast(toast: FeedbackToast | null): boolean {
   return (
     toast !== null &&
     (toast.undo !== null ||

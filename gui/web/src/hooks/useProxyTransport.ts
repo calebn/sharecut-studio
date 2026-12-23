@@ -57,6 +57,7 @@ import {
   RECONNECT_FOR_SAVED_AUDIO,
   SHARED_AUDIO_UNAVAILABLE,
   transportUnavailableMessage,
+  WAITING_FOR_SNAPSHOT,
 } from "../utils/audioErrorLabel";
 import { sortedVolumePoints } from "../utils/envelopes";
 import { projectHasSourceAudio } from "../utils/projectMedia";
@@ -67,7 +68,6 @@ import {
   MISMATCH_GRACE_MS,
   mayAnnounceEpisodeUpdate,
   updatingMark,
-  WAITING_FOR_SNAPSHOT,
 } from "./proxyGuestSync";
 
 function noop(): void {}

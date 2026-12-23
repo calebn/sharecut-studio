@@ -67,7 +67,9 @@ If you are already following a playing episode, your Player keeps playing and
 tracks the resumed position when the other person plays again after a preview.
 
 When a guest cannot reach the server for an audio chunk, the Player shows
-**Audio failed to load**. **Retry** starts another playback attempt.
+**Audio failed to load**. **Retry** starts another playback attempt. On a phone the bar and
+the guest's player have room for the icon only, so a message says what went wrong when it
+lasts more than a moment, and the expanded Player keeps the words.
 
 Menu panels (the Project menu, the hear menu) open below their trigger, flip above it when that side has more room, stay inside the visible screen on every shell, cap to the space on that side (`min(90dvh, var(--menu-available-height))`) and scroll so **Appearance** stays reachable on short laptop heights, including when guest chrome sits above the transport. That dialog searches every runnable command by name, description, catalog keywords, category or shortcut (Enter runs the top match), disables a command that cannot run with its reason beside it, and explains that character keys apply when the timeline or transcript has focus.
 

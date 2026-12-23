@@ -16,7 +16,13 @@ import {
   pipelineJobSnapshot,
   sampleTrack,
 } from "../../test/fixtures";
-import { NO_PREVIEW_ERROR } from "../../utils/audioErrorLabel";
+import { parseHistoryEntryId } from "../../types/project";
+import {
+  NO_PREVIEW_ERROR,
+  RECONNECT_FOR_SAVED_AUDIO,
+  RELEASED_AUDIO_ASK_HOST,
+  WAITING_FOR_SNAPSHOT,
+} from "../../utils/audioErrorLabel";
 import { mixRebuildKey, staleRenderBreakdown } from "../../utils/staleRender";
 import { usePlayerProps } from "./usePlayerProps";
 
@@ -380,5 +386,106 @@ describe("usePlayerProps status for a guest", () => {
     rememberFrozenReview("tok", false);
     join(null);
     expect(props().liveSync).toBeUndefined();
+  });
+});
+
+describe("an audio error on a phone, where the player has room for its icon only", () => {
+  type Form = Parameters<typeof usePlayerProps>[0];
+  const show = (form: Form, shellBreakpoint: "phone" | "desktop") => {
+    join("comment");
+    useDawStore.setState({ feedbackToast: null, shellBreakpoint });
+    return renderHook(
+      (props: { form: Form }) => usePlayerProps(props.form, () => undefined),
+      { initialProps: { form } },
+    );
+  };
+  const fail = (audioError: string | null, forMs = 2000) => {
+    act(() => useDawStore.setState({ audioError }));
+    act(() => void vi.advanceTimersByTime(forMs));
+  };
+  const said = () => useDawStore.getState().feedbackToast;
+  const dismiss = () =>
+    act(() => useDawStore.setState({ feedbackToast: null }));
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    act(() =>
+      useDawStore.setState({
+        audioError: null,
+        feedbackToast: null,
+        shellBreakpoint: "desktop",
+      }),
+    );
+    vi.useRealTimers();
+  });
+
+  it.each(["bar", "dock"] as const)(
+    "is said in words in the %s, and again when a retry fails",
+    (form) => {
+      show(form, "phone");
+      expect(said()).toBeNull();
+      fail(RELEASED_AUDIO_ASK_HOST);
+      expect(said()).toMatchObject({
+        message: RELEASED_AUDIO_ASK_HOST,
+        tone: "error",
+      });
+      dismiss();
+      fail(null);
+      expect(said()).toBeNull();
+      fail(RELEASED_AUDIO_ASK_HOST);
+      expect(said()?.message).toBe(RELEASED_AUDIO_ASK_HOST);
+      fail("Failed to load audio (mix)");
+      expect(said()?.message).toBe("Audio failed to load.");
+    },
+  );
+
+  it("is said on a phone held sideways too", () => {
+    show("dock", "desktop");
+    act(() => useDawStore.setState({ handheldLandscape: true }));
+    fail(RELEASED_AUDIO_ASK_HOST);
+    expect(said()?.message).toBe(RELEASED_AUDIO_ASK_HOST);
+    act(() => useDawStore.setState({ handheldLandscape: false }));
+  });
+
+  it("leaves an edit's Undo alone while the sound catches up", () => {
+    const undo = parseHistoryEntryId("h-move");
+    show("bar", "phone");
+    act(() => useDawStore.getState().announceStatus("Moved clip", { undo }));
+    // A mix that is being made can hold it up for many seconds.
+    fail(WAITING_FOR_SNAPSHOT, 20_000);
+    // A save that lands in between can turn the wait into an error.
+    fail("Proxy inputs changed; retry", 5000);
+    expect(said()).toMatchObject({ message: "Moved clip", undo });
+    dismiss();
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(said()?.message).toBe("Audio error.");
+  });
+
+  it("is said once, however often the player opens and closes", () => {
+    const { rerender } = show("bar", "phone");
+    fail(RELEASED_AUDIO_ASK_HOST);
+    dismiss();
+    for (const form of ["expanded", "bar", "expanded", "bar"] as const) {
+      rerender({ form });
+      act(() => void vi.advanceTimersByTime(2000));
+    }
+    expect(said()).toBeNull();
+  });
+
+  it.each([
+    ["bar", "desktop"],
+    ["expanded", "phone"],
+  ] as const)("is left to the pill in the %s player on %s", (form, shell) => {
+    show(form, shell);
+    fail(RELEASED_AUDIO_ASK_HOST);
+    expect(said()).toBeNull();
+  });
+
+  it("says nothing of a mix that is not there yet, which has a pill of its own", () => {
+    show("bar", "phone");
+    fail(NO_PREVIEW_ERROR);
+    expect(said()).toBeNull();
+    fail(RECONNECT_FOR_SAVED_AUDIO);
+    expect(said()?.message).toBe("Reconnect for audio.");
   });
 });
