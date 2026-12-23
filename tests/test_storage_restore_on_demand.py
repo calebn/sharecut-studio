@@ -666,19 +666,45 @@ def test_cancelling_an_export_job_stops_its_restore(
     assert not original.exists() and _leftovers(original) == [] and _released(path)
 
 
+def _free_the_track_media(path: Path, profiles: ByoProfileStore, store: MemStore) -> None:
+    restore_freed(ProjectWorkspace.open(path))
+    made = load_project(path)
+    media = made.tracks[0].media
+    assert media is not None
+    made.clips[0].source_id = None
+    made.sources = [SourceRecording(id="media", path=media.path)]
+    save_project(made)
+    _sync(path, profiles, store)
+    assert _release(path, profiles, store).wire()["released"] == 1
+    store.downloads.clear()
+
+
+@pytest.mark.parametrize("freed_file", ["clip source", "track media"])
+@pytest.mark.parametrize("mode", ["edited", "original"])
 def test_the_proxy_manifest_fetches_only_when_the_person_asks_to_play(
-    api: TestClient, freed: Freed, store: MemStore
+    mode: str,
+    freed_file: str,
+    api: TestClient,
+    freed: Freed,
+    store: MemStore,
+    profiles: ByoProfileStore,
 ) -> None:
-    query = {"path": str(freed[0]), "mode": "edited"}
+    path = freed[0]
+    if freed_file == "track media":
+        _free_the_track_media(path, profiles, store)
+    query = {"path": str(path), "mode": mode}
 
     opened = api.get("/api/proxy/manifest", params=query)
 
     assert opened.status_code == 404, opened.text
-    _untouched(freed, store)
+    assert opened.headers["X-Sharecut-Error-Code"] == "source_released"
+    _settle()
+    assert store.downloads == []
 
     asked = api.get("/api/proxy/manifest", params={**query, "restore": "true"})
     _settle()
     done = api.get("/api/proxy/manifest", params=query)
 
     assert (asked.status_code, done.status_code) == (503, 200), done.text
-    _restored(freed, store)
+    _settle()
+    assert len(store.downloads) == 1
