@@ -224,7 +224,7 @@ def _scorecard(args: argparse.Namespace, parser: argparse.ArgumentParser, fixtur
     try:
         if args.ground_truth_from_fixture:
             reference = load_fixture_transcripts(fixture)
-            source = fixture / "transcripts"
+            source = fixture / "episode.sharecut"
         else:
             source = args.ground_truth.resolve()
             if output == source:
@@ -293,7 +293,7 @@ def main() -> int:
     parser.add_argument(
         "--ground-truth-from-fixture",
         action="store_true",
-        help="Use fixture transcripts/*.json as reference (real speech episodes)",
+        help="Use the fixture project's transcripts as reference (real speech episodes)",
     )
     parser.add_argument(
         "--max-duration",
@@ -333,7 +333,7 @@ def main() -> int:
     if not args.skip_accuracy:
         if args.ground_truth_from_fixture:
             ground_truth = load_fixture_transcripts(fixture)
-            ground_truth_source = str(fixture / "transcripts")
+            ground_truth_source = str(fixture / "episode.sharecut")
         elif args.ground_truth:
             gt_path = args.ground_truth.resolve()
             if gt_path.is_file():

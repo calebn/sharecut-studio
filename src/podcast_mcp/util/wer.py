@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, load_project
 from podcast_mcp.models.transcript import Transcript, TranscriptWord
 
 
@@ -139,19 +140,8 @@ def load_ground_truth_words(path: Path) -> dict[str, list[TranscriptWord]]:
 
 
 def load_fixture_transcripts(fixture: Path) -> dict[str, list[TranscriptWord]]:
-    tx_dir = fixture / "transcripts"
-    out: dict[str, list[TranscriptWord]] = {}
-    for path in sorted(tx_dir.glob("*.json")):
-        if path.stem.endswith("_combined") or path.stem == "combined":
-            continue
-        if "_" in path.stem and len(path.stem.split("_")[-1]) >= 8:
-            continue
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if "words" not in data:
-            continue
-        track_id = str(data.get("track_id") or path.stem)
-        out[track_id] = [TranscriptWord.model_validate(w) for w in data["words"]]
-    return out
+    project = load_project(fixture / EPISODE_PROJECT_FILENAME)
+    return {t.track_id: list(t.words) for t in project.transcripts if t.words}
 
 
 def clip_words_to_duration(

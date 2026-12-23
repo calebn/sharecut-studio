@@ -1071,17 +1071,20 @@ Mac frozen-sidecar check (not yet run on a Mac; the Mac release-candidate lane s
 ### Packaged CLI
 
 Fresh native runners download the finished DMG or NSIS installer from the reusable desktop
-build and run the [packaged CLI smoke](../scripts/desktop/smoke_packaged_cli.py). It opens a
-disposable copy of the checked-in episode with `info --project`. A failed download, mount,
-extraction, or launcher makes the reusable workflow fail. Each macOS leg mounts its DMG
+build and run the [packaged CLI smoke](../scripts/desktop/smoke_packaged_cli.py). The
+packaged CLI creates a disposable project (`episode init`), saves a two-word transcript in it
+(`fixture seed-transcript`), and reads the words back with `info --json`, so the bundled
+runtime writes and reads `objects/`. A failed download, mount, extraction, launcher, or word
+check makes the reusable workflow fail. Each macOS leg mounts its DMG
 read-only, runs `Contents/MacOS/sharecut-sidecar --cli`, and detaches the volume. Windows
 extracts the NSIS payload into a scratch folder and runs its console `podcast.exe` without
 executing installer hooks.
 
 The CLI can load extension code at startup. The smoke runners use a read-only workflow token
 and have no signing environment, signing secrets, or checkout credentials. Source verification
-uploads the exact script and fixture in a separate one-day harness artifact, so the smoke can
-use the build's source even when checkout needed the funnel's deploy key.
+uploads the exact script in a separate one-day harness artifact, so the smoke can use the
+build's source even when checkout needed the funnel's deploy key. The workflow also uploads
+`aligned_dialogue/episode.sharecut` and passes it to the script, which does not read it.
 
 To run the same check on an unsigned public build, select **Build unsigned macOS and Windows
 packages and run the packaged CLI smoke** when dispatching the `desktop` workflow on the commit
