@@ -91,10 +91,12 @@ export function saveStorageBucket(
   return send("/api/storage/buckets", "POST", input);
 }
 
+/** `path` is the open episode, which may have originals only in this bucket. */
 export function removeStorageBucket(
   name: string,
+  path: string,
 ): Promise<StorageBucketRemovedResponse> {
-  return send(bucketPath(name), "DELETE");
+  return send(`${bucketPath(name)}?path=${encodeURIComponent(path)}`, "DELETE");
 }
 
 export function checkStorageBucket(

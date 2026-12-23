@@ -22,6 +22,8 @@ class StorageBucketResponse(BaseModel):
 class StorageJobRef(BaseModel):
     id: str
     kind: Literal["storage_sync", "storage_restore"]
+    #: A copy job that only re-checks what is already in the bucket.
+    verify_only: bool
 
 
 class StoragePanelResponse(BaseModel):
@@ -37,6 +39,8 @@ class StoragePanelResponse(BaseModel):
     can_manage_keys: bool
     recording_open: bool
     job: StorageJobRef | None
+    #: Another episode whose copy holds the one copy slot, by folder name.
+    other_copy: str | None
 
 
 class StorageModeResponse(BaseModel):

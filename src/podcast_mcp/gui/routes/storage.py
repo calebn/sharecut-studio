@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Query, Request, Response
@@ -40,6 +40,7 @@ from podcast_mcp.services.media import (
     ByoProfile,
     ByoProfileStore,
     check_profile,
+    cloud_only_paths,
     connect_profile,
     list_profiles,
     parse_mode,
@@ -100,11 +101,43 @@ def _jobs(request: Request) -> JobManager:
     return request.app.state.jobs
 
 
-def _live_storage_job(jobs: JobManager, project_path: Path) -> dict[str, str] | None:
+def _live_storage_job(jobs: JobManager, project_path: Path) -> dict[str, Any] | None:
     for job in jobs.status(str(project_path))["jobs"]:
         if job.get("kind") in _STORAGE_KINDS and job["status"] in LIVE_JOB_STATUSES:
-            return {"id": job["id"], "kind": str(job.get("kind"))}
+            running = jobs.get_job(job["id"])
+            config = (running.config if running is not None else None) or {}
+            return {
+                "id": job["id"],
+                "kind": str(job.get("kind")),
+                "verify_only": bool(config.get("verify_only")),
+            }
     return None
+
+
+def _other_copy(jobs: JobManager, project_path: Path) -> str | None:
+    """The episode, by folder name, whose copy holds the copy slot, unless it is this one."""
+    for job in jobs.status()["jobs"]:
+        if job.get("kind") != "storage_sync" or job["status"] not in LIVE_JOB_STATUSES:
+            continue
+        running = jobs.get_job(job["id"])
+        if running is not None and running.project_path != str(project_path):
+            return Path(running.project_path).parent.name
+    return None
+
+
+def _refuse_copy_elsewhere(jobs: JobManager, project_path: Path) -> None:
+    episode = _other_copy(jobs, project_path)
+    if episode is not None:
+        message = f"A copy of {episode} is running."
+        raise coded_http_error(
+            409, {"detail": message, "projects": [episode]}, code="storage_copy_elsewhere"
+        )
+
+
+def _refuse_while_copying() -> NoReturn:
+    raise coded_http_error(
+        409, "Wait for the current copy, or stop it.", code="storage_job_running"
+    )
 
 
 def _require_keys_here(request: Request) -> None:
@@ -127,6 +160,7 @@ def project_storage(request: Request, response: Response, path: str = Query(...)
         "can_manage_keys": is_loopback_peer(request),
         "recording_open": RecordSessionService.active_session_id(project) is not None,
         "job": _live_storage_job(_jobs(request), project_path),
+        "other_copy": _other_copy(_jobs(request), project_path),
     }
 
 
@@ -134,9 +168,7 @@ def project_storage(request: Request, response: Response, path: str = Query(...)
 def project_storage_mode(body: ModeBody, request: Request) -> dict[str, bool]:
     project_path = resolve_project(body.path, request)
     if _live_storage_job(_jobs(request), project_path) is not None:
-        raise coded_http_error(
-            409, "Wait for the current copy, or stop it.", code="storage_job_running"
-        )
+        _refuse_while_copying()
     with _refusals():
         result = set_mode(
             str(project_path),
@@ -151,6 +183,7 @@ def project_storage_mode(body: ModeBody, request: Request) -> dict[str, bool]:
 @router.post("/api/project/storage/copy", status_code=202, response_model=StorageJobStartedResponse)
 def project_storage_copy(body: CopyBody, request: Request) -> dict[str, str]:
     project_path = resolve_project(body.path, request)
+    _refuse_copy_elsewhere(_jobs(request), project_path)
     with _refusals():
         job = _jobs(request).start_copy(project_path, verify_only=body.verify_only)
     return {"job_id": job.id}
@@ -183,8 +216,28 @@ def save_bucket(body: BucketBody, request: Request, response: Response) -> dict[
 
 
 @router.delete("/api/storage/buckets/{name}", response_model=StorageBucketRemovedResponse)
-def delete_bucket(name: str, request: Request) -> dict[str, bool]:
+def delete_bucket(name: str, request: Request, path: str = Query(...)) -> dict[str, bool]:
+    """Forget a bucket's key, unless a job is using it or this episode cannot do without it."""
     _require_keys_here(request)
+    project_path = resolve_project(path, request)
+    _refuse_copy_elsewhere(_jobs(request), project_path)
+    live = [j for j in _jobs(request).status()["jobs"] if j["status"] in LIVE_JOB_STATUSES]
+    if any(j.get("kind") in _STORAGE_KINDS for j in live):
+        _refuse_while_copying()
+    with _refusals():
+        project = ProjectWorkspace.open(project_path, adopt=False).project
+        only_there = (
+            project.storage is not None
+            and project.storage.byo_profile == name
+            and cloud_only_paths(project, ByoProfileStore())
+        )
+    if only_there:
+        message = "Some originals are only in this bucket. Get them back first."
+        raise coded_http_error(
+            409,
+            {"detail": message, "projects": [project_path.parent.name]},
+            code="storage_released_sources",
+        )
     try:
         removed = remove_profile(name)
     except CodedValueError as exc:

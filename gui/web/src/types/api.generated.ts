@@ -4183,6 +4183,7 @@ export interface StorageFiles {
 export interface StorageJobRef {
   id: string;
   kind: "storage_sync" | "storage_restore";
+  verify_only: boolean;
 }
 
 export interface StorageJobStartedResponse {
@@ -4204,6 +4205,7 @@ export interface StoragePanelResponse {
   can_manage_keys: boolean;
   recording_open: boolean;
   job: StorageJobRef | null;
+  other_copy: string | null;
 }
 
 export interface StorageReportWire {

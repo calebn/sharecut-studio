@@ -193,7 +193,7 @@ describe("StorageHost", () => {
     const form = await connect(user);
     expect(
       await within(form).findByText(
-        "Couldn't use nas. Check the endpoint, bucket and key.",
+        "Couldn't use nas. Check the endpoint, region, bucket and key.",
       ),
     ).toBeVisible();
     const secret =
@@ -288,7 +288,11 @@ describe("StorageHost", () => {
   });
 
   it("names the end of each kind of job", () => {
-    const run = { kind: "storage_sync" as const, bucket: "studio" };
+    const run = {
+      kind: "storage_sync" as const,
+      bucket: "studio",
+      verifyOnly: false,
+    };
     const text = (change: Partial<PipelineJobSnapshot>) =>
       storageOutcome(run, snapshot(change)).text;
     expect(text({ status: "cancelled" })).toBe(
@@ -299,12 +303,279 @@ describe("StorageHost", () => {
     );
     expect(
       text({ status: "ok", result: { stopped_for_recording: true } }),
-    ).toBe("Stopped copying while you record.");
+    ).toBe("Stopped copying because the recording room is in use.");
     expect(
       storageOutcome(
-        { kind: "storage_restore", bucket: "studio" },
+        { kind: "storage_restore", bucket: "studio", verifyOnly: false },
         snapshot({ status: "ok" }),
       ).text,
     ).toBe("Originals are back on this computer.");
   });
+});
+
+/** Follows one job for the open sheet and hands back the way to end it. */
+function heldJob() {
+  const held: { done: (job: PipelineJobSnapshot) => void } = {
+    done: () => {},
+  };
+  jobs.wait.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        held.done = resolve;
+      }),
+  );
+  return held;
+}
+
+const gone = (count: number) => ({
+  cloud_only: { count, bytes: 1024 },
+});
+
+async function openSheet() {
+  open();
+  render(<StorageHost />);
+  return screen.findByRole("dialog", { name: "Storage" });
+}
+
+describe("removing a bucket", () => {
+  const remove = () => screen.findByRole("button", { name: "Remove studio" });
+
+  it("waits for a running copy", async () => {
+    panel = storagePanel({
+      job: { id: "job-1", kind: "storage_sync", verify_only: false },
+    });
+    await openSheet();
+    expect(await remove()).toBeDisabled();
+    expect(await remove()).toHaveAccessibleDescription(
+      "Wait for the current copy, or stop it.",
+    );
+  });
+
+  it("waits until originals only in it are back", async () => {
+    panel = storagePanel({ files: gone(2) });
+    await openSheet();
+    expect(await remove()).toBeDisabled();
+    expect(await remove()).toHaveAccessibleDescription(
+      "Get 2 originals back first.",
+    );
+  });
+
+  it("sends the open episode, so the host can check it too", async () => {
+    const user = userEvent.setup();
+    await openSheet();
+    await user.click(await remove());
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(calls.find((c) => c.method === "DELETE")?.url).toBe(
+      "/api/storage/buckets/studio?path=%2Fepisodes%2Fone",
+    );
+  });
+});
+
+it("names the episode whose copy holds the slot", async () => {
+  panel = storagePanel({ other_copy: "ep-12" });
+  await openSheet();
+  const copy = await screen.findByRole("button", { name: "Copy now" });
+  expect(copy).toBeDisabled();
+  expect(copy).toHaveAccessibleDescription(
+    "A copy of ep-12 is running. Try again when it finishes.",
+  );
+});
+
+describe("checking copies", () => {
+  const check = (change: Partial<PipelineJobSnapshot>) =>
+    storageOutcome(
+      { kind: "storage_sync", bucket: "studio", verifyOnly: true },
+      snapshot(change),
+    ).text;
+
+  it("says it checked, not copied", () => {
+    expect(check({ status: "ok", result: { total: 6, stored: 6 } })).toBe(
+      "Checked 6 originals.",
+    );
+    expect(check({ status: "ok", result: { total: 6, stored: 5 } })).toBe(
+      "Checked 5 of 6 originals.",
+    );
+    expect(check({ status: "cancelled" })).toBe("Stopped checking.");
+  });
+
+  it("says the bucket couldn't be reached", () => {
+    const result = {
+      total: 6,
+      stored: 0,
+      codes: ["storage_sync_head_failed"],
+    };
+    expect(check({ status: "ok", result })).toBe(
+      "Couldn't reach studio. Nothing changed.",
+    );
+  });
+
+  it("shows a check as a check while it runs", async () => {
+    panel = storagePanel({
+      job: { id: "job-1", kind: "storage_sync", verify_only: true },
+    });
+    await openSheet();
+    expect(
+      await screen.findByRole("progressbar", { name: "Check progress" }),
+    ).toBeInTheDocument();
+    act(() => useDawStore.getState().setStorageSheetOpen(false));
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Checking copies",
+    );
+  });
+});
+
+it("does not offer a bucket a LAN browser cannot connect", async () => {
+  panel = localPanel({ can_manage_keys: false });
+  await openSheet();
+  const radio = await screen.findByRole("radio", {
+    name: "On this computer and in your bucket",
+  });
+  expect(radio).toBeDisabled();
+  expect(radio).toHaveAccessibleDescription(
+    /Connect a bucket on the computer that runs ShareCut first\./,
+  );
+});
+
+it("fills the region the endpoint names", async () => {
+  const user = userEvent.setup();
+  panel = localPanel();
+  await openSheet();
+  await user.click(
+    await screen.findByRole("button", { name: "Connect a bucket" }),
+  );
+  const form = screen.getByRole("form", { name: "Connect a bucket" });
+  const endpoint = within(form).getByLabelText("Endpoint");
+  const region = within(form).getByLabelText<HTMLInputElement>("Region");
+  for (const [url, expected] of [
+    ["https://id.r2.cloudflarestorage.com", "auto"],
+    ["https://s3.eu-west-2.amazonaws.com", "eu-west-2"],
+    ["https://s3.us-west-004.backblazeb2.com", "us-west-004"],
+    ["https://s3.amazonaws.com", "us-east-1"],
+  ] as const) {
+    await user.clear(endpoint);
+    await user.type(endpoint, url);
+    expect(region.value).toBe(expected);
+  }
+  await user.clear(region);
+  await user.type(region, "mine");
+  await user.type(endpoint, "/");
+  expect(region.value).toBe("mine");
+});
+
+describe("getting originals back", () => {
+  it("says why it failed, though the bucket can't be used", async () => {
+    const held = heldJob();
+    panel = storagePanel({
+      files: gone(1),
+      job: { id: "job-1", kind: "storage_restore", verify_only: false },
+    });
+    await openSheet();
+    await screen.findByRole("button", { name: "Stop" });
+    panel = storagePanel({
+      files: gone(1),
+      secrets_file: "/keys.json",
+      status: {
+        effective_mode: "local",
+        reason: "storage_secrets_not_private",
+      },
+    });
+    await act(async () => {
+      held.done(
+        snapshot({
+          kind: "storage_restore",
+          status: "error",
+          error_code: "source_released",
+        }),
+      );
+    });
+    expect(
+      await screen.findByText(/Couldn't get every original back/),
+    ).toBeVisible();
+    const back = screen.getByRole("button", { name: "Get originals back" });
+    expect(back).toBeDisabled();
+    expect(back).toHaveAccessibleDescription(
+      "Make the key file private first.",
+    );
+  });
+
+  it("does not claim success while some are still in the bucket", () => {
+    expect(
+      storageOutcome(
+        { kind: "storage_restore", bucket: "studio", verifyOnly: false },
+        snapshot({ status: "ok", result: { remaining: 2 } }),
+      ).text,
+    ).toBe("2 originals are still only in studio.");
+  });
+});
+
+it("offers the other bucket when the episode's isn't connected", async () => {
+  panel = storagePanel({
+    buckets: [{ ...STUDIO_BUCKET, name: "other" }],
+    status: {
+      effective_mode: "local",
+      reason: "storage_profile_missing",
+    },
+    files: { missing: { count: 2, bytes: 1024 } },
+  });
+  await openSheet();
+  const select = await screen.findByRole("combobox", { name: "Bucket" });
+  expect(
+    within(select).getByRole("option", { name: "studio (not connected)" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/can't be found/)).toBeNull();
+});
+
+it("says which name to reconnect when originals are only there", async () => {
+  const user = userEvent.setup();
+  panel = storagePanel({
+    buckets: [{ ...STUDIO_BUCKET, name: "other" }],
+    status: { effective_mode: "local", reason: "storage_profile_missing" },
+  });
+  const read = fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) =>
+    input === "/api/project/storage/mode"
+      ? new Response(JSON.stringify({ detail: "no" }), {
+          status: 409,
+          headers: { "X-Sharecut-Error-Code": "storage_released_sources" },
+        })
+      : read(input, init),
+  );
+  await openSheet();
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: "Bucket" }),
+    "other",
+  );
+  expect(
+    await screen.findByText(
+      "Some originals are only in studio. Connect it under that name and get them back first.",
+    ),
+  ).toBeVisible();
+});
+
+it("names the name, not the bucket, when the name is taken", async () => {
+  const user = userEvent.setup();
+  panel = localPanel();
+  saveReply = () =>
+    new Response(JSON.stringify({ detail: "no" }), {
+      status: 409,
+      headers: { "X-Sharecut-Error-Code": "storage_profile_exists" },
+    });
+  await openSheet();
+  await user.click(
+    await screen.findByRole("button", { name: "Connect a bucket" }),
+  );
+  const form = screen.getByRole("form", { name: "Connect a bucket" });
+  await user.type(within(form).getByLabelText("Endpoint"), "https://nas.test");
+  await user.type(within(form).getByLabelText("Bucket"), "shows");
+  const name = within(form).getByLabelText("Name");
+  await user.clear(name);
+  await user.type(name, "backup");
+  await user.type(within(form).getByLabelText("Access key ID"), "a");
+  await user.type(within(form).getByLabelText("Secret access key"), "b");
+  await user.click(within(form).getByRole("button", { name: "Connect" }));
+  expect(
+    await within(form).findByText(
+      "You already have a bucket called backup. Choose another name.",
+    ),
+  ).toBeVisible();
 });

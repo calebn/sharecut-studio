@@ -436,12 +436,25 @@ export const TOAST_COPY = {
     `Copied ${count} ${plural(count, "original")} to ${bucket}.`,
   "storage.copiedSome": (stored: number, total: number) =>
     `Copied ${stored} of ${total} ${plural(total, "original")}.`,
+  "storage.checked": (count: number) =>
+    `Checked ${count} ${plural(count, "original")}.`,
+  "storage.checkedSome": (stored: number, total: number) =>
+    `Checked ${stored} of ${total} ${plural(total, "original")}.`,
+  "storage.checking": "Checking copies",
+  "storage.checkStopped": "Stopped checking.",
+  "storage.checkUnreachable": (bucket: string) =>
+    `Couldn't reach ${bucket}. Nothing changed.`,
+  "storage.copyUnreachable": (bucket: string) =>
+    `Couldn't reach ${bucket}. Try again.`,
   "storage.copying": "Copying originals",
   "storage.gettingBack": "Getting originals back",
   "storage.gotBack": "Originals are back on this computer.",
+  "storage.stillThere": (count: number, bucket: string) =>
+    `${count} ${plural(count, "original")} ${count === 1 ? "is" : "are"} still only in ${bucket}.`,
   "storage.stopFailed": "Couldn't stop. Try again.",
   "storage.stopped": "Stopped copying. Finished copies are kept.",
-  "storage.stoppedForRecording": "Stopped copying while you record.",
+  "storage.stoppedForRecording":
+    "Stopped copying because the recording room is in use.",
   "timeline.chooseTrack": "Choose at least one track",
   "timeline.edgeSaved": (noun: string) => `${noun} saved`,
   "timeline.rangeSelected": (startSec: number, endSec: number) =>

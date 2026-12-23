@@ -11,13 +11,18 @@ import {
 import { useViewportClass } from "../hooks/useViewportClass";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
+import { ApiError } from "../utils/apiError";
 import {
   type StorageSection,
   StorageSheet,
   type StorageSheetError,
   type StorageSheetProps,
 } from "./StorageSheet";
-import { holdingEpisodes, storageErrorCopy } from "./storageCopy";
+import {
+  type ErrorContext,
+  holdingEpisodes,
+  storageErrorCopy,
+} from "./storageCopy";
 import {
   followStorageRun,
   type StorageJobKind,
@@ -64,7 +69,7 @@ function Storage({ projectPath }: { projectPath: string }) {
     busy: string,
     section: StorageSection,
     work: () => Promise<Partial<Scoped> | undefined>,
-    bucket = panel?.status.byo_profile,
+    context: ErrorContext = { bucket: panel?.status.byo_profile },
   ) => {
     patch({ busy, error: null, checked: null, note: null });
     try {
@@ -75,23 +80,41 @@ function Storage({ projectPath }: { projectPath: string }) {
         busy: null,
         error: {
           section,
-          text: storageErrorCopy(error, { bucket }),
-          ...(episodes.length ? { episodes } : {}),
+          text: storageErrorCopy(error, {
+            ...context,
+            episode: episodes[0],
+          }),
+          // The line for a running copy already names its episode.
+          ...(episodes.length &&
+          !(
+            error instanceof ApiError && error.code === "storage_copy_elsewhere"
+          )
+            ? { episodes }
+            : {}),
         },
       });
     }
     await reload();
   };
 
-  const follow = (jobId: string, kind: StorageJobKind) =>
-    followStorageRun(projectPath, jobId, kind, panel?.status.byo_profile ?? "");
+  const follow = (jobId: string, kind: StorageJobKind, verifyOnly = false) =>
+    followStorageRun(
+      projectPath,
+      jobId,
+      kind,
+      panel?.status.byo_profile ?? "",
+      verifyOnly,
+    );
 
   const save = async (input: BucketInput, use: boolean) => {
     try {
       await saveStorageBucket(input);
     } catch (error) {
+      const named =
+        input.replace ||
+        (error instanceof ApiError && error.code === "storage_profile_exists");
       return storageErrorCopy(error, {
-        bucket: input.replace ? input.name : input.bucket,
+        bucket: named ? input.name : input.bucket,
       });
     }
     if (use) {
@@ -130,13 +153,13 @@ function Storage({ projectPath }: { projectPath: string }) {
               ? { note: `Copies already in ${from} stay there.` }
               : undefined;
           },
-          bucket,
+          { bucket: panel?.status.byo_profile, switching: true },
         )
       }
       onCopy={(verifyOnly) =>
         void act("copy", "copies", async () => {
           const { job_id } = await startStorageCopy(projectPath, verifyOnly);
-          follow(job_id, "storage_sync");
+          follow(job_id, "storage_sync", verifyOnly);
           return undefined;
         })
       }
@@ -156,10 +179,10 @@ function Storage({ projectPath }: { projectPath: string }) {
           `remove:${name}`,
           "buckets",
           async () => {
-            await removeStorageBucket(name);
+            await removeStorageBucket(name, projectPath);
             return undefined;
           },
-          name,
+          { bucket: name },
         )
       }
       onCheck={(name) =>
@@ -170,7 +193,7 @@ function Storage({ projectPath }: { projectPath: string }) {
             const { reachable } = await checkStorageBucket(name);
             return { checked: { name, reachable } };
           },
-          name,
+          { bucket: name },
         )
       }
     />

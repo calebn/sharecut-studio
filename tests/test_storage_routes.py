@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from tests.test_storage_restore import ALPHA, BRAVO, _make
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
+from podcast_mcp.services.jobs import restore_job
 from podcast_mcp.services.media import (
     storage_connect,
     storage_release,
@@ -171,7 +173,7 @@ def test_a_lan_browser_reads_the_sheet_but_may_not_touch_keys(
     assert _panel(lan, project)["can_manage_keys"] is False
     for response in (
         lan.post("/api/storage/buckets", json=BUCKET),
-        lan.delete("/api/storage/buckets/studio"),
+        lan.delete("/api/storage/buckets/studio", params={"path": str(project)}),
     ):
         assert response.status_code == 403
         assert response.headers["x-sharecut-error-code"] == "storage_keys_local_only"
@@ -184,7 +186,7 @@ ROUTES = [
     ("post", "/api/project/storage/copy", {}),
     ("post", "/api/project/storage/fetch", {}),
     ("post", "/api/storage/buckets", BUCKET),
-    ("delete", "/api/storage/buckets/studio", None),
+    ("delete", "/api/storage/buckets/studio?path={p}", None),
     ("post", "/api/storage/buckets/studio/check", None),
 ]
 
@@ -216,9 +218,129 @@ def test_a_held_bucket_names_the_episodes_and_is_not_removed(
     storage_sync.sync_project(str(project))
     storage_release.release_local(str(project), apply=True)
 
-    refused = client.delete("/api/storage/buckets/studio")
+    refused = _remove(client, project)
 
     assert refused.status_code == 409
     assert refused.headers["x-sharecut-error-code"] == "storage_released_sources"
     assert refused.json()["detail"]["projects"] == [project.parent.name]
-    assert client.delete("/api/storage/buckets/nope").status_code == 404
+    assert (
+        client.delete("/api/storage/buckets/nope", params={"path": str(project)}).status_code == 404
+    )
+
+
+class HeldUpload(ProbeStore):
+    """Holds a real upload (not the connect probe) until ``release`` is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started, self.release = threading.Event(), threading.Event()
+
+    def upload_file(self, local_path: Path, object_key: str, **kwargs: Any) -> None:
+        if not object_key.startswith("sharecut-probe/"):
+            self.started.set()
+            self.release.wait(10)
+        super().upload_file(local_path, object_key, **kwargs)
+
+
+def _connected(client: TestClient, project: Path) -> None:
+    client.post("/api/storage/buckets", json=BUCKET)
+    body = {"path": str(project), "mode": "hybrid", "byo_profile": "studio"}
+    assert client.post("/api/project/storage/mode", json=body).status_code == 200
+
+
+def _remove(client: TestClient, project: Path) -> Any:
+    return client.delete("/api/storage/buckets/studio", params={"path": str(project)})
+
+
+def test_a_bucket_is_not_removed_while_a_copy_runs(
+    app: Any, client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = HeldUpload()
+    for module in (storage_sync, storage_connect):
+        monkeypatch.setattr(module, "ObjectStoreClient", lambda _config, **_kw: held)
+    _connected(client, project)
+    copy = client.post("/api/project/storage/copy", json={"path": str(project)})
+    assert held.started.wait(10)
+
+    refused = _remove(client, project)
+    held.release.set()
+    _wait(app, copy.json()["job_id"])
+
+    assert refused.status_code == 409, refused.text
+    assert refused.headers["x-sharecut-error-code"] == "storage_job_running"
+    assert ByoProfileStore().get("studio") is not None
+
+
+def test_a_bucket_with_the_only_copy_of_a_missing_original_is_not_removed(
+    app: Any, client: TestClient, project: Path
+) -> None:
+    _connected(client, project)
+    copy = client.post("/api/project/storage/copy", json={"path": str(project)})
+    _wait(app, copy.json()["job_id"])
+    (load_project(project).workspace_path() / "raw" / "a.wav").unlink()
+
+    refused = _remove(client, project)
+
+    assert refused.status_code == 409, refused.text
+    assert refused.headers["x-sharecut-error-code"] == "storage_released_sources"
+    assert refused.json()["detail"]["projects"] == [project.parent.name]
+    assert ByoProfileStore().get("studio") is not None
+
+
+def test_a_copy_of_another_episode_is_named(
+    app: Any,
+    client: TestClient,
+    project: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = HeldUpload()
+    for module in (storage_sync, storage_connect):
+        monkeypatch.setattr(module, "ObjectStoreClient", lambda _config, **_kw: held)
+    _connected(client, project)
+    elsewhere = tmp_path / "second"
+    elsewhere.mkdir()
+    other = _make(elsewhere, {"c.wav": ALPHA})
+    running = app.state.jobs.start_copy(other)
+    assert held.started.wait(10)
+
+    panel = _panel(client, project)
+    copy = client.post("/api/project/storage/copy", json={"path": str(project)})
+    removal = _remove(client, project)
+    held.release.set()
+    app.state.jobs.wait(running, timeout=10)
+
+    assert panel["other_copy"] == other.parent.name
+    for response in (copy, removal):
+        assert response.status_code == 409, response.text
+        assert response.headers["x-sharecut-error-code"] == "storage_copy_elsewhere"
+        assert response.json()["detail"]["projects"] == [other.parent.name]
+
+
+def test_get_originals_back_joining_a_narrower_fetch_still_gets_everything(
+    app: Any, client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _connected(client, project)
+    copy = client.post("/api/project/storage/copy", json={"path": str(project)})
+    _wait(app, copy.json()["job_id"])
+    root = load_project(project).workspace_path()
+    (root / "raw" / "a.wav").unlink()
+    started, release = threading.Event(), threading.Event()
+    real = restore_job.run_restore_job
+
+    def held(ws: Any, cancel_check: Any, *, everything: bool = False) -> None:
+        started.set()
+        release.wait(10)
+        real(ws, cancel_check, everything=everything)
+
+    monkeypatch.setattr(restore_job, "run_restore_job", held)
+    narrow = app.state.jobs.start_restore(project)
+    assert started.wait(10)
+
+    joined = client.post("/api/project/storage/fetch", json={"path": str(project)})
+    release.set()
+    job = _wait(app, narrow)
+
+    assert joined.json()["job_id"] == narrow
+    assert (root / "raw" / "a.wav").read_bytes() == ALPHA
+    assert job.result == {"remaining": 0}
