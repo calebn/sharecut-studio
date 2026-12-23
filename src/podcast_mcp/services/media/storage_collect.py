@@ -19,6 +19,7 @@ removed only when this run created it and the saved project does not point at it
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -376,6 +377,9 @@ class _Run:
             log.warning("storage collect could not check a copy: %s", type(exc).__name__)
             self._drop(pending)
             return VERIFY_FAILED
+        # As an import's copy does: the date is how people find their footage again.
+        with contextlib.suppress(OSError):
+            os.utime(pending.dest, ns=(before.mtime_ns, before.mtime_ns))
         if changed:
             self._drop(pending)
             return CHANGED
