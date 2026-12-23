@@ -40,7 +40,9 @@ from podcast_mcp.engines.debleed_samples import (
     in_memory,
 )
 from podcast_mcp.engines.debleed_similarity import (
+    Pair,
     PairDirectionAssessment,
+    PairEvidence,
     resolve_block_evidence,
     resolve_pair_directions,
 )
@@ -162,7 +164,7 @@ def _apply_hybrid_block(
     )
     evidence = resolve_block_evidence(tracks, sample_rate, prof_map, couplings, pair_directions)
 
-    def _shared(expander: LagExpanderConfig) -> dict | None:
+    def _shared(expander: LagExpanderConfig) -> Mapping[Pair, PairEvidence] | None:
         # The evidence is on the default frame grid; an expander on another grid resolves its own.
         grid = (expander.hop_sec, expander.win_sec)
         return evidence if grid == (DEFAULT_HOP_SEC, DEFAULT_WIN_SEC) else None
