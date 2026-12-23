@@ -34,6 +34,24 @@ HTMLElement.prototype.showPopover ??= function showPopover(this: HTMLElement) {
 };
 HTMLElement.prototype.hidePopover ??= () => undefined;
 
+// jsdom's pointer capture only knows the mouse (pointerId 1) and throws
+// NotFoundError for every other id, so no synthetic touch could be captured.
+for (const name of [
+  "setPointerCapture",
+  "releasePointerCapture",
+  "hasPointerCapture",
+]) {
+  if (typeof Element !== "undefined") {
+    Reflect.deleteProperty(Element.prototype, name);
+  }
+}
+
+// jsdom's matchMedia evaluates a fixed viewport and no pointer type. Tests
+// install their own, and the code under them treats a missing one as desktop.
+if (typeof window !== "undefined") {
+  Reflect.deleteProperty(window, "matchMedia");
+}
+
 // jsdom has no hit testing; axe's elementsFromPoint polyfill calls this.
 document.elementFromPoint ??= () => null;
 

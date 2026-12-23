@@ -238,6 +238,9 @@ describe("HomeScreen", () => {
       expect(screen.getByText("Review 6")).toBeVisible();
     } finally {
       unmount();
+      // jsdom schedules frames on setTimeout: a faked one left pending would
+      // stop requestAnimationFrame for the rest of the file.
+      vi.runOnlyPendingTimers();
       vi.useRealTimers();
     }
   });
@@ -868,6 +871,9 @@ describe("HomeScreen", () => {
         });
         expect(screen.queryByText(/^Removed from list:/)).toBeNull();
       } finally {
+        // jsdom schedules frames on setTimeout: a faked one left pending would
+        // stop requestAnimationFrame for the rest of the file.
+        vi.runOnlyPendingTimers();
         vi.useRealTimers();
       }
     });
@@ -1695,6 +1701,9 @@ describe("HomeScreen", () => {
         expect(models.refresh).toHaveBeenCalledTimes(1);
         expect(models.download).not.toHaveBeenCalled();
       } finally {
+        // jsdom schedules frames on setTimeout: a faked one left pending would
+        // stop requestAnimationFrame for the rest of the file.
+        vi.runOnlyPendingTimers();
         vi.useRealTimers();
       }
     });
@@ -1823,6 +1832,9 @@ describe("HomeScreen", () => {
             screen.getByText("1 episode is waiting for setup."),
           ).toBeVisible();
         } finally {
+          // jsdom schedules frames on setTimeout: a faked one left pending would
+          // stop requestAnimationFrame for the rest of the file.
+          vi.runOnlyPendingTimers();
           vi.useRealTimers();
         }
       });
@@ -1845,6 +1857,9 @@ describe("HomeScreen", () => {
             screen.getByText("1 episode is waiting for setup."),
           ).toBeVisible();
         } finally {
+          // jsdom schedules frames on setTimeout: a faked one left pending would
+          // stop requestAnimationFrame for the rest of the file.
+          vi.runOnlyPendingTimers();
           vi.useRealTimers();
         }
       });
@@ -1868,6 +1883,9 @@ describe("HomeScreen", () => {
           );
           expect(screen.queryByText(LINE)).toBeNull();
         } finally {
+          // jsdom schedules frames on setTimeout: a faked one left pending would
+          // stop requestAnimationFrame for the rest of the file.
+          vi.runOnlyPendingTimers();
           vi.useRealTimers();
         }
       });
@@ -1943,6 +1961,9 @@ describe("HomeScreen", () => {
             screen.getByRole("button", { name: /Rosa and Maya/ }),
           ).toHaveFocus();
         } finally {
+          // jsdom schedules frames on setTimeout: a faked one left pending would
+          // stop requestAnimationFrame for the rest of the file.
+          vi.runOnlyPendingTimers();
           vi.useRealTimers();
         }
       });
