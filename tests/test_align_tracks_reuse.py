@@ -158,6 +158,13 @@ def test_an_unchanged_rerun_skips_the_plan_and_every_acoustic_check(
     assert calls.acoustic == 0
 
 
+def test_a_stricter_accept_mode_reuses_the_run(tmp_path: Path, calls: _Calls) -> None:
+    ws = _armed(tmp_path)
+    calls.plan = 0
+    _align(ws, accept={"mode": "require"})
+    assert calls.plan == 0
+
+
 def test_a_reused_run_leaves_what_a_full_run_leaves(tmp_path: Path, calls: _Calls) -> None:
     ws = _armed(tmp_path)
     stored = _sidecar(ws)["summary"]

@@ -9,6 +9,7 @@ direct function call skips.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 from unittest.mock import ANY, patch
 
@@ -17,6 +18,8 @@ from mcp.client import Client
 from pydantic import TypeAdapter
 
 from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.pipeline import AudioExportResult
 
 # How an agent may send a structure: as a JSON value, or stringified (some clients do).
@@ -25,6 +28,13 @@ ENCODINGS = ("native", "json_text")
 
 def _as_sent(value: Any, encoding: str) -> Any:
     return value if encoding == "native" else json.dumps(value)
+
+
+def _let_assistants_apply(path: str) -> None:
+    project = load_project(Path(path))
+    project.meta.agent_review = "off"
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project)
 
 
 async def _call(name: str, arguments: dict[str, Any]) -> Any:
@@ -63,6 +73,7 @@ async def test_client_object_and_array_args_reach_pipeline_set_config(
 ) -> None:
     path = mcp_server.episode_create(str(tmp_path / "ws"))
     mcp_server.track_add(path, "host", str(sample_wav), role="dialogue")
+    _let_assistants_apply(path)
 
     cleared = await _call(
         "pipeline_set_config_tool",
