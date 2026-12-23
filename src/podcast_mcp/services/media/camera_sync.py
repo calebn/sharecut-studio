@@ -1,0 +1,294 @@
+"""How a camera file sits against the sound it follows: find the two recordings, and save the sync.
+
+One waterfall (``engines/video_sync``) decides between what the evidence says. A camera with no
+usable evidence is saved as an honest ``unsynced`` row; confidence is never invented.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from typing import Any, TypeVar
+
+from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
+from podcast_mcp.engines.video_sync import (
+    CameraSyncMeasurement,
+    ClapFlashEvidence,
+    LedgerAnchor,
+    TimecodeInfo,
+    measure_camera_sync,
+)
+from podcast_mcp.models import (
+    Camera,
+    CameraMedia,
+    CameraSync,
+    EpisodeProject,
+    SourceRecording,
+    Track,
+)
+from podcast_mcp.models.timeline import TrackRole
+from podcast_mcp.models.video import MAX_DRIFT_PPM, MAX_SYNC_STEPS, SyncStep
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util.coded_error import CodedValueError
+
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class SyncEvidence:
+    """What the sync waterfall may use for one camera file against its lead recording."""
+
+    ledger_anchors: Sequence[LedgerAnchor] | None = None
+    #: What the two sounds say, measured beforehand (``sync_from_sound``).
+    sound: CameraSyncMeasurement | None = None
+    clap: ClapFlashEvidence | None = None
+    timecode: TimecodeInfo | None = None
+    manual_offset_sec: float | None = None
+    lip_offset_ms: float = 0.0
+
+
+@dataclass(frozen=True)
+class SyncCameraResult:
+    camera_id: str
+    media_id: str
+    lead_source_id: str
+    method: str
+    confidence: float
+    offset_sec: float
+    synced: bool
+    detail: str
+
+    def to_dict(self) -> Mapping[str, Any]:
+        return asdict(self)
+
+
+def _refuse(message: str, code: str = "invalid_arguments") -> CodedValueError:
+    return CodedValueError(message, code=code)
+
+
+def next_id(prefix: str, taken: set[str]) -> str:
+    index = 1
+    while f"{prefix}{index}" in taken:
+        index += 1
+    return f"{prefix}{index}"
+
+
+def dialogue_track(project: EpisodeProject, track_id: str) -> Track:
+    track = project.track_by_id(track_id)
+    if track is None or track.role != TrackRole.DIALOGUE:
+        raise _refuse(f"{track_id!r} is not a dialogue track of this project.")
+    return track
+
+
+def _find_lead_source(project: EpisodeProject, track: Track) -> SourceRecording | None:
+    """Locate an existing audio recording that ``track`` plays against."""
+    for clip in project.timeline.clips:
+        if not clip.source_id or clip.track_id != track.id:
+            continue
+        if clip.source_id.startswith(PAD_SOURCE_PREFIXES):
+            continue
+        source = project.source_by_id(clip.source_id)
+        if source is not None and source.video is None:
+            return source
+    media_path = track.media.path if track.media is not None else None
+    if media_path:
+        match = next((s for s in project.sources if s.video is None and s.path == media_path), None)
+        if match is not None:
+            return match
+    if track.speaker is not None:
+        return next(
+            (s for s in project.sources if s.video is None and s.speaker == track.speaker), None
+        )
+    return None
+
+
+def lead_source(project: EpisodeProject, track: Track, *, create: bool = False) -> SourceRecording:
+    """Return (or materialize from ``track.media``) the audio recording for ``track``."""
+    if (existing := _find_lead_source(project, track)) is not None:
+        return existing
+    if (
+        track.media is not None
+        and track.media.path
+        and not any(s.path == track.media.path for s in project.sources)
+    ):
+        source = SourceRecording(
+            id=next_id(f"{track.id}_src", {s.id for s in project.sources}),
+            path=track.media.path,
+            label=track.label or track.id,
+            speaker=track.speaker,
+            duration_sec=track.media.duration_sec,
+            sample_rate=track.media.sample_rate,
+            channels=track.media.channels,
+        )
+        if create:
+            project.sources.append(source)
+        return source
+    raise _refuse(f"Track {track.id!r} has no audio recording to sync a camera against.")
+
+
+def measure_sync(
+    evidence: SyncEvidence | None, lead: SourceRecording, media_id: str
+) -> CameraSyncMeasurement:
+    ev = evidence or SyncEvidence()
+    return measure_camera_sync(
+        media_id=media_id,
+        lead_source_id=lead.id,
+        ledger_anchors=ev.ledger_anchors,
+        sound=ev.sound,
+        clap_evidence=ev.clap,
+        timecode=ev.timecode,
+        manual_offset_sec=ev.manual_offset_sec,
+        lip_offset_ms=ev.lip_offset_ms,
+    )
+
+
+def sync_row(measurement: CameraSyncMeasurement, row_id: str) -> CameraSync:
+    alpha = 1.0 + measurement.drift_ppm * 1e-6
+    if alpha <= 0.0:
+        raise _refuse("Sync clock drift must keep time moving forward.")
+    drift_ppm = max(-MAX_DRIFT_PPM, min(MAX_DRIFT_PPM, (1.0 / alpha - 1.0) * 1e6))
+    row_scale = 1.0 + drift_ppm * 1e-6
+    offset_sec = -measurement.offset_sec * row_scale
+    cum_delta = 0.0
+    steps: list[SyncStep] = []
+    for step in sorted(measurement.steps, key=lambda s: s.at_sec):
+        cum_delta += step.delta_sec
+        lead_at = step.at_sec * alpha + measurement.offset_sec + cum_delta
+        if lead_at <= 0.0:
+            offset_sec -= step.delta_sec * row_scale
+        elif steps and lead_at <= steps[-1].at_sec:
+            steps[-1] = SyncStep(
+                at_sec=steps[-1].at_sec,
+                delta_sec=steps[-1].delta_sec - step.delta_sec,
+            )
+        else:
+            steps.append(SyncStep(at_sec=lead_at, delta_sec=-step.delta_sec))
+    if len(steps) > MAX_SYNC_STEPS:
+        raise _refuse(f"Sync requires {len(steps)} steps (limit is {MAX_SYNC_STEPS}).")
+    return CameraSync(
+        id=row_id,
+        lead_source_id=measurement.lead_source_id,
+        offset_sec=offset_sec,
+        drift_ppm=drift_ppm,
+        steps=steps,
+        lip_offset_ms=measurement.lip_offset_ms,
+        method=measurement.method,
+        confidence=measurement.confidence,
+        confirmed=measurement.confirmed,
+    )
+
+
+def submit_camera_mutation(
+    ws: ProjectWorkspace,
+    label_before: str,
+    label_after: str,
+    fn: Callable[[EpisodeProject], _T],
+    *,
+    operation: str,
+) -> _T:
+    from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+    return submit_system_mutation(
+        ws,
+        label_after,
+        fn,
+        mode="mutate",
+        client_id="system:video_ingest",
+        projection="full",
+        history=SystemHistorySpec(before=label_before, after=label_after, operation=operation),
+    )
+
+
+def locate_camera_media(
+    project: EpisodeProject, camera_id: str, media_id: str
+) -> tuple[Camera, CameraMedia, SourceRecording]:
+    if not isinstance(camera_id, str) or not isinstance(media_id, str):
+        raise _refuse("camera_id and media_id must be strings.")
+    camera = next((c for c in project.timeline.cameras if c.id == camera_id), None)
+    media = next((m for m in camera.media if m.id == media_id), None) if camera else None
+    source = project.source_by_id(media.source_id) if media else None
+    if camera is None or media is None or source is None:
+        raise _refuse(f"Camera {camera_id!r} has no media {media_id!r} in this project.")
+    return camera, media, source
+
+
+def _put_row(
+    project: EpisodeProject, evidence: SyncEvidence | None, camera_id: str, media_id: str
+) -> tuple[CameraSync, str]:
+    camera, media, _ = locate_camera_media(project, camera_id, media_id)
+    lead = lead_source(project, dialogue_track(project, camera.follows_track_id), create=True)
+    measured = measure_sync(evidence, lead, media.id)
+    row = sync_row(measured, f"{media.id}_sync")
+    slot = next((i for i, r in enumerate(media.sync) if r.lead_source_id == lead.id), None)
+    if slot is None:
+        media.sync.append(row)
+    else:
+        media.sync[slot] = row.model_copy(update={"id": media.sync[slot].id})
+    return row, measured.detail
+
+
+def sync_camera_to_track(
+    ws: ProjectWorkspace, *, camera_id: str, media_id: str, evidence: SyncEvidence | None = None
+) -> SyncCameraResult:
+    """Run the sync waterfall for one camera file against its followed track (undoable)."""
+    camera, _, _ = locate_camera_media(ws.project, camera_id, media_id)
+    lead_source(ws.project, dialogue_track(ws.project, camera.follows_track_id))
+    row, detail = submit_camera_mutation(
+        ws,
+        f"sync {media_id}",
+        f"synced {media_id}",
+        lambda project: _put_row(project, evidence, camera_id, media_id),
+        operation="sync_camera_to_track",
+    )
+    return SyncCameraResult(
+        camera_id,
+        media_id,
+        row.lead_source_id,
+        row.method,
+        row.confidence,
+        row.offset_sec,
+        row.usable,
+        detail,
+    )
+
+
+def followed_recording(project: EpisodeProject, camera: Camera) -> SourceRecording | None:
+    """The recording that *camera* follows, or None once its track has none to follow."""
+    try:
+        return lead_source(project, dialogue_track(project, camera.follows_track_id))
+    except CodedValueError:
+        return None
+
+
+def save_sound_syncs(
+    ws: ProjectWorkspace, found: Sequence[tuple[str, CameraSyncMeasurement]], *, keep_synced: bool
+) -> set[str]:
+    """Save what the sounds said, by camera id, in one undo step. Answers the files it saved.
+
+    The project can have changed while the sounds were compared: a file that is gone, or that now
+    follows another recording, is left out, and with *keep_synced* one that got a sync meanwhile.
+    """
+
+    def apply(project: EpisodeProject) -> set[str]:
+        saved = set()
+        for camera_id, measured in found:
+            camera = next((c for c in project.timeline.cameras if c.id == camera_id), None)
+            media = (
+                next((m for m in camera.media if m.id == measured.media_id), None)
+                if camera
+                else None
+            )
+            if camera is None or media is None:
+                continue
+            lead = followed_recording(project, camera)
+            if lead is None or lead.id != measured.lead_source_id:
+                continue
+            if keep_synced and not media.unsynced_for(lead.id):
+                continue
+            _put_row(project, SyncEvidence(sound=measured), camera_id, media.id)
+            saved.add(media.id)
+        return saved
+
+    return submit_camera_mutation(
+        ws, "sync cameras", "synced cameras", apply, operation="sync_cameras_from_sound"
+    )

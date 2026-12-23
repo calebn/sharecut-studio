@@ -83,6 +83,7 @@ class VideoStreamInfo(SparseModel):
     vfr: bool = False
     rotation: Literal[0, 90, 180, 270] = 0
     duration_sec: NonNegativeSeconds
+    #: The time on the clock inside the file at which the file starts, not its first picture.
     start_pts_sec: Seconds = 0.0
     frame_count: int | None = Field(default=None, ge=0)
     pix_fmt: str | None = None

@@ -491,6 +491,7 @@ describe("stable callback source governance", () => {
       "ui/InlineConfirm.tsx:keep",
       "ui/useAnchoredPanel.ts:place",
       "ui/useDialogModal.ts:close",
+      "video/useRunningVideoJob.ts:ended",
     ]);
     for (const { source, expected } of mutations) {
       expect(findStableCallbackRenderCalls(source), source.rel).toEqual(

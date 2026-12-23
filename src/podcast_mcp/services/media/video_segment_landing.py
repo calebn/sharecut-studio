@@ -34,8 +34,8 @@ from podcast_mcp.models.video import MAX_FPS, MAX_FPS_DEN, MAX_SYNC_STEPS, SyncM
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+from podcast_mcp.services.media.camera_sync import sync_row
 from podcast_mcp.services.media.video_export import _resolve_contained_path
-from podcast_mcp.services.media.video_ingest import _sync_row
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
@@ -508,7 +508,7 @@ def _persist_landed_segment(
     meas = _sync_eng.CameraSyncMeasurement(
         m.media_id, sy.lead_source_id, sy.offset_sec, 0.0, steps, 0.0, method, sy.confidence, False
     )
-    sync_row = _sync_row(meas, f"sync_{m.media_id}")
+    row = sync_row(meas, f"sync_{m.media_id}")
 
     def apply(project: EpisodeProject) -> None:
         if new_camera is not None:
@@ -530,7 +530,7 @@ def _persist_landed_segment(
         )
         project.sources.append(src)
         cmedia = CameraMedia(
-            id=m.media_id, source_id=m.media_id, kind="segment", label=meta_str, sync=[sync_row]
+            id=m.media_id, source_id=m.media_id, kind="segment", label=meta_str, sync=[row]
         )
         cam.media.append(cmedia)
         if violations := project_invariant_violations(project):

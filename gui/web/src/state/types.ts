@@ -271,7 +271,8 @@ export type AnnouncedJobKind =
   | "bounce"
   | "daw_export"
   | "video_export"
-  | "video_collect";
+  | "video_collect"
+  | "video_sync";
 export type JobStartToken = Readonly<{
   identity: symbol;
   projectEpoch: number;

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pipelineJobSnapshot } from "../test/fixtures";
 import {
   videoCameraImportResult,
   videoCameraRelinkResult,
@@ -9,8 +10,10 @@ import {
 import {
   discoverVideoCameraFolder,
   importVideoCameras,
+  parseCameraSoundSync,
   planVideoImport,
   relinkVideoCamera,
+  startVideoSync,
   syncVideoCameras,
 } from "./videoIngest";
 
@@ -57,7 +60,10 @@ describe("videoIngest API adapter", () => {
       }),
     ).rejects.toThrow(/shared view/i);
     await expect(
-      syncVideoCameras({ projectPath: "share:guest-token" }),
+      syncVideoCameras({
+        projectPath: "share:guest-token",
+        manualOffsetSec: 1,
+      }),
     ).rejects.toThrow(/shared view/i);
     await expect(
       discoverVideoCameraFolder({
@@ -206,8 +212,32 @@ describe("videoIngest API adapter", () => {
 
     reply({ results: "bad" });
     await expect(
-      syncVideoCameras({ projectPath: PROJECT_PATH }),
+      syncVideoCameras({ projectPath: PROJECT_PATH, manualOffsetSec: 1 }),
     ).rejects.toThrow(/unreadable/);
+  });
+
+  it("starts the job that listens to the cameras and reads what it found", async () => {
+    const spy = reply({
+      job_id: "s1",
+      job: pipelineJobSnapshot({ id: "s1", kind: "video_sync" }),
+    });
+    await expect(
+      startVideoSync({ projectPath: PROJECT_PATH, cameraId: "cam-a" }),
+    ).resolves.toMatchObject({ id: "s1", kind: "video_sync" });
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url as string).toBe(`/api/video/cameras/sync/run?${PATH_QUERY}`);
+    expect(JSON.parse(init?.body as string)).toEqual({
+      camera_id: "cam-a",
+      media_id: null,
+      remeasure: false,
+      lip_offset_ms: 0,
+    });
+
+    const found = { synced: ["Wide"], not_heard: [], missing: ["Guest"] };
+    expect(parseCameraSoundSync(found)).toEqual(found);
+    expect(() => parseCameraSoundSync({ synced: ["Wide"] })).toThrow(
+      /unreadable/,
+    );
   });
 
   it("discovers vendor camera folders and rejects blank folderPath or malformed payloads", async () => {

@@ -3929,6 +3929,7 @@ export interface SlotJobSnapshot {
     | "split_speakers"
     | "video_export"
     | "video_collect"
+    | "video_sync"
     | "debleed"
     | "agent";
   label: string | null;
@@ -5104,6 +5105,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
   readonly "POST /api/video/cameras/preflight": VideoCameraPreflightResponse;
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
+  readonly "POST /api/video/cameras/sync/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
   readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
   readonly "POST /api/video/cameras/{camera_id}/segments/reclaim": SegmentReclaimEvaluationResponse;

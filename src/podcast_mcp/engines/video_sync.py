@@ -59,14 +59,6 @@ class LedgerAnchor:
 
 
 @dataclass(frozen=True)
-class AudioSyncEvidence:
-    lead_pcm: NDArray[Any] | Sequence[float]
-    cam_pcm: NDArray[Any] | Sequence[float]
-    sample_rate: int
-    estimate_drift: bool = True
-
-
-@dataclass(frozen=True)
 class ClapFlashEvidence:
     lead_audio_peaks_sec: tuple[float, ...] = ()
     cam_audio_peaks_sec: tuple[float, ...] = ()
@@ -167,7 +159,7 @@ def map_media_to_lead_sec(media_pts_sec: float, measurement: CameraSyncMeasureme
 
 
 def _fit_segmented_model(
-    ts: list[float], ds: list[float], step_thresh: float, *, midpoint_step: bool
+    ts: list[float], ds: list[float], step_thresh: float
 ) -> tuple[float, float, tuple[SyncStep, ...], list[float]]:
     n, max_slope, half = len(ts), MAX_LINEAR_DRIFT_PPM * 1e-6, 0.5 * step_thresh
     step_idx: list[int] = []
@@ -191,7 +183,7 @@ def _fit_segmented_model(
     slope = float(np.clip(float(np.median(slopes)), -max_slope, max_slope)) if slopes else 0.0
     steps = tuple(
         SyncStep(
-            0.5 * (ts[k - 1] + ts[k]) if midpoint_step else ts[k],
+            ts[k],
             (ds[k] - slope * ts[k]) - (ds[k - 1] - slope * ts[k - 1]),
         )
         for k in step_idx
@@ -210,6 +202,21 @@ def _fit_segmented_model(
         if float(np.median(res0)) < float(np.median(res)) - _EPS:
             return off0, 0.0, (), res0
     return off, slope * 1e6, steps, res
+
+
+def sound_measurement(
+    media_id: str,
+    lead_source_id: str,
+    lip_offset_ms: float,
+    offset_sec: float,
+    confidence: float,
+    detail: str,
+    drift_ppm: float,
+    steps: tuple[SyncStep, ...],
+) -> CameraSyncMeasurement:
+    """An ``audio`` measurement, synced when *confidence* clears the gate."""
+    tgt = _target(media_id, lead_source_id, lip_offset_ms, SYNC_CONFIDENCE_GATE)
+    return _make(tgt, offset_sec, "audio", confidence, detail, drift=drift_ppm, steps=steps)
 
 
 def sync_from_ledger(
@@ -233,160 +240,11 @@ def sync_from_ledger(
     ts, ds = [p[0] for p in pairs], [p[1] - p[0] for p in pairs]
     if len(pairs) == 1:
         return _make(tgt, ds[0], "ledger", _LEDGER_BASE_CONFIDENCE, "Single ledger anchor.")
-    off, ppm, steps, res = _fit_segmented_model(ts, ds, step_thresh, midpoint_step=False)
+    off, ppm, steps, res = _fit_segmented_model(ts, ds, step_thresh)
     spread = max(float(np.median(res)), 0.5 * max(res))
     conf = _LEDGER_BASE_CONFIDENCE * min(1.0, _LEDGER_TIGHT_SPREAD_SEC / max(spread, _EPS))
     msg = f"Ledger fit ({len(pairs)} anchors, spread={spread * 1000.0:.2f} ms)."
     return _make(tgt, off, "ledger", conf, msg, drift=ppm, steps=steps)
-
-
-def _gcc_phat_lag_search(
-    lead: FloatArray, cam: FloatArray, sample_rate: int, min_lag: int, max_lag: int
-) -> tuple[float, float]:
-    if lead.size == 0 or cam.size == 0:
-        return 0.0, 0.0
-    lo_bound, hi_bound = max(min_lag, -(cam.size - 1)), min(max_lag, lead.size - 1)
-    lead_zm, cam_zm = lead - float(np.mean(lead)), cam - float(np.mean(cam))
-    if (
-        lo_bound > hi_bound
-        or min(float(np.linalg.norm(lead_zm)), float(np.linalg.norm(cam_zm))) <= _EPS
-    ):
-        return 0.0, 0.0
-
-    n_fft = 1 << (lead_zm.size + cam_zm.size - 1).bit_length()
-    fa, fb = np.fft.rfft(lead_zm, n=n_fft), np.fft.rfft(cam_zm, n=n_fft)
-    abs_a, abs_b, cross = np.abs(fa), np.abs(fb), fa * np.conj(fb)
-    if sample_rate > 8000:
-        cut = int(4000.0 * n_fft / sample_rate) + 1
-        a_in = float(np.sum(abs_a[:cut] ** 2)) >= 0.01 * float(np.sum(abs_a**2))
-        b_in = float(np.sum(abs_b[:cut] ** 2)) >= 0.01 * float(np.sum(abs_b**2))
-        if a_in and b_in:
-            cross[cut:] = 0.0
-    mag = np.abs(cross)
-    peak_prod = max(float(np.max(mag)), float(np.max(abs_a)) * float(np.max(abs_b)))
-    corr = np.fft.irfft(cross / np.maximum(mag, peak_prod * _PHAT_REG_RATIO + _EPS), n=n_fft)
-    lags = np.arange(lo_bound, hi_bound + 1, dtype=np.int64)
-    window = corr[lags % n_fft]
-    abs_win = np.abs(window)
-    p, guard = int(np.argmax(abs_win)), max(4, round(0.010 * sample_rate))
-    peak_val = float(abs_win[p])
-    if peak_val <= _EPS or window.size <= 2 * guard + 1:
-        return 0.0, 0.0
-    lo, hi = max(0, p - guard), min(window.size, p + guard + 1)
-    lobe = abs_win[lo:hi]
-    lobe_mask = lobe >= 0.5 * peak_val
-    if int(np.count_nonzero(lobe_mask)) >= 3:
-        weights = lobe[lobe_mask] ** 2
-        lag_est = float(np.sum(lags[lo:hi][lobe_mask] * weights) / np.sum(weights))
-    else:
-        sub_delta = 0.0
-        if 0 < p < window.size - 1:
-            sgn = 1.0 if float(window[p]) >= 0.0 else -1.0
-            y_l, y_m, y_r = (sgn * float(window[p + k]) for k in (-1, 0, 1))
-            if abs(denom := y_l - 2.0 * y_m + y_r) > _EPS:
-                sub_delta = float(np.clip(0.5 * (y_l - y_r) / denom, -0.5, 0.5))
-        lag_est = float(lags[p]) + sub_delta
-    strongest = float(np.max(np.concatenate((abs_win[:lo], abs_win[hi:]))))
-    return lag_est, float(100.0 if strongest <= _EPS else peak_val / strongest)
-
-
-def estimate_drift_and_steps(
-    lead_pcm: NDArray[Any] | Sequence[float],
-    cam_pcm: NDArray[Any] | Sequence[float],
-    sample_rate: int,
-    *,
-    initial_offset_sec: float,
-    window_sec: float = 6.0,
-    hop_sec: float = 5.0,
-    search_radius_sec: float = 0.15,
-    step_threshold_sec: float = DEFAULT_STEP_THRESHOLD_SEC,
-    confidence_gate: float = SYNC_CONFIDENCE_GATE,
-) -> tuple[float, float, tuple[SyncStep, ...]]:
-    """Estimate linear clock drift (ppm) and step jumps across overlapping audio windows."""
-    sr = _pos_int(sample_rate, "sample_rate")
-    init_off = _finite(initial_offset_sec, "initial_offset_sec")
-    win_sec, step_hop = _positive(window_sec, "window_sec"), _positive(hop_sec, "hop_sec")
-    radius = _positive(search_radius_sec, "search_radius_sec")
-    step_thresh = _positive(step_threshold_sec, "step_threshold_sec")
-    gate = _positive(confidence_gate, "confidence_gate")
-    lead, cam = _mono_f64(lead_pcm, "lead_pcm"), _mono_f64(cam_pcm, "cam_pcm")
-    cam_start, cam_end = max(0.0, -init_off), min(cam.size / sr, lead.size / sr - init_off)
-    if cam_end - cam_start < 2.0 * win_sec - _EPS:
-        return init_off, 0.0, ()
-    win_n, pad_n = max(16, round(win_sec * sr)), max(8, round(radius * sr))
-    running, cursor, ts, ds = init_off, cam_start, [], []
-    while cursor + win_sec <= cam_end + _EPS:
-        c0 = round(cursor * sr)
-        if c0 + win_n > cam.size:
-            break
-        l0 = c0 + round(running * sr)
-        l_start, l_end = max(0, l0 - pad_n), min(lead.size, l0 + win_n + pad_n)
-        if l_end - l_start >= win_n // 2:
-            exp = l0 - l_start
-            lo_lag, hi_lag = max(-(win_n - 1), exp - pad_n), min((l_end - l_start) - 1, exp + pad_n)
-            lag, ratio = _gcc_phat_lag_search(
-                lead[l_start:l_end], cam[c0 : c0 + win_n], sr, lo_lag, hi_lag
-            )
-            if ratio >= gate:
-                running = (l_start - c0 + lag) / sr
-                ts.append(cursor + 0.5 * win_sec)
-                ds.append(running)
-        cursor += step_hop
-    if len(ts) < 2:
-        return init_off, 0.0, ()
-    refined, drift_ppm, steps, _ = _fit_segmented_model(ts, ds, step_thresh, midpoint_step=True)
-    return refined, drift_ppm, steps
-
-
-def sync_from_audio_gcc_phat(
-    lead_pcm: NDArray[Any] | Sequence[float],
-    cam_pcm: NDArray[Any] | Sequence[float],
-    sample_rate: int,
-    *,
-    media_id: str,
-    lead_source_id: str,
-    max_offset_sec: float = DEFAULT_MAX_OFFSET_SEC,
-    lip_offset_ms: float = 0.0,
-    confidence_gate: float = SYNC_CONFIDENCE_GATE,
-    estimate_drift: bool = False,
-) -> CameraSyncMeasurement:
-    """Measure camera-to-lead offset via pure-NumPy FFT GCC-PHAT with sub-sample refinement."""
-    tgt = _target(media_id, lead_source_id, lip_offset_ms, confidence_gate)
-    sr, max_off = _pos_int(sample_rate, "sample_rate"), _positive(max_offset_sec, "max_offset_sec")
-    lead, cam = _mono_f64(lead_pcm, "lead_pcm"), _mono_f64(cam_pcm, "cam_pcm")
-    min_samples = max(64, round(0.050 * sr))
-    flat = min(lead.size, cam.size) < min_samples or (
-        float(np.linalg.norm(lead - float(np.mean(lead)))) <= _EPS
-        or float(np.linalg.norm(cam - float(np.mean(cam)))) <= _EPS
-    )
-    if flat:
-        return _make(tgt, 0.0, "audio", 0.0, "Audio too short, silent, or flat.")
-    max_req = round(max_off * sr)
-    lo_all, hi_all = -min(max_req, cam.size - 1), min(max_req, lead.size - 1)
-    lag_samples, ratio = _gcc_phat_lag_search(lead, cam, sr, lo_all, hi_all)
-    # Mid-clip steps or large drift split global energy; probe fixed 6s segments across cam.
-    gate, probe_n = tgt[3], min(round(6.0 * sr), cam.size)
-    if estimate_drift and ratio < gate and cam.size > probe_n >= min_samples:
-        c_hi = min(cam.size - probe_n, max(0, lead.size + max_req - probe_n))
-        for c0 in sorted({(c_hi * k) // 4 for k in range(5)}):
-            lb, le = max(0, c0 - max_req), min(lead.size, c0 + probe_n + max_req)
-            if le - lb < min_samples:
-                continue
-            lo_p = max(-(probe_n - 1), -max_req + c0 - lb)
-            hi_p = min(le - lb - 1, max_req + c0 - lb)
-            sub_lag, sub_ratio = _gcc_phat_lag_search(
-                lead[lb:le], cam[c0 : c0 + probe_n], sr, lo_p, hi_p
-            )
-            if sub_ratio > ratio:
-                lag_samples, ratio = float(lb - c0) + sub_lag, sub_ratio
-    off, drift_ppm = lag_samples / sr, 0.0
-    steps: tuple[SyncStep, ...] = ()
-    if ratio >= gate and estimate_drift:
-        off, drift_ppm, steps = estimate_drift_and_steps(
-            lead, cam, sr, initial_offset_sec=off, confidence_gate=gate
-        )
-    msg = f"GCC-PHAT peak ratio={ratio:.2f} (offset={off:+.4f} s)."
-    return _make(tgt, off, "audio", ratio, msg, drift=drift_ppm, steps=steps)
 
 
 def _select_top_peaks(
@@ -588,7 +446,7 @@ def measure_camera_sync(
     media_id: str,
     lead_source_id: str,
     ledger_anchors: Sequence[LedgerAnchor] | None = None,
-    audio: AudioSyncEvidence | None = None,
+    sound: CameraSyncMeasurement | None = None,
     clap_evidence: ClapFlashEvidence | None = None,
     timecode: TimecodeInfo | None = None,
     manual_offset_sec: float | None = None,
@@ -616,18 +474,7 @@ def measure_camera_sync(
 
     if ledger_anchors is not None and (hit := _check(sync_from_ledger(ledger_anchors, **kw))):
         return hit
-    if audio is not None and (
-        hit := _check(
-            sync_from_audio_gcc_phat(
-                audio.lead_pcm,
-                audio.cam_pcm,
-                audio.sample_rate,
-                max_offset_sec=max_off,
-                estimate_drift=audio.estimate_drift,
-                **kw,
-            )
-        )
-    ):
+    if hit := _check(sound):
         return hit
     if clap_evidence is not None and (
         hit := _check(sync_from_clap_or_flash(clap_evidence, max_offset_sec=max_off, **kw))

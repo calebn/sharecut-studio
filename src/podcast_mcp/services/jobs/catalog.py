@@ -15,12 +15,16 @@ from podcast_mcp.services.jobs.status_results import JobsStatus
 
 _AGENT_LIVE_LIMIT = 8
 _BOOTSTRAP_RECENT = 3
-VIDEO_JOB_KINDS: frozenset[JobKind] = frozenset({"video_export", "video_collect"})
+VIDEO_JOB_KINDS: frozenset[JobKind] = frozenset({"video_export", "video_collect", "video_sync"})
 
 
 def _busy_message(kind: JobKind) -> str:
     """What a start of *kind* is told while the slot it needs is taken."""
-    what = "A video export or Collect media" if kind in VIDEO_JOB_KINDS else "Another job"
+    what = (
+        "A video export, Collect media or a camera sync"
+        if kind in VIDEO_JOB_KINDS
+        else "Another job"
+    )
     return f"{what} is still running. Try again when it finishes."
 
 
@@ -43,8 +47,8 @@ class JobCatalog:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._job: Job | None = None
-        # A video render or a copy of the camera files can take an hour, so they have a slot of
-        # their own: the mix can still be refreshed and the audio exported meanwhile.
+        # A video render, a copy of the camera files or a listen to them can take long, so they
+        # have a slot of their own: the mix can still be refreshed and the audio exported meanwhile.
         self._video_job: Job | None = None
         self._finished: dict[str, Job] = {}
         self._finished_order: list[str] = []

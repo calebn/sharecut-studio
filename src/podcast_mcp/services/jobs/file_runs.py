@@ -1,5 +1,5 @@
 """What the jobs that write one set of files do: a bounce, an export, a DAW session, a video
-render or the copies of Collect media."""
+render, the copies of Collect media or a listen to the camera files."""
 
 from __future__ import annotations
 
@@ -98,3 +98,14 @@ def run_video_collect(job: Job) -> FileRun:
     counts = result.counts()
     nothing = counts["failures"] and not counts["collected"]
     return "No media collected" if nothing else "Media collected", dict(counts)
+
+
+def run_video_sync(job: Job) -> FileRun:
+    from podcast_mcp.services.media import sync_cameras_from_sound
+
+    result = sync_cameras_from_sound(
+        job.project_path, cancel_check=lambda: job.cancel_requested, **(job.config or {})
+    )
+    with job._lock:
+        job.message = None  # the last file's, or a cancel that came too late
+    return "Cameras listened to", dict(result.to_dict())

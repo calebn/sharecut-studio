@@ -1,12 +1,15 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  cancelPipelineRun,
   discoverVideoCameraFolder,
   fetchVideoCameras,
+  followJobToOk,
   importVideoCameras,
   planVideoImport,
   relinkVideoCamera,
+  startVideoSync,
   syncVideoCameras,
   type VideoCamerasSnapshot,
 } from "../api";
@@ -14,7 +17,11 @@ import { useVideoIngest } from "../hooks/useVideoIngest";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
-import { minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  minimalProject,
+  pipelineJobSnapshot,
+  sampleTrack,
+} from "../test/fixtures";
 import { programCamera } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
@@ -36,6 +43,9 @@ vi.mock("../api", async (importOriginal) => ({
   planVideoImport: vi.fn(),
   relinkVideoCamera: vi.fn(),
   syncVideoCameras: vi.fn(),
+  startVideoSync: vi.fn(),
+  followJobToOk: vi.fn(),
+  cancelPipelineRun: vi.fn(),
 }));
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
@@ -216,17 +226,156 @@ describe("VideoIngestPanel", () => {
       ),
     );
 
+    await user.type(within(panel).getByLabelText("Manual offset (sec)"), "1.5");
     await user.click(within(panel).getByRole("button", { name: "Sync cam-a" }));
     await waitFor(() =>
       expect(syncVideoCameras).toHaveBeenCalledWith(
-        expect.objectContaining({ cameraId: "cam-a" }),
+        expect.objectContaining({ cameraId: "cam-a", manualOffsetSec: 1.5 }),
       ),
     );
     expect(
-      await within(panel).findByText("Synced 1 camera media items."),
+      await within(panel).findByText(
+        "Moved 1 camera file to the offset you typed.",
+      ),
     ).toBeInTheDocument();
 
     await expectNoA11yViolations(container);
+  });
+
+  it("shows the search for where a camera fits, with Cancel, and what came of it", async () => {
+    setHostProject();
+    const camera = (synced: boolean) =>
+      videoCamera({
+        camera_id: "cam-a",
+        label: "Wide",
+        media: [
+          videoCameraMedia({
+            media_id: "m1",
+            label: "GX01.MP4",
+            synced,
+            sync: [
+              {
+                id: "m1_sync",
+                lead_source_id: "lead",
+                offset_sec: 0,
+                drift_ppm: 0,
+                lip_offset_ms: 0,
+                method: "audio",
+                confidence: synced ? 9 : 0,
+                confirmed: false,
+                synced,
+              },
+            ],
+          }),
+        ],
+      });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camera(false)],
+    });
+    const job = pipelineJobSnapshot({
+      id: "s1",
+      kind: "video_sync",
+      project_path: PROJECT_PATH,
+      status: "running",
+      message: "Listening to Wide",
+      current: 40,
+      total: 100,
+    });
+    const { promise, resolve } = deferredPromise<typeof job>();
+    vi.mocked(startVideoSync).mockResolvedValue(job);
+    vi.mocked(followJobToOk).mockReturnValue(promise);
+    vi.mocked(cancelPipelineRun).mockRejectedValue(new Error("Too late"));
+
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    expect(await within(panel).findByText("Needs sync")).toBeInTheDocument();
+    await user.click(
+      within(panel).getByRole("button", { name: "Sync all cameras" }),
+    );
+    expect(startVideoSync).toHaveBeenCalledWith(
+      expect.objectContaining({ cameraId: null, lipOffsetMs: 0 }),
+    );
+    expect(
+      await within(panel).findByText("Finding where the cameras fit"),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByText(/Listening to Wide · 40%/),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Sync Wide" }),
+    ).toBeDisabled();
+    await expectNoA11yViolations(container);
+    await user.click(within(panel).getByRole("button", { name: "Cancel" }));
+    expect(cancelPipelineRun).toHaveBeenCalledWith("s1");
+    expect(await within(panel).findByText(/Too late/)).toBeInTheDocument();
+
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camera(true)],
+    });
+    const done = {
+      ...job,
+      status: "ok" as const,
+      result: { synced: ["Wide"], not_heard: [], missing: [] },
+    };
+    await act(async () => {
+      useDawStore.setState({ videoJob: done });
+      resolve(done);
+    });
+    expect(
+      await within(panel).findByText("Wide is in sync."),
+    ).toBeInTheDocument();
+    expect(
+      await within(panel).findByText("Synced by sound"),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).queryByText("Finding where the cameras fit"),
+    ).not.toBeInTheDocument();
+
+    // The next search doesn't start with the last one's failed Cancel.
+    act(() => useDawStore.setState({ videoJob: { ...job, id: "s2" } }));
+    expect(
+      within(panel).getByText("Finding where the cameras fit"),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText(/Too late/)).not.toBeInTheDocument();
+    act(() => useDawStore.setState({ videoJob: null }));
+  });
+
+  it("syncs one file of a camera with several", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Wide",
+          media: [
+            videoCameraMedia({ media_id: "m1", label: "GX01.MP4" }),
+            videoCameraMedia({ media_id: "m2", label: "GX02.MP4" }),
+          ],
+        }),
+      ],
+    });
+    vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
+    const user = userEvent.setup();
+    renderPanel(true);
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    await user.type(
+      await within(panel).findByLabelText("Manual offset (sec)"),
+      "12",
+    );
+    await user.click(
+      await within(panel).findByRole("button", { name: "Sync GX02.MP4" }),
+    );
+    expect(syncVideoCameras).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cameraId: "cam-a",
+        mediaId: "m2",
+        manualOffsetSec: 12,
+      }),
+    );
   });
 
   it("displays an accessible error when camera loading or mutation fails", async () => {

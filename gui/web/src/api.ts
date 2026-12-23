@@ -508,10 +508,12 @@ export {
   startVideoSocialClip,
 } from "./api/videoExport";
 export type {
+  CameraSoundSyncResult,
   DiscoverVideoCameraFolderOptions,
   ImportVideoCamerasOptions,
   RelinkVideoCameraOptions,
   StartVideoCollectOptions,
+  StartVideoSyncOptions,
   SyncVideoCamerasOptions,
   VideoCameraImportResponse,
   VideoCameraPreflightResponse,
@@ -529,11 +531,13 @@ export type {
 export {
   discoverVideoCameraFolder,
   importVideoCameras,
+  parseCameraSoundSync,
   parseVideoCollectCounts,
   planVideoCollect,
   planVideoImport,
   relinkVideoCamera,
   startVideoCollect,
+  startVideoSync,
   syncVideoCameras,
 } from "./api/videoIngest";
 export type {

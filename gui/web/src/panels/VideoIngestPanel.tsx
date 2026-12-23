@@ -5,6 +5,7 @@ import type {
   VideoFolderPersonResponse,
   VideoStorageMode,
 } from "../api";
+import { JobProgressRow } from "../feedback/JobProgressRow";
 import { useVideoIngest, type VideoIngestModel } from "../hooks/useVideoIngest";
 import { useDaw } from "../state/useDaw";
 import type { ProgramFramingView } from "../types/project.generated";
@@ -16,6 +17,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { useRunningVideoJob } from "../video/useRunningVideoJob";
 import {
   extractDialogueTrackOptions,
   resolveTrackDisplayName,
@@ -65,18 +67,18 @@ function mediaSummary(media: VideoCameraMediaResponse): string {
   return parts.join(" · ");
 }
 
+const SYNC_METHOD_LABELS: Readonly<Record<string, string>> = {
+  ledger: "from the recording",
+  audio: "by sound",
+  clap: "by a clap",
+  timecode: "by timecode",
+  manual: "by hand",
+};
+
 function syncSummaryLabel(media: VideoCameraMediaResponse): string {
-  const latest = media.sync[0];
-  if (!latest) {
-    return media.synced ? "Synced" : "Needs sync";
-  }
-  const pct = Math.round(latest.confidence * 100);
-  const state = latest.confirmed
-    ? "Confirmed"
-    : latest.synced
-      ? "Synced"
-      : "Needs sync";
-  return `${state} (${latest.method}, ${pct}%)`;
+  const used = media.sync.find((row) => row.synced);
+  if (!media.synced || !used) return "Needs sync";
+  return ["Synced", SYNC_METHOD_LABELS[used.method]].filter(Boolean).join(" ");
 }
 
 function framingBadgeLabel(framing: ProgramFramingView | null): string | null {
@@ -158,7 +160,17 @@ export function VideoIngestPanelView({
   const [collectingPath, setCollectingPath] = useState<string | null>(null);
   const collecting =
     projectPath !== undefined && collectingPath === projectPath;
-  const model = collecting ? { ...ingest, busy: true } : ingest;
+  const syncJob = useRunningVideoJob(
+    "video_sync",
+    projectPath,
+    () => void ingest.reload(),
+  );
+  const [cancelFailed, setCancelFailed] = useState<{
+    readonly jobId: string;
+    readonly message: string;
+  } | null>(null);
+  const model =
+    collecting || syncJob !== null ? { ...ingest, busy: true } : ingest;
   const folderPathId = useId();
   const searchRootsId = useId();
   const sourcePathsId = useId();
@@ -239,6 +251,17 @@ export function VideoIngestPanelView({
         </div>
       </div>
 
+      {syncJob ? (
+        <JobProgressRow
+          title="Finding where the cameras fit"
+          job={syncJob}
+          cancellingCopy="Cancelling…"
+          onCancelFailed={(message) =>
+            setCancelFailed({ jobId: syncJob.id, message })
+          }
+        />
+      ) : null}
+
       {hasCameras ? (
         <>
           <div className="video-ingest-row">
@@ -312,6 +335,21 @@ export function VideoIngestPanelView({
                         {rotationBadge ? (
                           <Pill tone="neutral">{rotationBadge}</Pill>
                         ) : null}
+                        {cam.media.length > 1 ? (
+                          <Button
+                            disabledReason={
+                              model.busy ? BUSY_REASON : undefined
+                            }
+                            onClick={() =>
+                              void model.syncCameras(
+                                cam.camera_id,
+                                media.media_id,
+                              )
+                            }
+                          >
+                            {`Sync ${media.label?.trim() || media.media_id}`}
+                          </Button>
+                        ) : null}
                         <Button
                           disabledReason={
                             model.busy
@@ -341,7 +379,7 @@ export function VideoIngestPanelView({
               key={projectPath}
               projectPath={projectPath}
               cameras={model.cameras}
-              busy={ingest.busy}
+              busy={ingest.busy || syncJob !== null}
               onWorkingChange={(working) =>
                 setCollectingPath((current) =>
                   working
@@ -351,7 +389,7 @@ export function VideoIngestPanelView({
                       : current,
                 )
               }
-              onCollected={ingest.refresh}
+              onCollected={ingest.reload}
             />
           ) : null}
         </>
@@ -538,6 +576,7 @@ export function VideoIngestPanelView({
               id={offsetInputId}
               className="video-ingest-input"
               type="text"
+              placeholder="Found by sound"
               value={model.importDraft.manualOffsetText}
               onChange={(event) =>
                 model.setManualOffsetText(event.target.value)
@@ -591,11 +630,19 @@ export function VideoIngestPanelView({
       ) : null}
       {model.lastSync ? (
         <p className="video-ingest-meta" role="status">
-          {`Synced ${model.lastSync.results.length} camera media items.`}
+          {model.lastSync}
         </p>
       ) : null}
 
-      <InlineError message={model.error} />
+      <InlineError
+        message={
+          syncJob
+            ? cancelFailed?.jobId === syncJob.id
+              ? cancelFailed.message
+              : null
+            : model.error
+        }
+      />
     </section>
   );
 }
