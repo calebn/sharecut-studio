@@ -22,7 +22,11 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.jobs import JobManager
-from podcast_mcp.services.media import camera_sound_sync, sync_cameras_from_sound
+from podcast_mcp.services.media import (
+    camera_sound_sync,
+    remove_camera,
+    sync_cameras_from_sound,
+)
 from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_track
 from podcast_mcp.services.media.video_ingest import import_video_camera
 from podcast_mcp.util.coded_error import CodedValueError
@@ -276,3 +280,21 @@ def test_the_app_starts_it_as_a_job_and_a_busy_slot_refuses(
     assert (row["synced"], row["method"], row["lip_offset_ms"]) == (True, "audio", 20)
 
     assert client.post(run, json={"camera_id": "cam9"}).status_code == 400
+
+
+def test_a_file_that_took_the_place_of_the_heard_one_gets_no_offset(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _import(ws, _camera(tmp_path / "wrong.mov", heard(lead_part(10.0, 60.0))), "Wrong")
+    right = _camera(tmp_path / "right.mov", heard(lead_part(90.0, 140.0)))
+    save = camera_sound_sync.save_sound_syncs
+
+    def swap_first(ws_: ProjectWorkspace, found: Any, **kwargs: Any) -> set[str]:
+        remove_camera(ws, camera_id="cam1")
+        assert _import(ws, right, "Right") == "cam1"  # the free id is used again
+        return save(ws_, found, **kwargs)
+
+    monkeypatch.setattr(camera_sound_sync, "save_sound_syncs", swap_first)
+    assert sync_cameras_from_sound(ws.path).synced == ()
+    (camera,) = ProjectWorkspace.open(ws.path).project.timeline.cameras
+    assert (camera.label, camera.is_synced) == ("Right", False)

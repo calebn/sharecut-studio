@@ -46,6 +46,8 @@ def test_program_view_lists_cameras_in_order_with_synced_flag() -> None:
             follows_track_id="track-0",
             wide=True,
             synced=True,
+            media_ids=["camA-m0"],
+            synced_media_ids=["camA-m0"],
             framing_default=None,
         ),
         ProgramCameraView(
@@ -54,6 +56,8 @@ def test_program_view_lists_cameras_in_order_with_synced_flag() -> None:
             follows_track_id="track-1",
             wide=False,
             synced=False,
+            media_ids=["camB-m0"],
+            synced_media_ids=[],
             framing_default=None,
         ),
     ]

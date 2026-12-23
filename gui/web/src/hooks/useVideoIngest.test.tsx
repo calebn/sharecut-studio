@@ -114,6 +114,37 @@ describe("useVideoIngest", () => {
     expect(result.current.lastImport?.camera_id).toBe("cam-a");
   });
 
+  it("drops the check, and its camera, when that camera is gone", async () => {
+    const wide = videoCamera({ camera_id: "cam-a" });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [wide],
+    });
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
+    const { result } = renderHook(() =>
+      useVideoIngest({ enabled: true, projectPath: "/episodes/ep.sharecut" }),
+    );
+    await waitFor(() => expect(result.current.cameras).toHaveLength(1));
+    act(() => {
+      result.current.setSourcePathsText("later.mp4");
+      result.current.setCameraId("cam-a");
+    });
+    await act(() => result.current.checkImport());
+    expect(planVideoImport).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cameraId: "cam-a" }),
+    );
+    expect(result.current.importPlan).not.toBeNull();
+
+    // An undo in another tab takes the camera away.
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    await act(() => result.current.reload());
+    expect(result.current.importDraft.cameraId).toBe("");
+    expect(result.current.importPlan).toBeNull();
+  });
+
   it("keeps a check of the files only while the draft names the same files", async () => {
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: false,

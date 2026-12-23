@@ -9,6 +9,7 @@ import {
   importVideoCameras,
   planVideoImport,
   relinkVideoCamera,
+  removeVideoCamera,
   startVideoSync,
   syncVideoCameras,
   type VideoCamerasSnapshot,
@@ -17,6 +18,7 @@ import { useVideoIngest } from "../hooks/useVideoIngest";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -42,6 +44,7 @@ vi.mock("../api", async (importOriginal) => ({
   importVideoCameras: vi.fn(),
   planVideoImport: vi.fn(),
   relinkVideoCamera: vi.fn(),
+  removeVideoCamera: vi.fn(),
   syncVideoCameras: vi.fn(),
   startVideoSync: vi.fn(),
   followJobToOk: vi.fn(),
@@ -341,6 +344,101 @@ describe("VideoIngestPanel", () => {
     ).toBeInTheDocument();
     expect(within(panel).queryByText(/Too late/)).not.toBeInTheDocument();
     act(() => useDawStore.setState({ videoJob: null }));
+  });
+
+  it("adds files to a camera that is there, without asking for its track again", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Wide" })],
+    });
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
+    vi.mocked(importVideoCameras).mockResolvedValue(videoCameraImportResult());
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    const pick = within(panel);
+    const addTo = await pick.findByRole("button", { name: "Add to Wide" });
+    expect(pick.getByRole("button", { name: "New camera" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(pick.getByLabelText("Follows track ID")).toBeInTheDocument();
+    await user.click(addTo);
+    expect(addTo).toHaveAttribute("aria-pressed", "true");
+    expect(pick.queryByLabelText("Follows track ID")).not.toBeInTheDocument();
+    expect(
+      pick.queryByLabelText("Camera label (optional)"),
+    ).not.toBeInTheDocument();
+    await expectNoA11yViolations(container);
+
+    await user.type(
+      pick.getByLabelText("Camera files (one per line)"),
+      "/cards/C0002.MP4",
+    );
+    await user.click(pick.getByRole("button", { name: "Add files" }));
+    expect(
+      await pick.findByRole("group", { name: "Check before import" }),
+    ).toHaveAccessibleDescription(/Added to Wide\.$/);
+    await user.click(pick.getByRole("button", { name: "Import 1 file" }));
+    await waitFor(() => expect(importVideoCameras).toHaveBeenCalled());
+    const sent = first(vi.mocked(importVideoCameras).mock.calls)[0];
+    expect(sent).toMatchObject({
+      cameraId: "cam-a",
+      sourcePaths: ["/cards/C0002.MP4"],
+    });
+    expect(sent).not.toHaveProperty("followsTrackId");
+    expect(sent).not.toHaveProperty("label");
+    // The next import is a new camera again.
+    await waitFor(() =>
+      expect(pick.getByRole("button", { name: "New camera" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+  });
+
+  it("removes one file of a camera, then the camera, and keeps the keyboard", async () => {
+    setHostProject();
+    const files = ["C0001.MP4", "C0002.MP4"].map((label, index) =>
+      videoCameraMedia({ media_id: `m${index}`, label }),
+    );
+    const wide = videoCamera({ camera_id: "cam-a", label: "Wide" });
+    vi.mocked(fetchVideoCameras)
+      .mockResolvedValueOnce({
+        visible: true,
+        cameras: [{ ...wide, media: files }],
+      })
+      .mockResolvedValueOnce({
+        visible: true,
+        cameras: [{ ...wide, media: files.slice(0, 1) }],
+      })
+      .mockResolvedValue({ visible: false, cameras: [] });
+    const removed = { camera_id: "cam-a", label: "Wide", media_ids: ["m1"] };
+    vi.mocked(removeVideoCamera)
+      .mockResolvedValueOnce({ ...removed, camera_removed: false })
+      .mockResolvedValueOnce({ ...removed, camera_removed: true });
+    const user = userEvent.setup();
+    renderPanel(true);
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    const pick = within(panel);
+    await user.click(
+      await pick.findByRole("button", { name: "Remove C0002.MP4 from Wide" }),
+    );
+    expect(removeVideoCamera).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cameraId: "cam-a", mediaId: "m1" }),
+    );
+    expect(
+      await pick.findByText(/^Removed 1 file from Wide\. Undo brings it back/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(panel).toHaveFocus());
+    // The last file goes with its camera, so it has no button of its own.
+    expect(pick.queryByRole("button", { name: /^Remove C0001/ })).toBeNull();
+    await user.click(pick.getByRole("button", { name: "Remove Wide" }));
+    expect(removeVideoCamera).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cameraId: "cam-a", mediaId: undefined }),
+    );
+    expect(await pick.findByText(/^Removed Wide\. Undo/)).toBeInTheDocument();
   });
 
   it("syncs one file of a camera with several", async () => {
@@ -827,6 +925,15 @@ describe("VideoIngestPanel", () => {
         name: "Use Alice group 2 for import",
       }),
     ).toBeInTheDocument();
+
+    await user.click(
+      within(discoverGroup).getByRole("button", {
+        name: "Use all of Alice for import",
+      }),
+    );
+    expect(screen.getByLabelText("Camera files (one per line)")).toHaveValue(
+      "imports/riverside/GH01.MP4\nimports/riverside/GH02.MP4\nimports/riverside/take2/GH01.MP4",
+    );
 
     await user.click(
       within(discoverGroup).getByRole("button", {

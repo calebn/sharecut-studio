@@ -22,6 +22,8 @@ from podcast_mcp.models.video import MAX_SYNC_STEPS
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.services.media.camera_sync import (
+    HeardFile,
+    camera_file_name,
     dialogue_track,
     followed_recording,
     lead_source,
@@ -106,7 +108,11 @@ def _files(
                 continue
             if remeasure or lead is None or media.unsynced_for(lead.id):
                 several = len(camera.media) > 1
-                name = f"{camera.label} ({media.label or media.id})" if several else camera.label
+                name = (
+                    f"{camera.label} ({camera_file_name(camera, media)})"
+                    if several
+                    else camera.label
+                )
                 files.append(_File(camera.id, name, media.id, source, lead))
     return files
 
@@ -185,7 +191,7 @@ def sync_cameras_from_sound(
     """
     ws = ProjectWorkspace.open(Path(project_path))
     files = _files(ws.project, camera_id, media_id, remeasure)
-    found: list[tuple[str, CameraSyncMeasurement]] = []
+    found: list[HeardFile] = []
     missing: set[str] = set()
     with resolve_progress_task(
         "video_sync", "Sync cameras", total=100 * len(files) or None
@@ -204,10 +210,10 @@ def sync_cameras_from_sound(
                 missing.add(file.media_id)
                 continue
             if measured is not None:
-                found.append((file.camera_id, measured))
+                found.append(HeardFile(file.camera_id, file.source, measured))
         raise_if_cancel_requested(cancel_check, _CANCELLED)
         saved = save_sound_syncs(ws, found, keep_synced=not remeasure) if found else set()
-    heard = {measured.media_id for _camera, measured in found}
+    heard = {heard.measured.media_id for heard in found}
     return CameraSoundSyncResult(
         synced=tuple(file.name for file in files if file.media_id in saved),
         not_heard=tuple(

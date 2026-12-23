@@ -47,6 +47,26 @@ function spaceLine(plan: VideoCameraPreflightResponse): string {
     : `Needs ${needs}.${free}`;
 }
 
+/** Which camera the files are for, where that is not plain from the form. */
+function cameraLine(
+  plan: VideoCameraPreflightResponse,
+  accepted: number,
+  camera: string | undefined,
+): string | null {
+  if (accepted === 0) return null;
+  const told = [
+    camera
+      ? `Added to ${camera}.`
+      : accepted > 1
+        ? "They become one camera."
+        : null,
+    plan.same_time
+      ? "Some were recorded at the same time. If they are two cameras, import one camera at a time."
+      : null,
+  ];
+  return told.filter(Boolean).join(" ") || null;
+}
+
 /**
  * Takes the keyboard from the button that opened the card, unless it moved on, and
  * tells `onHold` whenever the card gets it or loses it.
@@ -80,6 +100,7 @@ function useKeyboardHandover(onHold: (held: boolean) => void) {
  */
 export function VideoImportPlan({
   plan,
+  camera,
   busy,
   blocked,
   onImport,
@@ -87,6 +108,8 @@ export function VideoImportPlan({
   onHold,
 }: {
   readonly plan: VideoCameraPreflightResponse;
+  /** The camera that gets the files, or none for a new one. */
+  readonly camera?: string;
   readonly busy: boolean;
   /** Why the import can't run now, such as no track to follow. */
   readonly blocked?: string;
@@ -121,7 +144,7 @@ export function VideoImportPlan({
           accepted > 0
             ? `${filesLabel(accepted)}, ${formatBytes(plan.source_bytes)}. ${spaceLine(plan)}`
             : "None of these files can be imported.",
-          plan.problem,
+          cameraLine(plan, accepted, camera),
           plan.files.length > accepted && accepted > 0
             ? "Take the marked files out to import the rest."
             : null,

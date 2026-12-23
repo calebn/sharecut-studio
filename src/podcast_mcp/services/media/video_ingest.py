@@ -15,13 +15,14 @@ from __future__ import annotations
 import ctypes
 import os
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_identity import (
+    QuickFingerprint,
     RelinkTarget,
     compute_quick_fp,
     is_video_media_path,
@@ -140,6 +141,7 @@ class _Inspected:
     path: Path
     size_bytes: int
     meta: VideoProbeMetadata
+    kind: MediaKind
     quick_fp: str
     sha256: str
 
@@ -150,6 +152,8 @@ class _Plan:
     modes: tuple[StorageMode, ...]
     follows_track_id: str
     label: str
+    #: The camera that gets the files, or None for a new one.
+    camera_id: str | None
     materialize: MaterializeFn | None
     evidence: SyncEvidence | None
 
@@ -216,15 +220,17 @@ def checked_source_path(raw: Path) -> Path:
     return path.resolve()
 
 
-def _inspect(path: Path, probe: VideoProbeFn) -> _Inspected:
+def _inspect(
+    path: Path, kind: MediaKind, fingerprint: QuickFingerprint, probe: VideoProbeFn
+) -> _Inspected:
     meta = parse_video_probe_payload(probe(path))
     if meta.duration_sec is None:
         raise _refuse(f"{path.name} reports no duration; re-export it and import again.")
-    fingerprint = compute_quick_fp(path)
     return _Inspected(
         path=path,
         size_bytes=fingerprint.size_bytes,
         meta=meta,
+        kind=kind,
         quick_fp=fingerprint.digest,
         sha256=stream_sha256(path).sha256,
     )
@@ -286,13 +292,22 @@ def _destination(project: EpisodeProject, name: str, source_id: str) -> Path:
     return directory / (f"{source_id}_{name}" if (directory / name).exists() else name)
 
 
+def _later(evidence: SyncEvidence | None, seconds: float) -> SyncEvidence | None:
+    """*evidence* for a file whose clock reads *seconds* less than that of the first one."""
+    if evidence is None or evidence.manual_offset_sec is None:
+        return evidence
+    return replace(evidence, manual_offset_sec=evidence.manual_offset_sec + seconds)
+
+
 def _add_media(
     project: EpisodeProject, plan: _Plan, camera: Camera, lead: SourceRecording, created: list[Path]
 ) -> list[ImportedCameraMediaResult]:
     taken = {s.id for s in project.sources}
     rows: list[ImportedCameraMediaResult] = []
-    kind: MediaKind = "chapter" if len(plan.inspected) > 1 else "file"
-    for index, (item, mode) in enumerate(zip(plan.inspected, plan.modes, strict=True), start=1):
+    media_ids = {m.id for m in camera.media}
+    first = video_stream_info_from_probe(plan.inspected[0].meta)
+    begun = 0.0
+    for item, mode in zip(plan.inspected, plan.modes, strict=True):
         source_id = next_id(f"{camera.id}_src", taken)
         taken.add(source_id)
         if mode == "reference":
@@ -321,19 +336,23 @@ def _add_media(
                 mode=mode, quick_fp=item.quick_fp, sha256=item.sha256, size_bytes=item.size_bytes
             ),
         )
-        media_id = f"{camera.id}_m{index}"
-        measured = measure_sync(plan.evidence, lead, media_id)
+        media_id = next_id(f"{camera.id}_m", media_ids)
+        media_ids.add(media_id)
+        # A typed offset is that of the first chapter, by the clock in its file.
+        behind = begun + first.start_pts_sec - video.start_pts_sec
+        measured = measure_sync(_later(plan.evidence, behind), lead, media_id)
+        begun += video.duration_sec
         project.sources.append(source)
         camera.media.append(
             CameraMedia(
                 id=media_id,
                 source_id=source_id,
-                kind=kind,
+                kind=item.kind,
                 label=item.path.name,
                 sync=[sync_row(measured, f"{media_id}_sync")],
             )
         )
-        rows.append(_imported_row(media_id, source, measured, item, kind))
+        rows.append(_imported_row(media_id, source, measured, item))
     return rows
 
 
@@ -342,14 +361,13 @@ def _imported_row(
     source: SourceRecording,
     measured: CameraSyncMeasurement,
     item: _Inspected,
-    kind: MediaKind,
 ) -> ImportedCameraMediaResult:
     assert source.storage is not None
     return ImportedCameraMediaResult(
         media_id=media_id,
         source_id=source.id,
         path=source.path,
-        kind=kind,
+        kind=item.kind,
         storage_mode=source.storage.mode,
         quick_fp=item.quick_fp,
         sha256=item.sha256,
@@ -360,18 +378,48 @@ def _imported_row(
     )
 
 
+def known_camera(project: EpisodeProject, camera_id: str) -> Camera:
+    camera = next((c for c in project.timeline.cameras if c.id == camera_id), None)
+    if camera is None:
+        raise _refuse(f"Unknown camera {camera_id!r} in this project.")
+    return camera
+
+
+def files_of(project: EpisodeProject, camera: Camera | None) -> Mapping[str, str]:
+    """What the camera holds, by quick fingerprint, each with the words for why it can't go in."""
+    if camera is None:
+        return {}
+    sources = (project.source_by_id(media.source_id) for media in camera.media)
+    storage = (source.storage for source in sources if source is not None)
+    held = f"is already in {camera.label.strip() or camera.id}."
+    return {row.quick_fp: held for row in storage if row is not None and row.quick_fp}
+
+
+def _refuse_twice(held: Mapping[str, str], files: Iterable[tuple[Path, str]]) -> None:
+    seen = dict(held)
+    for path, digest in files:
+        if digest in seen:
+            raise _refuse(f"{path.name} {seen[digest]}")
+        seen[digest] = f"is the same file as {path.name}."
+
+
 def _apply_import(
     project: EpisodeProject, plan: _Plan, created: list[Path]
 ) -> ImportVideoCameraResult:
     track = dialogue_track(project, plan.follows_track_id)
     lead = lead_source(project, track, create=True)
-    camera = Camera(
-        id=next_id("cam", {c.id for c in project.timeline.cameras}),
-        label=plan.label,
-        follows_track_id=track.id,
-    )
+    if plan.camera_id is not None:
+        camera = known_camera(project, plan.camera_id)
+        _refuse_twice(files_of(project, camera), ((i.path, i.quick_fp) for i in plan.inspected))
+    else:
+        camera = Camera(
+            id=next_id("cam", {c.id for c in project.timeline.cameras}),
+            label=plan.label,
+            follows_track_id=track.id,
+        )
     rows = _add_media(project, plan, camera, lead, created)
-    project.timeline.cameras.append(camera)
+    if plan.camera_id is None:
+        project.timeline.cameras.append(camera)
     return ImportVideoCameraResult(camera.id, camera.label, track.id, lead.id, tuple(rows))
 
 
@@ -379,49 +427,77 @@ def import_video_camera(
     ws: ProjectWorkspace,
     *,
     source_paths: Sequence[Path],
-    follows_track_id: str,
+    follows_track_id: str | None = None,
+    camera_id: str | None = None,
     options: VideoImportOptions | None = None,
     label: str | None = None,
     storage_mode: str = "auto",
 ) -> ImportVideoCameraResult:
-    """Add one camera, made of one file or an ordered set of chapters, to the project.
+    """Add one camera to the project, or more files to the camera ``camera_id``.
 
+    Every file is of that one camera: a recording that was stopped and started again, or the
+    chapters a camera splits a long one into. Each gets a sync of its own. A new camera needs
+    ``follows_track_id``; a known one keeps its track and label.
     ``storage_mode`` is ``auto`` (the engine picks per file), ``reference``, ``clone`` or
     ``copy``. Copies and clones land in ``raw/video/``. The whole import is one undoable
     step; a failure removes any file it materialized. Without sync evidence each file is
     saved ``unsynced`` (confidence 0).
     """
     requested = requested_storage_mode(storage_mode)
-    if not isinstance(follows_track_id, str) or not follows_track_id.strip():
-        raise _refuse("follows_track_id must be a non-empty string.")
     if label is not None and (not isinstance(label, str) or not label.strip()):
         raise _refuse("label must be a non-empty string.")
+    known = known_camera(ws.project, camera_id) if camera_id is not None else None
+    if known is not None:
+        if follows_track_id is not None or label is not None:
+            raise _refuse("More files of a camera keep its track and label. Leave both out.")
+        follows_track_id = known.follows_track_id
+    if not isinstance(follows_track_id, str) or not follows_track_id.strip():
+        raise _refuse("follows_track_id must be a non-empty string.")
     lead_source(ws.project, dialogue_track(ws.project, follows_track_id))
     paths = [checked_source_path(p) for p in _require_path_seq(source_paths, "source_paths")]
     if len(set(paths)) != len(paths):
         raise _refuse("Duplicate video source paths are not allowed.")
-    groups = group_camera_chapters(paths)
-    if len(groups) != 1:
-        raise _refuse(f"Import one camera at a time; these files make {len(groups)} cameras.")
     opts = options if options is not None else VideoImportOptions()
+    typed = opts.sync_evidence.manual_offset_sec if opts.sync_evidence is not None else None
+    groups = group_camera_chapters(paths)
+    if typed is not None and len(groups) > 1:
+        raise _refuse(
+            "An offset fits one recording. Leave it empty to find each file by its sound, or "
+            "import the files one at a time."
+        )
+    if typed is not None and not groups[0].complete:
+        raise _refuse(
+            "A chapter between these files is missing, so an offset can't place the later ones. "
+            "Leave it empty to find each file by its sound."
+        )
+    prints = {path: compute_quick_fp(path) for group in groups for path in group.files}
+    # Before the files are read in full, which takes minutes for a large one.
+    _refuse_twice(files_of(ws.project, known), ((p, row.digest) for p, row in prints.items()))
     probe_fn = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
-    inspected = tuple(_inspect(p, probe_fn) for p in groups[0].files)
+    inspected = tuple(
+        _inspect(path, "chapter" if len(group.files) > 1 else "file", prints[path], probe_fn)
+        for group in groups
+        for path in group.files
+    )
     dest_dir = ws.project.raw_dir() / VIDEO_DIR
     preflight = _preflight(inspected, dest_dir, opts.volume_probe, requested)
     plan = _Plan(
         inspected=inspected,
         modes=tuple(_chosen_mode(requested, row) for row in preflight.items),
         follows_track_id=follows_track_id,
-        label=label.strip() if label is not None else inspected[0].path.stem,
+        label=known.label if known is not None else (label or inspected[0].path.stem).strip(),
+        camera_id=camera_id,
         materialize=opts.materialize,
         evidence=opts.sync_evidence,
     )
+    files = "1 file" if len(inspected) == 1 else f"{len(inspected)} files"
+    what = f"camera {plan.label}" if known is None else f"{files} for camera {plan.label}"
     created: list[Path] = []
     try:
         result = submit_camera_mutation(
             ws,
-            f"import camera {plan.label}",
-            f"imported camera {plan.label}",
+            f"import {what}",
+            f"imported {what}",
             lambda project: _apply_import(project, plan, created),
             operation="import_video_camera",
         )

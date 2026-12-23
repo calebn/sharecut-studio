@@ -163,3 +163,35 @@ def test_files_that_no_shot_can_use_are_still_named_when_all_are_away(
     assert _missing(ws) == 2
     with pytest.raises(CodedValueError, match="Relink them"):
         resolve_camera_sources(ws, ws.path.parent)
+
+
+def test_a_file_the_sound_cannot_place_stops_an_export_only_where_a_picture_lacks(
+    kept_in_place: tuple[ProjectWorkspace, Path],
+) -> None:
+    ws, _original = kept_in_place
+    project = ws.project
+    guest = project.timeline.cameras[1]
+    source = project.source_by_id(guest.media[0].source_id)
+    assert source is not None and source.video is not None
+    test_shot = source.model_copy(update={"id": "test_shot"})
+    project.sources.append(test_shot)
+    guest.media.append(CameraMedia(id="extra", source_id="test_shot", label="C0000.MP4"))
+
+    def blockers() -> str:
+        return " ".join(check_video_export_readiness(ws, probe=HW_PROBE).episode_blockers)
+
+    assert "sync" not in blockers()
+    # Before the first cut the first camera is the show, and the others' files don't matter.
+    shots, project.timeline.program.shots = project.timeline.program.shots, []
+    assert "sync" not in blockers()
+    project.timeline.cameras.reverse()
+    assert "sync" not in blockers()
+    project.timeline.program.shots = shots
+    # Now the file in sync ends before the show does.
+    source.video.duration_sec = source.duration_sec = project.timeline.program.shots[-1].end - 5.0
+    assert f"First sync {guest.label} (C0000.MP4) in Cameras." in blockers()
+    project.timeline.program.shots = []
+    assert f"First sync {guest.label} (C0000.MP4) in Cameras." in blockers()
+    # A recorded take's segment is called by its place, since its label is data.
+    guest.media[1].kind = "segment"
+    assert "(Part 2) in Cameras." in blockers()

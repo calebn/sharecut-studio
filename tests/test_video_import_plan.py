@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -10,11 +11,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.engines.ffmpeg.probe import ProbeIncomplete, ProbeInvalidData
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_ingest_plan import VolumeCapabilities
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import EpisodeProject, save_project
+from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
+from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media import CameraImportPlan, VideoImportOptions, plan_camera_import
+from podcast_mcp.util.coded_error import CodedValueError
 
 MIB = 1 << 20
 
@@ -52,6 +57,7 @@ def _file(folder: Path, name: str, size: int = 2 * MIB) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / name
     with path.open("wb") as handle:
+        handle.write(name.encode())
         handle.truncate(size)
     return path
 
@@ -149,14 +155,78 @@ def test_a_file_that_cannot_be_imported_is_listed_with_its_reason(tmp_path: Path
     assert not plan.ready
 
 
-def test_too_little_space_or_two_cameras_stop_the_import(tmp_path: Path) -> None:
+def test_a_file_that_is_there_already_is_listed_with_its_camera(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path / "ep")
+    cards = tmp_path / "cards"
+    first, later = _file(cards, "C0001.MP4"), _file(cards, "C0002.MP4")
+    twin = cards / "C0002 copy.MP4"
+    twin.write_bytes(later.read_bytes())
+
+    def add_camera(project: EpisodeProject) -> None:
+        project.timeline.tracks.append(Track(id="host", label="Host", speaker="Host"))
+        source = SourceRecording(
+            id="src",
+            path=str(first),
+            storage=MediaStorage(mode="reference", quick_fp=compute_quick_fp(first).digest),
+        )
+        project.sources.append(source)
+        media = [CameraMedia(id="m1", source_id="src")]
+        camera = Camera(id="cam1", label="Wide", follows_track_id="host", media=media)
+        project.timeline.cameras.append(camera)
+
+    submit_system_mutation(ws, "camera", add_camera, mode="mutate", client_id="system:test")
+    options = VideoImportOptions(probe=lambda _p: _payload(), volume_probe=_volume())
+    paths = [first, later, twin]
+    plan = plan_camera_import(ws, source_paths=paths, camera_id="cam1", options=options)
+    assert [(Path(row.path).name, row.refusal) for row in plan.files] == [
+        ("C0002.MP4", None),
+        ("C0001.MP4", "C0001.MP4 is already in Wide."),
+        ("C0002 copy.MP4", "C0002 copy.MP4 is the same file as C0002.MP4."),
+    ]
+    assert not plan.ready
+    # A new camera may show the same file.
+    assert plan_camera_import(ws, source_paths=[first], options=options).ready
+    with pytest.raises(CodedValueError, match="Unknown camera"):
+        plan_camera_import(ws, source_paths=[first], camera_id="cam9", options=options)
+
+
+def test_too_little_space_stops_the_import(tmp_path: Path) -> None:
     one = _file(tmp_path / "cards", "wide.mp4")
     full = _plan(tmp_path, [one], volume=_volume(free=MIB))
     assert (full.enough_space, full.free_bytes, full.ready) == (False, MIB, False)
 
-    two = _plan(tmp_path, [one, _file(tmp_path / "cards", "close.mp4")])
-    assert two.problem == "These files make 2 cameras. Import one camera at a time."
-    assert not two.ready
+
+@pytest.mark.parametrize(
+    ("starts", "together"),
+    [
+        pytest.param({"a.mp4": 0, "b.mp4": 61}, False, id="stopped and started again"),
+        pytest.param({"a.mp4": 0, "b.mp4": 5}, True, id="two cameras at once"),
+        pytest.param({"a.mp4": 0}, False, id="one file without a clock"),
+        # Some cameras note when a file was finished: the short one began after the long one.
+        pytest.param({"a.mp4": 60, "short.mp4": 75}, False, id="noted at the end"),
+        # A camera gives all the chapters of a recording the time it started.
+        pytest.param({"GX010007.mp4": 0, "GX020007.mp4": 0, "b.mp4": 125}, False, id="chapters"),
+        pytest.param({"GX010007.mp4": 0, "GX020007.mp4": 0, "b.mp4": 5}, True, id="beside them"),
+        pytest.param(
+            {"GX010007.mp4": 60, "GX020007.mp4": 120, "b.mp4": 121}, True, id="noted one by one"
+        ),
+    ],
+)
+def test_files_recorded_at_the_same_time_may_be_two_cameras(
+    tmp_path: Path, starts: dict[str, int], together: bool
+) -> None:
+    def probe(path: Path) -> dict[str, Any]:
+        payload = _payload(duration="10.0" if path.name == "short.mp4" else "60.0")
+        if path.name in starts:
+            noted = datetime(2026, 5, 1, 10, tzinfo=UTC) + timedelta(seconds=starts[path.name])
+            payload["format"]["tags"] = {"creation_time": noted.isoformat()}
+        return payload
+
+    names = [*starts, *([] if len(starts) > 1 else ["b.mp4"])]
+    plan = _plan(tmp_path, [_file(tmp_path / "cards", name) for name in names], probe=probe)
+    assert plan.same_time is together
+    # The files say when, not whose they are, so the choice stays with the person.
+    assert plan.ready
 
 
 def test_the_route_answers_with_names_and_never_a_folder(

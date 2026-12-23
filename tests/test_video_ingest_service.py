@@ -494,6 +494,69 @@ def test_a_failed_chapter_copy_removes_the_earlier_copies_and_the_edit(tmp_path:
     assert ws.project.timeline.cameras == [] and [s.id for s in ws.project.sources] == ["lead"]
 
 
+def test_a_camera_can_have_several_recordings_and_get_more(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    card = tmp_path / "card"
+    names = ["C0002.MP4", "GX020007.mp4", "GX010007.mp4"]
+    files = [_fake_file(card, name, name.encode()) for name in names]
+    first = _import(ws, files, label="Wide", storage_mode="reference")
+    assert [(m.media_id, Path(m.path).name, m.kind) for m in first.media] == [
+        ("cam1_m1", "C0002.MP4", "file"),
+        ("cam1_m2", "GX010007.mp4", "chapter"),
+        ("cam1_m3", "GX020007.mp4", "chapter"),
+    ]
+
+    later = _fake_file(card, "C0003.MP4", b"later")
+    added = _import(ws, [later], camera_id="cam1", follows_track_id=None, storage_mode="copy")
+    assert (added.camera_id, added.label, added.follows_track_id) == ("cam1", "Wide", "host")
+    assert [m.media_id for m in added.media] == ["cam1_m4"]
+    [camera] = ws.project.timeline.cameras
+    assert [m.label for m in camera.media][-1] == "C0003.MP4"
+
+    for refused in ({"follows_track_id": "host"}, {"follows_track_id": None, "label": "Other"}):
+        with pytest.raises(CodedValueError, match="keep its track and label"):
+            _import(ws, [_fake_file(card, "d.mp4", b"d")], camera_id="cam1", **refused)
+    with pytest.raises(CodedValueError, match=r"C0003\.MP4 is already in Wide"):
+        _import(ws, [later], camera_id="cam1", follows_track_id=None)
+    copy = _fake_file(card, "copy.mp4", b"e")
+    with pytest.raises(CodedValueError, match=r"copy\.mp4 is the same file as e\.mp4"):
+        _import(ws, [_fake_file(card, "e.mp4", b"e"), copy], label="Close")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.undo()
+    assert len(ws.project.timeline.cameras[0].media) == 3
+
+
+def test_a_refused_file_is_not_read_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(tmp_path)
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    _import(ws, [path], storage_mode="reference")
+    monkeypatch.setattr(vi, "stream_sha256", lambda _p: pytest.fail("read in full"))
+    with pytest.raises(CodedValueError, match="is already in a"):
+        _import(ws, [path], camera_id="cam1", follows_track_id=None)
+
+
+def test_a_typed_offset_counts_on_through_the_chapters(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    card = tmp_path / "card"
+    files = [_fake_file(card, f"GX0{n}0007.mp4", str(n).encode()) for n in (1, 2, 3)]
+
+    def probe(path: Path) -> dict[str, Any]:
+        # The second chapter's clock carries on from the first one, which is 2 seconds long.
+        payload = _fake_payload()
+        if path == files[1]:
+            payload["format"]["start_time"] = "2.0"
+        return payload
+
+    typed = _opts(probe=probe, sync_evidence=SyncEvidence(manual_offset_sec=1.0))
+    _import(ws, files, options=typed, storage_mode="reference")
+    camera = ws.project.timeline.cameras[0]
+    assert [media.sync[0].offset_sec for media in camera.media] == [-1.0, -1.0, -5.0]
+    with pytest.raises(CodedValueError, match="chapter between these files is missing"):
+        _import(ws, [files[0], files[2]], options=typed)
+
+
 def test_import_saves_a_typed_offset(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     typed = SyncEvidence(manual_offset_sec=0.25, lip_offset_ms=12.0)
@@ -555,6 +618,7 @@ def test_import_guards_refuse_with_coded_errors(tmp_path: Path) -> None:
     raw = _fake_file(card, "shot.braw")
     other = _fake_file(card, "other.mp4")
     bad_str: Any = str(good)
+    typed = _opts(sync_evidence=SyncEvidence(manual_offset_sec=1.0))
     tiny_fps = _fake_payload()
     tiny_fps["streams"][0]["r_frame_rate"] = "1/10000"
     tiny_fps["streams"][0]["avg_frame_rate"] = "1/10000"
@@ -576,7 +640,8 @@ def test_import_guards_refuse_with_coded_errors(tmp_path: Path) -> None:
         ("invalid_arguments", [missing], {}),
         ("invalid_arguments", [text], {}),
         ("unsupported_codec", [raw], {}),
-        ("invalid_arguments", [good, other], {}),
+        ("invalid_arguments", [good, other], {"options": typed}),
+        ("invalid_arguments", [good], {"camera_id": "cam9", "follows_track_id": None}),
         ("unsupported_codec", [good], {"probe": _fake_probe("prores_raw")}),
         ("unsupported_codec", [good], {"probe": _fake_probe("mpeg4")}),
         ("invalid_arguments", [good], {"probe": _fake_probe(duration=None)}),

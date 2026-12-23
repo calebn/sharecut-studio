@@ -2,6 +2,7 @@ import type {
   VideoCameraImportResponse,
   VideoCameraPreflightResponse,
   VideoCameraRelinkResponse,
+  VideoCameraRemoveResponse,
   VideoCameraSyncResponse,
   VideoCollectCountsResponse,
   VideoFolderDiscoveryResponse,
@@ -35,7 +36,10 @@ export type VideoStorageMode = "auto" | "reference" | "clone" | "copy";
 export type ImportVideoCamerasOptions = {
   readonly projectPath: string;
   readonly sourcePaths: readonly string[];
-  readonly followsTrackId: string;
+  /** The track of a new camera. */
+  readonly followsTrackId?: string;
+  /** Adds the files to this camera, which keeps its track and label. */
+  readonly cameraId?: string;
   readonly label?: string | null;
   readonly storageMode?: VideoStorageMode;
   readonly manualOffsetSec?: number | null;
@@ -45,8 +49,16 @@ export type ImportVideoCamerasOptions = {
 
 export type PlanVideoImportOptions = Pick<
   ImportVideoCamerasOptions,
-  "projectPath" | "sourcePaths" | "storageMode" | "signal"
+  "projectPath" | "sourcePaths" | "cameraId" | "storageMode" | "signal"
 >;
+
+export type RemoveVideoCameraOptions = {
+  readonly projectPath: string;
+  readonly cameraId: string;
+  /** One file of the camera; without it the camera goes with all its files. */
+  readonly mediaId?: string | null;
+  readonly signal?: AbortSignal;
+};
 
 export type RelinkVideoCameraOptions = {
   readonly projectPath: string;
@@ -215,7 +227,19 @@ function isValidPreflightResponse(
     isFiniteNum(body.copy_bytes) &&
     isFiniteNum(body.preview_bytes) &&
     isNumOrMissing(body.free_bytes) &&
-    isTextOrMissing(body.problem)
+    typeof body.same_time === "boolean"
+  );
+}
+
+function isValidRemoveResponse(
+  body: unknown,
+): body is VideoCameraRemoveResponse {
+  return (
+    isRecord(body) &&
+    typeof body.camera_id === "string" &&
+    typeof body.label === "string" &&
+    isStringArray(body.media_ids) &&
+    typeof body.camera_removed === "boolean"
   );
 }
 
@@ -343,6 +367,7 @@ export async function planVideoImport(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         source_paths: requirePathList(options.sourcePaths, "camera source"),
+        camera_id: options.cameraId || null,
         storage_mode: options.storageMode ?? "auto",
       }),
       signal: options.signal,
@@ -360,7 +385,14 @@ export async function importVideoCameras(
   options: ImportVideoCamerasOptions,
 ): Promise<VideoCameraImportResponse> {
   const sourcePaths = requirePathList(options.sourcePaths, "camera source");
-  const followsTrackId = requireNonEmpty(options.followsTrackId, "track ID");
+  const camera = options.cameraId
+    ? { camera_id: options.cameraId }
+    : {
+        follows_track_id: requireNonEmpty(
+          options.followsTrackId ?? "",
+          "track ID",
+        ),
+      };
   const storageMode = options.storageMode ?? "auto";
   if (!STORAGE_MODES.has(storageMode)) {
     throw new Error("Storage mode must be auto, reference, clone, or copy.");
@@ -379,7 +411,7 @@ export async function importVideoCameras(
 
   const payload: Record<string, unknown> = {
     source_paths: sourcePaths,
-    follows_track_id: followsTrackId,
+    ...camera,
     storage_mode: storageMode,
     lip_offset_ms: lipOffsetMs,
   };
@@ -470,6 +502,33 @@ export async function relinkVideoCamera(
   const body: unknown = await res.json();
   if (!isValidRelinkResponse(body)) {
     throw new Error("The camera relink response was unreadable.");
+  }
+  return body;
+}
+
+/** Takes a camera, or one of its files, out of the project (`POST …/remove`). */
+export async function removeVideoCamera(
+  options: RemoveVideoCameraOptions,
+): Promise<VideoCameraRemoveResponse> {
+  const cameraId = requireNonEmpty(options.cameraId, "camera ID");
+  const res = await apiFetch(
+    options.projectPath,
+    {
+      host: withProjectPath(
+        `${CAMERAS_BASE}/${encodeURIComponent(cameraId)}/remove`,
+        options.projectPath,
+      ),
+    },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ media_id: options.mediaId ?? null }),
+      signal: options.signal,
+    },
+  );
+  const body: unknown = await res.json();
+  if (!isValidRemoveResponse(body)) {
+    throw new Error("The camera remove response was unreadable.");
   }
   return body;
 }

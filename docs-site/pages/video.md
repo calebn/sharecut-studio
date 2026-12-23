@@ -38,11 +38,12 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `GET` | `/api/video/cameras` | `host_gate` | List project cameras and visibility state (`visible: false` when gated off) |
 | `POST` | `/api/video/cameras/discover-folder` | `host_gate` | Discover Riverside/Zoom/SquadCast/Zencastr/generic camera folders and suggest dialogue tracks |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | List the files of a camera import with sizes, storage and disk space (changes nothing) |
-| `POST` | `/api/video/cameras/import` | `host_gate` | Import camera source files into the project |
+| `POST` | `/api/video/cameras/import` | `host_gate` | Import the files of one camera as a new camera, or add them to the camera `camera_id` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | Put cameras at an offset that was typed |
 | `POST` | `/api/video/cameras/sync/run` | `host_gate` | Line cameras up with the track they follow by the sound in their files, as a job |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | Collect media: what copying the camera files kept in place into the project would do |
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | Collect media: copy them as a job, if the plan (`expect_files`, `expect_bytes`) still holds |
+| `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | Take a camera, or one of its files, out of the project; the files stay on disk |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | Relink missing camera media to a new path |
 
 ### Proxies, assets & cache storage

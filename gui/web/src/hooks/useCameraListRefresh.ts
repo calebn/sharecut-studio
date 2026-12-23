@@ -8,7 +8,10 @@ export const CAMERA_LIST_SETTLE_MS = 500;
 type ListedCamera = Pick<
   VideoCameraResponse,
   "label" | "follows_track_id" | "wide"
-> & { readonly synced: boolean };
+> & {
+  readonly media_ids: readonly string[];
+  readonly synced_media_ids: readonly string[];
+};
 
 function listKey(rows: readonly (readonly [string, ListedCamera])[]): string {
   return JSON.stringify(
@@ -18,7 +21,8 @@ function listKey(rows: readonly (readonly [string, ListedCamera])[]): string {
         camera.label,
         camera.follows_track_id,
         camera.wide,
-        camera.synced,
+        camera.media_ids,
+        camera.synced_media_ids,
       ])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
   );
@@ -43,7 +47,13 @@ export function useCameraListRefresh(
     listKey(
       cameras.map((row) => [
         row.camera_id,
-        { ...row, synced: row.media.some((media) => media.synced) },
+        {
+          ...row,
+          media_ids: row.media.map((media) => media.media_id),
+          synced_media_ids: row.media
+            .filter((media) => media.synced)
+            .map((media) => media.media_id),
+        },
       ]),
     );
   const refreshRef = useRef(refresh);

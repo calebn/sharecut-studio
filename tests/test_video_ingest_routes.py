@@ -298,6 +298,9 @@ def test_full_import_list_relink_and_sync_lifecycle(
     assert all(m["kind"] == "chapter" for m in d2["media"])
     assert all(m["storage_mode"] == "reference" for m in d2["media"])
     assert all(m["synced"] is True and m["sync_method"] == "manual" for m in d2["media"])
+    # The second chapter begins where the first one ends.
+    listed = client.get("/api/video/cameras").json()["cameras"][1]["media"]
+    assert [m["sync"][0]["offset_sec"] for m in listed] == [-1.5, -13.5]
     assert str(tmp_path) not in imp2.text
 
     # 3. List cameras and verify scrubbed display paths and sync state.
@@ -367,32 +370,21 @@ def test_full_import_list_relink_and_sync_lifecycle(
     assert s1[0]["method"] == "manual"
     assert str(tmp_path) not in sync_one.text
 
-    # 7. Sync whole camera (all media of cam2).
-    sync_cam = client.post(
-        "/api/video/cameras/sync",
-        json={"camera_id": "cam2", "manual_offset_sec": 2.0},
-    )
-    assert sync_cam.status_code == 200
-    s2 = sync_cam.json()["results"]
-    assert [(r["camera_id"], r["media_id"]) for r in s2] == [
-        ("cam2", "cam2_m1"),
-        ("cam2", "cam2_m2"),
-    ]
-    assert all(r["synced"] is True for r in s2)
+    # 7. One offset can't fit the two files of cam2, whose recordings started apart.
+    for whole in ({"camera_id": "cam2"}, {}):
+        refused = client.post("/api/video/cameras/sync", json={**whole, "manual_offset_sec": 2.0})
+        assert refused.status_code == 400
+        assert "An offset fits one file" in refused.json()["detail"]
 
-    # 8. Sync all cameras (no camera_id / media_id).
-    sync_all = client.post(
-        "/api/video/cameras/sync",
-        json={"manual_offset_sec": -0.5},
+    # 8. More files for a camera, which keeps its track and label.
+    more = _make_video_file(workspace / "raw" / "video", "host_b.mov", b"another")
+    added = client.post(
+        "/api/video/cameras/import",
+        json={"source_paths": [str(more)], "camera_id": "cam1", "storage_mode": "reference"},
     )
-    assert sync_all.status_code == 200
-    s3 = sync_all.json()["results"]
-    assert [(r["camera_id"], r["media_id"]) for r in s3] == [
-        ("cam1", "cam1_m1"),
-        ("cam2", "cam2_m1"),
-        ("cam2", "cam2_m2"),
-    ]
-    assert all(r["synced"] is True for r in s3)
+    assert added.status_code == 200, added.text
+    assert [m["media_id"] for m in added.json()["media"]] == ["cam1_m2"]
+    assert added.json()["follows_track_id"] == "host"
 
 
 # --- error status mapping, scrubbing, and edge cases -------------------------------------------

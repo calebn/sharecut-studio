@@ -1,14 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type {
-  VideoCameraMediaResponse,
-  VideoFolderDiscoveryResponse,
-  VideoFolderPersonResponse,
-  VideoStorageMode,
-} from "../api";
+import type { VideoStorageMode } from "../api";
 import { JobProgressRow } from "../feedback/JobProgressRow";
 import { useVideoIngest, type VideoIngestModel } from "../hooks/useVideoIngest";
 import { useDaw } from "../state/useDaw";
-import type { ProgramFramingView } from "../types/project.generated";
 import {
   Button,
   InlineError,
@@ -27,6 +21,15 @@ import { savedCameraFraming } from "../video/videoReframeMath";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoCollectMedia } from "./VideoCollectMedia";
 import { VideoImportPlan } from "./VideoImportPlan";
+import {
+  buildCandidateGroups,
+  cameraName,
+  framingBadgeLabel,
+  mediaSummary,
+  rotationBadgeLabel,
+  syncSummaryLabel,
+  vendorBadgeLabel,
+} from "./videoIngestLabels";
 
 const SECTION_LABEL = "Video cameras";
 const REFRESH_BUSY_REASON = "Refreshing cameras.";
@@ -39,103 +42,6 @@ const STORAGE_OPTIONS: readonly {
   { id: "clone", label: "Clone" },
   { id: "copy", label: "Copy" },
 ];
-
-function mediaSummary(media: VideoCameraMediaResponse): string {
-  const parts = [media.display_path];
-  const rotated = media.rotation === 90 || media.rotation === 270;
-  const dispW =
-    media.display_width && media.display_width > 0
-      ? media.display_width
-      : rotated
-        ? media.height
-        : media.width;
-  const dispH =
-    media.display_height && media.display_height > 0
-      ? media.display_height
-      : rotated
-        ? media.width
-        : media.height;
-  if (dispW && dispH) {
-    parts.push(`${dispW}x${dispH}`);
-  }
-  if (media.codec) {
-    parts.push(media.codec);
-  }
-  if (media.storage_mode) {
-    parts.push(media.storage_mode);
-  }
-  return parts.join(" · ");
-}
-
-const SYNC_METHOD_LABELS: Readonly<Record<string, string>> = {
-  ledger: "from the recording",
-  audio: "by sound",
-  clap: "by a clap",
-  timecode: "by timecode",
-  manual: "by hand",
-};
-
-function syncSummaryLabel(media: VideoCameraMediaResponse): string {
-  const used = media.sync.find((row) => row.synced);
-  if (!media.synced || !used) return "Needs sync";
-  return ["Synced", SYNC_METHOD_LABELS[used.method]].filter(Boolean).join(" ");
-}
-
-function framingBadgeLabel(framing: ProgramFramingView | null): string | null {
-  if (!framing) return null;
-  return framing.zoom > 1.005
-    ? `${framing.aspect} · ${framing.zoom.toFixed(2)}x`
-    : framing.aspect;
-}
-
-function rotationBadgeLabel(media: VideoCameraMediaResponse): string | null {
-  if (
-    media.rotation === 90 ||
-    media.rotation === 180 ||
-    media.rotation === 270
-  ) {
-    return `Rotated ${String(media.rotation)}°`;
-  }
-  return null;
-}
-
-const VENDOR_LABELS: Readonly<
-  Record<VideoFolderDiscoveryResponse["vendor"], string>
-> = {
-  riverside: "Riverside",
-  zoom: "Zoom",
-  squadcast: "SquadCast",
-  zencastr: "Zencastr",
-  unknown: "Generic",
-};
-
-function vendorBadgeLabel(
-  vendor: VideoFolderDiscoveryResponse["vendor"],
-): string {
-  return VENDOR_LABELS[vendor] ?? "Generic";
-}
-
-function buildCandidateGroups(person: VideoFolderPersonResponse) {
-  if (person.chapter_groups.length > 0) {
-    return person.chapter_groups.map((g, idx) => ({
-      key: `${g.group_key}:${g.file_relpaths.join("|")}:${idx}`,
-      label: `${g.camera_family}: ${g.file_relpaths.join(", ")}`,
-      paths: g.file_relpaths,
-      actionLabel: `Use ${person.speaker_label} group ${idx + 1} for import`,
-    }));
-  }
-  if (person.video_relpaths.length > 0) {
-    return [
-      {
-        key: `video:${person.speaker_label}`,
-        label: `video: ${person.video_relpaths.join(", ")}`,
-        paths: person.video_relpaths,
-        actionLabel: `Use ${person.speaker_label} for import`,
-      },
-    ];
-  }
-  return [];
-}
 
 export type VideoIngestPanelProps = {
   readonly onOpenReframe?: (cameraId: string) => void;
@@ -186,6 +92,9 @@ export function VideoIngestPanelView({
     model.folderDiscovery?.people.some(
       (person) => buildCandidateGroups(person).length > 0,
     ) ?? false;
+  const addTo = model.cameras.find(
+    (camera) => camera.camera_id === model.importDraft.cameraId,
+  );
   const hasSearchRoots = model.searchRootsText.trim().length > 0;
   const scanDisabledReason = model.busy
     ? BUSY_REASON
@@ -196,7 +105,7 @@ export function VideoIngestPanelView({
     ? BUSY_REASON
     : !model.importDraft.sourcePathsText.trim()
       ? "Enter at least one camera file."
-      : !model.importDraft.followsTrackId.trim()
+      : !model.importDraft.cameraId && !model.importDraft.followsTrackId.trim()
         ? "Enter the track ID this camera follows."
         : undefined;
 
@@ -214,8 +123,30 @@ export function VideoIngestPanelView({
     });
   }, [planShown]);
 
+  // The pressed button goes with what it removed: keep the keyboard in the panel.
+  const panel = useRef<HTMLElement>(null);
+  const removeButton = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (model.busy) return;
+    const gone = removeButton.current?.isConnected === false;
+    removeButton.current = null;
+    if (gone && document.activeElement === document.body) {
+      panel.current?.focus({ preventScroll: true });
+    }
+  }, [model.busy]);
+  const remove = (
+    button: HTMLButtonElement,
+    cameraId: string,
+    mediaId?: string,
+  ) => {
+    removeButton.current = button;
+    void model.removeCamera(cameraId, mediaId);
+  };
+
   return (
     <section
+      ref={panel}
+      tabIndex={-1}
       className="video-ingest-panel"
       aria-label={SECTION_LABEL}
       aria-busy={model.busy || model.loading || undefined}
@@ -280,7 +211,7 @@ export function VideoIngestPanelView({
           </div>
           <ul className="video-ingest-list">
             {model.cameras.map((cam) => {
-              const title = cam.label.trim() || cam.camera_id;
+              const title = cameraName(cam, model.cameras);
               const framingBadge = framingBadgeLabel(
                 savedCameraFraming(program, cam.camera_id),
               );
@@ -316,6 +247,15 @@ export function VideoIngestPanelView({
                         Reframe
                       </Button>
                     ) : null}
+                    <Button
+                      aria-label={`Remove ${title}`}
+                      disabledReason={model.busy ? BUSY_REASON : undefined}
+                      onClick={(event) =>
+                        remove(event.currentTarget, cam.camera_id)
+                      }
+                    >
+                      Remove
+                    </Button>
                   </div>
                   {cam.media.map((media) => {
                     const rotationBadge = rotationBadgeLabel(media);
@@ -367,6 +307,23 @@ export function VideoIngestPanelView({
                         >
                           {`Relink ${media.media_id}`}
                         </Button>
+                        {cam.media.length > 1 ? (
+                          <Button
+                            aria-label={`Remove ${media.label?.trim() || media.media_id} from ${title}`}
+                            disabledReason={
+                              model.busy ? BUSY_REASON : undefined
+                            }
+                            onClick={(event) =>
+                              remove(
+                                event.currentTarget,
+                                cam.camera_id,
+                                media.media_id,
+                              )
+                            }
+                          >
+                            Remove
+                          </Button>
+                        ) : null}
                       </div>
                     );
                   })}
@@ -516,29 +473,61 @@ export function VideoIngestPanelView({
               onChange={(event) => model.setSourcePathsText(event.target.value)}
             />
           </label>
-          <label className="video-ingest-field" htmlFor={trackInputId}>
-            <span>Follows track ID</span>
-            <input
-              id={trackInputId}
-              className="video-ingest-input"
-              type="text"
-              value={model.importDraft.followsTrackId}
-              onChange={(event) => model.setFollowsTrackId(event.target.value)}
-            />
-          </label>
-          <label className="video-ingest-field" htmlFor={labelInputId}>
-            <span>Camera label (optional)</span>
-            <input
-              id={labelInputId}
-              className="video-ingest-input"
-              type="text"
-              value={model.importDraft.label}
-              onChange={(event) => model.setCameraLabel(event.target.value)}
-            />
-          </label>
+          {addTo ? null : (
+            <>
+              <label className="video-ingest-field" htmlFor={trackInputId}>
+                <span>Follows track ID</span>
+                <input
+                  id={trackInputId}
+                  className="video-ingest-input"
+                  type="text"
+                  value={model.importDraft.followsTrackId}
+                  onChange={(event) =>
+                    model.setFollowsTrackId(event.target.value)
+                  }
+                />
+              </label>
+              <label className="video-ingest-field" htmlFor={labelInputId}>
+                <span>Camera label (optional)</span>
+                <input
+                  id={labelInputId}
+                  className="video-ingest-input"
+                  type="text"
+                  value={model.importDraft.label}
+                  onChange={(event) => model.setCameraLabel(event.target.value)}
+                />
+              </label>
+            </>
+          )}
         </div>
 
-        {trackOptions && trackOptions.length > 0 ? (
+        {hasCameras ? (
+          <div
+            className="video-ingest-row"
+            role="group"
+            aria-label="Which camera"
+          >
+            <ToggleButton
+              quiet
+              pressed={!addTo}
+              onClick={() => model.setCameraId("")}
+            >
+              New camera
+            </ToggleButton>
+            {model.cameras.map((camera) => (
+              <ToggleButton
+                key={camera.camera_id}
+                quiet
+                pressed={camera === addTo}
+                onClick={() => model.setCameraId(camera.camera_id)}
+              >
+                {`Add to ${cameraName(camera, model.cameras)}`}
+              </ToggleButton>
+            ))}
+          </div>
+        ) : null}
+
+        {!addTo && trackOptions && trackOptions.length > 0 ? (
           <div
             className="video-ingest-row"
             role="group"
@@ -600,13 +589,14 @@ export function VideoIngestPanelView({
               disabledReason={importDisabledReason}
               onClick={() => void model.checkImport()}
             >
-              {model.busy ? "Working…" : "Import camera"}
+              {model.busy ? "Working…" : addTo ? "Add files" : "Import camera"}
             </Button>
           )}
         </div>
         {model.importPlan ? (
           <VideoImportPlan
             plan={model.importPlan}
+            camera={addTo && cameraName(addTo, model.cameras)}
             busy={model.busy}
             blocked={importDisabledReason}
             onImport={() => void model.importCamera()}
@@ -620,7 +610,7 @@ export function VideoIngestPanelView({
 
       {model.lastImport ? (
         <p className="video-ingest-meta" role="status">
-          {`Imported ${model.lastImport.label.trim() || model.lastImport.camera_id} (${model.lastImport.media.length} media).`}
+          {`Imported ${model.lastImport.media.length === 1 ? "1 file" : `${model.lastImport.media.length} files`} for ${model.lastImport.label.trim() || model.lastImport.camera_id}.`}
         </p>
       ) : null}
       {model.lastRelink ? (

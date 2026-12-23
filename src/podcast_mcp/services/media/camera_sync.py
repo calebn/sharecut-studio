@@ -252,6 +252,13 @@ def sync_camera_to_track(
     )
 
 
+def camera_file_name(camera: Camera, media: CameraMedia) -> str:
+    """What to call a file of *camera*. The label of a recorded take's segment is data."""
+    if media.kind == "segment":
+        return f"Part {camera.media.index(media) + 1}"
+    return (media.label or "").strip() or media.id
+
+
 def followed_recording(project: EpisodeProject, camera: Camera) -> SourceRecording | None:
     """The recording that *camera* follows, or None once its track has none to follow."""
     try:
@@ -260,10 +267,28 @@ def followed_recording(project: EpisodeProject, camera: Camera) -> SourceRecordi
         return None
 
 
+@dataclass(frozen=True)
+class HeardFile:
+    """What the sound of one camera file said."""
+
+    camera_id: str
+    #: The recording that was heard. An id can be that of another file by now.
+    source: SourceRecording
+    measured: CameraSyncMeasurement
+
+
+def _same_file(now: SourceRecording | None, heard: SourceRecording) -> bool:
+    if now is None:
+        return False
+    if now.storage is not None and heard.storage is not None and heard.storage.quick_fp:
+        return now.storage.quick_fp == heard.storage.quick_fp
+    return now.path == heard.path
+
+
 def save_sound_syncs(
-    ws: ProjectWorkspace, found: Sequence[tuple[str, CameraSyncMeasurement]], *, keep_synced: bool
+    ws: ProjectWorkspace, found: Sequence[HeardFile], *, keep_synced: bool
 ) -> set[str]:
-    """Save what the sounds said, by camera id, in one undo step. Answers the files it saved.
+    """Save what the sounds said in one undo step. Answers the ids of the files it saved.
 
     The project can have changed while the sounds were compared: a file that is gone, or that now
     follows another recording, is left out, and with *keep_synced* one that got a sync meanwhile.
@@ -271,8 +296,9 @@ def save_sound_syncs(
 
     def apply(project: EpisodeProject) -> set[str]:
         saved = set()
-        for camera_id, measured in found:
-            camera = next((c for c in project.timeline.cameras if c.id == camera_id), None)
+        for heard in found:
+            measured = heard.measured
+            camera = next((c for c in project.timeline.cameras if c.id == heard.camera_id), None)
             media = (
                 next((m for m in camera.media if m.id == measured.media_id), None)
                 if camera
@@ -280,12 +306,14 @@ def save_sound_syncs(
             )
             if camera is None or media is None:
                 continue
+            if not _same_file(project.source_by_id(media.source_id), heard.source):
+                continue
             lead = followed_recording(project, camera)
             if lead is None or lead.id != measured.lead_source_id:
                 continue
             if keep_synced and not media.unsynced_for(lead.id):
                 continue
-            _put_row(project, SyncEvidence(sound=measured), camera_id, media.id)
+            _put_row(project, SyncEvidence(sound=measured), camera.id, media.id)
             saved.add(media.id)
         return saved
 

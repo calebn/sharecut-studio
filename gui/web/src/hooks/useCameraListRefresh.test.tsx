@@ -26,6 +26,10 @@ function projectLists(...cameras: VideoCameraResponse[]) {
     id,
     ...rest,
     synced: media.some((file) => file.synced),
+    media_ids: media.map((file) => file.media_id),
+    synced_media_ids: media
+      .filter((file) => file.synced)
+      .map((file) => file.media_id),
   }));
   act(() =>
     useDawStore.setState({
@@ -80,6 +84,26 @@ describe("useCameraListRefresh", () => {
     projectLists();
     settle();
     expect(refresh).toHaveBeenCalledTimes(4);
+  });
+
+  it("reads again when a camera gets another file, its sync, or loses it", () => {
+    const one = camera("a", "Host", true);
+    const two = (synced: boolean) => ({
+      ...one,
+      media: [...one.media, videoCameraMedia({ media_id: "later", synced })],
+    });
+    projectLists(two(false));
+    const { rerender } = show([one]);
+    settle();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    rerender({ rows: [two(false)] });
+    projectLists(two(true));
+    settle();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    rerender({ rows: [two(true)] });
+    projectLists(one);
+    settle();
+    expect(refresh).toHaveBeenCalledTimes(3);
   });
 
   it("leaves it to this tab's own answer, and asks once where the host disagrees", () => {

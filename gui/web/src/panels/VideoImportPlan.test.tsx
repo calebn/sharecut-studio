@@ -10,10 +10,15 @@ import { VideoImportPlan } from "./VideoImportPlan";
 const onImport = vi.fn();
 const onCancel = vi.fn();
 const onHold = vi.fn();
-const show = (plan: VideoCameraPreflightResponse, busy = false) =>
+const show = (
+  plan: VideoCameraPreflightResponse,
+  busy = false,
+  camera?: string,
+) =>
   render(
     <VideoImportPlan
       plan={plan}
+      camera={camera}
       busy={busy}
       onImport={onImport}
       onCancel={onCancel}
@@ -38,7 +43,7 @@ describe("VideoImportPlan", () => {
     );
     expect(card()).toHaveFocus();
     expect(card()).toHaveAccessibleDescription(
-      "3 files, 6.0 GB. Needs 2.0 GB to copy and about 900 MB for previews. 50.0 GB is free.",
+      "3 files, 6.0 GB. Needs 2.0 GB to copy and about 900 MB for previews. 50.0 GB is free. They become one camera.",
     );
     expect(
       screen.getByText(
@@ -74,7 +79,7 @@ describe("VideoImportPlan", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
   });
 
-  it("says when the disk is too full or the files make two cameras", () => {
+  it("says when the disk is too full, and which camera gets the files", () => {
     const { unmount } = show(
       videoImportPlan({ ready: false, enough_space: false, free_bytes: 1e9 }),
     );
@@ -82,10 +87,14 @@ describe("VideoImportPlan", () => {
       /Not enough disk space: it needs 2\.0 GB to copy .* 1\.0 GB is free\./,
     );
     unmount();
-    show(
-      videoImportPlan({ ready: false, problem: "These files make 2 cameras." }),
+    const files = [file, { ...file, path: "cam-b.mp4" }];
+    const two = show(videoImportPlan({ files }));
+    expect(card()).toHaveAccessibleDescription(/They become one camera\.$/);
+    two.unmount();
+    show(videoImportPlan({ files, same_time: true }), false, "Host cam");
+    expect(card()).toHaveAccessibleDescription(
+      /Added to Host cam\. Some were recorded at the same time\. If they are two cameras, import one camera at a time\.$/,
     );
-    expect(card()).toHaveAccessibleDescription(/These files make 2 cameras\.$/);
   });
 
   it("takes the keyboard only when nothing else has it, and says when it goes", async () => {

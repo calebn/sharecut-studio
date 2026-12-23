@@ -15,6 +15,8 @@ export function programCamera(
     follows_track_id: `track-${id}`,
     wide: false,
     synced: true,
+    media_ids: [],
+    synced_media_ids: [],
     framing_default: null,
     ...overrides,
   };

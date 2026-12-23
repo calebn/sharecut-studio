@@ -30,7 +30,7 @@ export function videoImportPlan(
     preview_bytes: 900_000_000,
     free_bytes: 50_000_000_000,
     enough_space: true,
-    problem: null,
+    same_time: false,
     ...overrides,
   };
 }
