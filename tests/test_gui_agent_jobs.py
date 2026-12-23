@@ -16,6 +16,7 @@ from podcast_mcp.services.jobs import (
     shared_job_manager,
 )
 from podcast_mcp.services.jobs.reporter import JobProgressReporter
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import (
     PROGRESS_UPDATE_MIN_INTERVAL_SEC,
     CancelledProgress,
@@ -719,6 +720,78 @@ def test_pipeline_run_studio_job_error_lists_the_steps_it_finished(
     assert raised.value.code == code
     lines = str(raised.value).splitlines()
     assert first in lines[0].lower()
+    assert lines[1:] == ["Finished before it stopped:", f"  ok    align_tracks: {_DRIFT_NOTE}"]
+
+
+@pytest.mark.parametrize(
+    ("stop", "code", "first"),
+    [
+        (
+            RuntimeError('Traceback (most recent call last):\n  File "/Users/x/secret.py"'),
+            "pipeline_failed",
+            "Pipeline failed",
+        ),
+        (
+            CodedValueError(
+                "Re-transcribe would replace edits", code="transcript_overwrite_refused"
+            ),
+            "transcript_overwrite_refused",
+            "Re-transcribe would replace edits",
+        ),
+    ],
+    ids=["traceback_stays_out", "coded_failure_keeps_its_code"],
+)
+def test_a_failed_pipeline_run_error_uses_the_cleaned_line_and_the_failure_code(
+    tmp_path, monkeypatch, stop, code, first
+) -> None:
+    from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
+
+    proj = tmp_path / "ep.json"
+    proj.write_text("{}")
+    _patch_fake_pipeline(monkeypatch, proj, None)
+    _stops_after_align(monkeypatch, stop)
+    shared_job_manager(reset=True)
+    try:
+        with pytest.raises(mcp_pipeline.PipelineRunError) as raised:
+            mcp_pipeline.pipeline_run(str(proj), only_step="ingest_tracks", use_working_set=False)
+    finally:
+        shared_job_manager(reset=True)
+    assert raised.value.code == code
+    text = str(raised.value)
+    assert text.splitlines()[0] == first
+    assert "secret.py" not in text and "Traceback" not in text
+    assert f"  ok    align_tracks: {_DRIFT_NOTE}" in text
+
+
+def test_a_cancel_request_during_the_run_lists_the_steps_it_finished(tmp_path, monkeypatch) -> None:
+    from podcast_mcp.mcp.tools import pipeline as mcp_pipeline
+    from podcast_mcp.services.pipeline import PipelineRunResult
+
+    proj = tmp_path / "ep.json"
+    proj.write_text("{}")
+    _patch_fake_pipeline(monkeypatch, proj, None)
+
+    class CancelledMidRun:
+        def run(self, *, progress, **_kwargs):
+            progress.message("pipeline", "Running align_tracks")
+            progress.update(
+                "pipeline", 1, total=2, message=f"Completed align_tracks: {_DRIFT_NOTE}"
+            )
+            progress.message("pipeline", "Running export_deliverables")
+            assert shared_job_manager().cancel() is not None
+            return PipelineRunResult(last_step="align_tracks", steps=[])
+
+    monkeypatch.setattr(
+        "podcast_mcp.services.jobs.manager.PipelineService", lambda _ws: CancelledMidRun()
+    )
+    shared_job_manager(reset=True)
+    try:
+        with pytest.raises(mcp_pipeline.PipelineRunError) as raised:
+            mcp_pipeline.pipeline_run(str(proj), only_step="ingest_tracks", use_working_set=False)
+    finally:
+        shared_job_manager(reset=True)
+    assert raised.value.code == "pipeline_cancelled"
+    lines = str(raised.value).splitlines()
     assert lines[1:] == ["Finished before it stopped:", f"  ok    align_tracks: {_DRIFT_NOTE}"]
 
 
