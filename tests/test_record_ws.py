@@ -3991,9 +3991,7 @@ def test_quiet_record_socket_keeps_sending_a_keepalive(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
     ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
-    monkeypatch.setattr(
-        "podcast_mcp.gui.routes.record_share.RECORD_KEEPALIVE_S", 0.05, raising=False
-    )
+    monkeypatch.setattr("podcast_mcp.gui.routes.record_share.RECORD_KEEPALIVE_S", 0.05)
     token = room["guest"]["token"]
     with client.websocket_connect(f"/api/rec/{token}/ws") as sock:
         _join(sock, name="Ava")
