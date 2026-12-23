@@ -65,7 +65,8 @@ function EditPictureHost({ projectPath }: { readonly projectPath: string }) {
         <MonitorStage
           model={model}
           overlays={overlays}
-          captionsPath={project?.video?.captions.enabled ? projectPath : null}
+          projectPath={projectPath}
+          captions={project?.video?.captions.enabled ?? false}
         >
           {noLabels}
         </MonitorStage>

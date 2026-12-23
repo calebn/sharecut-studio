@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchVideoCameras, fetchVideoManifest } from "../api";
@@ -23,6 +23,7 @@ import { VideoMonitorOverlayLayers } from "./VideoMonitorOverlayLayers";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   cancelVideoPrepare: async () => [],
+  drawOverlayPicture: async () => new Blob(["png"]),
   fetchVideoPrepare: async () => [],
   startVideoPrepare: async () => [],
   fetchVideoCameras: vi.fn(),
@@ -96,6 +97,11 @@ afterEach(() => {
 });
 
 describe("VideoMonitorOverlayLayers", () => {
+  beforeEach(() => {
+    URL.createObjectURL = () => "blob:overlay";
+    URL.revokeObjectURL = () => undefined;
+  });
+
   it("positions active overlays with percentage CSS vars and hides outside windows", () => {
     const bundle = buildMonitorOverlaysFromList(
       [
@@ -180,8 +186,8 @@ describe("VideoMonitorOverlayLayers", () => {
     const viewport = await screen.findByRole("region", {
       name: "Compositor viewport",
     });
-    expect(viewport).toHaveTextContent("Alex Rivera");
-    expect(viewport).toHaveTextContent("Co-host");
+    const title = () => screen.queryByRole("img", { name: "Alex Rivera" });
+    await waitFor(() => expect(title()).toBeInTheDocument());
     expect(viewport.textContent).not.toContain("/Users/host/");
 
     const toggle = screen.getByRole("button", { name: "Overlays" });
@@ -200,19 +206,18 @@ describe("VideoMonitorOverlayLayers", () => {
     // Toggle overlays off and back on cleanly
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(viewport).not.toHaveTextContent("Alex Rivera");
+    expect(title()).toBeNull();
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(viewport).toHaveTextContent("Alex Rivera");
+    await waitFor(() => expect(title()).toBeInTheDocument());
 
     // Advancing playhead switches from lower_third to b-roll and disappears outside windows
     act(() => {
       useDawStore.setState({ playheadSec: 8 });
     });
-    expect(viewport).not.toHaveTextContent("Alex Rivera");
-    expect(viewport).toHaveTextContent("B-Roll");
-    expect(viewport).toHaveTextContent("downtown-clip.mp4");
+    expect(title()).toBeNull();
+    await screen.findByRole("img", { name: "downtown-clip.mp4" });
     expect(viewport.textContent).not.toContain("/Users/host/");
 
     await expectNoA11yViolations(container);

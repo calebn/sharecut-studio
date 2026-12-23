@@ -358,3 +358,23 @@ export async function planVideoOverlayLayout(
   const body: unknown = await res.json();
   return parseOverlayLayoutPlanResponse(body);
 }
+
+/** One overlay alone in the frame, as an export draws it (`GET /api/video/overlays/{id}/picture`). */
+export async function drawOverlayPicture(
+  projectPath: string,
+  overlayId: string,
+  aspect: NonNullable<OverlayListResponse["aspect"]>,
+  /** How far into the overlay, for a clip that moves. */
+  atSec: number,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const clean = requireProjectPath(projectPath);
+  const base = `${OVERLAYS_PATH}/${encodeURIComponent(overlayId)}/picture`;
+  const url = `${withProjectPath(base, clean)}&aspect=${encodeURIComponent(aspect)}&at_sec=${atSec}`;
+  const res = await apiFetch(
+    clean,
+    { host: url },
+    { signal, cache: "no-store" },
+  );
+  return res.blob();
+}

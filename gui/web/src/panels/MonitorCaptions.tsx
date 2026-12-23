@@ -3,8 +3,8 @@ import { type CaptionCueResponse, drawCaptionPicture } from "../api";
 import { useCaptionCues } from "../hooks/useCaptionCues";
 import { useDawStore } from "../state/dawStore";
 import { type CaptionMoment, captionMoment } from "../video/captionCues";
-import { createCaptionPictures } from "../video/captionPictures";
 import type { AspectRatio } from "../video/compositorLayout";
+import { createDrawnPictures } from "../video/drawnPictures";
 import { pictureSec } from "../video/pictureClock";
 
 export type MonitorCaptionsProps = {
@@ -39,9 +39,11 @@ export function MonitorCaptions({
   const moment = useCaptionMoment(cues, playheadSec);
   const pictures = useMemo(
     () =>
-      createCaptionPictures((caption, signal) =>
-        drawCaptionPicture(projectPath, aspect, caption, signal),
-      ),
+      createDrawnPictures<CaptionCueResponse>({
+        draw: (caption, signal) =>
+          drawCaptionPicture(projectPath, aspect, caption, signal),
+        keyOf: ({ lines, margin_v }) => JSON.stringify([margin_v, ...lines]),
+      }),
     [aspect, projectPath],
   );
   useEffect(() => () => pictures.clear(), [pictures]);

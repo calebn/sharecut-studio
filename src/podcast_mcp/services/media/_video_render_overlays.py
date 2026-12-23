@@ -17,6 +17,7 @@ from podcast_mcp.engines.video_reframe import (
     PixelCrop,
     crop_dimensions_for_aspect,
 )
+from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Overlay
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
@@ -28,6 +29,9 @@ from podcast_mcp.util.project_state import file_revision_key
 _OVERLAY_EPS = 1e-9
 _ASPECT_TOL = 1e-3
 _MEDIA_OVERLAY_KINDS = frozenset({"broll", "still"})
+
+#: Width, height and aspect of the frame to draw into.
+Canvas = tuple[int, int, _vp.AspectRatio]
 
 
 @dataclass(frozen=True)
@@ -47,15 +51,11 @@ def _probe_image_dimensions(path: Path) -> tuple[int, int] | None:
 
 def _resolve_overlay_crop(
     ov: Overlay,
-    preset: _vp.VideoExportPreset,
+    aspect: _vp.AspectRatio,
     rect: _vo.OverlayRect,
     source_dims: tuple[int, int] | None,
 ) -> tuple[PixelCrop | None, str]:
-    frame_box = (
-        ov.framing.get(preset.aspect)
-        if ov.framing and preset.aspect in ("16:9", "9:16", "1:1")
-        else None
-    )
+    frame_box = ov.framing.get(aspect) if ov.framing and aspect in ("16:9", "9:16", "1:1") else None
     framing_sig = (
         ""
         if frame_box is None
@@ -72,24 +72,20 @@ def _resolve_overlay_crop(
     zoom = frame_box.zoom if frame_box is not None else 1.0
     cx = frame_box.cx if frame_box is not None else 0.5
     cy = frame_box.cy if frame_box is not None else 0.5
-    norm_w, norm_h = crop_dimensions_for_aspect(eff_w, eff_h, preset.aspect, zoom=zoom)
+    norm_w, norm_h = crop_dimensions_for_aspect(eff_w, eff_h, aspect, zoom=zoom)
     origin_x = max(0.0, min(1.0 - norm_w, cx - 0.5 * norm_w))
     origin_y = max(0.0, min(1.0 - norm_h, cy - 0.5 * norm_h))
     crop = NormalizedRect(origin_x, origin_y, norm_w, norm_h).to_pixel_crop(eff_w, eff_h, align=2)
     return crop, framing_sig
 
 
-def _resolve_one_overlay(
-    ws: ProjectWorkspace,
-    ws_root: Path,
-    ov: Overlay,
-    *,
-    preset: _vp.VideoExportPreset,
-    availability: _vp.PresetAvailability,
-    span: tuple[float, float],
+def resolve_overlay_media(
+    project: EpisodeProject, ws_root: Path, ov: Overlay, canvas: Canvas, span: tuple[float, float]
 ) -> ResolvedRenderOverlay:
+    """The file, place and crop of the ``broll`` or ``still`` *ov* on *canvas* for *span*."""
+    width, height, aspect = canvas
     s0, s1 = span
-    src = ws.project.source_by_id(ov.ref)
+    src = project.source_by_id(ov.ref)
     if src is None:
         raise CodedValueError(
             f"Overlay {ov.id!r} media source {ov.ref!r} is missing.",
@@ -109,14 +105,14 @@ def _resolve_one_overlay(
     sw, sh = source_dims if source_dims is not None else (None, None)
     rect = _vo.resolve_overlay_rect(
         ov.kind,
-        aspect=preset.aspect,
-        canvas_width=availability.effective_width,
-        canvas_height=availability.effective_height,
+        aspect=aspect,
+        canvas_width=width,
+        canvas_height=height,
         fit_mode="cover",
         source_width=sw,
         source_height=sh,
     )
-    crop, framing_sig = _resolve_overlay_crop(ov, preset, rect, source_dims)
+    crop, framing_sig = _resolve_overlay_crop(ov, aspect, rect, source_dims)
     source_start_sec = max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
     eng_ov = _vo.VideoOverlay(
         overlay_id=ov.id,
@@ -149,6 +145,7 @@ def resolve_project_render_overlays(
     window: tuple[float, float] | None = None,
 ) -> tuple[ResolvedRenderOverlay, ...]:
     """Resolve and validate active ``broll`` and ``still`` overlays for a render target."""
+    canvas = (availability.effective_width, availability.effective_height, preset.aspect)
     win_start, win_end = window if window is not None else (None, None)
     raw_overlays = sorted(
         ws.project.timeline.program.overlays,
@@ -162,11 +159,7 @@ def resolve_project_render_overlays(
         s1 = ov.end if win_end is None else min(win_end, ov.end)
         if s1 <= s0 + _OVERLAY_EPS:
             continue
-        resolved.append(
-            _resolve_one_overlay(
-                ws, ws_root, ov, preset=preset, availability=availability, span=(s0, s1)
-            )
-        )
+        resolved.append(resolve_overlay_media(ws.project, ws_root, ov, canvas, (s0, s1)))
     return tuple(resolved)
 
 

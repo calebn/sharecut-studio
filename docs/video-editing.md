@@ -983,6 +983,13 @@ match the export without a second text engine in the browser. Both use the Inter
 as Japanese, still use the computer's own fonts. The next caption is drawn before
 its moment, one at a time, and one that a drag only passed is skipped. **Overlays** in the monitor hides captions too.
 
+Name titles, stills and b-roll come from the host the same way (`hooks/useOverlayPictures.ts`,
+#6045): `GET /api/video/overlays/{overlay_id}/picture` draws one alone in the frame with the
+fit, crop and script of an export (`services/media/video_overlay_pictures.py`), and the app
+fades it. Paused in b-roll the picture follows the playhead; while playing it stays on the
+clip's first frame. Where the host can't draw one, a card with its name stands there.
+`video/drawnPictures.ts` keeps the newest pictures of both.
+
 On a computer, Edit shows the show's picture above the Script on a project with cameras
 (`panels/EditPicture.tsx`, #6035). It plays the edited show like the **Program** layout, whatever
 layout the monitor was left on, and shows the first camera on a project without a Program. Under it are
@@ -1134,6 +1141,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/openh264/disable` | `host_gate` | `video_openh264:openh264_disable` |
 | `POST` | `/api/video/openh264/uninstall` | `host_gate` | `video_openh264:openh264_uninstall` |
 | `GET` | `/api/video/overlays` | `host_gate` | `video_overlays:video_overlays_list` |
+| `GET` | `/api/video/overlays/{overlay_id}/picture` | `host_gate` | `video_overlays:video_overlays_picture` |
 | `POST` | `/api/video/overlays/layout` | `host_gate` | `video_overlays:video_overlays_layout` |
 
 ## Studio & Guest UI surfaces
@@ -1149,7 +1157,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Previews links still show (#6044):** a published or paused link can show a camera file the
   edit no longer has. `ReviewService.shared_picture_files` names those files (a link that was turned off counts while Undo is open), and the cache
   neither clears them, nor counts them as reclaimable, nor drops them to make room.
-- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `captionPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `drawnPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
 

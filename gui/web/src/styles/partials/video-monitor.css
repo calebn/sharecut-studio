@@ -364,6 +364,23 @@
   pointer-events: none;
 }
 
+/* The host draws the whole frame, so it lies over the picture edge to edge. */
+.video-monitor-overlay-picture {
+  position: absolute;
+  inset: 0;
+  z-index: var(--ov-z, 0);
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: var(--ov-opacity, 1);
+  pointer-events: none;
+}
+
+/* An export writes name titles over all b-roll and stills. */
+.video-monitor-overlay-picture[data-overlay-kind="lower_third"],
+.video-monitor-overlay-layer--lower-third {
+  z-index: calc(var(--ov-z, 0) + 1000);
+}
+
 .video-monitor-overlay-layer--lower-third {
   align-items: flex-end;
   justify-content: flex-start;

@@ -196,7 +196,8 @@ export function VideoMonitorPanel({
   getPlayheadSec,
   onOpenReframe,
   overlayBundle = EMPTY_MONITOR_OVERLAY_BUNDLE,
-  captionsPath = null,
+  projectPath,
+  captions = false,
   playheadSec,
 }: {
   readonly model: VideoMonitorModel;
@@ -205,8 +206,9 @@ export function VideoMonitorPanel({
   readonly getPlayheadSec?: () => number;
   readonly onOpenReframe?: (cameraId: string, shotId?: string) => void;
   readonly overlayBundle?: MonitorOverlayPreviewBundle;
-  /** The episode whose captions to show, `null` while they are off. */
-  readonly captionsPath?: string | null;
+  readonly projectPath: string;
+  /** The show's captions are on. */
+  readonly captions?: boolean;
   readonly playheadSec?: number;
 }) {
   const [showOverlays, setShowOverlays] = useState(true);
@@ -312,7 +314,7 @@ export function VideoMonitorPanel({
               ))}
             </SegmentedControl>
           ) : null}
-          {hasOverlays || captionsPath !== null ? (
+          {hasOverlays || captions ? (
             <ToggleButton
               quiet
               pressed={showOverlays}
@@ -357,7 +359,8 @@ export function VideoMonitorPanel({
       <MonitorStage
         model={model}
         overlays={hasOverlays && showOverlays ? overlayBundle : null}
-        captionsPath={showOverlays ? captionsPath : null}
+        projectPath={projectPath}
+        captions={captions && showOverlays}
         playheadSec={playheadSec}
       >
         {(entry, slot) => (
@@ -450,7 +453,8 @@ function VideoMonitorHost({
       getPlayheadSec={readPlayheadSec}
       onOpenReframe={onOpenReframe}
       overlayBundle={overlayBundle}
-      captionsPath={project?.video?.captions.enabled ? projectPath : null}
+      projectPath={projectPath}
+      captions={project?.video?.captions.enabled}
     />
   );
 }

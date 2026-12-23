@@ -45,14 +45,16 @@ function SlateSlot({
 export function MonitorStage({
   model,
   overlays,
-  captionsPath,
+  projectPath,
+  captions,
   playheadSec,
   children,
 }: {
   readonly model: VideoMonitorModel;
   readonly overlays: MonitorOverlayPreviewBundle | null;
-  /** The episode whose captions to show, `null` for none. */
-  readonly captionsPath: string | null;
+  readonly projectPath: string;
+  /** Whether to show the show's captions. */
+  readonly captions: boolean;
   /** Fixes the overlays and captions to one moment, where the playhead does not lead. */
   readonly playheadSec?: number;
   /** What to write over each camera. */
@@ -81,14 +83,16 @@ export function MonitorStage({
         </MonitorCameraSlots>
         {overlays ? (
           <ConnectedVideoMonitorOverlayLayers
+            projectPath={projectPath}
+            reloadEpoch={model.reloadEpoch}
             bundle={overlays}
             aspectRatio={model.aspectRatio}
             explicitPlayheadSec={playheadSec}
           />
         ) : null}
-        {captionsPath !== null ? (
+        {captions ? (
           <MonitorCaptions
-            projectPath={captionsPath}
+            projectPath={projectPath}
             aspect={model.aspectRatio}
             playheadSec={playheadSec}
           />
