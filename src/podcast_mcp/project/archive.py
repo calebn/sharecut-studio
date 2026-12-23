@@ -1,6 +1,6 @@
 """A self-contained copy of a saved project: ``episode.sharecut`` and the blobs it names.
 
-Since 2.29 the project file holds only references to its words, so the file alone does not
+Since 2.30 the project file holds only references to its words, so the file alone does not
 open. This zip does: unzip it into an empty folder and open the ``episode.sharecut`` in it.
 History is not included, matching what the raw file download held.
 """

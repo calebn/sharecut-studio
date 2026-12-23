@@ -227,15 +227,15 @@ def migrate_document(data: dict[str, Any]) -> str:
     return str(original)
 
 
-FROZEN_UNSTAMPED_SNAPSHOT_VERSION = "2.28"
-"""A snapshot file with no ``version`` key was written at 2.28 or earlier."""
+FROZEN_UNSTAMPED_SNAPSHOT_VERSION = "2.29"
+"""A snapshot file with no ``version`` key was written at 2.29 or earlier."""
 
 
 def migrate_snapshot(data: dict[str, Any]) -> None:
     """Move a history or saved snapshot dict to the supported version in place.
 
     An unstamped snapshot gets the frozen value fixes of every older step first, then
-    is treated as 2.28. A stamped one runs the steps from its own version.
+    is treated as 2.29. A stamped one runs the steps from its own version.
     """
     from podcast_mcp.models.project_steps import migrate_snapshot_dict
 

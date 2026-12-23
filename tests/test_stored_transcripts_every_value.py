@@ -188,7 +188,7 @@ def _older_file(tmp_path: Path, *, word: dict | None = None, utterance: dict | N
     document = json.loads(path.read_text(encoding="utf-8"))
     row = {"text": "a", "start": 0, "end": 1, **(word or {})}
     said = {"track_id": "host", "speaker": "Host", "text": "a", "start": 0, "end": 1}
-    document["version"] = "2.28"
+    document["version"] = "2.29"
     document["transcripts"] = {
         "per_track": [
             {

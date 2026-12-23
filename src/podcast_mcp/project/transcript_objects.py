@@ -1,7 +1,7 @@
 """The one boundary between a project's transcripts in memory and on disk (#6495).
 
 In memory a transcript holds ``list[TranscriptWord]``. On disk the project file (and, from
-format 2.29, every history snapshot) holds a reference instead:
+format 2.30, every history snapshot) holds a reference instead:
 
     "transcripts": {
       "per_track": [{"track_id": "host", ..., "words_ref": {"sha256": "9f..", "count": 3500},
@@ -16,7 +16,7 @@ reads or writes the stored form:
   blobs a writer must publish *before* the file that refers to them.
 * ``hydrate_section`` turns a stored dict back into a ``TranscriptsSection``, reading blobs
   from any ``ObjectReader``. It is the only decoder.
-* ``pack_raw_document`` is the format step 2.28 to 2.29: it packs the inline words of an
+* ``pack_raw_document`` is the format step 2.29 to 2.30: it packs the inline words of an
   old project or snapshot dict. The blobs wait in memory under ``MIGRATED_OBJECTS_KEY`` (a
   transient key no writer ever emits) so the loader never sees inline words.
 
@@ -114,7 +114,7 @@ def _ref_json(ref: ObjectRef) -> dict[str, Any]:
 
 
 def referenced_objects(document: Mapping[str, Any]) -> set[str]:
-    """The blobs a parsed project document names; a pre-2.29 document (inline words) names none."""
+    """The blobs a parsed project document names; a pre-2.30 document (inline words) names none."""
     section = document.get("transcripts")
     if not isinstance(section, dict):
         return set()
@@ -236,7 +236,7 @@ def _pack_raw_combined(raw: Mapping[str, Any]) -> PackedCombined:
 
 
 def pack_raw_document(data: dict[str, Any]) -> None:
-    """Format step 2.28 to 2.29 on a raw project or snapshot dict: inline words become refs.
+    """Format step 2.29 to 2.30 on a raw project or snapshot dict: inline words become refs.
 
     Reads plain rows, never the live models, so the step keeps working whatever the models
     become. The blobs are left in ``data[MIGRATED_OBJECTS_KEY]`` for ``take_migrated_objects``.

@@ -1,0 +1,117 @@
+{
+  "cursor": 6,
+  "entries": [
+    {
+      "id": "9669161c0ccb",
+      "label": "initial",
+      "created_at": "2026-12-23T09:57:20.067924+00:00",
+      "snapshot_file": "history/snapshots/9669161c0ccb.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "8bdf6d430a33",
+      "label": "after seed words",
+      "created_at": "2026-12-23T09:57:20.360527+00:00",
+      "snapshot_file": "history/snapshots/8bdf6d430a33.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "52ec466f003f",
+      "label": "after cut words",
+      "created_at": "2026-12-23T09:57:20.377122+00:00",
+      "snapshot_file": "history/snapshots/52ec466f003f.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "dac444da78ea",
+      "label": "after add overlay",
+      "created_at": "2026-12-23T09:57:20.400728+00:00",
+      "snapshot_file": "history/snapshots/dac444da78ea.json",
+      "operation": "add_overlay",
+      "params": {
+        "kind": "lower_third",
+        "ref": "host",
+        "start": 0.0,
+        "end": 0.2,
+        "name": "Sam Host",
+        "subtitle": "Producer",
+        "align": "center"
+      },
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "d6ddc14a9555",
+      "label": "after add overlay",
+      "created_at": "2026-12-23T09:57:20.413787+00:00",
+      "snapshot_file": "history/snapshots/d6ddc14a9555.json",
+      "operation": "add_overlay",
+      "params": {
+        "kind": "broll",
+        "ref": "broll",
+        "start": 0.2,
+        "end": 0.45,
+        "z": 1,
+        "source_start": 3.5
+      },
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "a65845faae3d",
+      "label": "after set captions",
+      "created_at": "2026-12-23T09:57:20.427293+00:00",
+      "snapshot_file": "history/snapshots/a65845faae3d.json",
+      "operation": "set_captions",
+      "params": {
+        "enabled": true,
+        "style_id": "bold"
+      },
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "ab7ef81a0f75",
+      "label": "after set video colors",
+      "created_at": "2026-12-23T09:57:20.442878+00:00",
+      "snapshot_file": "history/snapshots/ab7ef81a0f75.json",
+      "operation": "set_video_colors",
+      "params": {
+        "box": "#112233",
+        "highlight": "#00FF88"
+      },
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "caa0c81d7ba7",
+      "label": "after correct word",
+      "created_at": "2026-12-23T09:57:20.457088+00:00",
+      "snapshot_file": "history/snapshots/caa0c81d7ba7.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": "host"
+    }
+  ],
+  "snapshots": [
+    {
+      "id": "195ea6c76ba0",
+      "name": "after the cut",
+      "created_at": "2026-12-23T09:57:20.386498+00:00",
+      "author": "host",
+      "entry_id": "52ec466f003f",
+      "snapshot_file": "history/saved/195ea6c76ba0.json",
+      "deleted_at": null
+    }
+  ]
+}

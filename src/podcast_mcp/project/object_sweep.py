@@ -14,7 +14,7 @@ snapshot purged, a tail cut or rollback that left a snapshot file behind) leaves
    protects a writer that does not hold the lock (a blob is published before the file that
    names it), and ``ObjectStore.put`` refreshes the time of a blob it finds again.
 
-A snapshot with no ``version`` key, or one older than 2.29, holds no references and is not
+A snapshot with no ``version`` key, or one older than 2.30, holds no references and is not
 read past its first bytes. Any root that cannot be read aborts the sweep before it deletes
 anything, and a history folder that is a link skips it: a link whose target is away (an
 unplugged drive) would read as no snapshots, and their blobs would go. Only ``episode.sharecut`` roots the sweep: a second project file in the folder (a
@@ -52,7 +52,7 @@ _REF = re.compile(rb'"([0-9a-f]{64})"')
 _GENERATED_SNAPSHOT_FILE = re.compile(r"[0-9a-f]{12}\.json\Z")
 _VERSION_HEAD = re.compile(rb'\A\s*\{\s*"version"\s*:\s*"(\d+)\.(\d+)"')
 _HEAD_BYTES = 128
-_FIRST_REFERENCING_VERSION = (2, 28)
+_FIRST_REFERENCING_VERSION = (2, 30)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +82,7 @@ def _read_root(path: Path, *, snapshot: bool) -> bytes:
 
 
 def _holds_references(head: bytes) -> bool:
-    """Snapshots written from 2.29 start with ``{"version":"2.x"``; older ones hold no refs."""
+    """Snapshots written from 2.30 start with ``{"version":"2.x"``; older ones hold no refs."""
     match = _VERSION_HEAD.match(head)
     if match is None:
         return False

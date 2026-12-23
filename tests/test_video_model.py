@@ -227,7 +227,7 @@ def test_a_populated_project_saves_and_loads_unchanged(tmp_path: Path) -> None:
     project = _small(tmp_path)
     path = _saved(tmp_path, project)
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert raw["version"] == "2.29"
+    assert raw["version"] == "2.30"
     assert len(raw["timeline"]["cameras"]) == 2
     assert raw["timeline"]["program"]["shots"]
     assert any("video" in source for source in raw["sources"])
@@ -242,10 +242,10 @@ def test_a_2_20_project_saves_as_2_23_differing_only_in_its_version(tmp_path: Pa
     original = json.loads(DEVELOP_2_20.read_text(encoding="utf-8"))
     assert original["version"] == "2.20"
     project = load_project(DEVELOP_2_20)
-    assert project.version == "2.29"
+    assert project.version == "2.30"
     saved = json.loads(save_project(project, tmp_path / "episode.sharecut").read_text("utf-8"))
     assert not _all_keys(saved) & VIDEO_KEYS
-    original["version"] = "2.29"
+    original["version"] = "2.30"
     original["meta"]["workspace_dir"] = saved["meta"]["workspace_dir"]
     assert saved == original
 
@@ -557,9 +557,9 @@ def test_episode_upgrade_moves_a_2_20_workspace_to_2_23(tmp_path: Path) -> None:
     source.mkdir()
     (source / "episode.sharecut").write_bytes(DEVELOP_2_20.read_bytes())
     result = upgrade_workspace(source / "episode.sharecut", tmp_path / "out")
-    assert (result.from_version, result.to_version) == ("2.20", "2.29")
+    assert (result.from_version, result.to_version) == ("2.20", "2.30")
     written = json.loads((tmp_path / "out" / "episode.sharecut").read_text(encoding="utf-8"))
-    assert written["version"] == "2.29"
+    assert written["version"] == "2.30"
     assert not _all_keys(written) & VIDEO_KEYS
 
 
