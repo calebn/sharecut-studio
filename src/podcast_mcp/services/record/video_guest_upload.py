@@ -9,8 +9,11 @@ from types import TracebackType
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import CorsStatus
+from podcast_mcp.services.record.service import RecordSessionService
+from podcast_mcp.services.record.state import RecordSnapshot, find_participant
 from podcast_mcp.services.record.upload import RecordUploadError
 from podcast_mcp.services.record.upload_direct import plan_video_multipart, video_segment_object_key
+from podcast_mcp.services.record.video_landing_authority import outside_consent
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
     VideoSegmentReason,
@@ -332,6 +335,43 @@ def _list_target(
     return _answer(row, mode, tuple(part.part_number for part in result.uploaded_parts), parts)
 
 
+def guest_video_span(
+    ws: ProjectWorkspace,
+    *,
+    session_id: str,
+    participant_id: str,
+    take_index: int,
+    segment_index: int,
+) -> tuple[float, float] | None:
+    """Start and length of a reserved segment, from the ledger; None when there is no row."""
+    row = _store(ws).get(VideoSegmentKey(session_id, take_index, participant_id, segment_index))
+    return None if row is None else (row.start_session_sec, row.duration_sec)
+
+
+def guest_video_consented(
+    session: RecordSessionService,
+    participant_id: str,
+    *,
+    take_index: int,
+    span: tuple[float, float] | None,
+) -> bool:
+    """Whether the person had agreed to be recorded for all of ``span`` (start, length).
+
+    The same consent windows decide what lands, so a guest who declined mid-take can
+    still send what was recorded before. Without a span, any agreed time in the take counts.
+    """
+    snap = RecordSnapshot.model_validate(session.snapshot())
+    person = find_participant(snap, participant_id)
+    take = next((item for item in snap.takes if item.take_index == take_index), None)
+    if person is None or person.removed or take is None:
+        return False
+    if span is None:
+        return participant_id in take.consented_participant_ids or bool(
+            take.consent_windows.get(participant_id)
+        )
+    return not outside_consent(take, participant_id, *span)
+
+
 def presign_guest_video(
     ws: ProjectWorkspace,
     client: ObjectStoreClient | None,
@@ -531,6 +571,8 @@ __all__ = [
     "GuestVideoStatus",
     "GuestVideoTarget",
     "complete_guest_video",
+    "guest_video_consented",
+    "guest_video_span",
     "guest_video_status",
     "presign_guest_video",
 ]

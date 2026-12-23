@@ -23,10 +23,7 @@ from podcast_mcp.gui.response_schemas_record_video import (
 )
 from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
 from podcast_mcp.gui.routes.guest_errors import guest_boundary
-from podcast_mcp.gui.routes.record_upload_http import (
-    require_guest_lease,
-    require_guest_upload_consent,
-)
+from podcast_mcp.gui.routes.record_upload_http import require_guest_lease
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
     is_direct_loopback,
@@ -51,6 +48,8 @@ from podcast_mcp.services.record import (
     RecordUploadService,
     VideoStoreUnavailableError,
     complete_guest_video,
+    guest_video_consented,
+    guest_video_span,
     guest_video_status,
     presign_guest_video,
 )
@@ -92,6 +91,13 @@ class GuestVideoAccess:
     participant_id: str
 
 
+@dataclass(frozen=True)
+class GuestVideoSegment:
+    take_index: int
+    segment_index: int
+    span: tuple[float, float] | None = None
+
+
 def _store_client() -> ObjectStoreClient | None:
     global _client
     try:
@@ -109,8 +115,24 @@ def _store_client() -> ObjectStoreClient | None:
         return None
 
 
+def _require_segment_consent(
+    access: GuestVideoAccess, session: RecordSessionService, segment: GuestVideoSegment
+) -> None:
+    span = segment.span or guest_video_span(
+        access.ws,
+        session_id=access.session_id,
+        participant_id=access.participant_id,
+        take_index=segment.take_index,
+        segment_index=segment.segment_index,
+    )
+    if not guest_video_consented(
+        session, access.participant_id, take_index=segment.take_index, span=span
+    ):
+        raise CodedPermissionError("consent required", code="record_consent_required")
+
+
 def authorize_guest_video_upload(
-    token: str, participant_id: str, lease: str | None, take_index: int | None
+    token: str, participant_id: str, lease: str | None, segment: GuestVideoSegment | None
 ) -> GuestVideoAccess:
     row = lookup_share(token, kind=SHARE_KIND_RECORD)
     if not video_enabled():
@@ -124,11 +146,12 @@ def authorize_guest_video_upload(
         raise CodedKeyError("no active record room", code="record_room_not_found")
     session = RecordSessionService(ws.project, session_id=session_id)
     pid = require_guest_lease(session, share_id_of(row), participant_id, lease)
-    if take_index is not None:
-        require_guest_upload_consent(session, pid, None, take_index)
-        if take_index in RecordUploadService(ws.project).tombstoned_takes(session_id):
+    access = GuestVideoAccess(ws, session_id, pid)
+    if segment is not None:
+        _require_segment_consent(access, session, segment)
+        if segment.take_index in RecordUploadService(ws.project).tombstoned_takes(session_id):
             raise RecordUploadError("the take was discarded", code="take_discarded")
-    return GuestVideoAccess(ws, session_id, pid)
+    return access
 
 
 @contextmanager
@@ -182,9 +205,10 @@ async def post_record_video_presign(
     origin = share_public_origin(str(request.base_url))
 
     def run() -> VideoPresignResponse:
-        access = authorize_guest_video_upload(
-            token, x_record_participant, x_record_lease, body.take_index
+        segment = GuestVideoSegment(
+            body.take_index, body.segment_index, (body.start_session_sec, body.duration_sec)
         )
+        access = authorize_guest_video_upload(token, x_record_participant, x_record_lease, segment)
         target = presign_guest_video(
             access.ws,
             None if loopback else _store_client(),
@@ -232,7 +256,7 @@ async def post_record_video_complete(
         token,
         x_record_participant,
         x_record_lease,
-        body.take_index,
+        GuestVideoSegment(body.take_index, body.segment_index),
     )
 
     def run() -> tuple[str, bool]:

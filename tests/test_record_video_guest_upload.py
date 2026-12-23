@@ -278,7 +278,7 @@ def _revoke(room: VideoRoom) -> None:
 
 
 def _decline(room: VideoRoom) -> None:
-    consent(room.service(), room.guests[0], False)
+    consent(room.service(), room.guests[0], False, at_ms=1_000)
 
 
 def _remove(room: VideoRoom) -> None:
