@@ -18,6 +18,8 @@ export type VideoPrepareModel = {
   readonly cameras: readonly VideoCameraPrepareResponse[];
   readonly error: string | null;
   readonly retry: () => void;
+  /** Asks the host again, for b-roll that shows other parts of its file by now. */
+  readonly askAgain: () => void;
   readonly cancel: () => void;
 };
 
@@ -151,6 +153,8 @@ export function useVideoPrepare({
     setAttempt((count) => count + 1);
   }, [key]);
 
+  const askAgain = useCallback(() => setAttempt((count) => count + 1), []);
+
   const cancel = useCallback(() => {
     if (cancelling.current) return;
     const controller = new AbortController();
@@ -172,6 +176,7 @@ export function useVideoPrepare({
     cameras: current?.cameras ?? [],
     error: current?.error ?? null,
     retry,
+    askAgain,
     cancel,
   };
 }

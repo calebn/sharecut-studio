@@ -21,6 +21,7 @@ from podcast_mcp.services.media import (
     draw_overlay_picture,
     list_project_overlays,
     plan_project_overlay_layout,
+    project_clip_files,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -63,6 +64,15 @@ class OverlayFrameBoxResponse(BaseModel):
     zoom: float
 
 
+class OverlayClipResponse(_FromAttr):
+    """The file a b-roll plays: its previews are under ``quick_fp``, as a camera's are."""
+
+    quick_fp: str
+    width: int
+    height: int
+    duration_sec: float
+
+
 class OverlayEntryResponse(_FromAttr):
     id: str
     kind: OverlayKindLiteral
@@ -77,6 +87,7 @@ class OverlayEntryResponse(_FromAttr):
     subtitle: str | None = None
     align: LowerThirdAlign = "left"
     source_start: float = 0.0
+    clip: OverlayClipResponse | None = None
 
 
 class OverlayListResponse(_FromAttr):
@@ -206,9 +217,14 @@ def video_overlays_list(
         )
     )
     model = OverlayListResponse.model_validate(result)
-    return model.model_copy(
-        update={"visible": True, "overlays": _scrub_entries(model.overlays, project_path.parent)}
-    )
+    clips = project_clip_files(project, project_path.parent)
+    entries = [
+        entry.model_copy(update={"clip": OverlayClipResponse.model_validate(clips[entry.ref])})
+        if entry.kind == "broll" and entry.ref in clips
+        else entry
+        for entry in _scrub_entries(model.overlays, project_path.parent)
+    ]
+    return model.model_copy(update={"visible": True, "overlays": entries})
 
 
 @router.get(

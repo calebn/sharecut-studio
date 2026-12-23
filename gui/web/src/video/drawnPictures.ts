@@ -6,6 +6,8 @@ const MAX_TRIES = 2;
 export type DrawnPictures<T> = {
   /** The picture of this, or until it is there the newest one that can stand in. */
   readonly urlOf: (item: T) => string | null;
+  /** Whether this very picture is there, not one that stands in for it. */
+  readonly ready: (item: T) => boolean;
   /** The host can't draw this one, or could not draw the last moment of the same clip. */
   readonly failed: (item: T) => boolean;
   /** The host can't draw this one, whatever stands in for it. */
@@ -101,6 +103,7 @@ export function createDrawnPictures<T>({
 
   return {
     urlOf: (item) => kept.get(shownKey(item) ?? "")?.url ?? null,
+    ready: (item) => kept.has(keyOf(item)),
     failed: (item) =>
       shownKey(item) === null && failedGroups.has(groupOf(item)),
     missed: (item) => !kept.has(keyOf(item)) && failedGroups.has(groupOf(item)),

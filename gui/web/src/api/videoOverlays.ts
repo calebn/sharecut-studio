@@ -129,6 +129,16 @@ function isValidFrameBox(value: unknown): value is OverlayFrameBoxResponse {
   );
 }
 
+function isValidClip(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.quick_fp === "string" &&
+    isFiniteNum(value.width) &&
+    isFiniteNum(value.height) &&
+    isFiniteNum(value.duration_sec)
+  );
+}
+
 function isValidOverlayEntry(value: unknown): value is OverlayEntryResponse {
   if (
     !isRecord(value) ||
@@ -145,6 +155,7 @@ function isValidOverlayEntry(value: unknown): value is OverlayEntryResponse {
   }
   if (
     !isTextOrNone(value.media_path) ||
+    (value.clip != null && !isValidClip(value.clip)) ||
     !isTextOrNone(value.name) ||
     !isTextOrNone(value.subtitle) ||
     (value.source_start !== undefined && !isFiniteNum(value.source_start)) ||

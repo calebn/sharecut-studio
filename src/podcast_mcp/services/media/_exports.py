@@ -187,6 +187,11 @@ for _mod, _syms in (
         "apply_remove_overlay apply_update_overlay list_project_overlays "
         "plan_project_overlay_layout",
     ),
+    (
+        "video_clip_previews",
+        "ClipFile preview_file_seconds project_clip_files project_clip_quick_fps "
+        "project_preview_quick_fps project_preview_sources resolve_preview_source",
+    ),
     ("camera_timeline", "CameraTimeline camera_file_seconds camera_timelines picture_rows"),
     (
         "video_prepare",

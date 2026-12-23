@@ -12,6 +12,7 @@ function renderStatus(overrides: Partial<VideoPrepareModel>) {
     cameras: [],
     error: null,
     retry: vi.fn(),
+    askAgain: vi.fn(),
     cancel: vi.fn(),
     ...overrides,
   };
@@ -107,7 +108,13 @@ describe("VideoPrepareStatus", () => {
   });
 
   describe("focus when the button goes away", () => {
-    const base = { cameras: [], error: null, retry: vi.fn(), cancel: vi.fn() };
+    const base = {
+      cameras: [],
+      error: null,
+      retry: vi.fn(),
+      askAgain: vi.fn(),
+      cancel: vi.fn(),
+    };
     const building = {
       ...base,
       cameras: [videoPrepareRow({ state: "building", total: 10 })],

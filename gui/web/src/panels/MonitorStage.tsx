@@ -85,6 +85,7 @@ export function MonitorStage({
           <ConnectedVideoMonitorOverlayLayers
             projectPath={projectPath}
             reloadEpoch={model.reloadEpoch}
+            prepare={model.prepare}
             bundle={overlays}
             aspectRatio={model.aspectRatio}
             explicitPlayheadSec={playheadSec}

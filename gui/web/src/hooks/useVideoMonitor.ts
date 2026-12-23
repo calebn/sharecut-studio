@@ -477,9 +477,14 @@ export function useVideoMonitor(
     ? scoped.cameras.map(primaryQuickFp).filter(Boolean).join("\n")
     : "";
   const manifests = scoped?.manifests;
+  const loadedCameras = scoped?.cameras;
   const onPreviewsBuilt = useCallback(
     async (row: VideoCameraPrepareResponse, signal: AbortSignal) => {
       const fp = row.quick_fp;
+      const ours = loadedCameras?.some(({ media }) =>
+        media.some((file) => file.quick_fp === fp),
+      );
+      if (!ours) return; // B-roll's: the overlays read those.
       const loaded = manifests?.[fp] ?? null;
       const targetSec = fileSecOf(timelines, fp, readTargetSec());
       if (!needsNewManifest(loaded, row, targetSec, hostLocal1080pOptIn)) {
@@ -493,7 +498,14 @@ export function useVideoMonitor(
           : prev,
       );
     },
-    [hostLocal1080pOptIn, manifests, projectPath, readTargetSec, timelines],
+    [
+      hostLocal1080pOptIn,
+      loadedCameras,
+      manifests,
+      projectPath,
+      readTargetSec,
+      timelines,
+    ],
   );
   const prepare = useVideoPrepare({
     enabled: active && quickFpKey !== "",

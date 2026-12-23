@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -200,6 +201,43 @@ def test_switching_1080p_on_while_the_last_look_finds_nothing_missing(
     rig.request()
     rig.settle()
     assert rig.rows(include_1080p=True) == [("ready", 10, 10, 0, None)]
+
+
+def _shows(rig: Rig, *spans: tuple[float, float]) -> None:
+    rig.sources[0] = replace(rig.sources[0], only_spans=spans)
+
+
+def test_a_clip_moved_while_it_builds_gets_the_part_it_shows_now(make: Any) -> None:
+    rig = make(Runner(hold_at=0))
+    _shows(rig, (0.0, 5.0))
+    rig.request()
+    assert rig.runner.held.wait(20)
+    _shows(rig, (21.0, 24.0))
+    rig.request()
+    rig.runner.release.set()
+    assert rig.settle() == [("ready", 2, 2, 0, None)]
+    assert rig.runner.assets == ["540p/seg_00000", "540p/seg_00002", "360p/seg_00002"]
+
+
+def test_a_clip_moved_while_the_last_look_finds_nothing_missing(
+    make: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make()
+    _shows(rig, (0.0, 5.0))
+    build = rig.service.build_camera_proxies
+
+    def moved_after(*args: Any, **options: Any) -> Any:
+        result = build(*args, **options)
+        if rig.sources[0].only_spans == ((0.0, 5.0),) and all(
+            o.status == "cached" for o in result.outcomes
+        ):
+            _shows(rig, (21.0, 24.0))
+            rig.request()
+        return result
+
+    monkeypatch.setattr(rig.service, "build_camera_proxies", moved_after)
+    rig.request()
+    assert rig.settle() == [("ready", 2, 2, 0, None)]
 
 
 def test_1080p_files_make_room_for_another_cameras_small_previews(make: Any) -> None:

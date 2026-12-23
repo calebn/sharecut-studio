@@ -9,6 +9,11 @@
 
 import type { AspectRatio } from "./compositorLayout";
 import {
+  type OverlayClip,
+  type OverlayClips,
+  overlayClipOf,
+} from "./overlayClips";
+import {
   type ActiveOverlayLayer,
   createMediaOverlay,
   createSpeakerLowerThird,
@@ -24,6 +29,8 @@ export type MonitorOverlayPreviewBundle = Readonly<{
   mediaLabels: Readonly<Record<string, string>>;
   /** By overlay, what its picture depends on besides the frame: it changes when they do. */
   looks: Readonly<Record<string, string>>;
+  /** What the b-roll plays that is on this computer. */
+  clips: OverlayClips;
 }>;
 
 export type PlannedMonitorOverlays = Readonly<{
@@ -37,6 +44,7 @@ export const EMPTY_MONITOR_OVERLAY_BUNDLE: MonitorOverlayPreviewBundle = {
   sourceDims: {},
   mediaLabels: {},
   looks: {},
+  clips: {},
 };
 
 export const DEFAULT_MONITOR_OVERLAY_CANVAS: Readonly<
@@ -188,6 +196,34 @@ function extractSourceMetadata(sourcesRaw: unknown): SourceMetadata {
   return out;
 }
 
+function clipFile(value: unknown): Parameters<typeof overlayClipOf>[0] | null {
+  if (!isPlainRecord(value)) return null;
+  const { quick_fp, duration_sec } = value;
+  const width = positiveInt(value.width);
+  const height = positiveInt(value.height);
+  return typeof quick_fp === "string" &&
+    typeof duration_sec === "number" &&
+    duration_sec > 0 &&
+    width !== null &&
+    height !== null
+    ? { quick_fp, duration_sec, width, height }
+    : null;
+}
+
+function clipFraming(value: unknown): OverlayClip["framing"] {
+  if (!isPlainRecord(value)) return {};
+  const framing: OverlayClip["framing"] = {};
+  for (const aspect of ["16:9", "9:16", "1:1"] as const) {
+    const box = value[aspect];
+    if (!isPlainRecord(box)) continue;
+    const [cx, cy, zoom] = [box.cx, box.cy, box.zoom].map(finiteNonNeg);
+    if (cx != null && cy != null && zoom != null) {
+      framing[aspect] = { aspect, cx, cy, zoom };
+    }
+  }
+  return framing;
+}
+
 type DraftParsedEntry = {
   readonly raw: Record<string, unknown>;
   readonly overlayId: string;
@@ -259,6 +295,7 @@ export function buildMonitorOverlaysFromList(
   const sourceMeta = extractSourceMetadata(sourcesRaw);
   const mediaLabels = Object.create(null) as Record<string, string>;
   const looks = Object.create(null) as Record<string, string>;
+  const clips: Record<string, OverlayClip> = {};
   const overlays: VideoOverlay[] = [];
 
   for (const { raw, overlayId, kind, zOrder, startSec, endSec } of drafts) {
@@ -357,6 +394,15 @@ export function buildMonitorOverlaysFromList(
           sourceStartSec,
           raw.framing ?? null,
         ]);
+        const file = kind === "broll" ? clipFile(raw.clip) : null;
+        if (file) {
+          clips[overlayId] = overlayClipOf(file, {
+            startSec,
+            endSec,
+            sourceStartSec,
+            framing: clipFraming(raw.framing),
+          });
+        }
         if (!ownStr(mediaLabels, assetId)) {
           const safeLabel =
             sanitizeOverlayText(raw.label) ||
@@ -373,7 +419,7 @@ export function buildMonitorOverlaysFromList(
 
   return overlays.length === 0
     ? EMPTY_MONITOR_OVERLAY_BUNDLE
-    : { overlays, sourceDims: sourceMeta.dims, mediaLabels, looks };
+    : { overlays, sourceDims: sourceMeta.dims, mediaLabels, looks, clips };
 }
 
 /**

@@ -96,6 +96,7 @@ from podcast_mcp.services.media._video_proxies_build import (
     _run_and_publish,
     execute_proxy_build_queue,
     run_proxy_job,
+    video_source,
 )
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
@@ -325,24 +326,8 @@ def resolve_project_camera_source(
     )
     if src is None:
         raise CodedValueError("Camera media missing from project.", code="camera_media_missing")
-    v = src.video
-    duration = (src.duration_sec if src.duration_sec is not None else v.duration_sec) if v else 0.0
-    if v is None or duration <= 0.0:
-        raise CodedValueError(
-            "Camera video metadata is unavailable.", code="video_metadata_missing"
-        )
     raw_path = _plain_path(src.path)
-    media_path = raw_path if raw_path.is_absolute() else workspace / raw_path
-    return CameraVideoSource(
-        fp,
-        media_path,
-        duration,
-        v.width,
-        v.height,
-        v.fps_num / v.fps_den,
-        v.codec.lower(),
-        hdr=v.hdr is not None,
-    )
+    return video_source(src, raw_path if raw_path.is_absolute() else workspace / raw_path, fp)
 
 
 def project_camera_sources(project: EpisodeProject, workspace: Path) -> list[CameraVideoSource]:
@@ -488,15 +473,17 @@ class VideoProxyService:
         with _entry_lock(loc.cache_root, fp, "previews"):
             _open_entry(loc, fp)
             cached = _cached_assets(loc, fp)
-            queue = plan_proxy_build_queue(
-                fp,
-                source.duration_sec,
-                playhead_sec=playhead_sec,
-                tiers=tiers,
-                include_1080p_local=include_1080p_local,
+            queue = tuple(
+                job
+                for job in plan_proxy_build_queue(
+                    fp,
+                    source.duration_sec,
+                    playhead_sec=playhead_sec,
+                    tiers=tiers,
+                    include_1080p_local=include_1080p_local,
+                )
+                if source.needs(job) and job.asset_key not in skip_keys
             )
-            if skip_keys:
-                queue = tuple(job for job in queue if job.asset_key not in skip_keys)
             grid = plan_sprite_sheets(fp, source.duration_sec)
             outcomes, cancelled = execute_proxy_build_queue(
                 queue,
@@ -516,9 +503,13 @@ class VideoProxyService:
         """``(published, planned)`` sprite sheets and proxy segments for *source*."""
         fp = _require_source(source)
         cached = _cached_assets(self.cache_location(), fp)
-        planned = plan_proxy_build_queue(
-            fp, source.duration_sec, include_1080p_local=include_1080p_local
-        )
+        planned = [
+            job
+            for job in plan_proxy_build_queue(
+                fp, source.duration_sec, include_1080p_local=include_1080p_local
+            )
+            if source.needs(job)
+        ]
         return sum(job.asset_key in cached for job in planned), len(planned)
 
     @staticmethod

@@ -375,6 +375,31 @@
   pointer-events: none;
 }
 
+/* B-roll that plays over the host's picture of it, or under that while paused. */
+.video-monitor-overlay-clip {
+  position: absolute;
+  inset: 0;
+  z-index: var(--ov-z, 0);
+  overflow: hidden;
+  opacity: var(--ov-opacity, 1);
+}
+
+.video-monitor-overlay-clip .video-monitor-media {
+  background: none;
+}
+
+/* The clip's own place in the stack and its fade are on what holds it. */
+.video-monitor-overlay-clip .video-monitor-overlay-layer,
+.video-monitor-overlay-clip .video-monitor-overlay-picture {
+  z-index: 0;
+  opacity: 1;
+}
+
+.video-monitor-overlay-clip[data-paused-picture]
+  .video-monitor-overlay-picture {
+  z-index: 1;
+}
+
 /* An export writes name titles over all b-roll and stills. */
 .video-monitor-overlay-picture[data-overlay-kind="lower_third"],
 .video-monitor-overlay-layer--lower-third {

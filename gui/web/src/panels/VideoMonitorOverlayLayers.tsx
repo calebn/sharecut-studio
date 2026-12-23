@@ -2,13 +2,16 @@ import {
   type ComponentProps,
   type CSSProperties,
   useCallback,
+  useMemo,
   useSyncExternalStore,
 } from "react";
+import { useClipPreviews } from "../hooks/useClipPreviews";
 import {
   type OverlayPictureItem,
   type OverlayPictures,
   useOverlayPictures,
 } from "../hooks/useOverlayPictures";
+import type { VideoPrepareModel } from "../hooks/useVideoPrepare";
 import { useDawStore } from "../state/dawStore";
 import { Pill } from "../ui";
 import type { AspectRatio } from "../video/compositorLayout";
@@ -17,10 +20,18 @@ import {
   type MonitorOverlayPreviewBundle,
   planActiveMonitorOverlays,
 } from "../video/monitorOverlays";
+import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
+import {
+  type OverlayClip,
+  type OverlayClips,
+  overlayClipCrop,
+} from "../video/overlayClips";
 import { pictureSec } from "../video/pictureClock";
 import type { ActiveOverlayLayer } from "../video/videoOverlaysModel";
+import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const FAILED = "failed";
+const NO_CLIPS: OverlayClips = {};
 
 function overlayLayerStyle(
   layer: ActiveOverlayLayer,
@@ -101,6 +112,53 @@ function OverlayCard({
   );
 }
 
+type DrawnOverlayProps = ComponentProps<typeof OverlayCard> & {
+  readonly item: OverlayPictureItem;
+  readonly pictures: DrawnPictures<OverlayPictureItem>;
+};
+
+/**
+ * B-roll as it plays. The host's picture of the frame lies over it while paused, and
+ * under it until the file has something to show.
+ */
+function PlayingOverlay({
+  clip,
+  entry,
+  canvas,
+  aspectRatio,
+  reloadEpoch,
+  ...drawn
+}: DrawnOverlayProps & {
+  readonly clip: OverlayClip;
+  readonly entry: MonitorSlotMediaInput;
+  readonly canvas: { readonly width: number; readonly height: number };
+  readonly aspectRatio: AspectRatio;
+  readonly reloadEpoch: number;
+}) {
+  const { item, layer, pictures, style } = drawn;
+  const isPlaying = useDawStore((state) => state.isPlaying);
+  const exact = useSyncExternalStore(
+    pictures.subscribe,
+    () => !isPlaying && pictures.ready(item),
+  );
+  return (
+    <div
+      className="video-monitor-overlay-clip"
+      data-overlay-id={layer.overlay.overlayId}
+      data-paused-picture={exact || undefined}
+      style={style}
+    >
+      <DrawnOverlay {...drawn} style={{}} />
+      <VideoMonitorSlotMedia
+        entry={entry}
+        fit="cover"
+        reloadEpoch={reloadEpoch}
+        {...overlayClipCrop(clip, aspectRatio, canvas)}
+      />
+    </div>
+  );
+}
+
 /** An overlay as the host draws it for an export: the whole frame, see-through around it. */
 function DrawnOverlay({
   layer,
@@ -108,10 +166,7 @@ function DrawnOverlay({
   mediaLabels,
   item,
   pictures,
-}: ComponentProps<typeof OverlayCard> & {
-  readonly item: OverlayPictureItem;
-  readonly pictures: DrawnPictures<OverlayPictureItem>;
-}) {
+}: DrawnOverlayProps) {
   const shown = useSyncExternalStore(
     pictures.subscribe,
     () => pictures.urlOf(item) ?? (pictures.failed(item) ? FAILED : null),
@@ -147,6 +202,11 @@ export type VideoMonitorOverlayLayersProps = {
   readonly canvasHeight?: number;
   /** The overlays as an export draws them; without it, cards stand for them. */
   readonly drawn?: OverlayPictures;
+  /** What plays the b-roll that follows the playhead. */
+  readonly playing?: {
+    readonly entries: ReadonlyMap<string, MonitorSlotMediaInput>;
+    readonly reloadEpoch: number;
+  };
 };
 
 /** Renders active lower-third and media overlay layers over `.video-monitor-stage`. */
@@ -157,6 +217,7 @@ export function VideoMonitorOverlayLayers({
   canvasWidth,
   canvasHeight,
   drawn,
+  playing,
 }: VideoMonitorOverlayLayersProps) {
   const plan = planActiveMonitorOverlays({
     bundle,
@@ -184,14 +245,23 @@ export function VideoMonitorOverlayLayers({
         };
         if (!drawn) return <OverlayCard key={overlayId} {...card} />;
         const item = drawn.onScreen.get(overlayId);
-        return item ? (
-          <DrawnOverlay
+        if (!item) return null;
+        const picture = { ...card, item, pictures: drawn.pictures };
+        const clip = bundle.clips[overlayId];
+        const entry = playing?.entries.get(overlayId);
+        return playing && clip && entry ? (
+          <PlayingOverlay
             key={overlayId}
-            {...card}
-            item={item}
-            pictures={drawn.pictures}
+            {...picture}
+            clip={clip}
+            entry={entry}
+            canvas={{ width: plan.canvasWidth, height: plan.canvasHeight }}
+            aspectRatio={aspectRatio}
+            reloadEpoch={playing.reloadEpoch}
           />
-        ) : null;
+        ) : (
+          <DrawnOverlay key={overlayId} {...picture} />
+        );
       })}
     </div>
   );
@@ -257,11 +327,14 @@ function LivePlayheadOverlayLayers(
 export function ConnectedVideoMonitorOverlayLayers({
   projectPath,
   reloadEpoch,
+  prepare,
   explicitPlayheadSec,
   ...rest
-}: Omit<VideoMonitorOverlayLayersProps, "playheadSec" | "drawn"> & {
+}: Omit<VideoMonitorOverlayLayersProps, "playheadSec" | "drawn" | "playing"> & {
   readonly projectPath: string;
   readonly reloadEpoch: number;
+  /** The monitor's build of previews, which makes those of b-roll too. */
+  readonly prepare: VideoPrepareModel;
   readonly explicitPlayheadSec?: number;
 }) {
   const drawn = useOverlayPictures({
@@ -271,6 +344,17 @@ export function ConnectedVideoMonitorOverlayLayers({
     bundle: rest.bundle,
     playheadSec: explicitPlayheadSec,
   });
+  // At a fixed moment nothing plays.
+  const entries = useClipPreviews({
+    projectPath,
+    reloadEpoch,
+    prepare,
+    clips: explicitPlayheadSec === undefined ? rest.bundle.clips : NO_CLIPS,
+  });
+  const playing = useMemo(
+    () => ({ entries, reloadEpoch }),
+    [entries, reloadEpoch],
+  );
   if (explicitPlayheadSec !== undefined) {
     return (
       <VideoMonitorOverlayLayers
@@ -280,5 +364,7 @@ export function ConnectedVideoMonitorOverlayLayers({
       />
     );
   }
-  return <LivePlayheadOverlayLayers {...rest} drawn={drawn} />;
+  return (
+    <LivePlayheadOverlayLayers {...rest} drawn={drawn} playing={playing} />
+  );
 }
