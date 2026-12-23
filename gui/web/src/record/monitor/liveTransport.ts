@@ -7,7 +7,12 @@
 
 import type { RecordRole } from "../types";
 import { subscribeRecordLive } from "./liveBus";
-import { isLiveTracks, LiveChannel } from "./liveChannel";
+import {
+  isLiveTracks,
+  LIVE_CLOSED_CODE,
+  LiveChannel,
+  LiveRequestError,
+} from "./liveChannel";
 import {
   type IceServerRefreshResult,
   type MeshIceDiagnostics,
@@ -121,7 +126,13 @@ function sfuTransport(
     onRemoteTrack: opts.onRemoteTrack,
     onRemoteGone: opts.onRemoteGone,
     onRemoteVideo: opts.onRemoteVideo,
-    onError: opts.onError,
+    // A request that met a closed socket says nothing new: the room reopens
+    // the media connection when it reconnects.
+    onError: (err) => {
+      if (!(err instanceof LiveRequestError && err.code === LIVE_CLOSED_CODE)) {
+        opts.onError(err);
+      }
+    },
   });
   let unsubscribe = (): void => undefined;
   return {

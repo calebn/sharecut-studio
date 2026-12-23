@@ -14,6 +14,7 @@ function channel(timeoutMs = 1000) {
     send: (payload) => sent.push(payload),
     timeoutMs,
     nextId: () => `r${++n}`,
+    peer: "pc1",
   });
   return { ch, sent };
 }
@@ -28,8 +29,8 @@ describe("LiveChannel", () => {
     const first = ch.request("list");
     const second = ch.request("pull", { tracks: [] });
     expect(sent).toEqual([
-      { op: "list", request_id: "r1" },
-      { op: "pull", tracks: [], request_id: "r2" },
+      { op: "list", request_id: "r1", peer: "pc1" },
+      { op: "pull", tracks: [], request_id: "r2", peer: "pc1" },
     ]);
     expect(
       ch.handleFrame({
@@ -118,6 +119,21 @@ describe("LiveChannel", () => {
 });
 
 describe("isLiveTracks", () => {
+  it("names each new media connection differently", () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const send = (payload: Record<string, unknown>) => sent.push(payload);
+    const a = new LiveChannel({ send });
+    const b = new LiveChannel({ send });
+    void a.request("list").catch(() => undefined);
+    void b.request("list").catch(() => undefined);
+    a.dispose();
+    b.dispose();
+    const [first, second] = sent.map((payload) => payload.peer);
+    expect(first).toMatch(/^[0-9a-f]{16}$/);
+    expect(second).toMatch(/^[0-9a-f]{16}$/);
+    expect(first).not.toBe(second);
+  });
+
   it("takes only well-formed events", () => {
     expect(
       isLiveTracks({

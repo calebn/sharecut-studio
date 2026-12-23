@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { registerDawWebMcpTools } from "./agentic/webmcp";
-import { loadHostIceServers } from "./api";
 import { runPointerCommand } from "./commands/pointer";
 import { registerDawCommands } from "./commands/register";
 import { useDesktopCloseGuard } from "./desktop/useDesktopCloseGuard";
@@ -32,6 +31,7 @@ import { sendRecordHostCommand } from "./record/hostWire";
 import { useRecordMonitor } from "./record/monitor/useRecordMonitor";
 import { useHostKeeperCapture } from "./record/useHostKeeperCapture";
 import { useHostRoom } from "./record/useHostRoom";
+import { useHostRoomIce } from "./record/useHostRoomIce";
 import { useOutputDevice } from "./record/useOutputDevice";
 import { SegmentLibrarySheet } from "./segments";
 import { SettingsHost } from "./settings/SettingsHost";
@@ -242,55 +242,23 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     hostKeeper.snapshot !== null,
   );
   const recordSessionId = hostKeeper.snapshot?.session_id ?? null;
-  const hostIceKey =
-    syncEnabled && recordSessionId && projectPath
-      ? `${projectPath}\0${recordSessionId}`
-      : null;
-  const [hostIce, setHostIce] = useState<{
-    key: string;
-    iceServers: RTCIceServer[];
-    expiresAtMs: number | null;
-    liveMedia: "mesh" | "sfu" | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!hostIceKey || !projectPath) {
-      return;
-    }
-    const controller = new AbortController();
-    void loadHostIceServers(projectPath, controller.signal)
-      .then((bundle) => {
-        if (!controller.signal.aborted) {
-          setHostIce({
-            key: hostIceKey,
-            iceServers: bundle.iceServers,
-            expiresAtMs: bundle.expiresAtMs,
-            liveMedia: bundle.liveMedia,
-          });
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      controller.abort();
-    };
-  }, [hostIceKey, projectPath]);
-  const activeHostIce = hostIce?.key === hostIceKey ? hostIce : null;
-  const refreshHostIceServers = useCallback(async () => {
-    const bundle = await loadHostIceServers(projectPath);
-    return bundle.ok ? bundle : null;
-  }, [projectPath]);
+  const hostIce = useHostRoomIce(
+    projectPath,
+    syncEnabled ? recordSessionId : null,
+  );
   const hostMonitor = useRecordMonitor({
-    enabled: hostKeeper.monitorEnabled,
+    enabled: hostKeeper.monitorEnabled && hostIce.ready,
     localId: hostKeeper.snapshot ? "p_host" : null,
     role: "host",
     snapshot: hostKeeper.snapshot,
     localStream: hostKeeper.stream,
     muted: hostKeeper.muted,
     send: (payload) => sendRecordHostCommand("Signal", payload),
-    liveMedia: activeHostIce?.liveMedia ?? "mesh",
+    liveMedia: hostIce.liveMedia,
     sendLive: (payload) => sendRecordHostCommand("Live", payload),
-    iceServers: activeHostIce?.iceServers,
-    iceExpiresAtMs: activeHostIce?.expiresAtMs ?? null,
-    refreshIceServers: hostIceKey ? refreshHostIceServers : undefined,
+    iceServers: hostIce.iceServers,
+    iceExpiresAtMs: hostIce.expiresAtMs,
+    refreshIceServers: hostIce.refreshIceServers,
   });
   const hostOutput = useOutputDevice(hostMonitor);
   const setHostPeerLevels = useRecordHostStore((s) => s.setPeerLevels);

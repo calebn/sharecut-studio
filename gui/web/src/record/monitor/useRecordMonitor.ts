@@ -106,6 +106,8 @@ type MonitorInputs = Pick<
 type Acquisition = Pick<Args, "enabled" | "localId" | "role"> & {
   sessionId: string | null;
   liveMedia: LiveMediaMode;
+  /** Through the media server, this person's connection: a new one opens anew. */
+  liveGen: number;
 };
 type MonitorObservation =
   | { kind: "inactive" }
@@ -456,6 +458,10 @@ export function useRecordMonitor({
   const [contextGeneration, setContextGeneration] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const sessionId = snapshot?.session_id ?? null;
+  const self = snapshot?.participants.find(
+    (person) => person.participant_id === localId,
+  );
+  const liveGen = liveMedia === "sfu" && self ? connectionGen(self) : 0;
   const [monitor] = useState(
     () =>
       new MonitorResources(
@@ -535,8 +541,16 @@ export function useRecordMonitor({
   ]);
 
   useEffect(
-    () => monitor.acquire({ enabled, localId, role, sessionId, liveMedia }),
-    [monitor, enabled, localId, role, sessionId, liveMedia, attempt],
+    () =>
+      monitor.acquire({
+        enabled,
+        localId,
+        role,
+        sessionId,
+        liveMedia,
+        liveGen,
+      }),
+    [monitor, enabled, localId, role, sessionId, liveMedia, liveGen, attempt],
   );
   const retry = useCallback(() => {
     setError(null);

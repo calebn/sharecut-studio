@@ -602,6 +602,22 @@ def test_the_newest_connection_takes_over_and_an_older_one_changes_nothing():
     assert [c[1][0] for c in sfu.calls if c[0] == "push"] == ["sess1", "sess2"]
 
 
+def test_a_restarted_monitor_on_the_same_socket_gets_a_new_session():
+    sfu = FakeSfu()
+    room = LiveRoom(HUB, sfu)
+    pub = {"op": "publish", "offer": "v=0", "tracks": [{"mid": "0", "name": "mic"}]}
+    room.handle("p_ava", "guest", {**pub, "peer": "pc1"}, connection_id="c1")
+    room.handle("p_ava", "guest", {**pub, "peer": "pc1"}, connection_id="c1")
+    assert [c for c, _ in sfu.calls].count("new_session") == 1
+    room.handle("p_ava", "guest", {**pub, "peer": "pc2"}, connection_id="c1")
+    assert [c for c, _ in sfu.calls].count("new_session") == 2
+    assert _closes(sfu, ("close", ("sess1", ["0"])))
+    with pytest.raises(RecordStateError, match="stale_connection"):
+        room.handle(
+            "p_ava", "guest", {"op": "answer", "answer": "v=0", "peer": "pc1"}, connection_id="c1"
+        )
+
+
 def test_publishing_is_capped_and_a_moved_track_closes_its_old_one():
     sfu = FakeSfu()
     room = LiveRoom(HUB, sfu)

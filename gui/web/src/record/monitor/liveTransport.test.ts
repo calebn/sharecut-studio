@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { at, first } from "../../test/at";
 import { emitRecordLive, subscribeRecordLive } from "./liveBus";
-import type { LiveChannel, LiveReply } from "./liveChannel";
+import {
+  LIVE_CLOSED_CODE,
+  type LiveChannel,
+  type LiveReply,
+  LiveRequestError,
+} from "./liveChannel";
 import { createLiveTransport, type LiveTransportOpts } from "./liveTransport";
 import type { RecordMeshOpts } from "./mesh";
 import type { RecordSfuOpts } from "./sfu";
@@ -191,6 +196,17 @@ describe("createLiveTransport", () => {
     });
     transport.dispose();
   });
+});
+
+it("keeps a closed socket's refusals quiet and passes on the rest", () => {
+  const onError = vi.fn();
+  createLiveTransport(opts({ mode: "sfu", sendLive: () => true, onError }));
+  const report = at(made.sfus, 0).opts.onError;
+  report?.(new LiveRequestError(LIVE_CLOSED_CODE, "Live media stopped."));
+  expect(onError).not.toHaveBeenCalled();
+  const refused = new LiveRequestError("live_media_off", "No media server.");
+  report?.(refused);
+  expect(onError).toHaveBeenCalledWith(refused);
 });
 
 describe("the live bus", () => {

@@ -4,7 +4,9 @@
  * With a media server, every live track goes through it and the host makes
  * each call for this browser: a `Live` command on the record socket, answered
  * by an `Echo` whose `command_type` is `Live`. Each request carries a
- * `request_id` the host echoes back, so several can be in flight. A refusal
+ * `request_id` the host echoes back, so several can be in flight, and the
+ * channel's `peer`, so a monitor restarted on the same socket gets a fresh
+ * media server session rather than the one its old connection held. A refusal
  * comes back as the request's own reply with an `error`, never as a stray
  * frame. `LiveTracks` events say when someone's published tracks change.
  */
@@ -84,12 +86,21 @@ export type LiveChannelOpts = {
   timeoutMs?: number;
   /** Test seam for request ids. */
   nextId?: () => string;
+  /** Names this media connection to the host; a new channel gets a new one. */
+  peer?: string;
 };
+
+function newPeerId(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export class LiveChannel {
   private readonly send: (payload: Record<string, unknown>) => void;
   private readonly timeoutMs: number;
   private readonly nextId: () => string;
+  private readonly peer: string;
   private readonly pending = new Map<string, Pending>();
   private counter = 0;
   private closed = false;
@@ -97,6 +108,7 @@ export class LiveChannel {
   constructor(opts: LiveChannelOpts) {
     this.send = opts.send;
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.peer = opts.peer ?? newPeerId();
     this.nextId =
       opts.nextId ??
       (() => {
@@ -128,7 +140,7 @@ export class LiveChannel {
       }, this.timeoutMs);
       this.pending.set(requestId, { resolve, reject, timer });
       try {
-        this.send({ ...fields, op, request_id: requestId });
+        this.send({ ...fields, op, request_id: requestId, peer: this.peer });
       } catch (err) {
         clearTimeout(timer);
         this.pending.delete(requestId);

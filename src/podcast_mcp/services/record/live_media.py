@@ -97,6 +97,9 @@ class _Strict(BaseModel):
 class _Op(_Strict):
     # Echoed in the reply, so a browser with several requests in flight can match them.
     request_id: Annotated[str, Field(pattern=_REQUEST_ID)] | None = None
+    # One media connection in the browser: a monitor restarted on the same socket sends a
+    # new one, so its first publish or pull takes over like a new socket would.
+    peer: Annotated[str, Field(pattern=_REQUEST_ID)] | None = None
 
 
 class _PublishTrack(_Strict):
@@ -256,6 +259,8 @@ class LiveRoom:
         """Run one ``Live`` command. ``roster`` holds who is in the room and not removed;
         ``epoch`` is this person's count when the room checked them."""
         request = _parse(payload)
+        if request.peer is not None:
+            connection_id = f"{connection_id or ''}/{request.peer}"
         with self._lock:
             if epoch is not None and self._epochs.get(participant_id, 0) != epoch:
                 raise RecordStateError("participant removed")
