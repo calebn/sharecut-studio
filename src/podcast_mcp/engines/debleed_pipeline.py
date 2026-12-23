@@ -25,7 +25,6 @@ import math
 import shutil
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,7 +51,6 @@ from podcast_mcp.engines.debleed_hybrid import (
     HybridDebleedResult,
     apply_hybrid_debleed,
     hybrid_block_count,
-    serial_blocks,
 )
 from podcast_mcp.engines.debleed_roomtone import (
     WordTiming,
@@ -60,6 +58,7 @@ from podcast_mcp.engines.debleed_roomtone import (
 )
 from podcast_mcp.engines.debleed_samples import MutableSamples, Samples, SampleScratch, SampleView
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
+from podcast_mcp.engines.debleed_workers import block_runner, debleed_worker_count
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.room_tone import (
     BedUnavailable,
@@ -642,19 +641,16 @@ def run_debleed_dsp(
         aligned = {tid: SampleView(raw[tid], -starts_samples[tid], total_samples) for tid in raw}
 
         hooks.step("Removing bleed")
-        run_blocks = _noted_blocks(
-            partial(serial_blocks, poll=hooks.poll),
-            hybrid_block_count(total_samples, sr, cfg),
-            hooks.note,
-        )
-        result = apply_hybrid_debleed(
-            aligned,
-            sr,
-            profiles=raw_profiles,
-            config=cfg,
-            allocate=scratch.allocate,
-            run_blocks=run_blocks,
-        )
+        n_blocks = hybrid_block_count(total_samples, sr, cfg)
+        with block_runner(debleed_worker_count(n_blocks), hooks.poll) as run_blocks:
+            result = apply_hybrid_debleed(
+                aligned,
+                sr,
+                profiles=raw_profiles,
+                config=cfg,
+                allocate=scratch.allocate,
+                run_blocks=_noted_blocks(run_blocks, n_blocks, hooks.note),
+            )
         final_aligned = result.tracks
         if reconciled_trs is not None:
             hooks.step("Replacing room tone")
