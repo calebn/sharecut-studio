@@ -8,7 +8,7 @@ import re
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Query, Request, WebSocket
@@ -205,6 +205,11 @@ async def project_busy_exception_handler(request: Request, exc: Exception) -> Re
     return await http_exception_response(
         request, coded_http_error(503, message, code=PROJECT_BUSY_CODE, headers=NO_STORE)
     )
+
+
+AskedToPlay = Annotated[
+    bool, Query(description="The guest asked to play: fetch freed originals back first")
+]
 
 
 def source_restoring_error(exc: SourceRestoringError, *, for_guest: bool = False) -> HTTPException:

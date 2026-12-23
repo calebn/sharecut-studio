@@ -24,7 +24,7 @@ from starlette.websockets import WebSocketState
 from podcast_mcp.gui import response_schemas_review as rr
 from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
 from podcast_mcp.gui.routes.boundary import BoundaryContextInput
-from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
+from podcast_mcp.gui.routes.deps import NO_STORE, AskedToPlay, coded_http_error
 from podcast_mcp.gui.routes.document import RangeAudioInput
 from podcast_mcp.gui.routes.feed_routes import served as served_feed
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error, guest_ws_error
@@ -564,11 +564,7 @@ def get_daw_audition_context_image(
     response_model_exclude_unset=True,
 )
 def get_daw_proxy_manifest(
-    token: str,
-    request: Request,
-    restore: bool = Query(
-        False, description="The guest asked to play: fetch freed originals back first"
-    ),
+    token: str, request: Request, restore: AskedToPlay = False
 ) -> Mapping[str, Any]:
     with _review_media_operation(token):
         _rate_limit(token, "read")
