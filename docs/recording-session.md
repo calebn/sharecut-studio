@@ -2776,7 +2776,7 @@ table above. Intentional leave /
 lost mic uses **segments** ([Roster changes](#roster-changes-join-leave-rejoin-pause-takes)).
 Producers simply lose audio and reconnect.
 
-A host that sleeps, loses its network or freezes closes nothing, so the room
+A host that sleeps, loses its network or freezes may close nothing, so the room
 socket stays open with nothing on it. The server therefore sends
 `{"plane": "record", "type": "Keepalive"}` to every record socket every 3 s
 (`RECORD_KEEPALIVE_S`). It is sent straight to the socket, never stored in the
@@ -2792,8 +2792,9 @@ command log, and skipped while another frame is being written. The guest page
 
 The page judges silence only after it has received a `Keepalive`, so a host
 that sends none is never misread. It counts one-second timer ticks rather than
-clock time, so a throttled background tab or a sleeping device raises nothing
-on wake by itself. In the lobby, as for a closed socket, the guest's own tile
+clock time, so time in which its timers did not run is not counted as silence.
+A background tab whose timers the browser slows takes longer to report a silent
+host, up to minutes. In the lobby, as for a closed socket, the guest's own tile
 reads `Reconnecting…`, the pill keeps reading `Waiting for {host} to start` and
 no alert is raised.
 
