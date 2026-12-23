@@ -159,3 +159,54 @@ it("switches to browser to browser when the room says so", () => {
   expect(fixture.meshes).toBe(1);
   unmount();
 });
+
+it("reopens the media server connection when this person reconnects", () => {
+  const sendLive = vi.fn(() => true);
+  const me = (gen: number): RecordSnapshot => ({
+    ...snapshot,
+    participants: [
+      ...snapshot.participants,
+      {
+        participant_id: "me",
+        role: "guest",
+        display_name: "Me",
+        connected: true,
+        consented: true,
+        muted: false,
+        headphones_ack: true,
+        connected_wall_ms: gen,
+      },
+    ],
+  });
+  const view = renderHook(
+    ({
+      room,
+      liveMedia,
+    }: {
+      room: RecordSnapshot;
+      liveMedia: "mesh" | "sfu";
+    }) =>
+      useRecordMonitor({
+        enabled: true,
+        localId: "me",
+        role: "guest",
+        snapshot: room,
+        localStream: null,
+        muted: false,
+        send: vi.fn(),
+        liveMedia,
+        sendLive,
+      }),
+    { initialProps: { room: me(1), liveMedia: "sfu" as "mesh" | "sfu" } },
+  );
+  expect(fixture.sfus).toHaveLength(1);
+  view.rerender({ room: me(1), liveMedia: "sfu" });
+  expect(fixture.sfus).toHaveLength(1);
+  view.rerender({ room: me(2), liveMedia: "sfu" });
+  expect(fixture.sfus).toHaveLength(2);
+  // The mesh follows reconnects itself, so it stays open.
+  view.rerender({ room: me(2), liveMedia: "mesh" });
+  view.rerender({ room: me(3), liveMedia: "mesh" });
+  expect(fixture.meshes).toBe(1);
+  view.unmount();
+});

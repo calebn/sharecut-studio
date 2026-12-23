@@ -192,7 +192,12 @@ The room picks its transport when it opens (`record/monitor/liveTransport.ts`). 
 reads `room.live_media` from the bootstrap; the host reads `live_media` from
 `GET /api/record/ice-servers`, which also answers guests on `/api/rec/{token}/ice-servers`.
 With `sfu` the monitor opens `RecordSfu` and sends `Live` commands; otherwise, and when the
-host says nothing (an older host, or the request failed), it opens the mesh. The record
+host says nothing (an older host), it opens the mesh. The host's monitor waits for that
+answer (`record/useHostRoomIce.ts`); if the request fails it opens on the mesh and asks again
+every 5 s for a minute, reopening through the media server if the answer says so. Every
+`Live` request carries the channel's `peer` id, so a monitor restarted on the same socket (a
+Retry, a mode change) takes over with a fresh media server session, like a new socket would,
+and the media connection reopens when this person's room connection changes. The record
 socket hands `Live` replies and `LiveTracks` events to `record/monitor/liveBus.ts` as it
 hands `Signal` frames to `signalBus.ts`. The audio mix, levels and camera tiles are the same
 either way.
