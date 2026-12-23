@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, NotRequired
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from typing_extensions import TypedDict
 
-from podcast_mcp.config.runtime import live_media_settings
+from podcast_mcp.config.runtime import RuntimeConfigError, live_media_settings
 from podcast_mcp.util.coded_error import CodedValueError
 
 RecordState = Literal["lobby", "recording", "paused", "stopped"]
@@ -211,23 +211,17 @@ class RecordSnapshot(BaseModel):
     pre_roll: PreRollRound | None = None
     pre_roll_enabled: bool = True
 
-    @model_validator(mode="after")
-    def _within_live_media(self) -> RecordSnapshot:
-        # A room opened through a media server can come back without it (a restart, or another
-        # process with other settings): it is then browser to browser and holds no more than 4.
-        cap = recorded_cap()
-        if self.caps.get("recorded", 0) > cap:
-            self.caps["recorded"] = cap
-        return self
-
 
 def recorded_cap() -> int:
     """How many recorded people a new room holds, the host included: 10 through the host's
-    media server, 4 browser to browser. A room keeps the cap it opened with, and never holds
-    more than this process can carry."""
-    if live_media_settings().uses_media_server:
-        return MEDIA_SERVER_RECORDED_CAP
-    return DEFAULT_RECORDED_CAP
+    media server, 4 browser to browser. A room keeps the cap it opened with; joins also check
+    this, so a room never seats more than the process serving it can carry. A media server
+    setting that can't be read carries nothing, so it counts as browser to browser."""
+    try:
+        uses_media_server = live_media_settings().uses_media_server
+    except RuntimeConfigError:
+        return DEFAULT_RECORDED_CAP
+    return MEDIA_SERVER_RECORDED_CAP if uses_media_server else DEFAULT_RECORDED_CAP
 
 
 def empty_record_snapshot(session_id: str, target: SessionTarget | None = None) -> RecordSnapshot:

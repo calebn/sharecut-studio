@@ -24,6 +24,7 @@ from podcast_mcp.services.record.state import (
     parse_session_target,
     pre_roll_left_ms,
     producer_count,
+    recorded_cap,
     recorded_count,
     room_tone_countdown_left_ms,
     start_blockers,
@@ -149,7 +150,9 @@ def _host_live(snap: RecordSnapshot) -> bool:
 
 
 def _recorded_join_full(snap: RecordSnapshot, role: str) -> bool:
-    cap = int(snap.caps.get("recorded") or 0)
+    # The room's own cap, but never more than this process carries: a room opened with 10
+    # that comes back without its media server is browser to browser again (#6557).
+    cap = min(int(snap.caps.get("recorded") or 0), recorded_cap())
     live = recorded_count(snap)
     if role == "host":
         return live >= cap
