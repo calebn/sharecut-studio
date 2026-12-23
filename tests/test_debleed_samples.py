@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import wave
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -78,7 +79,7 @@ def test_windowed_blocks_match_full_accumulation_for_every_final_block_overlap()
             "a": rng.standard_normal(total).astype(np.float32),
             "b": rng.standard_normal(total).astype(np.float32),
         }
-        got = apply_windowed_blocks(tracks, 100, _block_fn([]), block_sec=1.0)
+        got = apply_windowed_blocks(tracks, 100, partial(map, _block_fn([])), block_sec=1.0)
         want = _reference_windowed_blocks(tracks, _BLOCK_LEN, _block_fn([]))
         for tid in tracks:
             np.testing.assert_array_equal(got[tid], want[tid])
@@ -96,7 +97,9 @@ def test_windowed_blocks_write_through_allocate_and_keep_block_order() -> None:
         return in_memory(size, dtype)
 
     blocks: list[int] = []
-    got = apply_windowed_blocks(tracks, 100, _block_fn(blocks), block_sec=1.0, allocate=allocate)
+    got = apply_windowed_blocks(
+        tracks, 100, partial(map, _block_fn(blocks)), block_sec=1.0, allocate=allocate
+    )
     assert allocated == [(total, np.float32)]
     assert got["a"].shape == (total,)
     assert blocks and all(size <= _BLOCK_LEN for size in blocks)
@@ -105,7 +108,7 @@ def test_windowed_blocks_write_through_allocate_and_keep_block_order() -> None:
 def test_windowed_blocks_short_tracks_run_one_block() -> None:
     tracks = {"a": np.ones(120, np.float32), "b": np.ones(150, np.float32)}
     blocks: list[int] = []
-    got = apply_windowed_blocks(tracks, 100, _block_fn(blocks), block_sec=1.0)
+    got = apply_windowed_blocks(tracks, 100, partial(map, _block_fn(blocks)), block_sec=1.0)
     assert blocks == [120]
     assert got["a"].dtype == np.float32 and got["a"].size == 120
 

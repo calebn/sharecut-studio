@@ -8,7 +8,7 @@ recording level shifts without altering output track loudness.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, overload
 
@@ -53,6 +53,9 @@ _ENV_COUPLE_Z_MIN = 4.0
 _CANDIDATE_DOMINANCE_MARGIN_DB = 2.0
 _NUM_GUARD = 1e-12
 DECIMATE_BLOCKS = 1 << 18
+
+Block = dict[str, np.ndarray]
+BlockStream = Callable[[Iterator[Block]], Iterator[Mapping[str, np.ndarray]]]
 
 
 @dataclass(frozen=True)
@@ -592,11 +595,19 @@ def resolve_pair_couplings(
     return resolved
 
 
+def block_starts(total_samples: int, block_len: int) -> list[int]:
+    """Start sample of each 50%-overlapping block; the last one ends at ``total_samples``."""
+    starts = list(range(0, max(1, total_samples - block_len + 1), max(1, block_len // 2)))
+    if starts[-1] + block_len < total_samples:
+        starts.append(max(0, total_samples - block_len))
+    return starts
+
+
 @overload
 def apply_windowed_blocks(
     tracks: Mapping[str, Samples],
     sample_rate: int,
-    block_fn: Callable[[dict[str, np.ndarray]], dict[str, np.ndarray]],
+    process: BlockStream,
     *,
     block_sec: float = 16.0,
 ) -> dict[str, np.ndarray]: ...
@@ -606,7 +617,7 @@ def apply_windowed_blocks(
 def apply_windowed_blocks(
     tracks: Mapping[str, Samples],
     sample_rate: int,
-    block_fn: Callable[[dict[str, np.ndarray]], dict[str, np.ndarray]],
+    process: BlockStream,
     *,
     block_sec: float = 16.0,
     allocate: Allocate,
@@ -616,12 +627,12 @@ def apply_windowed_blocks(
 def apply_windowed_blocks(
     tracks: Mapping[str, Samples],
     sample_rate: int,
-    block_fn: Callable[[dict[str, np.ndarray]], dict[str, np.ndarray]],
+    process: BlockStream,
     *,
     block_sec: float = 16.0,
     allocate: Allocate = in_memory,
 ) -> Any:
-    """Run ``block_fn`` over 50%-overlapping raised-cosine blocks for mid-episode path changes.
+    """Run ``process`` over 50%-overlapping raised-cosine blocks for mid-episode path changes.
 
     Tracks shorter than ``1.25 * block_sec`` run in a single pass with zero overhead.
     Longer tracks re-estimate local lag, transfer path, and bleed ratio per block and
@@ -630,6 +641,10 @@ def apply_windowed_blocks(
     Block starts only increase, so once block ``k`` is added every sample before the next
     start is final. Only a one-block float64 tail stays in memory; finished samples go to
     ``allocate``'s output.
+
+    ``process`` yields one output per input block, in order. It may take later blocks before
+    it yields an earlier one. A caller with a plain per-block function passes
+    ``partial(map, fn)``.
     """
     track_ids = list(tracks.keys())
     if not track_ids or sample_rate <= 0:
@@ -640,23 +655,25 @@ def apply_windowed_blocks(
         trimmed = {
             tid: np.asarray(tracks[tid][:total_samples], dtype=np.float32) for tid in track_ids
         }
-        return {tid: copy_float32(arr, allocate) for tid, arr in block_fn(trimmed).items()}
+        (whole,) = process(iter((trimmed,)))
+        return {tid: copy_float32(arr, allocate) for tid, arr in whole.items()}
 
-    hop = max(1, block_len // 2)
-    starts = list(range(0, max(1, total_samples - block_len + 1), hop))
-    if starts[-1] + block_len < total_samples:
-        starts.append(max(0, total_samples - block_len))
+    starts = block_starts(total_samples, block_len)
+    blocks = (
+        {
+            tid: np.asarray(
+                tracks[tid][start : min(total_samples, start + block_len)], dtype=np.float32
+            )
+            for tid in track_ids
+        }
+        for start in starts
+    )
 
     out = {tid: allocate(total_samples, np.float32) for tid in track_ids}
     accum = {tid: np.zeros(block_len, dtype=np.float64) for tid in track_ids}
     weight_sum = np.zeros(block_len, dtype=np.float64)
-    for idx, start in enumerate(starts):
-        end = min(total_samples, start + block_len)
-        seg_len = end - start
-        sub_tracks = {
-            tid: np.asarray(tracks[tid][start:end], dtype=np.float32) for tid in track_ids
-        }
-        proc_sub = block_fn(sub_tracks)
+    for idx, (start, proc_sub) in enumerate(zip(starts, process(blocks), strict=True)):
+        seg_len = min(total_samples, start + block_len) - start
         win = np.hanning(seg_len + 2)[1:-1].astype(np.float64)
         half = seg_len // 2
         if idx == 0:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 
 import numpy as np
 
@@ -614,7 +615,9 @@ def apply_lag_compensated_expander(
                 best_couplings[pair] = cpl
         return res.tracks
 
-    blended = apply_windowed_blocks(tracks, sample_rate, _run_block, block_sec=cfg.block_sec)
+    blended = apply_windowed_blocks(
+        tracks, sample_rate, partial(map, _run_block), block_sec=cfg.block_sec
+    )
     return LagExpanderResult(
         tracks=blended,
         couplings=best_couplings,
