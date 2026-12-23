@@ -2,14 +2,27 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
-from collections.abc import Iterator
+import shutil
+import tempfile
+import threading
+import tracemalloc
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from podcast_mcp.engines.waveform_pyramid import build_levels, write_pyramid
+from podcast_mcp.engines import waveform_levels as wl
+from podcast_mcp.engines import waveform_pyramid as wp
+from podcast_mcp.engines.waveform_levels import FOLD_BINS, SPOOL_RAM_BYTES, spool_levels
+from podcast_mcp.engines.waveform_pyramid import (
+    build_pyramid,
+    pyramid_path,
+    read_meta,
+    write_pyramid,
+)
 
 SMALL = {"base_spp": 4, "factor": 2, "bins_per_tile": 3}
 FACTOR_THREE = {"base_spp": 5, "factor": 3, "bins_per_tile": 7}
@@ -34,18 +47,14 @@ def _chunks(data: np.ndarray, sizes: list[int]) -> Iterator[np.ndarray]:
 
 
 def _build_file(out: Path, data: np.ndarray, sizes: list[int], **knobs: int) -> Path:
-    channels = data.shape[1]
-    total, levels = build_levels(
-        _chunks(data, sizes), sample_rate=48000, channels=channels, **knobs
-    )
-    return write_pyramid(
-        out,
+    with spool_levels(
+        _chunks(data, sizes),
         sample_rate=48000,
-        channels=channels,
-        total_frames=total,
-        levels=levels,
+        channels=data.shape[1],
+        spool_dir=out.parent,
         **knobs,
-    )
+    ) as spool:
+        return write_pyramid(out, spool, sample_rate=48000)
 
 
 @pytest.mark.parametrize(
@@ -120,3 +129,143 @@ def _build_file(out: Path, data: np.ndarray, sizes: list[int], **knobs: int) -> 
 def test_pyramid_bytes_are_golden(tmp_path, frames, channels, sizes, knobs, digest):
     out = _build_file(tmp_path / "g.wfpk", _samples(frames, channels), sizes, **knobs)
     assert hashlib.sha256(out.read_bytes()).hexdigest() == digest
+
+
+KEY = "0" * 20
+LOCK = ".waveform.lock"
+
+
+@pytest.mark.parametrize(
+    ("frames", "channels", "base_spp"),
+    [
+        pytest.param(5_000, 2, 64, id="default-knobs"),
+        # Crosses FOLD_BINS and rolls level 0 over to disk.
+        pytest.param(200_003, 1, 1, id="past-fold-batch-and-spool-ram"),
+    ],
+)
+def test_chunking_does_not_change_the_file(tmp_path, frames, channels, base_spp):
+    if base_spp == 1:
+        assert frames > FOLD_BINS and frames * wp.BIN_BYTES > SPOOL_RAM_BYTES
+    data = _samples(frames, channels)
+    whole = _build_file(tmp_path / "whole", data, [frames], base_spp=base_spp).read_bytes()
+    for sizes in ([1], [7, 1, 4_099, 65_537]):
+        split = _build_file(tmp_path / "split", data, sizes, base_spp=base_spp)
+        assert split.read_bytes() == whole
+
+
+def _peak_bytes(out: Path, chunk: np.ndarray, count: int) -> int:
+    tracemalloc.start()
+    try:
+        chunks = (chunk for _ in range(count))
+        with spool_levels(
+            chunks, sample_rate=48000, channels=1, spool_dir=out.parent, base_spp=1
+        ) as spool:
+            write_pyramid(out, spool, sample_rate=48000)
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def test_build_memory_does_not_grow_with_length(tmp_path):
+    chunk = _samples(65_536, 1)
+    one_million_bins = _peak_bytes(tmp_path / "short", chunk, 16)
+    four_million_bins = _peak_bytes(tmp_path / "long", chunk, 64)
+    assert abs(four_million_bins - one_million_bins) < 4 * 2**20
+
+
+def _noise_chunks(count: int = 4, frames: int = 64 * 100) -> Iterator[np.ndarray]:
+    for _ in range(count):
+        yield _samples(frames, 1)
+
+
+def _fake_decode(monkeypatch, chunks: Iterable[np.ndarray]) -> None:
+    monkeypatch.setattr(wp, "decode_media", lambda audio: (8000, 1, chunks))
+
+
+def _peaks(tmp_path: Path) -> tuple[Path, Path]:
+    peaks = tmp_path / "artifacts" / "peaks"
+    peaks.mkdir(parents=True)
+    return peaks, pyramid_path(peaks, "track-host", KEY)
+
+
+def _names(directory: Path) -> set[str]:
+    return {path.name for path in directory.iterdir()}
+
+
+def _disk_full(*_args: object) -> None:
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+@pytest.mark.parametrize("stage", ["spooling", "copying"])
+def test_disk_full_publishes_nothing_and_a_retry_succeeds(tmp_path, monkeypatch, stage):
+    peaks, out = _peaks(tmp_path)
+    out.write_bytes(b"earlier")  # unreadable, so the build replaces it
+    monkeypatch.setattr(wl, "SPOOL_RAM_BYTES", 64)
+    with monkeypatch.context() as full:
+        if stage == "spooling":
+            full.setattr(tempfile.SpooledTemporaryFile, "rollover", _disk_full)
+        else:
+            full.setattr(shutil, "copyfileobj", _disk_full)
+        _fake_decode(full, _noise_chunks())
+        with pytest.raises(OSError, match="No space left"):
+            build_pyramid("track:host", KEY, tmp_path / "a.wav", out)
+    assert out.read_bytes() == b"earlier"
+    assert _names(peaks) == {out.name, LOCK}
+    _fake_decode(monkeypatch, _noise_chunks())
+    build_pyramid("track:host", KEY, tmp_path / "a.wav", out)
+    assert read_meta(out).total_frames == 4 * 64 * 100
+
+
+def test_decode_failure_after_rollover_leaves_no_file(tmp_path, monkeypatch):
+    peaks, out = _peaks(tmp_path)
+    monkeypatch.setattr(wl, "SPOOL_RAM_BYTES", 64)
+    monkeypatch.setattr(wl, "FOLD_BINS", 1)
+    closed = []
+
+    def chunks() -> Iterator[np.ndarray]:
+        try:
+            yield from _noise_chunks(2)
+            raise RuntimeError("decoder died")
+        finally:
+            closed.append(True)
+
+    _fake_decode(monkeypatch, chunks())
+    with pytest.raises(RuntimeError, match="decoder died"):
+        build_pyramid("track:host", KEY, tmp_path / "a.wav", out)
+    assert closed == [True]
+    assert _names(peaks) == {LOCK}
+
+
+def test_spools_stay_out_of_the_system_temp_directory(tmp_path, monkeypatch):
+    _, out = _peaks(tmp_path)
+    monkeypatch.setattr(wl, "SPOOL_RAM_BYTES", 64)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "no-system-temp"))
+    _fake_decode(monkeypatch, _noise_chunks())
+    build_pyramid("track:host", KEY, tmp_path / "a.wav", out)
+    assert read_meta(out).total_frames == 4 * 64 * 100
+
+
+def test_two_threads_building_one_key_publish_one_file(tmp_path, monkeypatch):
+    peaks, out = _peaks(tmp_path)
+    monkeypatch.setattr(wl, "SPOOL_RAM_BYTES", 64)
+    both_decoding = threading.Barrier(2, timeout=10)
+
+    def decode(audio: Path) -> tuple[int, int, Iterator[np.ndarray]]:
+        both_decoding.wait()
+        return 8000, 1, _noise_chunks()
+
+    monkeypatch.setattr(wp, "decode_media", decode)
+    results: list[Path] = []
+    threads = [
+        threading.Thread(
+            target=lambda: results.append(build_pyramid("track:host", KEY, tmp_path / "a.wav", out))
+        )
+        for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert results == [out, out]
+    assert read_meta(out).total_frames == 4 * 64 * 100
+    assert _names(peaks) == {out.name, LOCK}

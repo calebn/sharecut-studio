@@ -366,7 +366,7 @@ def frame_db_stream(
     Same frames and values as on the concatenated samples, holding one chunk plus
     fewer than ``frame`` carried samples, in one pass for every reducer. The carry-buffer
     loop has the same shape as ``engines.asr_silence.peak_envelope`` and
-    ``engines.waveform_pyramid.build_levels``; those reduce whole blocks or bins, not
+    ``engines.waveform_levels.spool_levels``; those reduce whole blocks or bins, not
     overlapping frames, so they stay separate. A new overlapping-frame reduction is a
     reducer here, not another loop.
     """

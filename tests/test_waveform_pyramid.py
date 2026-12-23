@@ -9,6 +9,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import wave
@@ -28,13 +29,13 @@ from podcast_mcp.engines.ffmpeg import (
     FFmpegEngine,
 )
 from podcast_mcp.engines.mono_downmix import channel_mean_pan_filter
+from podcast_mcp.engines.waveform_levels import spool_levels
 from podcast_mcp.engines.waveform_pyramid import (
     BIN_BYTES,
     HEADER_BYTES,
     HEADER_STRUCT,
     LEVEL_STRUCT,
     MAGIC,
-    build_levels,
     build_pyramid,
     decode_media,
     media_key,
@@ -175,6 +176,21 @@ def _float_wav(tmp_path: Path, frames: int = 3000, ch: int = 2, sr: int = 8000) 
     return data
 
 
+def build_levels(chunks, *, sample_rate: int, channels: int, **knobs: int):
+    """``(total_frames, levels)`` read back from the file the build writes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        with spool_levels(
+            chunks, sample_rate=sample_rate, channels=channels, spool_dir=Path(tmp), **knobs
+        ) as spool:
+            out = write_pyramid(Path(tmp) / "levels.wfpk", spool, sample_rate=sample_rate)
+        meta = read_meta(out)
+        levels = [
+            np.frombuffer(read_bins(out, meta, idx, 0, lv.bins), dtype="<i2").reshape(-1, 3)
+            for idx, lv in enumerate(meta.levels)
+        ]
+    return meta.total_frames, levels
+
+
 # --- Format constants -----------------------------------------------------------------
 
 
@@ -278,15 +294,11 @@ def test_build_levels_rejects_bad_input():
 def _small_pyramid(tmp_path: Path, name: str = "p.wfpk") -> tuple[Path, np.ndarray, list]:
     rng = np.random.default_rng(11)
     data = (rng.standard_normal((64 * 50 + 9, 2)) * 0.4).astype(np.float32)
-    total, levels = build_levels([data], sample_rate=16000, channels=2, bins_per_tile=4)
-    out = write_pyramid(
-        tmp_path / name,
-        sample_rate=16000,
-        channels=2,
-        total_frames=total,
-        levels=levels,
-        bins_per_tile=4,
-    )
+    with spool_levels(
+        [data], sample_rate=16000, channels=2, spool_dir=tmp_path, bins_per_tile=4
+    ) as spool:
+        out = write_pyramid(tmp_path / name, spool, sample_rate=16000)
+    _, levels = build_levels([data], sample_rate=16000, channels=2, bins_per_tile=4)
     return out, data, levels
 
 
@@ -323,37 +335,12 @@ def test_write_is_byte_identical_across_runs(tmp_path):
 
 
 def test_empty_pyramid_round_trip(tmp_path):
-    total, levels = build_levels([], sample_rate=8000, channels=1)
-    out = write_pyramid(
-        tmp_path / "e.wfpk", sample_rate=8000, channels=1, total_frames=total, levels=levels
-    )
+    with spool_levels([], sample_rate=8000, channels=1, spool_dir=tmp_path) as spool:
+        out = write_pyramid(tmp_path / "e.wfpk", spool, sample_rate=8000)
     meta = read_meta(out)
     assert meta.total_frames == 0
     assert [(lv.spp, lv.bins) for lv in meta.levels] == [(64, 0)]
     assert read_bins(out, meta, 0, 0, 16) == b""
-
-
-def test_write_pyramid_rejects_bad_levels(tmp_path):
-    out = tmp_path / "x.wfpk"
-    with pytest.raises(ValueError):
-        write_pyramid(out, sample_rate=8000, channels=1, total_frames=0, levels=[])
-    with pytest.raises(ValueError):
-        write_pyramid(
-            out,
-            sample_rate=8000,
-            channels=1,
-            total_frames=64,
-            levels=[np.zeros((1, 2), dtype=np.int16)],
-        )
-    with pytest.raises(ValueError):
-        write_pyramid(
-            out,
-            sample_rate=8000,
-            channels=1,
-            total_frames=640,
-            levels=[np.zeros((3, 3), dtype=np.int16)],
-        )
-    assert not out.exists()
 
 
 def _patch_header(blob: bytearray, field: int, value) -> None:

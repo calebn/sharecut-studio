@@ -480,6 +480,7 @@
       "advisory": {
         "include": [
           "src/podcast_mcp/engines/waveform_pyramid.py",
+          "src/podcast_mcp/engines/waveform_levels.py",
           "src/podcast_mcp/engines/waveform_media.py",
           "src/podcast_mcp/services/media/waveform.py",
           "src/podcast_mcp/gui/routes/waveform.py",

@@ -11,8 +11,8 @@ Layout (little-endian): a 64-byte header, ``level_count`` level entries of
 bin ``i`` covers frames ``[i*spp, min((i+1)*spp, total))``. Levels are added
 while the coarsest one has more than ``bins_per_tile`` bins.
 
-Build (``build_levels``) is pure numpy over float32 ``(frames, channels)``
-chunks; decode (``decode_media``) uses a stdlib WAV fast path and falls back to
+Build (``waveform_levels.spool_levels``) is pure numpy over float32
+``(frames, channels)`` chunks and spools each level beside the output; decode (``decode_media``) uses a stdlib WAV fast path and falls back to
 ``FFmpegEngine.stream_pcm_f32``. Background builds run on a job pool (sized by cores)
 keyed by pyramid key (``schedule_pyramid_build``).
 """
@@ -32,7 +32,7 @@ import threading
 import time
 import wave
 from collections import OrderedDict
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,12 +45,12 @@ from podcast_mcp.engines.track_ids import SAFE_TRACK_ID
 from podcast_mcp.engines.waveform_levels import (
     BIN_DTYPE,
     INT16_FULL_SCALE,
+    LevelSpool,
     bin_counts,
     ceil_div,
     knobs,
-    quantize,
-    reduce_bins,
     sanitize_pcm,
+    spool_levels,
 )
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
@@ -112,142 +112,34 @@ class PyramidMeta:
 # --- Build -------------------------------------------------------------------
 
 
-def _pyramid_from_level0(
-    mn: np.ndarray,
-    mx: np.ndarray,
-    sumsq: np.ndarray,
-    *,
-    total_frames: int,
-    channels: int,
-    base_spp: int,
-    factor: int,
-    bins_per_tile: int,
-) -> list[np.ndarray]:
-    spp = base_spp
-    levels = [quantize(mn, mx, sumsq, bin_counts(len(mn), spp, total_frames, channels))]
-    while len(mn) > bins_per_tile:
-        mn, mx, sumsq = reduce_bins(mn, mx, sumsq, factor)
-        spp *= factor
-        levels.append(quantize(mn, mx, sumsq, bin_counts(len(mn), spp, total_frames, channels)))
-    return levels
-
-
-def build_levels(
-    chunks: Iterable[np.ndarray],
-    *,
-    sample_rate: int,
-    channels: int,
-    base_spp: int | None = None,
-    factor: int | None = None,
-    bins_per_tile: int | None = None,
-) -> tuple[int, list[np.ndarray]]:
-    """Reduce float32 ``(frames, channels)`` chunks to ``(total_frames, levels)``.
-
-    Each level is an int16 ``(bins, 3)`` array of ``(min, max, rms)``. Level 0
-    folds ``base_spp``-frame slices (the remainder carries into the next chunk);
-    min/max run over frames x channels and RMS over every sample. Empty input
-    gives one level with 0 bins.
-    """
-    if sample_rate < 1 or channels < 1:
-        raise CodedValueError("sample_rate and channels must be >= 1", code="invalid_arguments")
-    spp, fac, bpt = knobs(base_spp, factor, bins_per_tile)
-    carry = np.zeros((0, channels), dtype=np.float32)
-    mins: list[np.ndarray] = []
-    maxs: list[np.ndarray] = []
-    sums: list[np.ndarray] = []
-    total = 0
-    for chunk in chunks:
-        arr = np.asarray(chunk, dtype=np.float32)
-        if arr.ndim == 1 and channels == 1:
-            arr = arr.reshape(-1, 1)
-        if arr.ndim != 2 or arr.shape[1] != channels:
-            raise CodedValueError(
-                f"chunk shape {arr.shape} does not match {channels} channel(s)",
-                code="invalid_arguments",
-            )
-        if not len(arr):
-            continue
-        arr = sanitize_pcm(arr)
-        total += len(arr)
-        buf = np.concatenate([carry, arr]) if len(carry) else arr
-        n_full = len(buf) // spp
-        if n_full:
-            body = buf[: n_full * spp].reshape(n_full, spp * channels)
-            mins.append(body.min(axis=1))
-            maxs.append(body.max(axis=1))
-            wide = body.astype(np.float64)
-            sums.append(np.einsum("ij,ij->i", wide, wide))
-        carry = buf[n_full * spp :].copy()
-    if len(carry):
-        tail = carry.reshape(-1)
-        mins.append(np.array([tail.min()], dtype=np.float32))
-        maxs.append(np.array([tail.max()], dtype=np.float32))
-        wide_tail = tail.astype(np.float64)
-        sums.append(np.array([float(np.dot(wide_tail, wide_tail))]))
-    if not mins:
-        return 0, [np.zeros((0, 3), dtype=np.int16)]
-    levels = _pyramid_from_level0(
-        np.concatenate(mins),
-        np.concatenate(maxs),
-        np.concatenate(sums),
-        total_frames=total,
-        channels=channels,
-        base_spp=spp,
-        factor=fac,
-        bins_per_tile=bpt,
-    )
-    return total, levels
-
-
-def write_pyramid(
-    out: Path,
-    *,
-    sample_rate: int,
-    channels: int,
-    total_frames: int,
-    levels: list[np.ndarray],
-    base_spp: int | None = None,
-    factor: int | None = None,
-    bins_per_tile: int | None = None,
-) -> Path:
-    """Serialize *levels* (from ``build_levels``) to a ``.wfpk`` file atomically."""
-    spp, fac, bpt = knobs(base_spp, factor, bins_per_tile)
-    if not levels:
-        raise CodedValueError("a pyramid needs at least one level", code="invalid_arguments")
-    header_bytes = HEADER_BYTES + LEVEL_ENTRY_BYTES * len(levels)
+def write_pyramid(out: Path, spool: LevelSpool, *, sample_rate: int) -> Path:
+    """Serialize a finished *spool* to a ``.wfpk`` file atomically."""
+    header_bytes = HEADER_BYTES + LEVEL_ENTRY_BYTES * len(spool.levels)
     header = HEADER_STRUCT.pack(
         MAGIC,
         waveform_format_version(),
         header_bytes,
         sample_rate,
-        channels,
-        total_frames,
-        spp,
-        fac,
-        len(levels),
-        bpt,
+        spool.channels,
+        spool.total_frames,
+        spool.base_spp,
+        spool.factor,
+        len(spool.levels),
+        spool.bins_per_tile,
         BIN_BYTES,
         0,
     )
     table = bytearray()
     offset = header_bytes
-    level_spp = spp
-    for level in levels:
-        if level.ndim != 2 or level.shape[1] != 3:
-            raise CodedValueError("each level must be a (bins, 3) array", code="invalid_arguments")
-        if len(level) != ceil_div(total_frames, level_spp):
-            raise CodedValueError(
-                "level bin count does not match total_frames", code="invalid_arguments"
-            )
-        table += LEVEL_STRUCT.pack(level_spp, len(level), offset)
-        offset += len(level) * BIN_BYTES
-        level_spp *= fac
+    for level in spool.levels:
+        table += LEVEL_STRUCT.pack(level.spp, level.bins, offset)
+        offset += level.bins * BIN_BYTES
 
     def _write(fh: IO[bytes]) -> None:
         fh.write(header)
         fh.write(bytes(table))
-        for level in levels:
-            fh.write(np.ascontiguousarray(level, dtype=BIN_DTYPE).tobytes())
+        for level in spool.levels:
+            shutil.copyfileobj(level.data, fh)
 
     return atomic_write(out, _write)
 
@@ -501,7 +393,7 @@ def decode_media(
 def _minmax_int16(data: np.ndarray) -> np.ndarray:
     """Per-frame ``(min, max)`` across channels as int16, floored/ceiled outward.
 
-    NaN counts as 0 and ±inf as ±1 (``sanitize_pcm``, shared with ``build_levels``).
+    NaN counts as 0 and ±inf as ±1 (``sanitize_pcm``, shared with ``spool_levels``).
     """
     full = float(INT16_FULL_SCALE)
     out = np.empty((len(data), 2), dtype=np.int16)
@@ -713,7 +605,7 @@ def write_synthetic_pyramid(
     """
     if sample_rate < 1 or total_frames < 0:
         raise CodedValueError("invalid synthetic pyramid size", code="invalid_arguments")
-    spp, fac, bpt = knobs(None, None, None)
+    spp, _, _ = knobs(None, None, None)
     n_bins = ceil_div(total_frames, spp)
     amp = np.zeros(n_bins, dtype=np.float64)
     if not silent and n_bins:
@@ -741,23 +633,11 @@ def write_synthetic_pyramid(
     mx = amp.astype(np.float32)
     counts = bin_counts(n_bins, spp, total_frames, 1)
     sumsq = (amp * 0.35) ** 2 * counts
-    levels = _pyramid_from_level0(
-        mn,
-        mx,
-        sumsq,
-        total_frames=total_frames,
-        channels=1,
-        base_spp=spp,
-        factor=fac,
-        bins_per_tile=bpt,
-    )
-    return write_pyramid(
-        out,
-        sample_rate=sample_rate,
-        channels=1,
-        total_frames=total_frames,
-        levels=levels,
-    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with LevelSpool(1, spool_dir=out.parent) as spool:
+        spool.add((mn, mx, sumsq), total_frames)
+        spool.finish()
+        return write_pyramid(out, spool, sample_rate=sample_rate)
 
 
 def _prune_if_current(
@@ -794,16 +674,12 @@ def build_pyramid(
         if not reused:
             sample_rate, channels, chunks = decode_media(audio)
             with contextlib.closing(chunks):
-                total, levels = build_levels(chunks, sample_rate=sample_rate, channels=channels)
-            with hold_shared_file_lock(lock_path, timeout=PYRAMID_LOCK_TIMEOUT_SEC):
+                spool = spool_levels(
+                    chunks, sample_rate=sample_rate, channels=channels, spool_dir=peaks_dir
+                )
+            with spool, hold_shared_file_lock(lock_path, timeout=PYRAMID_LOCK_TIMEOUT_SEC):
                 if not reuse_existing_pyramid(peaks_dir, key, out):
-                    write_pyramid(
-                        out,
-                        sample_rate=sample_rate,
-                        channels=channels,
-                        total_frames=total,
-                        levels=levels,
-                    )
+                    write_pyramid(out, spool, sample_rate=sample_rate)
                 _prune_if_current(peaks_dir, slug, key, current_key)
         prog.advance(1)
     with _JOBS_LOCK:
