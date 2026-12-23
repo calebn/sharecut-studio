@@ -23,6 +23,7 @@ from podcast_mcp import __version__, settings
 from podcast_mcp.config.runtime import normalize_exact_origin
 from podcast_mcp.extensions.features import FEATURE_TUNNEL_STATUS
 from podcast_mcp.extensions.loader import apply_gui_extensions, load_extensions
+from podcast_mcp.extensions.registry import FeatureRegistry
 from podcast_mcp.gui.audio import PENDING_PREVIEW_HEADER_NAMES
 from podcast_mcp.gui.host_session import HostSessions
 from podcast_mcp.gui.job_events import gui_agent_job_progress_sink, gui_sse_progress_sink
@@ -368,31 +369,23 @@ def _install_workers(app: FastAPI) -> None:
     )
 
 
-def create_app(
-    *,
-    static_dir: Path | None = None,
-    served_project: Path | None = None,
-    bind_host: str = "127.0.0.1",
-    host_mcp: bool = True,
-) -> FastAPI:
-
-    from podcast_mcp.services.session_sync import is_bind_loopback
-
-    loopback_is_trusted = host_platform.current().loopback_is_trusted
-    jobs = shared_job_manager(reset=True, studio_host=True)
+def _register_progress_sinks() -> None:
     register_progress_sink(gui_sse_progress_sink)
     register_progress_sink(gui_agent_job_progress_sink)
     from podcast_mcp.services.collaboration import guest_ws_progress_sink, reset_guest_progress_hub
 
     reset_guest_progress_hub()
     register_guest_progress_sink(guest_ws_progress_sink)
+
+
+def _new_fastapi_app(*, loopback_is_trusted: bool) -> FastAPI:
     # OpenAPI/Swagger stay available for local DX; set PODCAST_GUI_OPENAPI=0 to disable
     # (recommended for any non-loopback bind). Public relay never serves Swagger, and a host
     # whose loopback is not trusted never does: any app on the device could read the route list.
     enable_openapi = loopback_is_trusted and settings.text(
         "PODCAST_GUI_OPENAPI", "1"
     ).lower() not in {"0", "false", "no"}
-    app = FastAPI(
+    return FastAPI(
         title="Podcast MCP Viewer",
         version=__version__,
         docs_url="/docs" if enable_openapi else None,
@@ -400,9 +393,11 @@ def create_app(
         openapi_url="/openapi.json" if enable_openapi else None,
         lifespan=_gui_lifespan,
     )
-    app.state.jobs = jobs
-    app.state.setup_runs = SetupRunQueue(jobs, initial_project=served_project)
-    app.state.setup_runs_enabled = is_bind_loopback(bind_host)
+
+
+def _install_host_state(
+    app: FastAPI, *, served_project: Path | None, bind_host: str, loopback_is_trusted: bool
+) -> None:
     app.state.host_sessions = None if loopback_is_trusted else HostSessions()
     app.state.diagnostics_bundles = {}
     _install_workers(app)
@@ -410,7 +405,9 @@ def create_app(
     handoff.set_served_project(
         app, adopt_retired_entry_file(served_project) if served_project is not None else None
     )
-    _register_exception_handlers(app)
+
+
+def _install_middleware(app: FastAPI, *, loopback_is_trusted: bool) -> None:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_cors_origins(),
@@ -429,6 +426,8 @@ def create_app(
     app.add_middleware(HostOriginBindingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 
+
+def _include_core_routers(app: FastAPI, *, loopback_is_trusted: bool) -> None:
     # Core FOSS routes only - share/auth/remote MCP come from extensions.
     for core in (project, boundary, waveform, session, host):
         app.include_router(core.router)
@@ -467,6 +466,8 @@ def create_app(
     app.include_router(video_segment_landing.router, dependencies=[Depends(host_gate)])
     app.include_router(host_proxy.router)
 
+
+def _install_extensions(app: FastAPI) -> FeatureRegistry:
     registry = load_extensions()
     apply_gui_extensions(app, registry)
     app.state.tunnel = None
@@ -484,7 +485,142 @@ def create_app(
         """ShareCut Studio Extensions manifest (absent features = empty list)."""
         return registry.to_manifest()
 
-    static_root = static_dir or resolve_gui_static_root()
+    return registry
+
+
+def _register_index_page(app: FastAPI, static_root: Path) -> None:
+    @app.get("/")
+    def index(request: Request) -> Any:
+        index_path = static_root / "index.html"
+        served = getattr(request.app.state, "served_project", None)
+        if served is None or untrusted_without_session(request):
+            return FileResponse(
+                index_path,
+                headers={"Cache-Control": "no-cache"},
+            )
+        redirect = _pinned_root_redirect(request, Path(served))
+        if redirect is not None:
+            return redirect
+        requested = request.query_params.get("project")
+        if requested and _project_mismatch(requested, Path(served)):
+            if not _accepts_html(request):
+                raise coded_http_error(
+                    403,
+                    "project path not allowed for this server instance",
+                    code="project_path_not_allowed",
+                )
+            require_host(request, sources=PAGE_QUERY)
+            return _project_mismatch_page(request, Path(served), index_path)
+        try:
+            from podcast_mcp.models import load_project
+            from podcast_mcp.services.collaboration import (
+                build_share_head_tags,
+                inject_share_document_head,
+            )
+
+            project_obj = load_project(Path(served))
+            name = (project_obj.meta.name or "").strip() or "ShareCut Studio"
+            head = build_share_head_tags(
+                title=name,
+                description=f"ShareCut Studio - {name}",
+                page_url=str(request.base_url).rstrip("/") + "/",
+            )
+            body = inject_share_document_head(
+                index_path.read_text(encoding="utf-8"),
+                head,
+            )
+            return HTMLResponse(
+                body,
+                headers={"Cache-Control": "no-cache"},
+            )
+        except Exception:
+            log.debug(
+                "Failed to inject project head tags for %s",
+                Path(served).name,
+                exc_info=True,
+            )
+            return FileResponse(
+                index_path,
+                headers={"Cache-Control": "no-cache"},
+            )
+
+
+def _register_favicons(app: FastAPI, static_root: Path) -> None:
+    favicon_path = static_root / "favicon.svg"
+
+    @app.get("/favicon.svg")
+    def favicon_svg() -> Any:
+        if not favicon_path.is_file():
+            raise coded_http_error(404, "favicon not found", code="static_asset_not_found")
+        return FileResponse(favicon_path, media_type="image/svg+xml")
+
+    @app.get("/favicon.ico")
+    def favicon_ico() -> Any:
+        """Browsers often request .ico; serve the SVG when present."""
+        if not favicon_path.is_file():
+            raise coded_http_error(404, "favicon not found", code="static_asset_not_found")
+        return FileResponse(favicon_path, media_type="image/svg+xml")
+
+
+def _register_share_pages(app: FastAPI, registry: FeatureRegistry, static_root: Path) -> None:
+    @app.get("/r/{token}")
+    def review_spa(token: str, request: Request) -> Any:
+        """Guest SPA - only mounted when share.ui.routes extension is present."""
+        return _serve_share_spa(token, request, kind="review")
+
+    @app.get("/rec/{token}")
+    def record_spa(token: str, request: Request) -> Any:
+        """Record lobby SPA - only mounted when share.ui.routes is present."""
+        return _serve_share_spa(token, request, kind="record")
+
+    def _serve_share_spa(token: str, request: Request, *, kind: str) -> Any:
+        from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error
+        from podcast_mcp.services.collaboration import (
+            inject_share_document_head,
+            lookup_share,
+        )
+        from podcast_mcp.util.coded_error import CodedKeyError
+
+        index_path = static_root / "index.html"
+        try:
+            lookup_share(token, kind=kind)
+        except CodedKeyError as exc:
+            if exc.code != "share_not_found":
+                raise guest_http_error(exc, logger=log, operation="share page") from exc
+            with guest_boundary(log, "share page"):
+                shell = inject_share_document_head(
+                    index_path.read_text(encoding="utf-8"), _DEAD_SHARE_HEAD
+                )
+            return HTMLResponse(
+                shell,
+                headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex"},
+            )
+        except Exception as exc:
+            raise guest_http_error(exc, logger=log, operation="share page") from exc
+        with guest_boundary(log, "share page"):
+            index_html = index_path.read_text(encoding="utf-8")
+        for hook in registry.spa_hooks:
+            try:
+                body = hook(
+                    token=token,
+                    request=request,
+                    index_html=index_html,
+                    kind=kind,
+                )
+                return HTMLResponse(
+                    body,
+                    headers={"Cache-Control": "no-cache"},
+                )
+            except Exception as exc:
+                log.debug("spa_hook failed: %s", exc)
+                continue
+        return FileResponse(
+            index_path,
+            headers={"Cache-Control": "no-cache"},
+        )
+
+
+def _mount_studio_pages(app: FastAPI, registry: FeatureRegistry, static_root: Path) -> None:
     if static_bundle_ready(static_root):
         assets_dir = static_root / "assets"
         if assets_dir.is_dir():
@@ -493,140 +629,45 @@ def create_app(
                 ImmutableAssetsStaticFiles(directory=assets_dir),
                 name="assets",
             )
-
-        @app.get("/")
-        def index(request: Request) -> Any:
-            index_path = static_root / "index.html"
-            served = getattr(request.app.state, "served_project", None)
-            if served is None or untrusted_without_session(request):
-                return FileResponse(
-                    index_path,
-                    headers={"Cache-Control": "no-cache"},
-                )
-            redirect = _pinned_root_redirect(request, Path(served))
-            if redirect is not None:
-                return redirect
-            requested = request.query_params.get("project")
-            if requested and _project_mismatch(requested, Path(served)):
-                if not _accepts_html(request):
-                    raise coded_http_error(
-                        403,
-                        "project path not allowed for this server instance",
-                        code="project_path_not_allowed",
-                    )
-                require_host(request, sources=PAGE_QUERY)
-                return _project_mismatch_page(request, Path(served), index_path)
-            try:
-                from podcast_mcp.models import load_project
-                from podcast_mcp.services.collaboration import (
-                    build_share_head_tags,
-                    inject_share_document_head,
-                )
-
-                project_obj = load_project(Path(served))
-                name = (project_obj.meta.name or "").strip() or "ShareCut Studio"
-                head = build_share_head_tags(
-                    title=name,
-                    description=f"ShareCut Studio - {name}",
-                    page_url=str(request.base_url).rstrip("/") + "/",
-                )
-                body = inject_share_document_head(
-                    index_path.read_text(encoding="utf-8"),
-                    head,
-                )
-                return HTMLResponse(
-                    body,
-                    headers={"Cache-Control": "no-cache"},
-                )
-            except Exception:
-                log.debug(
-                    "Failed to inject project head tags for %s",
-                    Path(served).name,
-                    exc_info=True,
-                )
-                return FileResponse(
-                    index_path,
-                    headers={"Cache-Control": "no-cache"},
-                )
-
-        favicon_path = static_root / "favicon.svg"
-
-        @app.get("/favicon.svg")
-        def favicon_svg() -> Any:
-            if not favicon_path.is_file():
-                raise coded_http_error(404, "favicon not found", code="static_asset_not_found")
-            return FileResponse(favicon_path, media_type="image/svg+xml")
-
-        @app.get("/favicon.ico")
-        def favicon_ico() -> Any:
-            """Browsers often request .ico; serve the SVG when present."""
-            if not favicon_path.is_file():
-                raise coded_http_error(404, "favicon not found", code="static_asset_not_found")
-            return FileResponse(favicon_path, media_type="image/svg+xml")
-
+        _register_index_page(app, static_root)
+        _register_favicons(app, static_root)
         if registry.has("share.ui.routes"):
-
-            @app.get("/r/{token}")
-            def review_spa(token: str, request: Request) -> Any:
-                """Guest SPA - only mounted when share.ui.routes extension is present."""
-                return _serve_share_spa(token, request, kind="review")
-
-            @app.get("/rec/{token}")
-            def record_spa(token: str, request: Request) -> Any:
-                """Record lobby SPA - only mounted when share.ui.routes is present."""
-                return _serve_share_spa(token, request, kind="record")
-
-            def _serve_share_spa(token: str, request: Request, *, kind: str) -> Any:
-                from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error
-                from podcast_mcp.services.collaboration import (
-                    inject_share_document_head,
-                    lookup_share,
-                )
-                from podcast_mcp.util.coded_error import CodedKeyError
-
-                index_path = static_root / "index.html"
-                try:
-                    lookup_share(token, kind=kind)
-                except CodedKeyError as exc:
-                    if exc.code != "share_not_found":
-                        raise guest_http_error(exc, logger=log, operation="share page") from exc
-                    with guest_boundary(log, "share page"):
-                        shell = inject_share_document_head(
-                            index_path.read_text(encoding="utf-8"), _DEAD_SHARE_HEAD
-                        )
-                    return HTMLResponse(
-                        shell,
-                        headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex"},
-                    )
-                except Exception as exc:
-                    raise guest_http_error(exc, logger=log, operation="share page") from exc
-                with guest_boundary(log, "share page"):
-                    index_html = index_path.read_text(encoding="utf-8")
-                for hook in registry.spa_hooks:
-                    try:
-                        body = hook(
-                            token=token,
-                            request=request,
-                            index_html=index_html,
-                            kind=kind,
-                        )
-                        return HTMLResponse(
-                            body,
-                            headers={"Cache-Control": "no-cache"},
-                        )
-                    except Exception as exc:
-                        log.debug("spa_hook failed: %s", exc)
-                        continue
-                return FileResponse(
-                    index_path,
-                    headers={"Cache-Control": "no-cache"},
-                )
-
+            _register_share_pages(app, registry, static_root)
     else:
 
         @app.get("/")
         def missing_web_build() -> Any:
             return missing_bundle_response(static_root)
+
+
+def create_app(
+    *,
+    static_dir: Path | None = None,
+    served_project: Path | None = None,
+    bind_host: str = "127.0.0.1",
+    host_mcp: bool = True,
+) -> FastAPI:
+
+    from podcast_mcp.services.session_sync import is_bind_loopback
+
+    loopback_is_trusted = host_platform.current().loopback_is_trusted
+    jobs = shared_job_manager(reset=True, studio_host=True)
+    _register_progress_sinks()
+    app = _new_fastapi_app(loopback_is_trusted=loopback_is_trusted)
+    app.state.jobs = jobs
+    app.state.setup_runs = SetupRunQueue(jobs, initial_project=served_project)
+    app.state.setup_runs_enabled = is_bind_loopback(bind_host)
+    _install_host_state(
+        app,
+        served_project=served_project,
+        bind_host=bind_host,
+        loopback_is_trusted=loopback_is_trusted,
+    )
+    _register_exception_handlers(app)
+    _install_middleware(app, loopback_is_trusted=loopback_is_trusted)
+    _include_core_routers(app, loopback_is_trusted=loopback_is_trusted)
+    registry = _install_extensions(app)
+    _mount_studio_pages(app, registry, static_dir or resolve_gui_static_root())
 
     # Exact ``/mcp`` last: guest ``/mcp/{token}`` stays on the share router.
     if host_mcp and host_platform.current().loopback_is_trusted:
