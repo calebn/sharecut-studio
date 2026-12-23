@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import contextlib
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, NamedTuple
 
 import numpy as np
+import numpy.typing as npt
 
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.timeline_zoom import (
@@ -24,15 +25,26 @@ from podcast_mcp.util.timeline_zoom import (
 
 INT16_FULL_SCALE = 32767
 BIN_DTYPE = np.dtype("<i2")
-FOLD_BINS = 65_536  # level-0 bins collected before the levels are folded
-SPOOL_RAM_BYTES = 1 << 20  # a level stays in memory up to this size
+FOLD_BINS = 65_536
+SPOOL_RAM_BYTES = 1 << 20
 
-# Per-bin (float32 min, float32 max, float64 sum of squares).
-Stats = tuple[np.ndarray, np.ndarray, np.ndarray]
+
+class Stats(NamedTuple):
+    mins: npt.NDArray[np.float32]
+    maxs: npt.NDArray[np.float32]
+    sumsq: npt.NDArray[np.float64]
 
 
 def _no_stats() -> Stats:
-    return np.zeros(0, np.float32), np.zeros(0, np.float32), np.zeros(0, np.float64)
+    return Stats(np.zeros(0, np.float32), np.zeros(0, np.float32), np.zeros(0, np.float64))
+
+
+def _concat(parts: Sequence[Stats]) -> Stats:
+    return Stats(
+        np.concatenate([part.mins for part in parts]),
+        np.concatenate([part.maxs for part in parts]),
+        np.concatenate([part.sumsq for part in parts]),
+    )
 
 
 def ceil_div(a: int, b: int) -> int:
@@ -59,16 +71,14 @@ def quantize(mn: np.ndarray, mx: np.ndarray, sumsq: np.ndarray, counts: np.ndarr
     return out
 
 
-def reduce_bins(
-    mn: np.ndarray, mx: np.ndarray, sumsq: np.ndarray, factor: int
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def reduce_bins(mn: np.ndarray, mx: np.ndarray, sumsq: np.ndarray, factor: int) -> Stats:
     """One coarser level: pad with neutral values (+inf, -inf, 0) and fold by *factor*."""
     pad = (-len(mn)) % factor
     if pad:
         mn = np.concatenate([mn, np.full(pad, np.inf, dtype=mn.dtype)])
         mx = np.concatenate([mx, np.full(pad, -np.inf, dtype=mx.dtype)])
         sumsq = np.concatenate([sumsq, np.zeros(pad, dtype=sumsq.dtype)])
-    return (
+    return Stats(
         mn.reshape(-1, factor).min(axis=1),
         mx.reshape(-1, factor).max(axis=1),
         sumsq.reshape(-1, factor).sum(axis=1),
@@ -101,8 +111,8 @@ def _spool_file(spool_dir: Path) -> IO[bytes]:
 @dataclass
 class _Level:
     spp: int
-    data: IO[bytes]  # quantized <i2 (min, max, rms)
-    pending: Stats  # not folded into the next level yet
+    quantized: IO[bytes]
+    unfolded: Stats
     bins: int = 0
 
 
@@ -140,22 +150,21 @@ class LevelSpool:
         self._files.close()
 
     def _add_level(self, spp: int) -> None:
-        data = self._files.enter_context(_spool_file(self._spool_dir))
-        self.levels.append(_Level(spp, data, _no_stats()))
+        quantized = self._files.enter_context(_spool_file(self._spool_dir))
+        self.levels.append(_Level(spp, quantized, _no_stats()))
 
     def add(self, stats: Stats, frames: int) -> None:
         """Append level-0 bins covering *frames*. A short tail bin must be in the last call."""
         self.total_frames += frames
-        self._walk(stats, last=False)
+        self._append_and_fold(stats, last=False)
 
     def finish(self) -> None:
         """Fold each level's short last group and rewind the spools."""
-        self._walk(_no_stats(), last=True)
+        self._append_and_fold(_no_stats(), last=True)
         for level in self.levels:
-            level.data.seek(0)
+            level.quantized.seek(0)
 
-    def _walk(self, stats: Stats, *, last: bool) -> None:
-        """Append *stats* to level 0 and carry whole groups up the levels."""
+    def _append_and_fold(self, stats: Stats, *, last: bool) -> None:
         index = 0
         while True:
             level = self.levels[index]
@@ -163,33 +172,30 @@ class LevelSpool:
             if n_bins:
                 frames = min(self.total_frames - level.bins * level.spp, n_bins * level.spp)
                 counts = bin_counts(n_bins, level.spp, frames, self.channels)
-                level.data.write(quantize(*stats, counts).astype(BIN_DTYPE, copy=False).tobytes())
+                level.quantized.write(
+                    quantize(*stats, counts).astype(BIN_DTYPE, copy=False).tobytes()
+                )
                 level.bins += n_bins
-                if len(level.pending[0]):
-                    mn, mx, sumsq = (
-                        np.concatenate(pair) for pair in zip(level.pending, stats, strict=True)
-                    )
-                    level.pending = mn, mx, sumsq
+                if len(level.unfolded.mins):
+                    level.unfolded = _concat([level.unfolded, stats])
                 else:
-                    level.pending = stats
-            # ``pending`` still holds every bin here, so folding starts at bin 0.
+                    level.unfolded = stats
             if level.bins <= self.bins_per_tile:
                 return
-            held = len(level.pending[0])
+            held = len(level.unfolded.mins)
             whole = held if last else held - held % self.factor
             if not whole and not last:
                 return
-            mn, mx, sumsq = level.pending
+            mn, mx, sumsq = level.unfolded
             stats = reduce_bins(mn[:whole], mx[:whole], sumsq[:whole], self.factor)
             # Copies: a slice would keep the whole block alive on every level.
-            level.pending = mn[whole:].copy(), mx[whole:].copy(), sumsq[whole:].copy()
+            level.unfolded = Stats(mn[whole:].copy(), mx[whole:].copy(), sumsq[whole:].copy())
             if index + 1 == len(self.levels):
                 self._add_level(level.spp * self.factor)
             index += 1
 
 
-def _level0(chunks: Iterable[np.ndarray], spool: LevelSpool) -> None:
-    """Cut *chunks* into ``base_spp``-frame bins (the remainder carries) and feed *spool*."""
+def _feed_level0(chunks: Iterable[np.ndarray], spool: LevelSpool) -> None:
     channels, spp = spool.channels, spool.base_spp
     carry = np.zeros((0, channels), dtype=np.float32)
     batch: list[Stats] = []
@@ -198,8 +204,7 @@ def _level0(chunks: Iterable[np.ndarray], spool: LevelSpool) -> None:
     def flush() -> None:
         nonlocal held
         if held:
-            mn, mx, sumsq = (np.concatenate(parts) for parts in zip(*batch, strict=True))
-            spool.add((mn, mx, sumsq), held * spp)
+            spool.add(_concat(batch), held * spp)
             batch.clear()
             held = 0
 
@@ -220,7 +225,9 @@ def _level0(chunks: Iterable[np.ndarray], spool: LevelSpool) -> None:
         if n_full:
             body = buf[: n_full * spp].reshape(n_full, spp * channels)
             wide = body.astype(np.float64)
-            batch.append((body.min(axis=1), body.max(axis=1), np.einsum("ij,ij->i", wide, wide)))
+            batch.append(
+                Stats(body.min(axis=1), body.max(axis=1), np.einsum("ij,ij->i", wide, wide))
+            )
             held += n_full
             if held >= FOLD_BINS:
                 flush()
@@ -229,7 +236,7 @@ def _level0(chunks: Iterable[np.ndarray], spool: LevelSpool) -> None:
     if len(carry):
         tail = carry.reshape(-1)
         wide_tail = tail.astype(np.float64)
-        stats = (
+        stats = Stats(
             np.array([tail.min()], dtype=np.float32),
             np.array([tail.max()], dtype=np.float32),
             np.array([float(np.dot(wide_tail, wide_tail))]),
@@ -263,7 +270,7 @@ def spool_levels(
         bins_per_tile=bins_per_tile,
     )
     try:
-        _level0(chunks, spool)
+        _feed_level0(chunks, spool)
         spool.finish()
     except BaseException:
         spool.close()
