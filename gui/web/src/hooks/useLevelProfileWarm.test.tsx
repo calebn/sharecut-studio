@@ -232,6 +232,26 @@ describe("useLevelProfileWarm", () => {
     },
   );
 
+  it("says a new check that runs before the failed one starts in a moment, not that it is trying again", async () => {
+    fetchWarm.mockRejectedValueOnce(new TypeError("offline"));
+    const { result } = renderHook(() => useWarm(true, false));
+    await idle();
+    await idle();
+    expect(result.current?.phase).toBe("retrying");
+    act(() =>
+      useDawStore.getState().hydrate(
+        path,
+        minimalProject({
+          tracks: [
+            sampleTrack({ id: "cohost", range_media_seal: "two" }),
+            sampleTrack({ range_media_seal: "one" }),
+          ],
+        }),
+      ),
+    );
+    expect(result.current?.phase).toBe("waiting");
+  });
+
   it("counts a check whose request keeps failing as one that could not finish", async () => {
     fetchWarm
       .mockResolvedValueOnce(reply("ready"))

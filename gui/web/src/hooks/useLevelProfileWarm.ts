@@ -316,6 +316,9 @@ export function useLevelProfileWarm(
     (checked === units.length && unavailable === 0)
   )
     return null;
+  // A retry speaks for the row only while its check is the next one to run.
+  const next = units.find((unit) => !model.results.has(unit.key));
+  const retry = model.retry?.key === next?.key ? model.retry : null;
   const phase: PreparationPhase = model.paused
     ? model.active
       ? "pausing"
@@ -326,9 +329,9 @@ export function useLevelProfileWarm(
         ? "retry"
         : busy
           ? "activity"
-          : model.retry?.failed
+          : retry?.failed
             ? "retrying"
-            : model.retry
+            : retry
               ? "activity"
               : "waiting";
   return {
