@@ -58,6 +58,7 @@ import { stubViewportShell } from "../../test/viewportShell";
 import { SheetHost } from "../frame/SheetHost";
 import { DeliverStage } from "./DeliverStage";
 import { ExportFlowProvider } from "./exportFlow";
+import "../../test/allStages";
 import { StageHost } from "./StageHost";
 import { ShareFlowProvider } from "./shareFlow";
 

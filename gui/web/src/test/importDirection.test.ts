@@ -582,4 +582,30 @@ describe("App entry chunk", () => {
     expect(staticTargets).not.toContain("stages/home/HomeScreen");
     expect(staticTargets).not.toContain("dawApp");
   });
+
+  it("keeps each stage and the video studio out of the studio's own file (#6513)", () => {
+    const lazyOnly = [
+      "stage/hosts/RecordStage",
+      "stage/hosts/PrepareStage",
+      "stage/edit/EditWorkspace",
+      "stage/hosts/ReviewHost",
+      "stage/hosts/DeliverStage",
+      "stage/hosts/GuestDeliver",
+      "panels/VideoStudio",
+    ];
+    const graph = new Map(
+      [...sourceFiles()].map((f) => [
+        f.rel.replace(/\.tsx?$/, ""),
+        importEdges(f.rel, f.text)
+          .filter((e) => e.kind === "static")
+          .map((e) => e.to),
+      ]),
+    );
+    const reached = new Set<string>(["dawApp"]);
+    for (const module of reached)
+      for (const to of graph.get(module) ?? graph.get(`${module}/index`) ?? [])
+        reached.add(to);
+    expect(reached.size).toBeGreaterThan(300);
+    expect(lazyOnly.filter((module) => reached.has(module))).toEqual([]);
+  });
 });

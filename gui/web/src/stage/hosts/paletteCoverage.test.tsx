@@ -40,6 +40,7 @@ import { PlusMenu } from "../edit/PlusMenu";
 import { PlayerBar } from "../frame/PlayerBar";
 import { StageFrame } from "../frame/StageFrame";
 import { ExportFlowProvider } from "./exportFlow";
+import "../../test/allStages";
 import { StageHost } from "./StageHost";
 import { ShareFlowProvider } from "./shareFlow";
 

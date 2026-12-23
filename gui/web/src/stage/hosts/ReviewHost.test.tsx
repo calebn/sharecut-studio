@@ -83,6 +83,7 @@ import type {
 import { ApiError } from "../../utils/apiError";
 import { PENDING_REVIEW_QUEUED_MESSAGE } from "../../utils/pendingEditLabels";
 import { ScriptHost } from "../edit/script/ScriptHost";
+import "../../test/allStages";
 import { StageHost } from "./StageHost";
 
 let runs = 0;

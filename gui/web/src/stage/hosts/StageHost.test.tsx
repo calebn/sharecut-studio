@@ -20,6 +20,7 @@ import {
 import { stubViewportShell } from "../../test/viewportShell";
 import type { StageId } from "../../types/stage";
 import { ExportFlowProvider } from "./exportFlow";
+import "../../test/allStages";
 import { StageHost } from "./StageHost";
 import { ShareFlowProvider } from "./shareFlow";
 

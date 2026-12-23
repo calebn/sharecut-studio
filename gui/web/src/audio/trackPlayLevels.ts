@@ -87,7 +87,8 @@ function reconcile(): void {
   }
 }
 
-let wasPlaying = false;
+// This file can arrive while the episode already plays (`stage/hosts/stageCode.ts`).
+let wasPlaying = isPlayingLive();
 useDawStore.subscribe((state) => {
   const playing = state.isPlaying && state.sourcePreview === null;
   if (playing === wasPlaying) return;
