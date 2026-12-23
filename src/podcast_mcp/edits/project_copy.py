@@ -111,3 +111,18 @@ def cut_copy(project: EpisodeProject) -> EpisodeProject:
             for name in type(project).model_fields
         },
     )
+
+
+def adopt_cut_copy(target: EpisodeProject, made: EpisodeProject) -> None:
+    """Put a finished :func:`cut_copy` into ``target`` in place, so holders of ``target`` see it.
+
+    ``project.merge.adopt_project_state`` for a cut: changed sections are copied the way
+    ``cut_copy`` copies them, not deeply, since the two already share their words. A caller
+    may keep reading ``made`` and the cut's report, but must not write to its words, nor to
+    the lists and dicts inside the report: ``target``'s edit log may hold the same ones.
+    """
+    for name in type(target).model_fields:
+        value = getattr(made, name)
+        current = getattr(target, name)
+        if current is not value and current != value:
+            setattr(target, name, SECTION_COPIES[name](value))

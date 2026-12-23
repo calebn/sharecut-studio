@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from clip_copy_support import full_clip, shared_objects
 from cut_copy_fields import SHARED_FIELDS
 from podcast_mcp.edits.cut_application import _cut_copy
-from podcast_mcp.edits.project_copy import SECTION_COPIES
+from podcast_mcp.edits.project_copy import SECTION_COPIES, adopt_cut_copy
 from podcast_mcp.models import (
     AppliedEditRecord,
     ArchivedTranscriptWord,
@@ -323,3 +323,33 @@ def test_cut_copy_leaves_which_fields_were_set_as_they_were(make):
     assert made.transcript_data.__pydantic_fields_set__ == (
         project.transcript_data.__pydantic_fields_set__
     )
+
+
+def test_a_finished_cut_lands_in_the_open_project_without_deep_copies():
+    project = populated()
+    timeline, mix, transcripts = project.timeline, project.mix, project.transcript_data
+    kept_word = project.transcripts[0].words[1]
+    made = _cut_copy(project)
+    made.clips[0].source_end = 4
+    del made.transcripts[0].words[0]
+    expected = made.model_dump(mode="json")
+
+    adopt_cut_copy(project, made)
+
+    assert project.model_dump(mode="json") == expected
+    assert project.mix is mix
+    assert project.timeline is not timeline
+    assert project.transcript_data is not transcripts
+    assert project.transcripts[0].words[0] is kept_word
+    # The open project owns its lists and clips: a later edit leaves the finished copy alone.
+    project.clips[0].source_end = 5
+    project.transcripts[0].words.clear()
+    project.edit_decisions[0].applied = True
+    assert made.model_dump(mode="json") == expected
+
+
+def test_an_unchanged_copy_replaces_no_section():
+    project = populated()
+    sections = {name: getattr(project, name) for name in EpisodeProject.model_fields}
+    adopt_cut_copy(project, _cut_copy(project))
+    assert all(getattr(project, name) is section for name, section in sections.items())

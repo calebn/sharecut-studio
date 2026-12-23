@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import gc
 import os
+import socket
 import stat
 import sys
 from pathlib import Path
@@ -14,9 +16,11 @@ from podcast_mcp.gui.bind import (
     BOOT_TOKEN_ENV,
     BOOT_TOKEN_HEADER,
     EPHEMERAL_ENV,
+    GC_NEW_OBJECTS,
     LISTEN_FILE_ENV,
     boot_token_accepted,
     build_gui_server,
+    collect_garbage_less_often,
     exclusive_listen_socket,
     gui_server_deps_available,
     resolved_bind_port,
@@ -465,3 +469,25 @@ def test_cors_exposes_the_error_code_and_retry_headers(monkeypatch: pytest.Monke
     )
     exposed = {h.strip().lower() for h in res.headers["access-control-expose-headers"].split(",")}
     assert {"x-sharecut-error-code", "retry-after"} <= exposed
+
+
+@pytest.fixture
+def gc_threshold():
+    before = gc.get_threshold()
+    yield
+    gc.set_threshold(*before)
+
+
+def test_the_studio_server_collects_garbage_less_often(gc_threshold: None) -> None:
+    gc.set_threshold(700, 10, 10)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        build_gui_server(object(), sock)
+    assert gc.get_threshold() == (GC_NEW_OBJECTS, 10, 10)
+
+
+@pytest.mark.parametrize("chosen", [0, 200_000])
+def test_a_host_that_set_its_own_collection_keeps_it(gc_threshold: None, chosen: int) -> None:
+    gc.set_threshold(chosen, 10, 10)
+    collect_garbage_less_often()
+    assert gc.get_threshold()[0] == chosen
