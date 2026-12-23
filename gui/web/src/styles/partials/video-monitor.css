@@ -33,6 +33,21 @@
   gap: var(--space-3);
 }
 
+/* Nine cameras make both rows of choices wider than a phone. */
+.video-monitor-toolbar .ui-segmented {
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--control-height);
+}
+
+/* A row that wraps no longer stretches its buttons. Touch has its own, larger size. */
+@media (pointer: fine) {
+  .video-monitor-toolbar .ui-segmented > .ui-control {
+    min-block-size: var(--target-min);
+  }
+}
+
 .video-monitor-stage-frame {
   display: flex;
   justify-content: center;

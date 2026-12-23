@@ -24,13 +24,15 @@ import {
   resolvePick,
 } from "./programPayloads";
 
-/** What G steps through; a shot's own buttons offer the bigger grids. */
+/** What G steps through; the bigger grids have a button each. */
 export const PROGRAM_GRID_CYCLE = [
   "split_2up",
   "grid_3up",
   "grid_4up",
 ] as const satisfies readonly ProgramGridLayout[];
 export type { ProgramGridLayout };
+export const inGridCycle = (layout: ProgramGridLayout): boolean =>
+  PROGRAM_GRID_CYCLE.some((grid) => grid === layout);
 
 const PICK_KINDS = ["camera", "wide", "grid"] as const;
 export type ProgramSwitchState = {
@@ -49,7 +51,8 @@ export type ProgramSwitchKeyIntent =
       readonly cameraCount: number;
     } & CamDigit)
   | { readonly kind: "pin_wide" }
-  | { readonly kind: "pin_grid" };
+  /** The next grid of the cycle, or the one of `size` cameras. */
+  | { readonly kind: "pin_grid"; readonly size?: number };
 export type ProgramSend =
   | { readonly kind: "pin"; readonly payload: PinShotPayload }
   | { readonly kind: "refused"; readonly reason: PickRefusal };
@@ -181,6 +184,11 @@ export function pickWant(
   if (intent.kind === "pin_wide")
     return { want: { kind: "wide" }, nextGridLayout: layout };
   if (intent.kind === "pin_grid") {
+    if (intent.size !== undefined)
+      return {
+        want: { kind: "grid", size: intent.size },
+        nextGridLayout: layout,
+      };
     const next = nextGridLayout(cameras, layout);
     return {
       want: { kind: "grid", size: next ? gridSize(next) : 2 },

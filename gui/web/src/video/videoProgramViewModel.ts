@@ -9,11 +9,19 @@ import type {
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
-import { gridLabel, gridOf, isGrid, PROGRAM_GRIDS } from "./programGrids";
+import {
+  gridLabel,
+  gridOf,
+  gridSize,
+  gridsFor,
+  isGrid,
+  PROGRAM_GRIDS,
+} from "./programGrids";
 import type { ProgramMode, ProgramPick } from "./programPayloads";
 import {
   buildDirectorReviewQueue,
   explainShotAngle,
+  inGridCycle,
   nextGridLayout,
   type ProgramGridLayout,
   type ProgramSwitchState,
@@ -249,6 +257,8 @@ function toCameraTile(
     isLivePinned: pinned,
     isPreviewing: previewing,
     gridLayout: null as ProgramGridLayout | null,
+    /** The one grid this button shows, past those that G steps through. */
+    ownGrid: null as ProgramGridLayout | null,
     ariaLabel: [name, hint && `Shortcut ${hint}`, tag]
       .filter(Boolean)
       .join(", "),
@@ -257,21 +267,22 @@ function toCameraTile(
 export type AngleStripItem = ReturnType<typeof toCameraTile>;
 
 function toLayoutTile(
-  k: "wide" | "grid",
+  k: "wide" | "grid" | ProgramGridLayout,
   isActive: boolean,
   isLivePinned: boolean,
   gridLayout: ProgramGridLayout | null,
 ): AngleStripItem {
-  const label = k === "wide" ? "Wide" : "Grid";
-  const hotkeyHint = k === "wide" ? "W" : "G";
+  const ownGrid = isGrid(k) ? k : null;
+  const label = ownGrid ? gridLabel(ownGrid) : k === "wide" ? "Wide" : "Grid";
+  const hotkeyHint = ownGrid ? null : k === "wide" ? "W" : "G";
   const aria = [
     `${label} layout`,
-    `Shortcut ${hotkeyHint}`,
+    hotkeyHint && `Shortcut ${hotkeyHint}`,
     isLivePinned ? "Live pinned" : isActive ? "Active" : null,
   ];
   return {
     id: `layout:${k}`,
-    tileKind: k,
+    tileKind: k === "wide" ? "wide" : "grid",
     label,
     hotkeyHint,
     cameraId: null,
@@ -283,6 +294,7 @@ function toLayoutTile(
     isLivePinned,
     isPreviewing: false,
     gridLayout,
+    ownGrid,
     ariaLabel: aria.filter(Boolean).join(", "),
   };
 }
@@ -325,16 +337,23 @@ export function buildAngleStripItems(input: {
     toCameraTile(cam, i, live, eff, activeId, state.previewCameraIndex),
   );
   if (withLayouts) {
-    const grid =
-      liveGrid ??
-      (isGrid(eff)
-        ? eff
-        : (nextGridLayout(cameras, state.activeGridLayout) ?? "split_2up"));
-    const wPin = liveWide;
-    const gPin = liveGrid !== null;
+    const shown = isGrid(eff) ? eff : null;
+    const cycled = shown !== null && inGridCycle(shown) ? shown : null;
     items.push(
-      toLayoutTile("wide", wPin || eff === "wide", wPin, null),
-      toLayoutTile("grid", gPin || isGrid(eff), gPin, grid),
+      toLayoutTile("wide", eff === "wide", liveWide, null),
+      toLayoutTile(
+        "grid",
+        cycled !== null,
+        cycled !== null && cycled === liveGrid,
+        cycled ??
+          nextGridLayout(cameras, state.activeGridLayout) ??
+          "split_2up",
+      ),
+      ...gridsFor(Math.max(syncedCount, shown ? gridSize(shown) : 0))
+        .filter((grid) => !inGridCycle(grid))
+        .map((grid) =>
+          toLayoutTile(grid, grid === shown, grid === liveGrid, grid),
+        ),
     );
   }
   return {

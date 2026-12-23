@@ -183,7 +183,13 @@ export function registerVideoCommands(): void {
     );
   });
   registerCommand("video.wide", () => switchTo({ kind: "pin_wide" }));
-  registerCommand("video.grid", () => switchTo({ kind: "pin_grid" }));
+  registerCommand("video.grid", ({ size }) =>
+    switchTo(
+      typeof size === "number"
+        ? { kind: "pin_grid", size }
+        : { kind: "pin_grid" },
+    ),
+  );
   registerCommand("video.endLivePin", () =>
     dispatchProgram(runEndLivePin(readPlayheadSec())),
   );

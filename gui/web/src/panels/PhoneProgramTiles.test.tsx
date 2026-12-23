@@ -8,6 +8,7 @@ import {
 } from "../api";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
+import { makeRangeTarget } from "../edit/rangeSelection";
 import { useProgramSession } from "../hooks/useProgramSession";
 import { ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
@@ -218,6 +219,47 @@ describe("PhoneProgramTiles", () => {
       { kind: "pin", payload: { cam: "cam-1", start: 7 } },
       { kind: "pin", payload: { cam: "cam-2", also: ["cam-1"], start: 7 } },
     ]);
+  });
+
+  it("shows five to nine cameras over a range and live", async () => {
+    const cameras = [1, 2, 3, 4, 5, 6].map((n) => ({
+      ...GUEST,
+      id: `cam-${String(n)}`,
+      label: `Seat ${String(n)}`,
+    }));
+    const all = ["cam-2", "cam-3", "cam-4", "cam-5", "cam-6"];
+    const { tiles, user } = await mount(programView({ cameras, shots: [] }));
+    act(() =>
+      useDawStore.setState({
+        selection: {
+          kind: "range",
+          target: makeRangeTarget(
+            useDawStore.getState().project!,
+            [{ start: 3, end: 9 }],
+            ["host"],
+          )!,
+        },
+      }),
+    );
+    await user.click(tiles.getByRole("button", { name: "6-up" }));
+    expect(commands()).toEqual([
+      { kind: "pin", payload: { cam: "cam-1", also: all, start: 3, end: 9 } },
+    ]);
+    // G and its button still start at the small grids.
+    expect(
+      tiles.getByRole("button", { name: "Grid (2-up)" }),
+    ).toBeInTheDocument();
+
+    act(() => useDawStore.setState({ selection: null, isPlaying: true }));
+    await user.click(tiles.getByRole("button", { name: "5-up" }));
+    expect(useDawStore.getState().programSession?.livePin?.pick).toEqual({
+      cam: "cam-1",
+      also: all.slice(0, 4),
+    });
+    expect(tiles.getByRole("button", { name: "5-up Live" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("says why a tile cannot switch", async () => {
