@@ -51,7 +51,12 @@ from podcast_mcp.services.media import (
     storage_sync,
 )
 from podcast_mcp.services.media.storage_modes import StorageModeError, remove_profile, set_mode
-from podcast_mcp.services.media.storage_profiles import ByoCredentials, ByoProfile, ByoProfileStore
+from podcast_mcp.services.media.storage_profiles import (
+    BucketLocation,
+    ByoCredentials,
+    ByoProfile,
+    ByoProfileStore,
+)
 from podcast_mcp.services.media.storage_record import (
     StorageRecordError,
     clear_released,
@@ -419,8 +424,8 @@ def test_a_file_that_changes_after_the_record_is_kept_and_the_record_undone(
 ) -> None:
     real = storage_release.record_release
 
-    def record_then_touch(ws: ProjectWorkspace, path: str, remote: Any, held: Any) -> None:
-        real(ws, path, remote, held)
+    def record_then_touch(ws: ProjectWorkspace, path: str, remote: Any, *held: Any) -> None:
+        real(ws, path, remote, *held)
         if path == "raw/a.wav":
             with (_raw(synced) / "a.wav").open("ab") as handle:
                 handle.write(b"late")
@@ -1055,6 +1060,16 @@ def test_a_verify_only_sync_and_restore_never_write_the_record(
     assert synced.read_bytes() == before
 
 
+def _location(profiles: ByoProfileStore) -> BucketLocation:
+    found = profiles.get("studio")
+    assert found is not None
+    return found.location
+
+
+def _hold(profiles: ByoProfileStore, project: Path) -> None:
+    profiles.hold("studio", str(project), location=_location(profiles))
+
+
 def _holds_file(profiles: ByoProfileStore) -> dict[str, list[str]]:
     path = Path(profiles._holds)
     return json.loads(path.read_text()) if path.exists() else {}
@@ -1101,8 +1116,8 @@ def test_remove_is_refused_for_a_project_the_gui_never_opened(
 def test_remove_drops_a_hold_whose_project_is_gone_or_has_nothing_freed(
     synced: Path, profiles: ByoProfileStore, store: MemStore, tmp_path: Path
 ) -> None:
-    profiles.hold("studio", str(tmp_path / "episode.sharecut"))
-    profiles.hold("studio", str(synced.resolve()))
+    _hold(profiles, tmp_path / "episode.sharecut")
+    _hold(profiles, synced.resolve())
 
     assert remove_profile("studio", profiles=profiles) is True
     assert profiles.holds("studio") == ()
@@ -1111,7 +1126,7 @@ def test_remove_drops_a_hold_whose_project_is_gone_or_has_nothing_freed(
 def test_remove_names_a_project_it_cannot_read(synced: Path, profiles: ByoProfileStore) -> None:
     broken = synced.parent / "broken.sharecut"
     broken.write_text("{ not json")
-    profiles.hold("studio", str(broken))
+    _hold(profiles, broken)
 
     with pytest.raises(StorageModeError) as raised:
         remove_profile("studio", profiles=profiles)
@@ -1336,7 +1351,13 @@ def test_record_release_refuses_a_copy_that_does_not_match_the_source_block(
     before = synced.read_bytes()
 
     with pytest.raises(StorageRecordError):
-        record_release(ProjectWorkspace.open(synced, adopt=True), "raw/a.wav", copy, profiles)
+        record_release(
+            ProjectWorkspace.open(synced, adopt=True),
+            "raw/a.wav",
+            copy,
+            profiles,
+            _location(profiles),
+        )
 
     assert synced.read_bytes() == before
 

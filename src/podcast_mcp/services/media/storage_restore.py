@@ -39,6 +39,7 @@ from podcast_mcp.services.media.storage_sync import (
     adopt_missing_copies,
     byo_target,
     ledger_path,
+    location_of,
     read_ledger,
     sha256_of,
 )
@@ -435,7 +436,9 @@ def _restore(
     if (
         not verify_only
         and only_paths is None
-        and adopt_missing_copies(project_path, project, name, entries, run.client, store)
+        and adopt_missing_copies(
+            project_path, project, name, entries, run.client, store, location_of(config)
+        )
     ):
         project = ProjectWorkspace.open(project_path, adopt=False).project
         run.project = project

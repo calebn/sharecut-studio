@@ -15,12 +15,14 @@ import logging
 import mimetypes
 import os
 import re
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal, Protocol
 
+from filelock import Timeout
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ObjectStoreConfig
@@ -30,11 +32,12 @@ from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.models.video import RemoteCopy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_modes import status_of
-from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_profiles import BucketLocation, ByoProfileStore
 from podcast_mcp.services.media.storage_record import record_release, released_paths
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
+from podcast_mcp.util.file_locks import acquire_file_lock, shared_file_lock
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.object_store import ByteSink, ObjectHead, ObjectStoreClient
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -110,6 +113,7 @@ class LedgerRow(TypedDict):
     state: str
     verified_at: str | None
     error: str | None
+    bucket_id: str | None
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,7 @@ class LedgerEntry:
     state: SyncState
     verified_at: str | None = None
     error: str | None = None
+    bucket_id: str | None = None
 
     def wire(self) -> LedgerRow:
         return {
@@ -132,6 +137,7 @@ class LedgerEntry:
             "state": self.state.value,
             "verified_at": self.verified_at,
             "error": self.error,
+            "bucket_id": self.bucket_id,
         }
 
 
@@ -176,14 +182,15 @@ def _entry_from_row(path: str, row: object) -> LedgerEntry | None:
     size = row.get("size_bytes")
     sha256, key, profile = row.get("sha256"), row.get("key"), row.get("profile")
     verified_at, error = row.get("verified_at"), row.get("error")
-    optional = (sha256, key, verified_at, error)
+    bucket_id = row.get("bucket_id")
+    optional = (sha256, key, verified_at, error, bucket_id)
     if (
         not isinstance(profile, str)
         or (size is not None and not isinstance(size, int))
         or any(v is not None and not isinstance(v, str) for v in optional)
     ):
         return None
-    return LedgerEntry(path, size, sha256, key, profile, state, verified_at, error)
+    return LedgerEntry(path, size, sha256, key, profile, state, verified_at, error, bucket_id)
 
 
 def read_ledger(path: Path) -> tuple[dict[str, LedgerEntry], list[str]]:
@@ -212,6 +219,31 @@ def _write_ledger(path: Path, entries: Mapping[str, LedgerEntry]) -> None:
             "entries": {name: entries[name].wire() for name in sorted(entries)},
         },
     )
+
+
+def sync_lock_path(project: EpisodeProject) -> Path:
+    return project.artifacts_dir() / "storage-sync.lock"
+
+
+@contextmanager
+def _sole_sync(project: EpisodeProject) -> Iterator[None]:
+    """One sync per project across threads and processes, so no run drops another's ledger rows."""
+    lock = shared_file_lock(sync_lock_path(project))
+    try:
+        acquire_file_lock(lock, timeout=0)
+    except Timeout as exc:
+        raise StorageSyncError(
+            "Another copy of this project's originals is running. Run this again when it finishes.",
+            code="storage_sync_running",
+        ) from exc
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def location_of(config: ObjectStoreConfig) -> BucketLocation:
+    return BucketLocation.of(config.endpoint_url, config.region, config.bucket)
 
 
 def byo_target(
@@ -293,6 +325,7 @@ def adopt_missing_copies(
     entries: Mapping[str, LedgerEntry],
     client: Callable[[], SyncStore],
     profiles: ByoProfileStore,
+    location: BucketLocation,
 ) -> set[str]:
     """Record the bucket copy of each absent original the ledger holds ``stored`` but the project does not.
 
@@ -340,7 +373,7 @@ def adopt_missing_copies(
                 verified_at=now_iso(),
                 released=True,
             )
-            record_release(ws, path, copy, profiles)
+            record_release(ws, path, copy, profiles, location)
         except Exception as exc:
             log.warning("storage could not re-adopt a freed original: %s", type(exc).__name__)
             continue
@@ -355,11 +388,13 @@ class _Run:
         profile: str,
         client: SyncStore,
         progress: Callable[[SyncItem], None] | None,
+        bucket_id: str,
     ) -> None:
         self.project = project
         self.profile = profile
         self.client = client
         self.progress = progress
+        self.bucket_id = bucket_id
         self.ledger_file = ledger_path(project)
         self.entries, self.warnings = read_ledger(self.ledger_file)
         self.items: list[SyncItem] = []
@@ -403,7 +438,15 @@ class _Run:
             return None, False
 
     def sync(self, original: _Original) -> None:
-        base = LedgerEntry(original.path, None, None, None, self.profile, SyncState.FAILED)
+        base = LedgerEntry(
+            original.path,
+            None,
+            None,
+            None,
+            self.profile,
+            SyncState.FAILED,
+            bucket_id=self.bucket_id,
+        )
         if original.abs_path is None:
             return self.fail(base, "storage_sync_source_outside_workspace")
         try:
@@ -470,7 +513,16 @@ class _Run:
             return self.fail(entry, "storage_sync_remote_missing")
         if not _matches(head, entry.size_bytes, entry.sha256):
             return self.fail(entry, "storage_sync_remote_mismatch")
-        self.record(replace(entry, error=None, verified_at=now_iso()), "verified")
+        self.record(
+            replace(
+                entry,
+                profile=self.profile,
+                bucket_id=self.bucket_id,
+                error=None,
+                verified_at=now_iso(),
+            ),
+            "verified",
+        )
 
 
 def sync_project(
@@ -485,26 +537,29 @@ def sync_project(
     """Copy the project's audio originals to its bucket and verify each one.
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
-    bucket that this computer can use. ``verify_only`` re-checks files already stored and uploads
+    bucket that this computer can use, and with ``storage_sync_running`` while another sync of
+    the project runs. ``verify_only`` re-checks files already stored and uploads
     nothing, and so does a freed original (``release-local``) that is not on this computer. A
     failed file is recorded and the rest continue; run it again to retry.
     """
     store = profiles or ByoProfileStore()
     project = ProjectWorkspace.open(project_path, adopt=False).project
     name, config = byo_target(project.storage, store, features)
-    originals, skipped_video = local_originals(project)
-    client = (client_factory or ObjectStoreClient)(config)
-    run = _Run(project, name, client, progress)
-    freed = released_paths(project)
-    if not verify_only:
-        freed |= adopt_missing_copies(
-            project_path, project, name, run.entries, lambda: client, store
-        )
-    for original in originals:
-        gone = original.path in freed and (
-            original.abs_path is None or not original.abs_path.exists()
-        )
-        (run.verify if verify_only or gone else run.sync)(original)
+    with _sole_sync(project):
+        originals, skipped_video = local_originals(project)
+        client = (client_factory or ObjectStoreClient)(config)
+        location = location_of(config)
+        run = _Run(project, name, client, progress, location.bucket_id())
+        freed = released_paths(project)
+        if not verify_only:
+            freed |= adopt_missing_copies(
+                project_path, project, name, run.entries, lambda: client, store, location
+            )
+        for original in originals:
+            gone = original.path in freed and (
+                original.abs_path is None or not original.abs_path.exists()
+            )
+            (run.verify if verify_only or gone else run.sync)(original)
     return SyncResult(name, verify_only, run.items, skipped_video, run.warnings)
 
 
@@ -523,8 +578,10 @@ __all__ = [
     "byo_target",
     "ledger_path",
     "local_originals",
+    "location_of",
     "read_ledger",
     "remote_key",
     "sha256_of",
+    "sync_lock_path",
     "sync_project",
 ]

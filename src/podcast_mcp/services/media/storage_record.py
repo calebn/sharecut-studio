@@ -16,9 +16,10 @@ from functools import partial
 from pathlib import Path
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.storage import ProjectStorageMode, StorageTarget
 from podcast_mcp.models.video import MediaStorage, RemoteCopy, StorageMode
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_profiles import BucketLocation, ByoProfileStore
 from podcast_mcp.util.coded_error import CodedValueError
 
 log = logging.getLogger(__name__)
@@ -64,14 +65,32 @@ def _project_file(ws: ProjectWorkspace) -> str:
     return str(Path(ws.path).resolve())
 
 
+def _still_uses(project: EpisodeProject, profile: str) -> bool:
+    storage = project.storage
+    return (
+        storage is not None
+        and storage.mode is not ProjectStorageMode.LOCAL
+        and storage.target is StorageTarget.BYO
+        and storage.byo_profile == profile
+    )
+
+
 def record_release(
-    ws: ProjectWorkspace, path: str, remote: RemoteCopy, profiles: ByoProfileStore
+    ws: ProjectWorkspace,
+    path: str,
+    remote: RemoteCopy,
+    profiles: ByoProfileStore,
+    location: BucketLocation,
 ) -> None:
-    """Save ``remote`` (released) on every source with ``path``, refusing if the project moved on."""
+    """Save ``remote`` (released) on every source with ``path``, refusing if the project moved on.
+
+    Refused when the project no longer keeps its originals in ``remote.profile``, or the profile
+    no longer points at ``location``.
+    """
 
     def write(project: EpisodeProject) -> None:
         matching = [s for s in project.sources if s.path == path]
-        if not matching:
+        if not matching or not _still_uses(project, remote.profile):
             raise _refuse(path)
         for source in matching:
             storage = source.storage
@@ -84,9 +103,21 @@ def record_release(
         for source in matching:
             source.storage = _released(source.storage, remote)
 
-    profiles.hold(
-        remote.profile, _project_file(ws), record=lambda: _submit(ws, "free up space", write)
-    )
+    project_file = _project_file(ws)
+    try:
+        profiles.hold(
+            remote.profile,
+            project_file,
+            location=location,
+            record=lambda: _submit(ws, "free up space", write),
+        )
+    except Exception:
+        profiles.unhold(
+            remote.profile,
+            project_file,
+            unless=partial(still_freed, project_file, remote.profile),
+        )
+        raise
 
 
 def freed_remotes(project: EpisodeProject) -> list[RemoteCopy]:
