@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -9,11 +10,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import load_project
+from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord, load_project
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
+from podcast_mcp.project.transcript_objects import referenced_objects
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService, TimelineService
+from podcast_mcp.services.document.play import PlayRequest, PlayService
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -156,6 +159,52 @@ def test_a_refused_jump_to_a_missing_step_leaves_the_cursor_and_later_steps(
     assert _titles(minimal_project) == ["Intro", "Two", "Three"]
 
 
+def _say(project: Path, word: str) -> None:
+    def apply(p: EpisodeProject) -> None:
+        said = TranscriptWord(text=word, start=0.0, end=0.4)
+        p.transcripts = [Transcript(track_id="host", words=[said])]
+
+    ProjectWorkspace.open(project).mutate("before say", "say", apply)
+
+
+def _drop_words(project: Path, index: int) -> None:
+    """Delete the word blobs that only the step at ``index`` names."""
+    entries = load_project(project).history.entries
+    step = json.loads((project.parent / entries[index].snapshot_file).read_text())
+    current = json.loads(project.read_text())
+    for sha256 in referenced_objects(step) - referenced_objects(current):
+        (project.parent / "objects" / sha256).unlink()
+
+
+@pytest.mark.parametrize("move", ["undo", "goto", "ab"])
+def test_a_step_whose_words_are_gone_is_refused_before_anything_moves(
+    minimal_project: Path, move: str
+) -> None:
+    for word in ("one", "two", "three"):
+        _say(minimal_project, word)
+    history = load_project(minimal_project).history
+    _drop_words(minimal_project, history.cursor - 1)
+    ws = ProjectWorkspace.open(minimal_project)
+
+    with pytest.raises(CodedValueError) as refused:
+        if move == "undo":
+            HistoryService(ws).undo()
+        elif move == "goto":
+            HistoryService(ws).goto(history.cursor - 1)
+        else:
+            PlayService(ws).play_history_ab(
+                history.cursor,
+                history.cursor - 1,
+                PlayRequest(source="mix", start_sec=0.0, end_sec=0.5),
+                dry_run=True,
+            )
+
+    assert refused.value.code == "history_step_missing"
+    after = load_project(minimal_project)
+    assert after.history.cursor == history.cursor
+    assert after.transcripts[0].words[0].text == "three"
+
+
 def test_a_diff_against_a_missing_step_is_refused_in_words(minimal_project: Path) -> None:
     _chapter(minimal_project, "Intro")
     _chapter(minimal_project, "Two")
@@ -198,8 +247,6 @@ def test_share_views_that_reload_from_disk_drop_a_missing_history(
 def test_ab_play_against_a_missing_step_is_refused_before_anything_moves(
     minimal_project: Path, missing: str
 ) -> None:
-    from podcast_mcp.services.document.play import PlayRequest, PlayService
-
     for title in ("Intro", "Two", "Three"):
         _chapter(minimal_project, title)
     cursor = load_project(minimal_project).history.cursor

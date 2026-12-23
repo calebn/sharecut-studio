@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import load_project
-from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, ProjectUnreadableError
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.models.transcript import ArchivedTranscriptWord
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
@@ -29,6 +29,7 @@ from podcast_mcp.project.store import (
 )
 from podcast_mcp.project.transcript_objects import hydrate_section
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util.coded_error import CodedValueError
 from test_stored_project import _blobs, _workspace
 
 pytestmark = pytest.mark.unscoped_ok
@@ -208,8 +209,9 @@ def test_a_missing_blob_refuses_the_restore_and_leaves_the_project_alone(tmp_pat
     ws.project.transcripts[0].words[0].text = "kept"
     (ws.path.parent / OBJECTS_DIRNAME / ref).unlink()
     before = ws.project.model_dump()
-    with pytest.raises(ProjectUnreadableError):
+    with pytest.raises(CodedValueError) as refused:
         HistoryManager(ProjectStore(ws.path)).apply_goto(ws.project, index)
+    assert refused.value.code == "history_step_missing"
     assert ws.project.model_dump() == before
 
 
