@@ -42,6 +42,16 @@ import numpy as np
 
 from podcast_mcp.engines.ffmpeg import PCM_STREAM_CHUNK_FRAMES, FFmpegEngine
 from podcast_mcp.engines.track_ids import SAFE_TRACK_ID
+from podcast_mcp.engines.waveform_levels import (
+    BIN_DTYPE,
+    INT16_FULL_SCALE,
+    bin_counts,
+    ceil_div,
+    knobs,
+    quantize,
+    reduce_bins,
+    sanitize_pcm,
+)
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
@@ -51,9 +61,6 @@ from podcast_mcp.util.process import current_niceness, low_priority
 from podcast_mcp.util.progress import progress_task
 from podcast_mcp.util.project_state import waveform_lock_path
 from podcast_mcp.util.timeline_zoom import (
-    base_samples_per_bin,
-    bins_per_data_tile,
-    level_factor,
     pcm_block_frames,
     waveform_format_version,
 )
@@ -68,7 +75,6 @@ MAGIC = b"WFPK"
 HEADER_BYTES = 64
 LEVEL_ENTRY_BYTES = 16
 BIN_BYTES = 6
-INT16_FULL_SCALE = 32767
 TMP_MAX_AGE_SEC = 86_400.0
 PYRAMID_LOCK_TIMEOUT_SEC = 30.0
 _BUILD_REVISION = 2
@@ -79,7 +85,6 @@ PCM_WINDOW_MAX_BLOCKS = 4
 # level_factor, level_count, bins_per_tile, bin_bytes, flags, 24 reserved bytes.
 HEADER_STRUCT = struct.Struct("<4sHHIIQIHHIHH24x")
 LEVEL_STRUCT = struct.Struct("<IIQ")
-_BIN_DTYPE = np.dtype("<i2")
 
 _KEY_RE = re.compile(r"^[0-9a-f]{20}$")
 
@@ -107,46 +112,6 @@ class PyramidMeta:
 # --- Build -------------------------------------------------------------------
 
 
-def _ceil_div(a: int, b: int) -> int:
-    return -(-a // b)
-
-
-def _bin_counts(n_bins: int, spp: int, total_frames: int, channels: int) -> np.ndarray:
-    """Samples per bin (frames x channels); only the tail bin can be short."""
-    counts = np.full(n_bins, float(spp * channels), dtype=np.float64)
-    if n_bins:
-        counts[-1] = float((total_frames - (n_bins - 1) * spp) * channels)
-    return counts
-
-
-def _quantize(mn: np.ndarray, mx: np.ndarray, sumsq: np.ndarray, counts: np.ndarray) -> np.ndarray:
-    """int16 ``(bins, 3)``; min floors and max ceils so the envelope never under-reports."""
-    out = np.empty((len(mn), 3), dtype=np.int16)
-    full = float(INT16_FULL_SCALE)
-    out[:, 0] = np.clip(np.floor(mn.astype(np.float64) * full), -full, full)
-    out[:, 1] = np.clip(np.ceil(mx.astype(np.float64) * full), -full, full)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        rms = np.sqrt(sumsq / counts)
-    out[:, 2] = np.clip(np.round(np.nan_to_num(rms) * full), 0.0, full)
-    return out
-
-
-def _reduce(
-    mn: np.ndarray, mx: np.ndarray, sumsq: np.ndarray, factor: int
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """One coarser level: pad with neutral values (+inf, -inf, 0) and fold by *factor*."""
-    pad = (-len(mn)) % factor
-    if pad:
-        mn = np.concatenate([mn, np.full(pad, np.inf, dtype=mn.dtype)])
-        mx = np.concatenate([mx, np.full(pad, -np.inf, dtype=mx.dtype)])
-        sumsq = np.concatenate([sumsq, np.zeros(pad, dtype=sumsq.dtype)])
-    return (
-        mn.reshape(-1, factor).min(axis=1),
-        mx.reshape(-1, factor).max(axis=1),
-        sumsq.reshape(-1, factor).sum(axis=1),
-    )
-
-
 def _pyramid_from_level0(
     mn: np.ndarray,
     mx: np.ndarray,
@@ -159,28 +124,12 @@ def _pyramid_from_level0(
     bins_per_tile: int,
 ) -> list[np.ndarray]:
     spp = base_spp
-    levels = [_quantize(mn, mx, sumsq, _bin_counts(len(mn), spp, total_frames, channels))]
+    levels = [quantize(mn, mx, sumsq, bin_counts(len(mn), spp, total_frames, channels))]
     while len(mn) > bins_per_tile:
-        mn, mx, sumsq = _reduce(mn, mx, sumsq, factor)
+        mn, mx, sumsq = reduce_bins(mn, mx, sumsq, factor)
         spp *= factor
-        levels.append(_quantize(mn, mx, sumsq, _bin_counts(len(mn), spp, total_frames, channels)))
+        levels.append(quantize(mn, mx, sumsq, bin_counts(len(mn), spp, total_frames, channels)))
     return levels
-
-
-def _knobs(
-    base_spp: int | None, factor: int | None, bins_per_tile: int | None
-) -> tuple[int, int, int]:
-    spp = base_samples_per_bin() if base_spp is None else base_spp
-    fac = level_factor() if factor is None else factor
-    bpt = bins_per_data_tile() if bins_per_tile is None else bins_per_tile
-    if spp < 1 or fac < 2 or bpt < 1:
-        raise CodedValueError("invalid pyramid knobs", code="invalid_arguments")
-    return spp, fac, bpt
-
-
-def _sanitize_pcm(arr: np.ndarray) -> np.ndarray:
-    """NaN -> 0 and +/-inf -> +/-1 (full scale), shared by the envelope and deep-zoom min/max."""
-    return np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
 
 
 def build_levels(
@@ -201,7 +150,7 @@ def build_levels(
     """
     if sample_rate < 1 or channels < 1:
         raise CodedValueError("sample_rate and channels must be >= 1", code="invalid_arguments")
-    spp, fac, bpt = _knobs(base_spp, factor, bins_per_tile)
+    spp, fac, bpt = knobs(base_spp, factor, bins_per_tile)
     carry = np.zeros((0, channels), dtype=np.float32)
     mins: list[np.ndarray] = []
     maxs: list[np.ndarray] = []
@@ -218,7 +167,7 @@ def build_levels(
             )
         if not len(arr):
             continue
-        arr = _sanitize_pcm(arr)
+        arr = sanitize_pcm(arr)
         total += len(arr)
         buf = np.concatenate([carry, arr]) if len(carry) else arr
         n_full = len(buf) // spp
@@ -262,7 +211,7 @@ def write_pyramid(
     bins_per_tile: int | None = None,
 ) -> Path:
     """Serialize *levels* (from ``build_levels``) to a ``.wfpk`` file atomically."""
-    spp, fac, bpt = _knobs(base_spp, factor, bins_per_tile)
+    spp, fac, bpt = knobs(base_spp, factor, bins_per_tile)
     if not levels:
         raise CodedValueError("a pyramid needs at least one level", code="invalid_arguments")
     header_bytes = HEADER_BYTES + LEVEL_ENTRY_BYTES * len(levels)
@@ -286,7 +235,7 @@ def write_pyramid(
     for level in levels:
         if level.ndim != 2 or level.shape[1] != 3:
             raise CodedValueError("each level must be a (bins, 3) array", code="invalid_arguments")
-        if len(level) != _ceil_div(total_frames, level_spp):
+        if len(level) != ceil_div(total_frames, level_spp):
             raise CodedValueError(
                 "level bin count does not match total_frames", code="invalid_arguments"
             )
@@ -298,7 +247,7 @@ def write_pyramid(
         fh.write(header)
         fh.write(bytes(table))
         for level in levels:
-            fh.write(np.ascontiguousarray(level, dtype=_BIN_DTYPE).tobytes())
+            fh.write(np.ascontiguousarray(level, dtype=BIN_DTYPE).tobytes())
 
     return atomic_write(out, _write)
 
@@ -363,7 +312,7 @@ def read_meta(path: Path) -> PyramidMeta:
                 "pyramid spp must increase per level. Rebuild the waveform.",
                 code="waveform_pyramid_corrupt",
             )
-        if bins != _ceil_div(total_frames, spp):
+        if bins != ceil_div(total_frames, spp):
             raise CodedValueError(
                 "pyramid bin count does not match total_frames. Rebuild the waveform.",
                 code="waveform_pyramid_corrupt",
@@ -430,7 +379,7 @@ def pyramid_peak(
     raw = read_bins(path, meta, level, first, last - first)
     if not raw:
         return None
-    bins = np.frombuffer(raw, dtype=_BIN_DTYPE).reshape(-1, 3).astype(np.int32)
+    bins = np.frombuffer(raw, dtype=BIN_DTYPE).reshape(-1, 3).astype(np.int32)
     return float(np.abs(bins[:, :2]).max()) / INT16_FULL_SCALE
 
 
@@ -552,14 +501,14 @@ def decode_media(
 def _minmax_int16(data: np.ndarray) -> np.ndarray:
     """Per-frame ``(min, max)`` across channels as int16, floored/ceiled outward.
 
-    NaN counts as 0 and ±inf as ±1 (``_sanitize_pcm``, shared with ``build_levels``).
+    NaN counts as 0 and ±inf as ±1 (``sanitize_pcm``, shared with ``build_levels``).
     """
     full = float(INT16_FULL_SCALE)
     out = np.empty((len(data), 2), dtype=np.int16)
     if len(data):
         # A NaN would win min/max and cast to an undefined int16, hiding the
         # other channels' peaks.
-        data = _sanitize_pcm(data)
+        data = sanitize_pcm(data)
         # Reduce across channels in float32 (exact), then widen only (n,) arrays.
         lo = data.min(axis=1).astype(np.float64)
         hi = data.max(axis=1).astype(np.float64)
@@ -764,8 +713,8 @@ def write_synthetic_pyramid(
     """
     if sample_rate < 1 or total_frames < 0:
         raise CodedValueError("invalid synthetic pyramid size", code="invalid_arguments")
-    spp, fac, bpt = _knobs(None, None, None)
-    n_bins = _ceil_div(total_frames, spp)
+    spp, fac, bpt = knobs(None, None, None)
+    n_bins = ceil_div(total_frames, spp)
     amp = np.zeros(n_bins, dtype=np.float64)
     if not silent and n_bins:
         rng = np.random.default_rng(seed)
@@ -790,7 +739,7 @@ def write_synthetic_pyramid(
     amp = np.minimum(amp, 1.0)
     mn = (-amp).astype(np.float32)
     mx = amp.astype(np.float32)
-    counts = _bin_counts(n_bins, spp, total_frames, 1)
+    counts = bin_counts(n_bins, spp, total_frames, 1)
     sumsq = (amp * 0.35) ** 2 * counts
     levels = _pyramid_from_level0(
         mn,
