@@ -40,7 +40,7 @@ from podcast_mcp.models.project_format import (
     snapshot_editable_state_with_hint,
 )
 from podcast_mcp.project.invariants import validate_project_invariants
-from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_file import atomic_write, read_text_shared
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
@@ -354,7 +354,7 @@ def snapshot_json_chunks(snap: ProjectStateSnapshot) -> tuple[bytes, ...]:
 def _load_history_snapshot_validated(path: Path, snapshot_file: str) -> ProjectStateSnapshot:
     from podcast_mcp.models.project_steps import migrate_snapshot_dict
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(read_text_shared(path))
     if not isinstance(data, dict) or "timeline" not in data:
         raise ValueError(
             f"History snapshot {snapshot_file} is not v2 format (missing timeline section)."

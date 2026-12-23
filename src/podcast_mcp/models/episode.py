@@ -53,6 +53,7 @@ from podcast_mcp.models.transcript import (
     TranscriptKey,
     TranscriptsSection,
 )
+from podcast_mcp.util.atomic_file import read_text_shared
 from podcast_mcp.util.batch_scope import scoped
 from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError
 from podcast_mcp.util.media_identity import same_recording
@@ -476,7 +477,7 @@ def load_project(path: Path) -> EpisodeProject:
 
 def _load_admitted_project(path: Path) -> EpisodeProject:
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_text_shared(path)
     except FileNotFoundError as exc:
         raise project_not_found(path) from exc
     except UnicodeDecodeError as exc:

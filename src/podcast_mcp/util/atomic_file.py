@@ -142,6 +142,23 @@ def retry_windows_sharing(action: Callable[[], object]) -> None:
             time.sleep(_REPLACE_RETRY_STEP_SEC)
 
 
+def read_text_shared(path: Path) -> str:
+    """Read a UTF-8 file that another process may be replacing, waiting up to 2 s on Windows.
+
+    Windows refuses to open a file for the moment it is replaced or an antivirus holds it.
+    ``open`` reports that as ``EACCES`` without the ``winerror`` that a rename gives, so a
+    real denial looks the same and is raised after the wait. Elsewhere it is raised at once.
+    """
+    deadline = time.monotonic() + _REPLACE_RETRY_TIMEOUT_SEC
+    while True:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            if not host_platform.current().is_nt or time.monotonic() >= deadline:
+                raise
+            time.sleep(_REPLACE_RETRY_STEP_SEC)
+
+
 def _replace_with_windows_retry(temp: Path, dest: Path) -> None:
     retry_windows_sharing(lambda: os.replace(temp, dest))
 

@@ -15,6 +15,7 @@ from podcast_mcp.util.atomic_json import (
     write_json_atomic,
     write_text_atomic,
 )
+from podcast_mcp.util.host_platform import LINUX, WINDOWS, using
 
 
 def test_write_text_atomic_replaces_and_fsyncs_directory(tmp_path: Path) -> None:
@@ -124,3 +125,56 @@ def test_copy_file_atomic_keeps_previous_when_copystat_fails(tmp_path: Path) -> 
 
     assert dest.read_bytes() == b"old-bytes"
     assert list(tmp_path.glob(".dest.wav.*.tmp")) == []
+
+
+@pytest.fixture
+def held_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A JSON file that refuses to open *times* times, as Windows does while it is replaced."""
+    path = tmp_path / "index.json"
+    path.write_text('{"head": 1}', encoding="utf-8")
+    real_read = Path.read_text
+    refusals = {"left": 0, "seen": 0}
+
+    def read(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path and refusals["left"]:
+            refusals["left"] -= 1
+            refusals["seen"] += 1
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_read(self, *args, **kwargs)
+
+    clock = {"now": 0.0}
+
+    def sleep(seconds: float) -> None:
+        clock["now"] += seconds
+
+    monkeypatch.setattr(Path, "read_text", read)
+    monkeypatch.setattr(atomic_file.time, "sleep", sleep)
+    monkeypatch.setattr(atomic_file.time, "monotonic", lambda: clock["now"])
+    return path, refusals
+
+
+def test_a_file_being_replaced_on_windows_is_read_a_moment_later(held_file) -> None:
+    path, refusals = held_file
+    refusals["left"] = 3
+    with using(WINDOWS, real_syscalls=False):
+        assert load_json_object(path) == {"head": 1}
+    assert refusals["seen"] == 3
+
+
+def test_a_real_denial_on_windows_is_raised_after_two_seconds(held_file) -> None:
+    path, refusals = held_file
+    refusals["left"] = 10_000
+    with (
+        using(WINDOWS, real_syscalls=False),
+        pytest.raises(ValueError, match="unreadable JSON sidecar"),
+    ):
+        load_json_object(path)
+    assert 90 <= refusals["seen"] <= 110
+
+
+def test_a_denial_elsewhere_is_raised_at_once(held_file) -> None:
+    path, refusals = held_file
+    refusals["left"] = 1
+    with using(LINUX, real_syscalls=False), pytest.raises(ValueError, match="unreadable"):
+        load_json_object(path)
+    assert refusals["seen"] == 1
