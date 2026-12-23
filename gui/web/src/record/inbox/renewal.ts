@@ -9,7 +9,7 @@ import {
 } from "./policy";
 import type { Attempt } from "./records";
 
-/** Revocations no new link or Send again can undo. */
+/** After these, no new link or Send again takes over the upload told of them. */
 const FINAL_REVOCATIONS: ReadonlySet<RevocationKind> = new Set([
   "removed",
   "consent",

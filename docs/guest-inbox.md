@@ -125,7 +125,7 @@ A room tone take carries no join offset or clipping and lands only in segment 0,
 
 An opaque capability that Studio registers with the broker while online: `capability_id`, `sha256(cap_token)`, `workspace_ref`, the `take_ref` set, a per-take segment cap, `max_bytes` and the two key ids. Its expiry lives in the broker's state and is at most 168 hours after the moment of registration or renewal (`register` and `renew` take the current time, so a requested expiry later than that maximum cannot extend it). Registering a capability the broker already knows keeps its revocations, closed attempts and reservations and only renews the expiry, so a re-register cannot reopen a closed header. Renewing an expired link stays allowed, because a host back from a long trip needs it. Studio extends the expiry in place while it is online and the session still owes audio, and the host can press Renew. There is no renewal while Studio is closed.
 
-Where several revocations cover one take, the broker names the earliest of those no new link can undo (`removed`, `consent`, `tombstone`, `guest_withdrew`), and only without one the earliest of the rest.
+Where several revocations cover one take, the broker names the earliest of the final ones (`removed`, `consent`, `tombstone`, `guest_withdrew`), and only without one the earliest of the rest.
 
 Revocations are a union of facts. A revocation is identified by its whole value, so two different facts that share a sequence number are both kept, and replaying one adds nothing. Nothing removes one.
 
@@ -211,7 +211,7 @@ Hints:
 - `unreachable`: "The upload service cannot be reached. Keep this page open. The upload continues when the connection returns."
 - `unreachable_keep`: "The upload service cannot be reached. Keep this copy. You can send it again when the connection returns."
 
-If the next attempt would be refused for a revocation or a retired key, the receipt of `damaged`, `expired`, `abandoned`, `part_conflict` or `waiting_host` uses that cause instead. A final revocation (`removed`, `consent`, `tombstone`, `guest_withdrew`) also replaces `key_retired`, whether the retired key came from a state, a revocation or `key_mismatch`, and it goes before any other ending an earlier answer gave, because no new link lifts it. A receipt that already says Not accepted, not agreed to or Withdrawn keeps its words. When Send again is offered, every retriable cause carries the `send_again` hint, and `abandoned`, `part_conflict` and `waiting_host` read This upload did not reach the host, because the host need not be online. They read the same when Send again is withheld only because the broker cannot be reached.
+If the next attempt would be refused for a revocation or a retired key, the receipt of `damaged`, `expired`, `abandoned`, `part_conflict` or `waiting_host` uses that cause instead. A final revocation (`removed`, `consent`, `tombstone`, `guest_withdrew`) also replaces `key_retired`, whether the retired key came from a state, a revocation or `key_mismatch`, and it goes before any other ending an earlier answer gave, because no new link takes that upload over. A receipt that already says Not accepted, not agreed to or Withdrawn keeps its words. When Send again is offered, every retriable cause carries the `send_again` hint, and `abandoned`, `part_conflict` and `waiting_host` read This upload did not reach the host, because the host need not be online. They read the same when Send again is withheld only because the broker cannot be reached.
 
 ### When the broker cannot be reached
 
@@ -234,7 +234,7 @@ A refused presign or intent on a live attempt (`Uploading`, reservation held) ke
 9. Otherwise it is uploading.
 
 - `heldUp` in `reduce.ts` is the one rule for `refused`, for this file's answers and for the last one about its link. An upload keeps the room it reserved, so `over_quota`, `capacity` and `over_budget` for a new upload do not pause it, and they end a pause that had another reason.
-- A final revocation of a take counts for every file of the take.
+- A final revocation that any file's answer names counts for every file of the same take under that link.
 - When a newer link is to take the file over, that link's last answer is read, not the old one's.
 - A pending Withdraw stops an unfinished upload, but hides neither a final ending nor what the host holds.
 - A reload or another tab taking over reads the same.
