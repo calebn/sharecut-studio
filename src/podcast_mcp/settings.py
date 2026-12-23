@@ -522,6 +522,13 @@ VARIABLES: tuple[Variable, ...] = (
     *_group(
         "Limits",
         ("PODCAST_RATE_LIMIT", "Host rate limiting; 0, false, no or off disables.", "1"),
+        (
+            "PODCAST_REVIEW_FRAME_RPM",
+            "Small pictures beside comments per minute, per review link.",
+            "300",
+        ),
+        ("PODCAST_REVIEW_FRAME_BURST", "Burst for those small pictures.", "60"),
+        ("PODCAST_REVIEW_FRAME_CONCURRENT", "Of them drawn at once, per review link.", "4"),
         ("PODCAST_RATE_LIMIT_AUDIO_CONCURRENT", "In-flight audio requests allowed.", "8"),
         (
             "PODCAST_REVIEW_PICTURE_BYTES_BURST",

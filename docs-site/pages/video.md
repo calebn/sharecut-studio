@@ -24,7 +24,7 @@ When `PODCAST_VIDEO` is unset or off:
 - Six read-only status endpoints (`/api/video/cameras`, `/api/video/storage`, `/api/video/overlays`, `/api/video/export/readiness`, `/api/video/cameras/{camera_id}/segments/continuity`, `/api/video/native-capture/backend`) return HTTP **200** with `visible: false`.
 - `GET /api/video/openh264/status` returns HTTP **200** with `video_gate_enabled: false` and `view.visible: false` (until video has ever been used).
 - `GET /api/video/prepare` returns HTTP **200** with no cameras.
-- All mutating video routes plus `/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, and `/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP **403** with `X-Sharecut-Error-Code: video_disabled`.
+- All mutating video routes plus `/api/video/frame`, `/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, and `/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP **403** with `X-Sharecut-Error-Code: video_disabled`.
 - `VideoStudioHost` and `GuestReviewPicture` render `null` with zero DOM nodes and zero network calls.
 
 ## Host Video HTTP API
@@ -50,6 +50,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `GET` | `/api/video/storage` | `host_gate` | Inspect derived video cache budget, volume space, and per-tier byte usage |
 | `POST` | `/api/video/storage/evict` | `host_gate` | Evict reclaimable derived assets while pinning `active_quick_fps` |
 | `GET` | `/api/video/timeline` | `host_gate` | Map show time to camera file time, after cuts and camera sync, and name the cameras on screen |
+| `GET` | `/api/video/frame` | `media_host_gate` | Small JPEG of what the edited show has on screen at `at_sec` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | Read proxy/sprite manifest for a camera media fingerprint |
 | `GET` | `/api/video/prepare` | `host_gate` | Per-camera progress of the previews: how many exist, and whether the rest are being built |
 | `POST` | `/api/video/prepare` | `host_gate` | Build every camera's missing filmstrips and 360p/540p (and optional 1080p) proxies in the background, nearest the playhead first |

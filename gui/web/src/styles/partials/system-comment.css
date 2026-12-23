@@ -245,6 +245,14 @@ button.sys-comment-main:hover {
   min-inline-size: 0;
 }
 
+.sys-comment-picture {
+  flex: none;
+  max-inline-size: 40%;
+  block-size: calc(var(--space-7) * 2);
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+}
+
 .sys-comment-by {
   display: flex;
   flex-wrap: wrap;

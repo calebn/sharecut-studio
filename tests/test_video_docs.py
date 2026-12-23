@@ -19,6 +19,13 @@ _VIDEO_ROW_RE = re.compile(
 )
 
 
+# What a browser's own <video> and <img> open, so the token may be in the address.
+_MEDIA_HANDLERS = {
+    "podcast_mcp.gui.routes.video_proxies:video_asset",
+    "podcast_mcp.gui.routes.video_proxies:video_frame",
+}
+
+
 def _expected_video_route_rows() -> set[tuple[str, str, str]]:
     raw = json.loads(ROUTE_INVENTORY.read_text(encoding="utf-8"))
     routes = raw if isinstance(raw, list) else raw.get("routes", [])
@@ -31,11 +38,7 @@ def _expected_video_route_rows() -> set[tuple[str, str, str]]:
             continue
         method = str(entry.get("method", ""))
         handler = str(entry.get("handler", ""))
-        gate = (
-            "media_host_gate"
-            if handler == "podcast_mcp.gui.routes.video_proxies:video_asset"
-            else "host_gate"
-        )
+        gate = "media_host_gate" if handler in _MEDIA_HANDLERS else "host_gate"
         rows.add((method, path, gate))
     return rows
 
@@ -68,7 +71,7 @@ def test_docs_site_wires_video_page() -> None:
 
 def test_video_docs_cover_exact_route_inventory() -> None:
     expected_rows = _expected_video_route_rows()
-    assert len(expected_rows) == 43, "route-inventory.json /api/video/* route count changed"
+    assert len(expected_rows) == 44, "route-inventory.json /api/video/* route count changed"
     expected_paths = {path for _, path, _ in expected_rows}
     for path in (DOCS_SITE_VIDEO, DOCS_VIDEO):
         text = path.read_text(encoding="utf-8")

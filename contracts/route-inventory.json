@@ -1200,19 +1200,25 @@
     },
     {
       "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.review_picture:get_review_frame",
+      "method": "GET",
+      "path": "/api/review/{token}/frame"
+    },
+    {
+      "gate": "guest",
       "handler": "podcast_mcp.gui.routes.review_share:get_review_peaks",
       "method": "GET",
       "path": "/api/review/{token}/peaks"
     },
     {
       "gate": "guest",
-      "handler": "podcast_mcp.gui.routes.review_share:get_review_picture",
+      "handler": "podcast_mcp.gui.routes.review_picture:get_review_picture",
       "method": "GET",
       "path": "/api/review/{token}/picture/{quick_fp}/{asset_path:path}"
     },
     {
       "gate": "guest",
-      "handler": "podcast_mcp.gui.routes.review_share:get_review_picture",
+      "handler": "podcast_mcp.gui.routes.review_picture:get_review_picture",
       "method": "HEAD",
       "path": "/api/review/{token}/picture/{quick_fp}/{asset_path:path}"
     },
@@ -1659,6 +1665,12 @@
       "handler": "podcast_mcp.gui.routes.video_export:video_export_social_clip_render",
       "method": "POST",
       "path": "/api/video/export/social-clip/render"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_frame",
+      "method": "GET",
+      "path": "/api/video/frame"
     },
     {
       "gate": "host",

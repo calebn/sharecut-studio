@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { seekTransport } from "../../commands/seek";
 import { useCommentActions } from "../../comments";
+import { useCommentPicture } from "../../panels/useCommentPicture";
 import { canReply, canSetAction, commentRole } from "../../shareMode";
 import { useUnsentText } from "../../state/unsentText";
 import { useDaw } from "../../state/useDaw";
@@ -24,6 +25,7 @@ export function CommentThread({ commentId }: { commentId: string }) {
     }),
   );
   const role = commentRole(projectPath, guestMode);
+  const pictureAt = useCommentPicture();
   const [replyBody, setReplyBody] = useState("");
   useUnsentText("Your reply", replyBody);
   const { busy, error, resolve, reply, toggleAction } = useCommentActions({
@@ -42,6 +44,7 @@ export function CommentThread({ commentId }: { commentId: string }) {
           comment.resolved,
           project.timeline_duration_sec,
         )}
+        pictureUrl={pictureAt(comment.timeline_start)}
         onSelect={() => void seekTransport(comment.timeline_start, null)}
         onSelectTime={(sec) => void seekTransport(sec, null)}
         onResolve={

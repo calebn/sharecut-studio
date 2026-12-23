@@ -23,7 +23,6 @@ from starlette.websockets import WebSocketState
 
 from podcast_mcp.gui import response_schemas_review as rr
 from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
-from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.gui.routes.boundary import BoundaryContextInput
 from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
 from podcast_mcp.gui.routes.document import RangeAudioInput
@@ -38,7 +37,7 @@ from podcast_mcp.gui.routes.guest_ws_common import (
     guest_ws_reject,
     guest_ws_share_row,
 )
-from podcast_mcp.gui.routes.review_picture import mark_spent_picture, serve_review_picture
+from podcast_mcp.gui.routes.review_picture import mark_spent_picture
 from podcast_mcp.gui.routes.review_ws_pause import GuestDocPumpDeps, spawn_guest_doc_pump
 from podcast_mcp.gui.routes.session import apply_ws_client_message
 from podcast_mcp.gui.routes.share_common import audio_slot as _audio_slot
@@ -166,7 +165,6 @@ from podcast_mcp.util.coded_error import (
     GuardRefusal,
     guest_message_for_code,
 )
-from podcast_mcp.util.video_gate import video_enabled
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES
 
@@ -248,19 +246,6 @@ def get_review_audio(token: str, request: Request) -> Response:
             content_disposition_type="inline",
             headers={"Accept-Ranges": "bytes", "Cache-Control": "no-cache"},
         )
-
-
-@router.head("/api/review/{token}/picture/{quick_fp}/{asset_path:path}", include_in_schema=False)
-@router.get("/api/review/{token}/picture/{quick_fp}/{asset_path:path}")
-def get_review_picture(
-    token: str, quick_fp: str, asset_path: str, request: Request
-) -> PinnedFileResponse:
-    if not video_enabled():
-        raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
-    row = _check_token(token)
-    _rate_limit(token, "read")
-    with guest_boundary(log, "review picture"):
-        return serve_review_picture(token, row, quick_fp, asset_path, request=request)
 
 
 @router.get(

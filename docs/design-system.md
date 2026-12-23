@@ -246,7 +246,7 @@ store transitively through `clock.ts`, which the guard does not follow.
 The comment card and composer are the system components
 (`System/CommentCard`, `System/Composer`); the old `Templates/CommentCompose`
 story was removed with `src/comments/CommentCompose`. The live comment panel
-remains outside this catalog slice. The removed `Templates/GhostWordChips` previewed the restored-word chips that the Seam's pill and the Inspector now replace.
+remains outside this catalog slice. A card given `pictureUrl` shows a small picture of the show at its time (`panels/useCommentPicture.ts`), and nothing when there is none to load. The removed `Templates/GhostWordChips` previewed the restored-word chips that the Seam's pill and the Inspector now replace.
 
 `System/ScriptPane` is the pure Script pane; `stage/edit/script/ScriptHost`
 reads the store, builds its turns with `scriptModel`, and owns seeking,

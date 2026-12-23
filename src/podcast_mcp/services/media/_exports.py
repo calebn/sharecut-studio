@@ -209,6 +209,7 @@ for _mod, _syms in (
         "project_camera_sources project_has_cameras resolve_project_camera_source",
     ),
     ("review_picture_plan", "PicturePlan plan_review_picture"),
+    ("shown_frame", "draw_shown_frame"),
     ("video_caption_pictures", "ProgramCaptionCue draw_caption_picture program_caption_timing"),
     ("video_overlay_pictures", "draw_overlay_picture"),
     (

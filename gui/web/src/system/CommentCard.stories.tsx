@@ -81,6 +81,13 @@ export const WaitingReply: Story = {
   },
 };
 
+export const WithPicture: Story = {
+  args: {
+    comment: { ...COMMENT_WITH_ACTIONS, at: { start: 83 } },
+    pictureUrl: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="teal"/></svg>')}`,
+  },
+};
+
 export const Failed: Story = {
   args: {
     pending: { state: "failed", onRetry: fn(), onRemove: fn() },

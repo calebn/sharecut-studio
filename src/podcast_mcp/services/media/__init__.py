@@ -158,6 +158,7 @@ if TYPE_CHECKING:
         upload_review_version_to_object_store,
     )
     from podcast_mcp.services.media.review_picture_plan import PicturePlan, plan_review_picture
+    from podcast_mcp.services.media.shown_frame import draw_shown_frame
     from podcast_mcp.services.media.speaker import (
         SpeakerService,
         coerce_enrollment,
@@ -602,6 +603,7 @@ __all__ = [
     "download_object_to_file",
     "draw_caption_picture",
     "draw_overlay_picture",
+    "draw_shown_frame",
     "ensure_and_upload_all_proxies",
     "ensure_audio_in_workspace",
     "ensure_proxy_manifest",

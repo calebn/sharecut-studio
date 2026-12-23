@@ -1005,6 +1005,9 @@ read pipeline settings.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PODCAST_RATE_LIMIT` | `1` | Host rate limiting; 0, false, no or off disables. |
+| `PODCAST_REVIEW_FRAME_RPM` | `300` | Small pictures beside comments per minute, per review link. |
+| `PODCAST_REVIEW_FRAME_BURST` | `60` | Burst for those small pictures. |
+| `PODCAST_REVIEW_FRAME_CONCURRENT` | `4` | Of them drawn at once, per review link. |
 | `PODCAST_RATE_LIMIT_AUDIO_CONCURRENT` | `8` | In-flight audio requests allowed. |
 | `PODCAST_REVIEW_PICTURE_BYTES_BURST` | `5000000000` | Video bytes one review link may send before its guests get stills. |
 | `PODCAST_REVIEW_PICTURE_BYTES_RPM` | `3500000` | Video bytes per minute a review link earns back. |

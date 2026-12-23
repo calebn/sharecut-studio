@@ -104,6 +104,11 @@ function readStoredChoice(storageKey: string): SaveDataChoice {
   return "auto";
 }
 
+/** Whether this browser's guest turned the picture of the link *token* off. */
+export function reviewPictureTurnedOff(token: string): boolean {
+  return readStoredChoice(`${STORAGE_PREFIX}share:${token}`) === "off";
+}
+
 function persistChoice(storageKey: string, choice: SaveDataChoice): void {
   if (!storageKey) return;
   if (choice === "auto") {

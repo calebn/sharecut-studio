@@ -229,7 +229,7 @@ def test_review_picture_requires_view_cap_and_cameras(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    import podcast_mcp.gui.routes.review_share as review_share
+    import podcast_mcp.gui.routes.review_picture as review_picture
 
     monkeypatch.setenv("PODCAST_VIDEO", "1")
     ws = _seed_camera_episode(minimal_project, sample_wav, with_camera=False)
@@ -244,7 +244,7 @@ def test_review_picture_requires_view_cap_and_cameras(
 
     # Token missing CAP_VIEW is refused with 403 share_capability_required.
     monkeypatch.setattr(
-        review_share,
+        review_picture,
         "check_share_token",
         lambda tok, **_kw: {"token": tok, "kind": "review", "capabilities": [CAP_PLAY]},
     )

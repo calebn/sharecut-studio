@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -20,6 +20,42 @@ const base: CommentCardData = {
 const noop = () => undefined;
 const replyField = { body: "", onBodyChange: noop, onSubmit: noop };
 const failed = { state: "failed", onRetry: noop, onRemove: noop } as const;
+
+describe("the picture beside a comment", () => {
+  const picture = (props: Partial<Parameters<typeof CommentCard>[0]> = {}) =>
+    render(
+      <CommentCard comment={base} pictureUrl="/frame?at_sec=724" {...props} />,
+    ).container.querySelector("img");
+
+  it("shows the moment and adds no words to the comment's name", async () => {
+    const onSelect = vi.fn();
+    const img = picture({ onSelect });
+    expect(img).toHaveAttribute("src", "/frame?at_sec=724");
+    expect(img).toHaveAttribute("alt", "");
+    if (!img) throw new Error("expected a picture");
+    await userEvent.click(img);
+    expect(onSelect).toHaveBeenCalledOnce();
+    await expectNoA11yViolations(document.body);
+  });
+
+  it("leaves when it can't load, and tries again at another address", () => {
+    const { container, rerender } = render(
+      <CommentCard comment={base} pictureUrl="/a" />,
+    );
+    const img = container.querySelector("img");
+    if (!img) throw new Error("expected a picture");
+    fireEvent.error(img);
+    expect(container.querySelector("img")).toBeNull();
+    rerender(<CommentCard comment={base} pictureUrl="/b" />);
+    expect(container.querySelector("img")).toHaveAttribute("src", "/b");
+  });
+
+  it("is not there for a whole-episode note, removed audio or no video", () => {
+    expect(picture({ comment: { ...base, at: undefined } })).toBeNull();
+    expect(picture({ comment: { ...base, audioRemoved: true } })).toBeNull();
+    expect(picture({ pictureUrl: undefined })).toBeNull();
+  });
+});
 
 describe("a comment the host has not taken yet", () => {
   it("says it waits, and offers one way to call it back", async () => {

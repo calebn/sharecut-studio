@@ -61,6 +61,10 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "view (non-Listen)",
         "Guest-safe 360p/540p proxy or full-res still stream with Range support (requires PODCAST_VIDEO=1)",
     ),
+    ("GET", "/api/review/{token}/frame"): (
+        "view (non-Listen)",
+        "Small JPEG of what the show has on screen at `at_sec`, for a comment there (requires PODCAST_VIDEO=1)",
+    ),
     ("GET", "/api/review/{token}/peaks"): (
         "play",
         "Frozen review mix overview peaks: 512 values 0..1, [] when unavailable",
@@ -364,6 +368,9 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
     ),
     ("GET", "/api/review/{token}/picture/{quick_fp}/{asset_path}"): (
         "http-only: binary video/still stream for Review Picture view, not a guest MCP tool"
+    ),
+    ("GET", "/api/review/{token}/frame"): (
+        "http-only: the small picture beside a comment, not a guest MCP tool"
     ),
     ("POST", "/api/review/{token}/daw/render-preview"): "guest_render_preview",
     ("GET", "/api/review/{token}/daw/render-preview/{job_id}"): "guest_render_preview_job",
