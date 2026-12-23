@@ -558,8 +558,8 @@ def sync_project(
     """Copy the project's audio originals to its bucket and verify each one.
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
-    bucket that this computer can use, and with ``storage_sync_running`` while another sync of
-    the project runs. ``verify_only`` re-checks files already stored and uploads
+    bucket that this computer can use, and with ``storage_sync_running`` while another sync or a
+    release of the project runs. ``verify_only`` re-checks files already stored and uploads
     nothing, and so does a freed original (``release-local``) that is not on this computer. A
     failed file is recorded and the rest continue; run it again to retry.
     """
