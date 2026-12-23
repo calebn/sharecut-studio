@@ -125,6 +125,7 @@ export {
   MIC_RETRY_LABEL,
   MIC_SAVED_DEVICE_MISSING_COPY,
 } from "./micPermission";
+export { emitRecordLive, isRecordLiveFrame } from "./monitor/liveBus";
 export {
   setLocalLiveVideo,
   useRemoteLiveVideo,

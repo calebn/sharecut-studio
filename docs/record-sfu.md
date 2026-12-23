@@ -188,6 +188,15 @@ stop or whose person leaves the roster. Turning the camera off stops it on the m
 so the room hears it stopped. A refused publish or answer rolls the connection back and is
 tried again on the next change. Producers only receive.
 
+The room picks its transport when it opens (`record/monitor/liveTransport.ts`). A guest
+reads `room.live_media` from the bootstrap; the host reads `live_media` from
+`GET /api/record/ice-servers`, which also answers guests on `/api/rec/{token}/ice-servers`.
+With `sfu` the monitor opens `RecordSfu` and sends `Live` commands; otherwise, and when the
+host says nothing (an older host, or the request failed), it opens the mesh. The record
+socket hands `Live` replies and `LiveTracks` events to `record/monitor/liveBus.ts` as it
+hands `Signal` frames to `signalBus.ts`. The audio mix, levels and camera tiles are the same
+either way.
+
 ## Caps
 
 `RECORDED_CAP` (`services/collaboration/record_share.py`),

@@ -117,6 +117,21 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
     return drop_absolute_path_strings(payload)
 
 
+class RecordIceServersBundle(IceServersBundle):
+    """A room's ICE servers and how its live media travels (#6557)."""
+
+    live_media: Literal["mesh", "sfu"]
+
+
+def _with_live_media(bundle: IceServersBundle) -> RecordIceServersBundle:
+    return {
+        "ice_servers": bundle["ice_servers"],
+        "expires_at_ms": bundle["expires_at_ms"],
+        "has_turn": bundle["has_turn"],
+        "live_media": live_media_mode(),
+    }
+
+
 def _ice_scope_for_row(row: Mapping[str, Any]) -> str:
     session_id = str(row.get("session_id") or "").strip()
     if session_id:
@@ -124,7 +139,7 @@ def _ice_scope_for_row(row: Mapping[str, Any]) -> str:
     return f"rec:{share_id_of(row)}"
 
 
-def record_ice_servers_for_share(row: Mapping[str, Any]) -> IceServersBundle:
+def record_ice_servers_for_share(row: Mapping[str, Any]) -> RecordIceServersBundle:
     """Resolve short-lived ICE servers for an active guest/producer record share."""
     caps = list(row.get("capabilities") or [])
     if not has_capability(caps, CAP_MONITOR) or str(row.get("role") or "") == RECORD_ROLE_RECOVERY:
@@ -132,17 +147,17 @@ def record_ice_servers_for_share(row: Mapping[str, Any]) -> IceServersBundle:
     session_id = str(row.get("session_id") or "").strip()
     if not session_id:
         raise CodedKeyError("no active record room", code="record_room_not_found")
-    return resolve_ice_servers(_ice_scope_for_row(row))
+    return _with_live_media(resolve_ice_servers(_ice_scope_for_row(row)))
 
 
-def record_ice_servers_for_host(ws: ProjectWorkspace) -> IceServersBundle:
+def record_ice_servers_for_host(ws: ProjectWorkspace) -> RecordIceServersBundle:
     """Resolve short-lived ICE servers for the host's active record room."""
     from podcast_mcp.services.record import RecordSessionService
 
     session_id = RecordSessionService.active_session_id(ws.project)
     if not session_id:
         raise CodedKeyError("no active record room", code="record_room_not_found")
-    return resolve_ice_servers(session_id)
+    return _with_live_media(resolve_ice_servers(session_id))
 
 
 def live_media_mode() -> Literal["mesh", "sfu"]:

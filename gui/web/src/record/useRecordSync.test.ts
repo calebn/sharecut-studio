@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { commentsQueueKey, postLiveComment } from "./liveCommentQueue";
+import { subscribeRecordLive } from "./monitor/liveBus";
 import { subscribeRecordSignal } from "./monitor/signalBus";
 import {
   isRecordAccessEnded,
@@ -731,6 +732,37 @@ describe("useRecordSync", () => {
       });
     });
     expect(got).toEqual(["p_g"]);
+    stop();
+  });
+
+  it("emits the media server's frames on the live bus", async () => {
+    const got: unknown[] = [];
+    const stop = subscribeRecordLive((msg) => {
+      got.push(msg.type);
+    });
+    const { result } = renderHook(() => useRecordSync("tok", "Ava"));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      FakeWebSocket.instances[0]?.emit({
+        type: "Echo",
+        plane: "record",
+        command_type: "Live",
+        participant_id: "p_g",
+        request_id: "l1",
+        error: { code: "live_media_off", detail: "No media server." },
+      });
+      FakeWebSocket.instances[0]?.emit({
+        type: "LiveTracks",
+        plane: "record",
+        participant_id: "p_b",
+        tracks: [],
+      });
+    });
+    expect(got).toEqual(["Echo", "LiveTracks"]);
+    expect(result.current.error).toBeNull();
     stop();
   });
   it("maps record errors to guest copy without leaking prototype keys", () => {

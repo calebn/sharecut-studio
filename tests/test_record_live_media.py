@@ -744,3 +744,23 @@ def test_removing_someone_drops_their_live_tracks_at_once(
         capabilities=caps,
     )
     assert after["error"]["code"] == "participant_removed"
+
+
+def test_ice_servers_say_how_live_media_travels(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    room, client = _room(minimal_project, sample_wav)
+    token = room["guest"]["token"]
+    with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as a:
+        _join(a, "Ava")
+        assert client.get(f"/api/rec/{token}/ice-servers").json()["live_media"] == "mesh"
+        monkeypatch.setenv("PODCAST_LIVE_MEDIA_PROVIDER", "cloudflare")
+        monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_ID", "app123")
+        monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_SECRET", "sekret-value")
+        live_media.reset_live_media_for_tests()
+        guest = client.get(f"/api/rec/{token}/ice-servers").json()
+        assert guest["live_media"] == "sfu"
+        assert "sekret-value" not in str(guest)
+        host = client.get("/api/record/ice-servers", params={"path": str(minimal_project)})
+        assert host.status_code == 200
+        assert host.json()["live_media"] == "sfu"

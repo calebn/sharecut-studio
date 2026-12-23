@@ -17,6 +17,7 @@ import { documentClientId } from "../utils/documentClient";
 import { nextSeq } from "../utils/monotonicSeq";
 import { useStableCallback } from "../utils/useStableCallback";
 import { isTerminalWsClose } from "../utils/wsClose";
+import { emitRecordLive, isRecordLiveFrame } from "./monitor/liveBus";
 import { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
 import { stampLease } from "./participantLease";
 import { type RecordSnapshot, shouldApplyRecordSnapshot } from "./types";
@@ -299,6 +300,10 @@ export function useRecordSync(
         handle: (msg, ctx) => {
           if (isRecordSignal(msg)) {
             emitRecordSignal(msg);
+            return;
+          }
+          if (isRecordLiveFrame(msg)) {
+            emitRecordLive(msg);
             return;
           }
           if (msg.type === "Error") {

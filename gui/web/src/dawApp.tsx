@@ -247,6 +247,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     key: string;
     iceServers: RTCIceServer[];
     expiresAtMs: number | null;
+    liveMedia: "mesh" | "sfu" | null;
   } | null>(null);
   useEffect(() => {
     if (!hostIceKey || !projectPath) {
@@ -260,6 +261,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
             key: hostIceKey,
             iceServers: bundle.iceServers,
             expiresAtMs: bundle.expiresAtMs,
+            liveMedia: bundle.liveMedia,
           });
         }
       })
@@ -281,6 +283,8 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     localStream: hostKeeper.stream,
     muted: hostKeeper.muted,
     send: (payload) => sendRecordHostCommand("Signal", payload),
+    liveMedia: activeHostIce?.liveMedia ?? "mesh",
+    sendLive: (payload) => sendRecordHostCommand("Live", payload),
     iceServers: activeHostIce?.iceServers,
     iceExpiresAtMs: activeHostIce?.expiresAtMs ?? null,
     refreshIceServers: hostIceKey ? refreshHostIceServers : undefined,

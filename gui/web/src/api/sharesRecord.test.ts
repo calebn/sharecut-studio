@@ -719,6 +719,7 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
           ],
           expires_at_ms: expiresAtMs,
           has_turn: true,
+          live_media: "sfu",
         }),
         { status: 200 },
       ),
@@ -736,6 +737,7 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
       ],
       expiresAtMs,
       hasTurn: true,
+      liveMedia: "sfu",
       ok: true,
     });
     expect(String(first(first(hostFetch.mock.calls)))).toContain(
@@ -748,6 +750,7 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
       iceServers: DEFAULT_ICE_SERVERS,
       expiresAtMs: null,
       hasTurn: false,
+      liveMedia: null,
       ok: false,
     });
     expect(hostFetch).not.toHaveBeenCalled();
@@ -758,6 +761,7 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
       iceServers: DEFAULT_ICE_SERVERS,
       expiresAtMs: null,
       hasTurn: false,
+      liveMedia: null,
       ok: false,
     });
 
@@ -800,6 +804,8 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
       ],
       expiresAtMs,
       hasTurn: true,
+      // An older host says nothing about how live media travels.
+      liveMedia: null,
       ok: true,
     });
     expect(String(first(first(hostFetch.mock.calls)))).toContain(
@@ -811,6 +817,7 @@ describe("loadHostIceServers & loadGuestIceServers", () => {
       iceServers: DEFAULT_ICE_SERVERS,
       expiresAtMs: null,
       hasTurn: false,
+      liveMedia: null,
       ok: false,
     });
 
