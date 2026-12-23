@@ -50,12 +50,14 @@ def test_a_dry_run_lists_the_copy_and_changes_nothing(tmp_path: Path) -> None:
 
 def test_apply_copies_verifies_and_points_the_source_at_the_copy(tmp_path: Path) -> None:
     project_path, original = _referenced(tmp_path)
+    os.utime(original, (1_600_000_000, 1_600_000_000))
     result = collect_media(str(project_path), apply=True)
     wire = result.wire()
     assert wire["collected"] == 1 and wire["bytes_copied"] == len(PAYLOAD)
     assert not result.failed_run
     copy = project_path.parent / "raw" / "video" / "a.mp4"
     assert copy.read_bytes() == PAYLOAD
+    assert copy.stat().st_mtime == 1_600_000_000
     assert original.read_bytes() == PAYLOAD
     source = _camera_source(project_path)
     assert source.path == "raw/video/a.mp4"
