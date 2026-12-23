@@ -6,6 +6,8 @@ import {
   audioErrorLabel,
   NO_PREVIEW_ERROR,
   noPreviewReason,
+  RELEASED_AUDIO_ASK_HOST,
+  RELEASED_AUDIO_PRESS_PLAY,
   transportUnavailableMessage,
 } from "./audioErrorLabel";
 
@@ -54,4 +56,13 @@ describe("noPreviewReason", () => {
       "Full mix is silent until the host refreshes the mix.",
     );
   });
+});
+
+it("puts the guest's next step for a freed recording on the pill", () => {
+  expect(audioErrorLabel(RELEASED_AUDIO_PRESS_PLAY)).toBe(
+    "Press Play to fetch audio",
+  );
+  expect(audioErrorLabel(RELEASED_AUDIO_ASK_HOST)).toBe(
+    "Ask the host to restore audio",
+  );
 });

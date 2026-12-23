@@ -2086,11 +2086,14 @@ def share_daw_waveform_snap(
     )
 
 
-def share_proxy_manifest(token: str, *, loopback_page: bool = False) -> Mapping[str, Any]:
+def share_proxy_manifest(
+    token: str, *, loopback_page: bool = False, restore: bool = False
+) -> Mapping[str, Any]:
     """Per-track proxy chunk URLs for guest ShareCut Studio (object storage or local fallback).
 
     A page served from a loopback origin cannot fetch object-store URLs under its
     ``connect-src 'self'`` policy, so it always gets the share's own chunk URLs.
+    ``restore`` says the guest pressed Play: a live link then fetches freed originals back.
     """
     from podcast_mcp.services.media import (
         ensure_proxy_manifest,
@@ -2104,6 +2107,8 @@ def share_proxy_manifest(token: str, *, loopback_page: bool = False) -> Mapping[
     refuse_if_frozen(row, ws, "Live stem proxies")
     if (paused_manifest := _sp.paused_proxy_manifest_for(row, ws, token=token)) is not None:
         return paused_manifest
+    if restore and not _sp.is_share_paused(row):
+        restore_freed(ws, wait=False, guest=True)
     generation = ensure_proxy_manifest(ws)
     urls = {}
     with ws.transaction() as project:

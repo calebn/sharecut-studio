@@ -824,3 +824,74 @@ def test_the_video_handoff_route_restores_the_freed_original_first(
     assert first.headers.get("X-Sharecut-Error-Code") == "source_restoring", first.text
     assert done.status_code == 200, done.text
     assert len(store.downloads) == 1
+
+
+def _manifest_url(token: str) -> str:
+    return f"/api/review/{token}/daw/proxy/manifest"
+
+
+def test_a_guest_proxy_manifest_fetches_only_when_the_guest_asks_to_play(
+    api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
+) -> None:
+    url = _manifest_url(_share_token(freed[0], sample_wav))
+
+    opened = api.get(url)
+
+    assert opened.status_code == 404, opened.text
+    assert opened.headers["X-Sharecut-Error-Code"] == "source_released"
+    _untouched(freed, store)
+
+    asked = api.get(url, params={"restore": "true"})
+    _settle()
+    done = api.get(url)
+
+    assert (asked.status_code, done.status_code) == (503, 200), done.text
+    assert asked.headers["X-Sharecut-Error-Code"] == "source_restoring"
+    assert asked.headers["Retry-After"] == "2"
+    assert JOB_HEADER not in asked.headers
+    assert asked.json()["detail"] == SourceRestoringError("x").guest_message()
+    _restored(freed, store)
+
+
+def test_a_guest_play_does_not_restart_a_restore_the_host_cancelled(
+    api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
+) -> None:
+    path, original, _ = freed
+    url = _manifest_url(_share_token(path, sample_wav))
+    gate = _Gate(store)
+
+    assert api.get(url, params={"restore": "true"}).status_code == 503
+    assert gate.reached.wait(30)
+    assert shared_job_manager().cancel() is not None
+    gate.open.set()
+    _settle()
+    again = api.get(url, params={"restore": "true"})
+
+    assert again.status_code == 404, again.text
+    assert again.headers["X-Sharecut-Error-Code"] == "source_released"
+    assert not original.exists()
+
+
+@pytest.mark.parametrize("kind", ["pinned", "paused", "no-view"])
+def test_a_guest_link_that_cannot_play_the_live_edit_fetches_nothing(
+    kind: str, api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
+) -> None:
+    path = freed[0]
+    token = _share_token(path, sample_wav)
+    shares = ShareService(ProjectWorkspace.open(path))
+    if kind == "paused":
+        shares.set_paused(token, paused=True)
+    else:
+        version = ReviewService(shares.ws).publish(label="other")
+        token = str(
+            shares.create(
+                review_version_id=version["id"],
+                capabilities=["play"] if kind == "no-view" else ["play", "view"],
+                follow_latest=kind == "no-view",
+            )["token"]
+        )
+
+    reply = api.get(_manifest_url(token), params={"restore": "true"})
+
+    assert reply.status_code != 503, reply.text
+    _untouched(freed, store)

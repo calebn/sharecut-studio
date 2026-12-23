@@ -3,6 +3,10 @@ import { cachedFetchArrayBuffer } from "../audio/chunkCache";
 import { loadRecordBootstrap } from "../record/recordBootstrap";
 import { guestRecordUploadTransport } from "../record/upload/http";
 import {
+  RELEASED_AUDIO_ASK_HOST,
+  RELEASED_AUDIO_PRESS_PLAY,
+} from "../utils/audioErrorLabel";
+import {
   addCommentReply,
   createComment,
   setCommentActionDone,
@@ -373,6 +377,44 @@ describe("refusals keep the host message and code", () => {
         method: "DELETE",
         token: null,
       },
+    ]);
+  });
+});
+
+describe("a guest's proxy manifest for freed originals", () => {
+  const released = () =>
+    vi.fn(async (input: RequestInfo | URL) => {
+      seen.push({ url: urlOf(input), method: "GET", token: null });
+      return new Response(
+        JSON.stringify({ detail: "Ask the host to restore it." }),
+        {
+          status: 404,
+          headers: { "X-Sharecut-Error-Code": "source_released" },
+        },
+      );
+    });
+
+  it("says Play fetches it back when nothing was asked yet", async () => {
+    vi.stubGlobal("fetch", released());
+    await expect(loadProxyManifest(GUEST)).rejects.toMatchObject({
+      code: "source_released",
+      message: RELEASED_AUDIO_PRESS_PLAY,
+    });
+    expect(seen.map((r) => r.url)).toEqual([
+      "/api/review/tok%2F1/daw/proxy/manifest",
+    ]);
+  });
+
+  it("asks for the fetch on Play and says to ask the host when it is refused", async () => {
+    vi.stubGlobal("fetch", released());
+    await expect(
+      loadProxyManifest(GUEST, "edited", true),
+    ).rejects.toMatchObject({
+      code: "source_released",
+      message: RELEASED_AUDIO_ASK_HOST,
+    });
+    expect(seen.map((r) => r.url)).toEqual([
+      "/api/review/tok%2F1/daw/proxy/manifest?restore=true",
     ]);
   });
 });

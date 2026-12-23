@@ -886,6 +886,14 @@ Guests with `play`+`view` prefer **FX source-clock proxy chunks** (64 kbps mono 
 2. Share create / lazy `GET /api/review/{token}/daw/proxy/manifest` uploads chunks to object storage
    when configured and returns per-chunk URLs (presigned or local fallback
    `/api/review/{token}/daw/proxy/{track_id}/{hash}/{i}`). A pinned Viewer or Commenter link is refused the manifest (`frozen_review_view`) and plays the review MP3.
+   On a live link, when the host has freed originals to their bucket, opening the link downloads
+   nothing: the manifest answers 404 `source_released` and the guest reads that Play fetches the
+   recording back. The Play after that answer sends `?restore=true`, which starts the host's restore of
+   every freed original (503 `source_restoring` with `Retry-After`, no job id) and plays when it is
+   done. A paused link never starts one, and a guest cannot restart a restore the host cancelled. After
+   a failed or cancelled restore the guest is told to ask the host. A copy saved on the guest's device
+   is not used in either state. A pinned Viewer or Commenter link starts no restore: its published MP3
+   is not one of the freed originals.
 3. Guest ShareCut Studio (`useProxyTransport`) decodes a sliding window via Web Audio and
    schedules clips from the project file. Host lossless WAV remains the only mixdown/export path.
 4. The host reads the same generation by project path (#5713): `GET /api/proxy/manifest?path=`
