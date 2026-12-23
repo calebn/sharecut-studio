@@ -85,7 +85,6 @@ def _run_configs(
     force_transcribe: bool,
     retime_words: bool,
 ) -> tuple[Mapping[str, Any] | None, list[str] | None, Mapping[str, Any] | None]:
-    """The config to stage, the steps to skip and this run's config, within an agent's limits."""
     from podcast_mcp.services.pipeline import (
         merge_pipeline_config,
         run_defaults_for,

@@ -1,5 +1,3 @@
-"""What an assistant's pipeline call may not change while its edits wait for the host."""
-
 from __future__ import annotations
 
 import copy
@@ -13,7 +11,6 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import TRANSCRIBE_STEP, select_pipeline_steps
-from podcast_mcp.services.document_sync import actor_class
 from podcast_mcp.services.pipeline.config import (
     default_enabled_steps,
     merge_pipeline_config,
@@ -34,21 +31,15 @@ _OVERWRITE_EDITED_PATH = "transcribe.overwrite_edited"
 
 
 def agent_is_held(project: EpisodeProject) -> bool:
-    """Whether the caller is a host assistant and its edits wait for the host."""
     actor = peek_actor()
-    return (
-        isinstance(actor, HostAgent)
-        and actor_class(actor) == "host_agent"
-        and project.meta.agent_review == "required"
-    )
+    return isinstance(actor, HostAgent) and project.meta.agent_review == "required"
 
 
 def _refuse(message: str) -> CodedPermissionError:
     return CodedPermissionError(message, code="actor_not_permitted")
 
 
-def _given(overrides: Mapping[str, Any], path: str) -> tuple[bool, Any]:
-    """Whether ``overrides`` sets ``path`` or replaces a section above it, and the value."""
+def _overridden(overrides: Mapping[str, Any], path: str) -> tuple[bool, Any]:
     cur: Any = overrides
     for part in path.split("."):
         if not isinstance(cur, Mapping):
@@ -67,14 +58,14 @@ def held_agent_config(
     Refuses an override that would change one of them; repeating the current value is fine.
     """
     merged = dict(merge_pipeline_config(overrides))
-    given, value = _given(overrides, _OVERWRITE_EDITED_PATH)
+    given, value = _overridden(overrides, _OVERWRITE_EDITED_PATH)
     if given and value and value != get_by_path(current, _OVERWRITE_EDITED_PATH):
         raise _refuse(
             f"{_OVERWRITE_EDITED_PATH} is the host's to set: it replaces hand-edited transcripts"
         )
     for path in _HOST_SETTING_PATHS:
         kept = get_by_path(current, path)
-        given, value = _given(overrides, path)
+        given, value = _overridden(overrides, path)
         if given and value != kept:
             hint = (
                 "record a count with speaker_set_count_tool"
@@ -90,7 +81,6 @@ def held_agent_config(
 def refuse_held_agent_run_settings(
     *, unattended: bool | None, reset: bool = False, skip_steps: list[str] | None = None
 ) -> None:
-    """Refuse Batch mode, a working-set reset and a skipped review gate."""
     if unattended:
         raise _refuse("unattended is the host's to set: it waives the review gates")
     if reset:
@@ -103,7 +93,6 @@ def refuse_held_agent_run_settings(
 def refuse_held_agent_dropped_gates(
     enabled_steps: list[str], previous: list[str] | None, current: Mapping[str, Any]
 ) -> None:
-    """Refuse a step checklist that would turn a review gate off."""
     before = set(previous if previous is not None else default_enabled_steps(dict(current)))
     dropped = sorted(
         _GATE_STEPS & (before - set(reconcile_enabled_steps(before, set(enabled_steps))))
@@ -115,7 +104,6 @@ def refuse_held_agent_dropped_gates(
 def refuse_held_agent_debleed(
     from_step: str | None, only_step: str | None, skip_steps: list[str] | None
 ) -> None:
-    """Refuse a run that would de-bleed without the host's approval."""
     selected = select_pipeline_steps(from_step, only_step, set(skip_steps or ()))
     if all(name != _DEBLEED_STEP for name, _ in selected):
         return
@@ -143,7 +131,6 @@ def refuse_held_agent_transcript_overwrite(
     only_step: str | None,
     skip_steps: list[str] | None,
 ) -> None:
-    """Refuse a run whose ``config`` would replace a hand-edited transcript."""
     selected = select_pipeline_steps(from_step, only_step, set(skip_steps or ()))
     if all(name != TRANSCRIBE_STEP for name, _ in selected) or not any(
         t.user_edited for t in project.transcripts
@@ -166,7 +153,6 @@ def refuse_held_agent_transcript_overwrite(
 
 
 def refuse_held_agent_retranscribe(project: EpisodeProject, track_id: str | None) -> None:
-    """Refuse an assistant's direct transcribe of a hand-edited transcript."""
     if not agent_is_held(project):
         return
     jobs = (
