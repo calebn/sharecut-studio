@@ -304,9 +304,8 @@ export function useProxyTransport(): boolean {
     },
   );
 
-  // A blocked proxy (a failed chunk fetch, a missing manifest) leaves nothing to retry it,
-  // so a second Play would show Pause over a frozen playhead. Each Play after a block asks
-  // for a fresh acceptance; if that fails again, block() stops playback with the error.
+  // A blocked proxy has nothing to retry it, so a second Play would show Pause
+  // over a frozen playhead. Each Play after a block asks for a fresh acceptance.
   const retryBlockedProxy = useEffectEvent((): void => {
     if (!ownsTimeline) return;
     if (isPlaying) void ctxRef.current?.ctx.resume().catch(noop);
