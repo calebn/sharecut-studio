@@ -71,7 +71,7 @@ _EVENT_SNAPSHOT_KEYS = (
 )
 
 _CACHE_SIZE = 8
-_cache: OrderedDict[tuple[str, str, str], tuple[tuple[int, int, int, int], TimelineSnapshot]] = (
+_cache: OrderedDict[tuple[str, str], tuple[tuple[int, int, int, int], TimelineSnapshot]] = (
     OrderedDict()
 )
 _cache_lock = threading.Lock()
@@ -191,28 +191,40 @@ def require_frozen_timeline(
     if not version_id:
         raise frozen_review_unavailable()
     with operation(workspace_ref) as workspace:
-        directory = workspace.path / REVIEW_ARTIFACTS_RELDIR / version_id
-        path = directory / TIMELINE_SNAPSHOT_NAME
-        try:
-            st = os.stat(path, follow_symlinks=False)
-        except OSError:
-            raise frozen_review_unavailable() from None
-        key = file_stamp(st).revision
-        cache_key = (workspace.generation, str(path), version_id)
-        with _cache_lock:
-            hit = _cache.get(cache_key)
-            if hit is not None and hit[0] == key:
-                _cache.move_to_end(cache_key)
-                return hit[1]
-        snapshot = read_review_timeline_snapshot(directory)
-        if snapshot is None:
-            raise frozen_review_unavailable()
-        with _cache_lock:
-            _cache[cache_key] = (key, snapshot)
+        snapshot = cached_timeline_snapshot(
+            workspace, workspace.path / REVIEW_ARTIFACTS_RELDIR / version_id
+        )
+    if snapshot is None:
+        raise frozen_review_unavailable()
+    return snapshot
+
+
+def cached_timeline_snapshot(workspace: WorkspaceRef, directory: Path) -> TimelineSnapshot | None:
+    """The snapshot in *directory* of an admitted workspace, parsed once per file revision.
+
+    None for an absent or damaged file. The dict is shared: callers must not mutate it.
+    """
+    path = directory / TIMELINE_SNAPSHOT_NAME
+    try:
+        st = os.stat(path, follow_symlinks=False)
+    except OSError:
+        return None
+    key = file_stamp(st).revision
+    cache_key = (workspace.generation, str(path))
+    with _cache_lock:
+        hit = _cache.get(cache_key)
+        if hit is not None and hit[0] == key:
             _cache.move_to_end(cache_key)
-            while len(_cache) > _CACHE_SIZE:
-                _cache.popitem(last=False)
-        return snapshot
+            return hit[1]
+    snapshot = read_review_timeline_snapshot(directory)
+    if snapshot is None:
+        return None
+    with _cache_lock:
+        _cache[cache_key] = (key, snapshot)
+        _cache.move_to_end(cache_key)
+        while len(_cache) > _CACHE_SIZE:
+            _cache.popitem(last=False)
+    return snapshot
 
 
 def frozen_review_unavailable() -> CodedValueError:
