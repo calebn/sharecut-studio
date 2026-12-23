@@ -946,9 +946,13 @@ and the bucket already holds most of the take if the device loses its copy.
 
 **Browser video keeper queue (client only; no upload handler is wired in the
 app yet).** `useVideoKeeperCapture` hands a sealed segment to its
-`uploadSegment` handler one 16 MiB part at a time, one paced task per part, with
-the pacer's abort signal, and one video task runs at a time. Audio queued during
-a part goes before the next part. A retry resumes at the part that failed.
+`uploadSegment` handler once, then runs the upload it returns one step per paced
+task, with the pacer's abort signal; a step sends at most one 16 MiB part, and
+one video task runs at a time. Audio queued during a part goes before the next
+part. A retry asks the host which parts are stored and sends only the missing
+ones. A retryable error that names a wait (`Retry-After`, as on a rate limit)
+pauses all of this device's video uploads, and after a rate limit the upload
+keeps what it already knows instead of asking again.
 
 - **Takes.** Queued, running and failed uploads carry over into the next take,
   and the old take's storage writer stays open until they finish. They end only
