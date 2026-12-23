@@ -8,9 +8,12 @@ import {
   type RecordSessionParticipant,
   type RecordSessionSummary,
   type RecoveryStatus,
+  recordedUntilLines,
   recoveryDetail,
   recoveryName,
+  removedPersonLabel,
   roomToneAskOf,
+  sessionVideoLines,
   showsRecoveryStatus,
 } from "../../record";
 import { reachOf } from "../../stages/deliver/shareLogic";
@@ -94,6 +97,20 @@ function participantIsLocalOnly(
       ? window.location.href
       : null);
   return reachOf(tunnel, url) === "network";
+}
+
+function PersonLines({
+  recorded_until,
+  video,
+}: Pick<RecordSessionParticipant, "recorded_until" | "video">) {
+  return [
+    ...recordedUntilLines(recorded_until),
+    ...sessionVideoLines(video),
+  ].map((line) => (
+    <p key={line} className="stage-host-note stage-host-participant-detail">
+      {line}
+    </p>
+  ));
 }
 
 export type EndedSessionCardProps = {
@@ -355,6 +372,10 @@ export function EndedSessionCard({
                     {detail}
                   </p>
                 ) : null}
+                <PersonLines
+                  recorded_until={p.recorded_until}
+                  video={p.video}
+                />
                 {roomToneAsk ? (
                   <RoomToneAskRow
                     ask={roomToneAsk}
@@ -477,6 +498,20 @@ export function EndedSessionCard({
               </li>
             );
           })}
+          {(session.removed_people ?? []).map((gone) => (
+            <li
+              key={gone.participant_id}
+              className="stage-host-note stage-host-participant"
+            >
+              <div className="stage-host-participant-head">
+                <span>{removedPersonLabel(gone)}</span>
+              </div>
+              <PersonLines
+                recorded_until={gone.recorded_until}
+                video={gone.video}
+              />
+            </li>
+          ))}
         </ul>
         {localOnly ? (
           <p

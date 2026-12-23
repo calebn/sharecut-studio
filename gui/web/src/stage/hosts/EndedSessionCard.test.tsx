@@ -54,6 +54,44 @@ const mount = (over: Partial<RecordSessionSummary> = {}) =>
   );
 
 describe("EndedSessionCard", () => {
+  it("says what became of each person's camera video, and of someone removed", async () => {
+    const video = {
+      saved_sec: 1440,
+      arriving_sec: 300,
+      not_agreed_sec: 0,
+      unfinished_sec: 0,
+      failed_sec: 0,
+      held: [{ reason: "waiting_audio" as const, sec: 90 }],
+    };
+    const { container } = mount({
+      participants: [person({ video })],
+      removed_people: [
+        {
+          participant_id: "p_sam",
+          display_name: "Sam",
+          recorded_until: [{ take_index: 1, recording_ms: 724_000 }],
+          video: {
+            ...video,
+            arriving_sec: 0,
+            not_agreed_sec: 60,
+            held: [],
+          },
+        },
+      ],
+    });
+    const rows = screen.getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(at(rows, 0)).toHaveTextContent(
+      "Camera video: 24:00 saved, 5:00 still to arrive.1:30 of camera video goes on the timeline once their audio is there.",
+    );
+    expect(at(rows, 1)).toHaveTextContent(
+      "Sam (removed)Stopped being recorded 12:04 into take 2.Camera video: 24:00 saved.1:00 of camera video was not kept, because it includes time they had not agreed to be recorded.",
+    );
+    expect(within(at(rows, 1)).queryByRole("button")).toBeNull();
+    expect(screen.getByText(/1 person/)).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
   it("says Not recorded for a guest whose browser reported no audio for a take, and keeps the recovery link", () => {
     render(
       <EndedSessionCard

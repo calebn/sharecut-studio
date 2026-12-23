@@ -86,6 +86,11 @@ if TYPE_CHECKING:
         persist_session_summary,
         validate_recovery_eligibility,
     )
+    from podcast_mcp.services.record.sessions_video import (
+        RecordedUntil,
+        RemovedPerson,
+        SessionVideo,
+    )
     from podcast_mcp.services.record.state import (
         HOST_PARTICIPANT_ID,
         RECORDED_ROLES,
@@ -254,8 +259,10 @@ __all__ = [
     "RecordTakeOpenError",
     "RecordUploadError",
     "RecordUploadService",
+    "RecordedUntil",
     "RecoveryLinkSummary",
     "RecoveryStatus",
+    "RemovedPerson",
     "ReserveResult",
     "RoomFullError",
     "RoomToneAsk",
@@ -263,6 +270,7 @@ __all__ = [
     "SessionBedTarget",
     "SessionLandResult",
     "SessionSuggestionClosedError",
+    "SessionVideo",
     "StagedVideoSegment",
     "StreamedPartSpec",
     "TransitionResult",
@@ -426,6 +434,9 @@ _MODULE_BY_NAME = {
     "LandConflictMode": "recovery_results",
     "RecoveryLinkSummary": "recovery_results",
     "RecoveryStatus": "recovery_results",
+    "RecordedUntil": "sessions_video",
+    "RemovedPerson": "sessions_video",
+    "SessionVideo": "sessions_video",
     "SessionLandResult": "recovery_results",
     "left_behind_message": "preflight",
     "refuse_land_first": "preflight",

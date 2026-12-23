@@ -5,7 +5,6 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple
 
@@ -18,12 +17,23 @@ from podcast_mcp.services.record.upload_direct import (
     verify_video_segment_key,
     video_segment_relpath,
 )
+from podcast_mcp.services.record.video_segment_states import (
+    CLEARING_MOVES,
+    FILE_ACK_STATES,
+    PURGE_STATES,
+    REPLACEABLE,
+    TRANSITIONS,
+    WORK_STATES,
+    VideoSegmentReason,
+    VideoSegmentState,
+)
 from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_MAX_ATTEMPTS,
     VIDEO_OPEN_EXPIRY_S,
     VIDEO_PARTICIPANT_MAX_ROWS,
     VIDEO_PARTICIPANT_PENDING_BYTES,
     VIDEO_PARTICIPANT_SESSION_BYTES,
+    VIDEO_PRESIGN_TTL_S,
     VIDEO_RUNG_ID_MAX_CHARS,
     VIDEO_SESSION_MAX_ROWS,
     VideoAttemptsExceededError,
@@ -138,59 +148,7 @@ _SELECT_WORK_IN_SESSION = (
 )
 
 
-class VideoSegmentState(StrEnum):
-    OPEN = "open"
-    COMPLETING = "completing"
-    UPLOADED = "uploaded"
-    STAGED = "staged"
-    LANDED = "landed"
-    FAILED = "failed"
-    LAND_FAILED = "land_failed"
-    REFUSED = "refused"
-    DISCARDED = "discarded"
-    EXPIRED = "expired"
-
-
-class VideoSegmentReason(StrEnum):
-    TAKE_OPEN = "take_open"
-    WAITING_AUDIO = "waiting_audio"
-    DISK_FULL = "disk_full"
-    PROBE_TOOL_MISSING = "probe_tool_missing"
-    STORE_UNREACHABLE = "store_unreachable"
-    PROJECT_BUSY = "project_busy"
-    SHA256_MISMATCH = "sha256_mismatch"
-    OBJECT_REJECTED = "object_rejected"
-    NOT_VIDEO = "not_video"
-    SEGMENT_OVERLAP = "segment_overlap"
-    SEGMENT_CONFLICT = "segment_conflict"
-    PROJECT_REFUSED = "project_refused"
-    CONSENT_WITHDRAWN = "consent_withdrawn"
-    PERSON_REMOVED = "person_removed"
-    NOT_RECORDED_ROLE = "not_recorded_role"
-    FILE_MISSING = "file_missing"
-    PROBE_UNREADABLE = "probe_unreadable"
-
-
 _S = VideoSegmentState
-
-_TRANSITIONS: dict[VideoSegmentState, frozenset[VideoSegmentState]] = {
-    _S.OPEN: frozenset({_S.COMPLETING, _S.EXPIRED, _S.REFUSED, _S.DISCARDED}),
-    _S.COMPLETING: frozenset({_S.UPLOADED, _S.OPEN, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
-    _S.UPLOADED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
-    _S.STAGED: frozenset({_S.LANDED, _S.LAND_FAILED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
-    _S.LAND_FAILED: frozenset({_S.STAGED, _S.FAILED, _S.REFUSED, _S.DISCARDED}),
-    _S.FAILED: frozenset({_S.REFUSED, _S.DISCARDED}),
-    _S.EXPIRED: frozenset({_S.REFUSED, _S.DISCARDED}),
-    _S.LANDED: frozenset(),
-    _S.REFUSED: frozenset(),
-    _S.DISCARDED: frozenset(),
-}
-
-_CLEARING_MOVES = frozenset({(_S.STAGED, _S.FAILED), (_S.LAND_FAILED, _S.FAILED)})
-_WORK_STATES = (_S.OPEN, _S.COMPLETING, _S.UPLOADED, _S.STAGED, _S.LAND_FAILED)
-_REPLACEABLE = frozenset({_S.OPEN, _S.FAILED, _S.EXPIRED})
-_PURGE_STATES = frozenset({_S.REFUSED, _S.DISCARDED, _S.EXPIRED})
-_FILE_ACK_STATES = frozenset({_S.STAGED, _S.LAND_FAILED, _S.LANDED})
 
 
 class VideoSegmentKey(NamedTuple):
@@ -239,7 +197,7 @@ class VideoSegmentRow:
 
     @property
     def file_ack(self) -> bool:
-        return self.state in _FILE_ACK_STATES
+        return self.state in FILE_ACK_STATES
 
     @property
     def landed(self) -> bool:
@@ -268,6 +226,19 @@ class VideoUsage:
     participant_pending_bytes: int
     participant_live_bytes: int
     session_live_bytes: int
+
+
+@dataclass(frozen=True)
+class VideoSegmentTotal:
+    """How long one person's segments in one take, state and reason are together."""
+
+    participant_id: str
+    take_index: int
+    state: VideoSegmentState
+    reason: str | None
+    #: An ``open`` row whose part URLs have all run out.
+    lapsed: bool
+    duration_sec: float
 
 
 def _row(raw: sqlite3.Row) -> VideoSegmentRow:
@@ -460,7 +431,7 @@ class VideoSegmentStore:
                     existing = self._fetch(slot)
                     assert existing is not None
                 return ReserveResult(existing, False)
-            if existing is not None and not same and existing.state not in _REPLACEABLE:
+            if existing is not None and not same and existing.state not in REPLACEABLE:
                 raise VideoSegmentConflictError("video segment already uploaded with other bytes")
             if (
                 existing is not None
@@ -577,14 +548,14 @@ class VideoSegmentStore:
                 or current.sha256 != digest
                 or current.state != source
                 or (upload_id is not None and current.upload_id != upload_id)
-                or target not in _TRANSITIONS[source]
+                or target not in TRANSITIONS[source]
             ):
                 return TransitionResult(current, False)
             if target is _S.STAGED and not (path or current.relpath):
                 return TransitionResult(current, False)
             if target is _S.LANDED and not (media or current.media_id):
                 return TransitionResult(current, False)
-            clearing = (source, target) in _CLEARING_MOVES
+            clearing = (source, target) in CLEARING_MOVES
             self._conn.execute(
                 "UPDATE record_video_segments SET state = ?, reason = ?, retry_after_ns = 0, "
                 "attempts = attempts + ?, land_attempts = land_attempts + ?, "
@@ -607,7 +578,7 @@ class VideoSegmentStore:
                     clearing,
                     path,
                     media,
-                    target in _PURGE_STATES,
+                    target in PURGE_STATES,
                     now,
                     clearing,
                     target is _S.STAGED,
@@ -644,7 +615,7 @@ class VideoSegmentStore:
                 current is None
                 or current.sha256 != digest
                 or current.state != wanted
-                or wanted not in _WORK_STATES
+                or wanted not in WORK_STATES
             ):
                 return TransitionResult(current, False)
             self._conn.execute(
@@ -665,6 +636,31 @@ class VideoSegmentStore:
                 (sid, pid),
             ).fetchall()
         return [_row(item) for item in raw]
+
+    def session_totals(
+        self, session_id: str, *, now_ns: int | None = None
+    ) -> list[VideoSegmentTotal]:
+        sid = parse_session_id(session_id)
+        now = time.time_ns() if now_ns is None else now_ns
+        with store_access(self._workspace_ref, self._lock):
+            raw = self._conn.execute(
+                "SELECT participant_id, take_index, state, reason, SUM(duration_sec) AS total, "
+                "state = 'open' AND resumed_ns < ? AS lapsed "
+                "FROM record_video_segments WHERE session_id = ? "
+                "GROUP BY participant_id, take_index, state, reason, lapsed",
+                (now - VIDEO_PRESIGN_TTL_S * 10**9, sid),
+            ).fetchall()
+        return [
+            VideoSegmentTotal(
+                str(item["participant_id"]),
+                int(item["take_index"]),
+                VideoSegmentState(item["state"]),
+                None if item["reason"] is None else str(item["reason"]),
+                bool(item["lapsed"]),
+                float(item["total"]),
+            )
+            for item in raw
+        ]
 
     def non_terminal_rows(self, session_id: str | None = None) -> list[VideoSegmentRow]:
         sid = None if session_id is None else parse_session_id(session_id)
@@ -785,6 +781,7 @@ __all__ = [
     "VideoSegmentRow",
     "VideoSegmentState",
     "VideoSegmentStore",
+    "VideoSegmentTotal",
     "VideoUsage",
     "cached_video_segment_store",
 ]

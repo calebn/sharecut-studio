@@ -189,6 +189,11 @@ export { announceRoomToneAsks } from "./roomToneAskToast";
 export { StorageHeadroomWarning } from "./StorageHeadroomWarning";
 export { SAVE_STATE_COPY, type SegmentAckRow } from "./saveStatus";
 export {
+  recordedUntilLines,
+  removedPersonLabel,
+  sessionVideoLines,
+} from "./sessionVideo";
+export {
   type StartPrompt,
   startPromptFor,
   uncoveredPendingIds,
