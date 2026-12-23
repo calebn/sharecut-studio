@@ -26,7 +26,7 @@ from podcast_mcp.engines.audio import (
     placed_sources,
     tree_nodes,
 )
-from podcast_mcp.engines.audio_eval import ArrayReader, plan_audio
+from podcast_mcp.engines.audio_eval import ArrayReader, _rereads_earlier_source, plan_audio
 from podcast_mcp.models import (
     Clip,
     EditDecision,
@@ -95,6 +95,64 @@ def test_a_crossfade_longer_than_the_clip_before_reaches_the_ones_before_that() 
     np.testing.assert_array_equal(piece.read(0, piece.size), expected)
     for start in (0, 700, 735, 740, 805, 815):
         np.testing.assert_array_equal(piece.read(start, start + 9), expected[start : start + 9])
+
+
+class _CountedLeaf(SourceAudio):
+    looks = 0
+
+    def __getattribute__(self, name: str) -> object:
+        if name == "src_start":
+            _CountedLeaf.looks += 1
+        return super().__getattribute__(name)
+
+
+def test_a_long_crossfaded_lane_looks_at_each_clip_a_few_times() -> None:
+    lane: Audio = _leaf(0)
+    for n in range(1, CLIPS):
+        lane = CrossfadeAudio(lane, _CountedLeaf(Path("/a"), n * STEP, (n + 1) * STEP), 0.002)
+    _CountedLeaf.looks = 0
+    assert not _rereads_earlier_source(lane)
+    assert 0 < _CountedLeaf.looks <= 4 * CLIPS
+
+
+@pytest.mark.parametrize(
+    ("audio", "rereads"),
+    [
+        (CrossfadeAudio(_leaf(0), _leaf(1), 0.002), False),
+        (CrossfadeAudio(_leaf(1), _leaf(1), 0.002), True),
+        (CrossfadeAudio(_leaf(1), _leaf(0), 0.002), True),
+        (CrossfadeAudio(_leaf(1), _leaf(0, "/b"), 0.002), False),
+        (SequenceAudio(_leaf(1), (_leaf(0),)), False),
+        # The latest start on the left meets the earliest on the right, wherever each sits.
+        (
+            CrossfadeAudio(
+                SequenceAudio(_leaf(5), (SilenceAudio(1.0), _leaf(1))),
+                MixAudio(At(0.0, _leaf(9)), (At(0.0, _leaf(4)),)),
+                0.002,
+            ),
+            True,
+        ),
+        (
+            CrossfadeAudio(
+                CrossfadeAudio(_leaf(1), _leaf(8, "/b"), 0.002),
+                VarispeedAudio(SequenceAudio(_leaf(2), (_leaf(7, "/b"),)), 1.0, STEP),
+                0.002,
+            ),
+            True,
+        ),
+        (
+            SequenceAudio(
+                CrossfadeAudio(_leaf(4), _leaf(5), 0.002),
+                (CrossfadeAudio(_leaf(1), _leaf(2), 0.002),),
+            ),
+            False,
+        ),
+    ],
+)
+def test_a_crossfade_back_into_the_same_file_is_left_to_the_render(
+    audio: Audio, rereads: bool
+) -> None:
+    assert _rereads_earlier_source(audio) is rereads
 
 
 def test_two_long_lanes_share_evidence_only_when_they_are_the_same() -> None:

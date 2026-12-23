@@ -5,6 +5,7 @@ import logging
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Hashable
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,7 +34,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSp
 from podcast_mcp.engines.sparse_voice_offsets import (
     elevate_sparse_voice_offsets as _elevate_sparse_voice_offsets,
 )
-from podcast_mcp.engines.timemap import timeline_to_source
+from podcast_mcp.engines.timemap import lane_to_source
 from podcast_mcp.engines.ungated_audio import mono_chunks, raw_samples_on_timeline
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.util.dsp import (
@@ -1349,8 +1350,8 @@ def recommend_boundary_fades(
                     else TrackRmsCache.from_recording(track_audio_path(project, tid))
                 )
 
-        for i in range(len(clips) - 1):
-            left, right = clips[i], clips[i + 1]
+        to_source = lane_to_source(project, tid)
+        for left, right in pairwise(clips):
             if not clips_abut(left, right):
                 gap = right.timeline_start - left.timeline_end
                 recs.append(
@@ -1383,8 +1384,8 @@ def recommend_boundary_fades(
                     raw_pair: tuple[Path, float, Path, float] | None = None
                     try:
                         raw_pair = (
-                            *timeline_to_source(project, tid, left.timeline_end, end=True),
-                            *timeline_to_source(project, tid, right.timeline_start),
+                            *to_source(left.timeline_end, end=True),
+                            *to_source(right.timeline_start),
                         )
                     except Exception:
                         _LOG.debug(
