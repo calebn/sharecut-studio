@@ -12,11 +12,13 @@ import {
 } from "./policy";
 import { savedProven } from "./receipt";
 import type { Attempt, LinkRecord } from "./records";
+import { finalRefusal } from "./renewal";
 
 /**
  * What was asked. `status` hears only what a new upload would be told, `upload`
  * hears of this very upload. `overtaken`: it went out before the same run was
- * refused, so it is older than that refusal.
+ * refused, so it is older than that refusal. It may add progress, and what
+ * nothing takes back: an ending or a revocation. It replaces nothing else.
  */
 export type Call = "status" | "upload" | "overtaken";
 
@@ -132,6 +134,38 @@ function refusedNow(
   return heldUp(call === "upload" ? null : held, next, state !== null);
 }
 
+/** How firmly an answer holds: a late one replaces only a weaker one. */
+function standing(answer: Snapshot["next"] | null | undefined): number {
+  if (answer?.kind !== "refused" || !answer.revocation) return 0;
+  return finalRefusal(answer) ? 2 : 1;
+}
+
+function nextNow(
+  { last }: Attempt,
+  { reply, call }: ReplyEvent,
+): Snapshot["next"] {
+  const { next } = reply.snapshot;
+  if (call !== "overtaken" || !last) return next;
+  return standing(next) > standing(last.next) ? next : last.next;
+}
+
+function endedNow(
+  { ended: held }: Attempt,
+  { reply, call }: ReplyEvent,
+): Attempt["ended"] {
+  if (
+    reply.kind !== "refused" ||
+    REASON_CLASS[reply.refused.reason] !== "ended"
+  ) {
+    return held;
+  }
+  const kept =
+    call === "overtaken" &&
+    held !== null &&
+    (held === "source_changed" || standing(reply.refused) <= standing(held));
+  return kept ? held : reply.refused;
+}
+
 function answered(attempt: Attempt, event: ReplyEvent): Attempt {
   const { reply, atMs } = event;
   if (reply.snapshot.attempt !== attempt.headerHash) return attempt;
@@ -145,21 +179,25 @@ function answered(attempt: Attempt, event: ReplyEvent): Attempt {
       fileSha256: frozen.fileSha256,
     });
   const held = attempt.last?.state ?? null;
+  const rank = stateRank(incoming, incomingProven);
+  const heldRank = stateRank(held, attempt.proven);
+  /* Late and of one rank, only the parts of an upload still add up. */
   const replaces =
-    stateRank(incoming, incomingProven) >= stateRank(held, attempt.proven);
+    rank > heldRank ||
+    (rank === heldRank &&
+      (event.call !== "overtaken" || incoming?.kind === "uploading"));
   const state = replaces ? union(held, incoming) : held;
   const proven = replaces ? incomingProven : attempt.proven;
   const past = pastUploading(state);
-  const ended =
-    reply.kind === "refused" &&
-    !past &&
-    REASON_CLASS[reply.refused.reason] === "ended"
-      ? reply.refused
-      : attempt.ended;
+  const ended = past ? attempt.ended : endedNow(attempt, event);
   const terminal = ended !== null || state?.kind === "closed" || proven;
   return {
     ...attempt,
-    last: { attempt: attempt.headerHash, state, next: reply.snapshot.next },
+    last: {
+      attempt: attempt.headerHash,
+      state,
+      next: nextNow(attempt, event),
+    },
     ended,
     refused: past || ended ? null : refusedNow(attempt, event, state),
     proven,
@@ -252,8 +290,11 @@ export function linkReplied(
   link: LinkRecord,
   { reply, call }: ReplyEvent,
 ): LinkRecord {
-  if (reply.kind === "refused" && aboutLink(reply.refused)) {
-    return linkAnswered(link, { next: reply.refused });
+  const about = reply.kind === "refused" ? aboutLink(reply.refused) : null;
+  if (call !== "overtaken") {
+    return linkAnswered(link, about ? { next: about } : reply.snapshot);
   }
-  return call === "overtaken" ? link : linkAnswered(link, reply.snapshot);
+  return about && standing(about) > standing(link.said)
+    ? linkAnswered(link, { next: about })
+    : link;
 }
