@@ -48,12 +48,12 @@ def _peak_bytes(tmp_path: Path, seconds: int) -> int:
 
 
 def test_peak_python_memory_is_flat_in_episode_length(tmp_path: Path, monkeypatch) -> None:
-    def identity(tracks, *_args, **_kwargs) -> HybridDebleedResult:
+    def identity(_ctx, tracks) -> HybridDebleedResult:
         return HybridDebleedResult(
             tracks=dict(tracks), stage2_regime="spectral_only", couplings={}, spectral_reports=()
         )
 
-    monkeypatch.setattr(debleed_hybrid, "_apply_hybrid_block", identity)
+    monkeypatch.setattr(debleed_hybrid, "run_hybrid_block", identity)
     short_sec, long_sec = 60, 240
     short = _peak_bytes(tmp_path, short_sec)
     long = _peak_bytes(tmp_path, long_sec)

@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 
@@ -623,7 +624,9 @@ def apply_spectral_debleed(
         all_reports.extend(res.pair_reports)
         return res.tracks
 
-    blended = apply_windowed_blocks(tracks, sample_rate, _run_block, block_sec=cfg.block_sec)
+    blended = apply_windowed_blocks(
+        tracks, sample_rate, partial(map, _run_block), block_sec=cfg.block_sec
+    )
     return SpectralDebleedResult(
         tracks=blended,
         couplings=best_couplings,

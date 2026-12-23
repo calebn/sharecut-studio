@@ -12,7 +12,7 @@ gain stage driven by pre-Stage-1 RAW sidechains:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -22,6 +22,7 @@ from podcast_mcp.engines.debleed_envelope import (
     COMB_FILTER_MAX_LAG_MS,
     DEFAULT_HOP_SEC,
     DEFAULT_WIN_SEC,
+    Block,
     PairBleedCoupling,
     apply_windowed_blocks,
     resolve_pair_couplings,
@@ -141,16 +142,24 @@ def _select_stage2_regime(
     return "remote_lag_expander"
 
 
-def _apply_hybrid_block(
-    tracks: Mapping[str, np.ndarray],
-    sample_rate: int,
-    prof_map: Mapping[str, LevelProfile],
-    cfg: HybridDebleedConfig,
-    *,
-    pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
-    pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
-) -> HybridDebleedResult:
+@dataclass(frozen=True)
+class HybridBlockContext:
+    """What every block of one run shares. Small and picklable: a worker process gets it once."""
+
+    sample_rate: int
+    profiles: Mapping[str, LevelProfile]
+    config: HybridDebleedConfig
+    pair_lags_ms: Mapping[Pair, float] | None
+    directions: Mapping[Pair, PairDirectionAssessment] | None
+
+
+BlockRunner = Callable[[HybridBlockContext, Iterator[Block]], Iterator[HybridDebleedResult]]
+
+
+def run_hybrid_block(ctx: HybridBlockContext, tracks: Block) -> HybridDebleedResult:
     """Run one single-pass Stage 1 + Stage 2 hybrid block using global ``LevelProfile``s."""
+    sample_rate, prof_map, cfg = ctx.sample_rate, ctx.profiles, ctx.config
+    pair_lags_ms, pair_directions = ctx.pair_lags_ms, ctx.directions
     couplings = resolve_pair_couplings(
         tracks,
         sample_rate,
@@ -221,6 +230,14 @@ def _apply_hybrid_block(
     )
 
 
+def serial_blocks(
+    ctx: HybridBlockContext, blocks: Iterator[Block]
+) -> Iterator[HybridDebleedResult]:
+    """Run each block in this process, in order."""
+    for block in blocks:
+        yield run_hybrid_block(ctx, block)
+
+
 def apply_hybrid_debleed(
     tracks: Mapping[str, Samples],
     sample_rate: int,
@@ -229,6 +246,7 @@ def apply_hybrid_debleed(
     pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
     config: HybridDebleedConfig | None = None,
     allocate: Allocate = in_memory,
+    run_blocks: BlockRunner = serial_blocks,
 ) -> HybridDebleedResult:
     """Apply Stage 1 coherent spectral de-bleed followed by RAW-sidechain Stage 2 cleanup."""
     cfg = config or HybridDebleedConfig()
@@ -258,42 +276,32 @@ def apply_hybrid_debleed(
         prof_map,
         global_cpls,
     )
+    ctx = HybridBlockContext(sample_rate, prof_map, cfg, pair_lags_ms, global_dirs)
     block_len = round(cfg.block_sec * sample_rate)
     if cfg.block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
-        return _apply_hybrid_block(
+        return run_hybrid_block(
+            ctx,
             {tid: np.asarray(arr[:total_samples], dtype=np.float32) for tid, arr in full.items()},
-            sample_rate,
-            prof_map,
-            cfg,
-            pair_lags_ms=pair_lags_ms,
-            pair_directions=global_dirs,
         )
 
-    best_couplings: dict[tuple[str, str], PairBleedCoupling] = {}
+    best_couplings: dict[Pair, PairBleedCoupling] = {}
     all_reports: list[SpectralPairReport] = []
     chosen_regime: HybridRegime = "spectral_only"
 
-    def _run_block(sub: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    def _folded(blocks: Iterator[Block]) -> Iterator[Mapping[str, np.ndarray]]:
         nonlocal chosen_regime
-        res = _apply_hybrid_block(
-            sub,
-            sample_rate,
-            prof_map,
-            cfg,
-            pair_lags_ms=pair_lags_ms,
-            pair_directions=global_dirs,
-        )
-        if res.stage2_regime != "spectral_only":
-            chosen_regime = res.stage2_regime
-        for pair, cpl in res.couplings.items():
-            prev = best_couplings.get(pair)
-            if prev is None or cpl.peak_ncc > prev.peak_ncc:
-                best_couplings[pair] = cpl
-        all_reports.extend(res.spectral_reports)
-        return {tid: np.asarray(arr) for tid, arr in res.tracks.items()}
+        for res in run_blocks(ctx, blocks):
+            if res.stage2_regime != "spectral_only":
+                chosen_regime = res.stage2_regime
+            for pair, cpl in res.couplings.items():
+                prev = best_couplings.get(pair)
+                if prev is None or cpl.peak_ncc > prev.peak_ncc:
+                    best_couplings[pair] = cpl
+            all_reports.extend(res.spectral_reports)
+            yield {tid: np.asarray(arr) for tid, arr in res.tracks.items()}
 
     blended = apply_windowed_blocks(
-        tracks, sample_rate, _run_block, block_sec=cfg.block_sec, allocate=allocate
+        tracks, sample_rate, _folded, block_sec=cfg.block_sec, allocate=allocate
     )
     return HybridDebleedResult(
         tracks=blended,

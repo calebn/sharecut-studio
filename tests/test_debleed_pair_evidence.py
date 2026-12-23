@@ -10,7 +10,7 @@ import pytest
 from podcast_mcp.engines import debleed_hybrid, debleed_pair_frames, debleed_similarity
 from podcast_mcp.engines.debleed_envelope import resolve_pair_couplings, resolve_profiles
 from podcast_mcp.engines.debleed_expander import apply_lag_compensated_expander
-from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig
+from podcast_mcp.engines.debleed_hybrid import HybridBlockContext, HybridDebleedConfig
 from podcast_mcp.engines.debleed_similarity import compute_pair_similarity, resolve_block_evidence
 from podcast_mcp.engines.debleed_spectral import apply_spectral_debleed
 
@@ -73,7 +73,8 @@ def _stages_resolving_their_own(
 
 def _run_block(tracks: dict[str, np.ndarray], cfg: HybridDebleedConfig):
     profiles = resolve_profiles(tracks, SR)
-    return debleed_hybrid._apply_hybrid_block(tracks, SR, profiles, cfg)
+    ctx = HybridBlockContext(SR, profiles, cfg, None, None)
+    return debleed_hybrid.run_hybrid_block(ctx, tracks)
 
 
 @pytest.mark.parametrize("regime", ["spectral_plus_residual_expander", "remote_lag_expander"])
