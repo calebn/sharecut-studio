@@ -162,6 +162,19 @@
   }
 }
 
+/* A media server room sends up to 10 cameras (#6557): 3 across from 5, 4 at 10, given room. */
+@container record-live-video (min-width: 48rem) {
+  .record-live-video-grid:is([data-columns="3"], [data-columns="4"]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container record-live-video (min-width: 64rem) {
+  .record-live-video-grid[data-columns="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .record-live-tile-video {
   display: block;
   inline-size: 100%;

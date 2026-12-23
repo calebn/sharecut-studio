@@ -15,6 +15,7 @@
  * dropped. All negotiation runs one step at a time.
  */
 
+import { SFU_SMALL_LAYER_DIVISOR } from "../keeper/liveVideoPolicy";
 import type { RecordRole } from "../types";
 import {
   type LiveChannel,
@@ -281,7 +282,7 @@ export class RecordSfu {
       : null;
     const small = caps
       ? {
-          maxBitrate: Math.floor(caps.maxBitrateBps / 3),
+          maxBitrate: Math.floor(caps.maxBitrateBps / SFU_SMALL_LAYER_DIVISOR),
           maxFramerate: caps.maxFramerate,
         }
       : null;

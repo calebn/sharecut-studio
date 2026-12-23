@@ -4,6 +4,7 @@ import {
   type CameraPermissionStatus,
   type LiveVideoSendCaps,
   type LocalLiveVideoMode,
+  liveVideoTileColumns,
   localLiveVideoSendCaps,
   type ParticipantAdmissionReason,
   type RecordLiveVideoModel,
@@ -69,7 +70,7 @@ function admissionReasonLabel(
 ): string {
   switch (reason) {
     case "participant_cap_reached":
-      return "4-person video limit";
+      return "Room video limit";
     case "video_consent_required":
       return "Needs video consent";
     case "camera_disabled":
@@ -501,6 +502,7 @@ export function RecordLiveVideoBody({
       {tilePlan ? (
         <div
           className="record-live-video-grid"
+          data-columns={liveVideoTileColumns(tilePlan.videoTileCount, false)}
           role="region"
           aria-label="Room participant tiles"
         >

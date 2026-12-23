@@ -814,6 +814,7 @@ function GuestRoomSession({
             audioUploadActive={!producer && isAudioUploadPriorityActive(upload)}
             people={people}
             headingLevel={2}
+            liveMedia={room.liveMedia}
             videoEnabled={videoEnabledProp}
             bootstrapCapabilities={initialBootstrap.capabilities}
             bootstrapVideoEnabled={initialBootstrap.video_enabled}

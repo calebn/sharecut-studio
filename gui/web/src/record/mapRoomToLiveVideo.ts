@@ -2,6 +2,7 @@ import type { ViewerWidth } from "../system/roomViewModel";
 import type {
   GuestVideoPreflightInput,
   LiveVideoParticipantInput,
+  LiveVideoTopology,
 } from "./keeper/liveVideoPolicy";
 import type { ComputePressureLevel } from "./keeper/pressureLadder";
 import type { VideoRungId } from "./keeper/videoCapabilities";
@@ -40,6 +41,8 @@ export type MapRoomToLiveVideoInput = {
   readonly cameraPermissionState?: "granted" | "denied" | "prompt";
   readonly unsupportedCodec?: boolean;
   readonly storageKeyScope?: string;
+  /** How the room's live media travels (`room.live_media`, #6557). */
+  readonly liveMedia?: LiveVideoTopology;
   readonly people?: readonly {
     readonly id?: string;
     readonly speaking?: boolean;
@@ -298,6 +301,7 @@ export function mapRoomToLiveVideo(
     audioBitrateBps: input.audioBitrateBps,
     keeperUploadReserveBps: input.keeperUploadReserveBps,
     receiveOnlyPeers,
+    topology: input.liveMedia,
     pressureLevel: input.pressureLevel,
     pressureRung: input.pressureRung,
     online: input.online ?? true,

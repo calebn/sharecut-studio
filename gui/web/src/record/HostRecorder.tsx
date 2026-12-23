@@ -80,6 +80,7 @@ export function HostRecorder({
       staleMic: hostKeeper.staleMic,
       onDeviceChange: hostKeeper.setDeviceId,
       output: hostOutput,
+      liveMedia: hostIce.liveMedia,
     },
     { hydrate: enabled && recordStageActive },
   );
