@@ -22,8 +22,9 @@ from podcast_mcp.engines.debleed_plan import (
     apply_prepared_debleed,
     prepare_project_debleed,
 )
+from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.mcp.tools import bleed
-from podcast_mcp.models import TrackProxy, Transcript, TranscriptWord
+from podcast_mcp.models import SourceRecording, TrackProxy, Transcript, TranscriptWord
 from podcast_mcp.models.actor import acting_as
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -164,10 +165,36 @@ def _flip(path: str) -> Callable[[ProjectWorkspace], None]:
     return flip
 
 
+def _bed_length(ws: ProjectWorkspace) -> None:
+    bed = ws.project.track_by_id("guest")
+    assert bed is not None and bed.room_tone is not None
+    bed.room_tone.duration_sec = 2.0
+
+
+def _bed_source(ws: ProjectWorkspace) -> None:
+    ws.project.sources.append(SourceRecording(id=room_tone_source_id("guest"), path="raw/host.wav"))
+
+
 @pytest.mark.parametrize(
     "change",
-    [_word, _word_flag, _clip, _flip("raw/host.wav"), _flip("raw/guest_bed.wav")],
-    ids=["word_timing", "word_flag", "clip_offset", "raw_file", "room_tone_bed"],
+    [
+        _word,
+        _word_flag,
+        _clip,
+        _flip("raw/host.wav"),
+        _flip("raw/guest_bed.wav"),
+        _bed_length,
+        _bed_source,
+    ],
+    ids=[
+        "word_timing",
+        "word_flag",
+        "clip_offset",
+        "raw_file",
+        "room_tone_bed",
+        "bed_length",
+        "bed_source",
+    ],
 )
 def test_a_change_between_prepare_and_apply_is_stale(
     v2: Path, tmp_path: Path, change: Callable[[ProjectWorkspace], None]
@@ -254,6 +281,36 @@ def test_enabling_a_track_with_a_stem_applies_and_clearing_never_runs_the_dsp(
             track_id="host", enabled=True
         )
     assert _applied(cell)["host"] is True
+
+
+def test_a_debleed_track_turned_off_and_on_is_debleeded_again(tmp_path: Path) -> None:
+    project_file = _make_lab_bleed_workspace(tmp_path)
+    ws = ProjectWorkspace.open(project_file)
+    raw = ws.project.workspace_path() / "raw"
+    shutil.copyfile(raw / "host.wav", raw / "cohost.wav")
+    host_track, clip = ws.project.tracks[0], ws.project.clips[0]
+    assert host_track.media is not None
+    media = host_track.media.model_copy(update={"path": "raw/cohost.wav"})
+    ws.project.timeline.tracks.append(
+        host_track.model_copy(update={"id": "cohost", "media": media})
+    )
+    ws.project.timeline.clips.append(
+        clip.model_copy(update={"id": "clip_cohost", "track_id": "cohost"})
+    )
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+    _stems(ws)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        AnalysisService(ws).debleed_tracks()
+    assert _applied(project_file) == {"host": True, "guest": False, "cohost": True}
+
+    for enabled in (False, True):
+        with write_grant(WriteGrantKind.DISPATCHER):
+            AnalysisService(ProjectWorkspace.open(project_file)).set_track_debleed(
+                track_id="host", enabled=enabled
+            )
+
+    assert _applied(project_file) == {"host": True, "guest": False, "cohost": True}
 
 
 def test_enabling_a_track_without_a_stem_never_runs_the_dsp(

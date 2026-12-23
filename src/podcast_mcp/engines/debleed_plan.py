@@ -25,7 +25,6 @@ from podcast_mcp.engines.debleed_pipeline import (
     _resolve_track_offsets,
     _track_raw_path,
     _v2_state_digest,
-    current_debleed_path,
     debleed_config_from_defaults,
     debleed_wav_path,
     run_debleed_dsp,
@@ -142,30 +141,6 @@ def authored_digest(
     )
 
 
-def _cached_outcomes(
-    project: EpisodeProject, inputs: DebleedInputs
-) -> list[DebleedTrackOutcome] | None:
-    """Outcomes when every live track already carries the live ``cfg_hash``, else ``None``."""
-    live = inputs.live_tracks
-    if not any(t.debleed is not None and t.debleed.config_hash == inputs.cfg_hash for t, _ in live):
-        return None
-    if not all(
-        t.debleed is None
-        or (
-            t.debleed.config_hash == inputs.cfg_hash
-            and current_debleed_path(project, t) is not None
-        )
-        for t, _ in live
-    ):
-        return None
-    return [*inputs.skipped] + [
-        DebleedTrackOutcome(t.id, "cached", None, t.debleed)
-        if t.debleed is not None
-        else DebleedTrackOutcome(t.id, "unchanged", "clean track untouched")
-        for t, _ in live
-    ]
-
-
 def _ready_plan(project: EpisodeProject, inputs: DebleedInputs) -> DebleedPlan | None:
     """The live ``cfg_hash``'s plan when it is readable and each entry names its own WAV and inputs."""
     try:
@@ -208,9 +183,7 @@ def prepare_project_debleed(
         inputs = debleed_inputs(project, defaults, step)
         if isinstance(inputs, list):
             return inputs
-        if not force and (
-            _cached_outcomes(project, inputs) is not None or _ready_plan(project, inputs)
-        ):
+        if not force and _ready_plan(project, inputs) is not None:
             return None
         regime, written = run_debleed_dsp(
             project,
@@ -238,8 +211,6 @@ def apply_prepared_debleed(
     inputs = debleed_inputs(project, defaults)
     if isinstance(inputs, list):
         return inputs
-    if not force and (cached := _cached_outcomes(project, inputs)) is not None:
-        return cached
     plan = _ready_plan(project, inputs)
     if plan is None:
         raise CodedValueError(
@@ -248,10 +219,13 @@ def apply_prepared_debleed(
             code="debleed_stale",
         )
     outcomes = list(inputs.skipped)
+    reused = not force and all(t.debleed == plan.tracks[t.id] for t, _ in inputs.live_tracks)
     for track, _ in inputs.live_tracks:
         meta = plan.tracks[track.id]
         track.debleed = meta.model_copy(deep=True) if meta is not None else None
-        status: Literal["applied", "unchanged"] = "applied" if meta is not None else "unchanged"
+        status: Literal["applied", "cached", "unchanged"] = (
+            "unchanged" if meta is None else "cached" if reused else "applied"
+        )
         reason = None if meta is not None else "clean track untouched"
         outcomes.append(DebleedTrackOutcome(track.id, status, reason, track.debleed))
     return outcomes
