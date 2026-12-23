@@ -279,11 +279,12 @@
   overflow: hidden;
 }
 
-.stage-host--review:has(> .review-picture-panel) {
+.stage-host--review:has(> :is(.review-picture-panel, .review-host-picture)) {
   overflow-y: auto;
 }
 
-.stage-host--review:has(> .review-picture-panel) > .stage-host-panel {
+.stage-host--review:has(> :is(.review-picture-panel, .review-host-picture))
+  > .stage-host-panel {
   min-block-size: 12rem;
 }
 
