@@ -499,6 +499,8 @@ podcast speaker split --project P --track room \
 podcast speaker split --project P --track room --speakers 2 --crosstalk lane --apply
 ```
 
+**Agents.** `speaker_split_tool`'s apply submits `SplitSpeakers`, which waits for the host by default (`pending_host_approval`) and applies at once at agent review `off`. The speakers are heard before the item is held; the approval splits with those turns and refuses a track whose recording changed. The dry run returns `plan_token` (null on a read-only project); passing it back splits with exactly the voices heard. The CLI and Studio split at once as the host.
+
 **Input.** The speaker count is required: from the call, or the one the user saved with
 `set-speaker-count`. It is never inferred from the track count. `--enroll NAME=START:END`
 (source seconds, repeatable) names a few seconds of only that speaker and seeds that
@@ -686,7 +688,7 @@ What you hear: after a split, the reply plays on the neighbour's lane, not the r
 What to do:
 
 - Listen to each lane at hand-overs after `--apply`, as the [speaker attribution skill](../.agents/skills/podcast-speaker-attribution/SKILL.md) says, and use `--dry-run` first to read `low_confidence_sec`.
-- To try more enrollment, have the host undo the split (an agent cannot run `history_undo` by default), then rerun `podcast speaker split --enroll NAME=START:END` (repeatable per speaker), dry-run first. Give several clean spans, each at least a few seconds of only that speaker. This may not move the reply: #1204's tests with whole declared spans still chose the wrong speaker.
+- To try more enrollment, have the host undo the split (an agent cannot run `history_undo` by default), then rerun `speaker_split_tool` with `enrollment` (the host's CLI: `podcast speaker split --enroll NAME=START:END`, repeatable per speaker), dry-run first. Give several clean spans, each at least a few seconds of only that speaker. This may not move the reply: #1204's tests with whole declared spans still chose the wrong speaker.
 - If a reply stays on the wrong lane, select that span on the wrong lane and use **Move to {speaker}** in range actions (the host's CLI `podcast speaker move-lane-span`, MCP `speaker_move_lane_span_tool`, which waits for the host's approval when an agent calls it) to mute it there and reopen the sibling lane. One undo step. Range mute alone only silences the wrong lane; it does not reopen the right one.
 
 Reopen #1204 on a user report, or when a method for short utterances passes the actual-run gate named in the block.
