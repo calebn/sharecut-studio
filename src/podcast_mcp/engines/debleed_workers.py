@@ -258,6 +258,7 @@ def _pooled_blocks(
             poll()
         reply = future.result()
         if reply is None:
+            poll()
             return run_hybrid_block(ctx, block)
         status, value = reply
         if status == "error":
