@@ -38,6 +38,7 @@ export type RecordRoomLiveVideoProps = {
   }[];
   readonly headingLevel?: 2 | 3;
   readonly videoEnabled?: boolean;
+  readonly keepSegmentRecords?: boolean;
   readonly bootstrapCapabilities?: readonly string[] | null;
   readonly bootstrapVideoEnabled?: boolean;
   readonly cameraNavigator?: CameraPermissionsNavigator;
@@ -73,6 +74,7 @@ function RecordRoomLiveVideoActive({
   opfsRoot,
   storageBackend,
   uploadSegment,
+  keepSegmentRecords = false,
 }: RecordRoomLiveVideoActiveProps) {
   const [preferredDeviceId, setPreferredDeviceId] = useState("");
   const [persistedOverride, setPersistedOverride] = useState<boolean | null>(
@@ -101,6 +103,10 @@ function RecordRoomLiveVideoActive({
   } = camera;
 
   const normalizedLocalId = localParticipantId?.trim() || undefined;
+  const [knownLocalId, setKnownLocalId] = useState(normalizedLocalId);
+  if (normalizedLocalId && normalizedLocalId !== knownLocalId) {
+    setKnownLocalId(normalizedLocalId);
+  }
   const cameraGranted = cameraStatus === "granted";
   const preflightCameraGranted =
     !cameraGrantFailed(cameraStatus) && cameraStatus !== "lost";
@@ -120,8 +126,9 @@ function RecordRoomLiveVideoActive({
   }, []);
   const keeper = useVideoKeeperCapture({
     enabled: true,
+    keepSegmentRecords,
     sessionId: snapshot.session_id,
-    participantId: normalizedLocalId || "local",
+    participantId: normalizedLocalId ?? knownLocalId ?? "local",
     cameraId: cameraSelectedDeviceId || "default-camera",
     takeIndex: snapshot.take_index,
     cameraGranted: preflightCameraGranted,

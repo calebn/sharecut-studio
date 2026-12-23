@@ -79,6 +79,7 @@ export function useVideoKeeperCapture(
 ): UseVideoKeeperCaptureResult {
   const {
     enabled,
+    keepSegmentRecords = false,
     sessionId,
     participantId,
     cameraId = "default-camera",
@@ -538,6 +539,7 @@ export function useVideoKeeperCapture(
       if (!pacer) return null;
 
       return executeHookStartRecording({
+        keepSegmentRecords,
         takeIndex,
         uploadScopeKey,
         cameraId: normalizedCameraId,
@@ -579,6 +581,7 @@ export function useVideoKeeperCapture(
       });
     }, [
       enabled,
+      keepSegmentRecords,
       adapter,
       ensurePacer,
       ensureOwnedOpfsWriter,

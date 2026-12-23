@@ -284,7 +284,7 @@ export function detectVideoKeeperCapabilities(
     return {
       tier: "K3",
       badge: "Reduced recovery",
-      lossWindowSec: 4,
+      lossWindowSec: 10,
       fragmentSec: VIDEO_CAPTURE_FRAGMENT_SEC,
       segmentSec: VIDEO_CAPTURE_SEGMENT_SEC,
       k4Reason: null,

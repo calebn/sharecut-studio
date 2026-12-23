@@ -68,6 +68,12 @@ export type KeeperNotice = {
   readonly decision?: string;
 };
 
+export type OpenedSegment = {
+  readonly segmentIndex: number;
+  readonly startSec: number;
+  readonly rung: Journal.ActiveVideoRungId;
+};
+
 export type VideoKeeperRuntimeDeps = {
   readonly cameraId: string;
   readonly takeIndex: number;
@@ -89,7 +95,9 @@ export type VideoKeeperRuntimeDeps = {
   readonly pacer: VideoUploadPacer;
   readonly peer?: PeerConnectionLike;
   readonly channel?: DataChannelLike;
+  readonly onSegmentOpened?: (segment: OpenedSegment) => void;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
+  readonly onStopped?: () => void;
   readonly onNotice?: (notice: KeeperNotice) => void;
 };
 
@@ -283,6 +291,7 @@ class VideoKeeperRuntimeImpl {
         MAX_INT,
         false,
       );
+      this.announceSegment();
     } catch (error) {
       this.journal = null;
       this.phase = "idle";
@@ -306,7 +315,8 @@ class VideoKeeperRuntimeImpl {
     });
     this.journal = await this.openSegment(journal);
     if (caps.badge) {
-      const message = "Reduced recovery: a crash could lose up to 4 seconds.";
+      const message =
+        "Reduced recovery: a crash could lose about the last 10 seconds.";
       this.notify("reduced_recovery", "guest", message);
     }
   }
@@ -317,6 +327,16 @@ class VideoKeeperRuntimeImpl {
     const { writer } = this.deps;
     const opened = await writer.open(journal.segmentIndex, journal.codec);
     return { ...journal, segmentIndex: opened ?? journal.segmentIndex };
+  }
+
+  private announceSegment(): void {
+    const journal = this.journal;
+    if (!journal) return;
+    this.deps.onSegmentOpened?.({
+      segmentIndex: journal.segmentIndex,
+      startSec: this.takeBaseSec + journal.segmentStartedSec,
+      rung: journal.rung,
+    });
   }
 
   private async releaseWakeLock(): Promise<void> {
@@ -425,6 +445,7 @@ class VideoKeeperRuntimeImpl {
       size > 0 ? await this.deps.digestSha256(segmentIndex, size) : "";
     const sha256 = size > 0 ? parseDigest(digest) : null;
     this.journal = openNext ? await this.openSegment(rotated) : rotated;
+    if (openNext) this.announceSegment();
     if (sha256 === null) return;
     const sealed = {
       ...rec,
@@ -484,6 +505,7 @@ class VideoKeeperRuntimeImpl {
         }
         this.phase = "stopped";
       } finally {
+        this.deps.onStopped?.();
         await this.releaseWakeLock();
       }
       return this.status();

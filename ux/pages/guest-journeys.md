@@ -373,7 +373,11 @@ flowchart TD
    person in Audio only, or past the 4-camera limit, keeps a name tile. With video on, a browser that cannot use device storage shows
   the video size as "not saved to device", never as saved. The camera
   recording is kept as MP4 pieces that each play on their own, and reloading the
-  page during a take adds a new piece without replacing the earlier ones. While your full-quality recording is being written, a refresh
+  page during a take adds a new piece without replacing the earlier ones. If the
+  room's build can upload, each piece kept on device storage also gets a small
+  record on the device; nothing is sent yet. A browser with reduced recovery
+  warns "Reduced recovery: a crash could lose about the last 10 seconds." of
+  video. While your full-quality recording is being written, a refresh
    or navigation asks for the browser's native leave confirmation; dismissing
    it keeps the guest in the live take. Browsers require prior page activation
    before they may show that prompt, and they control its wording. PAUSED does

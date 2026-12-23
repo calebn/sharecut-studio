@@ -922,7 +922,20 @@ and the bucket already holds most of the take if the device loses its copy.
   places it.
 - **K2 is off.** The WebCodecs tier stores raw encoder chunks until it has an
   MP4 muxer, so it is not selected. Those browsers use `MediaRecorder` (K3), or
-  record audio only (K4).
+  record audio only (K4). K3 tells the guest "Reduced recovery: a crash could
+  lose about the last 10 seconds."
+- **Segment records.** In a guest room whose build can upload, each segment
+  kept on device storage has `video-{n}.json` beside its MP4
+  (`keeper/videoSegmentRecord.ts`). It is written `open`, with the take,
+  segment, rung and start time, when the file opens, and `sealed`, with the byte
+  length, duration and SHA-256, when the segment closes. The upload states
+  (`sent`, `stopped`) have no writer yet. A record holds no URL, key, lease or
+  token. The keeper holds the Web Lock
+  `sharecut-video:{session}:{take}:{participant}:{n}` until `sealed` is
+  written, also after the panel unmounts, or until it stops without sealing that
+  segment. Writing runs beside capture, so a failed write or lock loses only the
+  record. Host rooms, a custom writer and the memory fallback write none, and
+  nothing reads the records yet.
 
 **Browser video keeper queue (client only; no upload handler is wired in the
 app yet).** `useVideoKeeperCapture` hands a sealed segment to its
@@ -937,7 +950,8 @@ a part goes before the next part. A retry resumes at the part that failed.
 - **Clock.** A sealed segment's start and end are on the take recording clock
   (`recording_ms`, pauses excluded), read when capture starts, so a camera turned
   on mid-take or resumed after a pause does not restart at zero. A segment never
-  starts before the previous one in the same take ended.
+  starts before the previous one in the same take ended. While the room briefly
+  has no id for the local person, the keeper keeps the last one it knew.
 - **Digest.** The segment SHA-256 is computed in 16 MiB reads and does not need
   WebCrypto.
 - **Memory fallback.** Without device storage the segment exists only in the
