@@ -9,7 +9,7 @@ RUN pip install --no-cache-dir \
     "opentelemetry-api==1.45.3" \
     "uvicorn[standard]==0.58.0" \
     "websockets==17.4" \
-    "filelock==4.6.2" \
+    "filelock==4.7.0" \
     "cryptography==51.0.1"
 
 ARG PODCAST_RELAY_VERSION=
