@@ -13,10 +13,7 @@
  */
 
 export type MonitorInteractionMode =
-  | "playing"
-  | "paused"
-  | "scrubbing"
-  | "reframing";
+  "playing" | "paused" | "scrubbing" | "reframing";
 
 export type MonitorDeviceClass = "desktop" | "phone";
 

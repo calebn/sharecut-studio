@@ -29,9 +29,7 @@ export type UnpinShots =
   | { readonly start: number; readonly end: number };
 
 export type PickRefusal =
-  | "camera_unsynced"
-  | "no_wide_camera"
-  | "too_few_cameras";
+  "camera_unsynced" | "no_wide_camera" | "too_few_cameras";
 
 /** Why a camera, wide or grid button cannot be pressed. */
 export const PICK_REFUSED: Readonly<Record<PickRefusal, string>> = {

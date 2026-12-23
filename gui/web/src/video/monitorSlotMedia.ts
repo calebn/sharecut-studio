@@ -58,9 +58,7 @@ export function slotFileTime(
 export const DEFAULT_MONITOR_VIDEO_FPS = 30;
 
 export type MonitorProxyTier =
-  | "proxy_360p"
-  | "proxy_540p"
-  | "proxy_1080p_local";
+  "proxy_360p" | "proxy_540p" | "proxy_1080p_local";
 
 export type MonitorStillSurface = {
   readonly kind: "still";
@@ -80,9 +78,7 @@ export type MonitorVideoSurface = {
 };
 
 export type MonitorSlotMediaSurface =
-  | MonitorStillSurface
-  | MonitorVideoSurface
-  | { readonly kind: "none" };
+  MonitorStillSurface | MonitorVideoSurface | { readonly kind: "none" };
 
 /**
  * What a slot draws: the playback file, and over it the still of the same frame. The

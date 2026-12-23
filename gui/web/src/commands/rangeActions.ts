@@ -47,12 +47,7 @@ import { noteWaitingRangeEdit } from "./waitingRangeEdits";
 export const PLAY_DENIED_REASON = "This share cannot play audio";
 
 export type RangeAction =
-  | "play"
-  | "cut"
-  | "mute"
-  | "fillRoomTone"
-  | "comment"
-  | "bounce";
+  "play" | "cut" | "mute" | "fillRoomTone" | "comment" | "bounce";
 export const RANGE_ACTIONS: RangeAction[] = [
   "play",
   "cut",

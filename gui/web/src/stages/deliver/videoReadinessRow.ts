@@ -2,9 +2,7 @@ import type { VideoExportReadinessResponse } from "../../api";
 import { plural, type ReadinessRow } from "./deliverLogic";
 
 export type VideoReadinessState =
-  | "loading"
-  | "error"
-  | VideoExportReadinessResponse;
+  "loading" | "error" | VideoExportReadinessResponse;
 
 const FIX_VIDEO = {
   label: "Fix",

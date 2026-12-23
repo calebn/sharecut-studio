@@ -206,8 +206,7 @@ export function createRecoveryOf(
 }
 
 export type ShareLinkWarningCode =
-  | "online_sharing_not_set_up"
-  | "object_store_cors";
+  "online_sharing_not_set_up" | "object_store_cors";
 
 /** A note about a link just made that still needs the host: what guests get, and the guide. */
 export type ShareLinkWarning = {

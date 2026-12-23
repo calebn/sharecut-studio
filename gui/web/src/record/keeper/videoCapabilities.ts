@@ -19,13 +19,7 @@ export const MEASURED_4K_MAX_QUEUE = 5;
 export type VideoKeeperTier = "K1" | "K2" | "K3" | "K4";
 
 export type VideoRungId =
-  | "4k60"
-  | "4k30"
-  | "1080p60"
-  | "1080p30"
-  | "720p30"
-  | "360p30"
-  | "audio-only";
+  "4k60" | "4k30" | "1080p60" | "1080p30" | "720p30" | "360p30" | "audio-only";
 
 export type VideoRungSpec = {
   readonly id: VideoRungId;

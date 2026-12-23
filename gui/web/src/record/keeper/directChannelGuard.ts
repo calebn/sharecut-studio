@@ -84,8 +84,7 @@ export type StatsRecordLike = {
 
 /** Accepts browser `RTCStatsReport`, `Map`, or any iterable of stat records. */
 export type StatsReportLike =
-  | Pick<RTCStatsReport, "forEach">
-  | Iterable<StatsRecordLike>;
+  Pick<RTCStatsReport, "forEach"> | Iterable<StatsRecordLike>;
 
 export type DirectPairCheckOptions = {
   /** Optional `transport` stat id when multiple unbundled transports exist. */
@@ -132,10 +131,7 @@ export type GuardedSendOptions = {
 };
 
 export type GuardedSendFailureReason =
-  | "guard_refused"
-  | "channel_not_open"
-  | "aborted"
-  | "send_failed";
+  "guard_refused" | "channel_not_open" | "aborted" | "send_failed";
 
 export type GuardedSendResult =
   | {

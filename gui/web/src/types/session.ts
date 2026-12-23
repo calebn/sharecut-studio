@@ -29,12 +29,7 @@ export interface PresenceCursor {
 }
 
 export type PresenceTab =
-  | "transcript"
-  | "history"
-  | "impact"
-  | "tighten"
-  | "pipeline"
-  | "comments";
+  "transcript" | "history" | "impact" | "tighten" | "pipeline" | "comments";
 export type PresenceMobileMode = "listen" | "timeline" | "text" | "more";
 
 export interface PresenceUi {

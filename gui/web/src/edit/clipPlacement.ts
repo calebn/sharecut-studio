@@ -30,8 +30,7 @@ type Placement = {
   error: string | null;
 };
 export type ClipPlacement =
-  | { kind: "idle" }
-  | ({ kind: "preview" | "committing" } & Placement);
+  { kind: "idle" } | ({ kind: "preview" | "committing" } & Placement);
 
 const IDLE: ClipPlacement = { kind: "idle" };
 let current: ClipPlacement = IDLE;

@@ -18,8 +18,7 @@ export type CommentInput = {
 };
 
 export type PostResult =
-  | { ok: true; comment: TimelineComment | null; kept?: true }
-  | { ok: false };
+  { ok: true; comment: TimelineComment | null; kept?: true } | { ok: false };
 
 export function commentPostedStatus(comment: TimelineComment | null): string {
   return comment

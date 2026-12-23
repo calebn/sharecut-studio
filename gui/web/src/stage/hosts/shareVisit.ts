@@ -37,8 +37,7 @@ export type CreateRequest = {
 };
 export type Owner = { scope: Scope; kind: "visit" | "end" | "create-review" };
 export type Ending =
-  | { kind: "link"; token: string }
-  | { kind: "room"; sessionId: string };
+  { kind: "link"; token: string } | { kind: "room"; sessionId: string };
 
 export function isRoomGone(err: unknown): boolean {
   return err instanceof ApiError && err.status === 404;

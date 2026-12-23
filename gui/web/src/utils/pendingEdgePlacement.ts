@@ -4,8 +4,7 @@ import { sourceSecInClipToTimeline } from "./timebase";
 export const ENDPOINT_EPSILON_SEC = 1e-5;
 
 export type PendingEdgePlacement =
-  | { kind: "identity" }
-  | { kind: "clip"; clip: ClipRow };
+  { kind: "identity" } | { kind: "clip"; clip: ClipRow };
 
 /** Match the unique real placement that projects a stored source endpoint. */
 export function pendingEdgePlacement(

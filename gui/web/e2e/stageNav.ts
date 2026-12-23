@@ -14,11 +14,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export type Stage = "record" | "prepare" | "edit" | "review" | "deliver";
 
 export type Panel =
-  | "transcript"
-  | "history"
-  | "queue"
-  | "pipeline"
-  | "comments";
+  "transcript" | "history" | "queue" | "pipeline" | "comments";
 
 export type ProjectDialog = "share" | "record" | "palette";
 

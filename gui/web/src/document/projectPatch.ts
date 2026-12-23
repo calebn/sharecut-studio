@@ -200,8 +200,7 @@ function samePlacementTranslation(
 type Placement = ProjectView["clips"]["tracks"][string][number];
 type PlacementIndex = Map<string, Map<string, Placement>>;
 type PlacementChange =
-  | { kind: "changed" }
-  | { kind: "same"; delta: number | null };
+  { kind: "changed" } | { kind: "same"; delta: number | null };
 
 function indexPlacements(project: ProjectView): PlacementIndex {
   const index: PlacementIndex = new Map();

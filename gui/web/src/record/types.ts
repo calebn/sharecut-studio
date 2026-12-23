@@ -165,11 +165,7 @@ export type RecordSnapshot = {
 
 /** Where a person's recorded audio stands for a session; the server's `recovery_status`. */
 export type RecoveryStatus =
-  | "incomplete"
-  | "sending"
-  | "received"
-  | "needs_attention"
-  | "not_recorded";
+  "incomplete" | "sending" | "received" | "needs_attention" | "not_recorded";
 
 /** Why a received recording did not reach the timeline by itself. */
 export type LandConflictReason = "partial_already_placed" | "suggestion_closed";

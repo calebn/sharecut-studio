@@ -63,10 +63,7 @@ const EXPIRED_REBUILD = {
 } as const;
 
 type RenderStatusFixture =
-  | typeof STALE
-  | typeof BEHIND
-  | typeof REBUILDING
-  | typeof EXPIRED_REBUILD;
+  typeof STALE | typeof BEHIND | typeof REBUILDING | typeof EXPIRED_REBUILD;
 
 function defaultCapabilities(
   guestMode: "view" | "comment" | "edit" | null,

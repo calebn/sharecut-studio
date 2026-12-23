@@ -47,8 +47,7 @@ export function listenFactsOf(
 }
 
 export type ExportScope =
-  | { current: "whole" }
-  | { current: "part"; previousWhole: ExportState };
+  { current: "whole" } | { current: "part"; previousWhole: ExportState };
 
 type WholeEpisodeInput = {
   exportState: ExportState;

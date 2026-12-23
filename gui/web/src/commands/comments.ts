@@ -32,8 +32,7 @@ export function openCommentDraft(draft: CommentDraft, replacePin = true): void {
 }
 
 type SelectionDraft =
-  | { draft: CommentDraft; chosen: boolean }
-  | { refreshing: string };
+  { draft: CommentDraft; chosen: boolean } | { refreshing: string };
 
 /** The draft a selection makes, and whether the selection chose it (else it is "here"), or why it cannot be made yet. */
 function draftForSelection(

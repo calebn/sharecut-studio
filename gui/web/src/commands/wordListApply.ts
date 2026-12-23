@@ -36,9 +36,7 @@ function changedPlaces(reply: Record<string, unknown>): number {
 }
 
 type FailureKey =
-  | "wordList.applyBusy"
-  | "wordList.applyRunning"
-  | "wordList.applyFailed";
+  "wordList.applyBusy" | "wordList.applyRunning" | "wordList.applyFailed";
 
 function failureKey(error: unknown): FailureKey {
   const code = error instanceof ApiError ? error.code : null;

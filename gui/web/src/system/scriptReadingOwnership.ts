@@ -36,8 +36,7 @@ export type ReadingInput =
   | { kind: "scrollbar-end" | "scrollbar-cancel"; pointerId: number }
   | { kind: "none" };
 export type ReadingBoundary =
-  | { kind: "input"; input: ReadingInput }
-  | { kind: "scroll" | "geometry" };
+  { kind: "input"; input: ReadingInput } | { kind: "scroll" | "geometry" };
 export const NO_READING_EVIDENCE: ReadingDirections = { up: null, down: null };
 export const EMPTY_READING_OWNERSHIP: ReadingScrollOwnership = {
   physical: null,

@@ -227,8 +227,7 @@ export function fixLabel(fix: Fix): string {
 }
 
 export type SourceOpenArgs =
-  | [owner: SourceOwner]
-  | [owner: "chapters", chapterAt: number];
+  [owner: SourceOwner] | [owner: "chapters", chapterAt: number];
 export type OpenSource = (owner: SourceOwner, chapterAt?: number) => void;
 
 export function openFindingSource(

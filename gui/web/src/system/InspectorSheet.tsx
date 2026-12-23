@@ -96,9 +96,7 @@ export type InspectorTakeoverProps = InspectorBase & {
 };
 
 type InspectorSheetProps =
-  | InspectorCardProps
-  | InspectorPhoneProps
-  | InspectorTakeoverProps;
+  InspectorCardProps | InspectorPhoneProps | InspectorTakeoverProps;
 
 const DETENT_TEXT: Record<InspectorDetent, string> = {
   dock: "Dock",

@@ -18,8 +18,7 @@ export interface E2eCleanupManifest {
 }
 
 type ManifestRead =
-  | { kind: "valid"; value: CleanupManifest }
-  | { kind: "missing" | "invalid" };
+  { kind: "valid"; value: CleanupManifest } | { kind: "missing" | "invalid" };
 
 /**
  * The resolved path of `workspaceDir` when it is a managed E2E workspace

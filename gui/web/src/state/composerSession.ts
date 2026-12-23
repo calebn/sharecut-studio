@@ -1,12 +1,7 @@
 import type { CommentDraft } from "./types";
 
 export type Surface =
-  | "none"
-  | "composer"
-  | "wideComposer"
-  | "comments"
-  | "thread"
-  | "chapters";
+  "none" | "composer" | "wideComposer" | "comments" | "thread" | "chapters";
 
 export function isComposerSurface(surface: Surface): boolean {
   return surface === "composer" || surface === "wideComposer";
