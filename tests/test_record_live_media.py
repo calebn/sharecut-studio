@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -44,6 +43,7 @@ class FakeSfu:
     def __init__(self) -> None:
         self.calls: list[tuple[str, tuple[object, ...]]] = []
         self.closed = threading.Event()
+        self.changed = threading.Condition()
         self._n = 0
         self._mid = 100
 
@@ -90,7 +90,9 @@ class FakeSfu:
         self.calls.append(("layer", (session_id, mid, rid)))
 
     def close_tracks(self, session_id: str, mids: Sequence[str]) -> None:
-        self.calls.append(("close", (session_id, list(mids))))
+        with self.changed:
+            self.calls.append(("close", (session_id, list(mids))))
+            self.changed.notify_all()
         self.closed.set()
 
 
@@ -108,7 +110,8 @@ def _events(fn):
         q = get_hub().subscribe(HUB, loop)
         try:
             fn()
-            loop.run_until_complete(asyncio.sleep(0))
+            loop.call_soon(loop.stop)  # one turn of the loop delivers what was published
+            loop.run_forever()
             out = []
             while not q.empty():
                 out.append(q.get_nowait())
@@ -501,12 +504,8 @@ def test_someone_forgotten_mid_call_does_not_come_back():
 
 def _closes(sfu: FakeSfu, call: tuple) -> bool:
     """Wait for a background close to reach the media server."""
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        if call in sfu.calls:
-            return True
-        time.sleep(0.01)
-    return False
+    with sfu.changed:
+        return sfu.changed.wait_for(lambda: call in sfu.calls, timeout=5)
 
 
 def test_tracks_set_up_for_someone_forgotten_mid_call_are_closed():
